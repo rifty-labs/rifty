@@ -9,12 +9,13 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { NotImplementedError, fetchNodeNetwork } from '@riftydev/io';
+import { fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
-import { httpsGlobalAgent } from './agent.ts';
-import { type OutgoingHeaderValue, invalidArgType } from './client-headers.ts';
+import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
+import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
+import { isLoopbackHost } from './loopback.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import {
   connRefusedError,
@@ -33,8 +34,13 @@ export interface RequestOptions {
   path?: string;
   headers?: Record<string, OutgoingHeaderValue> | readonly unknown[];
   protocol?: string;
-  /** `false`: no pool (the response keeps its socket). A custom Agent cannot be built here (ADR-0181 D3). */
+  /** `false`: no pool (the response keeps its socket); an Agent assigns the socket (ADR-0600). */
   agent?: unknown;
+  /** The module's default agent (`node:https` passes its `globalAgent`). */
+  _defaultAgent?: unknown;
+  socketPath?: string;
+  defaultPort?: number;
+  createConnection?: unknown;
   setHost?: boolean;
   timeout?: number;
   auth?: string;
@@ -45,36 +51,12 @@ type RequestUrlInput = string | URL;
 
 export type ClientResponse = IncomingMessageFromFetch;
 
-const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '::1', '[::1]']);
-
 // Bounded ownership-probe window for a cross-realm loopback miss (ADR-0180): an
 // owning realm's `accept` is one BroadcastChannel round-trip away (single-digit
 // ms), so this is generous headroom; no `accept` within it → ECONNREFUSED. The
 // no-listener case pays this latency vs Node's instant refuse (ADR-0180 accepts
 // it — loopback-only, in-browser).
 const CROSS_REALM_PROBE_MS = 500;
-
-// Whole 127.0.0.0/8 block is loopback (Node connects any 127.x.y.z locally).
-// Exported so `https.ts` refuses loopback `https:` against the SAME definition
-// (no in-browser TLS server) instead of duplicating the predicate.
-export function isLoopbackHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[(.*)\]$/, '$1');
-  if (LOOPBACK_HOSTS.has(lower)) return true;
-  if (lower.startsWith('::ffff:')) {
-    const mapped = lower.slice('::ffff:'.length);
-    if (/^127(\.\d{1,3}){3}$/.test(mapped)) return true;
-    const parts = mapped.split(':');
-    if (parts.length === 2) {
-      const hi = Number.parseInt(parts[0] ?? '', 16);
-      const lo = Number.parseInt(parts[1] ?? '', 16);
-      if (Number.isInteger(hi) && Number.isInteger(lo)) {
-        const firstOctet = (hi >> 8) & 0xff;
-        return firstOctet === 127;
-      }
-    }
-  }
-  return /^127(\.\d{1,3}){3}$/.test(lower);
-}
 
 function bracketIpv6Host(host: string): string {
   if (host.startsWith('[')) return host;
@@ -233,45 +215,108 @@ export function request(
   const opts: RequestOptions = fromUrl
     ? { ...optionsFromUrl(urlOrOpts), ...overrides }
     : { ...urlOrOpts, ...overrides };
-  assertAgent(opts.agent);
-  const url = fromUrl && !overrides ? withoutCredentials(urlOrOpts) : buildRequestUrl(opts);
-  const protocol = opts.protocol ?? 'http:';
-  const host = unbracket(opts.hostname ?? opts.host ?? 'localhost');
-  const defaultPort = protocol === 'https:' ? 443 : 80;
-  const port = opts.port;
+  const { agent, protocol } = resolveAgent(opts);
+  // `_http_client.js:249-256`
+  const defaultPort = Number(opts.defaultPort || agent.defaultPort);
+  const port = opts.port || defaultPort || 80;
+  opts.port = port as number;
+  // `:255`
+  const host = unbracket(
+    validateHost(opts.hostname, 'hostname') || validateHost(opts.host, 'host') || 'localhost',
+  );
+  // `:315`; a target not in origin-form is refused where it is sent (`ClientRequest#dispatch`).
+  const path = opts.path || '/';
+  const urlPath = String(path).startsWith('/') ? String(path) : '/';
+  // `node:https` adds its default agent to a bare URL.
+  const urlOnly = Object.keys(overrides ?? {}).every((key) => key === '_defaultAgent');
+  const url =
+    fromUrl && urlOnly && opts.port === (optionsFromUrl(urlOrOpts).port || defaultPort)
+      ? withoutCredentials(urlOrOpts)
+      : buildRequestUrl({ ...opts, hostname: host, path: urlPath, protocol });
+  const target = { host, port: Number(port) };
   const hostHeader =
     opts.setHost === undefined || opts.setHost
-      ? `${bracketIpv6Host(host)}${port !== undefined && Number(port) !== defaultPort ? `:${port}` : ''}`
+      ? `${bracketIpv6Host(host)}${port && Number(port) !== defaultPort ? `:${port}` : ''}`
       : undefined;
   return new ClientRequest(
     {
       url,
       method: opts.method,
       host,
-      path: opts.path ?? '/',
+      path,
+      urlPath,
       protocol,
       headers: opts.headers,
       hostHeader,
       timeout: opts.timeout,
       auth: opts.auth,
       signal: opts.signal,
-      agentFalse: opts.agent === false,
+      agent: { agent, options: agentOptions(opts, target.host, port) },
     },
     transport,
     cb,
   );
 }
 
-/** `_http_client.js`: `false`/nullish, or an Agent-like object, which takes the request itself. */
-function assertAgent(agent: unknown): void {
-  if (agent == null || agent === false || agent === httpsGlobalAgent) return;
-  if (typeof (agent as { addRequest?: unknown }).addRequest !== 'function') {
+/** `http.globalAgent` (`_http_agent.js:630`): made on first read, assignable. */
+const globals: { agent?: unknown } = {};
+export const httpGlobalAgent = {
+  get: (): unknown => {
+    if (!('agent' in globals)) globals.agent = builtinAgent();
+    return globals.agent;
+  },
+  set: (value: unknown): void => {
+    globals.agent = value;
+  },
+};
+function builtinAgent(): Agent {
+  return new HttpAgent({ keepAlive: true, scheduling: 'lifo', timeout: 5000 });
+}
+
+/** `_http_client.js:186` */
+function validateHost(host: unknown, name: string): string | null | undefined {
+  if (host !== null && host !== undefined && typeof host !== 'string') {
+    throw invalidArgType(`options.${name}`, 'of type string or one of undefined or null', host);
+  }
+  return host;
+}
+
+/** `_http_client.js:215-247`: the agent, the path and the protocol checked against it. */
+function resolveAgent(opts: RequestOptions): { agent: Agent; protocol: string } {
+  const defaultAgent = (opts._defaultAgent || httpGlobalAgent.get()) as Agent;
+  let agent = opts.agent as Agent | false | null | undefined;
+  if (agent === false) {
+    agent = new (defaultAgent.constructor as new () => Agent)();
+  } else if (agent === null || agent === undefined) {
+    // rifty: Node calls `options.createConnection` here instead of an agent (`:220,420`);
+    // rifty takes the default agent, as before ADR-0600 (real `ws` connects so, to the
+    // request's own target). Declared: backlog net/http-client-socket-options.
+    agent = defaultAgent;
+  } else if (typeof agent.addRequest !== 'function') {
     throw invalidArgType('options.agent', 'one of Agent-like Object, undefined, or false', agent);
   }
-  throw new NotImplementedError(
-    'http.request.agent',
-    'an Agent-like object (a proxy agent, a pool) puts the request on its own sockets; the browser runtime has none to hand it',
-  );
+  // `:232`
+  if (opts.path && /[^\u0021-\u00ff]/.test(String(opts.path))) {
+    throw nodeError(
+      new TypeError('Request path contains unescaped characters'),
+      'ERR_UNESCAPED_CHARACTERS',
+    );
+  }
+  const protocol = String(opts.protocol || defaultAgent.protocol);
+  const expected = agent.protocol || defaultAgent.protocol;
+  if (protocol !== expected) {
+    throw Object.assign(
+      new TypeError(`Protocol "${protocol}" not supported. Expected "${expected}"`),
+      { code: 'ERR_INVALID_PROTOCOL' },
+    );
+  }
+  return { agent, protocol };
+}
+
+/** Node's `optsWithoutSignal` (`_http_client.js:190`): what `addRequest` gets. */
+function agentOptions(opts: RequestOptions, host: string, port: number): Record<string, unknown> {
+  const { signal: _signal, ...rest } = opts;
+  return { __proto__: null, ...rest, host, port };
 }
 
 async function drainRequestBodyChunks(
