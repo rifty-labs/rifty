@@ -308,15 +308,22 @@ export class NodeProcess extends EventEmitter {
       // A realm that ever created a Worker unwinds instead: blocking it could drop that Worker's
       // termination notice and keep its thread (ADR-0548). Queued work then runs (compat ⚠️).
       const park = explicit && !hasSpawnedWorker() ? this.#awaitTermination : null;
+      const request = (): void => {
+        this.#requestSelfExit(signal.exitCode);
+        // Node's `exit()` ends the output with it: what an unwinding realm still runs prints nothing.
+        if (explicit) this.#sealOutput?.();
+      };
+      // A kernel child is ended on the frame, parked or unwinding: `-e` sends it (and seals) inside
+      // `exit()` when its flush is synchronous, as a file entry does, not after the drain's next tick.
       const evalLifecycleOwned = beginNodeEvalExplicitExit(
         signal,
         () => {
-          this.#requestSelfExit(signal.exitCode);
+          request();
           return signal;
         },
-        park !== null,
+        explicit && this.#awaitTermination !== null,
       );
-      if (!evalLifecycleOwned && this.#ipcPort !== null) this.#requestSelfExit(signal.exitCode);
+      if (!evalLifecycleOwned && this.#ipcPort !== null) request();
       // Node's `exit()` never returns: the kernel ends this Worker on the frame, nothing queued runs.
       if (this.#selfExitRequested && park !== null) park();
     },
@@ -365,6 +372,7 @@ export class NodeProcess extends EventEmitter {
   #controlClosed = false;
   #selfExitRequested = false;
   #awaitTermination: (() => never) | null = null;
+  #sealOutput: (() => void) | null = null;
   #publicIpc = false;
   /** A fork program's `serialization`; `null` for a launch-less URL Worker's raw port. */
   #ipcSerialization: NodeIpcSerialization | null = null;
@@ -455,6 +463,7 @@ export class NodeProcess extends EventEmitter {
       this.env = { ...spec.env };
       currentCwd = spec.cwd;
       this.#awaitTermination = spec.awaitTermination ?? null;
+      this.#sealOutput = spec.sealOutput ?? null;
       const terminal = processTerminalBootstrap(launch);
       this.#stdoutIsFile = terminal.stdoutIsFile === true;
       const size = { cols: terminal.cols, rows: terminal.rows };
