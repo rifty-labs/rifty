@@ -83,10 +83,12 @@ import { gatePlatformTasks } from './platform-tasks.ts';
 import { refuseStdinRead } from './stdin-fd.ts';
 import { installStdioStreams, writeToHost } from './stdio-streams.ts';
 import { defineStreamMembers } from './stream-members.ts';
+import { installStructuredClone } from './structured-clone/install.ts';
 import {
   bindEventClasses,
   fireTimer,
   installCeilingGlobals,
+  isWasmMemoryBuffer,
   onSettled,
   setUncaughtHandler,
   writeHost,
@@ -521,10 +523,18 @@ function setUp(): void {
     });
   installCeilingGlobals();
   // Browser hosts' hold (ADR-0529) on the one host-async Node surface here: async WebAssembly.
-  installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
+  if (typeof WebAssembly !== 'undefined')
+    installWebAssemblyHold({ Function, WebAssembly }, () => isNodeProcessExiting(riftyProcess));
   gatePlatformTasks(riftyProcess);
   setFileBackedBlobScope(asFileBacked);
-  const { webidl, blob } = installBlobGlobals();
+  const { webidl, blob, file } = installBlobGlobals();
+  // Node's `structuredClone` (ADR-0598), over the same `internal/webidl` and Node's own classes.
+  installStructuredClone(
+    { webidl, blob, file },
+    riftyProcess.env,
+    (o) => o instanceof FileHandle,
+    isWasmMemoryBuffer,
+  );
   bindUrlRuntime({
     inspect,
     querystring: () => loadBuiltin('querystring') as never,
@@ -599,8 +609,11 @@ function installProxyIdentity(): void {
  * timers and codec), globals before guest code; `buffer.Blob`/`buffer.File`, which `buffer.ts`
  * read at load (`undefined` here), bound to the same classes.
  */
-function installBlobGlobals(): Pick<ReturnType<typeof createBlobClasses>, 'webidl' | 'blob'> {
-  const { Blob, File, webidl, blob } = createBlobClasses();
+function installBlobGlobals(): Pick<
+  ReturnType<typeof createBlobClasses>,
+  'webidl' | 'blob' | 'file'
+> {
+  const { Blob, File, webidl, blob, file } = createBlobClasses();
   for (const [name, value] of [
     ['Blob', Blob],
     ['File', File],
@@ -613,7 +626,7 @@ function installBlobGlobals(): Pick<ReturnType<typeof createBlobClasses>, 'webid
     });
     nodeBuffer[name] = value;
   }
-  return { webidl, blob };
+  return { webidl, blob, file };
 }
 
 /** A rejection isolated-vm found unhandled after the microtask checkpoint (a copy of the reason). */

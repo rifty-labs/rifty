@@ -15,6 +15,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { markTransferMode } from '@riftydev/io/transfer-mode';
 import { invalidArgType } from '../internal/node-received.ts';
 import { Buffer, type Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -110,6 +111,8 @@ export class FileHandle extends EventEmitter {
     super();
     this.#fd = fd;
     unclosed.register(this, fd, this);
+    // Node's `FileHandle` is transferable, not cloneable (read by the isolate guest's structuredClone).
+    markTransferMode(this, false, true);
   }
 
   // TODO(backlog: runtime-js/fs-filehandle-named-gaps)

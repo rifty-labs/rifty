@@ -1,12 +1,19 @@
 export interface ProxyIdentity {
   isProxy(value: unknown): boolean;
   record(value: object, isProxy: boolean): void;
+  /** A guest Proxy's target (`null` once revoked: V8 reads `[[ProxyTarget]]`); else `undefined`. */
+  targetOf(value: unknown): object | null | undefined;
   wrap<T extends object>(target: T, handler: ProxyHandler<T>): T;
 }
 
 /** Self-contained: the same bootstrap also runs inside a fresh QuickJS realm. */
 export function createProxyIdentity(): ProxyIdentity {
   const kinds = new WeakMap<object, boolean>();
+  // Weakly: a revoked Proxy kept alive must not keep its target (V8 drops `[[ProxyTarget]]`).
+  const targets = new WeakMap<object, WeakRef<object>>();
+  const WeakRefCtor = WeakRef;
+  const deref = WeakRef.prototype.deref;
+  const isArray = Array.isArray;
   const Original = globalThis.Proxy;
   const apply = Reflect.apply;
   const construct = Reflect.construct;
@@ -19,6 +26,7 @@ export function createProxyIdentity(): ProxyIdentity {
     apply(original, self, args) {
       const pair = apply(original, self, args) as { proxy: object; revoke: () => void };
       record(pair.proxy, true);
+      apply(set, targets, [pair.proxy, new WeakRefCtor(args[0] as object)]);
       return pair;
     },
   });
@@ -30,6 +38,7 @@ export function createProxyIdentity(): ProxyIdentity {
     construct(original, args, newTarget) {
       const proxy = construct(original, args, newTarget) as object;
       record(proxy, true);
+      apply(set, targets, [proxy, new WeakRefCtor(args[0] as object)]);
       return proxy;
     },
   });
@@ -41,6 +50,17 @@ export function createProxyIdentity(): ProxyIdentity {
       );
     },
     record,
+    targetOf(value: unknown): object | null | undefined {
+      const ref = apply(get, targets, [value]) as WeakRef<object> | undefined;
+      if (ref === undefined) return undefined;
+      // `IsArray` throws on a revoked Proxy and runs no trap on a live one.
+      try {
+        isArray(value);
+      } catch {
+        return null;
+      }
+      return apply(deref, ref, []) as object;
+    },
     wrap<T extends object>(target: T, handler: ProxyHandler<T>): T {
       return new Original(target, handler);
     },
