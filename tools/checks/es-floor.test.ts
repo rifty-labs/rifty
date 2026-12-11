@@ -262,6 +262,11 @@ describe('shipped ES2022 floor', () => {
       'Atomics.waitAsync',
     );
     expect(violations(`${source} wait(words, 0, 0);`).join('\n')).toContain('Atomics.waitAsync');
+    // esbuild's minified bundle linker rewrites function-local `const` to single-init `let`.
+    const minifiedLet = `function f(words){let n=Atomics,w=n.waitAsync,b=typeof w=="function"?w.bind(n):null;return b?.(words,0,0)}`;
+    expect(violations(minifiedLet)).toEqual([]);
+    const mutatedLet = `function f(words){let n=Atomics,w=n.waitAsync;({w}={w:()=>{}});let b=typeof w=="function"?w.bind(n):null;return b?.(words,0,0)}`;
+    expect(violations(mutatedLet).join('\n')).toContain('Atomics.waitAsync');
   });
 
   it('checks the real ring wrapper before and after removing its local guard', () => {
@@ -588,26 +593,55 @@ describe('shipped ES2022 floor', () => {
       'var U = class { [Symbol.dispose]() { return this.dispose(); } }, S = Symbol.dispose ?? Symbol.for("Symbol.dispose");';
     const qjsCtxMem =
       'class Q { dispose() { return this.scope.dispose(); } [Symbol.dispose]() { return this.dispose(); } consumeJSCharPointer(p) { return p; } }';
-    const qjsOrigin =
-      '../../../node_modules/.pnpm/quickjs-emscripten-core@0.32.0/node_modules/quickjs-emscripten-core/dist/chunk-V2S4ZYJR.mjs';
+    const qjsLifetimeOrigin =
+      '../../../../node_modules/.pnpm/quickjs-emscripten-core@0.32.0/node_modules/quickjs-emscripten-core/src/lifetime.ts';
+    const qjsContextOrigin =
+      '../../../../node_modules/.pnpm/quickjs-emscripten-core@0.32.0/node_modules/quickjs-emscripten-core/src/context.ts';
     const qjsInput =
       'node_modules/.pnpm/quickjs-emscripten-core@0.32.0/node_modules/quickjs-emscripten-core/dist/chunk-V2S4ZYJR.mjs';
 
-    // Exact playground bundle with exact sourcemap origin passes once per site.
+    // Exact playground shared worker chunk with exact chained sourcemap origins passes once per site.
     expect(
       bundleViolations(
-        'apps/playground/dist/assets/quickjs-kernel-worker-host-abc.js',
+        'apps/playground/dist/assets/chunk-ABC123.js',
         `${qjsUsing}\n${qjsCtxMem}`,
         () =>
           JSON.stringify({
             version: 3,
-            sources: [qjsOrigin],
-            sourcesContent: [`${qjsUsing}\n${qjsCtxMem}`],
+            sources: [qjsLifetimeOrigin, qjsContextOrigin],
+            sourcesContent: [qjsUsing, qjsCtxMem],
             names: [],
-            mappings: 'AAAA;AACA',
+            mappings: 'AAAA;ACAA',
           }),
       ),
     ).toEqual([]);
+
+    // Old Vite per-worker bundle name or mismatched QuickJS source file is rejected.
+    expect(
+      bundleViolations(
+        'apps/playground/dist/assets/quickjs-kernel-worker-host-abc.js',
+        qjsUsing,
+        () =>
+          JSON.stringify({
+            version: 3,
+            sources: [qjsLifetimeOrigin],
+            sourcesContent: [qjsUsing],
+            names: [],
+            mappings: 'AAAA',
+          }),
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
+    expect(
+      bundleViolations('apps/playground/dist/assets/chunk-ABC123.js', qjsCtxMem, () =>
+        JSON.stringify({
+          version: 3,
+          sources: [qjsLifetimeOrigin],
+          sourcesContent: [qjsCtxMem],
+          names: [],
+          mappings: 'AAAA',
+        }),
+      ).join('\n'),
+    ).toContain('Symbol.dispose');
 
     // Exact workbench asset chunk with recorded .bundle-inputs.json passes once per site.
     expect(
