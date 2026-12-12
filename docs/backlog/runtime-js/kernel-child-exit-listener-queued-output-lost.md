@@ -71,6 +71,11 @@ Order: main, eba, head, head, repair, main, repair, eba. Excluded three repair b
 at load ≥24. The deterministic loss after drain is fixed (fault family `emits a late diagnostic
 once …`). Reports arriving after terminal delivery and the winner of the status race remain open.
 
+R3, separate quiet window on the full `a071c5d30` head. Same real COI spawn, 10 per mode
+per block. Reports plain / Worker 9 / 9 (load 18.21–22.45) and 9 / 10 (17.72–16.01),
+totals 18 / 19 out of 20. Status 1 in 0 / 0. All listener output arrived. The last row of the
+interleaved table isolates the repair on `7228ee29f`. Neither frequency is an oracle.
+
 **Closes it:** a natural end posts its request only after the microtask drain that follows the
 listeners, as Node; acceptance includes the queued line, that throw's report and its status 1.
 

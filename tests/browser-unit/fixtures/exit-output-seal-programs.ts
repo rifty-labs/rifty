@@ -144,7 +144,7 @@ child.on('close', (code) => {
   const listener = 'exit listener err ' + code + '\\n';
   const report = err.slice(listener.length);
   console.log('stderr listener line: ' + (err.startsWith(listener) && !report.includes(listener)));
-  console.log('fatal report: ' + report.includes('Error: ' + process.argv[2]));
+  console.log('fatal report: ' + (report.split('Error: ' + process.argv[2]).length === 2));
   console.log('code=' + code);
 });
 `;

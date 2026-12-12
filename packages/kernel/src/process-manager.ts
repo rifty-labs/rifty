@@ -707,8 +707,9 @@ export class ProcessManager {
       #terminalFinishing = false;
       #terminalScheduled = false;
       #terminalAbandoned = false;
-      #cutStarted = false;
-      #terminalDiagnostic: Uint8Array | null = null;
+      #cut: 'open' | 'waiting' | 'started' = 'open';
+      #stopRequested = false;
+      readonly #terminalDiagnostics: Uint8Array[] = [];
 
       constructor() {
         super();
@@ -796,7 +797,7 @@ export class ProcessManager {
           } else if (frame.kind === 'control:self-signal' && frame.signal === 'SIGUSR2') {
             manager.killRecordTree(record, frame.signal);
           } else if (frame.kind === 'control:self-exit') {
-            this._settleAfterStdio(frame.code);
+            this._transition({ kind: 'exit', code: frame.code, cause: 'natural' });
           } else {
             manager.failRecord(record, 1);
           }
@@ -899,18 +900,19 @@ export class ProcessManager {
         const outcome = { kind: 'signal', signal } satisfies WorkerTerminalOutcome;
         if (!this._acceptOutcome(outcome)) return false;
         if (signal === 'SIGKILL') {
+          this._killPendingCut();
           this._startOutputCut();
-          this._stopWriter();
         } else if (afterDescendants === undefined) {
           this._startOutputCut();
         } else {
+          this.#cut = 'waiting';
           void afterDescendants.then(() => {
             if (
               manager.isLive(record) &&
               this.#terminalOutcome === outcome &&
               !this.#terminalFinishing
             ) {
-              this._startOutputCut();
+              this._startOutputCut('descendants');
             }
           });
         }
@@ -919,12 +921,12 @@ export class ProcessManager {
       _fail(code: number): boolean {
         return this._transition({ kind: 'exit', code, cause: 'failure' });
       }
-      _settleAfterStdio(code: number): void {
+      _sealedExit(code: number): void {
         if (
           !this._transition({ kind: 'exit', code, cause: 'natural' }) &&
           this.#terminalOutcome !== null
         ) {
-          this._startOutputCut();
+          this._startOutputCut('peer-close');
         }
       }
       _peerFail(error: Error): boolean {
@@ -956,22 +958,23 @@ export class ProcessManager {
         }
         if (!outputSealedByChild) {
           if (this.#terminalOutcome === null) return this._peerFail(error);
-          this._startOutputCut();
+          this._startOutputCut('peer-close');
           this._interruptWriter();
           return true;
         }
         if (this.#terminalOutcome !== null) {
-          this._startOutputCut();
+          this._startOutputCut('peer-close');
           return true;
         }
         return this._transition({ kind: 'peererror', error });
       }
       _failStdioProtocol(error: Error): void {
-        if (!manager.isLive(record) || this.#terminalFinishing) return;
+        // A synchronous interruption and its cut waiter can both observe the same failure.
+        if (!manager.isLive(record) || this.#terminalFinishing || this.#terminalAbandoned) return;
         this._queueTerminalDiagnostic(`${error.message}\n`);
         const current = this.#terminalOutcome;
         if (current?.kind === 'signal' || current?.kind === 'peererror') {
-          this._abandonTerminal();
+          this._abandonTerminal(true);
           return;
         }
         const failure: WorkerTerminalOutcome = {
@@ -982,7 +985,7 @@ export class ProcessManager {
         };
         record.terminationRequested = true;
         this.#terminalOutcome = failure;
-        this._abandonTerminal();
+        this._abandonTerminal(true);
       }
       _transition(outcome: WorkerTerminalOutcome): boolean {
         if (!this._acceptOutcome(outcome)) return false;
@@ -996,9 +999,12 @@ export class ProcessManager {
         this.#terminalOutcome = outcome;
         return true;
       }
-      _workerError(message: string): void {
+      _workerError(message: string, invalidOutput?: { readonly report: string }): void {
         if (!manager.isLive(record) || this.#terminalFinishing) return;
-        this._queueTerminalDiagnostic(message);
+        // Later frames observe the same broken state. An independent global error still counts.
+        const report = invalidOutput && this.#terminalAbandoned ? invalidOutput.report : message;
+        if (!report) return;
+        this._queueTerminalDiagnostic(report);
         // The last chunk can already have scheduled the finish. No further drain will flush it.
         if (this.#outputDrained || this.#terminalAbandoned) {
           this._emitTerminalDiagnostic();
@@ -1017,12 +1023,17 @@ export class ProcessManager {
             error: new Error(message.trimEnd() || 'Worker terminated by an uncaught error'),
           };
         }
-        this._startOutputCut();
+        // The spawn boundary already attached the invalid-state diagnostic to this report.
+        if (invalidOutput) this._abandonTerminal(true);
+        else this._startOutputCut();
       }
       _killPendingCut(): boolean {
-        if (!this.#cutStarted || this.#outputDrained || this.#terminalAbandoned) return false;
+        if (this.#stopRequested || this.#outputDrained || this.#terminalAbandoned) return false;
         if (!manager.isLive(record) || this.#terminalFinishing) return false;
-        this._stopWriter();
+        // A routed request can arrive during the descendant barrier. Only the physical owner
+        // admits the stop. Execute it once, after admission to the output cut closes.
+        this.#stopRequested = true;
+        if (this.#cut === 'started') this._stopWriter();
         return true;
       }
       _stopWriter(): void {
@@ -1038,15 +1049,19 @@ export class ProcessManager {
           this._failStdioProtocol(error instanceof Error ? error : new Error(String(error)));
         }
       }
-      _startOutputCut(): void {
-        if (this.#cutStarted || this.#terminalAbandoned) return;
-        this.#cutStarted = true;
+      _startOutputCut(release?: 'descendants' | 'peer-close'): void {
+        if (this.#cut === 'started' || this.#terminalAbandoned) return;
+        // Neither a self-exit nor a global error proves that descendant callbacks finished.
+        if (this.#cut === 'waiting' && !release) return;
+        this.#cut = 'started';
         let cut: ReturnType<typeof cutWorkerOutput>;
         try {
           cut = cutWorkerOutput(spawnResult.spec.outputState);
         } catch (error) {
           this._failStdioProtocol(error instanceof Error ? error : new Error(String(error)));
           return;
+        } finally {
+          if (this.#stopRequested) this._stopWriter();
         }
         if (!(cut instanceof Promise)) {
           this._applyOutputTargets(cut);
@@ -1068,8 +1083,8 @@ export class ProcessManager {
         }
         this.#outputReceiver.cut(targets);
       }
-      _abandonTerminal(): void {
-        if (!manager.isLive(record) || this.#terminalFinishing) {
+      _abandonTerminal(protocolReported = false): void {
+        if (!manager.isLive(record) || this.#terminalFinishing || this.#terminalAbandoned) {
           return;
         }
         this.#terminalAbandoned = true;
@@ -1077,22 +1092,22 @@ export class ProcessManager {
         try {
           abandonWorkerOutput(spawnResult.spec.outputState);
         } catch (error) {
-          this._queueTerminalDiagnostic(
-            `${error instanceof Error ? error.message : String(error)}\n`,
-          );
+          if (!protocolReported)
+            this._queueTerminalDiagnostic(
+              `${error instanceof Error ? error.message : String(error)}\n`,
+            );
         }
         this._emitTerminalDiagnostic();
         this._scheduleTerminalFinish();
       }
       _queueTerminalDiagnostic(message: string): void {
-        if (this.#terminalDiagnostic !== null) return;
-        this.#terminalDiagnostic = STDERR_ENCODER.encode(message);
+        this.#terminalDiagnostics.push(STDERR_ENCODER.encode(message));
       }
       _emitTerminalDiagnostic(): boolean {
-        const diagnostic = this.#terminalDiagnostic;
-        if (diagnostic === null) return false;
-        this.#terminalDiagnostic = null;
-        this.#stderrReadable.push(diagnostic);
+        if (this.#terminalDiagnostics.length === 0) return false;
+        while (this.#terminalDiagnostics.length) {
+          this.#stderrReadable.push(this.#terminalDiagnostics.shift()!);
+        }
         return true;
       }
       _finishTerminalIfDrained(): void {
@@ -1102,8 +1117,7 @@ export class ProcessManager {
         }
         const diagnosticEmitted = this._emitTerminalDiagnostic();
         // Worker.terminate() subscribes to 'exit' after kill() returns (#759).
-        const killed = outcome.kind === 'signal' && outcome.signal === 'SIGKILL';
-        if (!killed && !this.#outputProjected && !diagnosticEmitted) {
+        if (!this.#stopRequested && !this.#outputProjected && !diagnosticEmitted) {
           this._finishTerminal(outcome);
           return;
         }
@@ -1291,7 +1305,7 @@ export class ProcessManager {
     handle._startIpc();
 
     spawnResult.onExit((code) => {
-      handle._settleAfterStdio(code);
+      handle._sealedExit(code);
     });
 
     // Surface `messageerror` events on the handle so callers don't have
@@ -1303,8 +1317,8 @@ export class ProcessManager {
     // A worker error that escaped worker-entry's try/catch left no child-side
     // stack. The handle appends the parent diagnostic only after all attested
     // child output, then schedules terminal delivery behind local Readable flow.
-    spawnResult.onUncaughtError((message) => {
-      handle._workerError(message);
+    spawnResult.onUncaughtError((message, _sealed, invalidOutput) => {
+      handle._workerError(message, invalidOutput);
     });
 
     return handle;
@@ -1333,9 +1347,8 @@ export class ProcessManager {
   kill(pid: number, signal = 'SIGTERM', realmEnding = false): boolean {
     if (realmEnding) this.realmEnding = true;
     const record = this.table.get(pid); // ADR-0347: manager confirms settlement; handles admit once.
-    // After an accepted outcome the answer is the ack; a SIGKILL still ends a started cut a dead writer
-    // strands. TODO(backlog: kernel/sigkill-escalation-after-accepted-outcome): the status stays the
-    // accepted one, and a cut not yet started (remote descendants pending) cannot be escalated.
+    // TODO(backlog: kernel/sigkill-escalation-after-accepted-outcome): escalation stops the
+    // writer after the descendant barrier but preserves the accepted end.
     if (record) return this.killRecordTree(record, signal) || record.terminationRequested;
     const route = this.forwardedRoutes.get(pid);
     if (route === undefined) return false;
@@ -1343,7 +1356,7 @@ export class ProcessManager {
       return true;
     const owner = this.physicalOwnerHandle(route.ownerPid, route.ownerRoute);
     if (!owner?.controlKill?.(pid, signal, this.hostEnds(route.ownerPid, route.ownerRoute))) {
-      return false;
+      return route.killRequested !== null;
     }
     route.killRequested = signal;
     return true;

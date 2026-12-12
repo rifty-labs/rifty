@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decodeIpcFrame } from '../src/process-control-frame.ts';
-import { ProcessManager, type WorkerProcessHandle } from '../src/process-manager.ts';
+import {
+  DESCENDANT_SETTLEMENT_DEADLINE_MS,
+  ProcessManager,
+  type WorkerProcessHandle,
+} from '../src/process-manager.ts';
 import { markRealmExiting } from '../src/shared-globals.ts';
 import {
   type WorkerLike,
@@ -994,34 +998,306 @@ describe('Worker terminal drain fault matrix', () => {
     expect(observed.events).toEqual(['stdout:A', 'exit:3/null', 'close:3/null']);
   });
 
-  it.each(['remote', 'forwarded'])(
-    'relays SIGKILL once after SIGTERM for a %s PID',
-    async (route) => {
-      const subject = spawnSubject(new BoundaryWorker());
-      const { manager, handle, init } = subject;
-      const pid =
-        route === 'remote'
-          ? manager.reserveRemoteProcess('node', handle.pid, '/workspace', handle.pid)
-          : 41;
-      if (route === 'forwarded')
-        manager.reserveForwardedProcess(pid, 'node', handle.pid, '/workspace', handle.pid);
-      manager.commitRemoteProcess(pid, handle.pid);
-      const signals: string[] = [];
-      const seen = new Promise<void>((resolve) => {
-        init.spec.stdio.ipc.onmessage = ({ data }) => {
-          if (data.kind === 'ipc:message') resolve();
-          else signals.push(data.signal);
-        };
+  // The route can attest posting, not when the receiving manager starts its cut. A grandchild
+  // holds that cut back. Use real control frames in both directions and a committed prefix in flight.
+  for (const route of ['remote', 'forwarded']) {
+    for (const timing of ['before', 'across', 'after', 'none']) {
+      it(`${route} SIGKILL ${timing} the descendant barrier stops only once`, async () => {
+        const host = spawnSubject(new BoundaryWorker());
+        const root = host.manager;
+        const pm = new ProcessManager();
+        const localRoot = spawnSubject(new BoundaryWorker(), true, pm);
+        const target = spawnSubject(new BoundaryWorker(), true, pm, localRoot.handle.pid);
+        const observed = outputEvents(target);
+        const pid = target.handle.pid;
+        const owner = host.handle.pid;
+        if (route === 'remote')
+          expect(root.reserveRemoteProcess('node', owner, '/', owner)).toBe(pid);
+        else root.reserveForwardedProcess(pid, 'node', owner, '/', owner);
+        root.commitRemoteProcess(pid, owner);
+        const grand = pm.reserveRemoteProcess('grand', pid, '/', pid);
+        pm.commitRemoteProcess(grand, pid);
+        const release = await writeChildInFlight(target, 'stdout', 'A');
+        writeChild(target, 'stderr', 'B');
+        const words = new Int32Array(target.init.spec.outputState);
+        Atomics.store(words, 1, 2);
+        const controls: string[] = [];
+        async function relay(...signals: string[]) {
+          const received = new Promise<void>((resolve) => {
+            host.init.spec.stdio.ipc.onmessage = ({ data }) => {
+              if (data.kind === 'ipc:message') return resolve();
+              controls.push(data.signal);
+              pm.kill(data.pid, data.signal, data.cascade);
+            };
+          });
+          for (const signal of signals) expect(root.kill(pid, signal)).toBe(true);
+          host.handle.send('through');
+          await received;
+        }
+        await relay('SIGTERM', 'SIGTERM');
+        if (timing === 'before' || timing === 'across') await relay('SIGKILL');
+        expect(Atomics.load(words, 0)).toBe(0);
+        expect(target.worker.terminate).not.toHaveBeenCalled();
+        pm.settleRemoteProcess(grand, pid, null, 'SIGTERM');
+        await relay();
+        expect(Atomics.load(words, 0)).not.toBe(0);
+        if (timing === 'after' || timing === 'across') await relay('SIGKILL', 'SIGKILL');
+        const forced = timing !== 'none';
+        expect(controls).toEqual(forced ? ['SIGTERM', 'SIGKILL'] : ['SIGTERM']);
+        expect.soft(target.worker.terminate).toHaveBeenCalledTimes(Number(forced));
+        expect.soft(Atomics.load(words, 1)).toBe(forced ? 0 : 2);
+        if (Atomics.load(words, 1)) {
+          Atomics.store(words, 1, 0);
+          Atomics.notify(words, 1);
+        }
+        release();
+        await observed.closed;
+        expect(observed.events).toEqual([
+          'stdout:A',
+          'stderr:B',
+          'exit:null/SIGTERM',
+          'close:null/SIGTERM',
+        ]);
+        root.settleRemoteProcess(pid, owner, null, 'SIGTERM');
+        host.handle.kill();
+        localRoot.handle.kill();
       });
-      for (const sig of ['SIGTERM', 'SIGTERM', 'SIGKILL', 'SIGKILL'])
-        expect(manager.kill(pid, sig)).toBe(true);
-      handle.send('through');
-      await seen;
-      manager.settleRemoteProcess(pid, handle.pid, null, 'SIGTERM');
-      handle.kill();
-      expect(signals).toEqual(['SIGTERM', 'SIGKILL']);
+    }
+  }
+
+  it.each([true, false])(
+    'acknowledges a forwarded PID at owner exit only if previously accepted: %s',
+    async (accepted) => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const { handle, manager } = subject;
+      const obs = outputEvents(subject);
+      manager.reserveForwardedProcess(41, 'node', handle.pid, '/', handle.pid);
+      manager.commitRemoteProcess(41, handle.pid);
+      if (accepted) expect(manager.kill(41, 'SIGTERM')).toBe(true);
+      let ack: boolean | undefined;
+      handle.on('exit', () => {
+        ack = manager.kill(41, 'SIGKILL');
+        manager.settleRemoteProcess(41, handle.pid, null, 'SIGTERM');
+      });
+      await selfExit(subject, 0);
+      await obs.closed;
+      expect(ack).toBe(accepted);
+      expect(manager.kill(41, 'SIGKILL')).toBe(false);
     },
   );
+
+  for (const first of ['SIGKILL', 'SIGTERM']) {
+    for (const released of [false, true]) {
+      it(`one stop admission during ${first} drain, released=${released}`, async () => {
+        const subject = spawnSubject(new BoundaryWorker());
+        const { manager, handle, worker } = subject;
+        const obs = outputEvents(subject);
+        const release = await writeChildInFlight(subject, 'stdout', 'A');
+        writeChild(subject, 'stderr', 'B');
+        const words = new Int32Array(subject.init.spec.outputState);
+        Atomics.store(words, 1, 2);
+        if (released) markRealmExiting(true);
+        try {
+          if (first === 'SIGTERM') expect(handle.kill(first)).toBe(true);
+          expect(handle.kill('SIGKILL')).toBe(true);
+          expect.soft(handle.kill('SIGKILL')).toBe(false);
+          expect(manager.kill(handle.pid, 'SIGKILL')).toBe(true);
+          expect(handle.kill('SIGTERM')).toBe(false);
+          expect(worker.terminate).toHaveBeenCalledTimes(released ? 0 : 1);
+          expect(Atomics.load(words, 1)).toBe(released ? 2 : 0);
+          expect(obs.events).toEqual([]);
+        } finally {
+          if (released) markRealmExiting(false);
+        }
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        release();
+        await obs.closed;
+        expect(obs.events).toEqual([
+          'stdout:A',
+          'stderr:B',
+          `exit:null/${first}`,
+          `close:null/${first}`,
+        ]);
+      });
+    }
+  }
+
+  for (const intervening of ['error', 'self-exit', 'none']) {
+    for (const deadline of [false, true]) {
+      it(`defers one escalation through ${intervening} until descendant settlement, deadline=${deadline}`, async () => {
+        const subject = spawnSubject(new BoundaryWorker());
+        const { handle, worker, manager } = subject;
+        const observed = outputEvents(subject);
+        const pid = manager.reserveRemoteProcess('grand', handle.pid, '/', handle.pid);
+        manager.commitRemoteProcess(pid, handle.pid);
+        const release = await writeChildInFlight(subject, 'stdout', 'A');
+        const words = new Int32Array(subject.init.spec.outputState);
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+          expect(handle.kill('SIGTERM')).toBe(true);
+          expect(handle.kill('SIGKILL')).toBe(true);
+          if (intervening === 'error') worker.fireError('Uncaught Error: before settlement');
+          if (intervening === 'self-exit') await selfExit(subject, 3);
+          expect(worker.terminate).not.toHaveBeenCalled();
+          expect(Atomics.load(words, 0)).toBe(0);
+          writeChild(subject, 'stderr', 'B');
+          Atomics.store(words, 1, 2);
+          if (!deadline) manager.settleRemoteProcess(pid, handle.pid, null, 'SIGTERM');
+          await vi.advanceTimersByTimeAsync(deadline ? DESCENDANT_SETTLEMENT_DEADLINE_MS : 0);
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(worker.terminate).toHaveBeenCalledTimes(1);
+        expect(Atomics.load(words, 1)).toBe(0);
+        expect(observed.events).toEqual([]);
+        release();
+        await observed.closed;
+        expect(observed.events).toEqual([
+          'stdout:A',
+          'stderr:B',
+          ...(intervening === 'error' ? ['stderr:Uncaught Error: before settlement\n'] : []),
+          ...(deadline ? [`stderr:${settlementWarning(handle.pid)}\n`] : []),
+          'exit:null/SIGTERM',
+          'close:null/SIGTERM',
+        ]);
+      });
+    }
+  }
+
+  it.each(['close', 'exit'])(
+    'a sealed peer %s bypasses the descendant barrier with one pending escalation',
+    async (end) => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const { handle, worker, manager } = subject;
+      const observed = outputEvents(subject);
+      const pid = manager.reserveRemoteProcess('grand', handle.pid, '/', handle.pid);
+      manager.commitRemoteProcess(pid, handle.pid);
+      const release = await writeChildInFlight(subject, 'stdout', 'A');
+      expect(handle.kill('SIGTERM')).toBe(true);
+      expect(handle.kill('SIGKILL')).toBe(true);
+      if (end === 'exit') {
+        expect(sealWorkerOutput(subject.init.spec.outputState)).toBe(true);
+        worker.fire('message', attestedExit(worker, 0));
+      } else {
+        const target = { postMessage: vi.fn(), close: vi.fn() };
+        installWorkerPeerCloseAttestation(target, subject.init.spec);
+        const seen = new Promise<void>((resolve) =>
+          handle.ports.ipc.addEventListener('message', ({ data }) => {
+            if (data.kind === 'control:peer-closing') resolve();
+          }),
+        );
+        target.close();
+        await seen;
+      }
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+      release();
+      await observed.closed;
+      expect(observed.events).toEqual(['stdout:A', 'exit:null/SIGTERM', 'close:null/SIGTERM']);
+    },
+  );
+
+  function settlementWarning(pid: number): string {
+    return `Worker PID ${pid} did not report descendant settlement within ${DESCENDANT_SETTLEMENT_DEADLINE_MS}ms; terminating it physically`;
+  }
+
+  for (const timeout of [false, true]) {
+    for (const report of ['independent', 'same text', 'absent']) {
+      it(`orders the Worker report (${report}) after settlement, timeout=${timeout}`, async () => {
+        const subject = spawnSubject(new BoundaryWorker());
+        const { handle, manager, worker } = subject;
+        const obs = outputEvents(subject);
+        const pid = manager.reserveRemoteProcess('grand', handle.pid, '/', handle.pid);
+        manager.commitRemoteProcess(pid, handle.pid);
+        const release = await writeChildInFlight(subject, 'stdout', 'A');
+        writeChild(subject, 'stderr', 'B');
+        const warning = settlementWarning(handle.pid);
+        const message = report === 'same text' ? warning : 'Uncaught Error: late';
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+          expect(handle.kill('SIGTERM')).toBe(true);
+          if (!timeout) manager.settleRemoteProcess(pid, handle.pid, null, 'SIGTERM');
+          await vi.advanceTimersByTimeAsync(DESCENDANT_SETTLEMENT_DEADLINE_MS);
+        } finally {
+          vi.useRealTimers();
+        }
+        expect(Atomics.load(new Int32Array(subject.init.spec.outputState), 0)).not.toBe(0);
+        if (report !== 'absent') {
+          handle.stderr().on('data', () => worker.fireError('reentrant'));
+          worker.fireError(message);
+          worker.fireError('repeat');
+        }
+        release();
+        await obs.closed;
+        expect(obs.events).toEqual([
+          'stdout:A',
+          'stderr:B',
+          ...(timeout ? [`stderr:${warning}\n`] : []),
+          ...(report === 'absent' ? [] : [`stderr:${message}\n`]),
+          'exit:null/SIGTERM',
+          'close:null/SIGTERM',
+        ]);
+      });
+    }
+  }
+
+  for (const kind of [
+    'invalid active',
+    'broken during wait',
+    'bad count',
+    'bad control seal',
+    'intact',
+  ]) {
+    it(`reports a forced cut failure once through reentry: ${kind}`, async () => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const obs = outputEvents(subject);
+      const { handle, manager } = subject;
+      const words = new Int32Array(subject.init.spec.outputState);
+      handle.stderr().on('data', () => manager.kill(handle.pid, 'SIGKILL'));
+      const first = kind === 'invalid active' ? 'SIGKILL' : 'SIGTERM';
+      Atomics.store(words, 1, first === 'SIGKILL' ? 99 : 1);
+      if (first === 'SIGTERM') expect(handle.kill(first)).toBe(true);
+      if (kind === 'broken during wait') Atomics.store(words, 0, 3);
+      if (kind === 'bad count') Atomics.store(words, 2, -1);
+      if (kind === 'bad control seal') Atomics.store(words, 6, 2);
+      expect(handle.kill('SIGKILL')).toBe(true);
+      await obs.closed;
+      const diagnostics = obs.events.filter((e) => e.startsWith('stderr:'));
+      const diagnostic = {
+        'invalid active': 'has invalid active value 99',
+        'broken during wait': 'is broken after an order witness post failure',
+        'bad count': 'has invalid committed counts -1/0',
+        'bad control seal': 'has invalid control seal 2',
+        intact: null,
+      }[kind];
+      expect(diagnostics).toEqual(diagnostic ? [`stderr:Worker output state ${diagnostic}\n`] : []);
+      expect(obs.events.slice(-2)).toEqual([`exit:null/${first}`, `close:null/${first}`]);
+    });
+  }
+
+  for (const first of ['global', 'frame', 'kill'] as const) {
+    it(`a broken state reported by ${first} stays loud once with repeated frames`, async () => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const { worker, handle, init } = subject;
+      const obs = outputEvents(subject);
+      const broken = 'Worker output state is broken after an order witness post failure\n';
+      Atomics.store(new Int32Array(init.spec.outputState), 0, 3);
+      if (first === 'kill') {
+        expect(handle.kill('SIGKILL')).toBe(true);
+        expect.soft(worker.terminate).toHaveBeenCalledTimes(1);
+      }
+      if (first === 'global') worker.fireError('Uncaught Error: real');
+      worker.fire('message', {});
+      worker.fire('message', {});
+      worker.fireError('Uncaught Error: real');
+      await obs.closed;
+      const status = first === 'kill' ? 'null/SIGKILL' : '1/null';
+      const errors =
+        first === 'global'
+          ? [`stderr:Uncaught Error: real\n${broken}`]
+          : [`stderr:${broken}`, ...(first === 'frame' ? ['stderr:Uncaught Error: real\n'] : [])];
+      expect(obs.events).toEqual([...errors, `exit:${status}`, `close:${status}`]);
+    });
+  }
 
   it('reports the child seal on the public uncaught-error subscription', () => {
     const worker = new BoundaryWorker();
