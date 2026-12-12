@@ -30,6 +30,7 @@ import {
   isSandboxToolchainRealm,
   isSandboxToolchainResidentTransitionActive,
 } from './internal/sandbox-toolchain-realm.ts';
+import { installSymbolDisposePolyfill } from './internal/symbol-dispose-polyfill.ts';
 import {
   composeRuntimeWorkerFs,
   setRuntimeWorkerModuleInvalidation,
@@ -51,6 +52,7 @@ const selectedVmEngine = startup.vmEngine;
 if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 
 installRealmStackHook();
+installSymbolDisposePolyfill();
 installProcessGlobals();
 installTimerGlobals();
 installWebGlobals();
