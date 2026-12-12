@@ -1,4 +1,5 @@
 import { expect, it } from 'vitest';
+import { installAbortSignalPatch } from '../../../../packages/io/src/index.ts';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 
@@ -27,18 +28,22 @@ async function parity(body: string, expected: string, guest = expected) {
 }
 
 it('retires an immediately cancelled refused exchange without a late socket error', async () => {
+  installAbortSignalPatch();
   await parity(
     `
     const https=require('https'), server=http.createServer(), port=await listen(server);
     await new Promise(r=>server.close(r));
-    for(const mode of ['abort','signal']) {
-      const ac=new AbortController(); ac.abort();
-      const req=https.get({host,port,signal:mode==='signal'?ac.signal:undefined});
+    for(const mode of ['abort','signal','stopper']) {
+      const ac=new AbortController();
+      if(mode==='signal') ac.abort();
+      if(mode==='stopper') ac.signal.addEventListener('abort',e=>e.stopImmediatePropagation());
+      const req=https.get({host,port,signal:mode==='abort'?undefined:ac.signal});
       const events=[];
       req.on('socket',()=>events.push('socket')).on('error',e=>events.push(e.code))
          .on('abort',()=>events.push('abort')).on('close',()=>events.push('close'));
       const closed=new Promise(r=>req.on('close',r));
       if(mode==='abort')req.abort();
+      if(mode==='stopper')ac.abort();
       await closed;
       // Drain the deferred connect failure behind a real subsequent request.
       const next=http.createServer((q,s)=>s.end()), nextPort=await listen(next);
@@ -47,7 +52,7 @@ it('retires an immediately cancelled refused exchange without a late socket erro
       console.log(events.join(','),https.globalAgent.totalSocketCount);
     }
   `,
-    'close,abort 0\nABORT_ERR,close 0',
+    'close,abort 0\nABORT_ERR,close 0\nABORT_ERR,close 0',
   );
 });
 

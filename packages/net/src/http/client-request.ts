@@ -18,6 +18,7 @@ import {
   deferTick,
   finished,
   normalizeEncoding,
+  resistingOnceOptions,
   unknownEncodingError,
   unpooledFromString,
 } from '@riftydev/io';
@@ -353,7 +354,7 @@ export class ClientRequest extends EventEmitter {
       this.destroy(abortError(s.reason));
     };
     if (s.aborted) return void onAbort();
-    s.addEventListener('abort', onAbort, { once: true });
+    s.addEventListener('abort', onAbort, resistingOnceOptions());
     const drop = (): void => s.removeEventListener('abort', onAbort);
     this.on('error', drop);
     this.on('close', drop);
