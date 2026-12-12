@@ -1,33 +1,46 @@
 ---
 area: runtime-js
 status: draft
-title: "`child_process.fork(modulePath, options)` throws `TypeError: args is not iterable`; Node takes options as the 2nd argument"
+title: child_process.fork(modulePath, options) throws TypeError args is not iterable
 created: 2026-12-11
-why: "Node's signature is `fork(modulePath[, args][, options])`; rifty's `fork(modulePath, args = [], opts = {})` spreads the options object as `args`, so the common two-argument call throws instead of forking"
-sources: [packages/runtime-js/src/builtins/child_process.ts]
+why: Node accepts the 2-argument overload fork(modulePath, options) without an args array; rifty spreads args unconditionally so passing an options object as the second argument throws TypeError
+sources: [docs/public/compat/process.md, packages/runtime-js/src/builtins/child_process.ts]
 code: [packages/runtime-js/src/builtins/child_process.ts]
 ---
 
 ## Context
 
-Found in the PR #763 review (mid-task). `child_process.ts` `fork(modulePath, args = [], opts = {})`
-spreads `[modulePath, ...args]`; no caller normalizes, so an options object (or `null`) as the 2nd
-argument throws `TypeError: args is not iterable` — seen in a Workbench `node -e` child running
-`fork(path.join(__dirname, 'c.js'), { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })`.
-Code marker: `TODO(backlog: …)` at `fork`. Compat `process.md` row «Recursive `spawn('node', …)` /
-`fork()`» ✅ does not name the gap.
+Found during PR #769 stream-object inventory review (`t3/browser-stream-objects-table`, 2026-12-11) on `main` (`5b0b9550e`), against live Node v24.16.0:
 
-Node artifact (v24.16.0, `/home/user/.local/node/node-v24.16.0-linux-x64/bin/node p.js`):
-`p.js` = `fork(join(__dirname,'c.js'), { stdio: ['ignore','ignore','ignore','ipc'] })`,
-`c.js` sends `typeof process.stdout.fd` and disconnects → prints
-`message child stdio=["number"]` then `exit 0` (options honoured, no args).
+```js
+const fs = require('node:fs');
+fs.writeFileSync('k.cjs', 'process.exit(0);');
+const c = require('node:child_process').fork('k.cjs', { silent: true });
+```
 
-Workaround in #763's fixture: `fork(path, [], opts)` (`tests/browser-unit/fixtures/exit-output-seal-programs.ts`).
+| host | result |
+|---|---|
+| Node v24.16.0 | returns `ChildProcess` (`typeof c.stdout === 'object'`) |
+| rifty (in-process) | throws `TypeError: args is not iterable` |
 
-Also differs (code read): `fork(p, 'abc')` — Node throws `ERR_INVALID_ARG_TYPE`, rifty spreads the string into argv.
+With `fork('k.cjs', [], { silent: true })`, rifty returns core stdin, stdout and stderr.
+The #763 review independently reproduced the two-argument failure in a Workbench
+`node -e` child using `fork(path, { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })`.
+On Node the child sent `typeof process.stdout.fd` (`number`), disconnected and exited 0.
+The #763 fixture uses `fork(path, [], opts)` in `tests/browser-unit/fixtures/exit-output-seal-programs.ts`.
+
+The `fork` marker in `child_process.ts` points here. Spreading `[modulePath, ...args]`
+throws for options and `null` and splits a string into arguments (code read).
+Node v24.16.0 checked with a child reporting its argv and disconnecting over IPC.
+Options alone and an explicit `[]`, `null` or `undefined` before options all gave an empty
+argument list and exit 0. The string `'abc'` threw `ERR_INVALID_ARG_TYPE`.
+
+See `docs/public/compat/process.md` (Child stdio and fork IPC ⚠️). The two-argument
+overload is absent from the recursive fork row. The #769 search of backlog, ADRs and
+traps found separate issues for COI IPC hangs and `execArgv` (ADR-0449).
 
 ## Next
 
-Owner runtime-js. Red rows first: parity cells `fork(path, opts)`, `fork(path, null, opts)`,
-`fork(path, 'abc')` vs Node (`fork(path, undefined, opts)` already works: regression cell), then
-follow Node's argument handling.
+Owner runtime-js. A guest passing options without an args array triggers this gap.
+Add failing parity cases first for the options, null and string forms, with explicit
+empty-array and undefined controls, against live Node.
