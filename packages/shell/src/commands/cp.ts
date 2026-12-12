@@ -1,9 +1,10 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, VfsError, basename, joinPath } from '@riftydev/vfs';
+import { type FsStat, VfsError, basename, isAbsolute, joinPath } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 import {
   SHELL_UMASK,
+  canonicalOrNull,
   commandFileSystem,
   displayTarget,
   guardOperands,
@@ -233,7 +234,12 @@ export const cp: ShellCommand = async (args, ctx) => {
   // length >= 2 verified above, so pop() yields the dest and leaves >=1 source.
   const dest = operands[operands.length - 1] as string;
   const sources = operands.slice(0, -1);
-  const destResolved = operandPath(ctx.cwd, dest);
+  // Only the implicit cwd is physical. Keep explicit parent links for same_nameat.
+  // A stale cwd must still let each operand report its own walk error.
+  const cwd = operands.some((p) => p !== '' && !isAbsolute(p))
+    ? (canonicalOrNull(fs, ctx.cwd, true) ?? ctx.cwd)
+    : ctx.cwd;
+  const destResolved = operandPath(cwd, dest);
   const destIsDir =
     typeof destResolved === 'string' &&
     fs.existsSync(destResolved) &&
@@ -249,7 +255,7 @@ export const cp: ShellCommand = async (args, ctx) => {
   const destDir =
     destIsDir && typeof destResolved === 'string' ? fs.realpathSync(destResolved) : destResolved;
   const copies = sources.map((source) => {
-    const sourcePath = operandPath(ctx.cwd, source);
+    const sourcePath = operandPath(cwd, source);
     // TODO(backlog: shell/cp-recursive-dot-source) `src/.` names the contents.
     // Into-directory form: copy as DIR/basename(src). Single-operand dst that is
     // itself a dir also lands inside it (GNU behavior).

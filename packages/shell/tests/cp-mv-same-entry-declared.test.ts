@@ -134,6 +134,16 @@ const CELLS = [
   'cp -r l p/p/l',
   'cp -r p/l p/p',
 
+  // A logical PWD can name a link. Only explicit operand components count for same_nameat.
+  'cd p && cp -r l .',
+  'cd p && cp -r ./l .',
+  'cd p && cp -r l p',
+  'cd p && cp -r l . && echo copied',
+  'cd p && cp -r p/l . && pwd',
+  'cd p && cp -r l p/l',
+  'cd p && cp -rn l .',
+  'cd ld && cp -r lf .',
+
   // Dangling symlink and symlink loop
   'cp dangling dangling',
   'cp dangling .',
@@ -328,6 +338,7 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   'cp -rn l l2': { why: CP_DIAG, row: ok() },
   'cp -rn l l': { why: CP_DIAG, row: ok() },
   'cp -rn l .': { why: CP_DIAG, row: ok() },
+  'cd p && cp -rn l .': { why: CP_DIAG, row: ok() },
   'cp -rn dangling dangling': { why: CP_DIAG, row: ok() },
   'cp -rn l dangling': { why: CP_DIAG, row: ok() },
   'cp -rn d .': { why: CP_DIAG, row: ok() },
@@ -1148,7 +1159,7 @@ describe('recursive copyNode: child same-entry and kind-mismatch errors do not a
 describe('intent-equals-mutated property: every mutated entry is covered by declared intents', () => {
   it('holds for every cp/mv cell in the table (zero undeclared mutations)', async () => {
     for (const command of CELLS) {
-      if (!command.startsWith('cp ') && !command.startsWith('mv ')) continue;
+      if (command.startsWith('ln ')) continue;
       const fs = seedTree();
       const { undeclaredMutations } = await runWithIntentCoverage(command, fs);
       expect(undeclaredMutations, command).toEqual([]);

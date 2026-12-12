@@ -135,7 +135,11 @@ export function displayTarget(source: string, dest: string, destIsDir: boolean):
   return dest.endsWith('/') ? `${dest}${base}` : `${dest}/${base}`;
 }
 
-function canonicalOrNull(fs: LinkResolvingFsSync, path: string, follow: boolean): string | null {
+export function canonicalOrNull(
+  fs: LinkResolvingFsSync,
+  path: string,
+  follow: boolean,
+): string | null {
   try {
     return fs.canonical(path, follow);
   } catch (error) {

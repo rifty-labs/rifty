@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: Extend cp/mv per-operand planOne to cover all refusal reasons so refused operands declare zero mutation intents
 created: 2026-12-11
-why: "121 of 188 same-entry/into-subtree probe cells on main declared `{kind:'copy'|'rename'}` mutation intents while leaving the tree unchanged; PR t3/shell-cp-mv-same-entry seeded `planOne` in `cp.ts`/`mv.ts` for same-entry and `-n`, leaving missing-source, directory-without-`-r`, into-subtree, kind-mismatch, dangling-dest, and workbench mount-point `EPERM` cells still declaring intents on refusal"
+why: "121 of 188 original probe cells declared mutation intents without changing the tree. After #773, into-subtree, kind-mismatch, dangling-destination and Workbench mount-point refusals still declare intents."
 sources: [packages/shell/tests/cp-mv-same-entry-declared.test.ts, packages/workbench/src/workers/cp-mv-same-entry-namespace.test.ts, docs/public/compat/shell.md]
 code: [packages/shell/src/commands/cp.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/rm.ts]
 ---

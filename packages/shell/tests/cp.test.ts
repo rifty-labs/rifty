@@ -137,6 +137,19 @@ it('missing source: stderr "cp: cannot stat ...", exit 1', async () => {
   expect(err()).toBe("cp: cannot stat '/nope.txt': No such file or directory\n");
 });
 
+it('a missing cwd leaves absolute operands usable and failures local to each source', async () => {
+  const fs = seed({ '/src/f': 'F', '/dst/keep': 'K' });
+  const { ctx, err } = makeCtx({ cwd: '/gone/sub' });
+  expect(await cp(['/src/f', '/copy'], ctx)).toBe(0);
+  expect(read(fs, '/copy')).toBe('F');
+  expect(await cp(['', 'missing', '/src/f', '/dst'], ctx)).toBe(1);
+  expect(err()).toBe(
+    "cp: cannot stat '': No such file or directory\n" +
+      "cp: cannot stat '/gone/sub/missing': No such file or directory\n",
+  );
+  expect(read(fs, '/dst/f')).toBe('F');
+});
+
 it('too few operands: usage error, exit 1', async () => {
   // Failure mode: a 0/1-operand call silently succeeding (corrupts && chains).
   seed({});
