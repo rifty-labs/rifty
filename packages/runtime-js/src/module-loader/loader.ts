@@ -418,7 +418,7 @@ function createModuleLoaderCore(
   const defaultRequiredEsm = new Set<string>();
   let childProcessBuiltin: Record<string, unknown> | undefined;
   const resolver = createResolver(vfs, opts);
-  const http = createHttpBuiltins?.(loaderEnvironment(), builtinOverrides);
+  const http = createHttpBuiltins?.(loaderEnvironment());
   let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:child_process') {
@@ -440,7 +440,8 @@ function createModuleLoaderCore(
       loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
       return loaderModuleBuiltin;
     }
-    return http?.(id) ?? loadBuiltinOrThrow(id, builtinOverrides);
+    const source = loadBuiltinOrThrow(id, builtinOverrides);
+    return http && (id === 'node:http' || id === 'node:https') ? http(id, source) : source;
   };
   const cjsInterop = createCjsInteropAuthority({
     registry,

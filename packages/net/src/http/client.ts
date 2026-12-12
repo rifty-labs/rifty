@@ -13,6 +13,7 @@ import { fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
+import { handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
 import { isLoopbackHost } from './loopback.ts';
@@ -156,7 +157,13 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   const headers = headerRecord(out.headers);
   if (isWebSocketUpgradeHeaders(headers)) {
     if (route.kind === 'refused') throw connRefusedError(route.address, route.port);
-    const opts = { url: out.url, headers, emitter: req, isAborted: () => req.destroyed };
+    const opts = {
+      url: out.url,
+      headers,
+      isAborted: () => out.signal.aborted,
+      onUpgrade: handoffUpgrade.bind(null, req),
+      onFailure: (err: Error) => req.socket?.destroy(err),
+    };
     const opened =
       route.kind === 'local'
         ? openWebSocketClientUpgrade({ ...opts, port: route.port })

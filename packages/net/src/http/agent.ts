@@ -113,6 +113,28 @@ function setRequestSocket(agent: AgentInstance, req: AgentRequest, socket: Agent
   socket.setTimeout(req.timeout);
 }
 
+/**
+ * A replacement exchange belongs to one request. Claim it before createSocket
+ * can yield; a second release must get the next waiter, even on the same origin.
+ */
+function startNext(agent: AgentInstance, name: string, options: Options): void {
+  if (agent.totalSocketCount >= agent.maxTotalSockets) return;
+  const key = agent.requests[name]?.length ? name : Object.keys(agent.requests)[0];
+  if (key === undefined || (key !== name && agent.sockets[key]?.length)) return;
+  const queue = agent.requests[key];
+  if (!queue) return;
+  const req = queue.shift();
+  if (!req) return;
+  if (!queue.length) delete agent.requests[key];
+  // As in Node, the releasing socket supplies same-origin options.
+  const next = key === name ? options : (req[kRequestOptions] as Options);
+  req[kRequestOptions] = undefined;
+  agent.createSocket(req, next, (err, socket) => {
+    if (err) req.onSocket(undefined, err);
+    else setRequestSocket(agent, req, socket as AgentSocket);
+  });
+}
+
 /** `_http_agent.js:410` */
 function normalizeServerName(options: Options, req: AgentRequest): void {
   if (!options.servername && options.servername !== '')
@@ -310,8 +332,7 @@ function defineAgent(): AgentConstructor {
       }
       const requests = this.requests[name];
       if (requests?.length) {
-        // rifty: an exchange carries one request. A finished one leaves the books, and
-        // `removeSocket` makes a fresh one for the queued request, which arrives here.
+        // Finished exchanges cannot be reused. removeSocket starts the next waiter.
         if (socket._httpMessage) {
           socket.emit('agentRemove');
           return;
@@ -424,7 +445,7 @@ function defineAgent(): AgentConstructor {
 
   /** `_http_agent.js:491` */
   proto.removeSocket = function removeSocket(s, opts): void {
-    let options: Options | undefined = opts;
+    const options: Options | undefined = opts;
     const name = this.getName(options);
     const sets = [this.sockets];
     // If the socket was destroyed, remove it from the free buffers too.
@@ -438,26 +459,7 @@ function defineAgent(): AgentConstructor {
         if (list.length === 0) delete sockets[name];
       }
     }
-    let req: AgentRequest | undefined;
-    if (this.requests[name]?.length) {
-      req = this.requests[name][0];
-    } else {
-      for (const prop of Object.keys(this.requests)) {
-        // Check whether this specific origin is already at maxSockets
-        if (this.sockets[prop]?.length) break;
-        req = this.requests[prop]?.[0];
-        options = req?.[kRequestOptions];
-        break;
-      }
-    }
-    if (req && options) {
-      req[kRequestOptions] = undefined;
-      // If we have pending requests and a socket gets closed make a new one
-      this.createSocket(req, options, (err, socket) => {
-        if (err) req.onSocket(undefined, err);
-        else socket?.emit('free');
-      });
-    }
+    startNext(this, name, opts);
   };
 
   /** `_http_agent.js:552`. rifty: no request asks it (no pool); direct calls only. */

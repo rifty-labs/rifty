@@ -44,30 +44,30 @@ type Namespace = Record<string, unknown>;
 
 /** Node pre_execution: the flag is startup-only. Any initial proxy loads http;
  * otherwise the agent parses proxyEnv on first require. https loads separately. */
-function guestHttpBuiltins(
-  readEnv: () => Record<string, string | undefined>,
-  overrides?: ReadonlyMap<string, Namespace>,
-) {
+function guestHttpBuiltins(readEnv: () => Record<string, string | undefined>) {
   const env = readEnv();
   const useProxy = env.NODE_USE_ENV_PROXY === '1';
   let httpAgent: unknown;
   const defaultHttp = () => httpAgent;
-  function create(secure: boolean): Namespace {
-    const source = secure ? https : (overrides?.get('node:http') ?? http);
+  function makeAgent(secure: boolean) {
     const Agent = secure ? https.Agent : http.Agent;
-    const agent = new Agent({
+    return new Agent({
       keepAlive: true,
       scheduling: 'lifo',
       timeout: 5000,
       proxyEnv: useProxy ? readEnv() : undefined,
     });
-    if (!secure) httpAgent = agent;
+  }
+  if (useProxy && (env.http_proxy || env.HTTP_PROXY || env.https_proxy || env.HTTPS_PROXY))
+    httpAgent = makeAgent(false);
+  function create(secure: boolean, source: Namespace): Namespace {
+    if (!plain) httpAgent ??= makeAgent(false);
     const ns: Namespace = Object.defineProperties({}, Object.getOwnPropertyDescriptors(source));
     Object.defineProperty(
       ns,
       'globalAgent',
       secure
-        ? { configurable: true, enumerable: true, writable: true, value: agent }
+        ? { configurable: true, enumerable: true, writable: true, value: makeAgent(true) }
         : {
             configurable: true,
             enumerable: true,
@@ -93,18 +93,27 @@ function guestHttpBuiltins(
       : { request, get };
     return Object.assign(ns, methods);
   }
-  let plain =
-    useProxy && (env.http_proxy || env.HTTP_PROXY || env.https_proxy || env.HTTPS_PROXY)
-      ? create(false)
-      : undefined;
+  let plain: Namespace | undefined;
   let secure: Namespace | undefined;
-  return (id: string): Namespace | undefined => {
-    if (id !== 'node:http' && id !== 'node:https') return undefined;
-    plain ??= create(false);
-    if (id === 'node:http') return plain;
-    secure ??= create(true);
-    return secure;
+  return (id: string, source: Namespace): Namespace => {
+    if (id === 'node:https') {
+      if (source !== https) return source;
+      secure ??= create(true, source);
+      return secure;
+    }
+    if (source !== http && !ResidentHttp.is(source)) return source;
+    plain ??= create(false, source);
+    return plain;
   };
+}
+
+// Only our server-owner facade needs guest-local clients. Other overrides are complete.
+class ResidentHttp {
+  [key: string]: unknown;
+  #resident = true;
+  static is(source: Namespace): boolean {
+    return #resident in source;
+  }
 }
 
 function createOwnedHttpBuiltin(owner: PortRegistrationOwner): Record<string, unknown> {
@@ -127,7 +136,7 @@ function createOwnedHttpBuiltin(owner: PortRegistrationOwner): Record<string, un
     return new HttpServer(handler);
   }
   // Descriptors, not values: `globalAgent` stays the module's accessor.
-  const local = Object.defineProperties({}, Object.getOwnPropertyDescriptors(http));
+  const local = Object.defineProperties(new ResidentHttp(), Object.getOwnPropertyDescriptors(http));
   return Object.assign(local, { createServer, Server: HttpServer });
 }
 

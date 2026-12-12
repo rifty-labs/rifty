@@ -1,5 +1,6 @@
 /** Node's startup flag is fixed before user code. Each agent parses once, at module load. */
 import { execFileSync } from 'node:child_process';
+import { loadBuiltin, registerBuiltin } from '../../../../packages/io/src/index.ts';
 import '@riftydev/net/register-builtins';
 import { createNetBuiltinOverrides } from '@riftydev/net/register-builtins';
 import { isPortRegisteredBy } from '@riftydev/net/registry';
@@ -167,3 +168,46 @@ it('module load and TLS connect see a replacement guest environment', async () =
   https.globalAgent = new https.Agent();
   expect(await outcome(https, 'https')).toBe('node:https.rejectUnauthorized');
 });
+
+it.each(['explicit', 'registered'])(
+  'keeps %s frozen HTTP clients, including their own proxy agents',
+  async (kind) => {
+    const source = start({ NODE_USE_ENV_PROXY: '1', HTTP_PROXY: proxy, HTTPS_PROXY: proxy });
+    const modules = new Map(
+      ['node:http', 'node:https'].map((id) => [
+        id,
+        Object.freeze(source.require(id) as Record<string, unknown>),
+      ]),
+    );
+    const original = new Map([...modules.keys()].map((id) => [id.slice(5), loadBuiltin(id)]));
+    const defaults = { NODE_USE_ENV_PROXY: '1', HTTP_PROXY: late };
+    const early = start(defaults);
+    let calls = 0;
+    try {
+      for (const [name] of original)
+        registerBuiltin(name, () => {
+          calls++;
+          return modules.get(`node:${name}`);
+        });
+      const loader =
+        kind === 'explicit'
+          ? createModuleLoaderWithBuiltinOverrides(new MemoryFsSync(), { cwd: '/work' }, modules)
+          : early;
+      start(defaults);
+      expect(calls).toBe(0);
+      const { createRequire } = loader.require('module') as typeof import('node:module');
+      for (const [id, mod] of modules) {
+        const bare = id.slice(5);
+        for (const spec of [bare, id]) {
+          expect(loader.require(spec)).toBe(mod);
+          expect((await loader.import(spec)).default).toBe(mod);
+          expect(createRequire('/work/late.cjs')(spec)).toBe(mod);
+        }
+        expect(await outcome(mod as Http, bare)).toBe('http.Agent.proxyEnv');
+      }
+      expect(calls).toBe(kind === 'explicit' ? 0 : 2);
+    } finally {
+      for (const [name, mod] of original) registerBuiltin(name, () => mod);
+    }
+  },
+);

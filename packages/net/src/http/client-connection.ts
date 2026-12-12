@@ -75,6 +75,33 @@ export function socketErrorListener(this: ClientSocket, err: unknown): void {
   this.destroy();
 }
 
+/**
+ * _http_client.js:665. The handshake owns the slot until the transport hands
+ * over the upgraded socket. Only the HTTP exchange leaves the agent.
+ */
+export function handoffUpgrade(
+  req: ClientRequest,
+  response: object,
+  upgraded: { destroy(): void },
+  head: Uint8Array,
+): void {
+  const socket = req.socket as ClientSocket;
+  if (socket.destroyed || !req.listenerCount('upgrade')) {
+    upgraded.destroy();
+    socket.destroy();
+    return;
+  }
+  socket.emit('agentRemove');
+  socket.removeListener('close', socketCloseListener);
+  socket.removeListener('error', socketErrorListener);
+  socket.removeListener('end', socketOnEnd);
+  socket._httpMessage = null;
+  req.emit('upgrade', response, upgraded, head);
+  req.destroyed = true;
+  req._closed = true;
+  req.emit('close');
+}
+
 /** `_http_client.js:608`: the transport's body broke off (`peerEnded`). */
 export function socketOnEnd(this: ClientSocket): void {
   const req = requestOf(this);

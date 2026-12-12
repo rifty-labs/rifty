@@ -165,7 +165,7 @@ function streamAlreadyFinishedError(method: string): Error {
 
 export class ClientRequest extends EventEmitter {
   readonly method: string;
-  /** Writable as in Node (a proxy agent rewrites it); the request still goes to the path it was built with. */
+  /** Agents may rewrite the target until headers are rendered. */
   path: string;
   readonly host: string;
   readonly protocol: string;
@@ -196,6 +196,8 @@ export class ClientRequest extends EventEmitter {
 
   readonly #url: string;
   readonly #builtPath: string;
+  #wirePath = '';
+  #removedConnection: boolean;
   readonly #transport: ClientTransport;
   /** The transport exchange minted for this request (an agent's `createSocket`). */
   #minted: ClientSocket | null = null;
@@ -231,6 +233,7 @@ export class ClientRequest extends EventEmitter {
     this.method = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
     this.path = init.path;
     this.#builtPath = init.urlPath;
+    this.#removedConnection = init.agent.options.setDefaultHeaders === false;
     this.host = init.host;
     this.protocol = init.protocol;
     this.#url = init.url;
@@ -245,6 +248,7 @@ export class ClientRequest extends EventEmitter {
     if (Array.isArray(init.headers)) {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
       rewriteForProxiedHttp(this, init.agent.options);
+      this.#wirePath = String(this.path);
       this.#wire = this.#withConnection(rawHeaderPairs(init.headers));
       this.#headers.sent = true;
     } else {
@@ -302,7 +306,9 @@ export class ClientRequest extends EventEmitter {
         'a TLS connection to a loopback host has no in-browser TLS server; only external https: rides the page fetch (ADR-0180 D4)',
       );
     }
-    if (timeout && !refusal) socket.setTimeout(timeout);
+    // A refused exchange returned unused before assignment cannot be kept alive.
+    if (refusal) socket.once('free', () => socket.destroy());
+    else if (timeout) socket.setTimeout(timeout);
     return { socket, refusal };
   }
 
@@ -415,6 +421,7 @@ export class ClientRequest extends EventEmitter {
 
   removeHeader(name: string): void {
     this.#headers.remove(name);
+    if (name.toLowerCase() === 'connection') this.#removedConnection = true;
   }
 
   /** Sends the headers now; a bodied method's body streams after them, as `write()` does. */
@@ -571,7 +578,7 @@ export class ClientRequest extends EventEmitter {
     this[kError] = err;
     this.socket?.destroy(err);
     this.#upgrade?.cleanup();
-    this.#upgrade?.socket.destroy(err);
+    this.#upgrade?.socket.destroy();
     return this;
   }
 
@@ -601,13 +608,18 @@ export class ClientRequest extends EventEmitter {
 
   #renderHeaders(): void {
     if (this.#wire !== null) return;
+    this.#wirePath = String(this.path);
     this.#wire = this.#withConnection(this.#headers.wire());
     this.#headers.sent = true;
   }
 
   /** `_http_outgoing.js:484`: an Agent's request says whether its connection stays. */
   #withConnection(wire: [string, string][]): [string, string][] {
-    if (this.agent && !wire.some(([name]) => name.toLowerCase() === 'connection'))
+    if (
+      this.agent &&
+      !this.#removedConnection &&
+      !wire.some(([name]) => name.toLowerCase() === 'connection')
+    )
       wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
     return wire;
   }
@@ -692,9 +704,9 @@ export class ClientRequest extends EventEmitter {
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
     let url = connectionUrl(this.#url, this.#tls);
-    if (this.path !== this.#builtPath) {
+    if (this.#wirePath !== this.#builtPath) {
       // A rewritten `req.path` is the request target Node writes; fetch takes only origin-form.
-      if (!String(this.path).startsWith('/')) {
+      if (!this.#wirePath.startsWith('/')) {
         socket.destroy(
           new NotImplementedError(
             'http.request.path',
@@ -704,7 +716,7 @@ export class ClientRequest extends EventEmitter {
         return;
       }
       // The connected origin; an unparseable URL fails in the transport, as unrewritten.
-      if (URL.canParse(url)) url = new URL(url).origin + this.path;
+      if (URL.canParse(url)) url = new URL(url).origin + this.#wirePath;
     }
     let result: TransportResult;
     try {

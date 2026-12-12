@@ -96,8 +96,7 @@ export function isNodeBuiltinSpecifier(specifier: string): boolean {
 /** Loader-local HTTP clients. Host binding only, outside the guest specifier table. */
 type HttpBuiltinFactory = (
   readEnv: () => Record<string, string | undefined>,
-  overrides?: ReadonlyMap<string, Record<string, unknown>>,
-) => (id: string) => Record<string, unknown> | undefined;
+) => (id: string, source: Record<string, unknown>) => Record<string, unknown>;
 
 export let createHttpBuiltins: HttpBuiltinFactory | undefined;
 export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {

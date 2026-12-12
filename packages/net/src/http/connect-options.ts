@@ -237,12 +237,7 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     if (!v || ArrayBuffer.isView(v)) return;
     if (!Array.isArray(v)) throw new TypeError('Must give a Buffer as first argument');
     for (const [index, protocol] of v.entries()) {
-      const length =
-        typeof protocol === 'string'
-          ? Buffer.byteLength(protocol)
-          : ArrayBuffer.isView(protocol) || protocol instanceof ArrayBuffer
-            ? protocol.byteLength
-            : type('string', 'of type string or an instance of Buffer or ArrayBuffer', protocol);
+      const length = Buffer.byteLength(protocol);
       if (length > 255)
         fail(
           'ERR_OUT_OF_RANGE',

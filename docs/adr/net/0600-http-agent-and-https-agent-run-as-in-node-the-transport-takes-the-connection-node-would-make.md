@@ -55,13 +55,15 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    The base `createConnection` with no request (direct call, fake request) →
    `http.Agent.createConnection`/`https.Agent.createConnection`. An agent's own connect (an override, a
    proxy agent) runs as in Node and meets rifty's `net.connect`/`net.Socket`/`req._implicitHeader`, each a
-   named refusal. A rewritten `req.path` is sent (origin-form; an absolute form → `http.request.path`). A
+   named refusal. Headers freeze the rewritten `req.path` (origin-form; an absolute form → `http.request.path`). A
    socket handed in via `req.onSocket` → `http.ClientRequest.onSocket`; an error handed in is the
    request's `'error'`, as `onSocketNT`.
 4. **No pool.** A finished exchange leaves the agent's books (`agentRemove`): `freeSockets` stays empty,
    `reusedSocket` `false`, `keepSocketAlive`/`reuseSocket` never called; a queued request gets a fresh
-   exchange (`createSocket` per Node reuse). Declared, not refused: the request still completes as in Node;
-   the transport keeps its own connection reuse. `QueuedRequest` (`_http_agent.js:357`) is not transcribed:
+   exchange. Claim one waiter before asynchronous creation. Node can reassign the replacement socket
+   to another request. On creation error Node retains the failed request in `agent.requests`.
+   Rifty removes it. Live waiters still wait for an actual release. Upgrades release on
+   handoff or handshake failure. `QueuedRequest` (`_http_agent.js:357`) is not transcribed:
    rifty's `AsyncResource` captures no store (parity `queue-als` rows, backlog
    `runtime-js/async-local-storage-await-context`).
 5. **TLS session cache** (`_getSession`/`_cacheSession`/`_evictSession`) is not carried: only Node's TLS
@@ -69,7 +71,8 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
 
 ## Guest ownership and connection callbacks
 
-The loader binds HTTP and HTTPS namespaces through the io registry's host-only factory.
+The loader binds stock HTTP and HTTPS namespaces and the resident server facade through the io
+registry's host-only factory. Explicit overrides and replacement modules keep their identity.
 Process-wide modules would share agent mutations across entries. Reading the current process at
 request time would give a retained client the next guest's proxy. Constructors stay shared.
 The loader binds the owning process at startup. A no-COI invocation follows replacements of

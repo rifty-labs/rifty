@@ -104,6 +104,9 @@ export function round4Cells(): Cell[] {
     'pfx-null': 'pfx:[null]',
     'session-order': 'session:true,timeout:-1',
     'alpn-buffer': 'ALPNProtocols:[Buffer.alloc(256)]',
+    'alpn-shared': 'ALPNProtocols:[new SharedArrayBuffer(1)]',
+    'alpn-shared-range': 'ALPNProtocols:[new SharedArrayBuffer(256)]',
+    'alpn-view-order': 'ALPNProtocols:[new DataView(new ArrayBuffer(2)),new ArrayBuffer(256)]',
   })) {
     add(
       `invalid-tls/${key}`,
