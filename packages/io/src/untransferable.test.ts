@@ -91,4 +91,30 @@ describe('untransferable ArrayBuffer#transfer guard order', () => {
     markAsUntransferable(b);
     expect(() => b.transfer()).toThrow(/detached/i);
   });
+
+  it('rejects BigInt and Symbol newLength via ToNumber before detaching or mark check', () => {
+    for (const method of ['transfer', 'transferToFixedLength'] as const) {
+      for (const arg of [1n, Object(1n), { valueOf: () => 1n }, Symbol('len')]) {
+        const b = asTransferable(new ArrayBuffer(3));
+        expect(() => b[method](arg)).toThrow(TypeError);
+        expect(b.detached).toBe(false);
+        const marked = asTransferable(new ArrayBuffer(3));
+        markAsUntransferable(marked);
+        expect(() => marked[method](arg)).toThrow(/convert .* to a number/i);
+        expect(marked.detached).toBe(false);
+      }
+    }
+  });
+
+  it('handles NaN, -0, and Infinity per ToIndex', () => {
+    for (const zeroish of [Number.NaN, -0]) {
+      const b = asTransferable(new ArrayBuffer(3));
+      const next = b.transfer(zeroish);
+      expect(b.detached).toBe(true);
+      expect(next.byteLength).toBe(0);
+    }
+    const b = asTransferable(new ArrayBuffer(3));
+    expect(() => b.transfer(Number.POSITIVE_INFINITY)).toThrow(RangeError);
+    expect(b.detached).toBe(false);
+  });
 });

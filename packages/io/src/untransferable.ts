@@ -70,7 +70,6 @@ export function installTransferGuard(): void {
   realmSet();
   const TypeErrorCtor = TypeError;
   const DataViewCtor = DataView;
-  const NumberCtor = Number;
   const isNaNNumber = Number.isNaN;
   const maxSafeInt = Number.MAX_SAFE_INTEGER;
   const trunc = Math.trunc;
@@ -125,7 +124,7 @@ export function installTransferGuard(): void {
           if (args.length === 0 || args[0] === undefined) {
             forwarded = [];
           } else {
-            const num = NumberCtor(args[0]);
+            const num = +(args[0] as number);
             const integer = num === 0 || isNaNNumber(num) ? 0 : trunc(num);
             if (integer < 0 || integer > maxSafeInt) return apply(native, this, [num]);
             forwarded = [integer];

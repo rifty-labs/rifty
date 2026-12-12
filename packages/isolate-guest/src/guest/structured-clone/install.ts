@@ -218,6 +218,7 @@ export function installStructuredClone(
     // or `blobHandles.is`).
     for (let i = 0; i < transferHosts.length; i++) {
       const h = transferHosts[i] as object;
+      if (blobHandles.is(h)) continue;
       const listFn = (h as Record<symbol, unknown>)[jsTransferable.kTransferList];
       if (typeof listFn !== 'function') continue;
       const nested = apply(listFn as Fn, h, []);
@@ -265,7 +266,9 @@ export function installStructuredClone(
     const clones = nullList<CloneData>();
     const datas = nullList<unknown>();
     for (let i = 0; i < transferHosts.length; i++) {
-      const c = hostData(transferHosts[i] as object, jsTransferable.kTransfer);
+      const h = transferHosts[i] as object;
+      if (blobHandles.is(h)) return undefined;
+      const c = hostData(h, jsTransferable.kTransfer);
       if (c === undefined) return undefined;
       clones[clones.length] = c;
       datas[datas.length] = written.write(c.data);

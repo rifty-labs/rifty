@@ -394,17 +394,28 @@ function ctorInternalName(ctor: object): string {
   const nd = gopd(ctor, 'name');
   return nd && hasOwn(nd, 'value') && typeof nd.value === 'string' ? nd.value : '';
 }
-/** V8's `JSReceiver::GetConstructorName()` (walking for first data string `Symbol.toStringTag`) for duplicate transferables. */
+/** V8's `JSReceiver::GetConstructorName()` for duplicate transferables: own tag, then proto-level tag → constructor. */
 export function transferDuplicateName(o: object): string {
-  for (let at: object | null = o; at !== null; at = getProto(at)) {
+  const ownTag = gopd(o, toStringTag);
+  if (ownTag !== undefined && hasOwn(ownTag, 'value') && typeof ownTag.value === 'string')
+    return ownTag.value;
+  for (let at = getProto(o); at !== null; at = getProto(at)) {
     if (isProxy(at)) break;
-    const d = gopd(at, toStringTag);
-    if (d !== undefined && hasOwn(d, 'value') && typeof d.value === 'string') return d.value;
+    const tag = gopd(at, toStringTag);
+    if (tag !== undefined && hasOwn(tag, 'value') && typeof tag.value === 'string')
+      return tag.value;
+    const ctorDesc = gopd(at, 'constructor');
+    if (
+      ctorDesc !== undefined &&
+      hasOwn(ctorDesc, 'value') &&
+      typeof ctorDesc.value === 'function' &&
+      !isProxy(ctorDesc.value)
+    ) {
+      const name = ctorInternalName(ctorDesc.value);
+      if (name !== '' && name !== 'Object') return name;
+    }
   }
-  const proto = getProto(o);
-  const ctor = proto !== null ? dataProperty(proto, 'constructor') : undefined;
-  const name = typeof ctor === 'function' && !isProxy(ctor) ? ctorInternalName(ctor) : '';
-  return name !== '' ? name : 'Object';
+  return 'Object';
 }
 function functionText(f: unknown): string {
   let s: string;

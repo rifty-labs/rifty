@@ -284,7 +284,7 @@ function readNumericLiteral(s: string, from: number): string | undefined {
         else if (allOctal) octVal = octVal * 8 + (d - 48);
       }
       if (allOctal) return `${octVal}`;
-      if (allDigits && codeAt(raw, 1) >= 56) return raw;
+      if (allDigits && codeAt(raw, 1) >= 56 && raw.length <= 10) return raw;
     }
     const num = NumberCtor(raw);
     return isNaNNumber(num) ? undefined : `${num}`;
