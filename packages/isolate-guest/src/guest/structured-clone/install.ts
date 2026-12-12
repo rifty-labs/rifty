@@ -137,25 +137,31 @@ export function installStructuredClone(
     gap: notImplemented,
   };
 
-  const defaultFileHandleTransfer = function (this: unknown): never {
-    return fileHandle.executeDefaultTransfer(
-      this,
-      () => {
-        throw dataCloneError('Cannot transfer FileHandle while in use');
-      },
-      () => {
-        throw dataCloneError('Cannot clone object of unsupported type.');
-      },
-      () => {
-        // Node moves the fd to the clone; no consumer needs it in one isolate (ADR-0598).
-        throw notImplemented(
-          'isolate-host.structuredClone.transfer(FileHandle)',
-          'no FileHandle transfer in the rifty isolate host, ADR-0598',
-        );
-      },
-    );
-  };
-  const defaultFileHandleTransferList = (): readonly unknown[] => [];
+  const defaultFileHandleTransfer = {
+    [jsTransferable.kTransfer](this: unknown): never {
+      return fileHandle.executeDefaultTransfer(
+        this,
+        () => {
+          throw dataCloneError('Cannot transfer FileHandle while in use');
+        },
+        () => {
+          throw dataCloneError('Cannot clone object of unsupported type.');
+        },
+        () => {
+          // Node moves the fd to the clone; no consumer needs it in one isolate (ADR-0598).
+          throw notImplemented(
+            'isolate-host.structuredClone.transfer(FileHandle)',
+            'no FileHandle transfer in the rifty isolate host, ADR-0598',
+          );
+        },
+      );
+    },
+  }[jsTransferable.kTransfer];
+  const defaultFileHandleTransferList = {
+    [jsTransferable.kTransferList](): readonly unknown[] {
+      return [];
+    },
+  }[jsTransferable.kTransferList];
   defineProperty(modules.fileHandleProto, jsTransferable.kTransfer, {
     __proto__: null,
     value: defaultFileHandleTransfer,
@@ -208,7 +214,8 @@ export function installStructuredClone(
     // Phase 2 (`AddNestedHostObjects`): BFS over transfer hosts calling `kTransferList`.
     // Guard `isProxy(nested)` (V8 `Value::IsArray()` is false for Proxies), read all elements
     // tracking dynamic `nested.length` first (so throwing getters take precedence over duplicates
-    // and appended entries are seen), then admit all host objects (`transferModeOf !== undefined`).
+    // and appended entries are seen), then admit all host objects (`transferModeOf !== undefined`
+    // or `blobHandles.is`).
     for (let i = 0; i < transferHosts.length; i++) {
       const h = transferHosts[i] as object;
       const listFn = (h as Record<symbol, unknown>)[jsTransferable.kTransferList];
@@ -219,7 +226,8 @@ export function installStructuredClone(
       for (let j = 0; j < nested.length; j++) items[items.length] = nested[j];
       for (let j = 0; j < items.length; j++) {
         const item = items[j];
-        if (!isObjectLike(item) || transferModeOf(item) === undefined) continue;
+        if (!isObjectLike(item) || (transferModeOf(item) === undefined && !blobHandles.is(item)))
+          continue;
         if (apply(mapHas, transferHostMap, [item]))
           throw dataCloneError('The transfer list is invalid.');
         apply(mapSet, transferHostMap, [item, transferHosts.length]);

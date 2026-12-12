@@ -102,10 +102,8 @@ async function fsCall<A extends unknown[], R>(
   }
 }
 
-export type FileHandleTransferState = 'none' | 'closed' | 'in-use' | 'open';
 let checkFileHandleBrand: (value: unknown) => boolean = () => false;
 let checkUnmodifiedIdleOpenFileHandle: (value: unknown) => boolean = () => false;
-let readFileHandleTransferState: (value: unknown) => FileHandleTransferState = () => 'none';
 let runFileHandleDefaultTransfer: (
   value: unknown,
   onInUse: () => never,
@@ -119,10 +117,6 @@ export function isFileHandleBrand(value: unknown): boolean {
 /** Strictly side-effect-free idle-open check (never invokes getters on `[kRefs]`) for `structuredClone`. */
 export function isUnmodifiedIdleOpenFileHandle(value: unknown): boolean {
   return checkUnmodifiedIdleOpenFileHandle(value);
-}
-/** Transfer-state read at execution time (reads `[kRefs]`, matching Node's `kTransfer` order). */
-export function fileHandleTransferState(value: unknown): FileHandleTransferState {
-  return readFileHandleTransferState(value);
 }
 /**
  * Default `FileHandle.prototype[kTransfer]` body (Node's `lib/internal/fs/promises.js`): checks
@@ -156,13 +150,6 @@ export class FileHandle extends EventEmitter {
       return (
         desc !== undefined && hasOwn(desc, 'value') && desc.writable === true && desc.value === 1
       );
-    };
-    readFileHandleTransferState = (value: unknown): FileHandleTransferState => {
-      if (typeof value !== 'object' || value === null || !(#fd in value)) return 'none';
-      const handle = value as FileHandle;
-      if (handle.#closePromise != null || handle[kRefs] > 1) return 'in-use';
-      if (handle.#fd === -1) return 'closed';
-      return 'open';
     };
     runFileHandleDefaultTransfer = (value, onInUse, onClosed, onOpen): never => {
       if (typeof value !== 'object' || value === null || !(#fd in value)) return onClosed();

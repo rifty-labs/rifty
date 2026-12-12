@@ -394,10 +394,13 @@ function ctorInternalName(ctor: object): string {
   const nd = gopd(ctor, 'name');
   return nd && hasOwn(nd, 'value') && typeof nd.value === 'string' ? nd.value : '';
 }
-/** V8's `JSReceiver::GetConstructorName()` (checking data `Symbol.toStringTag` first) for duplicate transferables. */
+/** V8's `JSReceiver::GetConstructorName()` (walking for first data string `Symbol.toStringTag`) for duplicate transferables. */
 export function transferDuplicateName(o: object): string {
-  const tag = dataProperty(o, toStringTag);
-  if (typeof tag === 'string') return tag;
+  for (let at: object | null = o; at !== null; at = getProto(at)) {
+    if (isProxy(at)) break;
+    const d = gopd(at, toStringTag);
+    if (d !== undefined && hasOwn(d, 'value') && typeof d.value === 'string') return d.value;
+  }
   const proto = getProto(o);
   const ctor = proto !== null ? dataProperty(proto, 'constructor') : undefined;
   const name = typeof ctor === 'function' && !isProxy(ctor) ? ctorInternalName(ctor) : '';

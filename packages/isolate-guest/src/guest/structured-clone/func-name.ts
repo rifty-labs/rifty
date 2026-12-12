@@ -267,20 +267,24 @@ function readNumericLiteral(s: string, from: number): string | undefined {
   identEnd = i;
   try {
     if (codeAt(raw, raw.length - 1) === 110) return `${BigIntCtor(cut(raw, 0, raw.length - 1))}`;
-    // Legacy octal integer literal in sloppy mode (`010` → `'8'`, `077` → `'63'`); `08`/`09` keep `'08'`/`'09'`.
+    // Legacy octal integer literal in sloppy mode (`010` → `'8'`, `077` → `'63'`); non-octal
+    // all-digit literals starting with `08`/`09` (`08`, `080`, `099`, `0800`) keep their raw text.
     if (raw.length > 1 && codeAt(raw, 0) === 48) {
-      if (raw === '08' || raw === '09') return raw;
+      let allDigits = true;
       let allOctal = true;
       let octVal = 0;
       for (let j = 1; j < raw.length; j++) {
         const d = codeAt(raw, j);
-        if (d < 48 || d > 55) {
+        if (d < 48 || d > 57) {
+          allDigits = false;
           allOctal = false;
           break;
         }
-        octVal = octVal * 8 + (d - 48);
+        if (d > 55) allOctal = false;
+        else if (allOctal) octVal = octVal * 8 + (d - 48);
       }
       if (allOctal) return `${octVal}`;
+      if (allDigits && codeAt(raw, 1) >= 56) return raw;
     }
     const num = NumberCtor(raw);
     return isNaNNumber(num) ? undefined : `${num}`;

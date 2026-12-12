@@ -89,7 +89,6 @@ export type { RuntimeProgressEvent, SnapshotProgress } from '../protocol.ts';
 export { setFileBackedBlobScope } from '../builtins/fs-file-backed-blob.ts';
 export {
   executeFileHandleDefaultTransfer,
-  fileHandleTransferState,
   isFileHandleBrand,
   isUnmodifiedIdleOpenFileHandle,
 } from '../builtins/fs-filehandle.ts';

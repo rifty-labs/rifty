@@ -69,8 +69,24 @@ export function installTransferGuard(): void {
   defineProperty(realm, GUARDED, { __proto__: null, value: true } as PropertyDescriptor);
   realmSet();
   const TypeErrorCtor = TypeError;
+  const DataViewCtor = DataView;
+  const NumberCtor = Number;
+  const isNaNNumber = Number.isNaN;
+  const maxSafeInt = Number.MAX_SAFE_INTEGER;
+  const trunc = Math.trunc;
   const PromiseReject = Promise.reject.bind(Promise);
   const isView = ArrayBuffer.isView;
+  const abByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
+    ?.get as Method;
+  // ES2022-safe `IsDetachedBuffer` (avoids ES2024 `ArrayBuffer.prototype.detached` in browser bundles).
+  const isDetached = (buffer: unknown): boolean => {
+    try {
+      new DataViewCtor(buffer as ArrayBuffer, 0, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
   const typedArrayBuffer = Object.getOwnPropertyDescriptor(
     Object.getPrototypeOf(Uint8Array.prototype) as object,
     'buffer',
@@ -98,8 +114,24 @@ export function installTransferGuard(): void {
       key,
       (native) =>
         function (this: unknown, ...args: unknown[]) {
-          if (isMarkedAsUntransferable(this)) throw refusal();
-          return apply(native, this, args);
+          // ECMA-262 ArrayBufferCopyAndDetach order: verify [[ArrayBufferData]] receiver brand
+          // first, coerce `newLength` via `ToIndex` once, then check detach/untransferable mark.
+          try {
+            apply(abByteLength, this, []);
+          } catch {
+            return apply(native, this, args);
+          }
+          let forwarded: unknown[];
+          if (args.length === 0 || args[0] === undefined) {
+            forwarded = [];
+          } else {
+            const num = NumberCtor(args[0]);
+            const integer = num === 0 || isNaNNumber(num) ? 0 : trunc(num);
+            if (integer < 0 || integer > maxSafeInt) return apply(native, this, [num]);
+            forwarded = [integer];
+          }
+          if (!isDetached(this) && isMarkedAsUntransferable(this)) throw refusal();
+          return apply(native, this, forwarded);
         },
     );
   }
