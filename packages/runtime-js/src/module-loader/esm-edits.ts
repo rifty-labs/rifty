@@ -96,55 +96,40 @@ export function applyEdits(
 class Output {
   body = '';
   readonly lineMap: number[] = [0];
-  private line = 1;
+  private sourceLine = 1;
   private cursor = 0;
-  private readonly lineStarts: number[] = [0];
 
-  constructor(private readonly text: string) {
-    for (let i = 0; i < text.length; i++) if (text[i] === '\n') this.lineStarts.push(i + 1);
-  }
+  constructor(private readonly text: string) {}
 
   /** Copies the source from the cursor up to `to`. */
   source(to: number): void {
     if (to <= this.cursor) return;
-    let sourceLine = lineAt(this.lineStarts, this.cursor);
-    for (const char of this.text.slice(this.cursor, to)) {
-      if (!this.lineMap[this.line - 1]) this.lineMap[this.line - 1] = sourceLine;
-      this.body += char;
-      if (char === '\n') {
-        this.line += 1;
-        sourceLine += 1;
-        this.lineMap[this.line - 1] = sourceLine;
-      }
-    }
-    this.cursor = to;
+    this.advance(to, true);
   }
 
   generated(text: string): void {
-    for (const char of text) {
-      if (this.lineMap[this.line - 1] === undefined) this.lineMap[this.line - 1] = 0;
-      this.body += char;
-      if (char === '\n') {
-        this.line += 1;
-        this.lineMap[this.line - 1] = 0;
-      }
-    }
+    this.body += text;
+    for (let i = text.indexOf('\n'); i !== -1; i = text.indexOf('\n', i + 1)) this.lineMap.push(0);
   }
 
   /** `text` in place of the source up to `to`. */
   replace(text: string, to: number): void {
     this.generated(text);
+    this.advance(to, false);
+  }
+
+  /** Replaced newlines advance the source line without starting an output line. */
+  private advance(to: number, copied: boolean): void {
+    const span = this.text.slice(this.cursor, to);
+    if (copied) {
+      const last = this.lineMap.length - 1;
+      if (!this.lineMap[last]) this.lineMap[last] = this.sourceLine;
+      this.body += span;
+    }
+    for (let i = span.indexOf('\n'); i !== -1; i = span.indexOf('\n', i + 1)) {
+      this.sourceLine++;
+      if (copied) this.lineMap.push(this.sourceLine);
+    }
     this.cursor = to;
   }
-}
-
-function lineAt(lineStarts: readonly number[], offset: number): number {
-  let lo = 0;
-  let hi = lineStarts.length - 1;
-  while (lo <= hi) {
-    const mid = Math.floor((lo + hi) / 2);
-    if ((lineStarts[mid] ?? 0) <= offset) lo = mid + 1;
-    else hi = mid - 1;
-  }
-  return hi + 1;
 }

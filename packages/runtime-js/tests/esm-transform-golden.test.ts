@@ -6,7 +6,8 @@
  * output before and after (base vs head), and why.
  */
 import { createHash } from 'node:crypto';
-import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { type WorkerGlobalState, describe, expect, it } from 'vitest';
 import { unsettledTlaPrograms } from '../../../tests/browser-unit/fixtures/unsettled-tla-programs.ts';
 import asiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
 import { corpusFiles } from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-corpus-files.ts';
@@ -77,14 +78,53 @@ function outcome(source: string, id: string): string {
   return createHash('sha256').update(JSON.stringify(runs)).digest('hex').slice(0, 20);
 }
 
+// Each import kind is ~9M source characters, whether 80 modules or 6,304 (#785).
+// Bound the work per test by source size, keeping each module whole.
+function batches(modules: Map<string, string>) {
+  const parts: [string, string][][] = [];
+  let size = 0;
+  let part: [string, string][] = [];
+  for (const entry of modules) {
+    if (part.length && size + entry[1].length > 1_000_000) {
+      parts.push(part);
+      part = [];
+      size = 0;
+    }
+    part.push(entry);
+    size += entry[1].length;
+  }
+  return [...parts, part];
+}
+
 describe('ES module transform output', () => {
+  // Vitest writes file snapshots whole. Only an explicit -u records the group in one go.
+  const { config } = (globalThis as typeof globalThis & { __vitest_worker__: WorkerGlobalState })
+    .__vitest_worker__;
   for (const [group, modules] of groups()) {
-    it(`is the recorded one, module by module: ${group}`, async () => {
-      const hashes: Record<string, string> = {};
-      for (const [name, source] of modules) hashes[name] = outcome(source, `/work/${name}`);
-      await expect(`${JSON.stringify(hashes, null, 2)}\n`).toMatchFileSnapshot(
-        `./__snapshots__/esm-transform-golden/${group}.json`,
-      );
+    const title = `is the recorded one, module by module: ${group}`;
+    const path = `./__snapshots__/esm-transform-golden/${group}.json`;
+    const parts = batches(modules);
+    if (parts.length === 1 || config.snapshotOptions.updateSnapshot === 'all') {
+      it(title, async () => {
+        const hashes: Record<string, string> = {};
+        for (const [name, source] of modules) hashes[name] = outcome(source, `/work/${name}`);
+        await expect(`${JSON.stringify(hashes, null, 2)}\n`).toMatchFileSnapshot(path);
+      });
+      continue;
+    }
+
+    const raw = readFileSync(new URL(path, import.meta.url), 'utf8');
+    const recorded: Record<string, string> = JSON.parse(raw);
+    it(`${title} (module list)`, () => {
+      expect(parts.flat().map(([name]) => name)).toEqual([...modules.keys()]);
+      expect(Object.keys(recorded)).toEqual([...modules.keys()]);
+      expect(`${JSON.stringify(recorded, null, 2)}\n`).toBe(raw);
+    });
+    parts.forEach((part, i) => {
+      it(`${title} (${i + 1}/${parts.length})`, () => {
+        for (const [name, source] of part)
+          expect(outcome(source, `/work/${name}`), name).toBe(recorded[name]);
+      });
     });
   }
 });
