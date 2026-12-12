@@ -449,20 +449,11 @@ export class ProcessManager {
       } catch (error) {
         errors.push(error);
       }
-      if (federation === null) {
-        manager.endSettlement(pid);
-        throwCollectedErrors(`Process PID ${String(pid)} terminal settlement failed`, errors);
-      } else {
-        queueMicrotask(() => {
-          try {
-            federation.settle(exitCode, signalCode);
-          } catch (error) {
-            errors.push(error);
-          }
-          manager.endSettlement(pid);
-          throwCollectedErrors(`Process PID ${String(pid)} terminal settlement failed`, errors);
-        });
-      }
+      manager.finishSettlement(
+        record,
+        errors,
+        federation === null ? undefined : () => federation.settle(exitCode, signalCode),
+      );
       return true;
     };
     record.terminate = (signal) =>
@@ -600,9 +591,20 @@ export class ProcessManager {
     return true;
   }
 
-  /** Terminal callbacks are done: the PID stops fencing new children. */
-  private endSettlement(pid: number): void {
-    this.settlingPids.delete(pid);
+  /** Keep the PID fenced through close callbacks. Publish to ancestors after their final jobs. */
+  private finishSettlement(record: ProcessRecord, errors: unknown[], publish?: () => void): void {
+    const finish = (): void => {
+      try {
+        publish?.();
+      } catch (error) {
+        errors.push(error);
+      }
+      this.settlingPids.delete(record.pid);
+      const kind = record.handle?.kind === 'worker' ? 'Worker' : 'Process';
+      throwCollectedErrors(`${kind} PID ${String(record.pid)} terminal settlement failed`, errors);
+    };
+    if (publish) queueMicrotask(finish);
+    else finish();
   }
 
   /**
@@ -707,7 +709,7 @@ export class ProcessManager {
       #terminalFinishing = false;
       #terminalScheduled = false;
       #terminalAbandoned = false;
-      #cut: 'open' | 'waiting' | 'started' = 'open';
+      #cut: 'open' | 'started' | { deadline: ReturnType<typeof setTimeout> } = 'open';
       #stopRequested = false;
       readonly #terminalDiagnostics: Uint8Array[] = [];
 
@@ -905,16 +907,19 @@ export class ProcessManager {
         } else if (afterDescendants === undefined) {
           this._startOutputCut();
         } else {
-          this.#cut = 'waiting';
-          void afterDescendants.then(() => {
-            if (
-              manager.isLive(record) &&
-              this.#terminalOutcome === outcome &&
-              !this.#terminalFinishing
-            ) {
-              this._startOutputCut('descendants');
-            }
-          });
+          // Proof travels through this realm. If it stops reading, the existing deadline
+          // releases the cut. A sealed peer end can release it first.
+          const deadline = setTimeout(() => {
+            if (typeof this.#cut !== 'object') return;
+            this._queueTerminalDiagnostic(
+              `Worker PID ${String(pid)} did not report descendant settlement within ` +
+                `${String(DESCENDANT_SETTLEMENT_DEADLINE_MS)}ms; terminating it physically\n`,
+            );
+            this._startOutputCut('descendants');
+          }, DESCENDANT_SETTLEMENT_DEADLINE_MS);
+          (deadline as unknown as { unref?: () => void }).unref?.();
+          this.#cut = { deadline };
+          void afterDescendants.then(() => this._startOutputCut('descendants'));
         }
         return true;
       }
@@ -1005,11 +1010,8 @@ export class ProcessManager {
         const report = invalidOutput && this.#terminalAbandoned ? invalidOutput.report : message;
         if (!report) return;
         this._queueTerminalDiagnostic(report);
-        // The last chunk can already have scheduled the finish. No further drain will flush it.
-        if (this.#outputDrained || this.#terminalAbandoned) {
-          this._emitTerminalDiagnostic();
-          return;
-        }
+        // A finish already scheduled after drain also picks up later reports.
+        if (this.#terminalAbandoned) return;
         // The parent sees the error only when no guest canceled it, so the process ends here (Node
         // runs nothing after its report). It is a report from a running realm, not its death: cut,
         // sealed or not, after an accepted end too, so output committed before it arrives. A writer
@@ -1049,11 +1051,15 @@ export class ProcessManager {
           this._failStdioProtocol(error instanceof Error ? error : new Error(String(error)));
         }
       }
+      _endSettlementWait(): void {
+        if (typeof this.#cut === 'object') clearTimeout(this.#cut.deadline);
+        this.#cut = 'started';
+      }
       _startOutputCut(release?: 'descendants' | 'peer-close'): void {
         if (this.#cut === 'started' || this.#terminalAbandoned) return;
         // Neither a self-exit nor a global error proves that descendant callbacks finished.
-        if (this.#cut === 'waiting' && !release) return;
-        this.#cut = 'started';
+        if (typeof this.#cut === 'object' && !release) return;
+        this._endSettlementWait();
         let cut: ReturnType<typeof cutWorkerOutput>;
         try {
           cut = cutWorkerOutput(spawnResult.spec.outputState);
@@ -1087,6 +1093,7 @@ export class ProcessManager {
         if (!manager.isLive(record) || this.#terminalFinishing || this.#terminalAbandoned) {
           return;
         }
+        this._endSettlementWait();
         this.#terminalAbandoned = true;
         this.#outputReceiver.abandon();
         try {
@@ -1097,27 +1104,22 @@ export class ProcessManager {
               `${error instanceof Error ? error.message : String(error)}\n`,
             );
         }
-        this._emitTerminalDiagnostic();
         this._scheduleTerminalFinish();
       }
       _queueTerminalDiagnostic(message: string): void {
         this.#terminalDiagnostics.push(STDERR_ENCODER.encode(message));
-      }
-      _emitTerminalDiagnostic(): boolean {
-        if (this.#terminalDiagnostics.length === 0) return false;
-        while (this.#terminalDiagnostics.length) {
-          this.#stderrReadable.push(this.#terminalDiagnostics.shift()!);
-        }
-        return true;
       }
       _finishTerminalIfDrained(): void {
         const outcome = this.#terminalOutcome;
         if (this.#terminalAbandoned || outcome === null || !this.#outputDrained) {
           return;
         }
-        const diagnosticEmitted = this._emitTerminalDiagnostic();
         // Worker.terminate() subscribes to 'exit' after kill() returns (#759).
-        if (!this.#stopRequested && !this.#outputProjected && !diagnosticEmitted) {
+        if (
+          !this.#stopRequested &&
+          !this.#outputProjected &&
+          this.#terminalDiagnostics.length === 0
+        ) {
           this._finishTerminal(outcome);
           return;
         }
@@ -1126,17 +1128,21 @@ export class ProcessManager {
       _scheduleTerminalFinish(): void {
         if (this.#terminalScheduled || this.#terminalFinishing) return;
         this.#terminalScheduled = true;
-        HOST_SET_TIMEOUT(() => {
-          this.#terminalScheduled = false;
+        // Both Readables have now had their flow turn. Give diagnostics their own flow
+        // before EOF, including any new report triggered by a data listener.
+        const finish = (): void => {
           const outcome = this.#terminalOutcome;
-          if (outcome === null || !manager.isLive(record) || this.#terminalFinishing) {
-            return;
-          }
-          if (!this.#terminalAbandoned && !this.#outputDrained) {
+          if (!outcome || !manager.isLive(record) || this.#terminalFinishing) return;
+          if (this.#terminalDiagnostics.length) {
+            for (const diagnostic of this.#terminalDiagnostics.splice(0)) {
+              this.#stderrReadable.push(diagnostic);
+            }
+            queueMicrotask(finish);
             return;
           }
           this._finishTerminal(outcome);
-        }, 0);
+        };
+        HOST_SET_TIMEOUT(finish, 0);
       }
       _finishTerminal(outcome: WorkerTerminalOutcome): void {
         if (
@@ -1241,19 +1247,7 @@ export class ProcessManager {
             } finally {
               retireEventEmitterListeners(this);
             }
-            // A close listener may synchronously schedule its final Node
-            // callback work. Publish remote settlement only after that
-            // microtask checkpoint so an ancestor cannot cut this realm's
-            // output while the callback is still admitted.
-            queueMicrotask(() => {
-              try {
-                settleFederation();
-              } catch (error) {
-                errors.push(error);
-              }
-              manager.endSettlement(pid);
-              throwCollectedErrors(`Worker PID ${String(pid)} terminal settlement failed`, errors);
-            });
+            manager.finishSettlement(record, errors, settleFederation);
           });
         });
       }
@@ -1685,7 +1679,9 @@ export class ProcessManager {
       errors.push(error);
     }
     const descendantSettlement =
-      record.handle?.kind === 'worker' ? this.waitForPhysicalRemoteDescendants(record) : undefined;
+      signal !== 'SIGKILL' && record.handle?.kind === 'worker'
+        ? this.waitForPhysicalRemoteDescendants(record)
+        : undefined;
     let accepted = false;
     try {
       accepted = record.terminate(signal, descendantSettlement);
@@ -1832,40 +1828,7 @@ export class ProcessManager {
         )
         .map(({ settled }) => waitForAbort(settled.signal)),
     ];
-    if (barriers.length === 0) return undefined;
-    // The proof has to come back THROUGH the dying owner's realm, so a realm
-    // that stopped reading its port can never produce it. Node never asks a
-    // process for permission to die: the ordered path gets a deadline, then
-    // the physical cut proceeds and the abandoned descendants settle through
-    // the owner's death instead.
-    return new Promise<void>((resolve) => {
-      let settled = false;
-      const finish = (timedOut: boolean): void => {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        if (timedOut) this.reportAbandonedDescendantProof(owner);
-        resolve();
-      };
-      const timer = setTimeout(() => finish(true), DESCENDANT_SETTLEMENT_DEADLINE_MS);
-      (timer as unknown as { unref?: () => void }).unref?.();
-      void Promise.all(barriers).then(
-        () => finish(false),
-        () => finish(false),
-      );
-    });
-  }
-
-  /** Never cut silently: the terminal output says the ordered path was lost. */
-  private reportAbandonedDescendantProof(owner: ProcessRecord): void {
-    const handle = owner.handle;
-    if (handle === null || handle.kind !== 'worker') return;
-    (
-      handle as unknown as { _queueTerminalDiagnostic(message: string): void }
-    )._queueTerminalDiagnostic(
-      `Worker PID ${String(owner.pid)} did not report descendant settlement within ` +
-        `${String(DESCENDANT_SETTLEMENT_DEADLINE_MS)}ms; terminating it physically\n`,
-    );
+    return barriers.length ? Promise.all(barriers).then(() => undefined) : undefined;
   }
 
   private failRecord(record: ProcessRecord, code: number): boolean {
@@ -1896,8 +1859,11 @@ export class ProcessManager {
       if (!this.isLive(child)) continue;
       try {
         if (child.remoteOwnerPid !== undefined) child.peerFail(error);
-        else if (child.terminationRequested) child.killPendingCut?.();
-        else child.terminate('SIGTERM');
+        else {
+          if (!child.terminationRequested) child.terminate('SIGTERM');
+          // The owner is gone. Even a first cut can have a stranded writer.
+          child.killPendingCut?.();
+        }
       } catch (failure) {
         errors.push(failure);
       }

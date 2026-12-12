@@ -82,6 +82,7 @@ export interface NodeProcessExitHost {
   requestExit(signal: RiftyProcessExitSignal, explicit: boolean): void;
   /** A control port can carry the exit; without one only the drain ends the process. */
   hasExitControl(): boolean;
+  sealsExplicitExit(): boolean;
   /** Only a kernel child whose explicit end request reached the control port. */
   explicitExitSent(): boolean;
   /** A worker thread's: posts its fatal error to the parent's `'error'` (Node prints nothing). */
@@ -91,27 +92,17 @@ export interface NodeProcessExitHost {
 }
 
 /**
- * One process's exit state. `exiting` is rifty's own (the process is ending: no queue
- * of its runs); `_exiting` is Node's guest-visible flag, read where Node reads it
- * (`exit()`, the fatal handler, `nextTick`) — a guest may write it, as in Node.
- *
- * Member notes sit here: a comment inside a class ships in the isolate guest's bundle.
- * - `alreadyDead`: an unwinding kernel child's queued work cannot manufacture a realm report
- *   after reallyExit. Natural or called-off exits still report. Only a drain-only host stops at
- *   the first fatal itself (a throw during its report still needs delivery on a control port).
- * - `exiting`: an `exit()`, a fatal or a natural exit has begun — rifty's own state.
- * - `nodeExiting`: the slot behind `process._exiting` (its setter coerces); `#claimNodeExiting`
- *   is Node's `if (!process._exiting) { process._exiting = true; … }`, through the property.
- * - `beginNatural` (Node `EmitProcessExitInternal`): the field set directly, `'exit'` emitted
- *   unless the end already began, no terminal; the pool is joined before and after the
- *   listeners, where `exit()` joins it — an fs call queued after them is not completed.
- * - `terminateAsIs`: the status as it stands with no `'exit'`, `exitCode ?? fallback` (0 after a
- *   natural exit's drain, 1 in a fatal handler); once a fatal began, always its status.
- * - `beginFatal` writes 1 before anything that can throw, so no code set earlier is the fatal's
- *   status; `fatalStatus` is `exitCode ?? 1` as its `'exit'` listeners left it, null before one.
- *   It joins the pool itself: hosts that print the report never reach `#terminate`.
- *   The first fatal's stays: a second uncaught error finds Node's process gone (`dispatch*`).
- * - `forgetFatal`: a new entry on a reused process is another program; its fatal is its first.
+ * `exiting` belongs to rifty. Guests may write Node's `_exiting`, read through
+ * the property by `exit()`, the fatal handler and `nextTick`.
+ * Member notes here stay out of the isolate guest's bundle.
+ * - `alreadyDead`: no new realm reports after reallyExit. Natural and called-off
+ *   exits still report. Only a drain-only host stops at the first fatal itself.
+ * - `beginNatural` (EmitProcessExitInternal) sets the field directly, emits once
+ *   and joins the pool before and after listeners, without requesting a terminal.
+ * - `terminateAsIs`: no 'exit', fatal status or exitCode ?? fallback.
+ * - `beginFatal` joins the pool even on hosts that never reach `#terminate`.
+ *   A synchronous nested exit wins inside the listener. Once it returns, the
+ *   outstanding report owns the terminal unless the guest canceled it.
  * - `openReport`: an uncaught error's report left to the browser, which a guest may cancel (ADR-0340).
  *   `settleReports` reads them after the dispatch (a microtask, or the next uncaught dispatch); the
  *   fatal is called off once all were canceled and the first was its own error's. Begun before the
@@ -255,13 +246,7 @@ export class NodeProcessExit {
     this.#fatalExitCode = { value: this.#host.readExitCode() };
   }
 
-  /**
-   * After `beginFatal`, Node prints and exits with `exitCode ?? 1` read after its
-   * report, inside its handler (TriggerUncaughtException): no task runs between
-   * the `'exit'` listeners and the report, so a later one's `exitCode` (an
-   * in-process host's catch runs after microtasks) is undone first. An `exit()`
-   * that already ended the process (e.g. in the fatal `'exit'`) keeps its status.
-   */
+  /** Node prints inside TriggerUncaughtException. Undo intervening jobs' exitCode writes. */
   fatal(error: unknown): never {
     if (this.#terminal !== null) throw this.#terminal;
     const toParent = this.#host.fatalToParent?.() ?? null;
@@ -350,6 +335,15 @@ export class NodeProcessExit {
     ) as RiftyProcessExitSignal;
     defineData(signal, 'code', RIFTY_PROCESS_EXIT);
     defineData(signal, 'exitCode', status);
+    if (
+      explicit &&
+      this.#fatalExitCode !== null &&
+      this.#terminal === null &&
+      this.#host.sealsExplicitExit()
+    ) {
+      this.settleReports();
+      if (this.#fatalExitCode !== null) throw signal;
+    }
     this.#host.requestExit(signal, explicit);
     this.#terminal ??= signal;
     throw signal;

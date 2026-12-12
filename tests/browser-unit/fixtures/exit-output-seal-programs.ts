@@ -221,10 +221,46 @@ const evalRoute = (name: string, mode: 'child' | 'worker' | 'plain'): NodeFilePr
   argv: ['main.js', name, mode],
 });
 
+// A CommonJS entry throws with a nested child alive. Only an exit inside the synchronous
+// listener can preempt its report. A job queued there runs too late to do so in Node.
+const fatalFirst = (route: string): NodeFileProgram => ({
+  name: `exit-output-seal-first-${route}`,
+  files: {
+    'main.js': `const child = require('node:child_process').spawn('node', ['child.cjs', process.argv[2]], {cwd:__dirname});
+let err = '';
+child.stdout.on('data', chunk => process.stdout.write(chunk));
+child.stderr.setEncoding('utf8').on('data', chunk => { err += chunk; });
+child.on('close', code => {
+  const reports = err.split('Error: first').length - 1;
+  console.log('code=' + code + ' reports=' + reports + ' empty=' + (err === ''));
+});
+`,
+    'child.cjs': `require('node:child_process').spawn('node', ['hold.cjs'], {cwd:__dirname});
+process.once('exit', code => {
+  console.log('listener ' + code);
+  switch (process.argv[2]) {
+    case 'nested': process.exit(0); break;
+    case 'exit': queueMicrotask(() => process.exit(0)); break;
+    case 'really': queueMicrotask(() => process.reallyExit(0)); break;
+    case 'tick': process.nextTick(() => process.exit(0)); break;
+    case 'code': queueMicrotask(() => { process.exitCode = 0; }); break;
+  }
+});
+throw new Error('first');
+`,
+    'hold.cjs': 'process.stdin.resume();',
+  },
+  argv: ['main.js', route],
+  nodeStdout:
+    route === 'nested'
+      ? 'listener 1\ncode=0 reports=0 empty=true\n'
+      : 'listener 1\ncode=1 reports=1 empty=false\n',
+});
+
 // A realm report bypasses both child streams. With a live thread and a backlog of writes,
 // a queued error could reach the parent before even the self-exit request.
 const queuedFatal = (
-  kind: 'throw' | 'rejection',
+  kind: 'throw' | 'rejection' | 'swapped-tick',
   when: 'before' | 'listener',
 ): NodeFileProgram => ({
   name: `exit-output-seal-queued-${when}-${kind}`,
@@ -232,7 +268,9 @@ const queuedFatal = (
     'main.js': `const { Worker } = require('node:worker_threads');
 const worker = new Worker(require('node:path').join(__dirname, 'w.js'));
 worker.once('message', () => {
-  const queue = () => queueMicrotask(() => {
+  const queue = () => process.argv[2] === 'swapped-tick'
+    ? process.nextTick(() => { globalThis.process = {}; throw new Error('late tick'); })
+    : queueMicrotask(() => {
     if (process.argv[2] === 'throw') throw new Error('queued throw');
     Promise.reject(new Error('queued rejection'));
   });
@@ -328,5 +366,7 @@ export const exitOutputSealPrograms: readonly NodeFileProgram[] = [
     queuedFatal('throw', when),
     queuedFatal('rejection', when),
   ]),
+  queuedFatal('swapped-tick', 'before'),
+  ...['exit', 'really', 'nested', 'tick', 'code'].map(fatalFirst),
   killed,
 ];

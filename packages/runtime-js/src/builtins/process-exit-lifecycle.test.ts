@@ -18,8 +18,9 @@ import {
   dispatchUnhandledRejection,
   exitNodeProcessNaturally,
   forgetNodeProcessFatal,
+  terminateFatal,
 } from './process-lifecycle-events.ts';
-import { NodeProcess, resetNodeProcessExit } from './process.ts';
+import { NodeProcess, resetNodeProcessExit, riftyProcess } from './process.ts';
 import { setTimeout as riftySetTimeout } from './timers.ts';
 
 // ADR-0445 fault rows (observable-order): `exit()` re-entered from an `'exit'`
@@ -44,12 +45,22 @@ function processWithControl(
 ): {
   readonly process: ReturnType<typeof installNodeProcessShim>;
   readonly frames: unknown[];
+  flush(): Promise<void>;
   readonly stderr: string[];
 } {
   const ipc = new MessageChannel();
   const frames: unknown[] = [];
   const stderr: string[] = [];
-  ipc.port2.onmessage = (event) => frames.push(event.data);
+  let flushed: (() => void) | undefined;
+  ipc.port2.onmessage = (event) => {
+    if (event.data === 'flush') flushed?.();
+    else frames.push(event.data);
+  };
+  const flush = () =>
+    new Promise<void>((resolve) => {
+      flushed = resolve;
+      ipc.port1.postMessage('flush');
+    });
   ipc.port2.start();
   const spec: KernelProcessSpec = {
     pid: 2,
@@ -70,7 +81,7 @@ function processWithControl(
     ...(awaitTermination === undefined ? {} : { awaitTermination }),
     ...(sealOutput === undefined ? {} : { sealOutput }),
   };
-  return { process: installNodeProcessShim(spec), frames, stderr };
+  return { process: installNodeProcessShim(spec), frames, stderr, flush };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
@@ -78,6 +89,84 @@ const exitSignal = (exitCode: number) =>
   expect.objectContaining({ code: 'RIFTY_PROCESS_EXIT', exitCode });
 
 describe('process.exit re-entry (ADR-0445)', () => {
+  // The synchronous listener can still end the process. A job queued there cannot
+  // take the terminal between dispatch and the entry host's report.
+  for (const route of ['exit', 'reallyExit', 'nested', 'tick', 'exitCode'] as const) {
+    it(`a begun fatal keeps its report across ${route}`, async () => {
+      const error = new Error('first');
+      let seals = 0;
+      const { process, frames, stderr, flush } = processWithControl(undefined, () => {
+        seals++;
+      });
+      let job: Promise<void> | undefined;
+      process.once('exit', () => {
+        if (route === 'nested') return process.exit(0);
+        if (route === 'tick') return process.nextTick(() => process.exit(0));
+        job = Promise.resolve().then(() => {
+          if (route === 'exitCode') {
+            process.exitCode = 0;
+            return;
+          }
+          const end = () =>
+            route === 'exit'
+              ? process.exit(0)
+              : Reflect.apply(Reflect.get(process, 'reallyExit'), process, [0]);
+          expect(end).toThrow(exitSignal(0));
+        });
+      });
+      expect(dispatchUncaughtException(error, 'uncaughtException').kind).toBe('unhandled');
+      await job;
+      const status = route === 'nested' ? 0 : 1;
+      const terminal = terminateFatal(error);
+      await flush();
+      expect(terminal).toMatchObject({ exitCode: status });
+      expect(seals).toBe(Number(route === 'nested'));
+      expect(frames).toEqual([{ kind: 'control:self-exit', code: status }]);
+      if (route === 'nested') expect(stderr).toEqual([]);
+      else expect(stderr.join('').split('Error: first')).toHaveLength(2);
+    });
+  }
+
+  it('a canceled realm report leaves a queued real exit free to seal', async () => {
+    let seals = 0;
+    const { process, frames, flush } = processWithControl(undefined, () => {
+      seals++;
+    });
+    const realm = new EventTarget();
+    installUnhandledErrorTrap(realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0]);
+    realm.addEventListener('error', (e) => e.preventDefault());
+    const end = Promise.resolve().then(() => process.exit(3));
+    realm.dispatchEvent(
+      Object.assign(new Event('error', { cancelable: true }), { error: new Error('canceled') }),
+    );
+    await expect(end).rejects.toMatchObject({ exitCode: 3 });
+    await flush();
+    expect(seals).toBe(1);
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
+  });
+
+  for (const ended of [true, false]) {
+    it(`a tick replacing global process uses the installed process, ended=${ended}`, async () => {
+      const { process } = processWithControl(undefined, () => {});
+      const seen: string[] = [];
+      const fallback = () => seen.push('singleton');
+      riftyProcess.on('uncaughtException', fallback);
+      process.on('uncaughtException', () => seen.push('installed'));
+      try {
+        process.nextTick(() => {
+          Reflect.set(globalThis, 'process', {});
+          throw new Error('late');
+        });
+        if (ended) expect(() => process.exit(3)).toThrow(exitSignal(3));
+        await Promise.resolve();
+      } finally {
+        Reflect.set(globalThis, 'process', process);
+        riftyProcess.off('uncaughtException', fallback);
+      }
+      expect(seen).toEqual(ended ? [] : ['installed']);
+    });
+  }
+
   it.each(['throw', 'rejection'])(
     'a queued %s cannot report through a sealed explicit exit',
     (route) => {
@@ -135,7 +224,9 @@ describe('process.exit re-entry (ADR-0445)', () => {
         expect(seals).toBe(0);
         if (end === 'before exit') {
           expect(() => process.exit(3)).toThrow(exitSignal(3));
-          expect(seals).toBe(1);
+          // The fatal was already dispatched. This explicit request cannot seal off its report.
+          expect(seals).toBe(0);
+          expect(terminateFatal(late)).toMatchObject({ exitCode: 1 });
         }
       },
     );

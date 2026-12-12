@@ -1418,6 +1418,170 @@ describe('Worker terminal drain fault matrix', () => {
     expect(observed.events).toEqual(['stderr:A', 'exit:null/SIGKILL', 'close:null/SIGKILL']);
   });
 
+  // The receiver can project two streams in one turn. Their flowing Readables drain independently.
+  for (const first of ['stderr', 'stdout'] as const) {
+    for (const order of [
+      'report',
+      'deadline',
+      'report then deadline',
+      'deadline then report',
+      'reentry',
+      'kill',
+    ]) {
+      it(`consumer sees ${first} A then B before diagnostics: ${order}`, async () => {
+        const subject = spawnSubject(new BoundaryWorker());
+        const { handle, worker, manager } = subject;
+        const observed = outputEvents(subject);
+        const second = first === 'stdout' ? 'stderr' : 'stdout';
+        const release = await writeChildInFlight(subject, first, 'A');
+        const raw = new Promise<void>((resolve) =>
+          handle.ports[second].addEventListener('message', () => resolve(), { once: true }),
+        );
+        const witness = new Promise<void>((resolve) =>
+          handle.ports.ipc.addEventListener('message', ({ data }) => {
+            if (data.kind === 'control:stdio-order' && data.order === 1) resolve();
+          }),
+        );
+        writeChild(subject, second, 'B');
+        await Promise.all([raw, witness]);
+        const report = 'stderr:real\n';
+        const warning = `stderr:${settlementWarning(handle.pid)}\n`;
+        const expected: string[] = [];
+        const fail = () => worker.fireError('real');
+        const deadline = order.includes('deadline');
+        if (deadline) {
+          const pid = manager.reserveRemoteProcess('grand', handle.pid, '/', handle.pid);
+          manager.commitRemoteProcess(pid, handle.pid);
+          vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+          try {
+            handle.kill('SIGTERM');
+            if (order === 'report then deadline') {
+              fail();
+              expected.push(report);
+            }
+            await vi.advanceTimersByTimeAsync(DESCENDANT_SETTLEMENT_DEADLINE_MS);
+            expected.push(warning);
+          } finally {
+            vi.useRealTimers();
+          }
+        }
+        if (order === 'kill') handle.kill('SIGKILL');
+        if (order === 'reentry') {
+          handle.kill('SIGTERM');
+          handle[first]().once('data', fail);
+          expected.push(report);
+        }
+        if (order === 'report' || order === 'deadline then report') {
+          fail();
+          expected.push(report);
+        }
+        release();
+        await observed.closed;
+        const status =
+          order === 'report' ? '1/null' : order === 'kill' ? 'null/SIGKILL' : 'null/SIGTERM';
+        expect(observed.events).toEqual([
+          `${first}:A`,
+          `${second}:B`,
+          ...expected,
+          `exit:${status}`,
+          `close:${status}`,
+        ]);
+      });
+    }
+  }
+
+  for (const first of ['kill', 'sealed exit', 'sealed close', 'settled', 'timeout']) {
+    it(`only a live descendant barrier can warn during a delayed drain: ${first}`, async () => {
+      const subject = spawnSubject(new BoundaryWorker());
+      const { handle, worker, manager, init } = subject;
+      const observed = outputEvents(subject);
+      const release = await writeChildInFlight(subject, 'stdout', 'A');
+      const pid = manager.reserveRemoteProcess('grand', handle.pid, '/', handle.pid);
+      manager.commitRemoteProcess(pid, handle.pid);
+      const signal = first === 'kill' ? 'SIGKILL' : 'SIGTERM';
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      try {
+        handle.kill(signal);
+        if (first === 'sealed exit') {
+          sealWorkerOutput(init.spec.outputState);
+          worker.fire('message', attestedExit(worker, 0));
+        }
+        if (first === 'sealed close') {
+          const target = { postMessage: vi.fn(), close: vi.fn() };
+          installWorkerPeerCloseAttestation(target, init.spec);
+          const seen = new Promise<void>((resolve) =>
+            handle.ports.ipc.addEventListener('message', ({ data }) => {
+              if (data.kind === 'control:peer-closing') resolve();
+            }),
+          );
+          target.close();
+          await seen;
+        }
+        if (first === 'settled') manager.settleRemoteProcess(pid, handle.pid, null, signal);
+        await vi.advanceTimersByTimeAsync(0);
+        expect.soft(vi.getTimerCount()).toBe(Number(first === 'timeout'));
+        await vi.advanceTimersByTimeAsync(DESCENDANT_SETTLEMENT_DEADLINE_MS);
+      } finally {
+        vi.useRealTimers();
+      }
+      release();
+      await observed.closed;
+      expect(observed.events).toEqual([
+        'stdout:A',
+        ...(first === 'timeout' ? [`stderr:${settlementWarning(handle.pid)}\n`] : []),
+        `exit:null/${signal}`,
+        `close:null/${signal}`,
+      ]);
+    });
+  }
+
+  for (const released of [false, true]) {
+    it(`retiring an owner stops the first stranded child cut, released=${released}`, async () => {
+      const owner = spawnSubject(new BoundaryWorker());
+      const child = spawnSubject(new BoundaryWorker(), true, owner.manager, owner.handle.pid);
+      const observed = outputEvents(child);
+      const release = await writeChildInFlight(child, 'stderr', 'A');
+      const words = new Int32Array(child.init.spec.outputState);
+      Atomics.store(words, 1, 1);
+      if (released) markRealmExiting(true);
+      try {
+        await selfExit(owner, 0);
+        if (released) expect(child.worker.terminate).not.toHaveBeenCalled();
+      } finally {
+        if (released) markRealmExiting(false);
+      }
+      expect.soft(child.worker.terminate).toHaveBeenCalledTimes(1);
+      expect.soft(Atomics.load(words, 1)).toBe(0);
+      if (Atomics.load(words, 1)) child.handle.kill('SIGKILL'); // clean up a failed admission
+      release();
+      await observed.closed;
+      expect(observed.events).toEqual(['stderr:A', 'exit:null/SIGTERM', 'close:null/SIGTERM']);
+      expect(owner.manager.get(child.handle.pid)).toBeNull();
+    });
+  }
+
+  it('reports a broken state once when repeated frames reenter after drain', async () => {
+    const subject = spawnSubject(new BoundaryWorker());
+    const observed = outputEvents(subject);
+    const release = await writeChildInFlight(subject, 'stdout', 'A');
+    subject.handle.kill('SIGTERM');
+    subject.handle.stdout().once('data', () => {
+      Atomics.store(new Int32Array(subject.init.spec.outputState), 0, 3);
+      subject.worker.fire('message', {});
+      subject.worker.fire('message', {});
+      subject.worker.fireError('real');
+    });
+    release();
+    await observed.closed;
+    expect(observed.events).toEqual([
+      'stdout:A',
+      'stderr:Worker output state is broken after an order witness post failure\n',
+      'stderr:real\n',
+      'exit:null/SIGTERM',
+      'close:null/SIGTERM',
+    ]);
+  });
+
   // #649 seal: the wait ends once the child recorded it — the seal is already queued then.
   it('drains to the seal when SIGTERM lands after the child recorded it', async () => {
     const subject = spawnSubject(new BoundaryWorker(), false);

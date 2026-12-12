@@ -46,6 +46,7 @@ import {
 } from './node-entry-runtime-config.ts';
 import {
   attachNodeProcessBootstrapIdentity,
+  readActiveNodeProcess,
   readActiveNodeProcessBootstrap,
   readNodeProcessBootstrapIdentity,
   setActiveNodeProcessBootstrap,
@@ -137,10 +138,8 @@ function drainNextTicks(): void {
       // Node calls a tick callback plainly: its frame has no receiver name.
       reflectApply(item.fn, undefined, item.args);
     } catch (err) {
-      // Surface on the ACTIVE realm process (the one user code attached handlers
-      // to): the seeded NodeProcess in a kernel child, else the REPL singleton.
-      const active = (globalThis as { process?: unknown }).process;
-      const target = active instanceof NodeProcess ? active : riftyProcess;
+      // Guest code can replace globalThis.process, but not the installed lifecycle.
+      const target = readActiveNodeProcess() ?? riftyProcess;
       const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
       if (outcome.kind === 'handled') continue;
       // ADR-0445: the process is terminating — later ticks never run. An exit()
@@ -326,6 +325,7 @@ export class NodeProcess extends EventEmitter {
       if (this.#selfExitRequested && park !== null) park();
     },
     hasExitControl: () => this.#ipcPort !== null,
+    sealsExplicitExit: () => this.#sealOutput !== null,
     explicitExitSent: () => this.#selfExitRequested === 'explicit',
     // A Worker its parent ends after this exit: Workers ended meanwhile go with it (ADR-0548).
     exitingChanged: (exiting) => {
