@@ -127,11 +127,8 @@ export const WORKBENCH_SKIPPED: Readonly<Record<string, string>> = {};
 export const BROWSER_SKIPPED_ROWS: Readonly<
   Record<string, readonly { readonly row: string; readonly why: string }[]>
 > = {};
-/**
- * Rows whose order live Node races, on the browser hosts: the pin keeps the guest's line; the
- * comparison with Node drops the row on both sides, after Node's line is checked to be one of
- * `node` (a third order fails by name).
- */
+const WRITE_CLOSE = 'fs.write then fs.close in the same tick: bytes land';
+/** Browser hosts pin the guest whole, then compare after validating and masking Node's races. */
 export const NODE_RACE_ROWS: Readonly<
   Record<
     string,
@@ -145,8 +142,8 @@ export const NODE_RACE_ROWS: Readonly<
       node: ['timer,read cb,immediate', 'timer,immediate,read cb'],
     },
     {
-      row: 'fs.write then fs.close in the same tick: bytes land',
-      why: "two pool requests, either completes first, rarely the close before the write ran; counts in 8a's RACES `write-close` (live Node v24.16.0 Linux 2026-12-07, 4 × 600: write first 1981, close first 413, an EBADF order 6). Only the line is dropped: `w.txt` empty in the EBADF orders stays in the comparison",
+      row: WRITE_CLOSE,
+      why: "two pool requests, either completes first, rarely the close before the write ran; counts in 8a's RACES `write-close` (live Node v24.16.0 Linux 2026-12-07, 4 × 600: write first 1981, close first 413, an EBADF order 6). The row reads w.txt after both callbacks, empty only on EBADF (#786)",
       node: [
         'write cb ok,close cb ok,"data"',
         'close cb ok,write cb ok,"data"',
@@ -156,22 +153,35 @@ export const NODE_RACE_ROWS: Readonly<
     },
   ],
 };
-/** `o` without its program's Node-race rows; `fromNode`: each race line must be one of Node's orders. */
-export function withoutRaceRows<T extends { readonly stdout: string }>(
+/** Each write/close order and its file digest form one outcome on both sides. */
+export function withoutRaceRows<T extends Pick<Observed, 'stdout' | 'output'>>(
   id: string,
   o: T,
   fromNode = false,
 ): T {
-  let stdout = o.stdout;
+  let { stdout, output } = o;
   for (const { row, node } of NODE_RACE_ROWS[id] ?? []) {
     const line = new RegExp(`^${row.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} => (.*)$`, 'm');
     const value = line.exec(stdout)?.[1];
     if (value === undefined) throw new Error(`${id}: race row «${row}» not printed`);
-    if (fromNode && !node.includes(value))
-      throw new Error(`${id}: Node printed «${row} => ${value}», not one of ${node.join(' | ')}`);
+    if ((fromNode || row === WRITE_CLOSE) && !node.includes(value))
+      throw new Error(
+        `${id}: ${fromNode ? 'Node' : 'rifty'} printed «${row} => ${value}», not one of ${node.join(' | ')}`,
+      );
+    if (row === WRITE_CLOSE) {
+      const bytes = value.endsWith(',""') ? '' : 'data';
+      const expected = `w.txt ${sha256Entry(sha256(bytes))}`;
+      const file = /^w\.txt .*$/gm;
+      const entries = output?.match(file);
+      if (output === null || entries?.length !== 1 || entries[0] !== expected)
+        throw new Error(
+          `${id}: «${value}» requires «${expected}», got ${entries?.join(' | ') ?? 'no w.txt'}`,
+        );
+      output = output.replace(file, 'w.txt <Node race>');
+    }
     stdout = stdout.replace(line, `${row} => <Node race>`);
   }
-  return { ...o, stdout };
+  return { ...o, stdout, output };
 }
 /** `node <program> <args>`: the program's `--skip=` of `rows`. */
 export const skipArgs = (rows: readonly { readonly row: string }[] = []): string[] =>

@@ -6,7 +6,7 @@
  * output before and after (base vs head), and why.
  */
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { type WorkerGlobalState, describe, expect, it } from 'vitest';
 import { unsettledTlaPrograms } from '../../../tests/browser-unit/fixtures/unsettled-tla-programs.ts';
 import asiCase from '../../../tools/node-parity-runner/cases/modules/esm-import-binding-asi.case.ts';
@@ -40,10 +40,18 @@ const REFERENCE_BODIES = [
 /** Modules by snapshot group: the corpus per import kind (its shared modules apart), the rest. */
 function groups(): Map<string, Map<string, string>> {
   const out = new Map<string, Map<string, string>>();
+  // c-* modules pack hundreds of cases each. Bound the synchronous transform work
+  // per test without splitting a module or changing its filename in transformEsm.
+  const chunks = new Map<string, number>();
   const add = (group: string, prefix: string, files: Readonly<Record<string, string>>) => {
     for (const [name, source] of Object.entries(files)) {
       if (!name.endsWith('.mjs')) continue;
-      const g = group === 'corpus' ? `corpus-${KIND.exec(name)?.[1] ?? 'shared'}` : group;
+      let g = group === 'corpus' ? `corpus-${KIND.exec(name)?.[1] ?? 'shared'}` : group;
+      if (group === 'corpus' && name.startsWith('c-')) {
+        const index = chunks.get(g) ?? 0;
+        chunks.set(g, index + 1);
+        g += `-chunks-${Math.floor(index / 16)}`;
+      }
       if (!out.has(g)) out.set(g, new Map());
       out.get(g)?.set(`${prefix}${name}`, source);
     }
@@ -100,7 +108,8 @@ describe('ES module transform output', () => {
   // Vitest writes file snapshots whole. Only an explicit -u records the group in one go.
   const { config } = (globalThis as typeof globalThis & { __vitest_worker__: WorkerGlobalState })
     .__vitest_worker__;
-  for (const [group, modules] of groups()) {
+  const snapshots = groups();
+  for (const [group, modules] of snapshots) {
     const title = `is the recorded one, module by module: ${group}`;
     const path = `./__snapshots__/esm-transform-golden/${group}.json`;
     const parts = batches(modules);
@@ -127,4 +136,8 @@ describe('ES module transform output', () => {
       });
     });
   }
+  it('accounts for every recorded group', () => {
+    const dir = new URL('./__snapshots__/esm-transform-golden/', import.meta.url);
+    expect(readdirSync(dir).sort()).toEqual([...snapshots.keys()].map((g) => `${g}.json`).sort());
+  });
 });
