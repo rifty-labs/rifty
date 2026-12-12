@@ -86,20 +86,29 @@ export function handoffUpgrade(
   head: Uint8Array,
 ): void {
   const socket = req.socket as ClientSocket;
-  if (socket.destroyed || !req.listenerCount('upgrade')) {
+  if (socket.destroyed) {
+    upgraded.destroy();
+    return;
+  }
+  const finish = () => {
+    req.destroyed = true;
+    req._closed = true;
+    req.emit('close');
+  };
+  // The peer answered 101. Closing an unclaimed upgrade is not a hang-up.
+  socket.removeListener('close', socketCloseListener);
+  socket.removeListener('error', socketErrorListener);
+  socket.removeListener('end', socketOnEnd);
+  socket._httpMessage = null;
+  if (!req.listenerCount('upgrade')) {
+    socket.once('close', finish);
     upgraded.destroy();
     socket.destroy();
     return;
   }
   socket.emit('agentRemove');
-  socket.removeListener('close', socketCloseListener);
-  socket.removeListener('error', socketErrorListener);
-  socket.removeListener('end', socketOnEnd);
-  socket._httpMessage = null;
   req.emit('upgrade', response, upgraded, head);
-  req.destroyed = true;
-  req._closed = true;
-  req.emit('close');
+  finish();
 }
 
 /** `_http_client.js:608`: the transport's body broke off (`peerEnded`). */

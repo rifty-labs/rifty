@@ -12,10 +12,15 @@ function program(body: string) {
     const host = '127.0.0.1';
     const listen = s => new Promise(r => s.listen(0,host,()=>r(s.address().port)));
     const queued = a => Object.values(a.requests).flat().length;
-    process.on('uncaughtException',e=>console.log('uncaught',e.message));
+    const uncaught=e=>console.log('uncaught',e.message);
+    process.on('uncaughtException',uncaught);
     (async () => {
       const guard=setTimeout(()=>console.log('stalled'),3500);
-      try { ${body} } finally { clearTimeout(guard); }
+      try { ${body} } finally {
+        clearTimeout(guard);
+        await new Promise(resolve=>setImmediate(resolve));
+        process.removeListener('uncaughtException',uncaught);
+      }
     })().catch(e=>console.log('failed',e.message));
   `,
   };
@@ -81,12 +86,15 @@ it('freezes the target with the headers and respects Connection suppression', as
   );
 });
 
-it.each(['upgrade', 'reject', 'disconnect'])(
+it.each(['upgrade', 'unhandled', 'no-listeners', 'reject', 'disconnect'])(
   'releases one slot at WebSocket %s',
   async (mode) => {
     const outcome = mode === 'reject' ? '403' : 'ECONNRESET';
     const failure = mode === 'reject' ? 'invalid websocket upgrade response' : 'ECONNREFUSED';
-    const success = 'socket 1\npending 1\n101 0\nnext 1 0\nclose\n200 open';
+    const ignored = mode === 'unhandled' || mode === 'no-listeners';
+    const success = ignored
+      ? 'socket 1\npending 1\nclose 0\nnext 1 0\n200 done'
+      : 'socket 1\npending 1\n101 0\nnext 1 0\nclose\n200 open';
     await parity(
       `
     const agent=new http.Agent({keepAlive:true,maxSockets:1});
@@ -113,18 +121,22 @@ it.each(['upgrade', 'reject', 'disconnect'])(
         }).on('error',e=>console.log('next error',e.code));
         console.log('next',agent.totalSocketCount,queued(agent));
       }
-      req.on('upgrade',(r,s)=>{upgraded=s;console.log(r.statusCode,agent.totalSocketCount);next()});
+      if(!${ignored})req.on('upgrade',(r,s)=>{upgraded=s;console.log(r.statusCode,agent.totalSocketCount);next()});
       req.on('response',r=>{r.resume();console.log(r.statusCode)});
-      req.on('error',e=>console.log(e.code||e.message));
+      if('${mode}'!=='no-listeners')req.on('error',e=>console.log(e.code||e.message));
       req.on('close',()=>{
-        console.log('close');
+        console.log(${ignored}?'close '+agent.totalSocketCount:'close');
       });
       if('${mode}'!=='upgrade') req.once('close',()=>setImmediate(next));
     });
     upgraded?.destroy();peer?.destroy();server.close();agent.destroy();
   `,
-      mode === 'upgrade' ? success : `socket 1\npending 1\n${outcome}\nclose\nnext 1 0\n200 done`,
-      mode === 'upgrade' ? success : `socket 1\npending 1\n${failure}\nclose\nnext 1 0\n200 done`,
+      mode === 'upgrade' || ignored
+        ? success
+        : `socket 1\npending 1\n${outcome}\nclose\nnext 1 0\n200 done`,
+      mode === 'upgrade' || ignored
+        ? success
+        : `socket 1\npending 1\n${failure}\nclose\nnext 1 0\n200 done`,
     );
   },
   15000,
