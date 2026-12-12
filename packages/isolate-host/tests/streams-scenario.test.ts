@@ -23,6 +23,7 @@ import {
   manifest,
   manifestOf,
   programFile,
+  withoutRaceRows,
   workspace,
 } from './streams-scenario.ts';
 import { type Observed, pinOf } from './zlib-scenario.ts';
@@ -62,6 +63,52 @@ describe('unit 8b consumer rows vs Node (isolate host)', () => {
       );
     });
   }
+});
+
+describe('b1-bindings write/close race (#786)', () => {
+  const data = '3a6eb0790f39ac87c94f3856b2dd2c5d110e6811602261a9a923d3bb23adc8b7';
+  const empty = 'e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855';
+  const other = 'b.txt sha256 ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\n';
+  const write = 'write cb ok,close cb ok,"data"';
+  const badFd = 'write cb EBADF:EBADF: bad file descriptor, write,close cb ok,""';
+  const observed = (order: string, hash: string) => ({
+    stdout: `fs.read callback vs a timer due now => timer,immediate,read cb
+fs.write then fs.close in the same tick: bytes land => ${order}
+`,
+    output: `${other}w.txt sha256 ${hash}\n`,
+  });
+
+  it.each([
+    [write, data],
+    ['close cb ok,write cb ok,"data"', data],
+    [badFd, empty],
+    ['close cb ok,write cb EBADF:EBADF: bad file descriptor, write,""', empty],
+  ])('compares the pinned guest to Node printing %s', (order, hash) => {
+    const guest = observed(write, data);
+    const live = withoutRaceRows('b1-bindings', observed(order, hash), true);
+    expect(live).toEqual(withoutRaceRows('b1-bindings', guest));
+    expect(live.output).toBe(`${other}w.txt <Node race>\n`);
+    expect(guest).toEqual(observed(write, data));
+  });
+
+  it.each([
+    [badFd, data],
+    [write, empty],
+  ])('rejects the opposite w.txt hash for %s', (order, hash) => {
+    expect(() => withoutRaceRows('b1-bindings', observed(order, hash), true)).toThrow('w.txt');
+  });
+
+  it('rejects an unknown order even with the data hash', () => {
+    const run = observed('write cb ok,"data",close cb ok', data);
+    expect(() => withoutRaceRows('b1-bindings', run, true)).toThrow('fs.write then fs.close');
+  });
+
+  it('requires exactly one w.txt entry', () => {
+    const run = observed(write, data);
+    for (const output of [null, other, `${run.output}w.txt sha256 ${empty}\n`]) {
+      expect(() => withoutRaceRows('b1-bindings', { ...run, output }, true)).toThrow('w.txt');
+    }
+  });
 });
 
 // External review of PR #467, round 3: a zip is compared by every container byte but `ZIP_MASKS`.
