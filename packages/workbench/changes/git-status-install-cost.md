@@ -1,0 +1,1 @@
+- SCM auto-refresh limits Git traversal to a single changed subtree when possible, preserving the full snapshot. Edits to linked ignore rules now trigger a full refresh.

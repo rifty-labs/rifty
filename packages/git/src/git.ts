@@ -31,7 +31,7 @@ import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
-import { isGitStatusMatrixCode, statusSkips } from './status.ts';
+import { readStatus, statusSkips } from './status.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -85,7 +85,8 @@ export interface Git {
   init(): Promise<void>;
   add(filepath: string, opts?: { force?: boolean }): Promise<void>;
   remove(filepath: string): Promise<void>;
-  status(): Promise<StatusEntry[]>;
+  /** Literal repo-relative files or subtrees (pathspecMatch). No paths means the whole repo. */
+  status(options?: { readonly filepaths?: readonly string[] }): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
   log(args?: LogOptions): Promise<LogEntry[]>;
   /** Read a local git config value (`getConfig`), undefined if unset. */
@@ -680,7 +681,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     await preflightTreeUnion([oid, ...commit.parents]);
   };
 
-  const api: Git = {
+  const api: Omit<Git, 'status'> = {
     async init() {
       await git.init({ fs, dir, defaultBranch: 'main' });
     },
@@ -689,15 +690,6 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
-    },
-    async status() {
-      const matrix = await git.statusMatrix({ fs, dir, refresh: false });
-      return matrix.map(([filepath, head, workdir, stage]): StatusEntry => {
-        const rawStatusMatrixCode = `${head}${workdir}${stage}`;
-        return isGitStatusMatrixCode(rawStatusMatrixCode)
-          ? { kind: 'supported', filepath, status: rawStatusMatrixCode }
-          : { kind: 'unsupported', filepath, rawStatusMatrixCode };
-      });
     },
     async commit({ message, author, committer, parents, amend }) {
       return git.commit({
@@ -1112,5 +1104,12 @@ export function makeGit(opts: MakeGitOptions): Git {
       }
     },
   };
-  return guardSurface(api, carrier.guard);
+  return {
+    ...guardSurface(api, carrier.guard),
+    status(options) {
+      // Capture the caller's selection before joining the facade FIFO.
+      const paths = options?.filepaths?.slice();
+      return carrier.guard(() => readStatus(fs, dir, paths));
+    },
+  };
 }

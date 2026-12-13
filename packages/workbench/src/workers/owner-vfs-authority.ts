@@ -66,6 +66,7 @@ export interface OwnerVfsAuthority extends FsSync {
   readonly ownerEpoch: OwnerEpoch;
   readonly treeRevision: TreeRevision;
   versionOf(path: string): PathVersion | null;
+  someLink(matches: (path: string) => boolean): boolean;
   snapshot(): OwnerVfsSnapshot;
   /** Validate request identity + CAS without mutating. */
   validateHostCommit(request: HostCommitRequest): void;
@@ -88,10 +89,8 @@ export interface OwnerVfsAuthority extends FsSync {
   fence?(): Promise<void>;
 }
 
-export interface OwnerVfsAuthorityComposition {
+export interface OwnerVfsAuthorityComposition extends OwnerVfsCompositionCapabilities {
   readonly authority: OwnerVfsAuthority;
-  readonly installStampClaims: InstallStampClaimIo;
-  readonly appliedMutations: OwnerVfsAppliedMutations;
 }
 
 interface OwnerVfsCompositionCapabilities {
@@ -389,6 +388,13 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   versionOf(path: string): PathVersion | null {
     return this.#entries.get(normalizeOwnerPath(path))?.version ?? null;
+  }
+
+  someLink(matches: (path: string) => boolean): boolean {
+    for (const [path, entry] of this.#entries) {
+      if (entry.kind === 'link' && matches(path)) return true;
+    }
+    return false;
   }
 
   snapshot(): OwnerVfsSnapshot {

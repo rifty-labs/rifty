@@ -88,6 +88,19 @@ Start a next step here with a guest-worker profile. Logs and profiles:
 `/home/user/rifty-npm-pnpm-research/owner-reaction-runs/` (`quiet.*`, `tmpctl.*`,
 `wt-main-bench-control.diff`).
 
+## SCM traversal reduced (2026-12-13, ADR-0599 correction)
+
+Chromium, `hidden-empty`, after installing Express from the gate lock. Guest `tar.x` of 69 packages
+into unignored `node_modules` still had 1336 revisions and 1336 refreshes. Scoped Git reads cut
+raw matrix rows from 1,216,740 to 1,212. On a four-package subset, adapter directory reads fell
+from 44,658 to 5,021 with identical output (25 snapshots, 15,525 changes).
+
+Still open. The walker probes siblings before pruning. The owner checks entry kinds for metadata
+links, sorts and validates full answers. The full run spent 21 s on the matrix and 81 s publishing
+597 snapshots (543,270 changes) and health. One sample, shared machine. A tracked file written
+in 256 × 64 KiB chunks still incurred 2.16 GB of Git reads for 16 MiB of output. Upstream hashes
+the growing file on stat drift. Root or metadata changes and ambiguous scopes still walk in full.
+
 ## Open findings (review round 4)
 
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.

@@ -1,4 +1,5 @@
 import { type Page, expect, test } from '@playwright/test';
+import { registryLock } from '../registry-locks/locks.ts';
 import {
   bootOwner,
   closeOwner,
@@ -242,5 +243,73 @@ test('guest writes reach only the owner reactions that read them', async ({ page
     expect.soft(rows[name]?.frameChanged, `${name}: frame`).toBe(false);
     expect.soft(rows[name]?.publications, `${name}: publications`).toBe(0);
   }
+  await closeOwner(page);
+});
+
+// A hidden Files revision still reaches SCM. Compare the entire page answer, including
+// order and history, with the explicit full read after each guest command and after reload.
+test('SCM follows guest edits beside real dependencies and survives a reload', async ({ page }) => {
+  await gotoHarness(page);
+  const boot = {
+    workspaceId: `bu-scm-revisions-${Date.now().toString(36)}`,
+    template: 'hidden-empty' as const,
+    persistence: 'required' as const,
+  };
+  await bootOwner(page, boot);
+  await writeProject(
+    page,
+    '/package.json',
+    '{"name":"ordinary-express","private":true,"dependencies":{"express":"4.21.2"}}\n',
+  );
+  const lock = registryLock('bu-express');
+  if (lock !== undefined) await writeProject(page, '/package-lock.json', lock);
+  await writeProject(page, '/tracked', 'original');
+  await op(page, 'commit', { paths: '/tracked' });
+  const check = async () => {
+    const result = await page.evaluate(async (url) => {
+      const f = (await import(/* @vite-ignore */ url)) as Fixture;
+      const scm = f.currentSessionTools().scm;
+      const automatic = scm.snapshot();
+      const full = await scm.refresh();
+      return { automatic, full };
+    }, sealedWorkbenchFixtureUrl);
+    expect(result.automatic).toEqual(result.full);
+    return result.automatic.changes;
+  };
+  const run = async (line: string) => {
+    const result = await execLine(page, line);
+    expect(result.exit, result.out).toBe(0);
+    return check();
+  };
+  const guest = (body: string) => run(`node -e "const fs=require('fs');${body}"`);
+  const express = expect.objectContaining({ path: '/node_modules/express/index.js', code: '??' });
+  expect(await run('npm install')).toContainEqual(express);
+  await guest("fs.writeFileSync('.gitignore','node_modules')");
+  const file = 'node_modules/express/index.js';
+  const copy = 'node_modules/express/copy.js';
+  const copied = expect.objectContaining({ path: `/${copy}`, code: '??' });
+  expect(await guest(`fs.copyFileSync('${file}','${copy}')`)).not.toContainEqual(copied);
+  expect(await guest("fs.unlinkSync('.gitignore')")).toContainEqual(copied);
+  const visible = await guest(
+    `if(!fs.readFileSync('${file}').equals(fs.readFileSync('${copy}')))throw Error('bytes');fs.writeFileSync('${copy}.new','new')`,
+  );
+  expect(visible).toContainEqual(expect.objectContaining({ path: `/${copy}.new`, code: '??' }));
+  expect(visible).toContainEqual(copied);
+  const changed = await guest("fs.writeFileSync('tracked','modified')");
+  expect(changed).toContainEqual(expect.objectContaining({ path: '/tracked', code: ' M' }));
+  expect(changed).toContainEqual(copied);
+  const reverted = await guest("fs.writeFileSync('tracked','original')");
+  expect(reverted).not.toContainEqual(expect.objectContaining({ path: '/tracked' }));
+  expect(reverted).toContainEqual(express);
+  await settleReactions(page);
+  await closeOwner(page);
+  await page.reload();
+  await expect(page.locator('#browser-unit-harness')).toHaveAttribute('data-status', 'ready');
+  await bootOwner(page, boot);
+  await check();
+  const restored = await guest(
+    "if(fs.readFileSync('tracked','utf8')!=='original')throw Error('bytes');fs.writeFileSync('after','new')",
+  );
+  expect(restored).toContainEqual(expect.objectContaining({ path: '/after', code: '??' }));
   await closeOwner(page);
 });

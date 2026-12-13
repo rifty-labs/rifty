@@ -175,6 +175,7 @@ it('preserves every path when one statusMatrix entry is unsupported', async () =
       { kind: 'unsupported', filepath: 'future.txt', rawStatusMatrixCode: '999' },
       { kind: 'supported', filepath: 'new.txt', status: '020' },
     ]);
+    expect(await g.status({ filepaths: ['new.txt', 'future.txt'] })).toEqual(entries.slice(1));
     expect(() => requireSupportedStatusEntries(entries)).toThrow(/git\.status-matrix\.999/);
   } finally {
     statusMatrix.mockRestore();

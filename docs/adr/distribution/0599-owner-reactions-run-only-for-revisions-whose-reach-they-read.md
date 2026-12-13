@@ -47,3 +47,18 @@ revision.
   is a separate decision (backlog `perf/child-fs-write-publication-coalescing`).
 - Removes/renames under excluded dirs still publish (structural facts reach Documents).
 - New `Git.statusSkips` facade method; its oracle is `status()` itself.
+
+## Corrections (active)
+
+2026-12-13 — §3. A single bounded worktree change can refresh just that subtree.
+The owner already has the complete prior SCM answer. Inside the same consistent read,
+replace every row under that root, including both areas and gaps, then sort as before.
+The Git facade narrows `statusMatrix` traversal with `filepaths` and filters again with
+`pathspecMatch` because upstream also returns lexical prefixes. Preserve its read-only
+index and failure carrier (ADR-0357). A scoped read failure degrades SCM.
+
+Multiple roots, missing entries, links at the changed path, metadata changes, uncertain
+baseline, changed HEAD, ambiguous locale order, explicit reads and recovery keep the full
+walk. Treat linked `.gitignore` inputs as indirect metadata too, including when ignored.
+Inspect existing owner entry kinds without following links. No additional status store.
+Every refresh still reads branch and history and publishes the same complete answer.

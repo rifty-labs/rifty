@@ -1,0 +1,1 @@
+- `Git.status({ filepaths })` selects literal repo-relative files and subtrees in full status order. Omit the list or pass an empty list to read the whole repo.

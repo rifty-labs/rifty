@@ -1,12 +1,12 @@
-import { type FsSync, joinPath } from '@riftydev/vfs';
 import { containsPath } from './owner-vfs-applied-journal.ts';
+import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 
 /**
  * Which revisions can change SCM's answer (`status`, branch, log) for the repo at `root`.
  * A path outside the repo, or under a directory `git status` never descends into, cannot.
  * Skipped directories are remembered until the next refresh: what decides them (`.gitignore`
  * files, `.git`) is only ever written at a path that forces that refresh — unless Git reads its
- * metadata through a link (Git follows a `.git` link or `gitdir:` file): its bytes then live at paths the reach
+ * metadata indirectly (links or a `gitdir:` file): its bytes then live at paths the reach
  * cannot tie to the repo, so nothing is skipped.
  */
 export interface ScmRevisionReach {
@@ -19,23 +19,19 @@ export interface ScmRevisionReach {
   forget(): void;
 }
 
-type TreeFs = Pick<FsSync, 'lstatSync' | 'readdirSync'>;
-
-function linkBelow(fs: TreeFs, dir: string): boolean {
-  return fs
-    .readdirSync(dir)
-    .some(
-      (entry) =>
-        entry.isSymbolicLink === true ||
-        (entry.isDirectory && linkBelow(fs, joinPath(dir, entry.name))),
-    );
-}
-
-/** Git may read metadata outside `gitDir`: it is a link or a `gitdir:` file, or holds a link. */
-export function gitDirIndirect(fs: TreeFs, gitDir: string): boolean {
+// isomorphic-git also follows .gitignore links. Inspect existing entry kinds: even an
+// ignored .gitignore can point at a file written outside the project.
+export function metadataIndirect(fs: OwnerVfsAuthority, root: string): boolean {
+  const gitDir = `${root}/.git`;
+  if (
+    fs.someLink(
+      (path) =>
+        containsPath(gitDir, path) || (containsPath(root, path) && path.endsWith('/.gitignore')),
+    )
+  )
+    return true;
   try {
-    const stat = fs.lstatSync(gitDir);
-    return !stat.isDirectory || linkBelow(fs, gitDir);
+    return !fs.lstatSync(gitDir).isDirectory;
   } catch (error) {
     // Absent: no repository metadata to read. Anything else proves nothing.
     return !(error instanceof Error && 'code' in error && error.code === 'ENOENT');

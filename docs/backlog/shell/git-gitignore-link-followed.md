@@ -29,9 +29,8 @@ the namespace link view (ADR-0596) resolves the link.
 
 Compat: `docs/public/compat/git.md` row "`.gitignore` honored" ⚠️ (this item).
 
-Effect on ADR-0599 SCM reach: writes outside the repo never refresh SCM, so after the link's target is
-edited the automatic answer keeps the old rules while an explicit refresh applies the new ones — the
-automatic one is Git's answer here.
+ADR-0599 SCM reach now treats linked ignore files as indirect metadata. Automatic and
+explicit answers agree with isomorphic-git, including after an external target edit.
 
 `.gitattributes` is not applied at all (compat ❌, `vfs/git-vfs-fidelity-exec-symlink-attributes.md`);
 `.mailmap` is unsupported — no link gap for either. Nearest item:

@@ -1,12 +1,10 @@
 import type { GitIdentity, makeGit } from '@riftydev/git';
 import type { SpawnWorkerSpec } from '@riftydev/kernel';
 import type { Vfs, VfsMutationIntent } from '@riftydev/vfs';
+import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
-import {
-  type PlaygroundScm,
-  createPlaygroundScmAdapter,
-} from '../workbench/internal/playground-scm.ts';
+import { createPlaygroundScmAdapter } from '../workbench/internal/playground-scm.ts';
 import {
   type OwnerPlaygroundSessionToolsFrame,
   PLAYGROUND_PERSISTENCE_FAILURE_NAME,
@@ -33,7 +31,7 @@ import {
   recoverOwnerPlaygroundArchiveTransaction,
   runPlaygroundArchivePublicOperation,
 } from './playground-archive-integration.ts';
-import { createScmRevisionReach, gitDirIndirect } from './scm-revision-reach.ts';
+import { createScmRevisionReach, metadataIndirect } from './scm-revision-reach.ts';
 import { type TsLspChildHandle, createTsLspOwnerRelay } from './ts-lsp-owner-relay.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
@@ -106,7 +104,8 @@ export async function createOwnerPlaygroundSessionTools(
     owner: options.owner,
     packages: options.packages,
   });
-  const scm: PlaygroundScm = await createPlaygroundScmAdapter({
+  const openingRevision = options.owner.authority.treeRevision;
+  const scm = await createPlaygroundScmAdapter({
     projectRoot: options.projectRoot,
     vfs: options.vfs,
     git: options.git,
@@ -157,10 +156,12 @@ export async function createOwnerPlaygroundSessionTools(
   const scmReach = createScmRevisionReach(
     options.projectRoot,
     (path) => options.git.statusSkips(path),
-    () => gitDirIndirect(options.owner.authority, `${options.projectRoot}/.git`),
+    () => metadataIndirect(options.owner.authority, options.projectRoot),
   );
   // Paths of consumed revisions that may change SCM's answer, since the last read began.
-  let scmDirty: string[] | 'all' | null = null;
+  // The opening read and archive drain precede subscription. Never narrow across that gap.
+  let scmDirty: string[] | 'all' | null =
+    openingRevision === options.owner.authority.treeRevision ? null : 'all';
   let publishedScmSignature = scmSnapshotSignature(initialScmSnapshot);
   let automaticRefreshQueued = false;
   let invariantFailure: Error | null = null;
@@ -226,10 +227,15 @@ export async function createOwnerPlaygroundSessionTools(
     options.projectVfs.readConsistent(operation);
 
   /** Inside a consistent read: the refresh's failure, or `null`. */
-  const refreshInRead = async (): Promise<Error | null> => {
+  const refreshInRead = async (path?: string): Promise<Error | null> => {
     scmReach.forget();
     try {
-      await scm.refresh();
+      const stat = path && lstatOrNull(options.owner.authority, path);
+      const subtree =
+        path && stat && !stat.isSymbolicLink
+          ? path.slice(options.projectRoot.length + 1)
+          : undefined;
+      await scm.refresh(subtree);
       return null;
     } catch (error) {
       // The consistent read already attempted every pending revision. Retry only on new work.
@@ -276,12 +282,15 @@ export async function createOwnerPlaygroundSessionTools(
       const dirty = scmDirty;
       scmDirty = null;
       if (dirty === null) return undefined;
+      if (dirty === 'all') return refreshInRead();
       try {
-        if (dirty !== 'all' && (await scmReach.unreported(dirty))) return undefined;
+        if (await scmReach.unreported(dirty)) return undefined;
       } catch {
-        // An unreadable prune fact proves nothing: the refresh reports the failure.
+        // An unreadable prune fact proves nothing: the full refresh reports the failure.
+        return refreshInRead();
       }
-      return refreshInRead();
+      // Multiple roots (including moves and batches) keep one full walk.
+      return refreshInRead(dirty.length === 1 ? dirty[0] : undefined);
     });
     if (failure === undefined) return;
     if (failure !== null) {

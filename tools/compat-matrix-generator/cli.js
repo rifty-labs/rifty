@@ -1,5 +1,4 @@
 #!/usr/bin/env node
-// Deterministic static inventories; test-result sink:
 // TODO(backlog: toolchain-build/compat-matrix-test-result-sink).
 import { mkdir, readFile, readdir, stat, writeFile } from 'node:fs/promises';
 import { esbuildMatrix } from './esbuild-matrix.js';
@@ -519,6 +518,11 @@ const matrices = [
         '`GIT_AUTHOR_*` env → `user.name`/`user.email` config → built-in default; `git config user.email x` then `git commit` (no env) authors as x',
       ],
       [
+        '`Git.status({ filepaths })`',
+        '✅',
+        'Facade only. Full status rows in traversal order, once per matching entry. Repo-relative literals match a file or subtree per `pathspecMatch`. Trailing slashes are stripped. Omitted or empty lists, `.`, an empty string and slash-only entries select all. Other spellings are literal, including leading or interior slashes, dot segments and glob characters. Missing paths add no rows.',
+      ],
+      [
         '`status --porcelain`',
         '✅',
         'Byte-exact vs git 2.50.1 (frozen golden fixtures); path-sorted XY codes',
@@ -673,6 +677,7 @@ const matrices = [
       '`packages/git/tests/capability-local.test.ts`',
       '`packages/git/tests/checkout.test.ts`',
       '`packages/git/tests/diff.test.ts`',
+      '`packages/git/tests/status-paths.test.ts`',
       '`packages/git/tests/cors-proxy.test.ts`',
       '`packages/git/tests/http-plugin.test.ts`',
       '`packages/git/tests/loud-throws.test.ts`',

@@ -5,6 +5,7 @@ import {
   type LogEntry,
   commitRefusal,
   type makeGit,
+  pathspecMatch,
   porcelainStatusLines,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
@@ -148,9 +149,17 @@ function publicStatusPath(filepath: string): string | null {
 
 function changesFromStatus(
   entries: Awaited<ReturnType<ReturnType<typeof makeGit>['status']>>,
-): readonly PlaygroundScmChange[] {
+  prior?: { changes: readonly PlaygroundScmChange[]; subtree: string },
+): readonly PlaygroundScmChange[] | undefined {
   const staged: PlaygroundScmSupportedChange[] = [];
   const working: PlaygroundScmChange[] = [];
+  if (prior) {
+    for (const change of prior.changes) {
+      if (pathspecMatch(change.path.slice(1), prior.subtree)) continue;
+      if ('area' in change && change.area === 'staged') staged.push(change);
+      else working.push(change);
+    }
+  }
   for (const entry of entries) {
     const path = publicStatusPath(entry.filepath);
     if (path === null) continue;
@@ -169,6 +178,14 @@ function changesFromStatus(
     left.path.localeCompare(right.path);
   staged.sort(byPath);
   working.sort(byPath);
+  if (prior) {
+    // Stable locale ties depend on the original matrix traversal order.
+    const tied = (entry: PlaygroundScmChange, index: number, rows: PlaygroundScmChange[]) => {
+      const prev = rows[index - 1];
+      return prev && prev.path !== entry.path && byPath(prev, entry) === 0;
+    };
+    if (staged.some(tied) || working.some(tied)) return undefined;
+  }
   return Object.freeze([...staged, ...working]);
 }
 
@@ -179,24 +196,44 @@ function frozenBlob(
   return Object.freeze({ source, bytes: new Uint8Array(bytes) });
 }
 
+interface OwnerScm extends PlaygroundScm {
+  /** Only the owner can prove the current answer valid outside the given subtree. */
+  refresh(subtree?: string): Promise<PlaygroundScmSnapshot>;
+}
+
 /** Real Git + VFS adapter; text decoding never participates in SCM semantics. */
 export async function createPlaygroundScmAdapter(
   authority: PlaygroundScmAuthority,
-): Promise<PlaygroundScm> {
+): Promise<OwnerScm> {
   const { commitIdentity, git, projectRoot, vfs } = authority;
   const listeners = new Set<(snapshot: PlaygroundScmSnapshot) => void>();
   let current: PlaygroundScmSnapshot;
 
-  const readSnapshot = async (): Promise<PlaygroundScmSnapshot> => {
+  const readSnapshot = async (subtree?: string): Promise<PlaygroundScmSnapshot> => {
     const [branch, history, status] = await Promise.all([
       git.currentBranch(),
       git.log(),
-      git.status(),
+      subtree === undefined ? git.status() : git.status({ filepaths: [subtree] }),
     ]);
+    const changes = changesFromStatus(
+      status,
+      subtree === undefined
+        ? undefined
+        : {
+            changes: current.changes,
+            subtree,
+          },
+    );
+    if (
+      changes === undefined ||
+      (subtree !== undefined && history[0]?.oid !== current.history[0]?.oid)
+    ) {
+      return readSnapshot();
+    }
     const snapshot: PlaygroundScmSnapshot = Object.freeze({
       ...(branch === undefined ? {} : { branch }),
       history: Object.freeze(history.map(cloneLogEntry)),
-      changes: changesFromStatus(status),
+      changes,
     });
     return snapshot;
   };
@@ -212,8 +249,8 @@ export async function createPlaygroundScmAdapter(
     }
   };
 
-  const refresh = async (): Promise<PlaygroundScmSnapshot> => {
-    const next = await readSnapshot();
+  const refresh = async (subtree?: string): Promise<PlaygroundScmSnapshot> => {
+    const next = await readSnapshot(subtree);
     publish(next);
     return next;
   };
@@ -280,7 +317,7 @@ export async function createPlaygroundScmAdapter(
 
   current = await readSnapshot();
 
-  const scm: PlaygroundScm = {
+  const scm: OwnerScm = {
     snapshot() {
       return current;
     },

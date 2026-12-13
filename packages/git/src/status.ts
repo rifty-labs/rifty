@@ -1,8 +1,9 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs';
-import git from 'isomorphic-git';
+import git, { type FsClient } from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { pathspecMatch, pathspecRoot } from './pathspec.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */
@@ -141,6 +142,25 @@ export function porcelainStatusLines(code: GitStatusMatrixCode): readonly GitPor
     case '122':
       return INDEX_MODIFIED;
   }
+}
+
+export async function readStatus(
+  fs: FsClient,
+  dir: string,
+  paths?: readonly string[],
+): Promise<StatusEntry[]> {
+  const filepaths = paths?.length ? paths.map(pathspecRoot) : undefined;
+  const matrix = await git.statusMatrix({ fs, dir, refresh: false, filepaths });
+  // Upstream prunes on raw prefixes in both directions: 'ab' also visits 'a' and 'abc'.
+  const selected = filepaths
+    ? matrix.filter(([path]) => filepaths.some((spec) => pathspecMatch(path, spec)))
+    : matrix;
+  return selected.map(([filepath, head, workdir, stage]): StatusEntry => {
+    const rawStatusMatrixCode = `${head}${workdir}${stage}`;
+    return isGitStatusMatrixCode(rawStatusMatrixCode)
+      ? { kind: 'supported', filepath, status: rawStatusMatrixCode }
+      : { kind: 'unsupported', filepath, rawStatusMatrixCode };
+  });
 }
 
 /**

@@ -520,3 +520,160 @@ class IndexReadFault extends MemoryFsSync {
     return super.readFileBytesSync(path);
   }
 }
+
+describe('automatic SCM status against the full read', () => {
+  const nm = `${ROOT}/node_modules`;
+  const main = `${ROOT}/src/main.ts`;
+
+  it('does not walk the installed files of other packages for each visible write', async () => {
+    const installed = `${nm}/old/lib/`;
+    class Store extends MemoryFsSync {
+      visits = 0;
+      override readdirSync(path: string) {
+        if (path.startsWith(installed)) this.visits++;
+        return super.readdirSync(path);
+      }
+    }
+    const disk = new Store();
+    const s = await session(disk);
+    for (let i = 0; i < 16; i++) s.write(installed + String(i), 'old');
+    await s.quiesce();
+    s.write(`${ROOT}/.gitignore`, 'vendor\n');
+    s.write(`${nm}/new/index`, 'new');
+    await s.automaticIsTruth();
+
+    const before = s.refreshes();
+    disk.visits = 0;
+    for (let i = 0; i < 8; i++) {
+      s.write(`${nm}/new/${String(i)}`, 'new');
+      await s.quiesce();
+      expect(s.lastAutomatic()).toMatchObject({
+        snapshot: {
+          changes: expect.arrayContaining([
+            expect.objectContaining({ path: `/node_modules/new/${String(i)}` }),
+          ]),
+        },
+      });
+    }
+    expect(s.refreshes() - before).toBe(8);
+    expect(disk.visits).toBe(0);
+    await s.automaticIsTruth();
+    expect(disk.visits).toBeGreaterThanOrEqual(16);
+    await s.close();
+  });
+
+  // Fault class: stale-derived-state. isomorphic-git follows even an ignored .gitignore link.
+  it('rereads linked ignore inputs when only their target changes, including outside the repo', async () => {
+    const s = await session();
+    s.write(`${ROOT}/.gitignore`, 'src/.gitignore\n');
+    s.write(`${ROOT}/src/log`, 'x');
+    for (const dir of [ROOT, PRIVATE]) {
+      const rules = `${dir}/rules`;
+      s.write(rules, 'log\n');
+      s.links.symlinkSync(rules, `${ROOT}/src/.gitignore`);
+      await s.automaticIsTruth();
+      s.write(rules, 'visible\n');
+      await s.automaticIsTruth();
+      s.links.rmSync(`${ROOT}/src/.gitignore`, {});
+      await s.automaticIsTruth();
+    }
+    await s.close();
+  });
+
+  // Fault class: stale-derived-state. Stable locale sort, path collisions and two-area rows.
+  it('keeps sibling rows and full order through mixed edits, reversion and tree replacement', async () => {
+    const s = await session();
+    s.write(main, 'staged');
+    await s.git.add('src/main.ts');
+    s.write(`${ROOT}/a-other`, 'other');
+    s.write(`${ROOT}/ab`, 'neighbor');
+    s.write(`${ROOT}/é`, 'composed');
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/a`, 'new');
+    await s.automaticIsTruth();
+    for (const bytes of ['working', 'export const value = 1;\n', 'staged']) {
+      s.write(main, bytes);
+      await s.automaticIsTruth();
+    }
+    await s.git.remove('src/main.ts');
+    await s.automaticIsTruth();
+    s.write(main, 'recreated');
+    await s.automaticIsTruth();
+    s.links.renameSync(`${ROOT}/src`, `${ROOT}/moved`);
+    await s.automaticIsTruth();
+    s.links.rmSync(`${ROOT}/moved`, { recursive: true });
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/moved`, 'file');
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/e\u0301`, 'decomposed');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: lost-update. A revision consumed during the opening durability drain
+  // precedes subscription. The first subsequent edit must not reuse a stale baseline.
+  it('covers edits published between the first read and subscription', async () => {
+    let enter!: () => void;
+    let release!: () => void;
+    const started = new Promise<void>((resolve) => {
+      enter = resolve;
+    });
+    const hold = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    class OpeningStore extends MemoryFsSync {
+      async flush() {
+        enter();
+        await hold;
+      }
+    }
+    const opening = session(new OpeningStore());
+    await started;
+    syncMirror().writeFileSync(`${ROOT}/earlier`, encoder.encode('before subscription'));
+    // The owner journal pump runs on the microtask queue.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    const s = await opening;
+    s.write(`${ROOT}/later`, 'after subscription');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: provenance-lie. A failed scoped status read must not retry as a full
+  // success. The next revision recovers the entire answer, including the failed path.
+  it('surfaces a one-shot tracked blob read failure and recovers on a sibling edit', async () => {
+    const path = `${nm}/pkg/file`;
+    class Store extends MemoryFsSync {
+      fail = false;
+      override readFileBytesSync(file: string) {
+        if (this.fail && file === path) {
+          this.fail = false;
+          throw new Error('unreadable worktree blob');
+        }
+        return super.readFileBytesSync(file);
+      }
+    }
+    const disk = new Store();
+    const s = await session(disk);
+    s.write(path, 'old');
+    await s.git.add('node_modules/pkg/file', { force: true });
+    await s.automaticIsTruth();
+    const before = s.refreshes();
+    disk.fail = true;
+    s.write(path, 'new');
+    await s.quiesce();
+    const lastHealth = () =>
+      s.frames.findLast(
+        (frame) => frame.type === 'workbench:playground-session-tools-operational-health',
+      );
+    expect(s.refreshes()).toBe(before + 1);
+    expect(lastHealth()).toMatchObject({
+      health: { status: 'degraded', error: { message: 'unreadable worktree blob' } },
+    });
+    s.write(main, 'sibling');
+    await s.quiesce();
+    expect(lastHealth()).toMatchObject({ health: { status: 'healthy' } });
+    await s.automaticIsTruth();
+    await s.close();
+  });
+});
