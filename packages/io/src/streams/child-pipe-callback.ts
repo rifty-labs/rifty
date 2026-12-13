@@ -1,11 +1,11 @@
 import { type SafeMapLike, primordials } from '../primordials/node-primordials.ts';
 
 type Invoke = (run: () => void) => void;
-let owners: SafeMapLike<object, Invoke> | undefined;
+let owners: SafeMapLike<object, Invoke | undefined> | undefined;
 
-/** Host binding for a nested logical child's pipes. Never consult guest properties. */
-export function bindChildPipeCallback(stream: object, invoke: Invoke): void {
-  owners ??= new primordials.SafeWeakMap<object, Invoke>();
+/** Root output pipes keep the realm scheduler. Nested pipes also bind a receiver. */
+export function bindChildPipeCallback(stream: object, invoke: Invoke | undefined): void {
+  owners ??= new primordials.SafeWeakMap<object, Invoke | undefined>();
   owners.set(stream, invoke);
 }
 

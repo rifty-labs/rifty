@@ -22,7 +22,6 @@ import { WorkerReference } from '../internal/worker-reference.ts';
 import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
 import {
-  type SameRealmCallbacks,
   readActiveNodeProcessBootstrap,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
@@ -36,9 +35,9 @@ import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 export let releaseOwnerLoop: (child: ChildProcess) => void;
 
 /** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
-export let nestedChild: (
+export let sameRealmChild: (
   child: object,
-) => { owner: SameRealmCallbacks; handle: ProcessHandle } | undefined;
+) => { receiver: SameRealmParent; handle: ProcessHandle } | undefined;
 
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
@@ -84,10 +83,10 @@ export class ChildProcess extends EventEmitter {
     this.handle = handle;
     this.#receiver = streams.receiver;
     const owner = streams.receiver?.owner;
-    if (owner) {
-      for (const pipe of [streams.stdin, streams.stdout, streams.stderr]) {
-        bindChildPipeCallback(pipe, owner.invoke);
-      }
+    if (streams.receiver) {
+      bindChildPipeCallback(streams.stdout, owner?.invoke);
+      bindChildPipeCallback(streams.stderr, owner?.invoke);
+      if (owner) bindChildPipeCallback(streams.stdin, owner.invoke);
     }
     this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
@@ -252,9 +251,9 @@ export class ChildProcess extends EventEmitter {
   }
 
   static {
-    nestedChild = (child) => {
-      if (!(#receiver in child) || !child.#receiver?.owner) return undefined;
-      return { owner: child.#receiver.owner, handle: child.handle };
+    sameRealmChild = (child) => {
+      if (!(#receiver in child) || !child.#receiver) return undefined;
+      return { receiver: child.#receiver, handle: child.handle };
     };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {

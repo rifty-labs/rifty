@@ -719,7 +719,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     try {
       this.emitBuffered();
     } catch (error) {
-      // A nested pipe may already have buffered EOF behind the throwing data event.
+      // A child pipe may already have buffered EOF behind the throwing data event.
       if (isChildPipe(this) && state.flowing && !state.destroyed) {
         if (state.buffer.length) this.scheduleFlow();
         else this.finishIfDone();

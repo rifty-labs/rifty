@@ -25,7 +25,7 @@ import {
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
-import { nestedChild } from './child_process-child.ts';
+import { sameRealmChild } from './child_process-child.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
@@ -420,8 +420,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       const identity = value as object;
       ownedChildren.add(identity);
       const done = () => release(identity);
-      const nested = event === 'close' ? nestedChild(identity) : undefined;
-      if (nested) nested.handle.once('close', done);
+      const nested = event === 'close' ? sameRealmChild(identity) : undefined;
+      if (nested?.receiver.owner) nested.handle.once('close', done);
       else candidate.once(event, done);
       lifecycleWake();
       return value;

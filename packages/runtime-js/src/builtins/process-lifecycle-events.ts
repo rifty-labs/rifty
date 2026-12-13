@@ -72,7 +72,6 @@ interface LifecycleEmitter {
 export interface NodeProcessExitHost {
   readonly process: LifecycleEmitter;
   readExitCode(): number | undefined;
-  /** The validating `exitCode` setter. */
   writeExitCode(value: unknown): void;
   writeStderr(text: string): void;
   /**
@@ -83,7 +82,6 @@ export interface NodeProcessExitHost {
   /** A control port can carry the exit; without one only the drain ends the process. */
   hasExitControl(): boolean;
   sealsExplicitExit(): boolean;
-  /** Only a kernel child whose explicit end request reached the control port. */
   explicitExitSent(): boolean;
   /** A worker thread's: posts its fatal error to the parent's `'error'` (Node prints nothing). */
   fatalToParent?(): ((error: unknown) => void) | null;
@@ -94,20 +92,10 @@ export interface NodeProcessExitHost {
 /**
  * `exiting` belongs to rifty. Guests may write Node's `_exiting`, read through
  * the property by `exit()`, the fatal handler and `nextTick`.
- * Member notes here stay out of the isolate guest's bundle.
- * - `alreadyDead`: no new realm reports after reallyExit. Natural and called-off
- *   exits still report. Only a drain-only host stops at the first fatal itself.
- * - `beginNatural` (EmitProcessExitInternal) sets the field directly, emits once
- *   and joins the pool before and after listeners, without requesting a terminal.
- * - `terminateAsIs`: no 'exit', fatal status or exitCode ?? fallback.
- * - `beginFatal` joins the pool even on hosts that never reach `#terminate`.
- *   A synchronous nested exit wins inside the listener. Once it returns, the
- *   outstanding report owns the terminal unless the guest canceled it.
- * - `openReport`: an uncaught error's report left to the browser, which a guest may cancel (ADR-0340).
- *   `settleReports` reads them after the dispatch (a microtask, or the next uncaught dispatch); the
- *   fatal is called off once all were canceled and the first was its own error's. Begun before the
- *   guest's listeners, not decided after them: Node's fatal `'exit'` precedes every job queued before
- *   the throw, and those run ahead of any microtask the dispatch queues (#635 round 4).
+ * Only a terminal ends a control-port process. A drain-only host stops at its first fatal.
+ * Natural and fatal exit join the pool around 'exit'. A nested exit wins.
+ * A realm report stands unless the guest cancels all reports of that error
+ * (ADR-0340). Settle after dispatch or before the next uncaught dispatch.
  * - `exitThrew`: an `exit()` whose `'exit'` listener threw has not ended the process (Node never
  *   reaches `reallyExit`); `takeExitSignal` re-ends it when rifty takes that very value for its exit
  *   signal (backlog/runtime-js/forgeable-process-exit-brand). No guest value is read for either.
@@ -254,12 +242,26 @@ export class NodeProcessExit {
     return this.#terminal;
   }
 
+  /** A broken guest diagnostic cannot escape a logical child into its host. */
+  #report(error: unknown): string {
+    try {
+      return fatalReportText(error);
+    } catch (failure) {
+      if (!sameRealmCallbacks(this.#host.process)) throw failure;
+      try {
+        return `${noSideEffectsToString(error)}\n`;
+      } catch {
+        return 'Uncaught exception\n';
+      }
+    }
+  }
+
   /** Node prints inside TriggerUncaughtException. Undo intervening jobs' exitCode writes. */
   fatal(error: unknown): never {
     if (this.#terminal !== null) throw this.#terminal;
     const toParent = this.#host.fatalToParent?.() ?? null;
     const status = this.afterReport(() =>
-      toParent === null ? this.#host.writeStderr(fatalReportText(error)) : toParent(error),
+      toParent === null ? this.#host.writeStderr(this.#report(error)) : toParent(error),
     );
     return this.#terminate(status, { cause: error });
   }
@@ -324,7 +326,7 @@ export class NodeProcessExit {
   /** A throwing `uncaughtException` listener: stderr, status 7, no `'exit'`; a worker thread's: its parent's `'error'`, status 1. */
   listenerThrew(error: unknown): never {
     const toParent = this.#host.fatalToParent?.() ?? null;
-    if (toParent === null) this.#host.writeStderr(fatalReportText(error));
+    if (toParent === null) this.#host.writeStderr(this.#report(error));
     else toParent(error);
     this.#setExiting(true);
     return this.#terminate(toParent === null ? 7 : 1, { cause: error });

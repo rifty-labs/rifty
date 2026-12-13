@@ -2,9 +2,21 @@
 
 import { NotImplementedError, deferTick } from '@riftydev/io';
 import { AbortError } from '../internal/abort-error.ts';
-import { type ChildProcess, nestedChild } from './child_process-child.ts';
+import { type ChildProcess, sameRealmChild } from './child_process-child.ts';
 
 const removeListener = globalThis.EventTarget?.prototype.removeEventListener;
+const apply = Reflect.apply;
+
+/** A signal adapter may retain the listener. Its closure must retain nothing else after exit. */
+function abortRelay(run: () => void) {
+  let deliver: (() => void) | undefined = run;
+  return {
+    listener: () => deliver?.(),
+    clear: () => {
+      deliver = undefined;
+    },
+  };
+}
 
 export interface SpawnLifetimeOptions {
   readonly timeout?: unknown;
@@ -72,7 +84,8 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     }
     if (abort === undefined) return;
     // Node's abortChildProcess: an AbortError only when the kill reached a live process.
-    const owner = nestedChild(child)?.owner;
+    const receiver = sameRealmChild(child)?.receiver;
+    const owner = receiver?.owner;
     const abortChild = (): void => {
       try {
         if (child.kill('SIGTERM')) {
@@ -83,32 +96,45 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
       }
     };
     if (abort.aborted) {
-      deferTick(owner ? () => owner.invoke(abortChild) : abortChild);
+      deferTick(receiver ? () => receiver.deliver(abortChild) : abortChild);
       return;
     }
-    // EventTarget calls listeners synchronously but reports a throw on the next tick.
-    const onAbort = owner
-      ? () => {
-          if (owner.retired()) return;
-          try {
-            owner.run(abortChild);
-          } catch (error) {
-            deferTick(() =>
-              owner.invoke(() => {
-                throw error;
-              }),
-            );
-          }
+    if (!owner) {
+      const onAbort = receiver ? () => receiver.run(abortChild) : abortChild;
+      abort.addEventListener('abort', onAbort, { once: true });
+      child.once('exit', () => abort.removeEventListener('abort', onAbort));
+      return;
+    }
+    // EventTarget calls synchronously. Admission of the reporting tick also
+    // belongs to the receiver, even when an exiting sibling called abort().
+    const relay = abortRelay(() => {
+      if (owner.retired()) return;
+      owner.run(() => {
+        try {
+          abortChild();
+        } catch (error) {
+          deferTick(() =>
+            owner.invoke(() => {
+              throw error;
+            }),
+          );
         }
-      : abortChild;
-    abort.addEventListener('abort', onAbort, { once: true });
-    // Recursive teardown suppresses the public exit. Never call a guest override
-    // from kernel cleanup, or remove other children sharing this signal.
-    const retire = () => removeListener.call(abort, 'abort', onAbort);
-    owner?.signal.addEventListener('abort', retire, { once: true });
+      });
+    });
+    const retire = () => {
+      relay.clear();
+      try {
+        apply(removeListener, abort, ['abort', relay.listener]);
+      } catch {
+        // A forwarding object lacks EventTarget slots. Never call guest code here.
+      }
+    };
+    owner.signal.addEventListener('abort', retire, { once: true });
+    abort.addEventListener('abort', relay.listener, { once: true });
     child.once('exit', () => {
-      owner?.signal.removeEventListener('abort', retire);
-      abort.removeEventListener('abort', onAbort);
+      relay.clear();
+      owner.signal.removeEventListener('abort', retire);
+      abort.removeEventListener('abort', relay.listener);
     });
   };
 }
