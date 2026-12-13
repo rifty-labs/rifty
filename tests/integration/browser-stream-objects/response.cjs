@@ -158,7 +158,9 @@ async function detach() {
   for (let i = 0; i < 32; i++) controller.enqueue(Buffer.alloc(16384, i));
   controller.close();
   await probe();
-  console.log('DROP plain', events.join(), source.readableLength, source.readableEnded);
+  console.log(
+    `DROP plain ${JSON.stringify([events, source.readableLength, source.readableEnded])}`,
+  );
   const expected = createHash('sha256');
   for (let i = 0; i < 32; i++) expected.update(Buffer.alloc(16384, i));
   if (source.readableEnded || (await read(source)) !== expected.digest('hex'))
