@@ -1109,7 +1109,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     status(options) {
       // Capture the caller's selection before joining the facade FIFO.
       const paths = options?.filepaths?.slice();
-      return carrier.guard(() => readStatus(fs, dir, paths));
+      return carrier.guard(() => readStatus(fs, dir, paths, opts.canPruneStatus));
     },
   };
 }

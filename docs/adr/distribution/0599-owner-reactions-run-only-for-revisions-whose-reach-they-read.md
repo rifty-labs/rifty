@@ -53,8 +53,10 @@ revision.
 2026-12-13 — §3. A single bounded worktree change can refresh just that subtree.
 The owner already has the complete prior SCM answer. Inside the same consistent read,
 replace every row under that root, including both areas and gaps, then sort as before.
-The Git facade narrows `statusMatrix` traversal with `filepaths` and filters again with
-`pathspecMatch` because upstream also returns lexical prefixes. Preserve its read-only
+The Git facade filters with `pathspecMatch` because upstream also returns lexical prefixes.
+Prune `statusMatrix` only when `MakeGitOptions.canPruneStatus` proves a stable worktree
+without backslash names inside the Git FIFO. Upstream joins them as separators, so a
+sibling can contribute matching rows. Without proof, filter the full walk. Preserve its read-only
 index and failure carrier (ADR-0357). A scoped read failure degrades SCM.
 
 Multiple roots, missing entries, links at the changed path, metadata changes, uncertain

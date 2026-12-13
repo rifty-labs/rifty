@@ -65,6 +65,8 @@ export interface MakeGitOptions {
   corsProxy?: string;
   onAuth?: GitAuthProvider;
   assertPortablePaths?: (absolutePaths: readonly string[]) => void;
+  /** Prove a stable worktree with no backslash names for this scoped read. Otherwise filter a full walk. */
+  canPruneStatus?: () => boolean;
 }
 
 /** Args for `clone()` — smart-HTTP only (transport guarded). */

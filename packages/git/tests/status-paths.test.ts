@@ -19,6 +19,8 @@ async function repo() {
 
 it('returns full matrix rows in order for literal paths and subtrees, before and after commit', async () => {
   const { git, vfs } = await repo();
+  // This fixture owns every worktree entry and uses no backslashes.
+  const pruned = makeGit({ fs: gitFsOf(vfs), dir: '/r', canPruneStatus: () => true });
   const check = async () => {
     const all = await git.status();
     expect(await git.status({})).toEqual(all);
@@ -44,18 +46,22 @@ it('returns full matrix rows in order for literal paths and subtrees, before and
       ['*.js'],
       ['.git'],
       ['pkg/log'],
+      ['link'],
+      ['link/keep'],
     ]) {
       const expected = all.filter(
         ({ filepath }) =>
           !filepaths.length || filepaths.some((path) => pathspecMatch(filepath, path)),
       );
       expect(await git.status({ filepaths }), JSON.stringify(filepaths)).toEqual(expected);
+      expect(await pruned.status({ filepaths }), JSON.stringify(filepaths)).toEqual(expected);
     }
   };
   await check();
   await git.commit({ message: 'base', author });
   await vfs.writeFile('/r/.gitignore', 'pkg/log\n');
   await vfs.writeFile('/r/pkg/log', 'x');
+  syncOf(vfs).symlinkSync('pkg', '/r/link');
   await vfs.writeFile('/r/pkg/*', 'literal');
   await vfs.writeFile('/r/pkg/sub/new.js', 'new');
   await vfs.writeFile('/r/a', 'staged');
@@ -88,4 +94,34 @@ it('takes its scope at call time and propagates the exact storage error', async 
   expect(await git.status({ filepaths: ['pkg/sub'] })).toEqual(
     (await full).filter((entry) => entry.filepath.startsWith('pkg/sub/')),
   );
+});
+
+// Upstream joins a POSIX backslash as a separator. A sibling can contribute a row.
+it('filters the full answer unless the owner proves the walk prunable inside the FIFO', async () => {
+  const { git, vfs } = await repo();
+  const fs = gitFsOf(vfs);
+  const filepaths = ['pkg/sub/index.js'];
+  const proof = vi.fn(() => false);
+  const scoped = makeGit({ fs, dir: '/r', canPruneStatus: proof });
+  for (const committed of [false, true]) {
+    if (committed) await git.commit({ message: 'base', author });
+    const alias = '/r/other/..\\pkg\\sub\\index.js';
+    await vfs.mkdir('/r/other', { recursive: true });
+    await vfs.writeFile(alias, 'alias');
+    const all = await scoped.status();
+    const expected = all.filter((e) => e.filepath === filepaths[0]);
+    expect(expected).toHaveLength(2);
+    expect(await git.status({ filepaths })).toEqual(expected);
+    proof.mockClear();
+    const pending = scoped.status({ filepaths });
+    expect(proof).not.toHaveBeenCalled();
+    expect(await pending).toEqual(expected);
+    expect(proof).toHaveBeenCalledOnce();
+    proof.mockClear();
+    await scoped.status();
+    await scoped.status({ filepaths: [] });
+    await scoped.status({ filepaths: ['pkg', './'] });
+    expect(proof).not.toHaveBeenCalled();
+    await vfs.rm(alias);
+  }
 });

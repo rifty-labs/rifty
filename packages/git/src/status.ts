@@ -148,9 +148,19 @@ export async function readStatus(
   fs: FsClient,
   dir: string,
   paths?: readonly string[],
+  canPrune?: () => boolean,
 ): Promise<StatusEntry[]> {
-  const filepaths = paths?.length ? paths.map(pathspecRoot) : undefined;
-  const matrix = await git.statusMatrix({ fs, dir, refresh: false, filepaths });
+  const roots = paths?.map(pathspecRoot);
+  const filepaths =
+    roots?.length && !roots.some((root) => root === '' || root === '.') ? roots : undefined;
+  // Upstream joins worktree names with Windows separators. Even a sibling can
+  // contribute a matching row (e.g. other/..\src\main.ts).
+  const matrix = await git.statusMatrix({
+    fs,
+    dir,
+    refresh: false,
+    filepaths: filepaths && canPrune?.() ? filepaths : undefined,
+  });
   // Upstream prunes on raw prefixes in both directions: 'ab' also visits 'a' and 'abc'.
   const selected = filepaths
     ? matrix.filter(([path]) => filepaths.some((spec) => pathspecMatch(path, spec)))

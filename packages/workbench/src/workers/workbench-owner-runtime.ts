@@ -53,6 +53,7 @@ import {
 } from './playground-project-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
+import { unboundedScmReach } from './scm-revision-reach.ts';
 import { createWorkbenchOwnerChildVfsMutationGuard } from './workbench-owner-child-vfs.ts';
 import {
   type WorkbenchOwnerProjectRuntime,
@@ -551,6 +552,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
             fs: vfsToGitFs(syncMirror()),
             dir: projectRoot,
             assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
+            canPruneStatus: () => !unboundedScmReach(authority, projectRoot),
           });
           playgroundTools = await createOwnerPlaygroundSessionTools({
             projectRoot,

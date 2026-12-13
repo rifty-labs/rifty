@@ -11,6 +11,7 @@ import type {
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
+import { unboundedScmReach } from './scm-revision-reach.ts';
 import { createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 // SCM reacts only to revisions that can change its answer: real owner, real
@@ -47,7 +48,11 @@ async function session(backing: MemoryFsSync = new MemoryFsSync()) {
   write(`${ROOT}/.gitignore`, 'node_modules\ndist\nvendor\n');
   write(`${ROOT}/vendor/lib.js`, 'tracked despite the ignore\n');
   owner.authority.mkdirSync(PRIVATE, { recursive: true });
-  const git = makeGit({ fs: vfsToGitFs(syncMirror()), dir: ROOT });
+  const git = makeGit({
+    fs: vfsToGitFs(syncMirror()),
+    dir: ROOT,
+    canPruneStatus: () => !unboundedScmReach(owner.authority, ROOT),
+  });
   await git.init();
   for (const path of ['package.json', 'src/main.ts', '.gitignore']) await git.add(path);
   await git.add('vendor/lib.js', { force: true });
@@ -271,8 +276,6 @@ describe('owner-resident SCM reaction reach', () => {
 });
 
 // SCM truth: after each sequence the automatic answer equals an explicit refresh.
-// (A `.gitignore` that is a link: Git ≥ 2.32 never follows it, isomorphic-git does —
-// backlog shell/git-gitignore-link-followed; no row here.)
 describe('owner-resident SCM reaction reach: sequences across the memo', () => {
   const NM = `${ROOT}/node_modules/pkg`;
   it('.git/info/exclude ignores, then stops ignoring', async () => {
@@ -673,6 +676,53 @@ describe('automatic SCM status against the full read', () => {
     s.write(main, 'sibling');
     await s.quiesce();
     expect(lastHealth()).toMatchObject({ health: { status: 'healthy' } });
+    await s.automaticIsTruth();
+    await s.close();
+  });
+});
+
+describe('SCM reach when Git rewrites a literal backslash', () => {
+  // Fault class: stale-derived-state. A path under a different directory can report a
+  // second row for a tracked file. Prime the ignore memo before changing the spelling.
+  it('handles insertion, edits and removal across subtrees and ignored directories', async () => {
+    const s = await session();
+    const main = `${ROOT}/src/main.ts`;
+    const alias = `${ROOT}/other/..\\src\\main.ts`;
+    s.links.mkdirSync(`${ROOT}/other`, {});
+    await s.automaticIsTruth();
+    s.write(`${ROOT}/node_modules/skip`, 'ignored');
+    await s.quiesce();
+    s.write(alias, 'alias');
+    await s.automaticIsTruth();
+    s.write(main, 'changed');
+    await s.automaticIsTruth();
+    await s.git.add('src/main.ts');
+    await s.automaticIsTruth();
+    s.write(main, 'changed again');
+    await s.automaticIsTruth();
+    s.links.renameSync(alias, `${ROOT}/node_modules/..\\src\\main.ts`);
+    await s.automaticIsTruth();
+    s.links.rmSync(`${ROOT}/node_modules/..\\src\\main.ts`, {});
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: provenance-lie. A scoped walk can miss the full walk's lstat failure.
+  it('degrades on an absent alias and recovers explicitly and on later writes', async () => {
+    const s = await session();
+    const alias = `${ROOT}/src\\gone`;
+    const health = () =>
+      s.frames.findLast(
+        (frame) => frame.type === 'workbench:playground-session-tools-operational-health',
+      );
+    s.write(alias, 'alias');
+    await s.quiesce();
+    expect(health()).toMatchObject({ health: { status: 'degraded' } });
+    await expect(s.explicitRefresh()).rejects.toThrow();
+    s.links.rmSync(alias, {});
+    await s.explicitRefresh();
+    expect(health()).toMatchObject({ health: { status: 'healthy' } });
+    s.write(`${ROOT}/neighbor`, 'visible');
     await s.automaticIsTruth();
     await s.close();
   });

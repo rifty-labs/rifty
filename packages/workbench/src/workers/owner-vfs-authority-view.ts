@@ -40,7 +40,7 @@ export function followingOwnerAuthority(
     lutimesSync: (path, atime, mtime) => view.lutimesSync(path, atime, mtime),
     realpathSync: (path) => view.realpathSync(path),
     versionOf: (path) => authority.versionOf(path),
-    someLink: (matches) => authority.someLink(matches),
+    someEntry: (matches) => authority.someEntry(matches),
     snapshot: () => authority.snapshot(),
     validateHostCommit: (request) => authority.validateHostCommit(request),
     applyHostCommit: (request) => authority.applyHostCommit(request),

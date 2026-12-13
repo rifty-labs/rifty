@@ -66,7 +66,7 @@ export interface OwnerVfsAuthority extends FsSync {
   readonly ownerEpoch: OwnerEpoch;
   readonly treeRevision: TreeRevision;
   versionOf(path: string): PathVersion | null;
-  someLink(matches: (path: string) => boolean): boolean;
+  someEntry(matches: (path: string, kind: VfsEntryKind) => boolean): boolean;
   snapshot(): OwnerVfsSnapshot;
   /** Validate request identity + CAS without mutating. */
   validateHostCommit(request: HostCommitRequest): void;
@@ -390,9 +390,9 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
     return this.#entries.get(normalizeOwnerPath(path))?.version ?? null;
   }
 
-  someLink(matches: (path: string) => boolean): boolean {
+  someEntry(matches: (path: string, kind: VfsEntryKind) => boolean): boolean {
     for (const [path, entry] of this.#entries) {
-      if (entry.kind === 'link' && matches(path)) return true;
+      if (matches(path, entry.kind)) return true;
     }
     return false;
   }

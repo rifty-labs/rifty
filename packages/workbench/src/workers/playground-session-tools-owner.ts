@@ -31,7 +31,7 @@ import {
   recoverOwnerPlaygroundArchiveTransaction,
   runPlaygroundArchivePublicOperation,
 } from './playground-archive-integration.ts';
-import { createScmRevisionReach, metadataIndirect } from './scm-revision-reach.ts';
+import { createScmRevisionReach, unboundedScmReach } from './scm-revision-reach.ts';
 import { type TsLspChildHandle, createTsLspOwnerRelay } from './ts-lsp-owner-relay.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
@@ -156,7 +156,7 @@ export async function createOwnerPlaygroundSessionTools(
   const scmReach = createScmRevisionReach(
     options.projectRoot,
     (path) => options.git.statusSkips(path),
-    () => metadataIndirect(options.owner.authority, options.projectRoot),
+    () => unboundedScmReach(options.owner.authority, options.projectRoot),
   );
   // Paths of consumed revisions that may change SCM's answer, since the last read began.
   // The opening read and archive drain precede subscription. Never narrow across that gap.
@@ -231,8 +231,12 @@ export async function createOwnerPlaygroundSessionTools(
     scmReach.forget();
     try {
       const stat = path && lstatOrNull(options.owner.authority, path);
+      // A moved directory can bring in ambiguous descendants since the last probe.
       const subtree =
-        path && stat && !stat.isSymbolicLink
+        path &&
+        stat &&
+        !stat.isSymbolicLink &&
+        (!stat.isDirectory || !unboundedScmReach(options.owner.authority, options.projectRoot))
           ? path.slice(options.projectRoot.length + 1)
           : undefined;
       await scm.refresh(subtree);

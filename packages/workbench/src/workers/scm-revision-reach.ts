@@ -19,14 +19,17 @@ export interface ScmRevisionReach {
   forget(): void;
 }
 
-// isomorphic-git also follows .gitignore links. Inspect existing entry kinds: even an
-// ignored .gitignore can point at a file written outside the project.
-export function metadataIndirect(fs: OwnerVfsAuthority, root: string): boolean {
+// Upstream follows ignore links and joins names using Windows separators.
+// Either can make an unrelated write visible outside its literal subtree.
+export function unboundedScmReach(fs: OwnerVfsAuthority, root: string): boolean {
   const gitDir = `${root}/.git`;
   if (
-    fs.someLink(
-      (path) =>
-        containsPath(gitDir, path) || (containsPath(root, path) && path.endsWith('/.gitignore')),
+    fs.someEntry(
+      (path, kind) =>
+        (path.includes('\\') && containsPath(root, path)) ||
+        (kind === 'link' &&
+          (containsPath(gitDir, path) ||
+            (containsPath(root, path) && path.endsWith('/.gitignore')))),
     )
   )
     return true;
@@ -41,24 +44,24 @@ export function metadataIndirect(fs: OwnerVfsAuthority, root: string): boolean {
 export function createScmRevisionReach(
   root: string,
   statusSkips: (relativePath: string) => Promise<boolean>,
-  metadataLinked: () => boolean,
+  unboundedReach: () => boolean,
 ): ScmRevisionReach {
   const skipped = new Set<string>();
-  // Probed once until the next refresh or `'all'` (every link into `.git` is written there).
-  let linked: boolean | null = null;
+  // Explicit metadata writes invalidate this even under an ignored prefix.
+  let unbounded: boolean | null = null;
 
   /** Repo-relative path and its prefixes top-down, or a verdict that needs no Git read. */
   const classify = (path: string): 'outside' | 'skipped' | 'all' | readonly string[] => {
     if (containsPath(path, root)) return 'all';
     if (!containsPath(root, path)) return 'outside';
     const relative = path.slice(root.length + 1);
-    if (relative === '.git' || relative.startsWith('.git/')) return 'all';
+    if (relative === '.git' || relative.startsWith('.git/') || relative.includes('\\'))
+      return 'all';
     const segments = relative.split('/');
     const prefixes = segments.map((_, index) => segments.slice(0, index + 1).join('/'));
-    if (prefixes.slice(0, -1).some((prefix) => skipped.has(prefix))) return 'skipped';
     // Ignore rules are read even from an ignored `.gitignore`.
     if (segments.at(-1) === '.gitignore') return 'all';
-    return skipped.has(relative) ? 'skipped' : prefixes;
+    return prefixes.some((prefix) => skipped.has(prefix)) ? 'skipped' : prefixes;
   };
 
   return Object.freeze({
@@ -68,11 +71,11 @@ export function createScmRevisionReach(
         const verdict = classify(path);
         if (verdict === 'all') {
           skipped.clear();
-          linked = null;
+          unbounded = null;
           return 'all';
         }
-        linked ??= metadataLinked();
-        if (linked) return 'all';
+        unbounded ??= unboundedReach();
+        if (unbounded) return 'all';
         if (typeof verdict !== 'string') found.push(path);
       }
       return Object.freeze(found);
@@ -99,7 +102,7 @@ export function createScmRevisionReach(
     },
     forget() {
       skipped.clear();
-      linked = null;
+      unbounded = null;
     },
   });
 }

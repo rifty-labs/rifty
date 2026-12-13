@@ -206,7 +206,9 @@ describe('owner-resident Playground session tools', () => {
     let statusOverride: readonly StatusEntry[] | null = null;
     const serviceGit = new Proxy(git, {
       get(target, property, receiver) {
-        if (property === 'status') return () => statusOverride ?? target.status();
+        if (property === 'status')
+          return (...args: Parameters<typeof target.status>) =>
+            statusOverride ?? target.status(...args);
         return Reflect.get(target, property, receiver) as unknown;
       },
     });
@@ -426,6 +428,19 @@ describe('owner-resident Playground session tools', () => {
               frame.snapshot.changes.some((change) => change.path === '/package.json'),
           ),
       ).toBe(true);
+    });
+
+    expect(
+      frames
+        .slice(beforeGuardedMutation)
+        .find((frame) => frame.type === 'workbench:playground-session-tools-scm-snapshot'),
+    ).toMatchObject({
+      snapshot: {
+        changes: [
+          { path: '/package.json', area: 'working', code: ' M' },
+          { path: '/src/main.ts', area: 'working', code: ' M' },
+        ],
+      },
     });
 
     expect(await call({ type: 'scm:stage', path: '/src/main.ts' })).toEqual({ type: 'scm:void' });
@@ -811,9 +826,9 @@ describe('owner-resident Playground session tools', () => {
     const serviceGit = new Proxy(git, {
       get(target, property, receiver) {
         if (property === 'status') {
-          return async () => {
+          return async (...args: Parameters<typeof target.status>) => {
             if (activeOperation !== null) timeline.push(`${activeOperation}:status`);
-            return target.status();
+            return target.status(...args);
           };
         }
         if (property === 'show') {

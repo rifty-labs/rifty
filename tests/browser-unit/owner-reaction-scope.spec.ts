@@ -48,7 +48,7 @@ type Fixture = {
         data: Uint8Array,
         options: { expectedVersion: string | null },
       ): Promise<unknown>;
-      readFile(path: string): Promise<{ version: string }>;
+      readFile(path: string): Promise<{ version: string; bytes: Uint8Array }>;
       remove(path: string, options: { expectedVersion: string }): Promise<void>;
     };
   };
@@ -279,6 +279,7 @@ test('SCM follows guest edits beside real dependencies and survives a reload', a
   const run = async (line: string) => {
     const result = await execLine(page, line);
     expect(result.exit, result.out).toBe(0);
+    await settleReactions(page);
     return check();
   };
   const guest = (body: string) => run(`node -e "const fs=require('fs');${body}"`);
@@ -286,6 +287,16 @@ test('SCM follows guest edits beside real dependencies and survives a reload', a
   expect(await run('npm install')).toContainEqual(express);
   await guest("fs.writeFileSync('.gitignore','node_modules')");
   const file = 'node_modules/express/index.js';
+  const installedBytes = () =>
+    page.evaluate(
+      async ({ url, path }) => {
+        const f = (await import(/* @vite-ignore */ url)) as Fixture;
+        return Array.from((await f.currentProject().files.readFile(path)).bytes);
+      },
+      { url: sealedWorkbenchFixtureUrl, path: `/${file}` },
+    );
+  const original = await installedBytes();
+  expect(original.length).toBeGreaterThan(0);
   const copy = 'node_modules/express/copy.js';
   const copied = expect.objectContaining({ path: `/${copy}`, code: '??' });
   expect(await guest(`fs.copyFileSync('${file}','${copy}')`)).not.toContainEqual(copied);
@@ -306,7 +317,8 @@ test('SCM follows guest edits beside real dependencies and survives a reload', a
   await page.reload();
   await expect(page.locator('#browser-unit-harness')).toHaveAttribute('data-status', 'ready');
   await bootOwner(page, boot);
-  await check();
+  expect(await check()).toContainEqual(express);
+  expect(await installedBytes()).toEqual(original);
   const restored = await guest(
     "if(fs.readFileSync('tracked','utf8')!=='original')throw Error('bytes');fs.writeFileSync('after','new')",
   );
