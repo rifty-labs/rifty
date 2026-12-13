@@ -1711,6 +1711,18 @@ export class ProcessManager {
         errors.push(error);
       }
       if (!this.isLive(child)) continue;
+      if (child.remoteOwnerPid === undefined) {
+        try {
+          this.cancelPhysicalPendingReservations(child);
+        } catch (error) {
+          errors.push(error);
+        }
+        try {
+          this.terminatePhysicalForwardedRoutes(child, signal);
+        } catch (error) {
+          errors.push(error);
+        }
+      }
       try {
         if (!child.terminationRequested) {
           const afterDescendants =

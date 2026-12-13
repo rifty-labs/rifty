@@ -58,7 +58,7 @@ trap begins the fatal before the guest listener runs — the guest's listener se
 (Worker never closed). Now the fatal is called off once every report of it closed canceled and the first was
 its own error's (`openReport`; `settleReports` reads `defaultPrevented` once the dispatch is over — in a
 microtask, which Chromium and Firefox run after it, or at the next uncaught dispatch). Chromium dispatches no
-nested report (`reportError` or a throw in an `error` listener reaches only the Worker's `onerror`, probe); a
+nested report (`reportError` or a throw in an `error` listener reaches only the Worker's `onerror`, probe — including an uncaught `process.exit()`/`reallyExit()` while the report is still open, since synchronously parking would prevent a later listener's `preventDefault()`); a
 guest's own nested `dispatchEvent` reads the outer report as it stands then. Not decided after the dispatch
 instead: Node's fatal `'exit'` precedes every job queued before the throw (round 4, Node ×3). Later timers and
 immediates run; unit rows `process-exit-lifecycle.test.ts` "a guest-canceled realm error report". Left: the early `'exit'` 1,

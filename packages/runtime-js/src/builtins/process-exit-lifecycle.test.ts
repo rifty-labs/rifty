@@ -400,13 +400,15 @@ describe('realm exit mark (ADR-0548)', () => {
       'second-listener-cancel',
       'cancel-after-two-exits',
       'cancel-between-two-exits',
+      'mutated-exitCode',
       'cancel-before-exit',
       'uncanceled-after-exit',
     ] as const) {
       it(`same-dispatch ${method} with ${ordering} settles against final cancellation`, async () => {
         markRealmExiting(false);
         let seals = 0;
-        const { process, frames, flush } = processWithControl(undefined, () => {
+        const noOpPark = (() => {}) as unknown as () => never;
+        const { process, frames, flush } = processWithControl(noOpPark, () => {
           seals++;
         });
         const realm = new EventTarget();
@@ -417,20 +419,39 @@ describe('realm exit mark (ADR-0548)', () => {
           if (method === 'exit') process.exit(code);
           else Reflect.apply(Reflect.get(process, 'reallyExit'), process, [code]);
         };
+        let calledOff = 0;
         realm.addEventListener('error', (event) => {
+          expect(realmExiting()).toBe(true);
+          (
+            (globalThis as Record<string, unknown>).__riftyRealmExit__ as {
+              defer(end: () => void): void;
+            }
+          ).defer(() => {
+            calledOff++;
+          });
           if (ordering === 'cancel-before-exit') {
             event.preventDefault();
             expect(() => invoke(3)).toThrow(exitSignal(3));
             return;
           }
-          expect(() => invoke(3)).toThrow(exitSignal(3));
+          let caught: unknown;
+          try {
+            invoke(3);
+          } catch (error) {
+            caught = error;
+          }
+          expect(caught).toEqual(exitSignal(3));
+          if (ordering === 'mutated-exitCode') {
+            (caught as { exitCode: number }).exitCode = 9;
+          }
           if (ordering === 'cancel-after-two-exits') {
             expect(() => invoke(9)).toThrow(exitSignal(9));
           }
           if (
             ordering === 'cancel-after-exit' ||
             ordering === 'cancel-after-two-exits' ||
-            ordering === 'cancel-between-two-exits'
+            ordering === 'cancel-between-two-exits' ||
+            ordering === 'mutated-exitCode'
           ) {
             event.preventDefault();
           }
@@ -447,6 +468,8 @@ describe('realm exit mark (ADR-0548)', () => {
         await Promise.resolve();
         await Promise.resolve();
         await flush();
+        expect(calledOff).toBe(0);
+        expect(realmExiting()).toBe(true);
         if (ordering === 'uncanceled-after-exit') {
           expect(seals).toBe(0);
           expect(frames).toEqual([]);

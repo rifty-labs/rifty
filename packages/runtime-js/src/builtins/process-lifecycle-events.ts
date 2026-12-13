@@ -128,7 +128,7 @@ export class NodeProcessExit {
     readonly exiting: boolean;
     open: ReportCanceled[];
     stands: boolean | null;
-    deferredExit: RiftyProcessExitSignal | null;
+    deferredExit: { readonly status: number } | null;
   } | null = null;
   /** The value an `exit()`'s throwing `'exit'` listener threw (`takeExitSignal`). */
   #exitThrew: { readonly error: unknown } | null = null;
@@ -296,8 +296,9 @@ export class NodeProcessExit {
     this.#fatalExitCode = null;
     this.#fatalFor = null;
     if (deferred !== null) {
-      this.#terminal = deferred;
-      this.#host.requestExit(deferred, true);
+      const signal = this.#exitSignal(deferred.status);
+      this.#terminal = signal;
+      this.#host.requestExit(signal, true);
       return;
     }
     this.#setExiting(fatal.exiting);
@@ -340,6 +341,17 @@ export class NodeProcessExit {
     this.#exitThrew = null;
   }
 
+  #exitSignal(status: number, died?: { readonly cause: unknown }): RiftyProcessExitSignal {
+    const signal = (
+      died === undefined
+        ? new primordials.Error(`process.exit(${status})`)
+        : new primordials.Error(`process.exit(${status})`, died)
+    ) as RiftyProcessExitSignal;
+    defineData(signal, 'code', RIFTY_PROCESS_EXIT);
+    defineData(signal, 'exitCode', status);
+    return signal;
+  }
+
   /** `died.cause`: what a terminal ended the process for (no-COI runBin reads a gap from it). */
   #terminate(
     status: number,
@@ -348,13 +360,7 @@ export class NodeProcessExit {
     explicit = false,
   ): never {
     if (joinPool) completeSubmittedIo();
-    const signal = (
-      died === undefined
-        ? new primordials.Error(`process.exit(${status})`)
-        : new primordials.Error(`process.exit(${status})`, died)
-    ) as RiftyProcessExitSignal;
-    defineData(signal, 'code', RIFTY_PROCESS_EXIT);
-    defineData(signal, 'exitCode', status);
+    const signal = this.#exitSignal(status, died);
     if (
       explicit &&
       this.#fatalExitCode !== null &&
@@ -371,10 +377,11 @@ export class NodeProcessExit {
         }
       }
       if (!allCanceled) {
-        fatal.deferredExit ??= signal;
+        fatal.deferredExit ??= { status };
         throw signal;
       }
-      const first = fatal.deferredExit ?? signal;
+      const first =
+        fatal.deferredExit === null ? signal : this.#exitSignal(fatal.deferredExit.status);
       fatal.open = [];
       this.#fatalExitCode = null;
       this.#fatalFor = null;
