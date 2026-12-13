@@ -93,6 +93,38 @@ function commitFrame(sent: readonly PageProjectVfsFrame[]) {
 }
 
 describe('ProjectContentTransport', () => {
+  it.each(['snapshot', 'file-update'] as const)(
+    'rejects a reserved path in a %s state even without a Files subscriber',
+    async (type) => {
+      const h = harness();
+      h.acceptSnapshot();
+      const { files } = await h.transport.ready;
+      const { root, ownerEpoch, treeRevision } = snapshot(2);
+      const entries = [
+        {
+          path: `${root}/.rifty`,
+          kind: 'file' as const,
+          size: 0,
+          content: new Uint8Array(),
+          version: 'v2',
+        },
+      ];
+      const body = { root, ownerEpoch, treeRevision, entries };
+      expect(() =>
+        h.transport.accept({
+          type: 'workbench:project-vfs-state',
+          fromTreeRevision: 1,
+          mutations: [],
+          frame:
+            type === 'snapshot' ? { ...body, type, nodeModulesPresent: false } : { ...body, type },
+        }),
+      ).toThrow(VfsCommitProtocolError);
+      await expect(files.readFile('/src/main.ts')).rejects.toBeInstanceOf(
+        ProjectFileOperationError,
+      );
+    },
+  );
+
   // Corrupt input must end this mirror lifetime before any partial state is observable.
   it.each([
     'missing ancestor',

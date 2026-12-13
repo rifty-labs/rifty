@@ -97,7 +97,7 @@ After adding 600 project files, open one gitignored file and write
 tracked overwrites with 0 / 200 / 400 / 600 other files sent
 180 / 4,200 / 8,220 / 12,240 entries → 20 each. Work counts only.
 
-P remains open. Files subscriptions still sort full metadata. A tracked
+P remains open. Files subscriptions still project all metadata. A tracked
 16 MiB write still reads ≈2.16 GB through the Git adapter. Unignored
 `node_modules` still pays for SCM even with no Files states. No change
 to per-write visibility, chunking or persistence.

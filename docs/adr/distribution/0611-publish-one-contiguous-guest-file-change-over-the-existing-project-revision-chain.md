@@ -32,7 +32,8 @@ discriminant. Service Worker and sync-RPC frames are unchanged.
 ## Consequences
 
 Ordinary guest file publication reads and sends only the path and capped file.
-A subscribed Files view still lists and sorts all visible metadata. A new path
-invalidates the directory index, rebuilt on the next mirror directory read.
+A subscribed Files view still lists all visible metadata. The mirror reuses
+path order on overwrites and sorts on demand after creates or full replacements.
+A create invalidates the directory index until the next mirror directory read.
 Atomic reads still ask the owner. SCM can still walk the repository and hash
 tracked files on each write. Durability and recovery are unchanged.

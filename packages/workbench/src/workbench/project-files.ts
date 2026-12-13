@@ -135,12 +135,6 @@ function baseName(path: string): string {
   return path.slice(path.lastIndexOf('/') + 1);
 }
 
-function sortEntries(entries: readonly ProjectFileEntry[]): readonly ProjectFileEntry[] {
-  return [...entries].sort((left, right) =>
-    left.path < right.path ? -1 : left.path > right.path ? 1 : 0,
-  );
-}
-
 /**
  * Project-rooted file authority. Physical paths, owner evidence, commit
  * sequencing, snapshot exclusions, and failure translation stay behind this
@@ -157,11 +151,9 @@ export function createProjectFilesController(
   };
 
   const currentSnapshot = (): ProjectFilesSnapshot => {
-    const entries = sortEntries(
-      options.snapshots
-        .entries('metadata')
-        .map((entry) => toProjectFileEntry(options.projectRoot, entry, options.versions)),
-    );
+    const entries = options.snapshots
+      .entries('metadata')
+      .map((entry) => toProjectFileEntry(options.projectRoot, entry, options.versions));
     const excludedRoots = entries
       .filter((entry) => entry.kind === 'dir' && EXCLUDED_DIRECTORIES.has(baseName(entry.path)))
       .map((entry) => entry.path);

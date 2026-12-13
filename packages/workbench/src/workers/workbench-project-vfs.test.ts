@@ -1976,6 +1976,7 @@ describe('guest file publication against full collection', () => {
     await apply(`${ROOT}/src/alias`, new Uint8Array(131072).fill(42));
     await apply(path, new Uint8Array(131073));
     await apply(path, encoder.encode('small again'));
+    await apply(`${dir}/A.bin`, encoder.encode('distinct'));
     expect(mirror.readFileBytesSync(`${ROOT}/src/alias`)).toEqual(encoder.encode('small again'));
     await apply(`${dir}/node_modules/private`, encoder.encode('hidden'), true);
     await h.vfs.mutationGuard([{ kind: 'write', path: `${ROOT}/node_modules/hidden` }], () =>
@@ -1983,7 +1984,7 @@ describe('guest file publication against full collection', () => {
     );
     await apply(path, encoder.encode('after gap'), true);
     await apply(path, encoder.encode('after full'));
-    expect(observed).toHaveLength(8);
+    expect(observed).toHaveLength(9);
     await h.vfs.close();
   });
 });

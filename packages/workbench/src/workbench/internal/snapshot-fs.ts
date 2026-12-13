@@ -43,6 +43,9 @@ export class SnapshotFs {
 
   #root: string;
   #nodes = new Map<string, Node>();
+  /** Files order survives overwrites. Creates append to the previously sorted run. */
+  #paths: string[] = [];
+  #pathsSorted = true;
   /** dir path → sorted immediate-child names (dirs before files). */
   #children = new Map<string, VfsDirent[]>();
   #nodeModulesPresent = false;
@@ -124,7 +127,11 @@ export class SnapshotFs {
         return { path: entry.path, node: snapshotNode(entry) };
       });
       for (const { path, node } of changes) {
-        if (!this.#nodes.has(path)) this.#children.clear();
+        if (!this.#nodes.has(path)) {
+          this.#children.clear();
+          this.#paths.push(path);
+          this.#pathsSorted = false;
+        }
         this.#nodes.set(path, node);
       }
       this.#treeRevision = frame.treeRevision;
@@ -149,6 +156,8 @@ export class SnapshotFs {
     this.#root = frame.root;
     this.#nodeModulesPresent = frame.nodeModulesPresent;
     this.#nodes = nodes;
+    this.#paths = frame.entries.map((entry) => entry.path);
+    this.#pathsSorted = false;
     this.#treeRevision = frame.treeRevision;
     this.#reindex();
     this.#notify(frame);
@@ -191,6 +200,8 @@ export class SnapshotFs {
   #reset(root: string): void {
     this.#root = root;
     this.#nodes = new Map([[root, { kind: 'dir', size: 0 } as Node]]);
+    this.#paths = [];
+    this.#pathsSorted = true;
     this.#nodeModulesPresent = false;
     this.#reindex();
   }
@@ -216,7 +227,9 @@ export class SnapshotFs {
         if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
         const an = a.name.toLowerCase();
         const bn = b.name.toLowerCase();
-        return an < bn ? -1 : an > bn ? 1 : 0;
+        if (an !== bn) return an < bn ? -1 : 1;
+        // Full collection starts from the store's code-unit order.
+        return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
       });
     }
     this.#children = children;
@@ -325,33 +338,36 @@ export class SnapshotFs {
     readOnlyThrow('renameSync', from);
   }
 
-  /** Files publishes metadata only. Copying inline contents here would reread every sibling. */
+  /** Code-unit path order. Files publishes metadata without copying inline bytes. */
   entries(mode: 'content' | 'metadata' = 'content'): VfsSnapshotEntry[] {
-    return [...this.#nodes]
-      .filter(([path]) => path !== this.#root)
-      .map(([path, node]) => {
-        if (node.version === undefined) {
-          throw new Error(`owner snapshot version missing for ${path}`);
-        }
-        if (node.kind === 'link') {
-          return {
-            path,
-            kind: 'link',
-            size: node.size,
-            version: node.version,
-            target: node.target,
-          };
-        }
+    if (!this.#pathsSorted) {
+      this.#paths.sort();
+      this.#pathsSorted = true;
+    }
+    return this.#paths.map((path) => {
+      const node = this.#nodes.get(path);
+      if (node?.version === undefined) {
+        throw new Error(`owner snapshot version missing for ${path}`);
+      }
+      if (node.kind === 'link') {
         return {
           path,
-          kind: node.kind,
+          kind: 'link',
           size: node.size,
           version: node.version,
-          content:
-            mode === 'metadata' || node.content == null ? undefined : new Uint8Array(node.content),
-          contentOmitted: node.contentOmitted,
+          target: node.target,
         };
-      });
+      }
+      return {
+        path,
+        kind: node.kind,
+        size: node.size,
+        version: node.version,
+        content:
+          mode === 'metadata' || node.content == null ? undefined : new Uint8Array(node.content),
+        contentOmitted: node.contentOmitted,
+      };
+    });
   }
 }
 

@@ -178,6 +178,42 @@ function harness(options: { readonly timeoutMs?: number } = {}) {
 }
 
 describe('ProjectSession files contract', () => {
+  it('reuses listing order for overwrites after out-of-order guest creates', () => {
+    const { snapshots, controller } = harness();
+    let revision = 1;
+    const write = (name: string, text: string) => {
+      const next = frame(++revision, [
+        {
+          path: `${ROOT}/${name}`,
+          kind: 'file',
+          version: `v${revision}`,
+          bytes: encoder.encode(text),
+        },
+      ]);
+      snapshots.update({ ...next, type: 'file-update' });
+    };
+    const seen: string[][] = [];
+    const detach = controller.files.subscribe(({ entries }) =>
+      seen.push(entries.map((entry) => `${entry.path}:${entry.size}`)),
+    );
+    for (const name of ['z', 'b', 'e', 'a']) write(name, 'x');
+    const before = seen.at(-1);
+    const sort = vi.spyOn(Array.prototype, 'sort');
+    let sorts: number;
+    try {
+      write('b', 'longer');
+      sorts = sort.mock.calls.length;
+    } finally {
+      sort.mockRestore();
+    }
+    expect(before).toEqual(['/a:1', '/b:1', '/e:1', '/src:0', '/src/main.ts:3', '/z:1']);
+    expect(seen.at(-1)).toEqual(['/a:1', '/b:6', '/e:1', '/src:0', '/src/main.ts:3', '/z:1']);
+    expect(sorts).toBe(0);
+    snapshots.update(frame(++revision, []));
+    expect(seen.at(-1)).toEqual([]);
+    detach();
+  });
+
   it('copies no sibling bytes for Files metadata and does no listing without readers', () => {
     const h = harness();
     const large = new Uint8Array(128 * 1024);
