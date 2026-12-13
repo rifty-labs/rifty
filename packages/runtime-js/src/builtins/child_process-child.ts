@@ -5,6 +5,7 @@ import {
   NotImplementedError,
   Readable,
   Writable,
+  bindChildPipeCallback,
   deferTask,
   deferTick,
   retireEventEmitterListeners,
@@ -32,6 +33,9 @@ import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
  * caller's loop, so its `unref()` lets the caller end (Node's sh child).
  */
 export let releaseOwnerLoop: (child: ChildProcess) => void;
+
+/** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
+export let onNestedChildClose: (child: object, done: () => void) => boolean;
 
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
@@ -79,9 +83,7 @@ export class ChildProcess extends EventEmitter {
     const owner = streams.receiver?.owner;
     if (owner) {
       for (const pipe of [streams.stdin, streams.stdout, streams.stderr]) {
-        Object.defineProperty(pipe, Symbol.for('rifty.io.child-pipe-callback'), {
-          value: owner.invoke,
-        });
+        bindChildPipeCallback(pipe, owner.invoke);
       }
     }
     this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
@@ -129,20 +131,22 @@ export class ChildProcess extends EventEmitter {
       this.finishIpc();
       streams.stdin.destroy();
       this.#status = { code: code as number | null, signal: signal as string | null };
-      // A throw interrupts Node's exit listener before maybeClose. Release the
-      // enclosing process's hold even when no public close will follow.
+      // A throw interrupts Node's exit listener before maybeClose.
       if (this.emitToOwner('exit', code, signal) || !this.#receiver) settle();
-      else owner?.release(this);
+    };
+    // Recursive termination visits descendants before aborting their owner. Let
+    // that stack unwind before any nested exit listener or automatic pipe resume.
+    const terminal = (run: () => void, deferKill = false): void => {
+      if (owner || deferKill) {
+        deferTask(owner ? () => owner.invoke(run) : run, this.ownerProcess);
+      } else if (streams.receiver) streams.receiver.run(run);
+      else run();
     };
     handle.on('exit', (code, signal) => {
-      // Node reports a kill's exit from the loop, never inside `kill()`.
-      if (this.#killing) deferTask(() => exit(code, signal), this.ownerProcess);
-      else if (streams.receiver) streams.receiver.run(() => exit(code, signal));
-      else exit(code, signal);
+      terminal(() => exit(code, signal), this.#killing);
     });
     const close = (code: unknown, signal: unknown) => {
-      this.#releaseKeepalive();
-      const parentEnded = owner?.retired() || readNodeProcessTerminal(this.ownerProcess) !== null;
+      const parentEnded = readNodeProcessTerminal(this.ownerProcess) !== null;
       if (parentEnded) {
         retireEventEmitterListeners(streams.stdout);
         retireEventEmitterListeners(streams.stderr);
@@ -157,8 +161,8 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     handle.on('close', (code, signal) => {
-      if (streams.receiver) streams.receiver.run(() => close(code, signal));
-      else close(code, signal);
+      this.#releaseKeepalive();
+      terminal(() => close(code, signal));
     });
     handle.on('peererror', (error) => {
       this.emitToOwner('error', error instanceof Error ? error : new Error(String(error)));
@@ -244,6 +248,11 @@ export class ChildProcess extends EventEmitter {
   }
 
   static {
+    onNestedChildClose = (child, done) => {
+      if (!(#receiver in child) || !child.#receiver?.owner) return false;
+      child.handle.once('close', done);
+      return true;
+    };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {
       if (#reference in child) child.#releaseKeepalive();

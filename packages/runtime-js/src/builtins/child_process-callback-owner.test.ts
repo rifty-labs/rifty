@@ -270,3 +270,176 @@ it('drops the submitted fd completion when a signal kills the child before the p
   );
   expect(existsSync('/stray')).toBe(false);
 });
+
+it('a killed child has no submitted work left to overwrite the parent after close', async () => {
+  const refs = activeRefs();
+  writeFileSync(
+    '/kill-write.js',
+    `
+    require('fs').writeFile('/shared', 'child', () => require('fs').writeFileSync('/stray', 'bad'));
+    process.send('submitted');
+    return new Promise(() => {});
+  `,
+  );
+  const child = fork('/kill-write.js', [], { silent: true, execArgv: [] });
+  const result = observe(child);
+  child.on('message', () => child.kill());
+  await result.closed;
+  const atClose = activeRefs();
+  writeFileSync('/shared', 'parent');
+  await turn();
+  expect([atClose, readFileSync('/shared', 'utf8'), existsSync('/stray')]).toEqual([
+    refs,
+    'parent',
+    false,
+  ]);
+});
+
+it.each(['kill', 'exit'])(
+  'does not re-enter a dying ancestor on descendant exit (%s)',
+  async (mode) => {
+    const refs = activeRefs();
+    writeFileSync('/leaf.js', "setInterval(()=>{}, 1000); process.send('ready')");
+    writeFileSync(
+      '/middle.js',
+      `
+    const child = require('child_process').fork('/leaf.js', [], {silent:true,execArgv:[]});
+    child.on('exit', () => { require('fs').writeFileSync('/late','bad'); process.exit(0); });
+    child.on('message', () => process.send('ready'));
+  `,
+    );
+    writeFileSync(
+      '/outer.js',
+      `
+    const child = require('child_process').fork('/middle.js', [], {silent:true,execArgv:[]});
+    child.on('message', () => process.exit(3));
+  `,
+    );
+    const child = fork(mode === 'kill' ? '/middle.js' : '/outer.js', [], {
+      silent: true,
+      execArgv: [],
+    });
+    const result = observe(child);
+    child.on('message', () => child.kill());
+    await result.closed;
+    const status = mode === 'kill' ? [null, 'SIGTERM'] : [3, null];
+    expect(result.events).toEqual([
+      ['exit', ...status],
+      ['close', ...status],
+    ]);
+    expect(existsSync('/late')).toBe(false);
+    expect(activeRefs()).toBe(refs);
+  },
+);
+
+it.each(['run', 'join'])(
+  'uses the submitting child descriptors for both output fds (%s)',
+  async (mode) => {
+    writeFileSync(
+      '/fds.js',
+      `
+    for(const fd of [1,2]) require('fs').writeFile(fd, 'fd'+fd, err => {
+      if(err) throw err;
+      (fd===1?process.stdout:process.stderr).write('done');
+    });
+    if (process.argv[2]==='join') process.exit(4);
+  `,
+    );
+    const result = observe(spawn('node', ['/fds.js', mode]));
+    await result.closed;
+    const done = mode === 'run' ? 'done' : '';
+    expect([result.out, result.err]).toEqual([`fd1${done}`, `fd2${done}`]);
+    const code = mode === 'run' ? 0 : 4;
+    expect(result.events).toEqual([
+      ['exit', code, null],
+      ['close', code, null],
+    ]);
+  },
+);
+
+it('releases nested forks even when pipe or close listeners interrupt delivery', async ({
+  onTestFinished,
+}) => {
+  const refs = activeRefs();
+  writeFileSync('/inner.cjs', "process.stdout.write('data');process.exit(0)");
+  writeFileSync(
+    '/middle.cjs',
+    `
+    const mode=process.argv[2];
+    const child=require('child_process').fork('/inner.cjs',[],{silent:true,execArgv:[]});
+    const events=[];
+    const here=()=>Function('return process')()===process;
+    const fail=()=>{throw Error(mode)};
+    process.on('uncaughtException',e=>events.push(e.message+':'+here()));
+    process.on('exit',()=>process.stdout.write(events.join(',')));
+    if(mode==='data')child.stdout.on('data',fail);
+    if(mode==='resume')child.stdout.on('resume',fail);
+    if(mode==='prepend')child.prependOnceListener('close',fail);
+    if(mode==='disconnect')child.on('disconnect',fail);
+    if(mode==='parent-disconnect')child.disconnect();
+    child.on('close',()=>events.push('closed:'+here()));
+    if(mode==='remove')child.removeAllListeners('close');
+  `,
+  );
+  const rows = {
+    data: 'data:true,closed:true',
+    resume: 'resume:true',
+    prepend: 'prepend:true',
+    disconnect: 'disconnect:true,closed:true',
+    'parent-disconnect': '',
+    remove: '',
+  };
+  await Promise.all(
+    Object.entries(rows).map(async ([mode, out]) => {
+      const child = spawn('node', ['/middle.cjs', mode]);
+      onTestFinished(() => {
+        child.kill();
+      });
+      const result = observe(child);
+      await result.closed;
+      expect([mode, result.out, result.err, result.events]).toEqual([
+        mode,
+        out,
+        '',
+        [
+          ['exit', 0, null],
+          ['close', 0, null],
+        ],
+      ]);
+    }),
+  );
+  expect(activeRefs()).toBe(refs);
+});
+
+it('a kill between write and poll cancels only the child completion', async () => {
+  const refs = activeRefs();
+  writeFileSync(
+    '/poll-kill.js',
+    `
+    const fs = require('fs');
+    fs.writeFile('/written','done',()=>fs.writeFileSync('/late','bad'));
+    setImmediate(()=>process.send(fs.readFileSync('/written','utf8')));
+    return new Promise(() => {});
+  `,
+  );
+  const child = fork('/poll-kill.js', [], { silent: true, execArgv: [] });
+  const result = observe(child);
+  const messages: unknown[] = [];
+  const parent = new Promise<unknown>((resolve) => {
+    child.once('message', (message) => {
+      messages.push(message);
+      stat('/written', (err: unknown) => resolve(err));
+      child.kill();
+    });
+  });
+  await result.closed;
+  expect(messages).toEqual(['done']);
+  expect(result.events).toEqual([
+    ['exit', null, 'SIGTERM'],
+    ['close', null, 'SIGTERM'],
+  ]);
+  expect(activeRefs()).toBe(refs + 1);
+  expect(await parent).toBeNull();
+  expect(existsSync('/late')).toBe(false);
+  expect(activeRefs()).toBe(refs);
+});

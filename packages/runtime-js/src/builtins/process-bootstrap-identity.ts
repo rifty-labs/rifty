@@ -3,7 +3,7 @@ import { primordials } from '@riftydev/io';
 export interface SameRealmCallbacks {
   readonly invoke: (run: () => void) => void;
   readonly submitted: Set<() => void>;
-  readonly release: (child: object) => void;
+  readonly run: <T>(fn: () => T) => T;
   readonly wake: () => void;
   readonly retired: () => boolean;
 }

@@ -37,7 +37,7 @@ import {
   initializeReadable,
   makeCallableStreamConstructor,
 } from './callable-constructor.ts';
-import { pipeTask, queuePipeTask } from './child-pipe-callback.ts';
+import { isChildPipe, pipeTask, queuePipeTask } from './child-pipe-callback.ts';
 import { acquireReadableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
 import { nodeFlow } from './node-flowing.ts';
@@ -716,7 +716,16 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       const node = nodeFlow.of(this as unknown as Readable);
       if (node.iterators === 0 && node.flowing !== true) return;
     }
-    this.emitBuffered();
+    try {
+      this.emitBuffered();
+    } catch (error) {
+      // A nested pipe may already have buffered EOF behind the throwing data event.
+      if (isChildPipe(this) && state.flowing && !state.destroyed) {
+        if (state.buffer.length) this.scheduleFlow();
+        else this.finishIfDone();
+      }
+      throw error;
+    }
     this.finishIfDone();
     if (state.flowing && autoRefillEligible(state) && !state.reading) {
       this.maybeRead();

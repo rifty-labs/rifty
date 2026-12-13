@@ -25,8 +25,10 @@ import {
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
+import { onNestedChildClose } from './child_process-child.ts';
 import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
+import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import osModule, { childOsModule } from './os.ts';
 import { attachNodeProcessBootstrapIdentity } from './process-bootstrap-identity.ts';
@@ -291,6 +293,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         a.inboundIpc.off('childMessage', onChildMessage);
         a.inboundIpc.off('signal', onSignal);
         a.stdinPipe.detach();
+        // A signal cancels pending turns. A normal exit already joined them.
+        if (submitted.size) completeSubmittedIo(childProcess);
         stop();
         cleanupTimers();
         closeStreams();
@@ -392,7 +396,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         pid: a.ownHandle.pid,
         ppid: a.ownHandle.ppid,
       },
-      { invoke: invokeGuest, wake: lifecycleWake, submitted, retired, release },
+      { invoke: invokeGuest, wake: lifecycleWake, submitted, retired, run: withChildProcess },
     );
     const childConsole = new Console(childProcess.stdout, childProcess.stderr) as Console & {
       Console: typeof Console;
@@ -408,7 +412,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (typeof candidate.once !== 'function') return value;
       const identity = value as object;
       ownedChildren.add(identity);
-      candidate.once(event, () => release(identity));
+      const done = () => release(identity);
+      if (event !== 'close' || !onNestedChildClose(identity, done)) candidate.once(event, done);
       lifecycleWake();
       return value;
     };

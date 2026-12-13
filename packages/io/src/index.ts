@@ -18,6 +18,7 @@
  * `runtime-js/src/builtins/{events,buffer,stream}.ts`).
  */
 
+export { bindChildPipeCallback } from './streams/child-pipe-callback.ts';
 export { NotImplementedError } from './errors.ts';
 export {
   EventEmitter,

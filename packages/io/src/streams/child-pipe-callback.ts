@@ -1,10 +1,16 @@
-/** Only nested same-realm child pipes have this own, fixed delivery hook.
- * Keep synchronous stream calls and the choice of scheduler untouched. */
-const pipeCallback = Symbol.for('rifty.io.child-pipe-callback');
-const descriptor = Object.getOwnPropertyDescriptor;
+import { type SafeMapLike, primordials } from '../primordials/node-primordials.ts';
+
+type Invoke = (run: () => void) => void;
+let owners: SafeMapLike<object, Invoke> | undefined;
+
+/** Host binding for a nested logical child's pipes. Never consult guest properties. */
+export function bindChildPipeCallback(stream: object, invoke: Invoke): void {
+  owners ??= new primordials.SafeWeakMap<object, Invoke>();
+  owners.set(stream, invoke);
+}
 
 export function pipeTask(stream: object, run: () => void): () => void {
-  const invoke = descriptor(stream, pipeCallback)?.value as ((fn: () => void) => void) | undefined;
+  const invoke = owners?.get(stream);
   return invoke === undefined ? run : () => invoke(run);
 }
 
@@ -15,3 +21,5 @@ export function queuePipeTask(
 ): void {
   enqueue(pipeTask(stream, run));
 }
+
+export const isChildPipe = (stream: object): boolean => owners?.has(stream) === true;
