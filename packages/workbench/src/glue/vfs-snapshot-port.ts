@@ -19,41 +19,24 @@ import { openHostBroadcastChannel } from '@riftydev/io';
  */
 
 import { channelNameFor } from '@riftydev/net';
-import type { VfsDirent } from '@riftydev/vfs';
+import type { FsSync, VfsDirent } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs';
+import {
+  SNAPSHOT_EXCLUDE_DIRS,
+  SNAPSHOT_MAX_CONTENT_BYTES,
+  type VfsFileUpdate,
+  type VfsSnapshotEntry,
+  type VfsSnapshotFrame,
+} from '../workbench/project-vfs-contract.ts';
 import { type OwnerBridgeKey, ownerBridgeChannelUrl } from './owner-bridge-key.ts';
 import type { OwnerVfsRevisionFrame, PathVersion } from './owner-vfs-protocol.ts';
 
-/** Dirs never walked into a snapshot — heavy or derived, not user project source. */
-export const SNAPSHOT_EXCLUDE_DIRS: readonly string[] = ['node_modules', '.git', 'dist'];
-
-/** Files at/under this many bytes ship their content; larger send size only. */
-export const SNAPSHOT_MAX_CONTENT_BYTES = 128 * 1024;
-
-/** One node of the project tree. Dirs carry no content; files may carry bytes; a link its target. */
-export interface VfsSnapshotEntry {
-  readonly path: string;
-  readonly kind: 'file' | 'dir' | 'link';
-  /** A link's: UTF-8 bytes of its target (`lstat` size). */
-  readonly size: number;
-  /** Opaque owner-issued identity; content/size are never used as identity. */
-  readonly version: PathVersion;
-  /** Present for files small enough to inline (see {@link SNAPSHOT_MAX_CONTENT_BYTES}). */
-  readonly content?: Uint8Array;
-  /** Only valid reason for an owner-certified file to omit its bytes. */
-  readonly contentOmitted?: 'size-cap';
-  /** A link's target, verbatim (never followed: ADR-0596). */
-  readonly target?: string;
-}
-
-/** A full-tree replace frame. The receiver swaps its store wholesale per frame. */
-export interface VfsSnapshotFrame extends OwnerVfsRevisionFrame {
-  readonly type: 'snapshot';
-  readonly root: string;
-  readonly entries: readonly VfsSnapshotEntry[];
-  /** True when an excluded `node_modules` exists under root (so the UI can hint it). */
-  readonly nodeModulesPresent: boolean;
-}
+export {
+  SNAPSHOT_EXCLUDE_DIRS,
+  SNAPSHOT_MAX_CONTENT_BYTES,
+  type VfsSnapshotEntry,
+  type VfsSnapshotFrame,
+} from '../workbench/project-vfs-contract.ts';
 
 /**
  * Page→owner readiness handshake frame (ADR-0146). The owner can't know when
@@ -149,6 +132,33 @@ export function collectSnapshot(
     entries,
     nodeModulesPresent,
   };
+}
+
+/** ADR-0611. A bounded reach ending in a regular file has no descendants to inspect. */
+export function collectFileUpdate(
+  fs: SnapshotSource & Pick<FsSync, 'lstatSync'>,
+  root: string,
+  path: string,
+): VfsFileUpdate | null {
+  if (!path.startsWith(`${root}/`)) return null;
+  const ancestors = path
+    .slice(root.length + 1)
+    .split('/')
+    .slice(0, -1);
+  if (ancestors.some((name) => SNAPSHOT_EXCLUDE_DIRS.includes(name))) return null;
+  const { ownerEpoch, treeRevision } = fs;
+  if (!fs.lstatSync(path).isFile) return null;
+  let dir = root;
+  const entries: VfsSnapshotEntry[] = [];
+  for (const name of ancestors) {
+    dir = joinPath(dir, name);
+    entries.push({ path: dir, kind: 'dir', size: 0, version: requiredVersion(fs, dir) });
+  }
+  entries.push(fileEntry(fs, path, SNAPSHOT_MAX_CONTENT_BYTES));
+  if (fs.ownerEpoch !== ownerEpoch || fs.treeRevision !== treeRevision) {
+    throw new Error('owner identity changed during file collection');
+  }
+  return { type: 'file-update', root, ownerEpoch, treeRevision, entries };
 }
 
 function fileEntry(fs: SnapshotSource, path: string, maxContent: number): VfsSnapshotEntry {
