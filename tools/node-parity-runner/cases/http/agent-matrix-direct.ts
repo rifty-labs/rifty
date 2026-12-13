@@ -1,0 +1,83 @@
+import type { Cell } from './agent-matrix.ts';
+
+/** agent-base spreads options, yields, then assigns the socket via super.createSocket. */
+export function directCells(): Cell[] {
+  const cells: [string, string][] = [
+    [
+      'reverse',
+      `
+      const {Agent} = require('agent-base');
+      const starts = [];
+      class A extends Agent {
+        async connect(req, options) {
+          await new Promise(resolve => starts.push(resolve));
+          const log = req.log = [];
+          const s = ctx.net.connect({...options}, function(...args) {
+            log.push('cb', this === s, args.length, s.connecting);
+          });
+          log.push('connecting', s.connecting);
+          s.once('connect', () => log.push('connect'));
+          s.once('ready', () => log.push('ready'));
+          await require('events').once(s, 'connect');
+          req.once('socket', sock => log.push('same', sock === s, sock.connecting));
+          return s;
+        }
+      }
+      const agent = new A({maxSockets: 2});
+      const send = id => new Promise(resolve => {
+        const q = ctx.http.get(ctx.url('/echo?id=' + id), {agent}, r => {
+          let body = '';
+          r.on('data', c => body += c);
+          r.on('end', () => resolve(JSON.parse(body).u + ' ' + q.log.join(' ')));
+        });
+        q.on('error', e => resolve(e.feature || e.message));
+      });
+      const pair = [send(1), send(2)];
+      await Promise.resolve();
+      starts.reverse().forEach(start => start());
+      try { return (await Promise.all(pair)).join(' || '); } finally { agent.destroy(); }
+    `,
+    ],
+    [
+      'lookup',
+      `
+      const {Agent} = require('@npmcli/agent');
+      const agent = new Agent({dns: {lookup(h, o, cb) {
+        cb(Object.assign(new Error('blocked'), {code: 'EPIN'}));
+      }}});
+      return ctx.get({agent, host:'localhost', path:'/echo'}, {brief:true});
+    `,
+    ],
+    [
+      'proxy',
+      `
+      const {Agent} = require('@npmcli/agent');
+      const agent = new Agent({proxy:'http://u:p@127.0.0.1:' + ctx.other, noProxy:[]});
+      try { return await ctx.get({agent, url:ctx.url('/echo')}, {brief:true}); }
+      finally { agent.destroy(); }
+    `,
+    ],
+    [
+      'encoding',
+      `
+      const {Agent} = require('@npmcli/agent');
+      const agent = new Agent({encoding:'bad'});
+      return ctx.get({agent, path:'/echo'}, {brief:true});
+    `,
+    ],
+    [
+      'invalid',
+      `
+      const {Agent} = require('@npmcli/agent');
+      const agent = new Agent({localAddress:'bad'});
+      return ctx.get({agent, path:'/echo'}, {brief:true});
+    `,
+    ],
+  ];
+  return cells.map(([name, code]) => ({
+    id: `request/loopback/direct/${name}`,
+    route: 'loopback',
+    packages: true,
+    code,
+  }));
+}

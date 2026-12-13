@@ -7,15 +7,18 @@
  * HTTP/1.1 response. This is NOT a general raw TCP socket. Per ADR-0017, the
  * class is named `HttpFramedSocket` to make the framing assumption obvious at
  * the type level — `net.Socket` remains as a deprecated alias that emits a
- * one-shot `console.warn` on instantiation.
+ * one-shot `console.warn` on writable instantiation.
  *
- * Calling `.connect()` (which only makes sense for a TCP socket) throws
+ * Agent-owned local HTTP exchanges can connect via net.connect(options).
+ * Calling `Socket.prototype.connect()` for a TCP socket throws
  * `NotImplementedError` — raw OS TCP sockets are a browser ceiling, not a
  * feature this package can faithfully emulate.
  */
 
-import { EventEmitter, NotImplementedError } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, deferTick } from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
+import { directConnect } from './http/agent.ts';
+import type { DirectSocket } from './http/client-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import {
   addrInUseError,
@@ -90,15 +93,26 @@ export class HttpFramedSocket extends EventEmitter {
 /**
  * Deprecated alias for `HttpFramedSocket`. The name `net.Socket` is misleading
  * because the implementation carries HTTP frames, not raw TCP. Emits a
- * one-shot warning on first instantiation (not on import).
+ * one-shot warning on the first writable instance.
  *
  * @deprecated Use `HttpFramedSocket` to make the framing explicit, or `fetch()`
  *   for client traffic.
  */
 let socketDeprecationWarned = false;
 export class Socket extends HttpFramedSocket {
-  constructor() {
+  readonly connecting = false;
+  destroyed = false;
+  get writable(): boolean {
+    return !this.writableEnded;
+  }
+
+  constructor(options?: { writable?: boolean }) {
     super();
+    // An unconnected, ended writable side carries no frames (agent-base reserves a slot this way).
+    if (options?.writable === false) {
+      this.writableEnded = true;
+      return;
+    }
     if (!socketDeprecationWarned) {
       socketDeprecationWarned = true;
       console.warn(
@@ -107,6 +121,27 @@ export class Socket extends HttpFramedSocket {
           'Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.',
       );
     }
+  }
+
+  override write(chunk: Uint8Array | string): boolean {
+    if (this.writable) return super.write(chunk);
+    if (!this.destroyed) {
+      this.destroyed = true;
+      deferTick(() => {
+        this.emit(
+          'error',
+          Object.assign(new Error('write after end'), { code: 'ERR_STREAM_WRITE_AFTER_END' }),
+        );
+        this.emit('close');
+      });
+    }
+    return false;
+  }
+
+  override destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    super.destroy();
   }
 }
 
@@ -266,7 +301,9 @@ export function createServer(handler?: (socket: HttpFramedSocket) => void): Serv
   return new Server(handler);
 }
 
-export function connect(..._args: unknown[]): never {
+export function connect(...args: unknown[]): DirectSocket {
+  const socket = directConnect(args);
+  if (socket) return socket;
   throw new NotImplementedError(
     'net.connect',
     'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',

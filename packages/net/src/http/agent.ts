@@ -1,19 +1,21 @@
 /**
  * `node:http.Agent`, transcribed from Node v24.16.0 `lib/_http_agent.js` (line
  * cited beside each function; ADR-0600). A request it carries rides rifty's
- * transport. Its methods run by ordinary dispatch, a subclass's too; only the
- * base `createConnection` decides, on the options Node would connect with
- * (`connect-options.ts`): it hands out the request's own exchange. Each
- * deviation is marked `rifty:`.
+ * transport. Base createConnection and an agent’s direct net.connect classify
+ * the actual connection options before minting the request’s exchange.
  */
 import { EventEmitter, NotImplementedError, loadBuiltin } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
 import { getHandler } from '../registry.ts';
-import { type TransportExchange, transportExchange } from './client-connection.ts';
+import {
+  type TransportExchange,
+  connResetException,
+  transportExchange,
+} from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import { loopTask } from './client-socket.ts';
+import { DirectSocket, loopTask } from './client-socket.ts';
 import { connectRefusal } from './connect-options.ts';
-import { isLoopbackHost } from './loopback.ts';
+import { isLoopbackHost, routeClientRequest } from './loopback.ts';
 import {
   type ProxyConfig,
   checkShouldUseProxy,
@@ -113,6 +115,40 @@ function setRequestSocket(agent: AgentInstance, req: AgentRequest, socket: Agent
   socket.setTimeout(req.timeout);
 }
 
+// An agent may copy the options and connect after yielding. The enumerable
+// symbol carries only a weak-map key, scoped to this createSocket invocation.
+const kConnect = Symbol('connect');
+function createForRequest(
+  agent: AgentInstance,
+  req: AgentRequest,
+  options: Options,
+  cb: Callback,
+): void {
+  const exchange = transportExchange.get(req);
+  if (!exchange) {
+    agent.createSocket(req, options, cb);
+    return;
+  }
+  const key = Symbol();
+  transportExchange.set(key, exchange);
+  const tagged = { __proto__: null, ...options, [kConnect]: key };
+  const release = (failed: boolean) => {
+    transportExchange.delete(key);
+    if (!failed) return;
+    const unused = exchange.socket();
+    if (unused instanceof DirectSocket && !unused._httpMessage) unused.destroy();
+  };
+  try {
+    agent.createSocket(req, tagged, (err, socket) => {
+      release(!!err);
+      cb(err, socket);
+    });
+  } catch (err) {
+    release(true);
+    throw err;
+  }
+}
+
 /**
  * A replacement exchange belongs to one request. Claim it before createSocket
  * can yield; a second release must get the next waiter, even on the same origin.
@@ -129,7 +165,7 @@ function startNext(agent: AgentInstance, name: string, options: Options): void {
   // As in Node, the releasing socket supplies same-origin options.
   const next = key === name ? options : (req[kRequestOptions] as Options);
   req[kRequestOptions] = undefined;
-  agent.createSocket(req, next, (err, socket) => {
+  createForRequest(agent, req, next, (err, socket) => {
     if (err) req.onSocket(undefined, err);
     else setRequestSocket(agent, req, socket as AgentSocket);
   });
@@ -200,6 +236,55 @@ function validateScheduling(value: unknown): void {
   );
 }
 
+function refusalFor(
+  agent: AgentInstance,
+  options: Options,
+  exchange: TransportExchange,
+  tls: boolean,
+  origin: Options,
+) {
+  // `_http_agent.js:237`: a request the agent's proxyEnv proxies connects to the proxy.
+  if (
+    (!tls || (options.protocol || agent.protocol) === 'https:') &&
+    checkShouldUseProxy(agent[kProxyConfig], options)
+  ) {
+    return new NotImplementedError(
+      'http.Agent.proxyEnv',
+      'the agent connects to its proxy; rifty has no socket to it',
+    );
+  }
+  return connectRefusal(options, exchange, tls, origin);
+}
+
+/** net.connect(options[, callback]) before or inside the base createSocket. */
+export function directConnect(args: unknown[]): DirectSocket | undefined {
+  const options = args[0] as (Options & { [kConnect]?: symbol }) | undefined;
+  const key = options?.[kConnect];
+  if (typeof key !== 'symbol' || !options) return;
+  const exchange = transportExchange.get(key);
+  if (!exchange || !isLoopbackHost(exchange.host)) return;
+  const { agent, port } = exchange;
+  const refusal = refusalFor(agent, options, exchange, false, agent.options);
+  if (refusal) throw refusal;
+  const route = routeClientRequest(exchange.url);
+  if (route.kind !== 'local' || route.port !== port) return;
+  const socket = new DirectSocket(route.handler);
+  exchange.mint(options.timeout as number | undefined, undefined, false, socket);
+  const listener = args.at(-1);
+  if (typeof listener === 'function') socket.once('connect', listener as never);
+  loopTask(() => {
+    if (socket.destroyed) return;
+    if (!socket.ownsPort(port)) {
+      socket.destroy(connResetException('socket hang up'));
+      return;
+    }
+    socket.connecting = false;
+    socket.emit('connect');
+    socket.emit('ready');
+  });
+  return socket;
+}
+
 /** The request whose `createSocket` is running (`connectExchange`). */
 let connecting: { exchange: TransportExchange; oncreate: Callback; created(): boolean } | undefined;
 
@@ -221,20 +306,13 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
   // internal/tls/wrap.js:1725: defaults precede even an own undefined.
   if (tls && exchange.readEnv?.().NODE_TLS_REJECT_UNAUTHORIZED === '0')
     options = { rejectUnauthorized: false, ...options };
-  // `_http_agent.js:237`: a request the agent's `proxyEnv` proxies connects to the proxy.
-  const unsupported =
-    (!tls || (options.protocol || agent.protocol) === 'https:') &&
-    checkShouldUseProxy(agent[kProxyConfig], options)
-      ? new NotImplementedError(
-          'http.Agent.proxyEnv',
-          'the agent connects to its proxy; rifty has no socket to it',
-        )
-      : connectRefusal(
-          options,
-          exchange,
-          tls,
-          typeof args[0] === 'string' && options.path ? options : agent.options,
-        );
+  const unsupported = refusalFor(
+    agent,
+    options,
+    exchange,
+    tls,
+    typeof args[0] === 'string' && options.path ? options : agent.options,
+  );
   const { socket, refusal } = exchange.mint(
     options.timeout as number | undefined,
     unsupported,
@@ -388,7 +466,7 @@ function defineAgent(): AgentConstructor {
     this.sockets[name] ||= [];
     const sockLen = this.sockets[name].length;
     if (sockLen < this.maxSockets && this.totalSocketCount < this.maxTotalSockets) {
-      this.createSocket(req, options, (err, s) => {
+      createForRequest(this, req, options, (err, s) => {
         if (err) req.onSocket(s, err);
         else setRequestSocket(this, req, s as AgentSocket);
       });
@@ -418,6 +496,16 @@ function defineAgent(): AgentConstructor {
       created = true;
       if (err) {
         cb(err);
+        return;
+      }
+      // Check before installing agent listeners on another request's socket.
+      if (s instanceof DirectSocket && s !== exchange?.socket()) {
+        cb(
+          new NotImplementedError(
+            'http.ClientRequest.onSocket',
+            'the socket belongs to another request',
+          ),
+        );
         return;
       }
       this.sockets[name] ||= [];

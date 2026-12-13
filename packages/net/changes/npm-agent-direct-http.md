@@ -1,0 +1,1 @@
+- An HTTP agent can use its own `net.connect(options)` or `net.createConnection(options)` for the request's registered same-realm loopback server. npm 11.21.3's bundled `@npmcli/agent` can fetch package metadata and tarball bytes from an IP-literal local registry. No raw TCP, proxy, TLS or remote connection readiness.

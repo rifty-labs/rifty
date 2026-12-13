@@ -81,6 +81,7 @@ function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
 const BODYLESS_BY_DEFAULT = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
 
 export interface OutgoingRequest {
+  readonly socket: ClientSocket;
   readonly url: string;
   readonly method: string;
   readonly headers: readonly [string, string][];
@@ -271,26 +272,26 @@ export class ClientRequest extends EventEmitter {
     const { host, port } = init.agent.options as { host: string; port: number };
     transportExchange.set(this, {
       readEnv: init.readEnv,
+      agent,
+      url: init.url,
+      socket: () => this.#minted,
       host,
       port: Number(port),
-      mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
+      mint: (t, refusal, tls, socket) => this.#mint(t, refusal, tls, socket),
     });
     agent.addRequest(this as unknown as AgentRequest, init.agent.options);
-  }
-
-  /** The transport exchange that is this request's socket. */
-  #socket(): ClientSocket {
-    const socket = new ClientSocket();
-    socket.onWritableEnd(() => this.#closeBody());
-    socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
-    return socket;
   }
 
   /**
    * rifty: the agent's base `createConnection` takes the request's own exchange
    * (`agent.ts`); one per request. A `refusal` is its connect error, as Node's socket reports one.
    */
-  #mint(timeout: number | undefined, given: Error | undefined, tls: boolean) {
+  #mint(
+    timeout: number | undefined,
+    given: Error | undefined,
+    tls: boolean,
+    supplied?: ClientSocket,
+  ) {
     let refusal = given;
     if (this.#minted !== null) {
       throw new NotImplementedError(
@@ -298,7 +299,9 @@ export class ClientRequest extends EventEmitter {
         'a request rides one transport exchange; the agent asked for a second',
       );
     }
-    const socket = this.#socket();
+    const socket = supplied ?? new ClientSocket();
+    socket.onWritableEnd(() => this.#closeBody());
+    socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
     this.#minted = socket;
     this.#tls = tls;
     if (tls && !refusal && URL.canParse(this.#url) && isLoopbackHost(new URL(this.#url).hostname)) {
@@ -722,6 +725,7 @@ export class ClientRequest extends EventEmitter {
     let result: TransportResult;
     try {
       result = await this.#transport(this, {
+        socket,
         url,
         method: this.method,
         headers: this.#wire ?? [],

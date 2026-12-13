@@ -11,12 +11,13 @@
  */
 import { fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
-import { dispatchToPort, getHandler } from '../registry.ts';
+import { dispatchToPort } from '../registry.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
-import { handoffUpgrade } from './client-connection.ts';
+import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
-import { isLoopbackHost } from './loopback.ts';
+import { DirectSocket } from './client-socket.ts';
+import { routeClientRequest } from './loopback.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import {
   connRefusedError,
@@ -83,33 +84,6 @@ export function buildRequestUrl(opts: RequestOptions): string {
   return `${protocol}//localhost${port}${path}`;
 }
 
-type ClientRoute =
-  | { kind: 'local'; port: number }
-  | { kind: 'refused'; address: string; port: number }
-  | { kind: 'fetch' };
-
-/**
- * Route an outgoing client request. `http:` + loopback host: a registered port
- * dispatches in-process; an unregistered one is a dead end (the registry is the
- * realm's whole network namespace), surfaced as Node-shaped `ECONNREFUSED`
- * instead of leaking to the host machine's real loopback. Anything else
- * (external hosts, `https:`) keeps real `fetch` egress.
- */
-function routeClientRequest(url: string): ClientRoute {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return { kind: 'fetch' };
-  }
-  if (parsed.protocol !== 'http:' || !isLoopbackHost(parsed.hostname)) return { kind: 'fetch' };
-  const port = parsed.port === '' ? 80 : Number(parsed.port);
-  if (!Number.isInteger(port)) return { kind: 'fetch' };
-  if (getHandler(port) !== null) return { kind: 'local', port };
-  const address = parsed.hostname.includes(':') ? '::1' : '127.0.0.1';
-  return { kind: 'refused', address, port };
-}
-
 // Codings both fetch hosts decode before the body reaches rifty (Chromium's
 // source streams, undici's `fetch`); any other token and neither decodes.
 const TRANSPORT_DECODED = new Set(['gzip', 'x-gzip', 'deflate', 'br', 'zstd']);
@@ -154,6 +128,12 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
   const route = routeClientRequest(out.url);
+  if (
+    out.socket instanceof DirectSocket &&
+    (route.kind !== 'local' || !out.socket.ownsPort(route.port))
+  ) {
+    throw connResetException('socket hang up');
+  }
   const headers = headerRecord(out.headers);
   if (isWebSocketUpgradeHeaders(headers)) {
     if (route.kind === 'refused') throw connRefusedError(route.address, route.port);

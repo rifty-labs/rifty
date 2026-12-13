@@ -300,7 +300,9 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     },
   ),
   // internal/streams/readable.js:310; _http_agent.js:381 sets it null
-  row('encoding', 'net'),
+  row('encoding', 'net', truthy, (v) => {
+    if (v && normalizeEncoding(v) === undefined) throw unknownEncodingError(v);
+  }),
   // internal/streams/writable.js:317
   row(
     'writableHighWaterMark',

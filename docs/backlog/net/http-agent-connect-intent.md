@@ -3,13 +3,21 @@ area: net
 status: draft
 title: "An agent's own `net.connect`/`tls.connect` to its request's target rides the transport (npm's `@npmcli/agent`); any other connect stays loud"
 created: 2026-12-11
-why: real npm 11.21.3 cannot make its first request — `@npmcli/agent` (agent-base 7) opens connections in `connect()` with rifty's `net.connect`/`tls.connect`, which have no socket; the same calls are every proxy agent's, so only where it connects tells npm's direct agent from a proxy
+why: real npm 11.21.3 cannot make its first external registry request — `@npmcli/agent` (agent-base 7) opens connections in `connect()` with rifty's `net.connect`/`tls.connect`, which have no socket; the same calls are every proxy agent's, so only where it connects tells npm's direct agent from a proxy
 user_story: As a developer running real npm in rifty, I want `npm install` to reach the registry through npm's own agent, but today its connect ends in `NotImplementedError('net.connect')` (`ERR_INVALID_PROTOCOL` before connect on HTTPS)
 sources: [docs/adr/net/0600-http-agent-and-https-agent-run-as-in-node-the-transport-takes-the-connection-node-would-make.md, docs/public/compat/http.md, tools/node-parity-runner/cases/http/agent-matrix.declared.ts]
 code: [packages/net/src/http/client.ts, packages/net/src/http/agent.ts, packages/net/src/net.ts, packages/runtime-js/src/builtins/null-net-stubs.ts]
 ---
 
-## Context
+## Landed subset (ADR-0600)
+
+Direct HTTP to a registered same-realm server via the agent's copied connection options.
+IP-literal npm registry, 15 simultaneous requests, cancellation, queue release and original
+archive bytes covered by `http/npm-direct` and Chromium. A hostname with npm's DNS wrapper
+refuses by name. Positional calls and options rebuilt without request identity still refuse.
+The remaining question covers other transports, lookup and the no-agent branch.
+
+## Original context
 
 The agent-on-fetch PR (ADR-0600) resolves a request's agent as `_http_client.js`
 does and runs its methods by dispatch; the one decision point is the base
@@ -68,7 +76,7 @@ request is written:
 - Socket members the Node client then uses are in
   `/home/user/rifty-npm-pnpm-research/virtual-socket-prototype.md` §4 (npm column).
 
-Today `net.connect`/`net.createConnection` throw (`packages/net/src/net.ts:269`),
+Outside that subset `net.connect`/`net.createConnection` throw (`packages/net/src/net.ts`),
 `tls.connect` throws (`packages/runtime-js/src/builtins/null-net-stubs.ts:270`).
 
 Found by ADR-0600's round 1 (matrix row `request/egress/globalAgent/https-proxy-agent`,
@@ -101,7 +109,7 @@ another address, or any byte written into that socket → loud
 `NotImplementedError` — with the base `createConnection`'s classification
 (`connect-options.ts`) as the one rule for both?
 
-Open points the answer must carry:
+Constraints for extending the local path:
 - **Tie to its request, not its address.** 15 parallel npm requests to one
   registry all ask for the same host:port. A tie by address hands request A's
   exchange to request B (wrong body, wrong headers, cross-delivery). The tie
@@ -130,6 +138,6 @@ Open points the answer must carry:
 
 ## Next
 
-Owner net, after ADR-0600 lands. Its own matrix (the agent matrix's
+Owner net, beyond local HTTP. Its own matrix (the agent matrix's
 `package/*`, `override/createConnection` and `*proxy-agent*` rows move from refused
 to equal, or stay loud by where they connect) and the §Class-kill sweep before code.

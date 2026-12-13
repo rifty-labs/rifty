@@ -9,6 +9,7 @@
  * are not known to rifty: `undefined` (compat `http.md`).
  */
 import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
+import { type PortHandler, getHandler } from '../registry.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -92,7 +93,7 @@ export class ClientSocket extends EventEmitter {
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
   /** Only a registered local HTTP handler can report a connect event. */
-  readonly connecting = false;
+  connecting = false;
   readable = true;
   writable = true;
   destroyed = false;
@@ -140,6 +141,7 @@ export class ClientSocket extends EventEmitter {
   destroy(err?: Error): this {
     if (this.destroyed) return this;
     this.destroyed = true;
+    this.connecting = false;
     this.readable = false;
     this.writable = false;
     this.#clear();
@@ -201,5 +203,27 @@ export class ClientSocket extends EventEmitter {
   #clear(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+  }
+}
+
+/** A direct HTTP connect is to one registration, even if the port is rebound before dispatch. */
+export class DirectSocket extends ClientSocket {
+  readonly #handler: PortHandler;
+  constructor(handler: PortHandler) {
+    super();
+    this.#handler = handler;
+    this.connecting = true;
+  }
+
+  ownsPort(port: number): boolean {
+    return getHandler(port) === this.#handler;
+  }
+
+  write(..._args: unknown[]): never {
+    throw new NotImplementedError('net.Socket.write', 'an HTTP exchange cannot carry raw bytes');
+  }
+
+  end(..._args: unknown[]): never {
+    throw new NotImplementedError('net.Socket.end', 'an HTTP exchange cannot carry raw bytes');
   }
 }

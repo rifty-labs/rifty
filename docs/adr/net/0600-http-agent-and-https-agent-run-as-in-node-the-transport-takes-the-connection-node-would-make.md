@@ -53,8 +53,8 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    - the exchange's scheme is the connection's (`tls.connect` → `https:`), not the URL's; a TLS
      connection to a loopback host → `node:https.loopback` (the port registry serves plaintext).
    The base `createConnection` with no request (direct call, fake request) →
-   `http.Agent.createConnection`/`https.Agent.createConnection`. An agent's own connect (an override, a
-   proxy agent) runs as in Node and meets rifty's `net.connect`/`net.Socket`/`req._implicitHeader`, each a
+   `http.Agent.createConnection`/`https.Agent.createConnection`. Outside direct local HTTP (below),
+   an agent's own connect meets rifty's `net.connect`/`net.Socket`/`req._implicitHeader`, each a
    named refusal. Headers freeze the rewritten `req.path` (origin-form; an absolute form → `http.request.path`). A
    socket handed in via `req.onSocket` → `http.ClientRequest.onSocket`; an error handed in is the
    request's `'error'`, as `onSocketNT`.
@@ -94,6 +94,21 @@ immediately or later carries the request without notification. A wrapper assigni
 looks identical before assignment (`net/http-agent-connect-intent`). A deferred call to the
 base outside `createSocket` stays refused.
 
+## Agent-owned local HTTP
+
+Agent-base 7 copies options and defers `connect` before calling the base `createSocket`.
+The synchronous slot cannot identify that call. Address matching would mix concurrent requests.
+On each claim, including queue replacement, an enumerable symbol on the options carries a
+fresh opaque key into the existing `transportExchange` weak map. The key expires on callback
+or throw. Check socket ownership before agent accounting and again on request assignment.
+Failed creation destroys its unassigned direct socket.
+
+`net.connect(options)` and its alias classify the actual options at the same boundary as the
+base. Only a local HTTP route can prove readiness. Hold its handler identity through connect
+and dispatch. No broker or fetch fallback after rebind. Refuse raw writes, other destinations
+and unsupported options at the call. IP literals skip lookup as in Node. A hostname with a
+custom lookup still refuses. The non-writable `net.Socket` used for pending slots connects nowhere.
+
 ## Consequences
 
 - Plain agents in got/axios/node-fetch work over real tarballs (acceptance `http/agent-clients`); real TLS
@@ -102,7 +117,6 @@ base outside `createSocket` stays refused.
   the request's target and calls the base rides the transport.
 - `http.request('https://…')` is `ERR_INVALID_PROTOCOL`, as in Node: hosts use `node:https` for https
   (rifty's git plugin does).
-- Option refusals and Node's validation errors arrive where Node's do (validation synchronously out of
-  `http.request`; refusals as the request's `'error'`), not as an early synchronous guard.
-- Proxy agents and `@npmcli/agent` run their own connect and stay loud at rifty's socket layer until
-  `net/http-agent-connect-intent`.
+- The base connection validates synchronously and reports refusals as the request's `'error'`.
+  Direct `net.connect` refusals throw. An async agent can relay them as request errors.
+- npm 11.21.3's direct HTTP agent reaches an IP-literal local registry. Proxies, TLS and remote agent connects remain outside this route (`net/http-agent-connect-intent`).
