@@ -1,10 +1,18 @@
-import { SNAPSHOT_EXCLUDE_DIRS } from '../glue/vfs-snapshot-port.ts';
-import type { ProjectVfsAppliedMutation } from '../workbench/project-vfs-protocol.ts';
+import {
+  SNAPSHOT_EXCLUDE_DIRS,
+  collectFileUpdate,
+  collectSnapshot,
+} from '../glue/vfs-snapshot-port.ts';
+import type {
+  ProjectVfsAppliedMutation,
+  ProjectVfsStateMessage,
+} from '../workbench/project-vfs-protocol.ts';
 import {
   type OwnerVfsAppliedMutation,
   type OwnerVfsAppliedRevision,
   containsPath,
 } from './owner-vfs-applied-journal.ts';
+import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 
 function intersectsPath(left: string, right: string): boolean {
   return containsPath(left, right) || containsPath(right, left);
@@ -44,7 +52,7 @@ function projectMutation(
   }
 }
 
-export function projectMutations(
+function projectMutations(
   projectRoot: string,
   records: readonly OwnerVfsAppliedRevision[],
 ): readonly ProjectVfsAppliedMutation[] {
@@ -69,15 +77,39 @@ function snapshotReads(projectRoot: string, path: string): boolean {
   return segments.length === 1 || !EXCLUDED.has(segments[0] as string);
 }
 
-/** Whether `records` can change the published project frame: a project fact, an unbounded
- * reach, or a changed path the snapshot reads. Otherwise the frame would be byte-identical. */
-export function changesProjectFrame(
+/** ADR-0599 and ADR-0611. Only one applied path contiguous with the page can stand
+ * for the entire change. A hidden or recovered revision breaks that proof. */
+export function projectState(
+  authority: OwnerVfsAuthority,
   projectRoot: string,
+  fromTreeRevision: number,
   records: readonly OwnerVfsAppliedRevision[],
-): boolean {
-  if (projectMutations(projectRoot, records).length > 0) return true;
-  return records.some(
-    (record) =>
-      record.paths === null || record.paths.some((path) => snapshotReads(projectRoot, path)),
-  );
+  mode: 'force' | 'guarded' | 'background',
+): ProjectVfsStateMessage | null {
+  const mutations = projectMutations(projectRoot, records);
+  if (
+    mode !== 'force' &&
+    mutations.length === 0 &&
+    !records.some(
+      (record) =>
+        record.paths === null || record.paths.some((path) => snapshotReads(projectRoot, path)),
+    )
+  ) {
+    return null;
+  }
+  const record = records.length === 1 ? records[0] : undefined;
+  const path =
+    mode === 'guarded' &&
+    record?.treeRevision === fromTreeRevision + 1 &&
+    record.mutations.length === 0 &&
+    record.paths?.length === 1
+      ? record.paths[0]
+      : undefined;
+  const update = path === undefined ? null : collectFileUpdate(authority, projectRoot, path);
+  return {
+    type: 'workbench:project-vfs-state',
+    fromTreeRevision,
+    mutations,
+    frame: update ?? collectSnapshot(authority, projectRoot),
+  };
 }

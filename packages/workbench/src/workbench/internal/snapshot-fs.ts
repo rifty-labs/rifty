@@ -15,6 +15,7 @@ import type {
   OwnerVfsRevisionFrame,
   PathVersion,
   TreeRevision,
+  VfsFileUpdate,
   VfsSnapshotEntry,
   VfsSnapshotFrame,
 } from '../project-vfs-contract.ts';
@@ -42,6 +43,9 @@ export class SnapshotFs {
 
   #root: string;
   #nodes = new Map<string, Node>();
+  /** Files order survives overwrites. Creates append to the previously sorted run. */
+  #paths: string[] = [];
+  #pathsSorted = true;
   /** dir path → sorted immediate-child names (dirs before files). */
   #children = new Map<string, VfsDirent[]>();
   #nodeModulesPresent = false;
@@ -100,13 +104,40 @@ export class SnapshotFs {
   }
 
   /** Replace the view only with a newer frame from the bound owner. */
-  update(frame: VfsSnapshotFrame): void {
+  update(frame: VfsSnapshotFrame | VfsFileUpdate): void {
     if (!Number.isSafeInteger(frame.treeRevision) || frame.treeRevision < 0) {
       throw new Error(`invalid owner tree revision ${String(frame.treeRevision)}`);
     }
     if (this.#ownerEpoch === null) return;
     if (frame.ownerEpoch !== this.#ownerEpoch) return;
     if (frame.root !== this.#root) return;
+    if (frame.type === 'file-update') {
+      if (this.#treeRevision === null || frame.treeRevision !== this.#treeRevision + 1) {
+        throw new Error('file update does not follow the bound snapshot');
+      }
+      // The decoder proved the complete path. Check against the old view before changing it.
+      const changes = frame.entries.map((entry) => {
+        const prior = this.#nodes.get(entry.path);
+        if (
+          prior?.version === entry.version ||
+          (prior === undefined ? entry.kind !== 'file' : prior.kind !== entry.kind)
+        ) {
+          throw new Error(`file update conflicts with snapshot at ${entry.path}`);
+        }
+        return { path: entry.path, node: snapshotNode(entry) };
+      });
+      for (const { path, node } of changes) {
+        if (!this.#nodes.has(path)) {
+          this.#children.clear();
+          this.#paths.push(path);
+          this.#pathsSorted = false;
+        }
+        this.#nodes.set(path, node);
+      }
+      this.#treeRevision = frame.treeRevision;
+      this.#notify(frame);
+      return;
+    }
     if (this.#treeRevision !== null) {
       if (frame.treeRevision < this.#treeRevision) return;
     }
@@ -125,6 +156,8 @@ export class SnapshotFs {
     this.#root = frame.root;
     this.#nodeModulesPresent = frame.nodeModulesPresent;
     this.#nodes = nodes;
+    this.#paths = frame.entries.map((entry) => entry.path);
+    this.#pathsSorted = false;
     this.#treeRevision = frame.treeRevision;
     this.#reindex();
     this.#notify(frame);
@@ -167,6 +200,8 @@ export class SnapshotFs {
   #reset(root: string): void {
     this.#root = root;
     this.#nodes = new Map([[root, { kind: 'dir', size: 0 } as Node]]);
+    this.#paths = [];
+    this.#pathsSorted = true;
     this.#nodeModulesPresent = false;
     this.#reindex();
   }
@@ -192,7 +227,9 @@ export class SnapshotFs {
         if (a.isDirectory !== b.isDirectory) return a.isDirectory ? -1 : 1;
         const an = a.name.toLowerCase();
         const bn = b.name.toLowerCase();
-        return an < bn ? -1 : an > bn ? 1 : 0;
+        if (an !== bn) return an < bn ? -1 : 1;
+        // Full collection starts from the store's code-unit order.
+        return a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
       });
     }
     this.#children = children;
@@ -259,6 +296,7 @@ export class SnapshotFs {
     const node = this.#nodes.get(path);
     // A dir link is shown, never listed through: its subtree is not published.
     if (node?.kind === 'link') throw new Error(`"${path}" is a link; its target is not published`);
+    if (this.#children.size === 0) this.#reindex();
     const list = this.#children.get(path);
     if (!list) throw new Error(`ENOENT: no such directory "${path}"`);
     return list.map((entry) => ({ ...entry }));
@@ -300,32 +338,36 @@ export class SnapshotFs {
     readOnlyThrow('renameSync', from);
   }
 
-  /** Convenience for callers building an entry list (kept for symmetry/tests). */
-  entries(): VfsSnapshotEntry[] {
-    return [...this.#nodes]
-      .filter(([path]) => path !== this.#root)
-      .map(([path, node]) => {
-        if (node.version === undefined) {
-          throw new Error(`owner snapshot version missing for ${path}`);
-        }
-        if (node.kind === 'link') {
-          return {
-            path,
-            kind: 'link',
-            size: node.size,
-            version: node.version,
-            target: node.target,
-          };
-        }
+  /** Code-unit path order. Files publishes metadata without copying inline bytes. */
+  entries(mode: 'content' | 'metadata' = 'content'): VfsSnapshotEntry[] {
+    if (!this.#pathsSorted) {
+      this.#paths.sort();
+      this.#pathsSorted = true;
+    }
+    return this.#paths.map((path) => {
+      const node = this.#nodes.get(path);
+      if (node?.version === undefined) {
+        throw new Error(`owner snapshot version missing for ${path}`);
+      }
+      if (node.kind === 'link') {
         return {
           path,
-          kind: node.kind,
+          kind: 'link',
           size: node.size,
           version: node.version,
-          content: node.content == null ? undefined : new Uint8Array(node.content),
-          contentOmitted: node.contentOmitted,
+          target: node.target,
         };
-      });
+      }
+      return {
+        path,
+        kind: node.kind,
+        size: node.size,
+        version: node.version,
+        content:
+          mode === 'metadata' || node.content == null ? undefined : new Uint8Array(node.content),
+        contentOmitted: node.contentOmitted,
+      };
+    });
   }
 }
 

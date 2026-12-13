@@ -7,6 +7,7 @@ import {
   gotoHarness,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
+import type * as SealedFixture from './fixtures/sealed-playground-workbench.ts';
 import { installOwnerFrameTap } from './owner-reaction-scope-tap.ts';
 
 // A guest write burst reaches the owner's page reactions (Project VFS state frame,
@@ -324,4 +325,65 @@ test('SCM follows guest edits beside real dependencies and survives a reload', a
   );
   expect(restored).toContainEqual(expect.objectContaining({ path: '/after', code: '??' }));
   await closeOwner(page);
+});
+
+// Hold the original answers across guest writes, a forced send, and a change of area.
+test('SCM subscribers retain ordered snapshots and diff only current changes', async ({ page }) => {
+  await gotoHarness(page);
+  await bootOwner(page, { workspaceId: 'bu-scm-ordered' });
+  const result = await page.evaluate(async (url) => {
+    const fixture = (await import(/* @vite-ignore */ url)) as typeof SealedFixture;
+    const tools = fixture.currentSessionTools();
+    const { scm } = tools;
+    const seen: ReturnType<typeof scm.snapshot>[] = [];
+    const throwing = scm.subscribe(() => {
+      throw new Error('listener failed');
+    });
+    const detach = scm.subscribe((value) => seen.push(value));
+    try {
+      for (const name of ['z', 'a']) {
+        const run = await fixture.executeProjectLine(
+          `node -e "require('fs').writeFileSync('${name}', '${name}')"`,
+        );
+        if (run.exit !== 0) throw new Error(run.out);
+        await tools.awaitDurability();
+        await tools.awaitDurability();
+      }
+      const automatic = scm.snapshot();
+      const change = automatic.changes.find((row) => row.path === '/z');
+      if (!change) throw new Error('missing /z');
+      const full = await scm.refresh();
+      const delivered = seen.slice();
+      const diff = await scm.diff(change);
+      await scm.stage('/z');
+      const stale = await scm.diff(change).then(
+        () => null,
+        (e: Error) => e.message,
+      );
+      return {
+        order: delivered.map((snapshot) => snapshot.changes.map((row) => row.path)),
+        frozen: delivered.every(
+          (s) =>
+            Object.isFrozen(s) && Object.isFrozen(s.changes) && s.changes.every(Object.isFrozen),
+        ),
+        automatic,
+        full,
+        forced: delivered.at(-1),
+        distinct: automatic !== delivered.at(-1) && full !== delivered.at(-1),
+        text: new TextDecoder().decode(diff.modified.bytes),
+        stale,
+      };
+    } finally {
+      detach();
+      throwing();
+    }
+  }, sealedWorkbenchFixtureUrl);
+  await closeOwner(page);
+  expect(result.order).toEqual([[], ['/z'], ['/a', '/z'], ['/a', '/z']]);
+  expect(result.automatic).toEqual(result.full);
+  expect(result.forced).toEqual(result.full);
+  expect(result.frozen).toBe(true);
+  expect(result.distinct).toBe(true);
+  expect(result.text).toBe('z');
+  expect(result.stale).toContain('not from the current snapshot');
 });
