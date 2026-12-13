@@ -237,13 +237,13 @@ export async function createOwnerPlaygroundSessionTools(
     return snapshot;
   };
 
-  const refreshScm = async (force = true): Promise<PlaygroundScmSnapshot> => {
+  const refreshScm = async (): Promise<PlaygroundScmSnapshot | Error> => {
     const failure = await readScmConsistent(refreshInRead);
     if (failure !== null) {
       publishDegradedScm(failure);
-      throw failure;
+      return failure;
     }
-    return settleSuccessfulRefresh(force);
+    return settleSuccessfulRefresh(true);
   };
 
   const failInvariant = (error: unknown): void => {
@@ -342,8 +342,11 @@ export async function createOwnerPlaygroundSessionTools(
     operation: Exclude<PlaygroundSessionToolOperation, { readonly type: 'close' }>,
   ): Promise<PlaygroundSessionToolResult> => {
     switch (operation.type) {
-      case 'scm:refresh':
-        return Object.freeze({ type: 'scm:snapshot', snapshot: await refreshScm() });
+      case 'scm:refresh': {
+        const snapshot = await refreshScm();
+        if (snapshot instanceof Error) throw snapshot;
+        return Object.freeze({ type: 'scm:snapshot', snapshot });
+      }
       case 'scm:diff':
         return Object.freeze({
           type: 'scm:diff',
@@ -378,6 +381,7 @@ export async function createOwnerPlaygroundSessionTools(
             await options.recordMutation?.('archive', options.owner.authority.treeRevision);
           }
           await options.projectVfs.publicationBarrier();
+          // A failed derived read degrades SCM. Documents still need the applied revision.
           await refreshScm();
           return Object.freeze({ type: 'archive:import', revision: revision() });
         });

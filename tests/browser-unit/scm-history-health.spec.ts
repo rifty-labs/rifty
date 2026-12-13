@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { WRITE_COMMIT } from '../fixtures/scm-history.ts';
 import {
   bootOwner,
   closeOwner,
@@ -8,33 +9,6 @@ import {
   writeOwnerFile,
 } from './fixtures.ts';
 import type * as Fixture from './fixtures/sealed-playground-workbench.ts';
-
-// A guest tool writes nanoseconds where Git expects seconds. Only the author
-// time is out of range. Git can still walk and commit on top of this history.
-const WRITE_COMMIT = String.raw`
-const fs = require('node:fs');
-const { createHash } = require('node:crypto');
-const deflate = require('node:util').promisify(require('node:zlib').deflate);
-const [timestamp, subject] = process.argv.slice(2);
-async function write(type, body) {
-  const bytes = Buffer.from(type + ' ' + Buffer.byteLength(body) + '\0' + body);
-  const oid = createHash('sha1').update(bytes).digest('hex');
-  const dir = '.git/objects/' + oid.slice(0, 2);
-  fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(dir + '/' + oid.slice(2), await deflate(bytes));
-  return oid;
-}
-(async () => {
-  const ref = '.git/' + fs.readFileSync('.git/HEAD', 'utf8').trim().slice(5);
-  if (timestamp) {
-    const tree = await write('tree', '');
-    const oid = await write('commit', 'tree ' + tree + '\nauthor Ada <a@example.test> ' +
-      timestamp + ' +0000\ncommitter Ada <a@example.test> 1700000000 +0000\n\n' + subject + '\n');
-    fs.writeFileSync(ref, oid + '\n');
-  }
-  console.log(fs.readFileSync(ref, 'utf8').trim());
-})();
-`;
 
 test('invalid Git history degrades SCM until a valid read, without losing an applied commit', async ({
   page,
@@ -121,4 +95,59 @@ test('invalid Git history degrades SCM until a valid read, without losing an app
   expect(result.retry).toBe(result.explicit);
   expect(new Set(result.issues)).toEqual(new Set(['scm']));
   expect(result.publications).toEqual([result.before]);
+});
+
+test('importing invalid history still replaces files and invalidates open documents', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await bootOwner(page, { workspaceId: 'bu-scm-import', persistence: 'required' });
+  await writeOwnerFile(page, '/scratch/history.cjs', WRITE_COMMIT);
+  await writeOwnerFile(page, '/scratch/note.txt', 'archived');
+  const result = await page.evaluate(async (url) => {
+    const fixture = (await import(/* @vite-ignore */ url)) as typeof Fixture;
+    const { archive, scm, health } = fixture.currentSessionTools();
+    const { documents, files } = fixture.currentProject();
+    const writeHead = async (args: string) => {
+      const { out, exit } = await fixture.executeProjectLine(`node history.cjs ${args}`);
+      if (exit || !/[a-f0-9]{40}/.test(out)) throw new Error(out);
+    };
+    await writeHead('1700000000000000000 nanoseconds');
+    const saved = await archive.export();
+    await writeHead('1700000000 before');
+    await fixture.writeProjectText('/scratch/note.txt', 'local');
+    const before = (await scm.refresh()).history[0]?.message;
+    const doc = await documents.open('/note.txt');
+    const local = new TextDecoder().decode(doc.snapshot().bytes);
+    await archive.import(saved);
+    const stale = doc.snapshot().staleReason;
+    const recovery = health.snapshot().issues.find((issue) => issue.scope === 'scm')?.recovery;
+    const retained = scm.snapshot().history[0]?.message;
+    const imported = new TextDecoder().decode((await files.readFile('/note.txt')).bytes);
+    await doc.close();
+    const explicit = await scm.refresh().catch((error: Error) => error.message);
+    await writeHead('1700000001 repaired');
+    const repaired = (await scm.refresh()).history[0]?.message;
+    return {
+      before,
+      local,
+      stale,
+      recovery,
+      retained,
+      imported,
+      explicit,
+      repaired,
+      disposition: health.snapshot().disposition,
+    };
+  }, sealedWorkbenchFixtureUrl);
+  await closeOwner(page);
+  expect(result.local).toBe('local');
+  expect(result.imported).toBe('archived');
+  expect(result.stale).toBe('reset');
+  expect(result.before).toContain('before');
+  expect(result.retained).toBe(result.before);
+  expect(result.recovery).toBe('scm');
+  expect(result.explicit).toContain('Invalid SCM identity timestamp');
+  expect(result.repaired).toContain('repaired');
+  expect(result.disposition).toBe('healthy');
 });
