@@ -20,7 +20,11 @@ import {
   getProcessCwd,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
-import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
+import {
+  captureTimerBoundary,
+  clearTimersSince,
+  installTimerGlobals,
+} from '@riftydev/runtime-js/builtins/timers';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
@@ -188,25 +192,14 @@ function disposePreservingFailure(
 }
 
 /** Mirror worker bootstrap timers for one case, then restore the harness realm exactly. */
-function installCaseTimerGlobals(): () => void {
-  const previous = TIMER_GLOBAL_KEYS.map((key) => ({
-    key,
-    descriptor: Object.getOwnPropertyDescriptor(globalThis, key),
-  }));
-  const cleanups = new CleanupStack();
-  for (const { key, descriptor } of previous) {
+function installCaseTimerGlobals(cleanups: CleanupStack): void {
+  for (const key of TIMER_GLOBAL_KEYS) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, key);
     cleanups.defer(() => restoreGlobalDescriptor(key, descriptor));
   }
-  let failure: unknown | typeof NO_FAILURE = NO_FAILURE;
-  try {
-    installTimerGlobals();
-  } catch (error) {
-    failure = error;
-    throw error;
-  } finally {
-    if (failure !== NO_FAILURE) disposePreservingFailure(cleanups, failure);
-  }
-  return () => cleanups.dispose();
+  const boundary = captureTimerBoundary();
+  cleanups.defer(() => clearTimersSince(boundary));
+  installTimerGlobals();
 }
 
 function restoreGlobalDescriptor(name: string, descriptor: PropertyDescriptor | undefined): void {
@@ -1823,7 +1816,7 @@ export async function runInRiftyInCurrentRealm(
         )
       : null;
     if (seededProcess) cleanups.defer(() => seededProcess.teardown());
-    cleanups.defer(installCaseTimerGlobals());
+    installCaseTimerGlobals(cleanups);
     cleanups.defer(installCaseNetworkTransport());
 
     const captured: string[] = [];

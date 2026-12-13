@@ -50,12 +50,20 @@ export function captureTimerBoundary(): number {
   return nextTimerId;
 }
 
-/** A drained invocation has exited: its remaining unref timers cannot run afterward. */
+/** Retire even referenced timers after a failed entry. Detaching an abort listener can throw
+ * or arm another timer: the live iterator visits each new handle once. */
 export function clearTimersSince(boundary: number): void {
+  const errors: unknown[] = [];
   for (const [id, handle] of handlesById) {
-    handle.disposeScopesSince(boundary);
+    try {
+      handle.disposeScopesSince(boundary);
+    } catch (error) {
+      errors.push(error);
+    }
     if (id >= boundary) handle.unenroll();
   }
+  if (errors.length === 1) throw errors[0];
+  if (errors.length > 1) throw new AggregateError(errors, 'timer cleanup failed');
 }
 
 /** @internal — a watcher can add a new listener to a pre-invocation timer. */
