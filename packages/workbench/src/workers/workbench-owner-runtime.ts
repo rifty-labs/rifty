@@ -12,7 +12,10 @@ import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
-import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import {
+  installInheritedNodeSpawn,
+  installOwnerSyncRuntimeHandlers,
+} from '../glue/owner-sync-runtime-handlers.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -35,7 +38,6 @@ import {
   createProjectMaterializer,
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
-import { installInheritedNodeSpawn } from './inherited-node-spawn.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';

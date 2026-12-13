@@ -8,7 +8,7 @@ import { gotoHarness } from './fixtures.ts';
 
 const kernelUrl = `/@fs${process.cwd().replaceAll('\\', '/')}/packages/kernel/src/index.ts`;
 
-for (const phase of ['admission', 'committed'] as const) {
+for (const phase of ['admission', 'committed', 'writing'] as const) {
   test(`inherited Worker retirement during ${phase}`, async ({ page }) => {
     await gotoHarness(page);
     const result = await page.evaluate(
@@ -42,6 +42,7 @@ for (const phase of ['admission', 'committed'] as const) {
           finished = resolve;
         });
         let caller: SyncRpcCallerContext | undefined;
+        let active: Int32Array | undefined;
         rpc.register('committed', () => {
           ready();
           return barrier.then(() => null);
@@ -54,6 +55,16 @@ for (const phase of ['admission', 'committed'] as const) {
               if (phase === 'admission') {
                 ready();
                 await barrier;
+              }
+              if (phase === 'writing') {
+                // Capture the real child's output state at the Worker boundary.
+                const post = Worker.prototype.postMessage;
+                Worker.prototype.postMessage = function (message, ...rest: unknown[]) {
+                  Worker.prototype.postMessage = post;
+                  active = new Int32Array(message.spec.outputState);
+                  Reflect.apply(post, this, [message, ...rest]);
+                };
+                return program("globalThis.__riftyKernelSyncCall('committed',null)");
               }
               return program(`
           for(let i=0;i<128;i++){ process.stderr.write('B'); process.stdout.write('C'); }
@@ -77,7 +88,7 @@ for (const phase of ['admission', 'committed'] as const) {
         const parent = manager.spawnWorker(
           'parent',
           program(`
-      process.stdout.write('A');
+      ${phase === 'writing' ? '' : "process.stdout.write('A');"}
       globalThis.__riftyKernelSyncCall('launch',null);
       process.stdout.write('unexpected');
     `),
@@ -103,7 +114,14 @@ for (const phase of ['admission', 'committed'] as const) {
         } catch (e) {
           events.push((e as Error).message);
         }
-        parent.kill('SIGKILL');
+        if (phase === 'writing') {
+          if (!active) throw Error('missing output state');
+          // Strand the first stdout admission. Only an explicit escalation may release it.
+          Atomics.store(active, 1, 1);
+          parent.kill('SIGTERM');
+          events.push(`active-${Atomics.load(active, 1)}`);
+          events.push(`escalated-${parent.kill('SIGKILL')}`);
+        } else parent.kill('SIGKILL');
         await closed;
         release();
         await done;
@@ -113,6 +131,20 @@ for (const phase of ['admission', 'committed'] as const) {
     );
     expect(result.forged).toBe(false);
     expect(result.live).toBe(0);
+    if (phase === 'writing') {
+      expect(result.signal).toBe('SIGTERM');
+      expect(result.text).toBe('');
+      expect(result.events).toEqual([
+        'launched',
+        'spawn: missing physical caller',
+        'active-1',
+        'escalated-true',
+        'child-close',
+        'parent-close',
+      ]);
+      await expect.poll(() => page.workers().length).toBe(0);
+      return;
+    }
     expect(result.signal).toBe('SIGKILL');
     expect(result.text).toBe(phase === 'admission' ? 'A' : `A${'BC'.repeat(128)}`);
     expect(result.events).toEqual(

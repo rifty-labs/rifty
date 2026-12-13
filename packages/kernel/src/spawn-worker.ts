@@ -167,6 +167,7 @@ export function spawnWithWorkerInput(
   spec: SpawnWorkerSpec,
   identity: SpawnWorkerIdentity,
   from?: SyncRpcCallerContext,
+  canResume?: () => boolean,
 ): SpawnWorkerResult {
   const url = kernelWorkerUrl;
   if (url === null) {
@@ -437,7 +438,7 @@ export function spawnWithWorkerInput(
     markWorkerSpawned();
     worker = makeKernelWorker(url);
     dispatcher = getKernelDispatcher();
-    callerContext = dispatcher.attach(ring, { callerPid: pid });
+    callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
     if (spec.stdinMode === 'pull') {
       inputBinding = registerWorkerInput(
         dispatcher,

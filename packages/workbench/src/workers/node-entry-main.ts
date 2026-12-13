@@ -49,9 +49,11 @@ import {
 import { exitNodeProcessNaturally } from '@riftydev/runtime-js/internal';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs';
-import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import {
+  installInheritedNodeSpawn,
+  installOwnerSyncRuntimeHandlers,
+} from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
-import { installInheritedNodeSpawn } from './inherited-node-spawn.ts';
 import { installNodeEntryRemoteFs } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { runNodeProgramLifecycle } from './node-program-lifecycle.ts';

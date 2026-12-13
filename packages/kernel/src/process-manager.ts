@@ -612,6 +612,7 @@ export class ProcessManager {
         { ...spec, cwd: initialCwd },
         { pid, ppid: processPpid },
         inherited?.context,
+        () => !record.terminationRequested,
       );
     } catch (error) {
       federation?.abort();
@@ -1140,11 +1141,12 @@ export class ProcessManager {
         // This local child still writes into our Readables even after a forced cut.
         const writer = record.stdio?.child;
         if (writer) {
+          this.#terminalScheduled = true;
           writer.once('close', () => {
             this.#terminalScheduled = false;
             this._scheduleTerminalFinish();
           });
-          writer.kill('SIGKILL');
+          writer.kill(this.#stopRequested || this.#terminalAbandoned ? 'SIGKILL' : 'SIGTERM');
           return;
         }
         this.#terminalFinishing = true;
@@ -1653,7 +1655,9 @@ export class ProcessManager {
   private killRecordTree(record: ProcessRecord, signal: string): boolean {
     if (!this.isLive(record)) return false;
     if (record.terminationRequested) {
-      return signal === 'SIGKILL' && (record.killPendingCut?.() ?? false);
+      if (signal !== 'SIGKILL') return false;
+      const escalated = record.stdio?.child?.kill(signal) ?? false;
+      return (record.killPendingCut?.() ?? false) || escalated;
     }
     record.terminationRequested = true;
     const errors: unknown[] = [];

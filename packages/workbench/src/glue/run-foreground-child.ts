@@ -129,13 +129,18 @@ function trackUtf8Tail(state: Utf8Tail, bytes: Uint8Array, order: number): void 
 
 function writeChildStdin(destination: ForegroundWritable, chunk: Uint8Array): Promise<void> {
   return new Promise((resolve, reject) => {
+    // A failed Writable callback is followed by 'error', even after the run has stopped.
+    const onError = (error: unknown): void => reject(asError(error));
+    destination.once('error', onError);
     try {
       destination.write(chunk, (error) => {
-        if (error) reject(asError(error));
-        else resolve();
+        if (error) return onError(error);
+        destination.removeListener('error', onError);
+        resolve();
       });
     } catch (error) {
-      reject(asError(error));
+      destination.removeListener('error', onError);
+      onError(error);
     }
   });
 }

@@ -94,3 +94,27 @@ it('unwinds a blocked read and restores the same bounded writer across two loans
   expect(count).toBe(WORKER_INPUT_CAPACITY);
   parent.dispose();
 });
+
+it('skips a retired lender when its descendant finishes a later cut', async () => {
+  const rpc = new SyncRpcDispatcher();
+  const a = {};
+  const b = {};
+  const c = {};
+  const wakes: string[] = [];
+  const parent = registerWorkerInput(rpc, a, () => wakes.push('a'));
+  const middle = registerWorkerInput(rpc, b, () => wakes.push('b'), a);
+  const leaf = registerWorkerInput(rpc, c, () => wakes.push('c'), b);
+  const read = rpc.dispatch(
+    { method: 'kernel.stdin', payload: { op: 'read', length: 1, wait: true } },
+    c,
+  );
+  middle.dispose();
+  parent.input.write(Uint8Array.of(65, 66), () => {});
+  expect(await read).toEqual(Uint8Array.of(65));
+  leaf.dispose();
+  parent.input.end();
+  expect(wakes).toEqual(['c', 'a', 'a']);
+  expect(parent.input.read(1, false)).toEqual(Uint8Array.of(66));
+  expect(parent.input.read(1, false)).toEqual(new Uint8Array());
+  parent.dispose();
+});

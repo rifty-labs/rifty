@@ -34,16 +34,21 @@ export class WorkerInput {
   #write: PendingWrite | null = null;
   #read: PendingRead | null = null;
 
-  constructor(private notify: () => void) {}
+  readonly #borrowers: { notify(): void }[] = [];
+
+  constructor(private readonly notify: () => void) {}
 
   /** The lender is blocked on its ring. Only the innermost descriptor can have a read in flight. */
   lend(notify: () => void): () => void {
     if (this.#closed || this.#read) throw inputError('EBADF');
-    const previous = this.notify;
-    this.notify = notify;
+    const loan = { notify };
+    this.#borrowers.push(loan);
     return () => {
-      if (this.#closed || this.notify !== notify) return;
-      this.notify = previous;
+      // An intermediate lender can die before a descendant finishes its output cut.
+      const index = this.#borrowers.indexOf(loan);
+      if (index < 0) return;
+      this.#borrowers.splice(index, 1);
+      if (this.#closed || index !== this.#borrowers.length) return;
       const read = this.#read;
       this.#read = null;
       read?.reject(inputError('EBADF'));
@@ -136,7 +141,7 @@ export class WorkerInput {
       reader.resolve(this.#take(reader.length));
     }
     try {
-      this.notify();
+      (this.#borrowers.at(-1)?.notify ?? this.notify)();
     } catch {
       this.close();
     }

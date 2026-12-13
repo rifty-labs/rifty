@@ -106,6 +106,23 @@ if(role==='leaf'){
  put(1,JSON.stringify([bytes.length,bytes.every((v,i)=>v===(i+1)%251),take()]));
 }else if(role==='one'){
  put(1,'one-'+take());fs.closeSync(0);
+}else if(role==='callback'){
+ run('callback-one');
+ put(1,'tail-'+fs.readFileSync(0,'utf8')+'-'+take());
+}else if(role==='callback-one'){
+ fs.read(0,Buffer.alloc(1),0,1,null,(err,n,b)=>{
+   if(err)throw err;
+   put(1,'read-'+n+'-'+b.toString());fs.closeSync(0);
+ });
+}else if(role==='park'){
+ put(1,'parked');
+ setInterval(()=>{},1000);
+}else if(role==='stop'){
+ fs.writeFileSync('resumed','no');
+ // The caller also hosts a Worker. Its descendant barrier delays physical retirement.
+ if(process.argv[3]==='descendant')spawn(node,[__filename,'park'],{stdio:'ignore'});
+ try { spawnSync(node,[__filename,'park'],{stdio:'inherit'}) }
+ finally { fs.writeFileSync('resumed','yes') }
 }else if(role==='resize'){
  run('tty');
 }else if(role==='tty'){
@@ -337,6 +354,54 @@ test('a child closing fd 0 preserves a write larger than the bounded pipe', asyn
   expect(output.out).toContain('one-\0\n');
   expect(output.out).toContain('[131071,true,"EOF"]');
 });
+
+test('a single callback read leaves the rest of the inherited input for the caller', async ({
+  page,
+}) => {
+  const expected = oracle('callback');
+  const run = await execLine(page, 'printf ABC | node main.cjs callback');
+  expect(run.exit, run.out).toBe(0);
+  expect(run.out).toBe(expected.stdout);
+});
+
+for (const pending of [false, true]) {
+  test(`SIGTERM does not resume a blocked caller or leak a write error (pending=${pending})`, async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    const initial = new Set(page.workers());
+    page.on('pageerror', (e) => errors.push(e.message));
+    const result = await page.evaluate(
+      async ({ url, pending }) => {
+        const fixture = await import(/* @vite-ignore */ url);
+        const terminal = fixture.currentProject().terminals.open();
+        let ready!: () => void;
+        const parked = new Promise<void>((resolve) => {
+          ready = resolve;
+        });
+        const detach = terminal.attach((s: string) => {
+          if (s.includes('parked')) ready();
+        });
+        const run = terminal.run(pending ? 'node main.cjs stop' : 'node main.cjs stop descendant');
+        try {
+          await parked;
+          if (pending) await terminal.write(new Uint8Array(131072));
+          await run.stop();
+          return { exit: await run.exited, closed: await run.close() };
+        } finally {
+          detach();
+          await terminal.close();
+        }
+      },
+      { url: sealedWorkbenchFixtureUrl, pending },
+    );
+    expect(result.exit).toEqual({ code: null, signal: 'SIGTERM' });
+    expect(result.closed).toEqual(result.exit);
+    expect((await readOwnerFile(page, '/scratch/resumed')).text).toBe('no');
+    await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
+    expect(errors).toEqual([]);
+  });
+}
 
 test('terminal resize reaches the synchronous program while the caller is blocked', async ({
   page,
