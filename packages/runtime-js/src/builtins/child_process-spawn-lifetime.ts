@@ -2,7 +2,9 @@
 
 import { NotImplementedError, deferTick } from '@riftydev/io';
 import { AbortError } from '../internal/abort-error.ts';
-import type { ChildProcess } from './child_process-child.ts';
+import { type ChildProcess, nestedChild } from './child_process-child.ts';
+
+const removeListener = globalThis.EventTarget?.prototype.removeEventListener;
 
 export interface SpawnLifetimeOptions {
   readonly timeout?: unknown;
@@ -70,20 +72,43 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     }
     if (abort === undefined) return;
     // Node's abortChildProcess: an AbortError only when the kill reached a live process.
-    const onAbort = (): void => {
+    const owner = nestedChild(child)?.owner;
+    const abortChild = (): void => {
       try {
         if (child.kill('SIGTERM')) {
           child.emit('error', new AbortError(undefined, { cause: abort.reason }));
         }
       } catch (error) {
-        child.emit('error', error);
+        if (!owner?.retired()) child.emit('error', error);
       }
     };
     if (abort.aborted) {
-      deferTick(onAbort);
+      deferTick(owner ? () => owner.invoke(abortChild) : abortChild);
       return;
     }
+    // EventTarget calls listeners synchronously but reports a throw on the next tick.
+    const onAbort = owner
+      ? () => {
+          if (owner.retired()) return;
+          try {
+            owner.run(abortChild);
+          } catch (error) {
+            deferTick(() =>
+              owner.invoke(() => {
+                throw error;
+              }),
+            );
+          }
+        }
+      : abortChild;
     abort.addEventListener('abort', onAbort, { once: true });
-    child.once('exit', () => abort.removeEventListener('abort', onAbort));
+    // Recursive teardown suppresses the public exit. Never call a guest override
+    // from kernel cleanup, or remove other children sharing this signal.
+    const retire = () => removeListener.call(abort, 'abort', onAbort);
+    owner?.signal.addEventListener('abort', retire, { once: true });
+    child.once('exit', () => {
+      owner?.signal.removeEventListener('abort', retire);
+      abort.removeEventListener('abort', onAbort);
+    });
   };
 }

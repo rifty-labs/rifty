@@ -22,6 +22,7 @@ import { WorkerReference } from '../internal/worker-reference.ts';
 import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
 import {
+  type SameRealmCallbacks,
   readActiveNodeProcessBootstrap,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
@@ -35,7 +36,9 @@ import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 export let releaseOwnerLoop: (child: ChildProcess) => void;
 
 /** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
-export let onNestedChildClose: (child: object, done: () => void) => boolean;
+export let nestedChild: (
+  child: object,
+) => { owner: SameRealmCallbacks; handle: ProcessHandle } | undefined;
 
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
@@ -139,8 +142,9 @@ export class ChildProcess extends EventEmitter {
     const terminal = (run: () => void, deferKill = false): void => {
       if (owner || deferKill) {
         deferTask(owner ? () => owner.invoke(run) : run, this.ownerProcess);
-      } else if (streams.receiver) streams.receiver.run(run);
-      else run();
+      } else if (!streams.receiver) run();
+      else if (readNodeProcessTerminal(this.ownerProcess) !== null) streams.receiver.run(run);
+      else streams.receiver.deliver(run);
     };
     handle.on('exit', (code, signal) => {
       terminal(() => exit(code, signal), this.#killing);
@@ -248,10 +252,9 @@ export class ChildProcess extends EventEmitter {
   }
 
   static {
-    onNestedChildClose = (child, done) => {
-      if (!(#receiver in child) || !child.#receiver?.owner) return false;
-      child.handle.once('close', done);
-      return true;
+    nestedChild = (child) => {
+      if (!(#receiver in child) || !child.#receiver?.owner) return undefined;
+      return { owner: child.#receiver.owner, handle: child.handle };
     };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {

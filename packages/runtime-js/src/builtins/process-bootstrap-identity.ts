@@ -2,6 +2,7 @@ import { primordials } from '@riftydev/io';
 
 export interface SameRealmCallbacks {
   readonly invoke: (run: () => void) => void;
+  readonly signal: AbortSignal;
   readonly submitted: Set<() => void>;
   readonly run: <T>(fn: () => T) => T;
   readonly wake: () => void;

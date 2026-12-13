@@ -193,9 +193,9 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/child_process-spawn-lifetime.ts',
-    site: "spawn with an already aborted signal: the kill and 'error'",
-    node: 'process.nextTick(onAbortListener)',
-    gates: 1,
+    site: 'spawn with an aborted signal: pre-abort and a nested EventTarget listener throw',
+    node: 'process.nextTick(onAbortListener), EventTarget emitUncaughtException',
+    gates: 2,
     unreachable: OTHER_HOSTS,
   },
   {
