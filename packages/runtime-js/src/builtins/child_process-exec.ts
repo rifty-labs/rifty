@@ -16,6 +16,7 @@ import {
   bytesToString,
   isBuiltinSpecifier,
   loadBuiltin,
+  primordials,
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
@@ -136,6 +137,9 @@ const hostClearInterval = globalThis.clearInterval.bind(globalThis);
 
 /** Run a same-realm script; the kernel owns terminal publication and retirement. */
 export async function execScript(a: ExecScriptArgs): Promise<void> {
+  // Only an observed cancellation yields to the pre-abort tick and its queued
+  // kill. A live fork must install its IPC listener before an immediate send.
+  if (a.parent.abortPending) await new primordials.Promise<void>(hostQueueMicrotask);
   if (a.io.signal.aborted) return;
   let streamsClosed = false;
   const writeStdout = (chunk: string | Uint8Array): void => {

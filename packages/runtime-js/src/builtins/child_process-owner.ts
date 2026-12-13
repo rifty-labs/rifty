@@ -1,5 +1,6 @@
 import {
   type ActiveNodeProcessBootstrap,
+  readActiveNodeProcess,
   readActiveNodeProcessBootstrap,
   sameRealmCallbacks,
   setActiveNodeProcessBootstrap,
@@ -33,10 +34,12 @@ export function captureParent() {
   const bootstrap = readActiveNodeProcessBootstrap();
   const process = publicNodeProcess();
   const owner = sameRealmCallbacks(bootstrap?.process ?? null);
+  const current = () => readActiveNodeProcess() === (bootstrap?.process ?? null);
+  const retired = owner?.retired ?? (() => readNodeProcessTerminal(process) !== null);
   const run = <T>(fn: () => T) => inProcess(value, bootstrap, fn);
   const deliver = (fn: () => void) => {
     if (owner) return owner.invoke(fn);
-    if (readNodeProcessTerminal(process) !== null) return;
+    if (retired()) return;
     run(() =>
       runNodeCallback(() => {
         try {
@@ -48,7 +51,7 @@ export function captureParent() {
       }),
     );
   };
-  return { run, deliver, owner, process };
+  return { run, deliver, owner, process, current, retired, abortPending: false };
 }
 
 export type SameRealmParent = ReturnType<typeof captureParent>;

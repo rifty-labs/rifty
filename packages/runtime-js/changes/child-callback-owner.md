@@ -1,1 +1,1 @@
-- Same-realm `spawn` and `fork` deliver timer, IPC, signal, stdio and `fs.stat` callback throws to the child. An uncaught error reaches its stderr and exit status. Parent and sibling filesystem requests keep their callbacks.
+- Same-realm `spawn` and `fork` deliver timer, IPC, signal, stdio and `fs.stat` callback throws to the child. An uncaught error reaches its stderr and exit status. Parent and sibling filesystem requests keep their callbacks. Aborting before file entry skips the script and preserves the parent’s exit status.

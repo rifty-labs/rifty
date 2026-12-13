@@ -88,19 +88,28 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     const owner = receiver?.owner;
     const abortChild = (): void => {
       try {
-        if (child.kill('SIGTERM')) {
+        if (!child.kill('SIGTERM')) return;
+        if (receiver) receiver.abortPending = true;
+        if (!receiver?.retired())
           child.emit('error', new AbortError(undefined, { cause: abort.reason }));
-        }
       } catch (error) {
-        if (!owner?.retired()) child.emit('error', error);
+        // Node re-emits a listener throw, but a real process.exit() ends delivery.
+        if (!receiver?.retired()) child.emit('error', error);
       }
     };
+    const onAbort = (): void => {
+      if (!receiver) abortChild();
+      // Keep a forwarding signal's synchronous throw on its own root stack.
+      // A foreign stack cannot report it, and a dead root still owes the kill.
+      else if (!owner && (receiver.current() || receiver.retired())) receiver.run(abortChild);
+      else receiver.deliver(abortChild);
+    };
     if (abort.aborted) {
-      deferTick(receiver ? () => receiver.deliver(abortChild) : abortChild);
+      if (receiver) receiver.abortPending = true;
+      deferTick(onAbort);
       return;
     }
     if (!owner) {
-      const onAbort = receiver ? () => receiver.run(abortChild) : abortChild;
       abort.addEventListener('abort', onAbort, { once: true });
       child.once('exit', () => abort.removeEventListener('abort', onAbort));
       return;
