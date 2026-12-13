@@ -200,17 +200,15 @@ describe('ServerResponse — response body pressure', () => {
       drains++;
     });
 
-    expect(res.write('only')).toBe(true);
+    const closed = new Promise<void>((resolve) => res.once('close', () => resolve()));
+    await new Promise<void>((resolve) => {
+      expect(res.write('only', () => resolve())).toBe(true);
+    });
     res.end();
 
     const response = await res.toResponse();
-    const reader = response.body!.getReader();
-    for (;;) {
-      const { done } = await reader.read();
-      if (done) break;
-    }
-    // Let any stray microtask-scheduled emits settle.
-    await new Promise<void>((r) => setTimeout(r, 20));
+    expect(await response.text()).toBe('only');
+    await closed;
 
     expect(drains).toBe(0);
   });
