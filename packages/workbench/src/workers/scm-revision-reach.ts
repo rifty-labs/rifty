@@ -1,3 +1,4 @@
+import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { containsPath } from './owner-vfs-applied-journal.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 
@@ -11,12 +12,14 @@ import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
  */
 export interface ScmRevisionReach {
   /** Paths that may change the answer, or `'all'` (unbounded reach, Git metadata, a
-   * `.gitignore`, the root): those also drop what was remembered. */
+   * `.gitignore`, the root). */
   candidates(reach: readonly string[] | null): readonly string[] | 'all';
   /** Inside a consistent read: no candidate can change the answer. */
   unreported(candidates: readonly string[]): Promise<boolean>;
-  /** A refresh is reading the tree. */
-  forget(): void;
+  /** Inside a consistent read: reuse the installed answer outside this subtree. */
+  subtree(path: string): string | undefined;
+  /** Called for every installed answer, even with an unchanged signature. */
+  installed(): void;
 }
 
 // Upstream follows ignore links and joins names using Windows separators.
@@ -44,15 +47,15 @@ export function unboundedScmReach(fs: OwnerVfsAuthority, root: string): boolean 
 export function createScmRevisionReach(
   root: string,
   statusSkips: (relativePath: string) => Promise<boolean>,
-  unboundedReach: () => boolean,
+  fs: OwnerVfsAuthority,
 ): ScmRevisionReach {
   const skipped = new Set<string>();
-  // Explicit metadata writes invalidate this even under an ignored prefix.
-  let unbounded: boolean | null = null;
+  // A replacement can erase the only evidence of indirect rows in the previous answer.
+  let baselineUnbounded = true;
 
   /** Repo-relative path and its prefixes top-down, or a verdict that needs no Git read. */
   const classify = (path: string): 'outside' | 'skipped' | 'all' | readonly string[] => {
-    if (containsPath(path, root)) return 'all';
+    if (baselineUnbounded || containsPath(path, root)) return 'all';
     if (!containsPath(root, path)) return 'outside';
     const relative = path.slice(root.length + 1);
     if (relative === '.git' || relative.startsWith('.git/') || relative.includes('\\'))
@@ -69,13 +72,14 @@ export function createScmRevisionReach(
       const found: string[] = [];
       for (const path of reach ?? [root]) {
         const verdict = classify(path);
-        if (verdict === 'all') {
-          skipped.clear();
-          unbounded = null;
+        if (verdict === 'all') return 'all';
+        if (verdict === 'outside') continue;
+        // A moved directory can introduce an indirect input even under a skipped prefix.
+        try {
+          if (lstatOrNull(fs, path)?.isDirectory && unboundedScmReach(fs, root)) return 'all';
+        } catch {
           return 'all';
         }
-        unbounded ??= unboundedReach();
-        if (unbounded) return 'all';
         if (typeof verdict !== 'string') found.push(path);
       }
       return Object.freeze(found);
@@ -100,9 +104,17 @@ export function createScmRevisionReach(
       }
       return true;
     },
-    forget() {
+    subtree(path: string) {
+      if (baselineUnbounded) return undefined;
+      const stat = lstatOrNull(fs, path);
+      return stat && !stat.isSymbolicLink && !unboundedScmReach(fs, root)
+        ? path.slice(root.length + 1)
+        : undefined;
+    },
+    installed() {
       skipped.clear();
-      unbounded = null;
+      baselineUnbounded = true;
+      baselineUnbounded = unboundedScmReach(fs, root);
     },
   });
 }

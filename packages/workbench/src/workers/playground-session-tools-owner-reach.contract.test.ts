@@ -197,6 +197,7 @@ async function session(backing: MemoryFsSync = new MemoryFsSync()) {
     ).toEqual(truth.type === 'scm:snapshot' ? truth.snapshot : truth);
   };
   return {
+    service,
     owner,
     links,
     git,
@@ -703,6 +704,69 @@ describe('SCM reach when Git rewrites a literal backslash', () => {
     s.links.renameSync(alias, `${ROOT}/node_modules/..\\src\\main.ts`);
     await s.automaticIsTruth();
     s.links.rmSync(`${ROOT}/node_modules/..\\src\\main.ts`, {});
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: stale-derived-state. Replacing an alias's parent collapses the
+  // removal and creation to one root. Only the previous answer knows about the alias.
+  it.each(['file', 'directory', 'stage', 'recovery'])(
+    'drops cross-subtree rows through parent replacement (%s)',
+    async (kind) => {
+      const backing = new IndexReadFault();
+      const s = await session(backing);
+      const path = `${ROOT}/other`;
+      s.write(`${ROOT}/node_modules/prime`, 'ignored');
+      await s.quiesce();
+      s.write(`${PRIVATE}/moved/..\\src\\main.ts`, 'alias');
+      s.links.renameSync(`${PRIVATE}/moved`, path);
+      await s.quiesce();
+      expect(s.lastAutomatic()).toMatchObject({
+        snapshot: { changes: [{ path: '/src/main.ts', code: '??' }] },
+      });
+      if (kind === 'stage') {
+        await s.service.handle({
+          type: 'workbench:playground-session-tools-request',
+          requestId: 'stage',
+          operation: { type: 'scm:stage', path: '/src/main.ts' },
+        });
+        expect(
+          s.frames.find((frame) => 'requestId' in frame && frame.requestId === 'stage'),
+        ).toMatchObject({ response: { ok: true } });
+        await s.quiesce();
+      } else if (kind === 'recovery') {
+        backing.failing = true;
+        await expect(s.explicitRefresh()).rejects.toThrow();
+        backing.failing = false;
+        await s.explicitRefresh();
+      } else if (kind === 'file') await s.explicitRefresh();
+      await s.projectVfs.mutationGuard([{ kind: 'replace', path }], async () => {
+        s.links.rmSync(path, { recursive: true });
+        if (kind === 'directory') s.links.mkdirSync(path, {});
+        else s.write(path, 'new');
+      });
+      await s.automaticIsTruth();
+      await s.close();
+    },
+  );
+
+  it('records changed reach even when an ignored alias leaves the signature unchanged', async () => {
+    const s = await session();
+    const path = `${ROOT}/node_modules`;
+    s.write(`${path}/prime`, 'ignored');
+    await s.quiesce();
+    s.write(`${path}/..\\src\\main.ts`, 'ignored');
+    await s.quiesce();
+    const before = s.refreshes();
+    await s.projectVfs.mutationGuard([{ kind: 'replace', path }], async () => {
+      s.links.rmSync(path, { recursive: true });
+      s.links.mkdirSync(path, {});
+    });
+    await s.quiesce();
+    expect(s.refreshes()).toBe(before + 1);
+    s.write(`${path}/skipped`, 'ignored');
+    await s.quiesce();
+    expect(s.refreshes()).toBe(before + 1);
     await s.automaticIsTruth();
     await s.close();
   });

@@ -62,5 +62,7 @@ index and failure carrier (ADR-0357). A scoped read failure degrades SCM.
 Multiple roots, missing entries, links at the changed path, metadata changes, uncertain
 baseline, changed HEAD, ambiguous locale order, explicit reads and recovery keep the full
 walk. Treat linked `.gitignore` inputs as indirect metadata too, including when ignored.
-Inspect existing owner entry kinds without following links. No additional status store.
+Bind reach to each installed answer, even when the signature stays equal. Replacing a
+parent can erase evidence of an alias. Both the prior and current tree must allow reuse.
+Inspect existing owner entries without following links. No additional status store.
 Every refresh still reads branch and history and publishes the same complete answer.

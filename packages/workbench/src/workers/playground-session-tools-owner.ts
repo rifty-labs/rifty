@@ -1,7 +1,6 @@
 import type { GitIdentity, makeGit } from '@riftydev/git';
 import type { SpawnWorkerSpec } from '@riftydev/kernel';
 import type { Vfs, VfsMutationIntent } from '@riftydev/vfs';
-import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
 import { createPlaygroundScmAdapter } from '../workbench/internal/playground-scm.ts';
@@ -31,7 +30,7 @@ import {
   recoverOwnerPlaygroundArchiveTransaction,
   runPlaygroundArchivePublicOperation,
 } from './playground-archive-integration.ts';
-import { createScmRevisionReach, unboundedScmReach } from './scm-revision-reach.ts';
+import { createScmRevisionReach } from './scm-revision-reach.ts';
 import { type TsLspChildHandle, createTsLspOwnerRelay } from './ts-lsp-owner-relay.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
@@ -142,10 +141,18 @@ export async function createOwnerPlaygroundSessionTools(
     ...(options.spawnTsWorker === undefined ? {} : { spawnWorker: options.spawnTsWorker }),
   });
 
+  const scmReach = createScmRevisionReach(
+    options.projectRoot,
+    (path) => options.git.statusSkips(path),
+    options.owner.authority,
+  );
   let latestScmSnapshot = inspectPlaygroundScmSnapshot(scm.snapshot());
   let scmRefreshFailed = false;
   const unsubscribeScm = scm.subscribe((snapshot) => {
+    // Adapter listeners are isolated. An interrupted installation cannot authorize reuse.
+    scmRefreshFailed = true;
     latestScmSnapshot = inspectPlaygroundScmSnapshot(snapshot);
+    scmReach.installed();
     scmRefreshFailed = false;
   });
   const initialScmSnapshot = latestScmSnapshot;
@@ -153,11 +160,6 @@ export async function createOwnerPlaygroundSessionTools(
   let accepting = true;
   let tail: Promise<void> = Promise.resolve();
   let closePromise: Promise<void> | null = null;
-  const scmReach = createScmRevisionReach(
-    options.projectRoot,
-    (path) => options.git.statusSkips(path),
-    () => unboundedScmReach(options.owner.authority, options.projectRoot),
-  );
   // Paths of consumed revisions that may change SCM's answer, since the last read began.
   // The opening read and archive drain precede subscription. Never narrow across that gap.
   let scmDirty: string[] | 'all' | null =
@@ -228,17 +230,8 @@ export async function createOwnerPlaygroundSessionTools(
 
   /** Inside a consistent read: the refresh's failure, or `null`. */
   const refreshInRead = async (path?: string): Promise<Error | null> => {
-    scmReach.forget();
     try {
-      const stat = path && lstatOrNull(options.owner.authority, path);
-      // A moved directory can bring in ambiguous descendants since the last probe.
-      const subtree =
-        path &&
-        stat &&
-        !stat.isSymbolicLink &&
-        (!stat.isDirectory || !unboundedScmReach(options.owner.authority, options.projectRoot))
-          ? path.slice(options.projectRoot.length + 1)
-          : undefined;
+      const subtree = path === undefined ? undefined : scmReach.subtree(path);
       await scm.refresh(subtree);
       return null;
     } catch (error) {
