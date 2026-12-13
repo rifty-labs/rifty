@@ -1,13 +1,6 @@
-/**
- * Tests for streaming `ServerResponse`.
- *
- * Item 5 (2026-05-25 review): `write()` must honor `desiredSize` — when the
- * downstream reader is slow and the controller's queue fills, the writer
- * should pause until `pull()` is invoked by the consumer.
- */
-
-import { Buffer, NotImplementedError, Readable } from '@riftydev/io';
+import { Buffer, NotImplementedError, Readable, pipeline } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
+import { IncomingMessageFromFetch } from './request.ts';
 import { ServerResponse } from './response.ts';
 
 const codeOf = (fn: () => unknown): string | undefined => {
@@ -19,129 +12,186 @@ const codeOf = (fn: () => unknown): string | undefined => {
   return undefined;
 };
 
-describe('ServerResponse — backpressure (Item 5)', () => {
-  it('pauses write() when desiredSize <= 0 and resumes on pull()', async () => {
+describe('ServerResponse — response body pressure', () => {
+  it('waits for the whole burst, including writes past false, then drains before callbacks', async () => {
     const res = new ServerResponse();
-    res.writeHead(200, { 'content-type': 'text/plain' });
-    // First write flushes headers AND enqueues chunk 0.  Default
-    // ReadableStream highWaterMark is 1, so after the first enqueue desired
-    // drops to 0 and subsequent writes must NOT resolve until the reader
-    // pulls.
-    const first = res.write('x0');
-    expect(first).toBe(true);
-    const response = await res.toResponse();
-    const reader = response.body!.getReader();
-
-    const writeOrder: number[] = [];
-    const pendingWrites: Promise<void>[] = [];
-
-    // Issue 4 more writes back-to-back; the queue is now full (desiredSize
-    // was 0 going into each), so each must return a Promise that awaits a
-    // future `pull()`.
-    for (let i = 1; i < 5; i++) {
-      pendingWrites.push(
-        (async () => {
-          await Promise.resolve(res.write(`x${i}`));
-          writeOrder.push(i);
-        })(),
-      );
-    }
-
-    // Microtask flush — but the consumer has NOT read yet. None of the 4
-    // backpressured writes can complete.
-    await new Promise<void>((r) => setTimeout(r, 20));
-    expect(writeOrder.length).toBe(0);
-
-    // Drain the reader; the writes must complete now.
-    const seen: string[] = [];
-    const dec = new TextDecoder();
-    const drainP = (async () => {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        if (value) seen.push(dec.decode(value));
-      }
-    })();
-
-    // Once reads start, all backpressured writes should complete.
-    await Promise.all(pendingWrites);
+    const events: string[] = [];
+    res.on('drain', () => events.push('drain'));
+    const first = Buffer.alloc(65532);
+    expect(res.write(first, () => events.push('first'))).toBe(true);
+    expect(res.write('🌊', 'utf8', () => events.push('second'))).toBe(false);
+    expect(res.write('more', () => events.push('third'))).toBe(false);
+    expect(res.writableNeedDrain).toBe(true);
+    const reader = (await res.toResponse()).body!.getReader();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual([]);
+    expect((await reader.read()).value?.length).toBe(first.length);
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('🌊');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual([]);
+    const drained = new Promise<void>((resolve) => res.once('drain', () => resolve()));
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('more');
+    await drained;
+    expect(res.writableNeedDrain).toBe(false);
+    expect(events).toEqual(['drain', 'first', 'second', 'third']);
     res.end();
-    await drainP;
-
-    expect(writeOrder).toEqual([1, 2, 3, 4]);
-    expect(seen.join('')).toBe('x0x1x2x3x4');
+    expect((await reader.read()).done).toBe(true);
   });
 
-  it('write() returns true synchronously when the queue has room', () => {
-    // When the queue still has room (initial state, desiredSize = 1), write()
-    // should be synchronous — no pending promise needed.
+  it('counts a large first write even with a read already waiting', async () => {
     const res = new ServerResponse();
-    res.writeHead(200, {});
-    const ret = res.write('first');
-    expect(ret).toBe(true);
-  });
-});
-
-describe("ServerResponse — Node-style 'drain' (F05-T3, Q-2026-05-30-102)", () => {
-  it('emits drain after a backpressured write resolves on pull()', async () => {
-    // Effect's @effect/platform-node streaming write loop parks on
-    // res.on('drain') and ignores write()'s return value. rifty signals
-    // backpressure only via the write() Promise; this test asserts the
-    // additive Node-style 'drain' event fires when the reader pulls room back.
-    const res = new ServerResponse();
-    res.writeHead(200, { 'content-type': 'text/plain' });
-
-    // First write flushes headers and enqueues chunk 0. Default HWM=1 means
-    // desiredSize drops to 0 afterwards, so the queue is now full.
-    expect(res.write('x0')).toBe(true);
-
-    const drainOrder: string[] = [];
-    res.on('drain', () => drainOrder.push('drain'));
-
-    // Second write is backpressured (desiredSize <= 0): returns a Promise that
-    // resolves on the next pull(). No 'drain' may fire yet — the reader has
-    // not pulled.
-    const second = res.write('x1');
-    expect(typeof (second as Promise<boolean>).then).toBe('function');
-
-    // Give microtasks a chance; with no reader, no pull() fires => no 'drain'.
-    await new Promise<void>((r) => setTimeout(r, 20));
-    expect(drainOrder).toEqual([]);
-
-    // Now start reading the body — this drives pull(), unblocks the parked
-    // write, and must emit exactly one 'drain'. Reading runs concurrently so
-    // the pull() that resolves the parked write actually fires.
-    const response = await res.toResponse();
-    const reader = response.body!.getReader();
-    const drainP = (async () => {
-      for (;;) {
-        const { done } = await reader.read();
-        if (done) break;
-      }
-    })();
-
-    await second; // the backpressured write resolves once the reader pulls
-    drainOrder.push('write-resolved');
-
-    // Drain the rest so the body can close cleanly.
+    res.flushHeaders();
+    const reader = (await res.toResponse()).body!.getReader();
+    const pending = reader.read();
+    expect(res.write(Buffer.alloc(65536))).toBe(false);
+    const drained = new Promise<void>((resolve) => res.once('drain', () => resolve()));
+    expect((await pending).value?.length).toBe(65536);
+    await drained;
     res.end();
-    await drainP;
+  });
 
-    // 'drain' fired exactly once, and it fired on/before the pull that
-    // unblocked the write (i.e. it is present, ahead of write-resolved or
-    // interleaved with it — the key assertion is exactly-once and that it
-    // appeared as a result of the reader pulling).
-    expect(drainOrder.filter((e) => e === 'drain')).toEqual(['drain']);
-    // The drain event must have been observed as part of the pull cycle that
-    // resolved the parked write — so it precedes the 'write-resolved' marker.
-    expect(drainOrder.indexOf('drain')).toBeLessThan(drainOrder.indexOf('write-resolved'));
+  it('end under pressure suppresses drain and preserves callbacks, finish, close order', async () => {
+    const res = new ServerResponse();
+    const events: string[] = [];
+    for (const name of ['drain', 'finish', 'close']) res.on(name, () => events.push(name));
+    const closed = new Promise<void>((resolve) => res.once('close', () => resolve()));
+    expect(res.write(Buffer.alloc(65536), () => events.push('write'))).toBe(false);
+    res.end('ff', 'hex', () => events.push('end'));
+    expect(res.writableEnded).toBe(true);
+    expect(res.writableNeedDrain).toBe(false);
+    const bytes = new Uint8Array(await (await res.toResponse()).arrayBuffer());
+    expect(bytes.length).toBe(65537);
+    expect(bytes.at(-1)).toBe(255);
+    await closed;
+    expect(events).toEqual(['write', 'finish', 'end', 'close']);
+    expect(res.writableFinished).toBe(true);
+  });
+
+  it('cancellation releases pending callbacks once without finish or drain', async () => {
+    const res = new ServerResponse();
+    const events: unknown[] = [];
+    for (const name of ['drain', 'finish', 'close', 'error']) res.on(name, () => events.push(name));
+    const closed = new Promise<void>((resolve) => res.once('close', () => resolve()));
+    expect(
+      res.write(Buffer.alloc(65536), (e) => events.push((e as NodeJS.ErrnoException)?.code)),
+    ).toBe(false);
+    await (await res.toResponse()).body!.cancel();
+    await closed;
+    res.destroy();
+    expect(res.writableFinished).toBe(false);
+    expect(res.writableNeedDrain).toBe(false);
+    expect(res.write('late', (e) => events.push((e as NodeJS.ErrnoException)?.code))).toBe(false);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual(['ECANCELED', 'close', 'ERR_STREAM_DESTROYED']);
+  });
+
+  it('server destroy preserves the write error and breaks the response body', async () => {
+    const res = new ServerResponse();
+    const boom = new Error('boom');
+    const errors: unknown[] = [];
+    res.write(Buffer.alloc(65536), (e) => errors.push(e));
+    const reader = (await res.toResponse()).body!.getReader();
+    res.destroy(boom);
+    await expect(reader.read()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    expect(errors).toEqual([boom]);
+  });
+
+  it('accepts a small end synchronously and refuses another callback', async () => {
+    const res = new ServerResponse();
+    const events: unknown[] = [];
+    res.end('ok', () => events.push('end'));
+    expect(res.writableFinished).toBe(true);
+    res.end((e) => events.push((e as NodeJS.ErrnoException)?.code));
+    expect(events).toEqual(['ERR_STREAM_ALREADY_FINISHED']);
+    res.destroy();
+    expect(await (await res.toResponse()).text()).toBe('ok');
+    expect(events).toEqual(['ERR_STREAM_ALREADY_FINISHED', 'end']);
+  });
+
+  it('destroy before dispatch resets the exchange and fails queued writes', async () => {
+    const res = new ServerResponse();
+    const events: unknown[] = [];
+    res.write(Buffer.alloc(65536), (e) => events.push((e as NodeJS.ErrnoException)?.code));
+    res.destroy();
+    await expect(res.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+    expect(events).toEqual(['ERR_STREAM_DESTROYED']);
+  });
+
+  it('pipeline keeps the source error when teardown closes the response', async () => {
+    const res = new ServerResponse();
+    const boom = new Error('failed source');
+    const src = new Readable({
+      read() {
+        this.destroy(boom);
+      },
+    });
+    const result = pipeline(src, res);
+    await expect(result).rejects.toBe(boom);
+    await expect(res.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
+  });
+
+  it('cancels even when destroy races the first fulfilled body read', async () => {
+    const res = new ServerResponse();
+    res.write(Buffer.alloc(65536));
+    const response = await res.toResponse();
+    const msg = new IncomingMessageFromFetch(response);
+    msg.destroy();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(response.body!.locked).toBe(false);
+    expect(res.destroyed).toBe(true);
+    expect(res.writableFinished).toBe(false);
+  });
+
+  it('releases the body reader and cancels the writer on destroy while waiting for demand', async () => {
+    const res = new ServerResponse();
+    const large = Buffer.alloc(65536);
+    const next = new Promise<void>((resolve) => res.once('drain', () => resolve()));
+    res.write(large);
+    const response = await res.toResponse();
+    const msg = new IncomingMessageFromFetch(response);
+    await next;
+    expect(msg.readableLength).toBe(large.length);
+    expect(res.write(large)).toBe(false);
+    const closed = new Promise<void>((resolve) => res.once('close', () => resolve()));
+    const boom = new Error('stopped');
+    const errors: unknown[] = [];
+    msg.on('error', (e) => errors.push(e));
+    msg.destroy(boom);
+    await closed;
+    expect(errors).toEqual([boom]);
+    expect(response.body!.locked).toBe(false);
+    expect(res.writableFinished).toBe(false);
+  });
+
+  it('no-body responses accept writes without parking or draining', async () => {
+    const res = new ServerResponse();
+    res.statusCode = 204;
+    const events: string[] = [];
+    res.on('drain', () => events.push('drain'));
+    expect(res.write(Buffer.alloc(65536), () => events.push('write'))).toBe(true);
+    res.end();
+    expect((await res.toResponse()).body).toBeNull();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual(['write']);
+  });
+
+  it('reports write after end asynchronously to the callback then the listener', async () => {
+    const res = new ServerResponse();
+    const events: unknown[] = [];
+    res.on('error', (e) => events.push(['error', (e as NodeJS.ErrnoException).code]));
+    res.end();
+    expect(res.write('x', (e) => events.push(['cb', (e as NodeJS.ErrnoException).code]))).toBe(
+      false,
+    );
+    expect(events).toEqual([]);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual([
+      ['cb', 'ERR_STREAM_WRITE_AFTER_END'],
+      ['error', 'ERR_STREAM_WRITE_AFTER_END'],
+    ]);
   });
 
   it('does NOT emit drain when no write was backpressured', async () => {
-    // A single small write into an empty HWM=1 queue is NOT backpressured
-    // (desiredSize was 1 going in), so write() returns true synchronously and
-    // no 'drain' must ever fire — even though pull() will run as the reader
-    // consumes the body.
     const res = new ServerResponse();
     res.writeHead(200, { 'content-type': 'text/plain' });
 

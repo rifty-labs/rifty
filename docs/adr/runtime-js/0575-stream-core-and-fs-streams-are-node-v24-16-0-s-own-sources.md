@@ -418,3 +418,8 @@ These are entry criteria of the core units (goal `map.md`):
 - abort listeners on a host `EventTarget`: variant choice A–D
   (`runtime-js/stream-core-abort-listeners-host-event-target`), D with the user's globals question;
 - positional fd I/O by range: 4b before 9r, 4c before 9w.
+
+## Corrections
+
+2026-12-13 — ADR-0154's response return and tests move before 8c-b.
+The remaining consumer and core replacements keep their sequence.

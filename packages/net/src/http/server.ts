@@ -29,7 +29,7 @@ import { type AddressInfo, createVirtualAddressInfo } from '../server-address.ts
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { IncomingMessage } from './request.ts';
-import { ServerResponse } from './response.ts';
+import { ServerResponse, bindRequest } from './response.ts';
 import {
   type WebSocketBridgeFrame,
   WebSocketClientSocket,
@@ -128,6 +128,7 @@ export class HttpServer extends EventEmitter {
         }
         const req = new IncomingMessage(request);
         const res = new ServerResponse();
+        res[bindRequest](request);
         this.handler(req, res);
         this.emit('request', req, res);
         return res.toResponse();

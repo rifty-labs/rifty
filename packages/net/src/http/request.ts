@@ -140,9 +140,13 @@ interface BodyHooks {
   readonly failure?: (err: unknown) => Error | null;
 }
 
+// One pending transport read per message. Observing 'data' here would consume
+// bytes even when the application never started reading.
+const demand = Symbol('bodyDemand');
+
 async function pipeBodyStream(
   body: ReadableStream<Uint8Array> | null,
-  target: Readable,
+  target: Readable & { [demand]?: (() => void) | undefined },
   hooks: BodyHooks,
 ): Promise<void> {
   const onComplete = hooks.complete;
@@ -179,17 +183,33 @@ async function pipeBodyStream(
     return;
   }
   const reader = body.getReader();
+  const onClose = (): void => {
+    target[demand]?.();
+    // A failed transport may already have rejected the read. The message
+    // has its terminal error and must not fail again during cancellation.
+    void reader.cancel().catch(() => {});
+  };
+  target.once('close', onClose);
   try {
-    for (;;) {
+    while (!target.destroyed) {
       const { done, value } = await reader.read();
       if (done) break;
+      // destroy() sets the flag before emitting close. A fulfilled read
+      // can win that race and detach the listener in finally.
+      if (target.destroyed) {
+        onClose();
+        break;
+      }
       hooks.chunk?.();
       // Push a `Buffer`, not the raw `Uint8Array`: Node delivers `IncomingMessage`
       // body chunks as `Buffer`s, so the canonical `let b=''; res.on('data', c => b
       // += c)` client idiom decodes utf8 — a bare `Uint8Array` would stringify to
       // CSV byte values. `Buffer.from` over the chunk (a fresh per-read view) is safe.
       if (value && value.byteLength > 0 && !target.push(unpooledCopy(value))) {
-        await waitForReadableDemand(target);
+        await new Promise<void>((resolve) => {
+          target[demand] = resolve;
+        });
+        target[demand] = undefined;
       }
     }
     // Destroyed before EOF: the body never completed.
@@ -202,49 +222,9 @@ async function pipeBodyStream(
       if (failure !== null) target.destroy(failure);
     }
   } finally {
+    target.off('close', onClose);
     reader.releaseLock();
   }
-}
-
-function waitForReadableDemand(target: Readable): Promise<void> {
-  if (target.destroyed || target.readableLength < target.readableHighWaterMark) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve, reject) => {
-    const cleanup = (): void => {
-      target.off('data', onProgress);
-      target.off('readable', onProgress);
-      target.off('end', onProgress);
-      target.off('close', onClose);
-      target.off('error', onError);
-    };
-    const done = (): void => {
-      cleanup();
-      resolve();
-    };
-    const onProgress = (): void => {
-      if (
-        target.destroyed ||
-        target.readableLength < target.readableHighWaterMark ||
-        target.readableEnded
-      ) {
-        done();
-      }
-    };
-    const onClose = (): void => {
-      done();
-    };
-    const onError = (err: unknown): void => {
-      cleanup();
-      reject(err);
-    };
-    target.on('data', onProgress);
-    target.on('readable', onProgress);
-    target.on('end', onProgress);
-    target.on('close', onClose);
-    target.on('error', onError);
-    queueMicrotask(onProgress);
-  });
 }
 
 export class IncomingMessage extends Readable {
@@ -259,8 +239,10 @@ export class IncomingMessage extends Readable {
   declare rawHeaders: string[];
   httpVersion = '1.1';
   socket: IncomingMessageSocket = makeSocket();
-  /** `pipeBodyStream` pushes independently of pull demand. */
-  override _read(): void {}
+  [demand]: (() => void) | undefined;
+  override _read(): void {
+    this[demand]?.();
+  }
   constructor(request: Request | IncomingMessageInit) {
     super({ objectMode: false });
     const init = isIncomingMessageInit(request)
@@ -384,8 +366,10 @@ export class IncomingMessageFromFetch extends Readable {
   _dumped = false;
   readonly #link: ClientResponseLink | undefined;
   #trailers: Record<string, string> | undefined;
-  /** `pipeBodyStream` pushes independently of pull demand. */
-  override _read(): void {}
+  [demand]: (() => void) | undefined;
+  override _read(): void {
+    this[demand]?.();
+  }
   constructor(response: Response, link?: ClientResponseLink) {
     super({ objectMode: false });
     this.statusCode = response.status;

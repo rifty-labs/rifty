@@ -135,9 +135,14 @@ export const httpMatrix = {
       "Node calls the function for the request's socket (`_http_client.js:420`); rifty takes the default agent and does not call it: the request goes to the URL's target. The same request when the function connects there (real `ws`: `net.connect`/`tls.connect` to its own host:port); the function's throw or a non-socket return is not seen (Node: the request's error / no answer); a function connecting elsewhere reaches the URL's target instead (silent wrong destination, backlog `net/http-agent-connect-intent`). With an agent Node ignores the option: equal. Declared cells `request/loopback/create-connection/*` of parity `http/agent-matrix` (backlog `net/http-client-socket-options`)",
     ],
     [
+      '`ServerResponse.write` and response flow',
+      '⚠️',
+      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`.",
+    ],
+    [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      "Hand-written `EventEmitter`s: a server `res` gets no `'close'` when the client aborts and has no `destroy()` (`TypeError`), a GET `req` nobody reads never ends, `addAbortSignal` on `res` throws `TypeError` and on `req.socket` `NotImplementedError`, an upgrade socket delivers no raw bytes or `'end'`; not `instanceof Stream` — backlog `net/http-objects-stream-lifecycle`; rows `g-http*` (unit 8b). `pipeline(res, …)` whose next stage fails at once on a body the response already holds aborts the request (Node: the response ends first and the request stays); `pipeline(res, …)` calls back at the first error or at the end, Node once every stream closed (matrix `pipeline` axis; rifty's hand-written `pipeline`, backlog `runtime-js/stream-core-node-sources`)",
+      "Hand-written `EventEmitter`s: a GET `req` nobody reads never ends, `addAbortSignal` on `req.socket` throws `NotImplementedError`, an upgrade socket delivers no raw bytes or `'end'`; not `instanceof Stream` — backlog `net/http-objects-stream-lifecycle`; rows `g-http*` (unit 8b). `pipeline(res, …)` whose next stage fails at once on a body the response already holds aborts the request (Node: the response ends first and the request stays); `pipeline(res, …)` calls back at the first error or at the end, Node once every stream closed (matrix `pipeline` axis; rifty's hand-written `pipeline`, backlog `runtime-js/stream-core-node-sources`)",
     ],
     [
       'How far a sender runs ahead of a paused reader',

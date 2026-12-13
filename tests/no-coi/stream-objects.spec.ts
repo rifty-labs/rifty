@@ -25,6 +25,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runNodeOracle } from '../browser-unit/fixtures/message-port-ref-cases.ts';
 import {
   type CorePlanCell,
   type OpCellPin,
@@ -33,6 +34,11 @@ import {
   mergeMonotonicPins,
   outcome,
 } from '../integration/browser-stream-objects/analysis.ts';
+import {
+  heldWrites,
+  responseProgram,
+  responseRows,
+} from '../integration/browser-stream-objects/response.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 import recordedOps from './stream-object-ops.json' with { type: 'json' };
 import recordedClasses from './stream-objects.json' with { type: 'json' };
@@ -389,6 +395,21 @@ function collectPlanCells(
     };
   }
 }
+
+test('ServerResponse backpressure and premature close vs Node', async ({ page }) => {
+  const program = responseProgram();
+  const oracle = responseRows((await runNodeOracle(program)).stdout);
+  expect(oracle.at(-1)).toBe('FLOW done');
+  const [run] = await runInSdk(
+    page,
+    { 'response.cjs': program },
+    [{ line: 'node response.cjs' }],
+    true,
+  );
+  expect(run?.exitCode, run?.stderr).toBe(0);
+  expect(heldWrites(run!.stdout)).toEqual(['HELD 2', 'HELD 2']);
+  expect(responseRows(run!.stdout)).toEqual(oracle);
+});
 
 test('No-COI SDK: classifies all live-Node stream entries + runtime objects', async ({ page }) => {
   test.setTimeout(180_000);

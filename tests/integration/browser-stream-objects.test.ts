@@ -42,6 +42,7 @@ import {
 } from './browser-stream-objects/analysis.ts';
 import recordedClasses from './browser-stream-objects/inproc-objects.json' with { type: 'json' };
 import recordedOps from './browser-stream-objects/inproc-ops.json' with { type: 'json' };
+import { heldWrites, responseProgram, responseRows } from './browser-stream-objects/response.ts';
 import memberAudit from './browser-stream-objects/stream-member-audit.json' with { type: 'json' };
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -347,6 +348,18 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       encoding: 'utf8',
     }).stdout,
   ) as [string[], string[]];
+
+  it('HTTP response pressure and premature close on both stream cores', async () => {
+    const program = responseProgram();
+    const oracle = responseRows(await runInNode(program, []));
+    expect(oracle.at(-1)).toBe('FLOW done');
+    for (const mode of ['today', 'core'] as const) {
+      const result = await runInRifty(mode, program, []);
+      expect(result.exitCode, result.stderr).toBe(0);
+      expect(heldWrites(result.stdout)).toEqual(['HELD 2', 'HELD 2']);
+      expect(responseRows(result.stdout), mode).toEqual(oracle);
+    }
+  }, 60_000);
 
   it('uses the exact 26 operations of isolate-host stream-object-ops.cjs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bso-iso-ops-'));

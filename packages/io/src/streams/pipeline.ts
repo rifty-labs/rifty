@@ -46,6 +46,30 @@ function isPipelineStreamShape(v: unknown): v is PipelineStage {
   return typeof candidate.on === 'function';
 }
 
+// end-of-stream.js onclose: a legacy writable with no state bag has
+// only its public completion bit. A close before finish isn't success.
+function legacyWritable(stream: EventEmitter) {
+  const s = stream as PipelineStage & {
+    writable?: boolean;
+    writableFinished?: boolean;
+    closed?: boolean;
+    _writableState?: unknown;
+  };
+  if (
+    !s._writableState &&
+    typeof s.write === 'function' &&
+    s.writable === true &&
+    typeof s.writableFinished === 'boolean'
+  )
+    return s;
+  return undefined;
+}
+
+function writableCloseError(stream: EventEmitter): Error | undefined {
+  if (legacyWritable(stream)?.writableFinished !== false) return;
+  return Object.assign(new Error('Premature close'), { code: 'ERR_STREAM_PREMATURE_CLOSE' });
+}
+
 interface Abortable {
   abort(): void;
 }
@@ -183,6 +207,10 @@ function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
       absorbers.push({ stage, handler });
       const close = (): void => {
         closed.add(stage);
+        if (!settled && stage === chain.at(-1)) {
+          const error = writableCloseError(stage);
+          if (error) onError(error, stage);
+        }
       };
       stage.on('close', close);
       onClose.push({ stage, handler: close });
@@ -270,10 +298,17 @@ export function finished(stream: EventEmitter, ...rest: unknown[]): Promise<void
         resolve();
       }
     };
+    let sawFinish = false;
     listeners.push(
       ['end', () => finish()],
-      ['finish', () => finish()],
-      ['close', () => finish()],
+      [
+        'finish',
+        () => {
+          sawFinish = true;
+          if (legacyWritable(stream)?.closed !== false) finish();
+        },
+      ],
+      ['close', () => finish(sawFinish ? undefined : writableCloseError(stream))],
       ['error', (e) => finish(e as Error)],
     );
     for (const [event, listener] of listeners) stream.on(event, listener);

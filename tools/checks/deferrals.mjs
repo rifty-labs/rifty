@@ -117,8 +117,7 @@ export const ALLOWED = [
 
 /** Hosts whose process ends at once: counted, not classified (burn-down). */
 export const UNCLASSIFIED = {
-  'packages/net/src/http/request.ts': 3,
-  'packages/net/src/http/response.ts': 1,
+  'packages/net/src/http/request.ts': 2,
   'packages/net/src/http/server.ts': 5,
   'packages/net/src/http/upgrade-socket.ts': 6,
   'packages/net/src/net.ts': 3,

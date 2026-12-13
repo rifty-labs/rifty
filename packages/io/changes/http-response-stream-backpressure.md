@@ -1,0 +1,1 @@
+- `finished()` and `pipeline()` report `ERR_STREAM_PREMATURE_CLOSE` when a server response closes before finishing.
