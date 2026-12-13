@@ -5,6 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { HostCommitRequest } from '../glue/owner-vfs-protocol.ts';
 import { collectSnapshot } from '../glue/vfs-snapshot-port.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
+import { SnapshotFs } from '../workbench/internal/snapshot-fs.ts';
+import { inspectOwnerProjectVfsFrame } from '../workbench/project-vfs-protocol.ts';
 import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
@@ -39,6 +41,7 @@ const packageConfig: OwnerPackageConfig = {
 class FaultInjectableMemoryFsSync extends MemoryFsSync {
   #readdirFailure: Error | null = null;
   readonly contentReads: string[] = [];
+  readonly directoryReads: string[] = [];
 
   override readFileBytesSync(path: string): Uint8Array {
     this.contentReads.push(path);
@@ -50,6 +53,7 @@ class FaultInjectableMemoryFsSync extends MemoryFsSync {
   }
 
   override readdirSync(path: string) {
+    this.directoryReads.push(path);
     const failure = this.#readdirFailure;
     this.#readdirFailure = null;
     if (failure !== null) throw failure;
@@ -141,6 +145,7 @@ function harness(
     emitted,
     vfs,
     contentReads: rawFs.contentReads,
+    directoryReads: rawFs.directoryReads,
     failNextReaddir: (error: Error) => rawFs.failNextReaddir(error),
   };
 }
@@ -160,6 +165,49 @@ function writeRequest(
 }
 
 describe('Workbench project VFS owner adapter', () => {
+  it('publishes only the changed file and ancestor versions before each guest reply', async () => {
+    const h = harness();
+    const path = `${ROOT}/src/out.bin`;
+    h.vfs.publishSnapshot();
+    const chunk = new Uint8Array(64 * 1024);
+    const expected = new Uint8Array(4 * chunk.length);
+    for (let index = 0; index < 4; index++) {
+      const fromTreeRevision = h.authority.treeRevision;
+      h.contentReads.length = 0;
+      h.directoryReads.length = 0;
+      chunk.fill(index + 1);
+      expected.set(chunk, index * chunk.length);
+      await h.vfs.mutationGuard([{ kind: 'write', path }], () => {
+        if (index === 0) h.authority.writeFileSync(path, chunk);
+        else h.authority.writeFileRangeSync(path, chunk, null);
+      });
+      const size = (index + 1) * chunk.length;
+      const inline = size <= 128 * 1024;
+      expect(h.contentReads).toEqual(inline ? [path] : []);
+      expect(h.directoryReads).toEqual([]);
+      expect(h.emitted.at(-1)).toMatchObject({
+        type: 'workbench:project-vfs-state',
+        fromTreeRevision,
+        mutations: [],
+        frame: {
+          treeRevision: h.authority.treeRevision,
+          entries: [
+            { path: `${ROOT}/src`, kind: 'dir', version: h.authority.versionOf(`${ROOT}/src`) },
+            {
+              path,
+              kind: 'file',
+              version: h.authority.versionOf(path),
+              size,
+              ...(inline ? { content: expected.slice(0, size) } : { contentOmitted: 'size-cap' }),
+            },
+          ],
+        },
+      });
+    }
+    expect(h.authority.readFileBytesSync(path)).toEqual(expected);
+    await h.vfs.close();
+  });
+
   it('notifies one publication seam for host, guest/package, and owner-applied revisions', async () => {
     const h = harness();
     const revisions: number[] = [];
@@ -266,6 +314,10 @@ describe('Workbench project VFS owner adapter', () => {
       request: writeRequest('extraneous-host-write', temp, h.authority.versionOf(temp)),
     });
     expect(events).toEqual(['emit:workbench:project-vfs-state', 'emit:rifty:owner-vfs-commit-ack']);
+    expect(h.emitted.at(-2)).toMatchObject({
+      type: 'workbench:project-vfs-state',
+      frame: collectSnapshot(h.authority, ROOT),
+    });
     expect(recordMutation).toHaveBeenCalledTimes(2);
     expect(recordMutation.mock.calls[0]?.[2]).toEqual([
       { kind: 'mkdir', path: dir },
@@ -898,6 +950,17 @@ describe('Workbench project VFS owner adapter', () => {
 
     expect(h.authority.readFileBytesSync(path)).toEqual(encoder.encode('old'));
     expect(h.emitted).toEqual([baseline]);
+
+    // Recovery restored the bytes, but the page has not seen the replacement versions.
+    const next = `${ROOT}/src/after.ts`;
+    await h.vfs.mutationGuard([{ kind: 'write', path: next }], () =>
+      h.authority.writeFileSync(next, encoder.encode('after')),
+    );
+    expect(h.emitted.at(-1)).toMatchObject({
+      type: 'workbench:project-vfs-state',
+      frame: collectSnapshot(h.authority, ROOT),
+    });
+    await h.vfs.close();
   });
 
   // Fault class: hidden-ack. A pre-arm private write advances the shared owner
@@ -1656,7 +1719,7 @@ describe('Workbench project VFS reaction reach', () => {
     const frames = stateFrames(h);
     expect(frames.length).toBeGreaterThanOrEqual(2);
     expect(frames.at(-1)).toMatchObject({ frame: collectSnapshot(h.authority, ROOT) });
-    expect(frames.at(-1)?.frame.nodeModulesPresent).toBe(true);
+    expect(frames.at(-1)?.frame).toMatchObject({ type: 'snapshot', nodeModulesPresent: true });
   });
 
   // Fault class: lost-update. A project write landing right behind an
@@ -1868,4 +1931,59 @@ describe('Workbench project VFS reaction reach: byte-identity oracle', () => {
       else expect(states(h).at(-1)?.frame).toEqual(collectSnapshot(h.authority, ROOT));
     },
   );
+});
+
+describe('guest file publication against full collection', () => {
+  it('reflects every update atomically, including aliases, size-cap crossings and gaps', async () => {
+    const h = harness();
+    const fs = new LinkResolvingFsSync(h.authority);
+    const dir = `${ROOT}/src/nested`;
+    const path = `${dir}/a.bin`;
+    fs.symlinkSync('nested/a.bin', `${ROOT}/src/alias`);
+    fs.mkdirSync(`${dir}/node_modules`, {});
+    fs.mkdirSync(`${ROOT}/node_modules`, {});
+    h.vfs.publishSnapshot();
+    const mirror = new SnapshotFs(ROOT);
+    mirror.bindOwner(OWNER_EPOCH);
+    mirror.update(collectSnapshot(h.authority, ROOT));
+    const observed: string[][] = [];
+    mirror.subscribe(() => observed.push(mirror.readdirSync(dir).map((entry) => entry.name)));
+    let previous = h.authority.treeRevision;
+    const apply = async (target: string, bytes: Uint8Array, full = false) => {
+      const count = h.emitted.length;
+      await h.vfs.mutationGuard([{ kind: 'write', path: target }], () =>
+        fs.writeFileSync(target, bytes),
+      );
+      expect(h.emitted).toHaveLength(count + 1);
+      const state = inspectOwnerProjectVfsFrame(structuredClone(h.emitted.at(-1)));
+      if (state.type !== 'workbench:project-vfs-state') throw new Error('missing state');
+      expect(state.fromTreeRevision).toBe(previous);
+      expect(state.frame.type).toBe(full ? 'snapshot' : 'file-update');
+      mirror.update(state.frame);
+      previous = h.authority.treeRevision;
+      const truth = collectSnapshot(h.authority, ROOT);
+      const sorted = (view: SnapshotFs) =>
+        view.entries().sort((a, b) => a.path.localeCompare(b.path));
+      const expected = new SnapshotFs(ROOT);
+      expected.bindOwner(OWNER_EPOCH);
+      expected.update(truth);
+      expect(sorted(mirror)).toEqual(sorted(expected));
+      expect(mirror.nodeModulesPresent).toBe(expected.nodeModulesPresent);
+      expect(observed.at(-1)).toEqual(expected.readdirSync(dir).map((entry) => entry.name));
+    };
+    await apply(path, encoder.encode('hello'));
+    await apply(path, encoder.encode('hello'));
+    await apply(`${ROOT}/src/alias`, new Uint8Array(131072).fill(42));
+    await apply(path, new Uint8Array(131073));
+    await apply(path, encoder.encode('small again'));
+    expect(mirror.readFileBytesSync(`${ROOT}/src/alias`)).toEqual(encoder.encode('small again'));
+    await apply(`${dir}/node_modules/private`, encoder.encode('hidden'), true);
+    await h.vfs.mutationGuard([{ kind: 'write', path: `${ROOT}/node_modules/hidden` }], () =>
+      fs.writeFileSync(`${ROOT}/node_modules/hidden`, encoder.encode('private')),
+    );
+    await apply(path, encoder.encode('after gap'), true);
+    await apply(path, encoder.encode('after full'));
+    expect(observed).toHaveLength(8);
+    await h.vfs.close();
+  });
 });

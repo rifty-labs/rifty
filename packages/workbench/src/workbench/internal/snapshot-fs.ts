@@ -15,6 +15,7 @@ import type {
   OwnerVfsRevisionFrame,
   PathVersion,
   TreeRevision,
+  VfsFileUpdate,
   VfsSnapshotEntry,
   VfsSnapshotFrame,
 } from '../project-vfs-contract.ts';
@@ -100,13 +101,36 @@ export class SnapshotFs {
   }
 
   /** Replace the view only with a newer frame from the bound owner. */
-  update(frame: VfsSnapshotFrame): void {
+  update(frame: VfsSnapshotFrame | VfsFileUpdate): void {
     if (!Number.isSafeInteger(frame.treeRevision) || frame.treeRevision < 0) {
       throw new Error(`invalid owner tree revision ${String(frame.treeRevision)}`);
     }
     if (this.#ownerEpoch === null) return;
     if (frame.ownerEpoch !== this.#ownerEpoch) return;
     if (frame.root !== this.#root) return;
+    if (frame.type === 'file-update') {
+      if (this.#treeRevision === null || frame.treeRevision !== this.#treeRevision + 1) {
+        throw new Error('file update does not follow the bound snapshot');
+      }
+      // The decoder proved the complete path. Check against the old view before changing it.
+      const changes = frame.entries.map((entry) => {
+        const prior = this.#nodes.get(entry.path);
+        if (
+          prior?.version === entry.version ||
+          (prior === undefined ? entry.kind !== 'file' : prior.kind !== entry.kind)
+        ) {
+          throw new Error(`file update conflicts with snapshot at ${entry.path}`);
+        }
+        return { path: entry.path, node: snapshotNode(entry) };
+      });
+      for (const { path, node } of changes) {
+        if (!this.#nodes.has(path)) this.#children.clear();
+        this.#nodes.set(path, node);
+      }
+      this.#treeRevision = frame.treeRevision;
+      this.#notify(frame);
+      return;
+    }
     if (this.#treeRevision !== null) {
       if (frame.treeRevision < this.#treeRevision) return;
     }
@@ -259,6 +283,7 @@ export class SnapshotFs {
     const node = this.#nodes.get(path);
     // A dir link is shown, never listed through: its subtree is not published.
     if (node?.kind === 'link') throw new Error(`"${path}" is a link; its target is not published`);
+    if (this.#children.size === 0) this.#reindex();
     const list = this.#children.get(path);
     if (!list) throw new Error(`ENOENT: no such directory "${path}"`);
     return list.map((entry) => ({ ...entry }));
@@ -300,8 +325,8 @@ export class SnapshotFs {
     readOnlyThrow('renameSync', from);
   }
 
-  /** Convenience for callers building an entry list (kept for symmetry/tests). */
-  entries(): VfsSnapshotEntry[] {
+  /** Files publishes metadata only. Copying inline contents here would reread every sibling. */
+  entries(mode: 'content' | 'metadata' = 'content'): VfsSnapshotEntry[] {
     return [...this.#nodes]
       .filter(([path]) => path !== this.#root)
       .map(([path, node]) => {
@@ -322,7 +347,8 @@ export class SnapshotFs {
           kind: node.kind,
           size: node.size,
           version: node.version,
-          content: node.content == null ? undefined : new Uint8Array(node.content),
+          content:
+            mode === 'metadata' || node.content == null ? undefined : new Uint8Array(node.content),
           contentOmitted: node.contentOmitted,
         };
       });

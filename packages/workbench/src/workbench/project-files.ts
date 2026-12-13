@@ -159,7 +159,7 @@ export function createProjectFilesController(
   const currentSnapshot = (): ProjectFilesSnapshot => {
     const entries = sortEntries(
       options.snapshots
-        .entries()
+        .entries('metadata')
         .map((entry) => toProjectFileEntry(options.projectRoot, entry, options.versions)),
     );
     const excludedRoots = entries
@@ -176,7 +176,7 @@ export function createProjectFilesController(
   };
 
   const publish = (): void => {
-    if (closed) return;
+    if (closed || listeners.size === 0) return;
     const snapshot = currentSnapshot();
     for (const listener of [...listeners]) {
       try {

@@ -88,6 +88,20 @@ Start a next step here with a guest-worker profile. Logs and profiles:
 `/home/user/rifty-npm-pnpm-research/owner-reaction-runs/` (`quiet.*`, `tmpctl.*`,
 `wt-main-bench-control.diff`).
 
+## Visible file publication (2026-12-13, ADR-0611)
+
+COI Workbench on b29cd6087, then the same guest workload with ADR-0611.
+After adding 600 project files, open one gitignored file and write
+256 sequential 64 KiB chunks. The same 257 Files states carried 157,541 → 514 entries and
+158,796,191 → 196,608 inline bytes. Zero SCM refreshes on both. Twenty
+tracked overwrites with 0 / 200 / 400 / 600 other files sent
+180 / 4,200 / 8,220 / 12,240 entries → 20 each. Work counts only.
+
+P remains open. Files subscriptions still sort full metadata. A tracked
+16 MiB write still reads ≈2.16 GB through the Git adapter. Unignored
+`node_modules` still pays for SCM even with no Files states. No change
+to per-write visibility, chunking or persistence.
+
 ## Open findings (review round 4)
 
 Carried verbatim from the manager's review of PR #450, round 4 (2026-11-25); owner = this unit. They close when the unit is taken into work, by its own contract and review.

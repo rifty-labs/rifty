@@ -178,6 +178,36 @@ function harness(options: { readonly timeoutMs?: number } = {}) {
 }
 
 describe('ProjectSession files contract', () => {
+  it('copies no sibling bytes for Files metadata and does no listing without readers', () => {
+    const h = harness();
+    const large = new Uint8Array(128 * 1024);
+    const entries = vi.spyOn(h.snapshots, 'entries');
+    const update = (revision: number) =>
+      h.snapshots.update(
+        frame(revision, [
+          { path: `${ROOT}/unrelated`, kind: 'file', version: 'large', bytes: large },
+          {
+            path: `${ROOT}/out`,
+            kind: 'file',
+            version: `v${revision}`,
+            bytes: encoder.encode('x'),
+          },
+        ]),
+      );
+    update(2);
+    expect.soft(entries).not.toHaveBeenCalled();
+    const observed: number[] = [];
+    const detach = h.controller.files.subscribe(({ entries }) => observed.push(entries.length));
+    update(3);
+    expect(observed).toEqual([2, 2]);
+    for (const result of entries.mock.results) {
+      if (result.type !== 'return') throw new Error('failed metadata listing');
+      expect(result.value.reduce((n, entry) => n + (entry.content?.byteLength ?? 0), 0)).toBe(0);
+    }
+    detach();
+    expect(h.snapshots.readFileBytesSync(`${ROOT}/unrelated`).byteLength).toBe(large.length);
+  });
+
   it('claims a write before returning, then waits for exact reflection and durability', async () => {
     const h = harness();
     const bytes = encoder.encode('new');
