@@ -27,6 +27,7 @@
  */
 
 import {
+  type WorkerProcessHandle,
   globalProcessManager,
   observeProcessTerminalOutcome,
   readKernelProcessSpec,
@@ -46,9 +47,25 @@ import { getNodeEntryWorkerUrl } from '../builtins/node-entry-url.ts';
 export interface NodeEntryRunSpec {
   /** Absolute VFS path of the `node <script>` entry. */
   readonly entryPath: string;
+  /** Omitted: empty private pipe. External fd 0 stays on its existing, unconnected route. */
+  readonly input?: Uint8Array | 'external';
   readonly argv: readonly string[];
   readonly env: Readonly<Record<string, string>>;
   readonly cwd: string;
+}
+
+// Both physical runners use the child's own bounded pipe. An early exit or
+// close(0) can reject the pending tail with EPIPE. The child's outcome wins.
+export function endExecSyncInput(
+  child: WorkerProcessHandle,
+  input: NodeEntryRunSpec['input'],
+): void {
+  if (input === 'external') return;
+  const stdin = child.stdin();
+  stdin.once('error', (error) => {
+    if ((error as NodeJS.ErrnoException).code !== 'EPIPE') child.kill('SIGTERM');
+  });
+  stdin.end(input);
 }
 
 /** Captured stdout bytes and child exit code the runner resolves with. */
@@ -136,6 +153,7 @@ export function makeRecursiveRunner(): NodeEntryRunner {
     if (nested.kind !== 'worker') {
       throw new Error('recursive-runner: expected a Worker process handle');
     }
+    endExecSyncInput(nested, spec.input);
     const chunks: Uint8Array[] = [];
     nested.stdout().on('data', (data) => {
       if (data instanceof Uint8Array) chunks.push(data);
