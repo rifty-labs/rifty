@@ -21,7 +21,7 @@ export const kAgentTimeout = Symbol('kAgentTimeout');
  */
 export interface TransportExchange {
   readonly readEnv: (() => Record<string, string | undefined>) | undefined;
-  readonly agent: AgentInstance;
+  claim?: { key: symbol; agent: AgentInstance } | undefined;
   readonly url: string;
   socket(): ClientSocket | null;
   readonly host: string;

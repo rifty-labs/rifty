@@ -272,7 +272,6 @@ export class ClientRequest extends EventEmitter {
     const { host, port } = init.agent.options as { host: string; port: number };
     transportExchange.set(this, {
       readEnv: init.readEnv,
-      agent,
       url: init.url,
       socket: () => this.#minted,
       host,

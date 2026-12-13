@@ -39,6 +39,58 @@ export function directCells(): Cell[] {
     `,
     ],
     [
+      'failure-drain',
+      `
+      const {Agent} = require('@npmcli/agent');
+      class A extends Agent {
+        connect(req, options) {
+          return super.connect(req, req.path === '/fail'
+            ? {...options, localAddress:'bad'} : options);
+        }
+      }
+      const agent = new A({maxSockets:1});
+      try {
+        const results = await Promise.all(['/fail','/fail','/echo?two','/echo?three'].map(path =>
+          ctx.get({agent,path}, {brief:true})));
+        return [...results, ctx.pool(agent)].join(' || ');
+      } finally { agent.destroy(); }
+    `,
+    ],
+    [
+      'override',
+      `
+      let getters = 0;
+      class G extends ctx.http.Agent {
+        get createSocket() { getters++; return super.createSocket; }
+      }
+      class A extends ctx.http.Agent {
+        createSocket(req,o,cb) { return super.createSocket(req,Object.freeze({...o}),cb); }
+      }
+      class B extends A {}
+      const agent = new B();
+      const key = 'createSocket';
+      const log = [Object.hasOwn(new ctx.http.Agent(),key), Object.hasOwn(new G(),key), getters,
+        Object.hasOwn(agent,key), agent.createSocket === A.prototype.createSocket,
+        Object.keys(agent).includes(key)];
+      const saved = A.prototype.createSocket;
+      A.prototype.createSocket = function(...args) {
+        log.push('updated',this===agent);
+        return saved.apply(this,args);
+      };
+      try {
+        const call = () => ctx.get({agent,path:'/echo'}, {brief:true});
+        log.push(await call());
+        const inherited = agent.createSocket;
+        agent.createSocket = function(...args) {
+          log.push('own',this===agent);
+          return inherited.apply(this,args);
+        };
+        log.push(await call());
+        return log.join(' ');
+      } finally { agent.destroy(); }
+    `,
+    ],
+    [
       'lookup',
       `
       const {Agent} = require('@npmcli/agent');

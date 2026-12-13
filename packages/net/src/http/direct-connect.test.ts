@@ -1,4 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
+import { bridgeCrossRealmPreview } from '../cross-realm/preview-port.ts';
 import net from '../net.ts';
 import { allocateEphemeralPort, registerPort, unregisterPort } from '../registry.ts';
 import type { ClientSocket } from './client-socket.ts';
@@ -51,6 +52,39 @@ it('only the live creation can use its copied options, and the assigned connecti
   expect(() => net.connect(target)).toThrow(/net.connect/);
 });
 
+it('a preview bridge cannot prove a same-realm connection', async () => {
+  const bridge = bridgeCrossRealmPreview(port, { timeoutMs: 50 });
+  registerPort(port, bridge);
+  const agent = new http.Agent();
+  agent.createConnection = (o) => net.connect(o);
+  try {
+    await expect(request(agent)).rejects.toMatchObject({ feature: 'net.connect' });
+    expect(agent.totalSocketCount).toBe(0);
+  } finally {
+    bridge.dispose();
+  }
+});
+
+it('changing the registration loses the connection even if the handler is reused', async () => {
+  const handler = () => {
+    hits.push('replacement');
+    return new Response('replacement');
+  };
+  registerPort(port, handler, Symbol());
+  const agent = new http.Agent();
+  agent.createConnection = (o) => {
+    const socket = net.connect(o);
+    socket.once('connect', () => {
+      unregisterPort(port);
+      registerPort(port, handler, Symbol());
+    });
+    return socket;
+  };
+  expect(await request(agent)).toMatchObject({ code: 'ECONNRESET' });
+  expect(hits).toEqual([]);
+  expect(agent.totalSocketCount).toBe(0);
+});
+
 it('classifies the actual socket options, with no fallback to another route or raw socket', async () => {
   listen('local');
   for (const [options, feature] of [
@@ -79,6 +113,22 @@ it('classifies the actual socket options, with no fallback to another route or r
   unregisterPort(port);
   await expect(request(agent)).rejects.toMatchObject({ feature: 'net.connect' });
   expect(hits).toEqual([]);
+});
+
+it('delegation expires the original options and consults the connecting agent’s proxy', async () => {
+  listen('unexpected');
+  const outer = new http.Agent();
+  const inner = new http.Agent({ proxyEnv: { HTTP_PROXY: 'http://127.0.0.1:6039' } });
+  let saved: unknown;
+  outer.createSocket = (req, options) => {
+    saved = Object.freeze({ ...options });
+    inner.addRequest(req, options);
+  };
+  inner.createConnection = (o) => net.connect(o);
+  await expect(request(outer)).rejects.toMatchObject({ feature: 'http.Agent.proxyEnv' });
+  expect(() => net.connect(saved)).toThrow(/net.connect/);
+  expect(hits).toEqual([]);
+  expect(inner.totalSocketCount).toBe(0);
 });
 
 it('never interprets socket bytes as a request or opens a second exchange', async () => {
@@ -113,6 +163,23 @@ it('refuses swapped sockets before either enters the agent books', async () => {
   ]);
   expect(agent.totalSocketCount).toBe(0);
   expect(sockets.every((s) => s.destroyed)).toBe(true);
+  expect(hits).toEqual([]);
+});
+
+it('rejects a foreign socket returned asynchronously after a direct connect', async () => {
+  listen('unexpected');
+  const agent = new http.Agent();
+  const opened: ClientSocket[] = [];
+  agent.createConnection = (o, done) => {
+    opened.push(net.connect(o));
+    queueMicrotask(() => {
+      (done as (err: null, socket: unknown) => void)(null, new net.Socket({ writable: false }));
+    });
+    return undefined;
+  };
+  expect(await request(agent)).toMatchObject({ feature: 'http.ClientRequest.onSocket' });
+  expect(opened[0]?.destroyed).toBe(true);
+  expect(agent.totalSocketCount).toBe(0);
   expect(hits).toEqual([]);
 });
 

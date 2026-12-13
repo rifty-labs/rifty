@@ -17,7 +17,7 @@
 export type PortHandler = (request: Request) => Promise<Response> | Response;
 export type PortRegistrationOwner = symbol;
 
-interface PortRegistration {
+export interface PortRegistration {
   readonly handler: PortHandler;
   readonly owner?: PortRegistrationOwner;
 }
@@ -48,6 +48,13 @@ export function unregisterPort(port: number): void {
   const owner = registrations.get(port)?.owner;
   registrations.delete(port);
   events.dispatchEvent(new CustomEvent('unregister', { detail: { port, owner } }));
+}
+
+// Preview bridges dispatch HTTP but cannot establish same-realm readiness.
+export const kPreviewBridge = Symbol('previewBridge');
+
+export function portRegistration(port: number): PortRegistration | undefined {
+  return registrations.get(port);
 }
 
 export function getHandler(port: number): PortHandler | null {

@@ -9,7 +9,7 @@
  * are not known to rifty: `undefined` (compat `http.md`).
  */
 import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
-import { type PortHandler, getHandler } from '../registry.ts';
+import { type PortRegistration, portRegistration } from '../registry.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -208,15 +208,15 @@ export class ClientSocket extends EventEmitter {
 
 /** A direct HTTP connect is to one registration, even if the port is rebound before dispatch. */
 export class DirectSocket extends ClientSocket {
-  readonly #handler: PortHandler;
-  constructor(handler: PortHandler) {
+  readonly #registration: PortRegistration;
+  constructor(registration: PortRegistration) {
     super();
-    this.#handler = handler;
+    this.#registration = registration;
     this.connecting = true;
   }
 
   ownsPort(port: number): boolean {
-    return getHandler(port) === this.#handler;
+    return portRegistration(port) === this.#registration;
   }
 
   write(..._args: unknown[]): never {

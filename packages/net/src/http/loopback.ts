@@ -1,4 +1,4 @@
-import { type PortHandler, getHandler } from '../registry.ts';
+import { type PortRegistration, portRegistration } from '../registry.ts';
 
 /** Loopback hosts: the realm's port registry is their whole network (ADR-0180). */
 const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '::1', '[::1]']);
@@ -25,7 +25,7 @@ export function isLoopbackHost(hostname: string): boolean {
 }
 
 type ClientRoute =
-  | { kind: 'local'; port: number; handler: PortHandler }
+  | { kind: 'local'; port: number; registration: PortRegistration }
   | { kind: 'refused'; address: string; port: number }
   | { kind: 'fetch' };
 
@@ -46,8 +46,8 @@ export function routeClientRequest(url: string): ClientRoute {
   if (parsed.protocol !== 'http:' || !isLoopbackHost(parsed.hostname)) return { kind: 'fetch' };
   const port = parsed.port === '' ? 80 : Number(parsed.port);
   if (!Number.isInteger(port)) return { kind: 'fetch' };
-  const handler = getHandler(port);
-  if (handler) return { kind: 'local', port, handler };
+  const registration = portRegistration(port);
+  if (registration) return { kind: 'local', port, registration };
   const address = parsed.hostname.includes(':') ? '::1' : '127.0.0.1';
   return { kind: 'refused', address, port };
 }
