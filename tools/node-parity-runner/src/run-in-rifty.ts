@@ -161,12 +161,13 @@ class CleanupStack {
   dispose(): void {
     if (this.#disposed) return;
     this.#disposed = true;
-    const errors: Error[] = [];
+    // Coercing a guest's thrown value can itself throw before restoration finishes.
+    const errors: unknown[] = [];
     while (this.#entries.length > 0) {
       try {
         this.#entries.pop()?.();
       } catch (error) {
-        errors.push(asError(error));
+        errors.push(error);
       }
     }
     if (errors.length === 1) throw errors[0];
@@ -185,11 +186,9 @@ function disposePreservingFailure(
   } catch (cleanupError) {
     if (failure === NO_FAILURE) throw cleanupError;
     const cleanupErrors =
-      cleanupError instanceof AggregateError
-        ? cleanupError.errors.map(asError)
-        : [asError(cleanupError)];
+      cleanupError instanceof AggregateError ? cleanupError.errors : [cleanupError];
     throw new AggregateError(
-      [asError(failure), ...cleanupErrors],
+      [failure, ...cleanupErrors],
       'parity case failed and cleanup also failed',
     );
   }

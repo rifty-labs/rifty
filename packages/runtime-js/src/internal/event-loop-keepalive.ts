@@ -138,11 +138,14 @@ export function timerRefs(): LoopRefs {
   return parityContext?.getStore() ?? parityHost ?? STATE.refs;
 }
 
-// The poll MessagePort predates the program. Carry the submitter across its delivery.
-export function bindParityTurn(run: () => void): () => void {
+// The poll port and nextTick queue are shared. Their drain can belong to a different run.
+export function bindParityTurn<A extends unknown[]>(
+  run: (...args: A) => void,
+): (...args: A) => void {
   const context = parityContext;
-  const owner = context?.getStore();
-  return context && owner ? () => context.run(owner, run) : run;
+  if (!context) return run;
+  const owner = timerRefs();
+  return (...args) => context.run(owner, () => reflectApplyPrimordial(run, undefined, args));
 }
 
 /** Test-only, in-process parity: timers outside the program still belong to the host. */

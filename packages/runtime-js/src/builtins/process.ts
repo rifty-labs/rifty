@@ -24,6 +24,7 @@ import {
 import { NotImplementedError } from '@riftydev/vfs';
 import {
   beginNodeEvalExplicitExit,
+  bindParityTurn,
   ref as refEventLoop,
   unref as unrefEventLoop,
 } from '../internal/event-loop-keepalive.ts';
@@ -167,7 +168,7 @@ function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
   if (isActiveProcessNodeExiting()) return;
-  nextTickQueue.push({ fn, args });
+  nextTickQueue.push({ fn: bindParityTurn(fn), args });
   ensureDrainScheduled();
 }
 

@@ -98,7 +98,10 @@ export function createTimerPromises(
       delay,
       true,
       ref,
-      detach,
+      (remove) => {
+        pending = 0;
+        detach(remove);
+      },
     );
     function onAbort() {
       cancel();

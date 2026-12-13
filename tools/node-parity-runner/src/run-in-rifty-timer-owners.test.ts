@@ -340,3 +340,36 @@ it('a microtask after child exit cannot reopen its promise timers', async () => 
     Reflect.deleteProperty(globalThis, '__lateChildTimers');
   }
 });
+
+it('retires buffered interval ticks with their timer', async () => {
+  const iterator = (await runInRifty({
+    kind: 'esm',
+    code: `
+      import { setInterval, setTimeout } from 'node:timers/promises';
+      const interval = setInterval(1, 'tick');
+      await interval.next();
+      await setTimeout(1);
+      throw interval;
+    `,
+  }).catch((error: unknown) => error)) as AsyncIterableIterator<string>;
+  const next = iterator.next().then(() => 'tick');
+  const turn = new Promise<string>((resolve) => setImmediate(() => resolve('turn')));
+  expect(await Promise.race([next, turn])).toBe('turn');
+});
+
+it('restores the host even when a timer disposer throws an unprintable value', async () => {
+  const before = Object.getOwnPropertyDescriptor(globalThis, 'setTimeout');
+  const failure = await runInRifty({
+    code: `
+      const {signal} = new AbortController();
+      signal.removeEventListener = () => { throw Object.create(null); };
+      require('node:timers/promises').setTimeout(60000, null, {signal, ref:false});
+      throw Error('entry');
+    `,
+  }).catch((error: unknown) => error);
+  expect(Object.getOwnPropertyDescriptor(globalThis, 'setTimeout')).toEqual(before);
+  expect(failure).toBeInstanceOf(AggregateError);
+  const [entry, disposal] = (failure as AggregateError).errors;
+  expect(entry.message).toBe('entry');
+  expect(Object.getPrototypeOf(disposal)).toBeNull();
+});
