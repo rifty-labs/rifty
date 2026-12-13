@@ -40,6 +40,7 @@ interface NodeReadable {
 interface OwnerExecSyncChild extends ProcessTerminalEventSource {
   readonly stdout: NodeReadable;
   readonly stderr: NodeReadable;
+  readonly inputError?: () => Error | null;
   /** Synchronous kernel teardown; returning certifies the worker is physically gone. */
   terminate(): void;
 }
@@ -56,8 +57,9 @@ const spawnOwnerExecSyncChild: OwnerExecSyncSpawn = ({ input, ...spec }, parentP
   if (handle.kind !== 'worker') {
     throw new Error('owner execSync runner expected a Worker process handle');
   }
-  endExecSyncInput(handle, input);
+  const inputError = endExecSyncInput(handle, input);
   return {
+    ...(inputError && { inputError }),
     stdout: handle.stdout(),
     stderr: handle.stderr(),
     on(event, listener) {
@@ -149,6 +151,11 @@ export function createOwnerExecSyncRunner(
         rejectResult(
           outcome.error instanceof Error ? outcome.error : new Error(String(outcome.error)),
         );
+        return;
+      }
+      const failure = child.inputError?.();
+      if (failure) {
+        rejectResult(failure);
         return;
       }
       queueMicrotask(() => {

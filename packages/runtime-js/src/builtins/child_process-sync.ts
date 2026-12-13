@@ -33,19 +33,15 @@ export function resolveExecSyncOptions(
   };
 }
 
-/** Only a private pipe consumes input. Snapshot views before the JSON ring loses their bounds. */
+/** Node validates input even when fd 0 will not consume it. */
 function stdinOptions({ stdio, input, encoding }: ExecSyncOptions) {
   const fd: unknown = typeof stdio === 'string' ? stdio : stdio?.[0];
-  if (fd === 'ignore') return {};
-  if (fd != null && fd !== 'pipe' && !(typeof fd === 'number' && fd < 0)) {
-    return { stdinBase64: null };
-  }
-  if (!input) return {};
-  let bytes: Uint8Array;
-  if (typeof input === 'string') bytes = Buffer.from(input, encoding as BufferEncoding);
-  else if (ArrayBuffer.isView(input)) {
+  let bytes: Uint8Array | undefined;
+  if (typeof input === 'string') {
+    if (input) bytes = Buffer.from(input, encoding as BufferEncoding);
+  } else if (ArrayBuffer.isView(input)) {
     bytes = new Uint8Array(input.buffer, input.byteOffset, input.byteLength);
-  } else {
+  } else if (input) {
     throw Object.assign(
       new TypeError(
         invalidArgTypeMessage(
@@ -57,7 +53,11 @@ function stdinOptions({ stdio, input, encoding }: ExecSyncOptions) {
       { code: 'ERR_INVALID_ARG_TYPE' },
     );
   }
-  return { stdinBase64: bytesToBase64(bytes) };
+  if (fd === 'ignore') return {};
+  if (fd != null && fd !== 'pipe' && !(typeof fd === 'number' && fd < 0)) {
+    return { stdinBase64: null };
+  }
+  return bytes ? { stdinBase64: bytesToBase64(bytes) } : {};
 }
 
 /**
@@ -100,7 +100,7 @@ export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | stri
     // Node's spawnSync: any `encoding` but `'buffer'` decodes stdout.
     // Node's spawnSync output is native: never the pool.
     const out = unpooledCopy(stdout);
-    const encoding = opts?.encoding;
+    const encoding = options.encoding;
     return encoding && encoding !== 'buffer' ? out.toString(encoding as BufferEncoding) : out;
   }
   throw new NotImplementedError(

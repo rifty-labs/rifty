@@ -45,9 +45,11 @@ console.log('caller', JSON.stringify(fs.readFileSync(0, 'utf8')));`,
   'input.cjs': `const fs = require('node:fs');
 const { execSync } = require('node:child_process');
 const backing = new Uint8Array([99,0,255,98]);
+let reads = 0;
 for (const opts of [
   {input:'A\\0Ω'},
   {input:'4100ff', encoding:'hex', stdio:'pipe'},
+  {input:'4100', get encoding() { return ++reads === 1 ? 'hex' : 'utf8'; }},
   {input:Buffer.from([0,255]), stdio:[null,'pipe','pipe']},
   {input:backing.subarray(1,3), stdio:['pipe','pipe','pipe']},
   {input:new DataView(backing.buffer,1,2)},
@@ -61,8 +63,12 @@ console.log('large ' + execSync('node bytes.cjs',{input}).equals(input));
 console.log('flow ' + execSync('node flow.cjs',{input}).equals(input));
 console.log(execSync('node close.cjs',{input}).toString());
 console.log(execSync('node skip.cjs',{input}).toString());
-try { execSync('node marker.cjs',{input:123}); }
-catch(e) { console.log(e.code, e.message); }
+for (const stdio of [undefined,'ignore','inherit',['ignore','pipe','pipe'],['inherit','pipe','pipe'],[0,'pipe','pipe']]) {
+  for (const opts of [{input:123},{input:'x',encoding:'buffer'}]) {
+    try { execSync('node marker.cjs',{...opts,stdio}); }
+    catch(e) { console.log(e.code, e.message); }
+  }
+}
 if (fs.existsSync('marker')) throw Error('invalid input launched a child');
 for (const stdin of ['inherit',0]) {
   console.log(execSync('node skip.cjs',{input:'unused',stdio:[stdin,'pipe','pipe']}).toString());
