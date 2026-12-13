@@ -11,6 +11,7 @@ import {
 import { NotImplementedError } from '@riftydev/io';
 import type { Vfs } from '@riftydev/vfs';
 import { assertProjectPath, toOwnerProjectPath } from '../project-file-boundary.ts';
+import { inspectPlaygroundScmSnapshot } from './playground-session-tools-transport.ts';
 
 export interface PlaygroundScmSupportedChange {
   readonly path: string;
@@ -62,6 +63,8 @@ export interface PlaygroundScmAuthority {
   readonly vfs: Vfs;
   readonly git: ReturnType<typeof makeGit>;
   readonly commitIdentity: GitIdentity;
+  /** The owner settles an applied mutation even if its derived read fails. */
+  readonly onMutationRefreshFailure?: (error: unknown) => void;
 }
 
 /** Select exact Git/VFS blobs from the public status code and semantic area. */
@@ -104,28 +107,6 @@ export function selectPlaygroundScmDiffSources(change: {
   return Object.freeze({
     original,
     modified: worktree === 'D' ? 'empty' : 'working',
-  });
-}
-
-function cloneIdentity(identity: GitIdentity): GitIdentity {
-  return Object.freeze({
-    name: identity.name,
-    email: identity.email,
-    timestamp: identity.timestamp,
-    timezoneOffset: identity.timezoneOffset,
-  });
-}
-
-function cloneLogEntry(entry: LogEntry): LogEntry {
-  const parents = [...entry.parents];
-  Object.freeze(parents);
-  return Object.freeze({
-    oid: entry.oid,
-    message: entry.message,
-    author: cloneIdentity(entry.author),
-    committer: cloneIdentity(entry.committer),
-    tree: entry.tree,
-    parents,
   });
 }
 
@@ -230,12 +211,11 @@ export async function createPlaygroundScmAdapter(
     ) {
       return readSnapshot();
     }
-    const snapshot: PlaygroundScmSnapshot = Object.freeze({
+    return inspectPlaygroundScmSnapshot({
       ...(branch === undefined ? {} : { branch }),
-      history: Object.freeze(history.map(cloneLogEntry)),
+      history,
       changes,
     });
-    return snapshot;
   };
 
   const publish = (snapshot: PlaygroundScmSnapshot): void => {
@@ -253,6 +233,15 @@ export async function createPlaygroundScmAdapter(
     const next = await readSnapshot(subtree);
     publish(next);
     return next;
+  };
+
+  const refreshAfterMutation = async (): Promise<void> => {
+    try {
+      await refresh();
+    } catch (error) {
+      if (!authority.onMutationRefreshFailure) throw error;
+      authority.onMutationRefreshFailure(error);
+    }
   };
 
   const checkedPath = (
@@ -371,7 +360,7 @@ export async function createPlaygroundScmAdapter(
       if (lines.length > 0 && lines.every((code) => code !== '??' && code[1] === 'D')) {
         await git.remove(relative);
       } else await git.add(relative);
-      await refresh();
+      await refreshAfterMutation();
     },
 
     async unstage(path) {
@@ -379,7 +368,7 @@ export async function createPlaygroundScmAdapter(
       assertSupportedPath(publicPath);
       await statusLines(relative);
       await git.unstage(relative);
-      await refresh();
+      await refreshAfterMutation();
     },
 
     async discard(path) {
@@ -389,7 +378,7 @@ export async function createPlaygroundScmAdapter(
         throw new Error(`Cannot discard untracked path ${path}`);
       }
       await git.checkout({ op: 'restore', pathspecs: [relative] });
-      await refresh();
+      await refreshAfterMutation();
     },
 
     async commit(message) {
@@ -401,7 +390,7 @@ export async function createPlaygroundScmAdapter(
         author: commitIdentity,
         committer: commitIdentity,
       });
-      await refresh();
+      await refreshAfterMutation();
       return oid;
     },
   };
