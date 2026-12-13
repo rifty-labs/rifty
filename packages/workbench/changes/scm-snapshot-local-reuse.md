@@ -1,0 +1,1 @@
+- Workbench validates SCM changes and history directly into frozen snapshots, avoiding an intermediate copy on each owner and page inspection.
