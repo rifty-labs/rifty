@@ -760,6 +760,8 @@ export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
     value: promisifiedExecFile,
   });
 
+  // TODO(backlog: runtime-js/child-process-fork-options-without-args): an options object or `null`
+  // as the 2nd argument throws; Node reads `fork(modulePath[, args][, options])`.
   function fork(modulePath: string, args: string[] = [], opts: SpawnOptions = {}): ChildProcess {
     const execArgv = forkExecArgv(opts.execArgv);
     return spawn('node', [modulePath, ...args], { ...opts, __fork: true, __execArgv: execArgv });

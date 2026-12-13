@@ -4,7 +4,7 @@ status: draft
 title: child_process.fork(modulePath, options) throws TypeError args is not iterable
 created: 2026-12-11
 why: Node accepts the 2-argument overload fork(modulePath, options) without an args array; rifty spreads args unconditionally so passing an options object as the second argument throws TypeError
-sources: [docs/public/compat/process.md]
+sources: [docs/public/compat/process.md, packages/runtime-js/src/builtins/child_process.ts]
 code: [packages/runtime-js/src/builtins/child_process.ts]
 ---
 
@@ -23,10 +23,24 @@ const c = require('node:child_process').fork('k.cjs', { silent: true });
 | Node v24.16.0 | returns `ChildProcess` (`typeof c.stdout === 'object'`) |
 | rifty (in-process) | throws `TypeError: args is not iterable` |
 
-With an explicit empty array (`fork('k.cjs', [], { silent: true })`), rifty spawns and returns a `core` `stdout`/`stderr`/`stdin`. Cause: `packages/runtime-js/src/builtins/child_process.ts:725-732` types `args: string[] = []` and executes `spawn('node', [modulePath, ...args], ...)` without checking whether the second argument is an options object (`!Array.isArray(args)`).
+With `fork('k.cjs', [], { silent: true })`, rifty returns core stdin, stdout and stderr.
+The #763 review independently reproduced the two-argument failure in a Workbench
+`node -e` child using `fork(path, { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })`.
+On Node the child sent `typeof process.stdout.fd` (`number`), disconnected and exited 0.
+The #763 fixture uses `fork(path, [], opts)` in `tests/browser-unit/fixtures/exit-output-seal-programs.ts`.
 
-Compat: `docs/public/compat/process.md` (`Child stdio and fork IPC` ⚠️). Dedup: searched `docs/backlog/`, `docs/adr/`, `docs/process/traps.md` (`runtime-js/coi-fork-ipc-hang` covers COI IPC hang; ADR-0449 covers `execArgv` ceilings; no item covers the 2-arg `fork(modulePath, options)` signature).
+The `fork` marker in `child_process.ts` points here. Spreading `[modulePath, ...args]`
+throws for options and `null` and splits a string into arguments (code read).
+Node v24.16.0 checked with a child reporting its argv and disconnecting over IPC.
+Options alone and an explicit `[]`, `null` or `undefined` before options all gave an empty
+argument list and exit 0. The string `'abc'` threw `ERR_INVALID_ARG_TYPE`.
+
+See `docs/public/compat/process.md` (Child stdio and fork IPC ⚠️). The two-argument
+overload is absent from the recursive fork row. The #769 search of backlog, ADRs and
+traps found separate issues for COI IPC hangs and `execArgv` (ADR-0449).
 
 ## Next
 
-Owner runtime-js. Trigger: a guest calling `child_process.fork(modulePath, options)` without `args`. RED first: parity case covering `fork(path, { silent: true })` (and `fork(path, null/undefined, opts)`) against live Node v24.16.0.
+Owner runtime-js. A guest passing options without an args array triggers this gap.
+Add failing parity cases first for the options, null and string forms, with explicit
+empty-array and undefined controls, against live Node.

@@ -76,6 +76,7 @@ import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborte
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -682,6 +683,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerSyncWaitPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
+  ...exitOutputSealPrograms,
   ...workerTerminateCutPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
@@ -1306,6 +1308,7 @@ const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
       : [],
   ),
   ...workerErrorInvariants,
+  ...exitOutputSealInvariants,
 ]);
 function invariantOf(program: NodeFileProgram): Invariant {
   const invariant = nodeFileInvariants.get(program.name);

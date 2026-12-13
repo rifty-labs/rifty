@@ -13,8 +13,14 @@ import {
 } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
-import { dispatchUncaughtException, forgetNodeProcessFatal } from './process-lifecycle-events.ts';
-import { NodeProcess, resetNodeProcessExit } from './process.ts';
+import {
+  dispatchUncaughtException,
+  dispatchUnhandledRejection,
+  exitNodeProcessNaturally,
+  forgetNodeProcessFatal,
+  terminateFatal,
+} from './process-lifecycle-events.ts';
+import { NodeProcess, resetNodeProcessExit, riftyProcess } from './process.ts';
 import { setTimeout as riftySetTimeout } from './timers.ts';
 
 // ADR-0445 fault rows (observable-order): `exit()` re-entered from an `'exit'`
@@ -33,15 +39,28 @@ afterEach(() => {
   });
 });
 
-function processWithControl(awaitTermination?: () => never): {
+function processWithControl(
+  awaitTermination?: () => never,
+  sealOutput?: () => void,
+): {
   readonly process: ReturnType<typeof installNodeProcessShim>;
   readonly frames: unknown[];
+  flush(): Promise<void>;
   readonly stderr: string[];
 } {
   const ipc = new MessageChannel();
   const frames: unknown[] = [];
   const stderr: string[] = [];
-  ipc.port2.onmessage = (event) => frames.push(event.data);
+  let flushed: (() => void) | undefined;
+  ipc.port2.onmessage = (event) => {
+    if (event.data === 'flush') flushed?.();
+    else frames.push(event.data);
+  };
+  const flush = () =>
+    new Promise<void>((resolve) => {
+      flushed = resolve;
+      ipc.port1.postMessage('flush');
+    });
   ipc.port2.start();
   const spec: KernelProcessSpec = {
     pid: 2,
@@ -60,8 +79,9 @@ function processWithControl(awaitTermination?: () => never): {
       ipc: ipc.port1,
     },
     ...(awaitTermination === undefined ? {} : { awaitTermination }),
+    ...(sealOutput === undefined ? {} : { sealOutput }),
   };
-  return { process: installNodeProcessShim(spec), frames, stderr };
+  return { process: installNodeProcessShim(spec), frames, stderr, flush };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
@@ -69,6 +89,185 @@ const exitSignal = (exitCode: number) =>
   expect.objectContaining({ code: 'RIFTY_PROCESS_EXIT', exitCode });
 
 describe('process.exit re-entry (ADR-0445)', () => {
+  // The synchronous listener can still end the process. A job queued there cannot
+  // take the terminal between dispatch and the entry host's report.
+  for (const route of ['exit', 'reallyExit', 'nested', 'tick', 'exitCode'] as const) {
+    it(`a begun fatal keeps its report across ${route}`, async () => {
+      const error = new Error('first');
+      let seals = 0;
+      const { process, frames, stderr, flush } = processWithControl(undefined, () => {
+        seals++;
+      });
+      let job: Promise<void> | undefined;
+      process.once('exit', () => {
+        if (route === 'nested') return process.exit(0);
+        if (route === 'tick') return process.nextTick(() => process.exit(0));
+        job = Promise.resolve().then(() => {
+          if (route === 'exitCode') {
+            process.exitCode = 0;
+            return;
+          }
+          const end = () =>
+            route === 'exit'
+              ? process.exit(0)
+              : Reflect.apply(Reflect.get(process, 'reallyExit'), process, [0]);
+          expect(end).toThrow(exitSignal(0));
+        });
+      });
+      expect(dispatchUncaughtException(error, 'uncaughtException').kind).toBe(
+        route === 'nested' ? 'exited' : 'unhandled',
+      );
+      await job;
+      const status = route === 'nested' ? 0 : 1;
+      const terminal = terminateFatal(error);
+      await flush();
+      expect(terminal).toMatchObject({ exitCode: status });
+      expect(seals).toBe(Number(route === 'nested'));
+      expect(frames).toEqual([{ kind: 'control:self-exit', code: status }]);
+      if (route === 'nested') expect(stderr).toEqual([]);
+      else expect(stderr.join('').split('Error: first')).toHaveLength(2);
+    });
+  }
+
+  for (const mode of ['nested-exit', 'nested-reallyExit', 'queued-exit', 'ordinary'] as const) {
+    it(`realm error trap with ${mode} in fatal exit listener`, async () => {
+      let seals = 0;
+      const { process, frames, flush } = processWithControl(undefined, () => {
+        seals++;
+      });
+      const realm = new EventTarget();
+      installUnhandledErrorTrap(
+        realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0],
+      );
+      let queued: Promise<void> | undefined;
+      process.once('exit', () => {
+        if (mode === 'nested-exit') process.exit(0);
+        if (mode === 'nested-reallyExit')
+          Reflect.apply(Reflect.get(process, 'reallyExit'), process, [0]);
+        if (mode === 'queued-exit') {
+          queued = Promise.resolve().then(() => {
+            expect(() => process.exit(0)).toThrow(exitSignal(0));
+          });
+        }
+      });
+      const event = Object.assign(new Event('error', { cancelable: true }), {
+        error: new Error('timer'),
+      });
+      realm.dispatchEvent(event);
+      await queued;
+      await flush();
+      const nested = mode === 'nested-exit' || mode === 'nested-reallyExit';
+      expect(event.defaultPrevented).toBe(nested);
+      expect(seals).toBe(Number(nested));
+      expect(frames).toEqual(nested ? [{ kind: 'control:self-exit', code: 0 }] : []);
+    });
+  }
+
+  it('a canceled realm report leaves a queued real exit free to seal', async () => {
+    let seals = 0;
+    const { process, frames, flush } = processWithControl(undefined, () => {
+      seals++;
+    });
+    const realm = new EventTarget();
+    installUnhandledErrorTrap(realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0]);
+    realm.addEventListener('error', (e) => e.preventDefault());
+    const end = Promise.resolve().then(() => process.exit(3));
+    realm.dispatchEvent(
+      Object.assign(new Event('error', { cancelable: true }), { error: new Error('canceled') }),
+    );
+    await expect(end).rejects.toMatchObject({ exitCode: 3 });
+    await flush();
+    expect(seals).toBe(1);
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
+  });
+
+  for (const ended of [true, false]) {
+    it(`a tick replacing global process uses the installed process, ended=${ended}`, async () => {
+      const { process } = processWithControl(undefined, () => {});
+      const seen: string[] = [];
+      const fallback = () => seen.push('singleton');
+      riftyProcess.on('uncaughtException', fallback);
+      process.on('uncaughtException', () => seen.push('installed'));
+      try {
+        process.nextTick(() => {
+          Reflect.set(globalThis, 'process', {});
+          throw new Error('late');
+        });
+        if (ended) expect(() => process.exit(3)).toThrow(exitSignal(3));
+        await Promise.resolve();
+      } finally {
+        Reflect.set(globalThis, 'process', process);
+        riftyProcess.off('uncaughtException', fallback);
+      }
+      expect(seen).toEqual(ended ? [] : ['installed']);
+    });
+  }
+
+  it.each(['throw', 'rejection'])(
+    'a queued %s cannot report through a sealed explicit exit',
+    (route) => {
+      let seals = 0;
+      const { process } = processWithControl(undefined, () => {
+        seals++;
+      });
+      const seen: unknown[] = [];
+      process.on('uncaughtExceptionMonitor', (error: unknown) => seen.push(error));
+      expect(() => process.exit(3)).toThrow(exitSignal(3));
+      expect(() => process.exit(4)).toThrow(exitSignal(4));
+      const late = new Error('late');
+      const canceled =
+        route === 'throw'
+          ? handleRealmUncaughtError(late)
+          : handleRealmUnhandledRejection(late, Promise.resolve());
+      expect(canceled).toBe(true);
+      expect(seen).toEqual([]);
+      expect(seals).toBe(1);
+      expect(process.exitCode).toBe(4);
+    },
+  );
+
+  for (const end of [
+    'natural',
+    'listener threw',
+    'reallyExit overridden',
+    'before exit',
+  ] as const) {
+    it.each(['throw', 'rejection'])(
+      `delivers a %s with no committed explicit end: ${end}`,
+      (route) => {
+        let seals = 0;
+        const { process } = processWithControl(undefined, () => {
+          seals++;
+        });
+        if (end === 'natural')
+          expect(() => exitNodeProcessNaturally(process)).toThrow(exitSignal(0));
+        if (end === 'listener threw') {
+          process.once('exit', () => {
+            throw new Error('called off');
+          });
+          expect(() => process.exit(3)).toThrow('called off');
+        }
+        if (end === 'reallyExit overridden') {
+          Object.defineProperty(process, 'reallyExit', { value: () => {} });
+          process.exit(3);
+        }
+        const late = new Error('late');
+        const report =
+          route === 'throw'
+            ? dispatchUncaughtException(late, 'uncaughtException')
+            : dispatchUnhandledRejection(late, Promise.resolve());
+        expect(report).toEqual({ kind: 'unhandled', error: late });
+        expect(seals).toBe(0);
+        if (end === 'before exit') {
+          expect(() => process.exit(3)).toThrow(exitSignal(3));
+          // The fatal was already dispatched. This explicit request cannot seal off its report.
+          expect(seals).toBe(0);
+          expect(terminateFatal(late)).toMatchObject({ exitCode: 1 });
+        }
+      },
+    );
+  }
+
   it('a later exit() after the first terminal neither re-emits exit nor re-requests exit', async () => {
     const { process, frames } = processWithControl();
     const seen: unknown[] = [];
@@ -140,6 +339,147 @@ describe('realm exit mark (ADR-0548)', () => {
     expect(() => process.exit(3)).toThrow(exitSignal(3));
     expect(seen).toEqual([false]);
   });
+
+  for (const mode of ['exit', 'reallyExit', 'cancel-only'] as const) {
+    it(`canceled realm report followed by ${mode} keeps realm exiting state consistent`, async () => {
+      markRealmExiting(false);
+      let seals = 0;
+      const { process, frames, flush } = processWithControl(park, () => {
+        seals++;
+      });
+      const realm = new EventTarget();
+      installUnhandledErrorTrap(
+        realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0],
+      );
+      let calledOff = 0;
+      realm.addEventListener('error', (event) => {
+        event.preventDefault();
+        // Track whether realm shutdown is ever temporarily called off after the report begins.
+        expect(realmExiting()).toBe(true);
+        (
+          (globalThis as Record<string, unknown>).__riftyRealmExit__ as {
+            defer(end: () => void): void;
+          }
+        ).defer(() => {
+          calledOff++;
+        });
+      });
+      const queued =
+        mode === 'cancel-only'
+          ? Promise.resolve()
+          : Promise.resolve().then(() => {
+              if (mode === 'exit') process.exit(3);
+              else Reflect.apply(Reflect.get(process, 'reallyExit'), process, [3]);
+            });
+      realm.dispatchEvent(
+        Object.assign(new Event('error', { cancelable: true }), { error: new Error('canceled') }),
+      );
+      if (mode === 'cancel-only') {
+        await queued;
+        await Promise.resolve();
+        await flush();
+        expect(seals).toBe(0);
+        expect(frames).toEqual([]);
+        expect(calledOff).toBe(1);
+        expect(realmExiting()).toBe(false);
+      } else {
+        await expect(queued).rejects.toThrow('parked');
+        await Promise.resolve();
+        await flush();
+        expect(seals).toBe(1);
+        expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
+        expect(calledOff).toBe(0);
+        expect(realmExiting()).toBe(true);
+      }
+    });
+  }
+
+  for (const method of ['exit', 'reallyExit'] as const) {
+    for (const ordering of [
+      'cancel-after-exit',
+      'second-listener-cancel',
+      'cancel-after-two-exits',
+      'cancel-between-two-exits',
+      'mutated-exitCode',
+      'cancel-before-exit',
+      'uncanceled-after-exit',
+    ] as const) {
+      it(`same-dispatch ${method} with ${ordering} settles against final cancellation`, async () => {
+        markRealmExiting(false);
+        let seals = 0;
+        const noOpPark = (() => {}) as unknown as () => never;
+        const { process, frames, flush } = processWithControl(noOpPark, () => {
+          seals++;
+        });
+        const realm = new EventTarget();
+        installUnhandledErrorTrap(
+          realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0],
+        );
+        const invoke = (code: number) => {
+          if (method === 'exit') process.exit(code);
+          else Reflect.apply(Reflect.get(process, 'reallyExit'), process, [code]);
+        };
+        let calledOff = 0;
+        realm.addEventListener('error', (event) => {
+          expect(realmExiting()).toBe(true);
+          (
+            (globalThis as Record<string, unknown>).__riftyRealmExit__ as {
+              defer(end: () => void): void;
+            }
+          ).defer(() => {
+            calledOff++;
+          });
+          if (ordering === 'cancel-before-exit') {
+            event.preventDefault();
+            expect(() => invoke(3)).toThrow(exitSignal(3));
+            return;
+          }
+          let caught: unknown;
+          try {
+            invoke(3);
+          } catch (error) {
+            caught = error;
+          }
+          expect(caught).toEqual(exitSignal(3));
+          if (ordering === 'mutated-exitCode') {
+            (caught as { exitCode: number }).exitCode = 9;
+          }
+          if (ordering === 'cancel-after-two-exits') {
+            expect(() => invoke(9)).toThrow(exitSignal(9));
+          }
+          if (
+            ordering === 'cancel-after-exit' ||
+            ordering === 'cancel-after-two-exits' ||
+            ordering === 'cancel-between-two-exits' ||
+            ordering === 'mutated-exitCode'
+          ) {
+            event.preventDefault();
+          }
+          if (ordering === 'cancel-between-two-exits') {
+            expect(() => invoke(9)).toThrow(exitSignal(9));
+          }
+        });
+        if (ordering === 'second-listener-cancel') {
+          realm.addEventListener('error', (event) => event.preventDefault());
+        }
+        realm.dispatchEvent(
+          Object.assign(new Event('error', { cancelable: true }), { error: new Error('first') }),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+        await flush();
+        expect(calledOff).toBe(0);
+        expect(realmExiting()).toBe(true);
+        if (ordering === 'uncanceled-after-exit') {
+          expect(seals).toBe(0);
+          expect(frames).toEqual([]);
+        } else {
+          expect(seals).toBe(1);
+          expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
+        }
+      });
+    }
+  }
 });
 
 describe('fatal unhandled rejection (ADR-0445)', () => {

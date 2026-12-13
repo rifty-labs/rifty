@@ -1,0 +1,3 @@
+- Worker entry: the process spec carries `sealOutput`. The runtime calls it at an explicit `exit()` to seal the child's output before the parent cuts it.
+- A Worker's uncaught error delivers committed output before its diagnostic, including after a descendant timeout warning or when the last chunk has already scheduled the exit.
+- First SIGKILL and escalation preserve committed stdout and stderr in order. A stop requested during descendant settlement takes effect when that barrier opens. Only an outstanding wait can warn on timeout. Owner retirement also stops a stranded first cut. The first accepted status stands. A released nested Worker can finish an admitted write until physical termination.

@@ -39,6 +39,7 @@ import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import {
   type UncaughtOrigin,
+  completeNodeProcessFatal,
   dispatchUncaughtException,
   fatalReportText,
   forgetNodeProcessFatal,
@@ -67,7 +68,7 @@ function publishMainModule(module: object): void {
 interface NodeEvalTerminalProcess {
   writeStdout(chunk: string): void;
   writeStderr(chunk: string): void;
-  exit(code: number): unknown;
+  terminateFatal(reason: unknown): unknown;
 }
 
 function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
@@ -102,8 +103,10 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
     writeStderr(chunk) {
       reflectApplyPrimordial(writeStderr, stderr, [chunk]);
     },
-    exit(code) {
-      return reflectApplyPrimordial(exit, process, [code]);
+    terminateFatal(reason) {
+      const completed = completeNodeProcessFatal(process, reason);
+      if (completed !== null) return completed;
+      return reflectApplyPrimordial(exit, process, [1]);
     },
   };
 }
@@ -301,7 +304,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
             : `${reason instanceof Error ? (reason.stack ?? `${reason.name}: ${reason.message}`) : String(reason)}\n`,
         );
         try {
-          const returned = terminalProcess.exit(1);
+          const returned = terminalProcess.terminateFatal(reason);
+          if (isRiftyProcessExit(returned)) return returned;
           throw new Error(`node eval process.exit(1) returned ${String(returned)}`);
         } catch (error) {
           if (isRiftyProcessExit(error)) return error;
