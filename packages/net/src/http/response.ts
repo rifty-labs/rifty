@@ -48,9 +48,12 @@ export class ServerResponse extends EventEmitter {
   private resolveResp!: (res: Response | Error) => void;
   private readonly responsePromise: Promise<Response | Error>;
   private detach?: () => void;
+  declare readonly [bindRequest]: (request: Request) => void;
 
   constructor() {
     super();
+    // As in ClientRequest, computed class keys would retain io in the SDK entry.
+    this[bindRequest] = this.#bindRequest;
     this.body = new ReadableStream<Uint8Array>(
       {
         start: (controller) => {
@@ -72,7 +75,7 @@ export class ServerResponse extends EventEmitter {
     this.once('finish', () => this.scheduleClose());
   }
 
-  [bindRequest](request: Request): void {
+  #bindRequest(request: Request): void {
     this.noBody = request.method === 'HEAD';
     const signal = request.signal;
     const disconnect = (): void => {

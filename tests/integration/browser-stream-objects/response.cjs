@@ -88,9 +88,11 @@ async function pressure(pause) {
 
 async function disconnect() {
   let sent = 0;
+  let response;
   const events = [];
   const closed = new Promise((resolve) => {
     serve = (res) => {
+      response = res;
       const source = new Readable({
         read() {
           this.push(sent++ < count ? tgz : null);
@@ -113,6 +115,18 @@ async function disconnect() {
   res.destroy();
   await closed;
   await next;
+  // A handler can finish preparing a stream after its client has left.
+  try {
+    pipeline(Readable.from(['late']), response, () => events.push('late callback'));
+  } catch (error) {
+    events.push(error.code);
+  }
+  await require('node:stream/promises')
+    .pipeline(Readable.from(['late']), response)
+    .then(
+      () => events.push('late success'),
+      (error) => events.push(error.code),
+    );
   console.log(`DROP ${JSON.stringify(events)}`);
 }
 
@@ -133,25 +147,31 @@ async function head() {
 
 // An early reply must release a completely ignored upload without stealing a paused one.
 async function upload(mode) {
+  const discard = ['ignored', 'bare', 'pause-first'].includes(mode);
   const hash = createHash('sha256');
   const expected = createHash('sha256');
   let request;
   let received = 0;
+  const collect = (chunk) => {
+    hash.update(chunk);
+    received++;
+  };
+  const hold = () => {};
   const ended = new Promise((resolve) => {
     serve = (res, req) => {
       request = req;
       req.on('end', () => resolve());
-      if (mode !== 'ignored') {
-        req.on('data', (chunk) => {
-          hash.update(chunk);
-          if (received++ === 0 && mode === 'partial') {
-            req.pause();
-            res.end('ok');
-          }
+      if (mode === 'bare' || mode === 'pause-first') req.pause();
+      if (mode === 'readable') req.on('readable', hold);
+      else if (mode === 'resumed') req.resume().pause();
+      else if (!discard || mode === 'pause-first') req.on('data', collect);
+      if (mode === 'paused') req.pause();
+      if (mode === 'partial') {
+        req.once('data', () => {
+          req.pause();
+          res.end('ok');
         });
-        if (mode === 'paused') req.pause();
-      }
-      if (mode !== 'partial') res.end('ok');
+      } else res.end('ok');
     };
   });
   const reply = new Promise((resolve, reject) => {
@@ -160,7 +180,7 @@ async function upload(mode) {
     const pump = () => {
       while (sent < 16) {
         const chunk = Buffer.alloc(16384, ++sent);
-        if (mode !== 'ignored') expected.update(chunk);
+        if (!discard) expected.update(chunk);
         if (!req.write(chunk)) return req.once('drain', pump);
       }
       req.end();
@@ -169,9 +189,12 @@ async function upload(mode) {
   });
   const next = probe('/next');
   await read(await reply);
-  if (mode === 'paused' || mode === 'partial') {
+  if (!discard && mode !== 'active') {
     await probe();
-    if (received !== (mode === 'paused' ? 0 : 1)) throw Error('read while paused');
+    if (request.readableEnded || received !== (mode === 'partial' ? 1 : 0))
+      throw Error('read while paused');
+    if (mode === 'readable') request.removeListener('readable', hold);
+    if (mode === 'readable' || mode === 'resumed') request.on('data', collect);
     request.resume();
   }
   await Promise.all([ended, next]);
@@ -184,7 +207,17 @@ server.listen(0, '127.0.0.1', async () => {
     await pressure(true);
     await disconnect();
     await head();
-    for (const mode of ['active', 'paused', 'partial', 'ignored']) await upload(mode);
+    for (const mode of [
+      'active',
+      'paused',
+      'partial',
+      'ignored',
+      'readable',
+      'resumed',
+      'bare',
+      'pause-first',
+    ])
+      await upload(mode);
     console.log('FLOW done');
   } finally {
     agent.destroy();

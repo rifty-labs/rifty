@@ -167,6 +167,8 @@ describe('ServerResponse — response body pressure', () => {
       res.on('finish', () => events.push('finish'));
       res.on('close', () => {
         events.push('close');
+        const cleanup = finished(res, () => events.push('cancelled'));
+        cleanup();
         finished(res, record);
         events.push('registered');
       });

@@ -7,6 +7,38 @@ import { Transform } from './transform.ts';
 import { Writable } from './writable.ts';
 
 describe('pipeline()', () => {
+  it('refuses a closed destination or intermediate before piping, but admits a closed source', async () => {
+    const source = Readable.from(['payload']);
+    const middle = new Transform({
+      transform(chunk, _enc, cb) {
+        cb(null, chunk);
+      },
+    });
+    const sink = new Writable({
+      write(_c, _e, cb) {
+        cb();
+      },
+    });
+    const error = { code: 'ERR_STREAM_UNABLE_TO_PIPE' };
+    middle.destroy();
+    expect(() => pipeline(source, middle, sink, () => {})).toThrowError(
+      expect.objectContaining(error),
+    );
+    await expect(pipelinePromise(source, middle, sink)).rejects.toMatchObject(error);
+    sink.destroy();
+    expect(() => pipeline(source, sink, () => {})).toThrowError(expect.objectContaining(error));
+    await expect(pipelinePromise(source, sink)).rejects.toMatchObject(error);
+    expect(source.listenerCount('data')).toBe(0);
+    source.destroy();
+    const open = new Writable({
+      write(_c, _e, cb) {
+        cb();
+      },
+    });
+    expect(pipeline(source, open, () => {})).toBe(open);
+    open.destroy();
+  });
+
   it('chains Readable -> Transform -> Writable end-to-end', async () => {
     const src = Readable.from(['a', 'b', 'c']);
     const upper = new Transform({

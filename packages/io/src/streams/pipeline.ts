@@ -28,6 +28,8 @@ import type { Writable } from './writable.ts';
  * optional so a sink-only stage need not pretend to expose `pipe`.
  */
 interface PipelineStage extends EventEmitter {
+  closed?: boolean;
+  destroyed?: boolean;
   destroy?(err?: Error): unknown;
   pipe?(dest: PipelineStage): unknown;
   write?(chunk: unknown, ...rest: unknown[]): unknown;
@@ -149,6 +151,14 @@ function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
       throw new TypeError(
         `pipeline: argument must be a stream (index ${i} received a non-stream value)`,
       );
+    }
+    // pipeline.js:263 checks the next stage, never the source. Refuse
+    // before installing listeners: a past close cannot wake the pipe.
+    const next = streams[i + 1] as PipelineStage | undefined;
+    if (next?.closed || next?.destroyed) {
+      throw Object.assign(new Error('Cannot pipe to a closed or destroyed stream'), {
+        code: 'ERR_STREAM_UNABLE_TO_PIPE',
+      });
     }
   }
   const chain = streams as (Readable | Writable)[];
@@ -280,9 +290,9 @@ export function finished(stream: EventEmitter, ...rest: unknown[]): Promise<void
   // Node's callback form throws at the call; its promise rejects.
   if (invalid !== null && cb !== undefined) throw invalid;
   const listeners: [string, (err?: unknown) => void][] = [];
+  let done = false;
   const promise = new Promise<void>((resolve, reject) => {
     if (invalid !== null) throw invalid;
-    let done = false;
     const finish = (err?: Error): void => {
       if (done) return;
       done = true;
@@ -300,7 +310,7 @@ export function finished(stream: EventEmitter, ...rest: unknown[]): Promise<void
     };
     // streams/utils.js willEmitClose: only ServerResponse promises close
     // without a state bag. A legacy sink may keep its resource open.
-    const response = stream as PipelineStage & { writeHead?: unknown; closed?: boolean };
+    const response = stream as PipelineStage & { writeHead?: unknown };
     const waitsForClose =
       typeof response.writeHead === 'function' &&
       typeof response.closed === 'boolean' &&
@@ -327,6 +337,7 @@ export function finished(stream: EventEmitter, ...rest: unknown[]): Promise<void
   });
   if (cb === undefined) return promise;
   return () => {
+    done = true;
     for (const [event, listener] of listeners) stream.removeListener(event, listener);
   };
 }

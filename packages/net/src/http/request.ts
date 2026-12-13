@@ -9,7 +9,14 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { EventEmitter, NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
+import {
+  EventEmitter,
+  NotImplementedError,
+  Readable,
+  deferTick,
+  isDisturbed,
+  unpooledCopy,
+} from '@riftydev/io';
 import type { ClientSocket } from './client-socket.ts';
 
 /**
@@ -238,11 +245,19 @@ export class IncomingMessage extends Readable {
   httpVersion = '1.1';
   socket: IncomingMessageSocket = makeSocket();
   _consuming = false;
-  [demand]: (() => void) | undefined;
+  declare [demand]: (() => void) | undefined;
   override _read(): void {
     this._consuming = true;
     this[demand]?.();
   }
+
+  override pause(): this {
+    // Node's scheduled resume still calls read(0) after pause. Our flow
+    // tick skips it, so remember that demand before pause clears flowing.
+    if (this._readableState.flowing) this._consuming = true;
+    return super.pause();
+  }
+
   constructor(request: Request | IncomingMessageInit) {
     super({ objectMode: false });
     const init = isIncomingMessageInit(request)
@@ -280,6 +295,19 @@ export class IncomingMessage extends Readable {
       },
     });
   }
+}
+
+/** _http_server.js resOnFinish: pause alone never requested a byte. */
+export function dumpUnreadRequest(req: IncomingMessage): void {
+  if (
+    req._consuming ||
+    req._readableState.flowing ||
+    isDisturbed(req) ||
+    req.listenerCount('readable')
+  )
+    return;
+  req.removeAllListeners('data');
+  req.resume();
 }
 
 /** What a client response shares with its `ClientRequest` (`client-request.ts`). */
@@ -366,7 +394,7 @@ export class IncomingMessageFromFetch extends Readable {
   _dumped = false;
   readonly #link: ClientResponseLink | undefined;
   #trailers: Record<string, string> | undefined;
-  [demand]: (() => void) | undefined;
+  declare [demand]: (() => void) | undefined;
   override _read(): void {
     this[demand]?.();
   }
