@@ -1,4 +1,11 @@
-import { Buffer, NotImplementedError, Readable, finished, pipeline } from '@riftydev/io';
+import {
+  Buffer,
+  EventEmitter,
+  NotImplementedError,
+  Readable,
+  finished,
+  pipeline,
+} from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { IncomingMessageFromFetch } from './request.ts';
 import { ServerResponse } from './response.ts';
@@ -327,6 +334,73 @@ describe('ServerResponse — header introspection (backlog net/http-server-intro
 });
 
 describe('ServerResponse — pipe sink for Readable.fromWeb', () => {
+  it('waits for an already full response to drain before the first piped chunk', async () => {
+    const res = new ServerResponse();
+    const events: string[] = [];
+    expect(res.write(Buffer.alloc(65536, 1))).toBe(false);
+    res.once('drain', () => events.push('drain'));
+    const src = Readable.from([Buffer.alloc(262144, 2)]);
+    src.pipe(res);
+    src.on('data', () => events.push('data'));
+    const body = await res.toResponse();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(res.writableLength).toBe(65536);
+    expect(events).toEqual([]);
+    const bytes = new Uint8Array(await body.arrayBuffer());
+    expect(events).toEqual(['drain', 'data']);
+    expect(bytes.length).toBe(327680);
+    expect(bytes[65535]).toBe(1);
+    expect(bytes[65536]).toBe(2);
+  });
+
+  it('releases initial pressure on detach, leaving the other response in control', async () => {
+    const a = new ServerResponse();
+    const b = new ServerResponse();
+    expect(a.write(Buffer.alloc(65536))).toBe(false);
+    expect(b.write(Buffer.alloc(65536))).toBe(false);
+    const src = new Readable({ read() {} });
+    src.pipe(a);
+    src.pipe(b);
+    src.push('tail');
+    src.push(null);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(src.readableLength).toBe(4);
+    src.unpipe(a);
+    expect(a.listenerCount('drain')).toBe(0);
+    a.end();
+    expect((await (await a.toResponse()).arrayBuffer()).byteLength).toBe(65536);
+    expect(src.readableLength).toBe(4);
+    const reader = (await b.toResponse()).body!.getReader();
+    expect((await reader.read()).value).toHaveLength(65536);
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('tail');
+    expect((await reader.read()).done).toBe(true);
+  });
+
+  it('resumes a plain sink without a pressure flag when a full response disconnects', async () => {
+    class TextSink extends EventEmitter {
+      text = '';
+      write(chunk: unknown) {
+        this.text += String(chunk);
+        return true;
+      }
+      end() {
+        this.emit('finish');
+      }
+    }
+    const sink = new TextSink();
+    const done = new Promise<void>((resolve) => sink.once('finish', () => resolve()));
+    const res = new ServerResponse();
+    expect(res.write(Buffer.alloc(65536))).toBe(false);
+    const src = Readable.from(['one', 'two']);
+    src.pipe(sink);
+    src.pipe(res);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(sink.text).toBe('');
+    res.destroy();
+    await done;
+    expect(sink.text).toBe('onetwo');
+  });
+
   it('keeps the other pipe live and pauses only on last removal, ignoring stale drains', async () => {
     const src = new Readable({ read() {} });
     const first = new ServerResponse();

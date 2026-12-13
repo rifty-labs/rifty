@@ -252,6 +252,7 @@ function takeAll(state: ReadableState, pooled: boolean): unknown {
  * readable.ts would invert the dep). The duck-type matches Node's pipe API.
  */
 interface PipeableWritable extends EventEmitter {
+  readonly writableNeedDrain?: boolean;
   write(chunk: unknown): boolean | Promise<boolean>;
   end(): unknown;
   emit: EventEmitter['emit'];
@@ -784,12 +785,15 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       cleanup.waiting = false;
       if (!blocked()) this.resume();
     };
-    const onData = (chunk: unknown): void => {
-      const writeResult = dest.write(chunk);
+    const pauseForDrain = (): void => {
       if (pipes.get(dest) !== cleanup) return;
-      if (writeResult !== false && !isPromiseLike(writeResult)) return;
       cleanup.waiting = true;
       this.pause();
+    };
+    const onData = (chunk: unknown): void => {
+      const writeResult = dest.write(chunk);
+      if (writeResult !== false && !isPromiseLike(writeResult)) return;
+      pauseForDrain();
       if (writeResult !== false) {
         void writeResult.then(onDrain, (err) => {
           // Surface to dest, then tear the source down — otherwise it stays
@@ -833,7 +837,8 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     dest.on('finish', onDestinationDone);
     dest.on('close', onDestinationDone);
     pipes.set(dest, cleanup);
-    if (this._readableState.flowing === false && !blocked()) this.resume();
+    if (dest.writableNeedDrain === true) pauseForDrain();
+    else if (this._readableState.flowing === false && !blocked()) this.resume();
     return dest;
   }
 
