@@ -193,13 +193,7 @@ async function pipeBodyStream(
   try {
     while (!target.destroyed) {
       const { done, value } = await reader.read();
-      if (done) break;
-      // destroy() sets the flag before emitting close. A fulfilled read
-      // can win that race and detach the listener in finally.
-      if (target.destroyed) {
-        onClose();
-        break;
-      }
+      if (done || target.destroyed) break;
       hooks.chunk?.();
       // Push a `Buffer`, not the raw `Uint8Array`: Node delivers `IncomingMessage`
       // body chunks as `Buffer`s, so the canonical `let b=''; res.on('data', c => b
@@ -212,8 +206,12 @@ async function pipeBodyStream(
         target[demand] = undefined;
       }
     }
-    // Destroyed before EOF: the body never completed.
-    if (target.destroyed) return;
+    // Either await (read or demand) can resume after destroy() but before
+    // 'close'. Cancel before finally detaches the listener and unlocks.
+    if (target.destroyed) {
+      onClose();
+      return;
+    }
     onComplete();
     target.push(null);
   } catch (err) {
@@ -239,8 +237,10 @@ export class IncomingMessage extends Readable {
   declare rawHeaders: string[];
   httpVersion = '1.1';
   socket: IncomingMessageSocket = makeSocket();
+  _consuming = false;
   [demand]: (() => void) | undefined;
   override _read(): void {
+    this._consuming = true;
     this[demand]?.();
   }
   constructor(request: Request | IncomingMessageInit) {

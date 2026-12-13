@@ -15,6 +15,7 @@
  */
 
 import { invalidArgType } from '../buffer-codec.ts';
+import { deferTick } from '../deferral.ts';
 import { NotImplementedError } from '../errors.ts';
 import type { EventEmitter } from '../event-emitter.ts';
 import type { Readable } from './readable.ts';
@@ -52,7 +53,6 @@ function legacyWritable(stream: EventEmitter) {
   const s = stream as PipelineStage & {
     writable?: boolean;
     writableFinished?: boolean;
-    closed?: boolean;
     _writableState?: unknown;
   };
   if (
@@ -298,17 +298,29 @@ export function finished(stream: EventEmitter, ...rest: unknown[]): Promise<void
         resolve();
       }
     };
+    // streams/utils.js willEmitClose: only ServerResponse promises close
+    // without a state bag. A legacy sink may keep its resource open.
+    const response = stream as PipelineStage & { writeHead?: unknown; closed?: boolean };
+    const waitsForClose =
+      typeof response.writeHead === 'function' &&
+      typeof response.closed === 'boolean' &&
+      legacyWritable(stream) !== undefined;
     let sawFinish = false;
+    const onClose = () => finish(sawFinish ? undefined : writableCloseError(stream));
+    if (waitsForClose && response.closed) {
+      deferTick(onClose);
+      return;
+    }
     listeners.push(
       ['end', () => finish()],
       [
         'finish',
         () => {
           sawFinish = true;
-          if (legacyWritable(stream)?.closed !== false) finish();
+          if (!waitsForClose || isDestroyed(response)) finish();
         },
       ],
-      ['close', () => finish(sawFinish ? undefined : writableCloseError(stream))],
+      ['close', onClose],
       ['error', (e) => finish(e as Error)],
     );
     for (const [event, listener] of listeners) stream.on(event, listener);

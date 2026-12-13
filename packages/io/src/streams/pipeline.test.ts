@@ -1,4 +1,6 @@
+import { finished as nodeFinished } from 'node:stream';
 import { describe, expect, it } from 'vitest';
+import { EventEmitter } from '../event-emitter.ts';
 import { finished, pipeline, pipelinePromise } from './pipeline.ts';
 import { Readable } from './readable.ts';
 import { Transform } from './transform.ts';
@@ -130,6 +132,44 @@ describe('pipeline()', () => {
 });
 
 describe('finished()', () => {
+  it('settles a legacy sink at finish even when its resource stays open', () => {
+    class LogSink extends EventEmitter {
+      writable = true;
+      writableFinished = false;
+      closed = false;
+      data = '';
+      write(chunk: string) {
+        this.data += chunk;
+        return true;
+      }
+      end() {
+        this.writableFinished = true;
+        this.emit('finish');
+      }
+      close() {
+        this.closed = true;
+        this.emit('close');
+      }
+    }
+    const trace = (native: boolean) => {
+      const events: string[] = [];
+      for (const mode of ['finish', 'nonwritable', 'premature']) {
+        const sink = new LogSink();
+        const done = (e?: Error | null) =>
+          events.push((e as NodeJS.ErrnoException)?.code ?? sink.data);
+        if (native) nodeFinished(sink as unknown as NodeJS.WritableStream, done);
+        else finished(sink, done);
+        sink.write(mode);
+        if (mode === 'finish') sink.end();
+        if (mode === 'nonwritable') sink.writable = false;
+        events.push('closing');
+        sink.close();
+      }
+      return events;
+    };
+    expect(trace(false)).toEqual(trace(true));
+  });
+
   it('resolves when the stream emits `end`', async () => {
     const r = Readable.from([1, 2, 3]);
     const seen: unknown[] = [];

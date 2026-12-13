@@ -5,14 +5,25 @@ const { createHash } = require('node:crypto');
 const tgz = Buffer.from('TARBALL_BASE64', 'base64');
 const count = 32;
 let serve;
+const agent = new http.Agent({ keepAlive: true, maxSockets: 1 });
+let held = false;
 const server = http.createServer((req, res) => {
   if (req.url === '/probe') res.end('ok');
-  else serve(res);
+  else if (req.url === '/next') {
+    if (held) throw Error('released a busy socket');
+    res.end('ok');
+  } else serve(res, req);
 });
-const get = (path, pause) =>
+const options = (path) => ({
+  host: '127.0.0.1',
+  port: server.address().port,
+  path,
+  agent: path === '/probe' ? false : agent,
+});
+const get = (path, pause, method = 'GET') =>
   new Promise((resolve, reject) => {
     http
-      .get({ host: '127.0.0.1', port: server.address().port, path, agent: false }, (res) => {
+      .get({ ...options(path), method }, (res) => {
         if (pause) res.pause();
         resolve(res);
       })
@@ -26,8 +37,8 @@ const read = (res) =>
     res.on('end', () => resolve(hash.digest('hex')));
     res.resume();
   });
-const probe = async () => {
-  const hash = await read(await get('/probe'));
+const probe = async (path = '/probe') => {
+  const hash = await read(await get(path));
   if (hash !== createHash('sha256').update('ok').digest('hex')) throw Error('following response');
 };
 
@@ -58,12 +69,16 @@ async function pressure(pause) {
     };
   });
   const res = await get('/', pause);
+  held = true;
+  const next = probe('/next');
   // Leave the response paused across other real exchanges.
   await probe();
   await probe();
   if (sent >= count) throw Error('unbounded producer');
   console.log(`HELD ${sent}`);
+  held = false;
   const digest = await read(res);
+  await next;
   await closed;
   const expected = createHash('sha256').update('xy');
   for (let i = 0; i < count; i++) expected.update(tgz);
@@ -90,20 +105,89 @@ async function disconnect() {
     };
   });
   const res = await get('/');
+  held = true;
+  const next = probe('/next');
   await probe();
   if (sent >= count) throw Error('pipe ran ahead');
+  held = false;
   res.destroy();
   await closed;
-  await probe();
+  await next;
   console.log(`DROP ${JSON.stringify(events)}`);
+}
+
+async function head() {
+  const events = [];
+  serve = (res) => {
+    res.on('drain', () => events.push('drain'));
+    res.setHeader('Content-Length', tgz.length);
+    events.push(
+      res.write(tgz, (err) => events.push(String(err))),
+      res.writableNeedDrain,
+    );
+    res.end();
+  };
+  const res = await get('/', false, 'HEAD');
+  console.log('FLOW head', JSON.stringify(events), res.headers['content-length'], await read(res));
+}
+
+// An early reply must release a completely ignored upload without stealing a paused one.
+async function upload(mode) {
+  const hash = createHash('sha256');
+  const expected = createHash('sha256');
+  let request;
+  let received = 0;
+  const ended = new Promise((resolve) => {
+    serve = (res, req) => {
+      request = req;
+      req.on('end', () => resolve());
+      if (mode !== 'ignored') {
+        req.on('data', (chunk) => {
+          hash.update(chunk);
+          if (received++ === 0 && mode === 'partial') {
+            req.pause();
+            res.end('ok');
+          }
+        });
+        if (mode === 'paused') req.pause();
+      }
+      if (mode !== 'partial') res.end('ok');
+    };
+  });
+  const reply = new Promise((resolve, reject) => {
+    const req = http.request({ ...options('/'), method: 'POST' }, resolve).on('error', reject);
+    let sent = 0;
+    const pump = () => {
+      while (sent < 16) {
+        const chunk = Buffer.alloc(16384, ++sent);
+        if (mode !== 'ignored') expected.update(chunk);
+        if (!req.write(chunk)) return req.once('drain', pump);
+      }
+      req.end();
+    };
+    pump();
+  });
+  const next = probe('/next');
+  await read(await reply);
+  if (mode === 'paused' || mode === 'partial') {
+    await probe();
+    if (received !== (mode === 'paused' ? 0 : 1)) throw Error('read while paused');
+    request.resume();
+  }
+  await Promise.all([ended, next]);
+  if (hash.digest('hex') !== expected.digest('hex')) throw Error('upload bytes');
+  console.log('FLOW upload', mode);
 }
 server.listen(0, '127.0.0.1', async () => {
   try {
     await pressure(false);
     await pressure(true);
     await disconnect();
+    await head();
+    for (const mode of ['active', 'paused', 'partial', 'ignored']) await upload(mode);
     console.log('FLOW done');
   } finally {
+    agent.destroy();
     server.close();
   }
 });

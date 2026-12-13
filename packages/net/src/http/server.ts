@@ -129,6 +129,19 @@ export class HttpServer extends EventEmitter {
         const req = new IncomingMessage(request);
         const res = new ServerResponse();
         res[bindRequest](request);
+        // _http_server.js resOnFinish: an ignored upload must not strand
+        // its writer. A scheduled reader or a paused one still owns the body.
+        if (request.body) {
+          res.once('finish', () => {
+            if (
+              !req._consuming &&
+              req._readableState.flowing === null &&
+              !req._readableState.disturbed &&
+              !req.listenerCount('readable')
+            )
+              req.resume();
+          });
+        }
         this.handler(req, res);
         this.emit('request', req, res);
         return res.toResponse();

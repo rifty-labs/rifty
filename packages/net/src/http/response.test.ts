@@ -1,4 +1,4 @@
-import { Buffer, NotImplementedError, Readable, pipeline } from '@riftydev/io';
+import { Buffer, NotImplementedError, Readable, finished, pipeline } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { IncomingMessageFromFetch } from './request.ts';
 import { ServerResponse } from './response.ts';
@@ -140,6 +140,45 @@ describe('ServerResponse — response body pressure', () => {
     expect(response.body!.locked).toBe(false);
     expect(res.destroyed).toBe(true);
     expect(res.writableFinished).toBe(false);
+  });
+
+  it('cancels when destroy follows read before the demand continuation runs', async () => {
+    const res = new ServerResponse();
+    const drained = new Promise<void>((resolve) => res.once('drain', () => resolve()));
+    res.write(Buffer.alloc(65536));
+    const response = await res.toResponse();
+    const msg = new IncomingMessageFromFetch(response);
+    await drained;
+    expect(res.write(Buffer.alloc(65536))).toBe(false);
+    expect(msg.read()).toHaveLength(65536);
+    msg.destroy();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(response.body!.locked).toBe(false);
+    expect(res.destroyed).toBe(true);
+    expect(res.writableNeedDrain).toBe(false);
+  });
+
+  it('finished observes close in listener order and reports an already closed response', async () => {
+    for (const abort of [false, true]) {
+      const res = new ServerResponse();
+      const events: string[] = [];
+      const record = (e?: Error) => events.push((e as NodeJS.ErrnoException)?.code ?? 'ok');
+      finished(res, record);
+      res.on('finish', () => events.push('finish'));
+      res.on('close', () => {
+        events.push('close');
+        finished(res, record);
+        events.push('registered');
+      });
+      if (abort) res.destroy();
+      else res.end('ok');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(events).toEqual(
+        abort
+          ? ['ERR_STREAM_PREMATURE_CLOSE', 'close', 'registered', 'ERR_STREAM_PREMATURE_CLOSE']
+          : ['finish', 'ok', 'close', 'registered', 'ok'],
+      );
+    }
   });
 
   it('releases the body reader and cancels the writer on destroy while waiting for demand', async () => {

@@ -73,6 +73,7 @@ export class ServerResponse extends EventEmitter {
   }
 
   [bindRequest](request: Request): void {
+    this.noBody = request.method === 'HEAD';
     const signal = request.signal;
     const disconnect = (): void => {
       this.destroy(canceled());
@@ -240,18 +241,18 @@ export class ServerResponse extends EventEmitter {
       this.statusCode === 205 ||
       this.statusCode === 304 ||
       (this.statusCode >= 100 && this.statusCode < 200);
-    this.noBody = nullBody;
+    this.noBody ||= nullBody;
     if (nullBody) {
       headers.delete('content-length');
     }
     // Per RFC 7230 §3.3.1, Content-Length wins; otherwise streaming responses
     // must be chunked. We never know the length up front in streaming mode,
     // so default to chunked when neither is set.
-    if (!nullBody && !headers.has('content-length') && !headers.has('transfer-encoding')) {
+    if (!this.noBody && !headers.has('content-length') && !headers.has('transfer-encoding')) {
       headers.set('transfer-encoding', 'chunked');
     }
     this.resolveResp(
-      new Response(nullBody ? null : this.body, {
+      new Response(this.noBody ? null : this.body, {
         status: this.statusCode,
         statusText: this.statusMessage,
         headers,
@@ -357,6 +358,7 @@ export class ServerResponse extends EventEmitter {
     }
     const bytes = chunk ? normalise(chunk, encodingOrCb) : undefined;
     if (
+      !this.noBody &&
       !this.headersSent &&
       !this.hasHeader('content-length') &&
       !this.hasHeader('transfer-encoding')
