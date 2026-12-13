@@ -72,7 +72,7 @@ export class ServerResponse extends EventEmitter {
     this.responsePromise = new Promise((resolve) => {
       this.resolveResp = resolve;
     });
-    this.once('finish', () => this.scheduleClose());
+    this.once('finish', this.scheduleClose);
   }
 
   #bindRequest(request: Request): void {
@@ -383,6 +383,7 @@ export class ServerResponse extends EventEmitter {
     if (this._destroyed) return this;
     this._destroyed = true;
     if (this._finished) return this;
+    this.removeListener('finish', this.scheduleClose);
     const reset = connectionReset();
     if (!this.headersSent) this.resolveResp(reset);
     this.controller.error(reset);

@@ -207,9 +207,9 @@ export const SITES = [
   },
   {
     file: 'packages/io/src/streams/pipeline.ts',
-    site: 'finished on an already closed server response',
-    node: 'end-of-stream.js process.nextTick(onclose)',
-    gates: 1,
+    site: 'finished after response close; pipeline callback after premature response close',
+    node: 'end-of-stream.js process.nextTick(onclose); pipeline.js process.nextTick(callback)',
+    gates: 2,
     unreachable: 'the isolate replaces this module with Node streams and has no HTTP server',
   },
   {

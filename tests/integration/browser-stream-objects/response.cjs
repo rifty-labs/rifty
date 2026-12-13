@@ -130,6 +130,82 @@ async function disconnect() {
   console.log(`DROP ${JSON.stringify(events)}`);
 }
 
+// Disconnect between small writes: plain pipe unpipes, leaving the source reusable.
+async function detach() {
+  let source;
+  let controller;
+  const events = [];
+  const closed = new Promise((resolve) => {
+    serve = (res) => {
+      source = Readable.fromWeb(
+        new ReadableStream({
+          start(c) {
+            controller = c;
+            c.enqueue(Buffer.from('first'));
+          },
+        }),
+      );
+      source.on('pause', () => events.push('pause'));
+      source.pipe(res);
+      res.on('close', () => {
+        events.push('close');
+        resolve();
+      });
+    };
+  });
+  (await get('/')).destroy();
+  await closed;
+  for (let i = 0; i < 32; i++) controller.enqueue(Buffer.alloc(16384, i));
+  controller.close();
+  await probe();
+  console.log('DROP plain', events.join(), source.readableLength, source.readableEnded);
+  const expected = createHash('sha256');
+  for (let i = 0; i < 32; i++) expected.update(Buffer.alloc(16384, i));
+  if (source.readableEnded || (await read(source)) !== expected.digest('hex'))
+    throw Error('detached bytes');
+}
+
+async function earlyEnd(cancelSource) {
+  let response;
+  let source;
+  const events = [];
+  const result = new Promise((resolve) => {
+    serve = (res) => {
+      response = res;
+      const src = new Readable({ read() {} });
+      source = src;
+      res.on('finish', () => events.push('finish'));
+      res.on('close', () => events.push('close'));
+      src.on('error', (err) => events.push(err.code));
+      src.on('close', () => events.push('source closed'));
+      pipeline(src, res, (err) => {
+        events.push(`pipeline ${err?.code} ${src.destroyed}`);
+        resolve();
+      });
+      src.push('first');
+    };
+  });
+  const client = await get('/');
+  if (cancelSource) {
+    const failed = read(client);
+    source.destroy();
+    await failed.then(
+      () => {
+        throw Error('truncated response succeeded');
+      },
+      (err) => {
+        if (err.code !== 'ECONNRESET') throw err;
+      },
+    );
+  } else {
+    response.end();
+    await read(client);
+  }
+  await result;
+  await probe();
+  console.log('FLOW early', JSON.stringify(events));
+}
+
 async function head() {
   const events = [];
   serve = (res) => {
@@ -206,6 +282,9 @@ server.listen(0, '127.0.0.1', async () => {
     await pressure(false);
     await pressure(true);
     await disconnect();
+    await earlyEnd(false);
+    await earlyEnd(true);
+    await detach();
     await head();
     for (const mode of [
       'active',

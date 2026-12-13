@@ -327,6 +327,80 @@ describe('ServerResponse — header introspection (backlog net/http-server-intro
 });
 
 describe('ServerResponse — pipe sink for Readable.fromWeb', () => {
+  it('keeps the other pipe live and pauses only on last removal, ignoring stale drains', async () => {
+    const src = new Readable({ read() {} });
+    const first = new ServerResponse();
+    const second = new ServerResponse();
+    let pauses = 0;
+    src.on('pause', () => pauses++);
+    src.pipe(first);
+    src.pipe(second, { end: false });
+    first.destroy();
+    await new Promise<void>((resolve) => first.once('close', () => resolve()));
+    expect(pauses).toBe(0);
+    src.push('live');
+    const body = await second.toResponse();
+    second.end();
+    expect(await body.text()).toBe('live');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    src.unpipe(second);
+    src.unpipe();
+    first.emit('drain');
+    second.emit('drain');
+    src.push('kept');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(pauses).toBe(1);
+    expect(src.readableLength).toBe(4);
+    for (const event of ['data', 'end', 'error']) expect(src.listenerCount(event)).toBe(0);
+    for (const dest of [first, second])
+      for (const event of ['drain', 'error', 'finish', 'close'])
+        expect(dest.listenerCount(event)).toBe(0);
+    src.destroy();
+  });
+
+  it('releases only the detached writer’s pressure and preserves an end:false destination', async () => {
+    const src = new Readable({ read() {} });
+    const a = new ServerResponse();
+    const b = new ServerResponse();
+    src.pipe(a);
+    src.pipe(b, { end: false });
+    src.push(Buffer.alloc(65536));
+    const body = await b.toResponse();
+    src.push('tail');
+    src.push(null);
+    const ended = new Promise<void>((resolve) => src.once('end', () => resolve()));
+    const reader = body.body!.getReader();
+    expect((await reader.read()).value).toHaveLength(65536);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(src.readableLength).toBe(4);
+    a.destroy();
+    await ended;
+    expect(b.writableEnded).toBe(false);
+    expect(new TextDecoder().decode((await reader.read()).value)).toBe('tail');
+    b.end();
+    expect((await reader.read()).done).toBe(true);
+  });
+
+  it('ends the pipeline only after source EOF and releases the wiring on either outcome', async () => {
+    for (const early of [false, true]) {
+      const src = new Readable({ read() {} });
+      const res = new ServerResponse();
+      const calls: unknown[] = [];
+      pipeline(src, res, (err?: NodeJS.ErrnoException) => calls.push(err?.code));
+      src.push('first');
+      const body = await res.toResponse();
+      if (early) res.end();
+      else src.push(null);
+      expect(await body.text()).toBe('first');
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(calls).toEqual([early ? 'ERR_STREAM_PREMATURE_CLOSE' : undefined]);
+      if (early) expect(src.destroyed).toBe(true);
+      for (const stream of [src, res])
+        for (const event of ['error', 'close', 'finish', 'end', 'drain', 'data'])
+          expect(stream.listenerCount(event), event).toBe(0);
+    }
+  });
+
   it('serves a WHATWG stream piped through the Node Readable adapter', async () => {
     const res = new ServerResponse();
     res.writeHead(200, { 'content-type': 'text/plain' });
