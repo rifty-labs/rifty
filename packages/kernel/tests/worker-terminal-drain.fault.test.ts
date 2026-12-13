@@ -998,6 +998,45 @@ describe('Worker terminal drain fault matrix', () => {
     expect(observed.events).toEqual(['stdout:A', 'exit:3/null', 'close:3/null']);
   });
 
+  for (const retirement of ['normal', 'SIGTERM'] as const) {
+    for (const childEnd of ['first-cut', 'accepted-exit'] as const) {
+      it(`retiring a same-realm owner via ${retirement} releases a stranded physical child (${childEnd})`, async () => {
+        const manager = new ProcessManager();
+        let finishOwner!: () => void;
+        const owner = manager.spawn(
+          'same-realm-owner',
+          (io) =>
+            new Promise<void>((resolve) => {
+              finishOwner = resolve;
+              io.signal.addEventListener('abort', () => resolve(), { once: true });
+            }),
+        );
+        const ownerClosed = new Promise<void>((resolve) => owner.once('close', () => resolve()));
+        const child = spawnSubject(new BoundaryWorker(), true, manager, owner.pid);
+        const observed = outputEvents(child);
+        const release = await writeChildInFlight(child, 'stdout', 'A');
+        const words = new Int32Array(child.init.spec.outputState);
+        Atomics.store(words, 1, 3);
+        if (childEnd === 'accepted-exit') await selfExit(child, 3);
+
+        if (retirement === 'normal') finishOwner();
+        else expect(owner.kill('SIGTERM')).toBe(true);
+        await ownerClosed;
+
+        expect(child.worker.terminate).toHaveBeenCalledTimes(1);
+        expect(Atomics.load(words, 1)).toBe(0);
+        release();
+        await observed.closed;
+        const expectedStatus = childEnd === 'accepted-exit' ? '3/null' : 'null/SIGTERM';
+        expect(observed.events).toEqual([
+          'stdout:A',
+          `exit:${expectedStatus}`,
+          `close:${expectedStatus}`,
+        ]);
+      });
+    }
+  }
+
   // The route can attest posting, not when the receiving manager starts its cut. A grandchild
   // holds that cut back. Use real control frames in both directions and a committed prefix in flight.
   for (const route of ['remote', 'forwarded']) {

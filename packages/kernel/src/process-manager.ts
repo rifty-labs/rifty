@@ -421,7 +421,7 @@ export class ProcessManager {
       const exitCode = outcomePublished ? handle.exitCode : code;
       const signalCode = outcomePublished ? handle.signalCode : signal;
       try {
-        manager.terminateDescendants(pid, signalCode ?? 'SIGTERM');
+        manager.terminateDescendants(pid, signalCode ?? 'SIGTERM', undefined, true);
       } catch (error) {
         errors.push(error);
       }
@@ -1697,6 +1697,7 @@ export class ProcessManager {
     pid: number,
     signal: string,
     visited = new Set<ProcessRecord>(),
+    retireLocal = false,
   ): void {
     const directChildren = [...this.table.values(), ...this.hiddenThreads].filter(
       (record) => record.treeParentPid === pid && !visited.has(record),
@@ -1705,7 +1706,7 @@ export class ProcessManager {
     for (const child of directChildren) {
       visited.add(child);
       try {
-        this.terminateDescendants(child.pid, signal, visited);
+        this.terminateDescendants(child.pid, signal, visited, retireLocal);
       } catch (error) {
         errors.push(error);
       }
@@ -1713,6 +1714,7 @@ export class ProcessManager {
       try {
         if (!child.terminationRequested) child.terminate(signal);
         else if (signal === 'SIGKILL') child.killPendingCut?.();
+        if (retireLocal && child.remoteOwnerPid === undefined) child.killPendingCut?.();
       } catch (error) {
         errors.push(error);
       }

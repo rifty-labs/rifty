@@ -257,6 +257,38 @@ throw new Error('first');
       : 'listener 1\ncode=1 reports=1 empty=false\n',
 });
 
+// Timer-routed uncaught error reaches the browser `error` trap: a synchronous nested
+// `process.exit(0)` in the fatal `'exit'` listener must cancel the report and exit 0,
+// while ordinary and queued exits still report and exit 1.
+const fatalTimerFirst = (route: 'ordinary' | 'nested' | 'exit'): NodeFileProgram => ({
+  name: `exit-output-seal-timer-first-${route}`,
+  files: {
+    'main.js': `const child = require('node:child_process').spawn('node', ['child.cjs', process.argv[2]], {cwd:__dirname});
+let err = '';
+child.stdout.on('data', chunk => process.stdout.write(chunk));
+child.stderr.setEncoding('utf8').on('data', chunk => { err += chunk; });
+child.on('close', code => {
+  const reports = err.split('Error: first').length - 1;
+  console.log('code=' + code + ' reports=' + reports + ' empty=' + (err === ''));
+});
+`,
+    'child.cjs': `require('node:child_process').spawn('node', ['hold.cjs'], {cwd:__dirname});
+process.once('exit', code => {
+  console.log('listener ' + code);
+  if (process.argv[2] === 'nested') process.exit(0);
+  if (process.argv[2] === 'exit') queueMicrotask(() => process.exit(0));
+});
+setTimeout(() => { throw new Error('first'); }, 0);
+`,
+    'hold.cjs': 'process.stdin.resume();',
+  },
+  argv: ['main.js', route],
+  nodeStdout:
+    route === 'nested'
+      ? 'listener 1\ncode=0 reports=0 empty=true\n'
+      : 'listener 1\ncode=1 reports=1 empty=false\n',
+});
+
 // A realm report bypasses both child streams. With a live thread and a backlog of writes,
 // a queued error could reach the parent before even the self-exit request.
 const queuedFatal = (
@@ -368,5 +400,6 @@ export const exitOutputSealPrograms: readonly NodeFileProgram[] = [
   ]),
   queuedFatal('swapped-tick', 'before'),
   ...['exit', 'really', 'nested', 'tick', 'code'].map(fatalFirst),
+  ...(['ordinary', 'nested', 'exit'] as const).map(fatalTimerFirst),
   killed,
 ];

@@ -153,6 +153,43 @@ describe('runInRifty', () => {
     REAL_WORKER_TEST_TIMEOUT_MS,
   );
 
+  it(
+    'completes microtask-throw-prints-before-error in a physical eval Worker',
+    async () => {
+      const stdout = await runInRifty({
+        kind: 'node-cli-eval',
+        code: '',
+        expectedPhysicalWorkers: 1,
+        nodeCliEval: {
+          sequential: [
+            {
+              label: 'microtask-throw-prints-before-error',
+              nodeArgv: ['-p', "queueMicrotask(()=>{throw new Error('microtask later')});42"],
+            },
+          ],
+          concurrent: [],
+        },
+      });
+
+      const results = JSON.parse(stdout) as Array<{
+        label: string;
+        stdout: string;
+        stderr: string;
+        code: number | null;
+        signal: string | null;
+      }>;
+      expect(results).toHaveLength(1);
+      expect(results[0]).toMatchObject({
+        label: 'microtask-throw-prints-before-error',
+        stdout: '42\n',
+        code: 1,
+        signal: null,
+      });
+      expect(results[0]?.stderr).toContain('Error: microtask later');
+    },
+    REAL_WORKER_TEST_TIMEOUT_MS,
+  );
+
   // physical: ≤ 3.8 s on EPYC 7763 (CI 2026-12-05/07, two scans: 30, 13 jobs), margin 2.6×: three
   // disposable Worker boots (runInDisposableWorker), each checking its options inside the Worker.
   it('rejects every eval-only probe outside an eval physical child', async () => {

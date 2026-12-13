@@ -226,9 +226,9 @@ export class NodeProcessExit {
   }
 
   /** No listener: Node sets `exitCode = 1` and emits `'exit'` 1 behind `_exiting`. */
-  beginFatal(error: unknown): void {
+  beginFatal(error: unknown): RiftyProcessExitSignal | null {
     // The first one's: Node's process is gone before a second uncaught error.
-    if (this.#fatalExitCode !== null || this.#terminal !== null) return;
+    if (this.#fatalExitCode !== null || this.#terminal !== null) return null;
     this.#fatalFor = { error, exiting: this.#exiting, open: [], stands: null };
     this.#setExiting(true);
     let claimed = false;
@@ -244,6 +244,7 @@ export class NodeProcessExit {
     }
     if (claimed) completeSubmittedIo();
     this.#fatalExitCode = { value: this.#host.readExitCode() };
+    return this.#terminal;
   }
 
   /** Node prints inside TriggerUncaughtException. Undo intervening jobs' exitCode writes. */
@@ -254,6 +255,12 @@ export class NodeProcessExit {
       toParent === null ? this.#host.writeStderr(fatalReportText(error)) : toParent(error),
     );
     return this.#terminate(status, { cause: error });
+  }
+
+  completeFatal(cause: unknown): never {
+    this.#setExiting(true);
+    const code = this.fatalStatus ?? 1;
+    return this.#terminate(toUint8ExitCode(code), { cause }, true, false);
   }
 
   get reportsToParent(): boolean {
@@ -272,13 +279,13 @@ export class NodeProcessExit {
     fatal.open[fatal.open.length] = canceled;
   }
 
-  settleReports(): void {
+  settleReports(keepExiting = false): void {
     const fatal = this.#fatalFor;
     if (fatal === null || fatal.open.length === 0) return;
     for (let i = 0; i < fatal.open.length; i++) if (!fatal.open[i]?.()) fatal.stands = true;
     fatal.open = [];
     if (fatal.stands || this.#terminal !== null) return;
-    this.#setExiting(fatal.exiting);
+    if (!keepExiting) this.#setExiting(fatal.exiting);
     this.#fatalExitCode = null;
     this.#fatalFor = null;
   }
@@ -341,7 +348,7 @@ export class NodeProcessExit {
       this.#terminal === null &&
       this.#host.sealsExplicitExit()
     ) {
-      this.settleReports();
+      this.settleReports(true);
       if (this.#fatalExitCode !== null) throw signal;
     }
     this.#host.requestExit(signal, explicit);
@@ -395,45 +402,27 @@ export function isActiveProcessExiting(): boolean {
   return lifecycleTarget(undefined)?.exit.exiting === true;
 }
 
-/**
- * The active process's first terminal. The drain settles with it: an in-process
- * host has no control port to carry the exit request.
- */
+/** Active process's first terminal (in-process hosts settle the drain with it). */
 export function readNodeProcessTerminal(target?: unknown): RiftyProcessExitSignal | null {
   return lifecycleTarget(target)?.exit.terminal ?? null;
 }
 
-/**
- * The active runtime process has no control port (an in-process host: isolate
- * guest, no-COI command): its terminal ends it only through its drain.
- */
+/** Active runtime process has no control port (isolate guest, no-COI command). */
 export function isDrainOnlyNodeProcess(): boolean {
   return lifecycleTarget(undefined)?.exit.hasExitControl === false;
 }
 
-/**
- * A drain-only host's natural exit (isolate guest): `'exit'` behind `_exiting`; its
- * listeners' queued work and rejections then run, and `process.exit()` takes the status.
- */
+/** Drain-only host's natural exit: `'exit'` behind `_exiting`, no terminal yet. */
 export function beginNodeProcessNaturalExit(process: unknown): void {
   naturalExitState(process).beginNatural();
 }
 
-/**
- * End a drain-only host's process with `exitCode ?? fallback` (0 after a natural exit,
- * 1 for a fatal), thrown as `process.exit()` throws it — never through `exit()`, which
- * re-emits `'exit'` once a guest cleared `_exiting`.
- */
+/** End a drain-only host's process with `exitCode ?? fallback` without re-emitting `'exit'`. */
 export function terminateNodeProcess(process: unknown, fallback: 0 | 1): never {
-  // A natural exit joined the pool at its `'exit'` (`beginNatural`); a fatal joins it now.
   return naturalExitState(process).terminateAsIs(fallback, fallback === 1);
 }
 
-/**
- * A host's natural exit once its loop drained (Node `EmitProcessExitInternal`, then
- * `exitCode ?? 0`): never the guest-visible `exit()`, whose `'exit'` a guest's write
- * of `_exiting` gates. Throws the terminal as `process.exit()` does.
- */
+/** Natural exit once loop drained (Node `EmitProcessExitInternal`, then `exitCode ?? 0`). */
 export function exitNodeProcessNaturally(process: unknown): never {
   const exit = naturalExitState(process);
   exit.beginNatural();
@@ -546,7 +535,8 @@ export function dispatchUncaughtException(
       throw signal;
     }
   }
-  active.exit.beginFatal(error);
+  const exited = active.exit.beginFatal(error);
+  if (exited !== null) return { kind: 'exited', signal: exited };
   return { kind: 'unhandled', error };
 }
 
@@ -575,19 +565,28 @@ export function dispatchUnhandledRejection(
   return dispatchUncaughtException(error, 'unhandledRejection', target);
 }
 
-/**
- * The fatal terminal of an `unhandled` dispatch, run now: stderr, then the one
- * kernel exit request, so no later task's `exit()` overrides the status.
- */
-export function terminateFatal(error: unknown, target?: unknown): RiftyProcessExitSignal | null {
-  const active = lifecycleTarget(target);
-  if (active === null) return null;
+function catchExitSignal(run: () => never): RiftyProcessExitSignal {
   try {
-    return active.exit.fatal(error);
+    return run();
   } catch (signal) {
     if (isRiftyProcessExit(signal)) return signal;
     throw signal;
   }
+}
+
+/** The fatal terminal of an `unhandled` dispatch: stderr, then one kernel exit request. */
+export function terminateFatal(error: unknown, target?: unknown): RiftyProcessExitSignal | null {
+  const active = lifecycleTarget(target);
+  return active === null ? null : catchExitSignal(() => active.exit.fatal(error));
+}
+
+/** Complete an already-reported fatal (direct eval) without hitting the competing-exit guard. */
+export function completeNodeProcessFatal(
+  process: unknown,
+  cause: unknown,
+): RiftyProcessExitSignal | null {
+  const exit = exitStateOf(process);
+  return exit === null ? null : catchExitSignal(() => exit.completeFatal(cause));
 }
 
 /** A worker thread's unhandled fatal (Node: to its parent's `'error'`); null elsewhere. */

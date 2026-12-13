@@ -114,7 +114,9 @@ describe('process.exit re-entry (ADR-0445)', () => {
           expect(end).toThrow(exitSignal(0));
         });
       });
-      expect(dispatchUncaughtException(error, 'uncaughtException').kind).toBe('unhandled');
+      expect(dispatchUncaughtException(error, 'uncaughtException').kind).toBe(
+        route === 'nested' ? 'exited' : 'unhandled',
+      );
       await job;
       const status = route === 'nested' ? 0 : 1;
       const terminal = terminateFatal(error);
@@ -124,6 +126,40 @@ describe('process.exit re-entry (ADR-0445)', () => {
       expect(frames).toEqual([{ kind: 'control:self-exit', code: status }]);
       if (route === 'nested') expect(stderr).toEqual([]);
       else expect(stderr.join('').split('Error: first')).toHaveLength(2);
+    });
+  }
+
+  for (const mode of ['nested-exit', 'nested-reallyExit', 'queued-exit', 'ordinary'] as const) {
+    it(`realm error trap with ${mode} in fatal exit listener`, async () => {
+      let seals = 0;
+      const { process, frames, flush } = processWithControl(undefined, () => {
+        seals++;
+      });
+      const realm = new EventTarget();
+      installUnhandledErrorTrap(
+        realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0],
+      );
+      let queued: Promise<void> | undefined;
+      process.once('exit', () => {
+        if (mode === 'nested-exit') process.exit(0);
+        if (mode === 'nested-reallyExit')
+          Reflect.apply(Reflect.get(process, 'reallyExit'), process, [0]);
+        if (mode === 'queued-exit') {
+          queued = Promise.resolve().then(() => {
+            expect(() => process.exit(0)).toThrow(exitSignal(0));
+          });
+        }
+      });
+      const event = Object.assign(new Event('error', { cancelable: true }), {
+        error: new Error('timer'),
+      });
+      realm.dispatchEvent(event);
+      await queued;
+      await flush();
+      const nested = mode === 'nested-exit' || mode === 'nested-reallyExit';
+      expect(event.defaultPrevented).toBe(nested);
+      expect(seals).toBe(Number(nested));
+      expect(frames).toEqual(nested ? [{ kind: 'control:self-exit', code: 0 }] : []);
     });
   }
 
@@ -303,6 +339,60 @@ describe('realm exit mark (ADR-0548)', () => {
     expect(() => process.exit(3)).toThrow(exitSignal(3));
     expect(seen).toEqual([false]);
   });
+
+  for (const mode of ['exit', 'reallyExit', 'cancel-only'] as const) {
+    it(`canceled realm report followed by ${mode} keeps realm exiting state consistent`, async () => {
+      markRealmExiting(false);
+      let seals = 0;
+      const { process, frames, flush } = processWithControl(park, () => {
+        seals++;
+      });
+      const realm = new EventTarget();
+      installUnhandledErrorTrap(
+        realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0],
+      );
+      let calledOff = 0;
+      realm.addEventListener('error', (event) => {
+        event.preventDefault();
+        // Track whether realm shutdown is ever temporarily called off after the report begins.
+        expect(realmExiting()).toBe(true);
+        (
+          (globalThis as Record<string, unknown>).__riftyRealmExit__ as {
+            defer(end: () => void): void;
+          }
+        ).defer(() => {
+          calledOff++;
+        });
+      });
+      const queued =
+        mode === 'cancel-only'
+          ? Promise.resolve()
+          : Promise.resolve().then(() => {
+              if (mode === 'exit') process.exit(3);
+              else Reflect.apply(Reflect.get(process, 'reallyExit'), process, [3]);
+            });
+      realm.dispatchEvent(
+        Object.assign(new Event('error', { cancelable: true }), { error: new Error('canceled') }),
+      );
+      if (mode === 'cancel-only') {
+        await queued;
+        await Promise.resolve();
+        await flush();
+        expect(seals).toBe(0);
+        expect(frames).toEqual([]);
+        expect(calledOff).toBe(1);
+        expect(realmExiting()).toBe(false);
+      } else {
+        await expect(queued).rejects.toThrow('parked');
+        await Promise.resolve();
+        await flush();
+        expect(seals).toBe(1);
+        expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
+        expect(calledOff).toBe(0);
+        expect(realmExiting()).toBe(true);
+      }
+    });
+  }
 });
 
 describe('fatal unhandled rejection (ADR-0445)', () => {
