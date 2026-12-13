@@ -22,8 +22,8 @@ other commands and `execFileSync`. Node v24.16.0 returns status 0 and stdout
 printing the arguments as JSON. Preserve literal argv and live descriptor order.
 
 **Blocker.** COI: the `execSync` RPC carries only `node <script>` stdout back to a
-caller blocked in `Atomics.wait`, argv split on whitespace (`handlers.ts`), no
-`input`. A general sync child needs
+caller blocked in `Atomics.wait`, argv split on whitespace (`handlers.ts`).
+Its private stdin pipe takes `input` within one request. A general sync child needs
 - a live route from the dispatcher realm to the blocked caller's stdio (fd 1/2
   bytes while the caller cannot run its event loop), for `stdio: 'inherit'`;
 - stdin pass-through from the caller's fd 0 to the child;

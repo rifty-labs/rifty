@@ -15,6 +15,7 @@ import {
   type NodeEntryRuntimeBinding,
   buildNodeEntryWorkerEntry,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
+import { endExecSyncInput } from '@riftydev/runtime-js/internal';
 import type { InstallRuntimeJsExecSyncOptions } from '@riftydev/runtime-js/ipc/exec-sync-handler';
 import type { CommandContext, ProcessExit } from '@riftydev/shell';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
@@ -39,20 +40,26 @@ interface NodeReadable {
 interface OwnerExecSyncChild extends ProcessTerminalEventSource {
   readonly stdout: NodeReadable;
   readonly stderr: NodeReadable;
+  readonly inputError?: () => Error | null;
   /** Synchronous kernel teardown; returning certifies the worker is physically gone. */
   terminate(): void;
 }
 
-type OwnerExecSyncSpawn = (spec: SpawnWorkerSpec, parentPid: number) => OwnerExecSyncChild;
+type OwnerExecSyncSpawn = (
+  spec: SpawnWorkerSpec & Pick<Parameters<OwnerExecSyncRunner>[0], 'input'>,
+  parentPid: number,
+) => OwnerExecSyncChild;
 
-const spawnOwnerExecSyncChild: OwnerExecSyncSpawn = (spec, parentPid) => {
+const spawnOwnerExecSyncChild: OwnerExecSyncSpawn = ({ input, ...spec }, parentPid) => {
   const handle = globalProcessManager.spawnWorker('node', spec, parentPid, {
     cwd: spec.cwd,
   });
   if (handle.kind !== 'worker') {
     throw new Error('owner execSync runner expected a Worker process handle');
   }
+  const inputError = endExecSyncInput(handle, input);
   return {
+    ...(inputError && { inputError }),
     stdout: handle.stdout(),
     stderr: handle.stderr(),
     on(event, listener) {
@@ -107,6 +114,7 @@ export function createOwnerExecSyncRunner(
             runtimeBindings: projectedBindings,
           }),
           argv: spec.argv,
+          ...(spec.input === undefined ? {} : { input: spec.input }),
           stdinMode: 'pull',
           env: { ...spec.env },
           cwd: spec.cwd,
@@ -143,6 +151,11 @@ export function createOwnerExecSyncRunner(
         rejectResult(
           outcome.error instanceof Error ? outcome.error : new Error(String(outcome.error)),
         );
+        return;
+      }
+      const failure = child.inputError?.();
+      if (failure) {
+        rejectResult(failure);
         return;
       }
       queueMicrotask(() => {
