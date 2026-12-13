@@ -2,7 +2,7 @@
 
 import { NotImplementedError, deferTick } from '@riftydev/io';
 import { AbortError } from '../internal/abort-error.ts';
-import type { ChildProcess } from './child_process-child.ts';
+import { type ChildProcess, armChildDeadline } from './child_process-child.ts';
 
 export interface SpawnLifetimeOptions {
   readonly timeout?: unknown;
@@ -55,18 +55,18 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
   }
   return (child) => {
     if (timed) {
-      let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-        timer = null;
-        try {
-          child.kill('SIGTERM');
-        } catch (error) {
-          child.emit('error', error);
-        }
-      }, timeout);
-      child.once('exit', () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
-      });
+      const cancel = armChildDeadline(
+        child,
+        () => {
+          try {
+            child.kill('SIGTERM');
+          } catch (error) {
+            child.emit('error', error);
+          }
+        },
+        timeout,
+      );
+      child.once('exit', cancel);
     }
     if (abort === undefined) return;
     // Node's abortChildProcess: an AbortError only when the kill reached a live process.

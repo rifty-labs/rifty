@@ -6,6 +6,122 @@ import { runInNode } from './run-in-node.ts';
 import { runInRifty } from './run-in-rifty.ts';
 
 describe('current-realm parity timer lifetime', () => {
+  it.each(['spawn', 'execFile'])(
+    'keeps a failed parent’s %s deadline for a live child',
+    async (method) => {
+      const failure = (await runInRifty({
+        kind: 'esm',
+        cwd: '/project',
+        setup: {
+          files: {
+            'project/child.cjs': "setTimeout(() => {}, 100); process.stdout.write('ready');",
+          },
+        },
+        code: `
+          import { ${method} } from 'node:child_process';
+          const child = ${method}('node', ['child.cjs'], { cwd: '/project', timeout: 25 });
+          child.unref();
+          const closed = new Promise(resolve => child.once('close', (code, signal) => resolve([code, signal])));
+          await new Promise((resolve, reject) => { child.on('error', reject); child.stdout.once('data', resolve); });
+          throw { closed };
+        `,
+      }).catch((error: unknown) => error)) as { closed: Promise<unknown> };
+      if (!failure.closed) throw failure;
+      const observed = failure.closed.then((status) => ({ status, refs: activeRefs() }));
+      const output = await runInRifty({ code: "setTimeout(() => console.log('next'), 150);" });
+      expect(await observed).toEqual({ status: [null, 'SIGTERM'], refs: 1 });
+      expect(output).toBe('next\n');
+    },
+  );
+
+  it.each(['spawn', 'execFile'])(
+    'retires a %s deadline even without guest listeners',
+    async (method) => {
+      const output = await runInRifty({
+        cwd: '/project',
+        setup: { files: { 'project/child.cjs': "process.stdout.write('started');" } },
+        code: `
+          const child = require('node:child_process').${method}('node', ['child.cjs'], { cwd: '/project', timeout: 2147483647 });
+          child.removeAllListeners('exit');
+          child.removeAllListeners('close');
+          child.stdout.on('data', data => console.log(String(data)));
+        `,
+      });
+      expect(output).toBe('started\n');
+    },
+  );
+
+  it('a deadline holds the live program after unref and releases on timeout', async () => {
+    const output = await runInRifty({
+      cwd: '/project',
+      setup: { files: { 'project/child.cjs': 'setTimeout(() => {}, 500);' } },
+      code: `
+        const child = require('node:child_process').spawn('node', ['child.cjs'], {
+          cwd: '/project', stdio: 'ignore', timeout: 50
+        });
+        child.unref();
+        child.on('close', (_, signal) => console.log(signal));
+      `,
+    });
+    expect(output).toBe('SIGTERM\n');
+  });
+
+  it('an earlier child closing cannot release a later program’s timer', async () => {
+    const prior = timers.setInterval(() => {}, 60000);
+    const previous = (await runInRifty({
+      kind: 'esm',
+      cwd: '/project',
+      setup: {
+        files: {
+          'project/child.cjs': "setInterval(() => {}, 60000); process.stdout.write('ready');",
+        },
+      },
+      code: `
+        import { spawn } from 'node:child_process';
+        const child = spawn('node', ['child.cjs'], { cwd: '/project' });
+        const closed = new Promise(resolve => child.once('close', resolve));
+        await new Promise((resolve, reject) => { child.on('error', reject); child.stdout.once('data', resolve); });
+        throw { child, closed };
+      `,
+    }).catch((error: unknown) => error)) as { child: { kill(): void }; closed: Promise<void> };
+    if (!previous.child) throw previous;
+    const finish = () => {
+      previous.child.kill();
+      timers.clearInterval(prior);
+      return previous.closed.then(() => activeRefs());
+    };
+    Object.defineProperty(globalThis, '__closePrevious', { configurable: true, value: finish });
+    try {
+      const output = await runInRifty({
+        code: `
+          const hold = setInterval(() => {}, 60000);
+          globalThis.__closePrevious().then(refs => {
+            console.log('refs', refs);
+            clearInterval(hold);
+          });
+        `,
+      });
+      expect(output).toBe('refs 1\n');
+    } finally {
+      Reflect.deleteProperty(globalThis, '__closePrevious');
+      await finish();
+    }
+  });
+
+  it('keeps the ref and clear semantics of a proxied timeout', async () => {
+    const program = {
+      code: `
+        const handle = setTimeout(() => console.log('late'), 100);
+        const proxy = new Proxy(handle, {});
+        console.log(proxy.unref().hasRef(), proxy.ref().hasRef());
+        clearTimeout(proxy);
+      `,
+    };
+    const node = await runInNode(program);
+    expect(node).toBe('false true\n');
+    expect(await runInRifty(program)).toBe(node);
+  });
+
   it('runs unref callbacks while referenced work keeps the program alive', async () => {
     const program = {
       code: `

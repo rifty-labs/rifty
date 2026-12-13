@@ -4,7 +4,7 @@
  * over one host turn per immediate (see the drain contract below).
  */
 
-import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { currentLoopRefs } from '../internal/event-loop-keepalive.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 
 /** Node's `Immediate`: the callback's `this`; `_onImmediate` is null once run or cleared. */
@@ -43,7 +43,9 @@ let nextTimerId = 1;
 // branch and be forwarded to the host clear as an unrelated integer — a no-op
 // clear + a leaked keepalive ref (and a possible cross-clear of a host timer
 // whose id collides). One-shot timeouts deregister on fire; intervals on clear.
-const handlesById = new Map<number, Timeout>();
+// Keep the owning counter off the public handle: a Proxy may receive ref/unref.
+type Refs = ReturnType<typeof currentLoopRefs>;
+const handlesById = new Map<number, { handle: Timeout; refs: Refs }>();
 
 /** Invocation boundary in the existing timer registry; capture before running guest code. */
 export function captureTimerBoundary(): number {
@@ -54,7 +56,7 @@ export function captureTimerBoundary(): number {
  * or arm another timer: the live iterator visits each new handle once. */
 export function clearTimersSince(boundary: number): void {
   const errors: unknown[] = [];
-  for (const [id, handle] of handlesById) {
+  for (const [id, { handle }] of handlesById) {
     try {
       handle.disposeScopesSince(boundary);
     } catch (error) {
@@ -83,16 +85,17 @@ class Timeout {
     private readonly raw: HostTimer,
     private readonly clearRaw: HostTimerClear,
   ) {
-    keepaliveRef();
-    handlesById.set(this.primitiveId, this);
+    const refs = currentLoopRefs();
+    refs.ref();
+    handlesById.set(this.primitiveId, { handle: this, refs });
   }
 
   fireTimeout(): boolean {
     if (!this.active) return false;
     this.active = false;
+    if (this.refed) handlesById.get(this.primitiveId)?.refs.unref();
     handlesById.delete(this.primitiveId);
     this.scopeDisposers = [];
-    if (this.refed) keepaliveUnref();
     return true;
   }
 
@@ -104,7 +107,7 @@ class Timeout {
   unenroll(): void {
     if (this.active) {
       this.active = false;
-      if (this.refed) keepaliveUnref();
+      if (this.refed) handlesById.get(this.primitiveId)?.refs.unref();
     }
     handlesById.delete(this.primitiveId);
     this.scopeDisposers = [];
@@ -130,7 +133,7 @@ class Timeout {
   ref(): this {
     if (!this.refed) {
       this.refed = true;
-      if (this.active) keepaliveRef();
+      if (this.active) handlesById.get(this.primitiveId)?.refs.ref();
     }
     const hostRef = (this.raw as HostTimerRefHooks).ref;
     if (typeof hostRef === 'function') hostRef.call(this.raw);
@@ -140,7 +143,7 @@ class Timeout {
   unref(): this {
     if (this.refed) {
       this.refed = false;
-      if (this.active) keepaliveUnref();
+      if (this.active) handlesById.get(this.primitiveId)?.refs.unref();
     }
     const hostUnref = (this.raw as HostTimerRefHooks).unref;
     if (typeof hostUnref === 'function') hostUnref.call(this.raw);
@@ -208,7 +211,7 @@ function clearTimer(handle: unknown, hostClear: (raw: never) => void): void {
 /** Resolve a clear* argument (handle object OR coerced numeric id) to its handle. */
 function resolveHandle(handle: unknown): Timeout | undefined {
   if (handle instanceof Timeout) return handle;
-  if (typeof handle === 'number') return handlesById.get(handle);
+  if (typeof handle === 'number') return handlesById.get(handle)?.handle;
   return undefined;
 }
 
@@ -259,7 +262,7 @@ export function clearInterval(handle: unknown): void {
 // turn, where a Node MessagePort drains up to 1000 messages first; else a
 // MessageChannel (Chromium), which keeps setImmediate ahead of a setTimeout(0)
 // task; else setTimeout(0) (realm-specific, no check phase).
-const immediates = new Map<number, { handle: Immediate; args: unknown[] }>();
+const immediates = new Map<number, { handle: Immediate; args: unknown[]; refs: Refs }>();
 
 /** Node's processImmediate: `immediate._onImmediate(...argv)`, then `_onImmediate = null`. */
 function runImmediate(item: { handle: Immediate; args: unknown[] }): void {
@@ -278,7 +281,7 @@ const hostSetImmediate: ((fn: () => void) => unknown) | null =
 const channel: MessageChannel | null =
   hostSetImmediate === null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
 // Native Node test/embedding hosts auto-ref onmessage. Chromium lifetime is
-// already owned by keepaliveRef; never invoke the guest MessagePort ref shim.
+// already owned by the loop ref; never invoke the guest MessagePort ref shim.
 const nativeImmediatePort =
   typeof WorkerGlobalScope === 'undefined'
     ? (channel?.port1 as HostTimerRefHooks | undefined)
@@ -291,7 +294,7 @@ function runImmediateTurn(id: number): void {
   const item = immediates.get(id);
   if (item === undefined) return;
   immediates.delete(id);
-  keepaliveUnref();
+  item.refs.unref();
   if (immediates.size === 0) unrefImmediateHost?.();
   // A dying process runs no later task (a host turn can come before its terminal lands).
   if (isActiveProcessExiting()) return;
@@ -309,9 +312,10 @@ export function setImmediate(
 ): ImmediateHandle {
   const id = nextImmediateId++;
   const handle = new Immediate(id, fn);
-  immediates.set(id, { handle, args });
+  const refs = currentLoopRefs();
+  immediates.set(id, { handle, args, refs });
   if (immediates.size === 1) refImmediateHost?.();
-  keepaliveRef();
+  refs.ref();
   if (hostSetImmediate) hostSetImmediate(() => runImmediateTurn(id));
   else if (channel) channel.port2.postMessage(id);
   else hostSetTimeout(() => runImmediateTurn(id), 0);
@@ -323,17 +327,18 @@ export function setImmediate(
 // completion queues before any timer, as Node's guarantee; the submitting turn stays
 // a check-phase immediate, so timers get their phase every loop turn. Other hosts
 // have no phases to tell apart: the immediate queue.
-const ioCompletions = new Map<number, () => void>();
+const ioCompletions = new Map<number, { run: () => void; refs: Refs }>();
 let nextIoCompletionId = 1;
 const ioChannel: MessageChannel | null =
   hostSetImmediate !== null && typeof MessageChannel === 'function' ? new MessageChannel() : null;
 const ioPort = ioChannel?.port1 as (MessagePort & HostTimerRefHooks) | undefined;
 if (ioChannel && ioPort) {
   ioPort.onmessage = (event: MessageEvent<number>) => {
-    const run = ioCompletions.get(event.data);
-    if (run === undefined) return;
+    const item = ioCompletions.get(event.data);
+    if (item === undefined) return;
+    const { run, refs } = item;
     ioCompletions.delete(event.data);
-    keepaliveUnref();
+    refs.unref();
     if (ioCompletions.size === 0) ioPort.unref?.();
     run();
   };
@@ -347,13 +352,14 @@ export function queueIoCompletion(run: () => void): () => void {
     return () => clearImmediate(handle);
   }
   const id = nextIoCompletionId++;
-  ioCompletions.set(id, run);
+  const refs = currentLoopRefs();
+  ioCompletions.set(id, { run, refs });
   if (ioCompletions.size === 1) ioPort.ref?.();
-  keepaliveRef();
+  refs.ref();
   ioChannel.port2.postMessage(id);
   return () => {
     if (!ioCompletions.delete(id)) return;
-    keepaliveUnref();
+    refs.unref();
     if (ioCompletions.size === 0) ioPort.unref?.();
   };
 }
@@ -361,9 +367,12 @@ export function queueIoCompletion(run: () => void): () => void {
 export function clearImmediate(handle: ImmediateHandle | undefined): void {
   if (!handle) return;
   // Only a pending one: inside its own callback Node keeps `_onImmediate` until it returns.
-  if (immediates.delete(handle.id)) {
+  const id = handle.id;
+  const item = immediates.get(id);
+  if (item) {
+    immediates.delete(id);
     if (handle instanceof Immediate) handle._onImmediate = null;
-    keepaliveUnref();
+    item.refs.unref();
   }
   if (immediates.size === 0) unrefImmediateHost?.();
 }

@@ -11,12 +11,14 @@ import {
 } from '@riftydev/io';
 import type { ProcessHandle } from '@riftydev/kernel';
 import { referenceChildPipe } from '../internal/child-pipe-reference.ts';
+import { currentLoopRefs } from '../internal/event-loop-keepalive.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
   decodeNodeIpcMessage,
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
+import { isSharedRealm } from '../internal/pending-imports.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
 import {
@@ -31,6 +33,11 @@ import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
  * caller's loop, so its `unref()` lets the caller end (Node's sh child).
  */
 export let releaseOwnerLoop: (child: ChildProcess) => void;
+
+const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
+const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
+
+export let armChildDeadline: (child: ChildProcess, kill: () => void, ms: number) => () => void;
 
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
@@ -49,6 +56,7 @@ export class ChildProcess extends EventEmitter {
   private readonly ownerBootstrap: ReturnType<typeof readActiveNodeProcessBootstrap>;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
+  #cancelDeadline?: () => void;
   #ipcClosedByParent = false;
   #spawned = false;
   #killing = false;
@@ -121,6 +129,7 @@ export class ChildProcess extends EventEmitter {
       settle();
     };
     handle.on('exit', (code, signal) => {
+      this.#cancelDeadline?.();
       // Node reports a kill's exit from the loop, never inside `kill()`.
       if (this.#killing) deferTask(() => exit(code, signal), this.ownerProcess);
       else exit(code, signal);
@@ -216,6 +225,31 @@ export class ChildProcess extends EventEmitter {
   }
 
   static {
+    armChildDeadline = (child, kill, ms) => {
+      // A failed spawn owns no process. The no-COI owner ends its children with
+      // the invocation (ADR-0445). Both keep the invocation's timer lifetime.
+      if (!(#reference in child) || isSharedRealm() || child.handle.kind !== 'same-realm') {
+        const timer = setTimeout(kill, ms);
+        return () => clearTimeout(timer);
+      }
+      // A same-realm child can outlive a failed entry. Its deadline holds the
+      // original loop even on child.unref(), until expiry or kernel exit.
+      const refs = currentLoopRefs();
+      const timer = hostSetTimeout(() => {
+        child.#cancelDeadline = undefined;
+        refs.unref();
+        kill();
+      }, ms);
+      refs.ref();
+      const cancel = () => {
+        if (!child.#cancelDeadline) return;
+        child.#cancelDeadline = undefined;
+        hostClearTimeout(timer);
+        refs.unref();
+      };
+      child.#cancelDeadline = cancel;
+      return cancel;
+    };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {
       if (#reference in child) child.#releaseKeepalive();

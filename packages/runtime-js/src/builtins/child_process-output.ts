@@ -1,12 +1,11 @@
 import {
   Buffer,
   type Encoding,
-  type EventEmitter,
   NotImplementedError,
-  type Readable,
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { type ChildProcess, armChildDeadline } from './child_process-child.ts';
 
 const DEFAULT_MAX_BUFFER = 1024 * 1024;
 
@@ -31,14 +30,6 @@ export type BufferedExecutionCallback = (
   stdout: BufferedExecutionOutput,
   stderr: BufferedExecutionOutput,
 ) => void;
-
-interface BufferedChildProcess {
-  readonly stdout: Readable | null;
-  readonly stderr: Readable | null;
-  readonly killed: boolean;
-  kill(signal?: string): boolean;
-  on: EventEmitter['on'];
-}
 
 interface OutputAccumulator {
   readonly chunks: (string | Buffer)[];
@@ -92,7 +83,7 @@ export function normalizeBufferedExecutionOptions(
 }
 
 export function collectChildProcessOutput(
-  child: BufferedChildProcess,
+  child: ChildProcess,
   command: string,
   args: readonly string[],
   options: NormalizedBufferedExecutionOptions,
@@ -104,14 +95,14 @@ export function collectChildProcessOutput(
   let killedByCollector = false;
   let collecting = true;
   let exited = false;
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimeout: (() => void) | undefined;
 
   const cmd = args.length === 0 ? command : `${command} ${args.join(' ')}`;
 
   const finish = (code?: number | null, signal?: string | null): void => {
     if (exited) return;
     exited = true;
-    if (timeoutId !== undefined) clearTimeout(timeoutId);
+    cancelTimeout?.();
     if (callback === undefined) return;
 
     const stdoutValue = mergeOutput(stdout, options.encoding);
@@ -171,7 +162,7 @@ export function collectChildProcessOutput(
     kill();
   };
 
-  if (options.timeout > 0) timeoutId = setTimeout(kill, options.timeout);
+  if (options.timeout > 0) cancelTimeout = armChildDeadline(child, kill, options.timeout);
   if (child.stdout !== null) {
     if (options.encoding !== null) child.stdout.setEncoding(options.encoding);
     child.stdout.on('data', (chunk) => onChunk('stdout', stdout, chunk));

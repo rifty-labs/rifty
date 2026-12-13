@@ -6,22 +6,23 @@
  * object as it does on Node's (rolldown's pool must never hold its parent).
  */
 import type { EventEmitter } from '@riftydev/io';
-import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepalive.ts';
+import { currentLoopRefs } from './event-loop-keepalive.ts';
 
 export class WorkerReference {
+  readonly #refs = currentLoopRefs();
   #referenced = false;
   #disposed = false;
 
   ref(): void {
     if (this.#referenced || this.#disposed) return;
     this.#referenced = true;
-    keepaliveRef();
+    this.#refs.ref();
   }
 
   unref(): void {
     if (!this.#referenced) return;
     this.#referenced = false;
-    keepaliveUnref();
+    this.#refs.unref();
   }
 
   hasRef(): boolean {
@@ -33,7 +34,7 @@ export class WorkerReference {
     reference.#disposed = true;
     if (!reference.#referenced) return;
     reference.#referenced = false;
-    keepaliveUnref();
+    reference.#refs.unref();
   }
 }
 

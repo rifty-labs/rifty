@@ -35,8 +35,20 @@ const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
 const reflectApplyPrimordial = Reflect.apply;
 
+// A handle can outlive a parity reset. It releases the counter it acquired.
+class LoopRefs {
+  count = 0;
+  ref(): void {
+    this.count++;
+  }
+  unref(): void {
+    if (this.count > 0) this.count--;
+  }
+}
+
 interface KeepaliveState {
-  refCount: number;
+  refs: LoopRefs;
+  readonly refCount: number;
   rejection: { reason: unknown; origin: NodeEvalTerminalOrigin } | null;
   nodeEvalLifecycle: NodeEvalLifecycleRecord | null;
   nodeEvalDrainOwner: object | null;
@@ -83,7 +95,10 @@ function createKeepaliveState(): KeepaliveState {
   if (realm[KEEPALIVE_STATE] === undefined) {
     Object.defineProperty(realm, KEEPALIVE_STATE, {
       value: {
-        refCount: 0,
+        refs: new LoopRefs(),
+        get refCount() {
+          return this.refs.count;
+        },
         rejection: null,
         nodeEvalLifecycle: null,
         nodeEvalDrainOwner: null,
@@ -105,15 +120,18 @@ function createKeepaliveState(): KeepaliveState {
 const STATE = createKeepaliveState();
 const keepaliveState = (): KeepaliveState => STATE;
 
+export function currentLoopRefs(): LoopRefs {
+  return STATE.refs;
+}
+
 /** Increment the active-handle count (timer/immediate/import scheduled). */
 export function ref(): void {
-  keepaliveState().refCount += 1;
+  currentLoopRefs().ref();
 }
 
 /** Decrement the active-handle count (handle fired/cleared/settled). Floors at 0. */
 export function unref(): void {
-  const state = keepaliveState();
-  if (state.refCount > 0) state.refCount -= 1;
+  currentLoopRefs().unref();
 }
 
 /** Current active-handle count. */
@@ -346,7 +364,7 @@ export function beginNodeEvalUnhandled(reason: unknown, origin: NodeEvalUnhandle
 /** Test-only: reset module state between cases. */
 export function resetKeepalive(): void {
   const state = keepaliveState();
-  state.refCount = 0;
+  state.refs = new LoopRefs();
   state.rejection = null;
   state.nodeEvalLifecycle = null;
   state.nodeEvalDrainOwner = null;

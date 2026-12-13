@@ -1,14 +1,51 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
+import { WorkerReference } from '../internal/worker-reference.ts';
 import {
   timers,
   clearImmediate,
   installTimerGlobals,
+  queueIoCompletion,
   setImmediate,
   timersPromises,
 } from './timers.ts';
 
 afterEach(() => resetKeepalive());
+
+it('pending handles release only their original loop across a parity reset', async () => {
+  const old = new WorkerReference();
+  old.ref();
+  const interval = timers.setInterval(() => {}, 60000);
+  const immediate = setImmediate(() => {});
+  const cancel = queueIoCompletion(() => {});
+  const turns = Promise.all([
+    new Promise<void>((resolve) => setImmediate(() => resolve())),
+    new Promise<void>((resolve) => queueIoCompletion(resolve)),
+    new Promise<void>((resolve) => timers.setTimeout(() => resolve(), 1)),
+  ]);
+  resetKeepalive();
+  const current = timers.setInterval(() => {}, 60000);
+  try {
+    old.unref();
+    expect.soft(activeRefs()).toBe(1);
+    old.ref();
+    expect.soft(activeRefs()).toBe(1);
+    WorkerReference.dispose(old);
+    interval.unref();
+    expect.soft(activeRefs()).toBe(1);
+    interval.ref();
+    expect.soft(activeRefs()).toBe(1);
+    timers.clearInterval(interval);
+    clearImmediate(immediate);
+    cancel();
+    expect.soft(activeRefs()).toBe(1);
+    await turns;
+    expect(activeRefs()).toBe(1);
+  } finally {
+    timers.clearInterval(current);
+    timers.clearInterval(interval);
+  }
+});
 
 describe('timers keepalive refcount', () => {
   it('setImmediate refs while pending and unrefs when cleared', () => {
