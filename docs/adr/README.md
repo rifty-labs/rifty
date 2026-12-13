@@ -463,6 +463,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0591 | Give a run the consumer's own functions, called by guest code over the worker wire, at most once |
 | 0598 | Isolate guest structuredClone is a JS port of V8's ValueSerializer and Node's Message::Serialize |
 | 0599 | Owner reactions run only for revisions whose reach they read |
+| 0611 | Publish one contiguous guest file change over the existing project revision chain |
 
 ## Superseded (removed)
 
@@ -526,6 +527,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
 | 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
 | 0464 §4 `http.Agent` call-shape gap and construction ceiling | 0600 / note 2026-12-11 (§Corrections) | `http.Agent` is Node's: callable, constructs, carries a request over the transport |
 | 0026 «`process.arch === 'wasm'`» | 0601 / note 2026-12-11 (§Corrections) | `process.arch`, `os.arch()`, and `os.machine()` report `'wasm32'` from `NODE_PROCESS_IDENTITY`; `process.platform === 'rifty'` stands; breaks guest code testing `process.arch === 'wasm'` |
