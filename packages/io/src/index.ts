@@ -110,6 +110,8 @@ export {
 } from './deferral.ts';
 export {
   registerBuiltin,
+  createHttpBuiltins,
+  registerHttpBuiltinFactory,
   isBuiltinSpecifier,
   isNodeBuiltinSpecifier,
   loadBuiltin,

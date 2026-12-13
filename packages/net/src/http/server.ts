@@ -311,13 +311,18 @@ function connectionHasToken(value: string | null | undefined, token: string): bo
     : false;
 }
 
-export function openWebSocketClientUpgrade(opts: {
+interface UpgradeOptions {
   readonly url: string;
   readonly headers: Record<string, string>;
-  readonly port: number;
-  readonly emitter: EventEmitter;
+  readonly onUpgrade: (response: object, socket: WebSocketClientSocket, head: Uint8Array) => void;
+  readonly onFailure: (error: Error) => void;
   readonly isAborted: () => boolean;
-}): { readonly socket: WebSocketClientSocket; readonly cleanup: () => void } {
+}
+
+export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly port: number }): {
+  readonly socket: WebSocketClientSocket;
+  readonly cleanup: () => void;
+} {
   const wsUrl = toWebSocketUrl(opts.url);
   const cid = `http-ws-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
   const key = headerValue(opts.headers, 'sec-websocket-key');
@@ -335,10 +340,11 @@ export function openWebSocketClientUpgrade(opts: {
   const connectTimer = setTimeout(() => {
     if (opened || opts.isAborted()) return;
     cleanup();
-    opts.emitter.emit('error', connRefusedError('127.0.0.1', opts.port));
+    opts.onFailure(connRefusedError('127.0.0.1', opts.port));
   }, 1000);
 
   const post = (frame: WebSocketBridgeFrame): void => {
+    if (closed) return;
     const targets = activeChannel ? [activeChannel] : channels;
     for (const channel of targets) channel.postMessage(frame);
   };
@@ -380,8 +386,7 @@ export function openWebSocketClientUpgrade(opts: {
         'sec-websocket-accept': createWebSocketAccept(key),
       };
       if (frame.protocol) responseHeaders['sec-websocket-protocol'] = frame.protocol;
-      opts.emitter.emit(
-        'upgrade',
+      opts.onUpgrade(
         {
           statusCode: 101,
           statusMessage: 'Switching Protocols',
@@ -399,7 +404,7 @@ export function openWebSocketClientUpgrade(opts: {
     if (frame.type === 'close' && frame.from === 'server') {
       if (!opened) {
         cleanup();
-        opts.emitter.emit('error', new Error(frame.reason || 'websocket upgrade rejected'));
+        opts.onFailure(new Error(frame.reason || 'websocket upgrade rejected'));
         return;
       }
       socket._receiveBridgeClose(frame.code ?? 1000, frame.reason ?? '');
@@ -420,12 +425,10 @@ export function openWebSocketClientUpgrade(opts: {
   return { socket, cleanup };
 }
 
-export function openNativeWebSocketClientUpgrade(opts: {
-  readonly url: string;
-  readonly headers: Record<string, string>;
-  readonly emitter: EventEmitter;
-  readonly isAborted: () => boolean;
-}): { readonly socket: WebSocketClientSocket; readonly cleanup: () => void } {
+export function openNativeWebSocketClientUpgrade(opts: UpgradeOptions): {
+  readonly socket: WebSocketClientSocket;
+  readonly cleanup: () => void;
+} {
   if (typeof WebSocket === 'undefined') {
     throw new NotImplementedError(
       'net.websocket.native-client',
@@ -501,8 +504,7 @@ export function openNativeWebSocketClientUpgrade(opts: {
       'sec-websocket-accept': createWebSocketAccept(key),
     };
     if (native.protocol) responseHeaders['sec-websocket-protocol'] = native.protocol;
-    opts.emitter.emit(
-      'upgrade',
+    opts.onUpgrade(
       {
         statusCode: 101,
         statusMessage: 'Switching Protocols',
@@ -522,6 +524,10 @@ export function openNativeWebSocketClientUpgrade(opts: {
   };
 
   const onClose = (event: CloseEvent): void => {
+    if (!opened) {
+      onError();
+      return;
+    }
     socket._receiveBridgeClose(event.code, event.reason);
     cleanup();
   };
@@ -530,7 +536,7 @@ export function openNativeWebSocketClientUpgrade(opts: {
     const err = new Error('WebSocket connection failed');
     if (!opened) {
       cleanup();
-      opts.emitter.emit('error', err);
+      opts.onFailure(err);
       return;
     }
     socket.destroy(err);

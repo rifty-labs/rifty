@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, createHttpBuiltins } from '@riftydev/io';
 import { type FsSync, joinPath } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { type Node as AcornNode, parse as acornParse } from 'acorn';
@@ -11,6 +11,7 @@ import { nodeMainImports } from '../builtins/node-entry-main.ts';
 import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
@@ -417,6 +418,7 @@ function createModuleLoaderCore(
   const defaultRequiredEsm = new Set<string>();
   let childProcessBuiltin: Record<string, unknown> | undefined;
   const resolver = createResolver(vfs, opts);
+  const http = createHttpBuiltins?.(loaderEnvironment());
   let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:child_process') {
@@ -438,7 +440,8 @@ function createModuleLoaderCore(
       loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
       return loaderModuleBuiltin;
     }
-    return loadBuiltinOrThrow(id, builtinOverrides);
+    const source = loadBuiltinOrThrow(id, builtinOverrides);
+    return http && (id === 'node:http' || id === 'node:https') ? http(id, source) : source;
   };
   const cjsInterop = createCjsInteropAuthority({
     registry,

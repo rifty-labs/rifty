@@ -160,6 +160,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0189 | Preview loopback WebSocket bridge |
 | 0315 | Report the effective virtual server address |
 | 0354 | Preview WebSocket browser Origin propagation |
+| 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 
 ### service-worker
 
@@ -525,6 +526,8 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
+| 0464 §4 `http.Agent` call-shape gap and construction ceiling | 0600 / note 2026-12-11 (§Corrections) | `http.Agent` is Node's: callable, constructs, carries a request over the transport |
 | 0026 «`process.arch === 'wasm'`» | 0601 / note 2026-12-11 (§Corrections) | `process.arch`, `os.arch()`, and `os.machine()` report `'wasm32'` from `NODE_PROCESS_IDENTITY`; `process.platform === 'rifty'` stands; breaks guest code testing `process.arch === 'wasm'` |
 | 0345 «`arch: 'wasm'` unchanged» | 0601 / note 2026-12-11 (§Corrections) | `arch` amended to `'wasm32'` (`process.release` and `process.platform === 'rifty'` unchanged) |
 | 0309 readiness publication gating child admission | 0602 / note 2026-12-11 (§Corrections) | child admission never refuses on stamp state or `/tmp`; FIFO stays; shadow `runtimeBindings` require trusted claim + validated traced lock |

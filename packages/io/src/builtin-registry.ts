@@ -92,3 +92,13 @@ export function isNodeBuiltinSpecifier(specifier: string): boolean {
   const name = bareName(specifier);
   return !ownModule(name) && factories[name] !== undefined;
 }
+
+/** Loader-local HTTP clients. Host binding only, outside the guest specifier table. */
+type HttpBuiltinFactory = (
+  readEnv: () => Record<string, string | undefined>,
+) => (id: string, source: Record<string, unknown>) => Record<string, unknown>;
+
+export let createHttpBuiltins: HttpBuiltinFactory | undefined;
+export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
+  createHttpBuiltins = factory;
+}
