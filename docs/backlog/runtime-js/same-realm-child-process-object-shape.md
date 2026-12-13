@@ -67,6 +67,15 @@ PR-1 stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects
   (`pipeInto`, `pipelineFrom`). Under Node's generated stream core (`8a`), 0/26 equal (`finished`/
   `finishedOnFinish`/`pipelineInto`/`pipelineFrom` throw `ERR_INVALID_ARG_TYPE`), 1 `lost`
   (`writableToWeb` `[object WritableStream]` → `threw ERR_INVALID_ARG_TYPE`).
+- Late `data` demand now receives bytes and EOF (parity `child_process/same-realm-stdin-{demand,faults}`).
+  The 26 empty-input outcomes above stand. A waiting `end` listener alone can see empty EOF
+  (Node waits). Repeat with `c.stdin.end('input')` in the parent. Two outcomes change from
+  false success to no callback — `finished` (matches Node) and `pipelineInto` (failure).
+  For `pipeline(Readable.from(['P']), process.stdin, cb)`, Node 24.16 calls back with
+  `ERR_STREAM_WRITE_AFTER_END` for either input. Rifty throws `dest.write is not a function`
+  in the parent on both. With a parent `uncaughtException` listener and unread input,
+  the idle child exits 0 without the callback. A child clearing an interval in that callback
+  now holds both processes open until killed. Check both lifetimes when replacing the emitter.
 - `child.process.stdout (same-realm)` & `child.process.stderr (same-realm)` (26 ops each,
   `makeStdioWriter`): 6/26 equal today, 20/26 pinned, 2 `todayForbidden: hang` (`pipelineFrom`,
   `pipelineInto`); under `8a` core 4 hangs (`composeRead`, `fromRead`, `pipelineFrom`,

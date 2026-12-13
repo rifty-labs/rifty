@@ -14,8 +14,11 @@ import {
   NotImplementedError,
   Writable,
   bytesToString,
+  deferTask,
   isBuiltinSpecifier,
   loadBuiltin,
+  retireEventEmitterListeners,
+  unpooledCopy,
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
@@ -74,48 +77,91 @@ type Listener = (...args: unknown[]) => void;
 export class SameRealmStdinPipe {
   readonly writable: Writable;
   readonly #child = new EventEmitter();
-  readonly #pending: unknown[] = [];
-  #attached = false;
+  #pending: Uint8Array[] = [];
+  #bytes = 0;
+  #blocked?: (error?: Error | null) => void;
+  #flowing = false;
   #ended = false;
-  #notify: () => void = () => {};
+  #scheduled = false;
+  #deliver?: (chunks: Uint8Array[], end: boolean) => void;
 
   constructor() {
     this.writable = new Writable({
       write: (chunk, _encoding, callback) => {
-        if (this.#attached) this.#child.emit('data', chunk);
-        else this.#pending.push(chunk);
-        callback();
+        // Completed writes return their storage to the caller. At most one
+        // high-water mark of unread bytes plus the single in-flight write.
+        if (!ArrayBuffer.isView(chunk)) throw new TypeError('Expected a byte view');
+        const bytes = unpooledCopy(
+          new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength),
+        );
+        if (bytes.length > 0) {
+          this.#pending.push(bytes);
+          this.#bytes += bytes.length;
+          this.#schedule();
+        }
+        if (this.#bytes > this.writable.writableHighWaterMark) this.#blocked = callback;
+        else callback();
       },
       final: (callback) => {
         this.#ended = true;
-        this.#flush();
+        this.#schedule();
         callback();
-        this.#notify();
       },
     });
   }
 
-  attach(notify: () => void): EventEmitter {
-    this.#attached = true;
-    this.#notify = notify;
+  attach(deliver: (chunks: Uint8Array[], end: boolean) => void): EventEmitter {
+    this.#deliver = deliver;
+    // Node Readable starts flowing on on/addListener (including once), even
+    // if removed, but not prependListener or an 'end' listener alone.
+    const pipe = this;
+    function addListener(this: EventEmitter, event: string | symbol, listener: Listener) {
+      EventEmitter.prototype.on.call(this, event, listener);
+      if (this === pipe.#child && event === 'data') {
+        pipe.#flowing = true;
+        pipe.#schedule();
+      }
+      return this;
+    }
+    this.#child.on = addListener;
+    this.#child.addListener = addListener;
+    this.#schedule();
     return this.#child;
   }
 
-  flush(): void {
-    this.#flush();
-  }
-
   isActive(): boolean {
-    return (
-      !this.#ended &&
-      (this.#child.listenerCount('data') > 0 || this.#child.listenerCount('end') > 0)
-    );
+    return this.#flowing && !this.#ended;
   }
 
-  #flush(): void {
-    if (!this.#attached) return;
-    for (const chunk of this.#pending.splice(0)) this.#child.emit('data', chunk);
-    if (this.#ended) this.#child.emit('end');
+  #schedule(): void {
+    if (this.#scheduled || !this.#deliver || (!this.#ended && !this.#bytes)) return;
+    this.#scheduled = true;
+    deferTask(() => {
+      this.#scheduled = false;
+      if (!this.#deliver) return;
+      // Preserve the empty-pipe end-only notification (stream-core-node-sources).
+      if (!this.#flowing && (this.#bytes || !this.#child.listenerCount('end'))) return;
+      const chunks = this.#pending;
+      this.#pending = [];
+      this.#bytes = 0;
+      const deliver = this.#deliver;
+      if (this.#ended) this.#deliver = undefined;
+      const done = this.#blocked;
+      this.#blocked = undefined;
+      deliver(chunks, this.#ended);
+      done?.();
+    });
+  }
+
+  close(): void {
+    retireEventEmitterListeners(this.#child);
+    this.#deliver = undefined;
+    this.#pending = [];
+    const done = this.#blocked;
+    this.#blocked = undefined;
+    done?.(
+      Object.assign(new Error('write EPIPE'), { code: 'EPIPE', errno: -32, syscall: 'write' }),
+    );
   }
 }
 
@@ -127,6 +173,9 @@ const hostClearInterval = globalThis.clearInterval.bind(globalThis);
 
 /** Run a same-realm script; the kernel owns terminal publication and retirement. */
 export async function execScript(a: ExecScriptArgs): Promise<void> {
+  // The kernel retires the reader even if the entry's promise never settles.
+  if (a.io.signal.aborted) return a.stdinPipe.close();
+  a.io.signal.addEventListener('abort', () => a.stdinPipe.close(), { once: true });
   let streamsClosed = false;
   const writeStdout = (chunk: string | Uint8Array): void => {
     a.io.write('stdout', chunk);
@@ -146,6 +195,15 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     finished = true;
     closeStreams();
     a.io.complete(exitCode);
+  };
+
+  const fail = (err: unknown): void => {
+    const isProcessExit =
+      err && typeof err === 'object' && (err as { code?: string }).code === 'RIFTY_PROCESS_EXIT';
+    if (isProcessExit) return;
+    writeStderr(err instanceof Error ? `${err.stack ?? err.message}\n` : String(err));
+    closeStreams();
+    finish(1);
   };
 
   if (a.command !== 'node') {
@@ -169,14 +227,13 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     patchPromiseForNextTick();
     let wakeLifecycle = (): void => {};
     const lifecycleWake = (): void => wakeLifecycle();
-    const stdin = a.stdinPipe.attach(lifecycleWake);
     const processEvents = new EventEmitter();
     const timeouts = new Set<ReturnType<typeof hostSetTimeout>>();
     const intervals = new Set<ReturnType<typeof hostSetInterval>>();
     const immediates = new Set<ReturnType<typeof runtimeSetImmediate>>();
     const ownedChildren = new Set<object>();
     let ipcActive = false;
-    let aborted = a.io.signal.aborted;
+    let aborted = false;
     let childProcess!: {
       argv: string[];
       env: Record<string, string>;
@@ -214,6 +271,21 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         realm.process = previous;
       }
     };
+    const stdin = a.stdinPipe.attach((chunks, end) => {
+      try {
+        withChildProcess(() => {
+          for (const chunk of chunks) {
+            if (finished || aborted) return;
+            stdin.emit('data', chunk);
+          }
+          if (end && !finished && !aborted) stdin.emit('end');
+        });
+      } catch (err) {
+        fail(err);
+      } finally {
+        lifecycleWake();
+      }
+    });
     const cleanupTimers = (): void => {
       for (const handle of timeouts) hostClearTimeout(handle);
       for (const handle of intervals) hostClearInterval(handle);
@@ -539,7 +611,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         entryRequire(),
       ),
     );
-    a.stdinPipe.flush();
     await Promise.resolve(result);
     const drainGuestMicrotasks = (): Promise<void> =>
       new Promise((resolve) => hostSetTimeout(resolve, 0));
@@ -565,11 +636,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     a.inboundIpc.off('signal', onSignal);
     closeStreams();
   } catch (err) {
-    const isProcessExit =
-      err && typeof err === 'object' && (err as { code?: string }).code === 'RIFTY_PROCESS_EXIT';
-    if (isProcessExit) return;
-    writeStderr(err instanceof Error ? `${err.stack ?? err.message}\n` : String(err));
-    closeStreams();
-    finish(1);
+    fail(err);
   }
 }

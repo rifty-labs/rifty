@@ -1,0 +1,1 @@
+- Same-realm `spawn` and `fork` children retain piped bytes and EOF until they start reading. A blocked write fails with `EPIPE` if the child exits unread. Using the child's own `process.stdin` as a pipeline destination remains unsupported and can hang with unread input.

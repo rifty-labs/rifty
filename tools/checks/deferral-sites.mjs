@@ -192,6 +192,13 @@ export const SITES = [
     unreachable: OTHER_HOSTS,
   },
   {
+    file: 'packages/runtime-js/src/builtins/child_process-exec.ts',
+    site: 'same-realm child stdin data and EOF',
+    node: 'the child’s pipe read completion',
+    gates: 1,
+    unreachable: OTHER_HOSTS,
+  },
+  {
     file: 'packages/runtime-js/src/builtins/child_process-spawn-lifetime.ts',
     site: "spawn with an already aborted signal: the kill and 'error'",
     node: 'process.nextTick(onAbortListener)',
