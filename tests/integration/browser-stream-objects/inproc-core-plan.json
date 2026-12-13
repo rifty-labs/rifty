@@ -1,5 +1,5 @@
 {
-  "generatedAtHead": "99bac9d4ec6b2bb04926888a53bfe7cd6476c889",
+  "generatedAtHead": "a76c85d8f74c32bda979e128926ffc61e29eb6e3",
   "host": "in-process",
   "command": "GENERATE_CORE_PLAN=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts",
   "excludedCoreObjects": {
@@ -14,16 +14,16 @@
   },
   "totals": {
     "total": 598,
-    "todayEqual": 101,
-    "todayPinned": 497,
-    "todayHang": 16,
+    "todayEqual": 106,
+    "todayPinned": 492,
+    "todayHang": 14,
     "todayFalseSuccess": 18,
-    "coreEqual": 238,
-    "corePinned": 360,
-    "coreHang": 22,
-    "coreFalseSuccess": 22,
-    "lost": 26,
-    "gained": 163
+    "coreEqual": 252,
+    "corePinned": 346,
+    "coreHang": 21,
+    "coreFalseSuccess": 21,
+    "lost": 25,
+    "gained": 171
   },
   "summaryByObject": {
     "WebSocketClientSocket": {
@@ -171,16 +171,16 @@
     },
     "http.ServerResponse": {
       "total": 26,
-      "todayEqual": 7,
-      "todayPinned": 19,
-      "todayHang": 2,
+      "todayEqual": 12,
+      "todayPinned": 14,
+      "todayHang": 0,
       "todayFalseSuccess": 0,
-      "coreEqual": 12,
-      "corePinned": 14,
-      "coreHang": 1,
-      "coreFalseSuccess": 1,
-      "lost": 1,
-      "gained": 6
+      "coreEqual": 26,
+      "corePinned": 0,
+      "coreHang": 0,
+      "coreFalseSuccess": 0,
+      "lost": 0,
+      "gained": 14
     },
     "net.Server socket": {
       "total": 26,
@@ -329,16 +329,16 @@
   "summaryByOwner": {
     "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)": {
       "total": 156,
-      "todayEqual": 34,
-      "todayPinned": 122,
-      "todayHang": 5,
+      "todayEqual": 39,
+      "todayPinned": 117,
+      "todayHang": 3,
       "todayFalseSuccess": 5,
-      "coreEqual": 41,
-      "corePinned": 115,
-      "coreHang": 3,
-      "coreFalseSuccess": 14,
-      "lost": 12,
-      "gained": 19
+      "coreEqual": 55,
+      "corePinned": 101,
+      "coreHang": 2,
+      "coreFalseSuccess": 13,
+      "lost": 11,
+      "gained": 27
     },
     "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)": {
       "total": 52,
@@ -515,8 +515,8 @@
     },
     "addAbortSignal http.ServerResponse": {
       "node": "same=true [close]",
-      "today": "same=true [uncaught TypeError]",
-      "core": "same=true [uncaught TypeError]",
+      "today": "same=true [close]",
+      "core": "same=true [close]",
       "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
     },
     "addAbortSignal net.Server socket": {
@@ -659,8 +659,9 @@
     "compose http.ServerResponse": {
       "node": "same=false readable=true writable=false false/true",
       "today": "threw ERR_INVALID_ARG_TYPE",
-      "core": "same=false readable=false writable=false true/true",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
     },
     "compose net.Server socket": {
       "node": "same=true readable=true writable=true false/false",
@@ -803,8 +804,9 @@
     "composeEnd http.ServerResponse": {
       "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
       "today": "threw ERR_INVALID_ARG_TYPE",
-      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
     },
     "composeEnd net.Server socket": {
       "node": "same",
@@ -1102,8 +1104,9 @@
     "composeInto http.ServerResponse": {
       "node": "same=false readable=false writable=true true/false",
       "today": "threw ERR_INVALID_ARG_TYPE",
-      "core": "threw ERR_INVALID_ARG_VALUE",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+      "core": "same=false readable=false writable=true true/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
     },
     "composeInto net.Server socket": {
       "node": "same=false readable=true writable=true false/false",
@@ -1249,8 +1252,9 @@
     "composeIntoEnd http.ServerResponse": {
       "node": "cb null",
       "today": "threw ERR_INVALID_ARG_TYPE",
-      "core": "threw ERR_INVALID_ARG_VALUE",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+      "core": "cb null",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
     },
     "composeIntoEnd net.Server socket": {
       "node": "does not settle",
@@ -1700,8 +1704,9 @@
     "composeWrite http.ServerResponse": {
       "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
       "today": "threw ERR_INVALID_ARG_TYPE",
-      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
     },
     "composeWrite net.Server socket": {
       "node": "cb null",
@@ -2285,8 +2290,9 @@
     "from http.ServerResponse": {
       "node": "same=false readable=true writable=false false/true",
       "today": "threw ERR_INVALID_ARG_TYPE",
-      "core": "same=false readable=false writable=false true/true",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+      "core": "same=false readable=true writable=false false/true",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
     },
     "from net.Server socket": {
       "node": "same=true readable=true writable=true false/false",
@@ -2429,8 +2435,9 @@
     "fromEnd http.ServerResponse": {
       "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
       "today": "threw ERR_INVALID_ARG_TYPE",
-      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END]",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+      "core": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
     },
     "fromEnd net.Server socket": {
       "node": "same",
@@ -2731,10 +2738,9 @@
     },
     "pairRead http.ServerResponse": {
       "node": "does not settle",
-      "today": "threw ERR_INVALID_ARG_TYPE",
-      "core": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-      "coreForbidden": "false success"
+      "today": "does not settle",
+      "core": "does not settle",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
     },
     "pairRead net.Server socket": {
       "node": "does not settle",
@@ -2884,9 +2890,8 @@
     "pairWritable http.ServerResponse": {
       "node": "same=false readable=true writable=true false/false",
       "today": "same=false readable=true writable=true false/false",
-      "core": "same=false readable=true writable=false false/true",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-      "lost": true
+      "core": "same=false readable=true writable=true false/false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
     },
     "pairWritable net.Server socket": {
       "node": "same=false readable=true writable=true false/false",
@@ -3036,10 +3041,9 @@
     },
     "pairWrite http.ServerResponse": {
       "node": "cb null",
-      "today": "does not settle",
-      "core": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-      "todayForbidden": "hang"
+      "today": "cb null",
+      "core": "cb null",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
     },
     "pairWrite net.Server socket": {
       "node": "cb null",
@@ -3184,8 +3188,8 @@
     },
     "pipeFrom http.ServerResponse": {
       "node": "threw ERR_STREAM_CANNOT_PIPE",
-      "today": "threw TypeError",
-      "core": "threw TypeError",
+      "today": "threw ERR_STREAM_CANNOT_PIPE",
+      "core": "threw ERR_STREAM_CANNOT_PIPE",
       "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
     },
     "pipeFrom net.Server socket": {
@@ -3481,11 +3485,9 @@
     },
     "pipelineFrom http.ServerResponse": {
       "node": "cb ERR_STREAM_CANNOT_PIPE",
-      "today": "does not settle",
-      "core": "does not settle",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-      "todayForbidden": "hang",
-      "coreForbidden": "hang"
+      "today": "cb ERR_STREAM_CANNOT_PIPE",
+      "core": "cb ERR_STREAM_CANNOT_PIPE",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
     },
     "pipelineFrom net.Server socket": {
       "node": "does not settle",
@@ -3788,8 +3790,9 @@
     "predicates http.ServerResponse": {
       "node": ",true,false,false",
       "today": ",,false,false",
-      "core": ",,false,false",
-      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+      "core": ",true,false,false",
+      "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+      "gained": true
     },
     "predicates net.Server socket": {
       "node": "true,true,false,false",
