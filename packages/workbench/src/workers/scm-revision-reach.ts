@@ -1,3 +1,4 @@
+import { isAmbiguousStatusPath } from '@riftydev/git';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { containsPath } from './owner-vfs-applied-journal.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
@@ -22,17 +23,16 @@ export interface ScmRevisionReach {
   installed(): void;
 }
 
-// Upstream follows ignore links and joins names using Windows separators.
+// Upstream follows ignore links and can rewrite worktree names.
 // Either can make an unrelated write visible outside its literal subtree.
 export function unboundedScmReach(fs: OwnerVfsAuthority, root: string): boolean {
   const gitDir = `${root}/.git`;
   if (
     fs.someEntry(
       (path, kind) =>
-        (path.includes('\\') && containsPath(root, path)) ||
-        (kind === 'link' &&
-          (containsPath(gitDir, path) ||
-            (containsPath(root, path) && path.endsWith('/.gitignore')))),
+        containsPath(root, path) &&
+        (isAmbiguousStatusPath(path.slice(root.length + 1)) ||
+          (kind === 'link' && (containsPath(gitDir, path) || path.endsWith('/.gitignore')))),
     )
   )
     return true;
@@ -58,7 +58,7 @@ export function createScmRevisionReach(
     if (baselineUnbounded || containsPath(path, root)) return 'all';
     if (!containsPath(root, path)) return 'outside';
     const relative = path.slice(root.length + 1);
-    if (relative === '.git' || relative.startsWith('.git/') || relative.includes('\\'))
+    if (relative === '.git' || relative.startsWith('.git/') || isAmbiguousStatusPath(relative))
       return 'all';
     const segments = relative.split('/');
     const prefixes = segments.map((_, index) => segments.slice(0, index + 1).join('/'));

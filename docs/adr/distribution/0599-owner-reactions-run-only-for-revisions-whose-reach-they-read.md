@@ -54,10 +54,12 @@ revision.
 The owner already has the complete prior SCM answer. Inside the same consistent read,
 replace every row under that root, including both areas and gaps, then sort as before.
 The Git facade filters with `pathspecMatch` because upstream also returns lexical prefixes.
-Prune `statusMatrix` only when `MakeGitOptions.canPruneStatus` proves a stable worktree
-without backslash names inside the Git FIFO. Upstream joins them as separators, so a
-sibling can contribute matching rows. Without proof, filter the full walk. Preserve its read-only
-index and failure carrier (ADR-0357). A scoped read failure degrades SCM.
+Inside the Git FIFO, `MakeGitOptions.canPruneStatus` proves a stable worktree. Both its
+paths and the requested roots must pass the same spelling check. Upstream treats
+backslashes as separators and rewrites drive prefixes (`C:./file` → `C:file`). HEAD can
+still report the rewritten name after the parent disappears. Without proof, filter the
+full walk. Preserve the read-only index and failure carrier (ADR-0357). A scoped read
+failure degrades SCM.
 
 Multiple roots, missing entries, links at the changed path, metadata changes, uncertain
 baseline, changed HEAD, ambiguous locale order, explicit reads and recovery keep the full

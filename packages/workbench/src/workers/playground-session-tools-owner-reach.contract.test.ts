@@ -791,3 +791,45 @@ describe('SCM reach when Git rewrites a literal backslash', () => {
     await s.close();
   });
 });
+
+// Fault class: stale-derived-state. Upstream joins a drive-relative parent and
+// child into a sibling name, even after the parent survives only in HEAD.
+describe('SCM reach for drive-relative names', () => {
+  it.each(['x:', 'C:'])('keeps the full ordered answer for %s aliases', async (drive) => {
+    const s = await session();
+    const dir = `${ROOT}/${drive}.`;
+    const sibling = `${ROOT}/${drive}foo`;
+    s.write(sibling, 'one');
+    s.links.mkdirSync(dir, {});
+    await s.quiesce();
+    s.write(`${dir}/foo`, 'two');
+    await s.automaticIsTruth();
+    await s.git.add(`${drive}./foo`);
+    await s.git.commit({ message: 'drive', author: IDENTITY, committer: IDENTITY });
+    s.links.rmSync(dir, { recursive: true });
+    await s.automaticIsTruth();
+    s.write(sibling, 'modified');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  it('reports an unreadable alias and heals on removal', async () => {
+    const s = await session();
+    const dir = `${ROOT}/Z:.`;
+    const health = () =>
+      s.frames.findLast(
+        (frame) => frame.type === 'workbench:playground-session-tools-operational-health',
+      );
+    s.links.mkdirSync(dir, {});
+    await s.quiesce();
+    s.write(`${dir}/missing`, 'alias');
+    await s.quiesce();
+    expect(health()).toMatchObject({ health: { status: 'degraded' } });
+    await expect(s.explicitRefresh()).rejects.toThrow();
+    s.links.rmSync(dir, { recursive: true });
+    await s.quiesce();
+    expect(health()).toMatchObject({ health: { status: 'healthy' } });
+    await s.automaticIsTruth();
+    await s.close();
+  });
+});

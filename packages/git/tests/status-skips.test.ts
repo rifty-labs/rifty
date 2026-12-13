@@ -99,3 +99,13 @@ describe('statusSkips mirrors statusMatrix pruning', () => {
     expect(await statusOf(g)).toBe(before);
   });
 });
+
+it('requires literal walker spelling to skip ignored paths', async () => {
+  const { g } = await repo('*.log\n');
+  for (const path of ['D:build.log', 'r:build.log', 'sub/dir\\alias.log']) {
+    expect(await g.statusSkips(path), path).toBe(false);
+  }
+  for (const path of ['sub/D:build.log', '1:build.log', 'src:build.log']) {
+    expect(await g.statusSkips(path), path).toBe(true);
+  }
+});

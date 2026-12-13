@@ -19,7 +19,7 @@ async function repo() {
 
 it('returns full matrix rows in order for literal paths and subtrees, before and after commit', async () => {
   const { git, vfs } = await repo();
-  // This fixture owns every worktree entry and uses no backslashes.
+  // This fixture owns every worktree entry and uses unambiguous names.
   const pruned = makeGit({ fs: gitFsOf(vfs), dir: '/r', canPruneStatus: () => true });
   const check = async () => {
     const all = await git.status();
@@ -125,3 +125,30 @@ it('filters the full answer unless the owner proves the walk prunable inside the
     await vfs.rm(alias);
   }
 });
+
+// HEAD joins the child to a drive-relative parent. The index retains its literal name.
+it.each(['q:', 'Z:'])(
+  'selects %s paths after the entire worktree parent vanishes',
+  async (drive) => {
+    const { git, vfs } = await repo();
+    const parent = `${drive}.`;
+    const literal = `${parent}/note`;
+    const joined = `${drive}note`;
+    await vfs.mkdir(`/r/${parent}`);
+    await vfs.writeFile(`/r/${literal}`, 'tracked');
+    await git.add(literal);
+    await git.commit({ message: 'drive prefix', author });
+    await vfs.rm(`/r/${parent}`, { recursive: true });
+
+    // No spelling in the current worktree can tell the host about the HEAD alias.
+    const scoped = makeGit({ fs: gitFsOf(vfs), dir: '/r', canPruneStatus: () => true });
+    const all = await git.status();
+    expect(all).toContainEqual({ kind: 'supported', filepath: joined, status: '100' });
+    expect(all).toContainEqual({ kind: 'supported', filepath: literal, status: '003' });
+    for (const filepaths of [[literal], [joined], ['a', joined, joined], [drive, parent]]) {
+      expect(await scoped.status({ filepaths })).toEqual(
+        all.filter((row) => filepaths.some((spec) => pathspecMatch(row.filepath, spec))),
+      );
+    }
+  },
+);

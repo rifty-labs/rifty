@@ -520,7 +520,7 @@ const matrices = [
       [
         '`Git.status({ filepaths })`',
         '✅',
-        'Facade only. Full status rows in traversal order, once per matching entry. Repo-relative literals match a file or subtree per `pathspecMatch`. Trailing slashes are stripped. Omitted or empty lists, `.`, an empty string and slash-only entries select all. Other spellings are literal, including leading or interior slashes, dot segments and glob characters. Missing paths add no rows. Traversal pruning requires a stable worktree without backslash names, attested by `MakeGitOptions.canPruneStatus` at read time.',
+        'Facade only. Full status rows in traversal order, once per matching entry. Repo-relative literals match a file or subtree per `pathspecMatch`. Trailing slashes are stripped. Omitted or empty lists, `.`, an empty string and slash-only entries select all. Other spellings are literal, including leading or interior slashes, dot segments and glob characters. Missing paths add no rows. Pruning requires unambiguous requested roots and a stable worktree attested by `MakeGitOptions.canPruneStatus`. `isAmbiguousStatusPath` flags a leading drive prefix or any backslash in a repo-relative path.',
       ],
       [
         '`status --porcelain`',

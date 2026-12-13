@@ -65,7 +65,7 @@ export interface MakeGitOptions {
   corsProxy?: string;
   onAuth?: GitAuthProvider;
   assertPortablePaths?: (absolutePaths: readonly string[]) => void;
-  /** Prove a stable worktree with no backslash names for this scoped read. Otherwise filter a full walk. */
+  /** Prove a stable worktree with no paths matching `isAmbiguousStatusPath`. Otherwise filter a full walk. */
   canPruneStatus?: () => boolean;
 }
 

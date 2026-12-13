@@ -3,7 +3,7 @@ import { joinPath } from '@riftydev/vfs';
 import git, { type FsClient } from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
-import { pathspecMatch, pathspecRoot } from './pathspec.ts';
+import { isAmbiguousStatusPath, pathspecMatch, pathspecRoot } from './pathspec.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
 /** Reachable isomorphic-git `${head}${workdir}${stage}` statusMatrix states. */
@@ -153,13 +153,14 @@ export async function readStatus(
   const roots = paths?.map(pathspecRoot);
   const filepaths =
     roots?.length && !roots.some((root) => root === '' || root === '.') ? roots : undefined;
-  // Upstream joins worktree names with Windows separators. Even a sibling can
-  // contribute a matching row (e.g. other/..\src\main.ts).
+  // A drive-prefixed row can come from HEAD alone after its parent vanished.
+  // Check the requested roots independently of the host's worktree proof.
   const matrix = await git.statusMatrix({
     fs,
     dir,
     refresh: false,
-    filepaths: filepaths && canPrune?.() ? filepaths : undefined,
+    filepaths:
+      filepaths && !filepaths.some(isAmbiguousStatusPath) && canPrune?.() ? filepaths : undefined,
   });
   // Upstream prunes on raw prefixes in both directions: 'ab' also visits 'a' and 'abc'.
   const selected = filepaths
@@ -179,6 +180,7 @@ export async function readStatus(
  */
 export async function statusSkips(fs: GitFs, dir: string, path: string): Promise<boolean> {
   // Index and HEAD paths use canonical spelling. A trailing slash alone breaks both checks.
+  if (isAmbiguousStatusPath(path)) return false;
   if (path.split('/').some((part) => !part || part === '.' || part === '..')) return false;
   // isIgnored follows a gitdir: file for info/exclude, statusMatrix reads .git/info/exclude.
   const metadata = await fs.promises.lstat(joinPath(dir, '.git')).catch(absentOnProbe);
