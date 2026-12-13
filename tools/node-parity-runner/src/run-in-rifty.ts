@@ -202,7 +202,14 @@ function installCaseTimerGlobals(cleanups: CleanupStack): void {
     cleanups.defer(() => restoreGlobalDescriptor(key, descriptor));
   }
   const boundary = captureTimerBoundary();
-  cleanups.defer(() => clearTimersSince(boundary));
+  const owner = timerOwners.getStore();
+  cleanups.defer(() => {
+    try {
+      clearTimersSince(boundary);
+    } finally {
+      if (owner) owner.timersClosed = true;
+    }
+  });
   installTimerGlobals();
 }
 

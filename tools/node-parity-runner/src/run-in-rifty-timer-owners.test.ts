@@ -227,3 +227,116 @@ it('starting a child does not read a getter on the parent’s live timer exports
   });
   expect(result).toBe('ok\nclose 0\n');
 });
+
+it.each(['cleanup', 'between', 'during'])(
+  'retired timer calls stay inert when resumed %s',
+  async (when) => {
+    const controller = new AbortController();
+    const host = timers.setInterval(() => {}, 60000);
+    const events: string[] = [];
+    let resume!: () => void;
+    let scheduled!: () => void;
+    const gate = new Promise<void>((r) => {
+      resume = r;
+    });
+    const armed = new Promise<void>((r) => {
+      scheduled = r;
+    });
+    const probe = {
+      gate,
+      resume,
+      armed,
+      scheduled,
+      signal: controller.signal,
+      note: (s: string) => events.push(s),
+    };
+    Object.assign(globalThis, { __lateTimerOwner: probe });
+    try {
+      await expect(
+        runInRifty({
+          code: `
+      const state = globalThis.__lateTimerOwner;
+      const timers = require('node:timers');
+      const tp = require('node:timers/promises');
+      const { signal } = new AbortController();
+      signal.removeEventListener = () => {
+        state.gate.then(async () => {
+          await Promise.resolve();
+          timers.setTimeout(() => state.note('timeout'), 1);
+          const iv = timers.setInterval(() => {
+            timers.clearInterval(iv);
+            state.note('interval');
+          }, 1);
+          tp.setTimeout(1, 'promise', {signal:state.signal}).then(state.note, () => state.note('abort'));
+          state.scheduled();
+        });
+        if ('${when}' === 'cleanup') state.resume();
+        throw Error('detach');
+      };
+      tp.setTimeout(60000, null, {ref:false,signal});
+    `,
+        }),
+      ).rejects.toThrow('detach');
+      if (when !== 'during') {
+        resume();
+        await armed;
+        expect(activeRefs()).toBe(1);
+      }
+      const output = await runInRifty({
+        kind: 'esm',
+        code: `
+      const state = globalThis.__lateTimerOwner;
+      state.resume();
+      await state.armed;
+      await (await import('node:timers/promises')).scheduler.wait(5);
+      console.log('live');
+    `,
+      });
+      expect(output).toBe('live\n');
+      expect(getEventListeners(controller.signal, 'abort')).toHaveLength(0);
+      expect(events).toEqual([]);
+      expect(activeRefs()).toBe(1);
+    } finally {
+      controller.abort();
+      timers.clearInterval(host);
+      Reflect.deleteProperty(globalThis, '__lateTimerOwner');
+    }
+  },
+);
+
+it('a microtask after child exit cannot reopen its promise timers', async () => {
+  const ctl = new AbortController();
+  const events: string[] = [];
+  const probe = { signal: ctl.signal, note: (s: string) => events.push(s) };
+  Object.assign(globalThis, { __lateChildTimers: probe });
+  try {
+    const output = await runInRifty({
+      cwd: '/project',
+      setup: {
+        files: {
+          'project/late.cjs': `
+        const tp=require('node:timers/promises');
+        const {signal,note}=globalThis.__lateChildTimers;
+        Promise.resolve().then(()=>{
+          note('resumed');
+          for (const p of [tp.setTimeout(1,null,{signal}),tp.setInterval(1,null,{signal}).next(),tp.scheduler.wait(1,{signal})]) {
+            p.then(()=>note('late'),()=>note('abort'));
+          }
+        });
+        process.exit(4);
+      `,
+        },
+      },
+      code: `
+        const child=require('node:child_process').spawn('node',['late.cjs'],{cwd:'/project'});
+        child.on('close',code=>setTimeout(()=>console.log(code),5));
+      `,
+    });
+    expect(output).toBe('4\n');
+    expect(getEventListeners(ctl.signal, 'abort')).toHaveLength(0);
+    expect(events).toEqual(['resumed']);
+  } finally {
+    ctl.abort();
+    Reflect.deleteProperty(globalThis, '__lateChildTimers');
+  }
+});

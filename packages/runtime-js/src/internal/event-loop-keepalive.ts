@@ -38,6 +38,7 @@ const reflectApplyPrimordial = Reflect.apply;
 // A handle can outlive a parity reset. It releases the counter it acquired.
 class LoopRefs {
   count = 0;
+  timersClosed = false;
   ref(): void {
     this.count++;
   }
@@ -129,30 +130,33 @@ interface TimerContext {
   run<T>(owner: LoopRefs, run: () => T): T;
 }
 
-let parity: { context: TimerContext; host: LoopRefs } | undefined;
+// Only the Node parity runner supplies a reader. Jobs may resume between programs.
+let parityContext: TimerContext | undefined;
+let parityHost: LoopRefs | undefined;
 
 export function timerRefs(): LoopRefs {
-  return parity ? (parity.context.getStore() ?? parity.host) : STATE.refs;
+  return parityContext?.getStore() ?? parityHost ?? STATE.refs;
 }
 
 // The poll MessagePort predates the program. Carry the submitter across its delivery.
 export function bindParityTurn(run: () => void): () => void {
-  const context = parity?.context;
+  const context = parityContext;
   const owner = context?.getStore();
   return context && owner ? () => context.run(owner, run) : run;
 }
 
 /** Test-only, in-process parity: timers outside the program still belong to the host. */
 export async function withParityLoop<T>(context: TimerContext, run: () => Promise<T>): Promise<T> {
-  const previous = parity;
+  const previous = parityHost;
   const host = STATE.refs;
-  parity = { context, host };
+  parityContext = context;
+  parityHost ??= host;
   STATE.refs = new LoopRefs();
   try {
     return await context.run(STATE.refs, run);
   } finally {
     STATE.refs = host;
-    parity = previous;
+    parityHost = previous;
   }
 }
 

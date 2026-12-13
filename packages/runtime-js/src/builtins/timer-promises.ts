@@ -43,12 +43,15 @@ type Schedule = (
 export function createTimerPromises(
   schedule: Schedule,
   setImmediatePromise: <T = void>(value?: T, options?: TimerPromiseOptions) => Promise<T>,
+  retired: () => boolean,
 ) {
   function setTimeoutPromise<T = void>(
     delay = 1,
     value?: T,
     options: TimerPromiseOptions = {},
   ): Promise<T> {
+    // As for a timer canceled by teardown, no resolution or rejection reaches a retired owner.
+    if (retired()) return new Promise<never>(() => {});
     const { signal, ref = true } = options;
     return new Promise<T>((resolve, reject) => {
       if (signal?.aborted) {
@@ -80,6 +83,7 @@ export function createTimerPromises(
     value?: T,
     options: TimerPromiseOptions = {},
   ): AsyncGenerator<T> {
+    if (retired()) return new Promise<never>(() => {});
     const { signal, ref = true } = options;
     if (signal?.aborted) throw new AbortError(undefined, { cause: signal.reason });
     let pending = 0;

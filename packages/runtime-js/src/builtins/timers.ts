@@ -92,6 +92,11 @@ class Timeout {
     private readonly clearRaw: HostTimerClear,
   ) {
     const refs = timerRefs();
+    if (refs.timersClosed) {
+      this.active = false;
+      clearRaw(raw);
+      return;
+    }
     refs.ref();
     handlesById.set(this.primitiveId, { handle: this, refs, disposers: [] });
   }
@@ -424,12 +429,16 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
   });
 }
 
-export const timersPromises = createTimerPromises((run, delay, repeat, ref, retire) => {
-  const handle = repeat ? setInterval(run, delay) : setTimeout(run, delay);
-  if (ref === false) handle.unref();
-  onTimerScopeDispose(handle, retire);
-  return () => clearTimeout(handle);
-}, setImmediatePromise);
+export const timersPromises = createTimerPromises(
+  (run, delay, repeat, ref, retire) => {
+    const handle = repeat ? setInterval(run, delay) : setTimeout(run, delay);
+    if (ref === false) handle.unref();
+    onTimerScopeDispose(handle, retire);
+    return () => clearTimeout(handle);
+  },
+  setImmediatePromise,
+  () => timerRefs().timersClosed,
+);
 
 /** Install setImmediate / clearImmediate + keepalive-wrapped setTimeout/setInterval on globalThis. */
 export function installTimerGlobals(): void {

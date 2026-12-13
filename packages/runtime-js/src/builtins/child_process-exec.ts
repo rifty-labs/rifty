@@ -219,7 +219,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
     };
     const promiseTimers = new Set<() => void>();
+    let timersClosed = false;
     const cleanupTimers = (): void => {
+      timersClosed = true;
       for (const retire of promiseTimers) retire();
       for (const handle of timeouts) hostClearTimeout(handle);
       for (const handle of intervals) hostClearInterval(handle);
@@ -460,29 +462,33 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (loadBuiltin('timers/promises') === timersPromises) {
         overrides.set(
           'node:timers/promises',
-          createTimerPromises((run, delay, repeat, ref, detach) => {
-            const handle = repeat
-              ? localSetInterval(run, delay)
-              : localSetTimeout(() => {
-                  promiseTimers.delete(retire);
-                  run();
-                }, delay);
-            if (ref === false) {
-              (repeat ? intervals : timeouts).delete(handle);
-              (handle as unknown as { unref?: () => void }).unref?.();
-            }
-            function cancel() {
-              if (!promiseTimers.delete(retire)) return;
-              if (repeat) localClearInterval(handle);
-              else localClearTimeout(handle);
-            }
-            function retire() {
-              cancel();
-              detach(retireAbortListener);
-            }
-            promiseTimers.add(retire);
-            return cancel;
-          }, stockImmediatePromise),
+          createTimerPromises(
+            (run, delay, repeat, ref, detach) => {
+              const handle = repeat
+                ? localSetInterval(run, delay)
+                : localSetTimeout(() => {
+                    promiseTimers.delete(retire);
+                    run();
+                  }, delay);
+              if (ref === false) {
+                (repeat ? intervals : timeouts).delete(handle);
+                (handle as unknown as { unref?: () => void }).unref?.();
+              }
+              function cancel() {
+                if (!promiseTimers.delete(retire)) return;
+                if (repeat) localClearInterval(handle);
+                else localClearTimeout(handle);
+              }
+              function retire() {
+                cancel();
+                detach(retireAbortListener);
+              }
+              promiseTimers.add(retire);
+              return cancel;
+            },
+            stockImmediatePromise,
+            () => timersClosed || finished || a.io.signal.aborted,
+          ),
         );
       }
       if (loadBuiltin('worker_threads') === workerThreadsModule) {
