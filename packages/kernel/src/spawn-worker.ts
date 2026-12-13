@@ -160,6 +160,14 @@ export function spawnKernelWorker(
   spec: SpawnWorkerSpec,
   identity: SpawnWorkerIdentity,
 ): SpawnWorkerResult {
+  return spawnWithWorkerInput(spec, identity);
+}
+
+export function spawnWithWorkerInput(
+  spec: SpawnWorkerSpec,
+  identity: SpawnWorkerIdentity,
+  from?: SyncRpcCallerContext,
+): SpawnWorkerResult {
   const url = kernelWorkerUrl;
   if (url === null) {
     throw new NotImplementedError(
@@ -431,8 +439,11 @@ export function spawnKernelWorker(
     dispatcher = getKernelDispatcher();
     callerContext = dispatcher.attach(ring, { callerPid: pid });
     if (spec.stdinMode === 'pull') {
-      inputBinding = registerWorkerInput(dispatcher, callerContext, () =>
-        stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+      inputBinding = registerWorkerInput(
+        dispatcher,
+        callerContext,
+        () => stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+        from,
       );
     }
 

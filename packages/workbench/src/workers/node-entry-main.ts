@@ -51,6 +51,7 @@ import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
+import { installInheritedNodeSpawn } from './inherited-node-spawn.ts';
 import { installNodeEntryRemoteFs } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { runNodeProgramLifecycle } from './node-program-lifecycle.ts';
@@ -113,6 +114,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // the upstream-authoritative mirror so a nested Worker can load its entry/fs
     // without double-applying remoteFsRoot. execSync's local ENOENT preflight
     // receives project-logical paths, so only its resolver uses the scoped mirror.
+    installInheritedNodeSpawn(getKernelDispatcher());
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
       getVfs: () => syncMirror(),
     });

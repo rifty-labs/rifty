@@ -35,6 +35,7 @@ import {
   createProjectMaterializer,
 } from '../workbench/project-materialization.ts';
 import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
+import { installInheritedNodeSpawn } from './inherited-node-spawn.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
@@ -426,6 +427,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
+  installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
+    packageState.reserveChildAdmission(root),
+  );
   installOwnerSyncRuntimeHandlers(
     getKernelDispatcher(),
     () => authority,

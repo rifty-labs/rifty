@@ -34,7 +34,22 @@ export class WorkerInput {
   #write: PendingWrite | null = null;
   #read: PendingRead | null = null;
 
-  constructor(private readonly notify: () => void) {}
+  constructor(private notify: () => void) {}
+
+  /** The lender is blocked on its ring. Only the innermost descriptor can have a read in flight. */
+  lend(notify: () => void): () => void {
+    if (this.#closed || this.#read) throw inputError('EBADF');
+    const previous = this.notify;
+    this.notify = notify;
+    return () => {
+      if (this.#closed || this.notify !== notify) return;
+      this.notify = previous;
+      const read = this.#read;
+      this.#read = null;
+      read?.reject(inputError('EBADF'));
+      if (this.#size || this.#ended) this.#wake();
+    };
+  }
 
   write(bytes: Uint8Array, done: (error?: Error | null) => void): void {
     if (this.#closed || this.#ended) {

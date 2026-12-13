@@ -1,0 +1,1 @@
+- Support `spawnSync` for Node scripts with inherited stdio in COI Workbench, including the three-entry array used by execa.
