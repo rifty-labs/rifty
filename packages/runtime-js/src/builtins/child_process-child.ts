@@ -18,6 +18,7 @@ import {
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
+import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
 import {
   readActiveNodeProcessBootstrap,
@@ -45,6 +46,7 @@ export class ChildProcess extends EventEmitter {
   declare send?: (message: unknown, ...unsupported: unknown[]) => boolean;
   declare disconnect?: () => void;
   private readonly handle: ProcessHandle;
+  readonly #receiver?: SameRealmParent;
   private readonly ownerProcess: unknown;
   private readonly ownerBootstrap: ReturnType<typeof readActiveNodeProcessBootstrap>;
   readonly #reference = new WorkerReference();
@@ -63,6 +65,7 @@ export class ChildProcess extends EventEmitter {
     /** The fork's IPC `serialization`; `null` without an IPC channel. */
     ipc: NodeIpcSerialization | null,
     streams: {
+      readonly receiver?: SameRealmParent;
       readonly stdout: Readable;
       readonly stderr: Readable;
       readonly stdin: Writable;
@@ -72,7 +75,16 @@ export class ChildProcess extends EventEmitter {
   ) {
     super();
     this.handle = handle;
-    this.ownerProcess = (globalThis as { process?: unknown }).process;
+    this.#receiver = streams.receiver;
+    const owner = streams.receiver?.owner;
+    if (owner) {
+      for (const pipe of [streams.stdin, streams.stdout, streams.stderr]) {
+        Object.defineProperty(pipe, Symbol.for('rifty.io.child-pipe-callback'), {
+          value: owner.invoke,
+        });
+      }
+    }
+    this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
     this.pid = handle.pid;
     this.stdin = (streams.expose[0] ? streams.stdin : null) as unknown as Writable;
@@ -117,17 +129,20 @@ export class ChildProcess extends EventEmitter {
       this.finishIpc();
       streams.stdin.destroy();
       this.#status = { code: code as number | null, signal: signal as string | null };
-      this.emitToOwner('exit', code, signal);
-      settle();
+      // A throw interrupts Node's exit listener before maybeClose. Release the
+      // enclosing process's hold even when no public close will follow.
+      if (this.emitToOwner('exit', code, signal) || !this.#receiver) settle();
+      else owner?.release(this);
     };
     handle.on('exit', (code, signal) => {
       // Node reports a kill's exit from the loop, never inside `kill()`.
       if (this.#killing) deferTask(() => exit(code, signal), this.ownerProcess);
+      else if (streams.receiver) streams.receiver.run(() => exit(code, signal));
       else exit(code, signal);
     });
-    handle.on('close', (code, signal) => {
+    const close = (code: unknown, signal: unknown) => {
       this.#releaseKeepalive();
-      const parentEnded = readNodeProcessTerminal(this.ownerProcess) !== null;
+      const parentEnded = owner?.retired() || readNodeProcessTerminal(this.ownerProcess) !== null;
       if (parentEnded) {
         retireEventEmitterListeners(streams.stdout);
         retireEventEmitterListeners(streams.stderr);
@@ -140,6 +155,10 @@ export class ChildProcess extends EventEmitter {
       }
       if (parentEnded) for (const pipe of pipes) pipe.destroy();
       maybeClose();
+    };
+    handle.on('close', (code, signal) => {
+      if (streams.receiver) streams.receiver.run(() => close(code, signal));
+      else close(code, signal);
     });
     handle.on('peererror', (error) => {
       this.emitToOwner('error', error instanceof Error ? error : new Error(String(error)));
@@ -163,7 +182,7 @@ export class ChildProcess extends EventEmitter {
         if (!this.connected) return;
         this.#ipcClosedByParent = true;
         if (handle.kind === 'worker') handle.disconnect();
-        this.finishIpc();
+        this.finishIpc(true);
       };
       handle.on('message', (message) => {
         this.emitToOwner('message', decodeNodeIpcMessage(message, ipc));
@@ -178,14 +197,23 @@ export class ChildProcess extends EventEmitter {
     this.emitToOwner('spawn');
   }
 
-  private finishIpc(): void {
+  private finishIpc(synchronous = false): void {
     if (!this.connected) return;
     this.connected = false;
     this.channel = null;
-    this.emitToOwner('disconnect');
+    if (synchronous && this.#receiver) super.emit('disconnect');
+    else this.emitToOwner('disconnect');
   }
 
   private emitToOwner(event: string, ...args: unknown[]): boolean {
+    if (this.#receiver) {
+      let completed = false;
+      this.#receiver.deliver(() => {
+        super.emit(event, ...args);
+        completed = true;
+      });
+      return completed;
+    }
     if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
     const realm = globalThis as { process?: unknown };
     const previous = realm.process;

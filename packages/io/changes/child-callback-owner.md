@@ -1,0 +1,1 @@
+- Nested same-realm child pipes deliver deferred stream callbacks in the process that opened the pipe.

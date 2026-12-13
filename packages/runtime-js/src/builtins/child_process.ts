@@ -64,6 +64,7 @@ import {
   collectChildProcessOutput,
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
+import { captureParent } from './child_process-owner.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
@@ -529,15 +530,12 @@ function spawnViaSameRealm(
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {
-  // The handler needs the `ProcessHandle` and `ChildProcess`, both built AFTER
-  // it's registered. A mutable container lets the handler read them on the next
-  // microtask without an extra `await` boundary, which would delay the script
-  // body past what existing IPC tests rely on.
+  // Kernel invokes the handler on the next microtask, after wiring both handles.
+  const receiver = captureParent();
   const wiring: { handle?: ProcessHandle; child?: ChildProcess } = {};
   const stdout = new Readable({ objectMode: false, read() {} });
   const stderr = new Readable({ objectMode: false, read() {} });
   const stdinPipe = new SameRealmStdinPipe();
-  const stdin = stdinPipe.writable;
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
   const execution = buildChildExecutionPlan(
@@ -557,6 +555,7 @@ function spawnViaSameRealm(
         throw new Error('child_process.spawn: wiring not populated before handler ran');
       }
       await execScript({
+        parent: receiver,
         loaderOwner: launch.owner,
         childProcessBuiltin: launch.builtin,
         command,
@@ -580,7 +579,8 @@ function spawnViaSameRealm(
   handle.on('stdout', (chunk) => stdout.push(chunk));
   handle.on('stderr', (chunk) => stderr.push(chunk));
   const child = new ChildProcess(handle, ipc, {
-    stdin,
+    receiver,
+    stdin: stdinPipe.writable,
     stdout,
     stderr,
     expose: stdio.expose,

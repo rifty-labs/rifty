@@ -18,6 +18,7 @@
  */
 import { inFlightIo } from './fs-io-submitted.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
 // Load-time intrinsics: a program's replacement reaches no call (`fs/no-signal-altered-globals`).
@@ -56,7 +57,8 @@ export function rejected<R>(error: unknown): Promise<R> {
 
 export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Promise<R> {
   return new PromisePrimordial<R>((resolve, reject) => {
-    const inFlight = inFlightIo();
+    const owner = sameRealmCallbacks();
+    const inFlight = inFlightIo(owner);
     let submitted = true;
     let cancelCompletion: (() => void) | null = null;
     // The one way to the operation: the submitted call, once — its checks, then its operation — as
@@ -88,6 +90,9 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
       if (atEnd === true) return;
       cancelCompletion = queueIoCompletion(() => {
         apply(setDelete, inFlight, [end]);
+        // A signal aborts without joining. A completed operation still has no live receiver.
+        if (owner?.retired()) return;
+        owner?.wake();
         try {
           resolve(settle());
         } catch (error) {

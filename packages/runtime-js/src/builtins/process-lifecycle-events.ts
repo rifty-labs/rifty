@@ -8,7 +8,7 @@ import { defineData } from '../internal/primordial-error.ts';
 import { endUnsettledEntry } from './entry-unsettled-await.ts';
 import { FATAL_TRAILER, formatFatalReport, formatFatalStack } from './fatal-report.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
-import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
+import { readActiveNodeProcess, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { toUint8ExitCode } from './process-exit-code.ts';
 import { callReallyExit } from './process-really-exit.ts';
 
@@ -186,7 +186,7 @@ export class NodeProcessExit {
     const wasExiting = this.#exiting;
     this.#setExiting(true);
     if (this.#claimNodeExiting()) {
-      completeSubmittedIo(); // Node's pool has finished what was submitted before 'exit' listeners.
+      completeSubmittedIo(this.#host.process); // Node's pool has finished what was submitted before 'exit' listeners.
       try {
         this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
       } catch (error) {
@@ -214,10 +214,10 @@ export class NodeProcessExit {
     this.#nodeExiting = true;
     if (this.#exiting) return;
     this.#setExiting(true);
-    completeSubmittedIo();
-    endUnsettledEntry(this.#host);
+    completeSubmittedIo(this.#host.process);
+    if (!sameRealmCallbacks(this.#host.process)) endUnsettledEntry(this.#host);
     this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
-    completeSubmittedIo();
+    completeSubmittedIo(this.#host.process);
   }
 
   terminateAsIs(fallback: number, joinPool: boolean): never {
@@ -243,13 +243,13 @@ export class NodeProcessExit {
       claimed = this.#claimNodeExiting();
       if (claimed) {
         this.#host.writeExitCode(1);
-        completeSubmittedIo();
+        completeSubmittedIo(this.#host.process);
         this.#host.process.emit('exit', 1);
       }
     } catch {
       // Node: "Nothing to be done about it at this point."
     }
-    if (claimed) completeSubmittedIo();
+    if (claimed) completeSubmittedIo(this.#host.process);
     this.#fatalExitCode = { value: this.#host.readExitCode() };
     return this.#terminal;
   }
@@ -359,7 +359,7 @@ export class NodeProcessExit {
     joinPool = true,
     explicit = false,
   ): never {
-    if (joinPool) completeSubmittedIo();
+    if (joinPool) completeSubmittedIo(this.#host.process);
     const signal = this.#exitSignal(status, died);
     if (
       explicit &&
@@ -557,7 +557,10 @@ export function dispatchUncaughtException(
     active.process.emit('uncaughtExceptionMonitor', error, origin);
     if (active.process.emit('uncaughtException', error, origin)) return HANDLED;
   } catch (thrown) {
-    if (isRiftyProcessExit(thrown)) return { kind: 'exited', signal: thrown };
+    if (sameRealmCallbacks(active.process)) {
+      if (active.exit.terminal !== null && active.exit.terminal === thrown)
+        return { kind: 'exited', signal: active.exit.terminal };
+    } else if (isRiftyProcessExit(thrown)) return { kind: 'exited', signal: thrown };
     return { kind: 'exited', signal: catchExitSignal(() => active.exit.listenerThrew(thrown)) };
   }
   const exited = active.exit.beginFatal(error);

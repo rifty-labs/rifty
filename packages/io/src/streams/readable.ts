@@ -37,6 +37,7 @@ import {
   initializeReadable,
   makeCallableStreamConstructor,
 } from './callable-constructor.ts';
+import { pipeTask, queuePipeTask } from './child-pipe-callback.ts';
 import { acquireReadableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
 import { nodeFlow } from './node-flowing.ts';
@@ -478,7 +479,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
         const node = nodeFlow.of(this as unknown as Readable);
         if (node.flowing === true) this.emitBuffered();
         // Node's async iterator reads in its own promise job, which emits `'data'` too.
-        else if (node.iterators > 0) queueMicrotask(() => this.emitBuffered());
+        else if (node.iterators > 0) queuePipeTask(this, queueMicrotask, () => this.emitBuffered());
       }
       if (state.flowing) this.scheduleFlow();
       else if (!emitted && this.listenerCount('readable') > 0) this.scheduleReadable();
@@ -627,7 +628,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (this.readMoreScheduled || state.reading || !autoRefillEligible(state)) return;
     if (tickRefused()) return;
     this.readMoreScheduled = true;
-    queueMicrotask(() => {
+    queuePipeTask(this, queueMicrotask, () => {
       try {
         while (!state.reading && autoRefillEligible(state)) {
           const before = state.length;
@@ -643,7 +644,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   private scheduleReadable(): void {
     if (this.readableScheduled || tickRefused()) return;
     this.readableScheduled = true;
-    queueMicrotask(() => {
+    queuePipeTask(this, queueMicrotask, () => {
       if (!this.readableScheduled) return;
       this.readableScheduled = false;
       const state = this._readableState;
@@ -657,7 +658,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   private requestEnd(): void {
     if (this.endScheduled || tickRefused()) return;
     this.endScheduled = true;
-    queueMicrotask(() => {
+    queuePipeTask(this, queueMicrotask, () => {
       this.endScheduled = false;
       const state = this._readableState;
       if (
@@ -687,7 +688,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     }
     if (state.flowScheduled) return;
     state.flowScheduled = true;
-    queueMicrotask(() => {
+    queuePipeTask(this, queueMicrotask, () => {
       state.flowScheduled = false;
       this.flow();
     });
@@ -865,10 +866,12 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
     if (err) state.errored = err;
     // Emit on next tick so synchronous chained `destroy(err)` calls can attach
     // listeners before the event fires (matches Node's `process.nextTick`).
-    deferDestroyTick(() => {
-      if (err) this.emit('error', err);
-      this.emit('close');
-    });
+    deferDestroyTick(
+      pipeTask(this, () => {
+        if (err) this.emit('error', err);
+        this.emit('close');
+      }),
+    );
     return this;
   }
 
