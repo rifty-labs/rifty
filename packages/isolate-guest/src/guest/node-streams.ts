@@ -68,6 +68,7 @@ export let isReadable: unknown;
 export let isWritable: unknown;
 export let isErrored: unknown;
 export let isDisturbed: unknown;
+export let bindChildPipeCallback: () => never;
 let load: ((id: string) => unknown) | undefined;
 
 /** An async zlib write's turns: `work` in an immediate, `completion` in an I/O completion turn. */
@@ -138,6 +139,13 @@ export function createStreamCore(
     loadBuiltin('process') as object,
   );
   load = core;
+  // Host binding only. This realm refuses child processes (ADR-0557 §6).
+  bindChildPipeCallback = () => {
+    throw notImplemented(
+      'isolate-host.child_process.ChildProcess',
+      'no child processes in the rifty isolate host, ADR-0557',
+    );
+  };
   Stream = core('stream');
   ({
     Readable,
