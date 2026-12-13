@@ -100,15 +100,18 @@ Agent-base 7 copies options and defers `connect` before calling the base `create
 The synchronous slot cannot identify that call. Address matching would mix concurrent requests.
 On each claim, including queue replacement, an enumerable symbol on the options carries a
 fresh opaque key into the existing `transportExchange` weak map. The key expires on callback,
-throw or delegation. The agent claiming the request supplies proxy policy. Check socket
-ownership before agent accounting and again on request assignment.
-Failed creation destroys its unassigned direct socket.
+throw or delegation. Delegating creation rotates the key and keeps the callback chain.
+A new `addRequest` supersedes the claim. Only the live claim can complete, once.
+Check ownership before accounting and completion. Failed creation destroys only its
+unassigned direct socket. A synchronous transport refusal after dequeue reaches that
+request and passes the unused slot on. Guest throws propagate.
 
 An override can dequeue and start another request itself before reporting failure, reusing
 the failed options. An inherited callable data override gets a non-enumerable own
 `createSocket` forwarder. It claims that waiter by request, using the same key lifetime.
 The forwarder looks up the current prototype method at the call. Its identity and ownership
-differ from Node (matrix `direct/override`). Stock methods and getters stay inherited.
+differ from Node (matrix `direct/override`). Reassignment keeps it non-enumerable.
+Stock methods and getters stay inherited.
 
 `net.connect(options)` and its alias classify the actual options at the same boundary as the
 base. Only a local HTTP route can prove readiness. A preview bridge cannot. Hold the registry

@@ -21,7 +21,7 @@ export const kAgentTimeout = Symbol('kAgentTimeout');
  */
 export interface TransportExchange {
   readonly readEnv: (() => Record<string, string | undefined>) | undefined;
-  claim?: { key: symbol; agent: AgentInstance } | undefined;
+  claim?: { key: symbol; agent: AgentInstance; refusal?: Error } | undefined;
   readonly url: string;
   socket(): ClientSocket | null;
   readonly host: string;
@@ -263,7 +263,13 @@ function onSocketNT(req: ClientRequest, socket: ClientSocket): void {
   if (!socket.destroyed) {
     // `req.agent` is always set in rifty: the agent takes the unused socket back.
     socket.emit('free');
-    socket.removeListener('error', socketErrorListener);
+    // A pending direct connect can still fail after cancellation. Keep its
+    // error listener until the handle settles, detached from the closed request.
+    const detach = () => socket.removeListener('error', socketErrorListener);
+    if (socket.connecting) {
+      socket.once('connect', detach);
+      socket.once('close', detach);
+    } else detach();
     socket._httpMessage = null;
     socket.setTimeout(0);
     destroy(req[kError]);

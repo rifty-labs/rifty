@@ -4,9 +4,9 @@
  * transport. Base createConnection and an agent’s direct net.connect classify
  * the actual connection options before minting the request’s exchange.
  */
-import { EventEmitter, NotImplementedError, loadBuiltin } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, deferTick, loadBuiltin } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
-import { getHandler, kPreviewBridge } from '../registry.ts';
+import { type PortRegistration, kPreviewBridge, portRegistration } from '../registry.ts';
 import {
   type TransportExchange,
   connResetException,
@@ -118,33 +118,73 @@ function setRequestSocket(agent: AgentInstance, req: AgentRequest, socket: Agent
 // An agent may copy the options and connect after yielding. The enumerable
 // symbol carries only a weak-map key, scoped to this createSocket invocation.
 const kConnect = Symbol('connect');
+const { apply } = Reflect;
+type Creation = [AgentRequest, Options, Callback, ...unknown[]];
+type Claim = NonNullable<TransportExchange['claim']>;
+
+function retire(exchange: TransportExchange, failed: boolean): void {
+  if (!exchange.claim) return;
+  transportExchange.delete(exchange.claim.key);
+  exchange.claim = undefined;
+  const unused = exchange.socket();
+  if (failed && unused instanceof DirectSocket && !unused._httpMessage) unused.destroy();
+}
+
+function ownershipError(exchange: TransportExchange | undefined, socket: AgentSocket | undefined) {
+  const own = exchange?.socket();
+  if (socket !== own && (socket instanceof DirectSocket || own instanceof DirectSocket)) {
+    return new NotImplementedError(
+      'http.ClientRequest.onSocket',
+      'the socket belongs to another request',
+    );
+  }
+}
+
+// Direct createSocket delegation continues the same callback chain. Only the
+// receiving agent may use the copied options. An unrelated request gets no key.
+function forReceiver(agent: AgentInstance, req: AgentRequest, options: Options): Options {
+  const key = (options as Options & { [kConnect]?: symbol })?.[kConnect];
+  if (!key) return options;
+  const exchange = transportExchange.get(req);
+  if (exchange?.claim?.key !== key) {
+    const { [kConnect]: _discard, ...rest } = options as Options & { [kConnect]?: symbol };
+    return rest;
+  }
+  if (exchange.claim.agent === agent) return options;
+  transportExchange.delete(key);
+  exchange.claim.agent = agent;
+  exchange.claim.key = Symbol();
+  transportExchange.set(exchange.claim.key, exchange);
+  return { ...options, [kConnect]: exchange.claim.key };
+}
+
 function createForRequest(
   agent: AgentInstance,
-  req: AgentRequest,
-  options: Options,
-  cb: Callback,
+  args: Creation,
   create = agent.createSocket,
+  onRefusal?: (error: Error) => void,
 ): unknown {
+  const [req, options, cb] = args;
   const exchange = transportExchange.get(req);
-  if (!exchange) return create.call(agent, req, options, cb);
-  const key = Symbol();
-  exchange.claim = { key, agent };
-  transportExchange.set(key, exchange);
-  const tagged = { __proto__: null, ...options, [kConnect]: key };
-  const release = (failed: boolean) => {
-    if (!transportExchange.delete(key)) return;
-    exchange.claim = undefined;
-    if (!failed) return;
-    const unused = exchange.socket();
-    if (unused instanceof DirectSocket && !unused._httpMessage) unused.destroy();
+  if (!exchange) return apply(create, agent, args);
+  retire(exchange, true);
+  if (req[kRequestOptions]) req[kRequestOptions] = undefined;
+  const claim: Claim = { key: Symbol(), agent };
+  exchange.claim = claim;
+  transportExchange.set(claim.key, exchange);
+  args[1] = { __proto__: null, ...options, [kConnect]: claim.key };
+  args[2] = function (this: unknown, ...result: Parameters<Callback>) {
+    if (exchange.claim !== claim) return;
+    const mismatch = !result[0] && ownershipError(exchange, result[1]);
+    retire(exchange, !!result[0] || !!mismatch);
+    return apply(cb, this, mismatch ? [mismatch] : result);
   };
   try {
-    return create.call(agent, req, tagged, (err, socket) => {
-      release(!!err);
-      cb(err, socket);
-    });
+    return apply(create, agent, args);
   } catch (err) {
-    release(true);
+    if (exchange.claim !== claim) throw err;
+    retire(exchange, true);
+    if (onRefusal && claim.refusal && err === claim.refusal) return onRefusal(claim.refusal);
     throw err;
   }
 }
@@ -163,21 +203,17 @@ function forwardQueuedCreation(agent: AgentInstance, base: AgentInstance): void 
     Object.defineProperty(agent, 'createSocket', {
       configurable: true,
       writable: true,
-      value: function createSocket(
-        this: AgentInstance,
-        req: AgentRequest,
-        options: Options,
-        cb: Callback,
-      ) {
+      value: function createSocket(this: AgentInstance, ...args: Creation) {
         const create: AgentInstance['createSocket'] = Reflect.get(
           Object.getPrototypeOf(agent),
           'createSocket',
           this,
         );
-        if (!transportExchange.has(req) || !req[kRequestOptions])
-          return create.call(this, req, options, cb);
-        req[kRequestOptions] = undefined;
-        return createForRequest(this, req, options, cb, create);
+        const [req, options, cb] = args;
+        if (transportExchange.has(req) && req[kRequestOptions] && typeof cb === 'function')
+          return createForRequest(this, args, create);
+        if (options) args[1] = forReceiver(this, req, options);
+        return apply(create, this, args);
       },
     });
     return;
@@ -199,11 +235,24 @@ function startNext(agent: AgentInstance, name: string, options: Options): void {
   if (!queue.length) delete agent.requests[key];
   // As in Node, the releasing socket supplies same-origin options.
   const next = key === name ? options : (req[kRequestOptions] as Options);
-  req[kRequestOptions] = undefined;
-  createForRequest(agent, req, next, (err, socket) => {
-    if (err) req.onSocket(undefined, err);
-    else setRequestSocket(agent, req, socket as AgentSocket);
-  });
+  createForRequest(
+    agent,
+    [
+      req,
+      next,
+      (err, socket) => {
+        if (err) req.onSocket(undefined, err);
+        else setRequestSocket(agent, req, socket as AgentSocket);
+      },
+    ],
+    agent.createSocket,
+    (error) => {
+      // No socket was created to release this slot. Report the transport refusal
+      // to the already returned request and continue after its close.
+      req.onSocket(undefined, error);
+      deferTick(() => startNext(agent, name, options));
+    },
+  );
 }
 
 /** `_http_agent.js:410` */
@@ -291,20 +340,34 @@ function refusalFor(
   return connectRefusal(options, exchange, tls, origin);
 }
 
+function localServer(registration: PortRegistration | undefined): registration is PortRegistration {
+  return !!registration && !(kPreviewBridge in registration.handler);
+}
+
 /** net.connect(options[, callback]) before or inside the base createSocket. */
 export function directConnect(args: unknown[]): DirectSocket | undefined {
   const options = args[0] as (Options & { [kConnect]?: symbol }) | undefined;
   const key = options?.[kConnect];
   if (typeof key !== 'symbol' || !options) return;
   const exchange = transportExchange.get(key);
-  if (exchange?.claim?.key !== key || !isLoopbackHost(exchange.host)) return;
-  const { agent } = exchange.claim;
+  if (exchange?.claim?.key !== key) return;
+  const claim = exchange.claim;
+  const { agent } = claim;
   const { port } = exchange;
-  const refusal = refusalFor(agent, options, exchange, false, agent.options);
-  if (refusal) throw refusal;
+  const local = isLoopbackHost(exchange.host);
+  const refusal = local && refusalFor(agent, options, exchange, false, agent.options);
   const route = routeClientRequest(exchange.url);
-  if (route.kind !== 'local' || route.port !== port || kPreviewBridge in route.registration.handler)
-    return;
+  if (
+    refusal ||
+    !local ||
+    route.kind !== 'local' ||
+    route.port !== port ||
+    !localServer(route.registration)
+  ) {
+    claim.refusal =
+      refusal || new NotImplementedError('net.connect', 'no local HTTP server for this request');
+    throw claim.refusal;
+  }
   const socket = new DirectSocket(route.registration);
   exchange.mint(options.timeout as number | undefined, undefined, false, socket);
   const listener = args.at(-1);
@@ -365,7 +428,7 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
       if (socket.destroyed) return;
       let error = refusal;
       if (!error) {
-        if (isLoopbackHost(exchange.host) && getHandler(exchange.port)) {
+        if (isLoopbackHost(exchange.host) && localServer(portRegistration(exchange.port))) {
           socket.emit('connect');
           return;
         }
@@ -497,10 +560,7 @@ function defineAgent(): AgentConstructor {
     // A delegating agent may never call its creation callback. Retire its key
     // before the new agent can queue the request or apply its own proxy policy.
     const exchange = transportExchange.get(req);
-    if (exchange?.claim) {
-      transportExchange.delete(exchange.claim.key);
-      exchange.claim = undefined;
-    }
+    if (exchange) retire(exchange, true);
     let options: Options =
       typeof opts === 'string' ? { __proto__: null, host: opts, port, localAddress } : opts;
     // Here the agent options will override per-request options.
@@ -511,10 +571,14 @@ function defineAgent(): AgentConstructor {
     this.sockets[name] ||= [];
     const sockLen = this.sockets[name].length;
     if (sockLen < this.maxSockets && this.totalSocketCount < this.maxTotalSockets) {
-      createForRequest(this, req, options, (err, s) => {
-        if (err) req.onSocket(s, err);
-        else setRequestSocket(this, req, s as AgentSocket);
-      });
+      createForRequest(this, [
+        req,
+        options,
+        (err, s) => {
+          if (err) req.onSocket(s, err);
+          else setRequestSocket(this, req, s as AgentSocket);
+        },
+      ]);
     } else {
       // We are over limit so we'll add it to the queue.
       this.requests[name] ||= [];
@@ -526,7 +590,7 @@ function defineAgent(): AgentConstructor {
 
   /** `_http_agent.js:363` */
   proto.createSocket = function createSocket(req, opts, cb): void {
-    const options: Options = { __proto__: null, ...opts, ...this.options };
+    const options: Options = { __proto__: null, ...forReceiver(this, req, opts), ...this.options };
     if (options.socketPath) options.path = options.socketPath;
     normalizeServerName(options, req);
     // Make sure per-request timeout is respected.
@@ -537,21 +601,11 @@ function defineAgent(): AgentConstructor {
     options.encoding = null;
     let created = false;
     const oncreate = (err: Error | null, s?: AgentSocket): void => {
-      if (created) return;
+      if (created || exchange?.claim !== claim) return;
       created = true;
-      if (err) {
-        cb(err);
-        return;
-      }
-      // Check before installing agent listeners on another request's socket.
-      const own = exchange?.socket();
-      if (s !== own && (s instanceof DirectSocket || own instanceof DirectSocket)) {
-        cb(
-          new NotImplementedError(
-            'http.ClientRequest.onSocket',
-            'the socket belongs to another request',
-          ),
-        );
+      const failure = err || ownershipError(exchange, s);
+      if (failure) {
+        cb(failure);
         return;
       }
       this.sockets[name] ||= [];
@@ -567,6 +621,7 @@ function defineAgent(): AgentConstructor {
     // rifty: the base `createConnection` connects the request this call is for.
     const outer = connecting;
     const exchange = transportExchange.get(req);
+    const claim = exchange?.claim;
     connecting = exchange && { exchange, oncreate, created: () => created };
     let newSocket: unknown;
     try {

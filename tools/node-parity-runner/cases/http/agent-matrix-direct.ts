@@ -91,6 +91,61 @@ export function directCells(): Cell[] {
     `,
     ],
     [
+      'dispatch',
+      `
+      class Variadic extends ctx.http.Agent {
+        createSocket(...args) { return [args.length,...args]; }
+      }
+      const a = new Variadic();
+      const log = [a.createSocket(),a.createSocket(1),a.createSocket(1,2,3,4)];
+      class A extends ctx.http.Agent {
+        createSocket(...args) { return super.createSocket(...args); }
+      }
+      Object.defineProperty(A.prototype.createSocket,'call',{value:undefined});
+      const agent = new A();
+      try {
+        log.push(await ctx.get({agent,path:'/echo'}, {brief:true}));
+        return JSON.stringify(log);
+      } finally { agent.destroy(); }
+    `,
+    ],
+    [
+      'callback',
+      `
+      const receiver = {};
+      const log = [];
+      class A extends ctx.http.Agent {
+        createSocket(req,opts,cb,extra) {
+          if (req.path === '/hold') {
+            queueMicrotask(() => {
+              const name = this.getName(opts);
+              const next = this.requests[name].shift();
+              delete this.requests[name];
+              const value = this.createSocket(next,Object.freeze({...opts}),function(...args) {
+                log.push('cb',this === receiver,args.length,args[2]);
+                next.onSocket(args[1],args[0]);
+              },'extra');
+              log.push('return',value);
+              cb(Object.assign(Error('stopped'),{code:'STOP'}));
+            });
+            return;
+          }
+          log.push('invoked',this === agent,arguments.length,extra);
+          super.createSocket(req,opts,(err,s) => Reflect.apply(cb,receiver,[err,s,'tail']));
+          return 123;
+        }
+      }
+      const agent = new A({maxSockets:1});
+      try {
+        const hold = ctx.get({path:'/hold',agent},{brief:true});
+        agent.maxSockets = 0;
+        const next = ctx.get({path:'/echo',agent},{brief:true});
+        agent.maxSockets = 1;
+        return [...await Promise.all([hold,next]),...log].join(' ');
+      } finally { agent.destroy(); }
+    `,
+    ],
+    [
       'lookup',
       `
       const {Agent} = require('@npmcli/agent');
