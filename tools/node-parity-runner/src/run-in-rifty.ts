@@ -12,6 +12,7 @@
  *
  * Console is replaced for the duration of the case, then restored.
  */
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Worker } from 'node:worker_threads';
 import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js';
 import {
@@ -43,9 +44,12 @@ import type { NodeEntryBootstrapPayload } from '../../../packages/runtime-js/src
 // `getQuickJsModuleSync()`). Both are memoised/idempotent — one-time cost.
 import { setVmEngineOverride } from '../../../packages/runtime-js/src/builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from '../../../packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
+import { installRuntimeAbortListeners } from '../../../packages/runtime-js/src/internal/abort-listener.ts';
 import {
   drainProgramEntry,
   resetKeepalive,
+  type timerRefs,
+  withParityLoop,
 } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 import { proxyIdentity } from '../../../packages/runtime-js/src/internal/proxy-identity.ts';
 import { formatArgs } from '../../../packages/runtime-js/src/repl/inspect.ts';
@@ -1542,6 +1546,7 @@ export async function runInRiftyInCurrentRealm(
   onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
   kernelWorkerUrl?: string,
 ): Promise<string> {
+  installRuntimeAbortListeners();
   proxyIdentity(); // Before guest code, as every product realm does (`util.types.isProxy`).
   for (const key of NODE_CLI_EVAL_ONLY_OPTIONS) {
     if (options[key] !== undefined && testCase.kind !== 'node-cli-eval') {
@@ -2016,6 +2021,7 @@ async function runInDisposableWorker(
   });
 }
 
+const timerOwners = new AsyncLocalStorage<ReturnType<typeof timerRefs>>();
 export async function runInRifty(
   testCase: ParityCase,
   options: RunInRiftyOptions = {},
@@ -2044,5 +2050,5 @@ export async function runInRifty(
       options.opfsStore,
     );
   }
-  return runInRiftyInCurrentRealm(testCase, options);
+  return withParityLoop(timerOwners, () => runInRiftyInCurrentRealm(testCase, options));
 }

@@ -3,7 +3,7 @@ area: runtime-js
 status: draft
 title: Node's `timers/promises` APIs taking a `signal` behave as Node's on every host
 created: 2026-11-26
-why: rifty's `timers/promises` rejects with the abort reason itself and checks no options
+why: promise timeouts and immediates reject with the abort reason itself, timer options lack validation
 epic: isolate-guest-web-api
 sources: [docs/adr/distribution/0579-isolate-guest-eventtarget-event-customevent-abortcontroller-and-abortsignal-are-node-v24-16-0-s-event-target-js-and-abort-controller-js.md, PR-472, PR-468]
 code: [packages/runtime-js/src/builtins/timers.ts, packages/isolate-host/tests/abort-event-target.test.ts, docs/backlog/runtime-js/reference/signal-apis-probe.cjs]
@@ -27,7 +27,7 @@ Both rifty columns are equal on every row (the `{signal: 1}` row: measured by ha
 | `timers/promises.setTimeout(5,'v',{signal: AbortSignal.abort()})` | `AbortError` `ABORT_ERR`, `cause` = reason | rejects with the `DOMException` reason itself (`AbortError`, code 20) |
 | `setTimeout(50,'v',{signal})`, `abort()` after the call | same `AbortError` | the reason itself |
 | `setImmediate('v',{signal: AbortSignal.abort('why')})` | `AbortError`, `cause` `'why'` | rejects with `'why'` |
-| `for await (… setInterval(1,'i',{signal: aborted}))` | `AbortError` | the reason itself |
+| `for await (… setInterval(1,'i',{signal: aborted}))` | `AbortError` | fixed by #804, including cause |
 | `setTimeout('x','v')` | `ERR_INVALID_ARG_TYPE` (`"delay"`) | resolves `'v'` after a `TimeoutNaNWarning` |
 | `setTimeout(1,'v',null)` | `ERR_INVALID_ARG_TYPE` (`"options"`) | `TypeError` without `code` |
 | `setTimeout(1,'v',{ref: 1})` | `ERR_INVALID_ARG_TYPE` (`"options.ref"`) | resolves `'v'` |
@@ -41,7 +41,7 @@ Both rifty columns are equal on every row (the `{signal: 1}` row: measured by ha
 | † `fs.writeFile(f,'xyz',{signal},cb)`; `abort()` right after | `ABORT_ERR`, file size 0 | success, size 3 |
 | † `fs.promises.writeFile(f,'xyz',{signal})`; `abort()` in a microtask | `ABORT_ERR`, size 0 | resolves, size 3 |
 
-The `timers/promises` rows are pinned in the isolate (`packages/isolate-host/tests/abort-event-target.test.ts`
+The remaining `timers/promises` exceptions are pinned in the isolate (`packages/isolate-host/tests/abort-event-target.test.ts`
 `CASES_DECLARED`). Before PR #472 the isolate rows stopped at
 `NotImplementedError('isolate-host.AbortController')`; with Node's classes the fs rows became a silent
 wrong result there. All fs `signal` behaviour — every † row, and what an abort after the call leaves

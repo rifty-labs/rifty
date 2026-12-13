@@ -1,2 +1,3 @@
 - Invocation cleanup retires remaining timeouts and intervals even when detaching an abort listener throws, and reports the cleanup errors.
 - Keep same-realm child deadlines active after a failed parity entry. Releasing an earlier handle no longer ends a later program’s wait.
+- Promise intervals retain their handle and pending ticks between yields. Same-realm children own their promise timers through exit.

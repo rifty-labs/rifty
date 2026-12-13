@@ -4,8 +4,9 @@
  * over one host turn per immediate (see the drain contract below).
  */
 
-import { currentLoopRefs } from '../internal/event-loop-keepalive.ts';
+import { bindParityTurn, currentLoopRefs, timerRefs } from '../internal/event-loop-keepalive.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
+import { type TimerPromiseOptions, abortError, createTimerPromises } from './timer-promises.ts';
 
 /** Node's `Immediate`: the callback's `this`; `_onImmediate` is null once run or cleared. */
 class Immediate {
@@ -45,7 +46,12 @@ let nextTimerId = 1;
 // whose id collides). One-shot timeouts deregister on fire; intervals on clear.
 // Keep the owning counter off the public handle: a Proxy may receive ref/unref.
 type Refs = ReturnType<typeof currentLoopRefs>;
-const handlesById = new Map<number, { handle: Timeout; refs: Refs }>();
+interface ScopeDisposer {
+  owner: Refs;
+  id: number;
+  dispose: () => void;
+}
+const handlesById = new Map<number, { handle: Timeout; refs: Refs; disposers: ScopeDisposer[] }>();
 
 /** Invocation boundary in the existing timer registry; capture before running guest code. */
 export function captureTimerBoundary(): number {
@@ -56,13 +62,14 @@ export function captureTimerBoundary(): number {
  * or arm another timer: the live iterator visits each new handle once. */
 export function clearTimersSince(boundary: number): void {
   const errors: unknown[] = [];
-  for (const [id, { handle }] of handlesById) {
+  const owner = timerRefs();
+  for (const [id, { handle, refs }] of handlesById) {
     try {
       handle.disposeScopesSince(boundary);
     } catch (error) {
       errors.push(error);
     }
-    if (id >= boundary) handle.unenroll();
+    if (id >= boundary && refs === owner) handle.unenroll();
   }
   if (errors.length === 1) throw errors[0];
   if (errors.length > 1) throw new AggregateError(errors, 'timer cleanup failed');
@@ -79,15 +86,14 @@ class Timeout {
   private active = true;
   private refed = true;
   private readonly primitiveId = nextTimerId++;
-  private scopeDisposers: { readonly id: number; readonly dispose: () => void }[] = [];
 
   constructor(
     private readonly raw: HostTimer,
     private readonly clearRaw: HostTimerClear,
   ) {
-    const refs = currentLoopRefs();
+    const refs = timerRefs();
     refs.ref();
-    handlesById.set(this.primitiveId, { handle: this, refs });
+    handlesById.set(this.primitiveId, { handle: this, refs, disposers: [] });
   }
 
   fireTimeout(): boolean {
@@ -95,7 +101,6 @@ class Timeout {
     this.active = false;
     if (this.refed) handlesById.get(this.primitiveId)?.refs.unref();
     handlesById.delete(this.primitiveId);
-    this.scopeDisposers = [];
     return true;
   }
 
@@ -110,24 +115,29 @@ class Timeout {
       if (this.refed) handlesById.get(this.primitiveId)?.refs.unref();
     }
     handlesById.delete(this.primitiveId);
-    this.scopeDisposers = [];
     this.clearRaw(this.raw);
   }
 
   onScopeDispose(dispose: () => void): () => void {
-    if (!this.active) return () => {};
-    const entry = { id: nextTimerId++, dispose };
-    this.scopeDisposers.push(entry);
+    const registration = handlesById.get(this.primitiveId);
+    if (!registration) return () => {};
+    const entry = { owner: timerRefs(), id: nextTimerId++, dispose };
+    registration.disposers.push(entry);
     return () => {
-      const index = this.scopeDisposers.indexOf(entry);
-      if (index !== -1) this.scopeDisposers.splice(index, 1);
+      const index = registration.disposers.indexOf(entry);
+      if (index !== -1) registration.disposers.splice(index, 1);
     };
   }
 
   disposeScopesSince(boundary: number): void {
-    const retiring = this.scopeDisposers.filter((entry) => entry.id >= boundary);
-    this.scopeDisposers = this.scopeDisposers.filter((entry) => entry.id < boundary);
-    for (const entry of retiring) entry.dispose();
+    const registration = handlesById.get(this.primitiveId);
+    if (!registration) return;
+    const owner = timerRefs();
+    const retiring = registration.disposers.filter((d) => d.id >= boundary && d.owner === owner);
+    registration.disposers = registration.disposers.filter(
+      (d) => d.id < boundary || d.owner !== owner,
+    );
+    for (const d of retiring) d.dispose();
   }
 
   ref(): this {
@@ -353,7 +363,7 @@ export function queueIoCompletion(run: () => void): () => void {
   }
   const id = nextIoCompletionId++;
   const refs = currentLoopRefs();
-  ioCompletions.set(id, { run, refs });
+  ioCompletions.set(id, { run: bindParityTurn(run), refs });
   if (ioCompletions.size === 1) ioPort.ref?.();
   refs.ref();
   ioChannel.port2.postMessage(id);
@@ -392,49 +402,6 @@ export const timers = {
 // `setTimeout as sleep` (`shell/shell.ts`, several plugins/commands); pino/avvio
 // reach it transitively. AbortSignal cancellation is honoured.
 
-interface TimerPromiseOptions {
-  readonly signal?: AbortSignal;
-  readonly ref?: boolean;
-}
-
-/** Node rejects an aborted timer with the signal's `reason`, else an AbortError. */
-function abortError(signal: AbortSignal): unknown {
-  const reason = (signal as { reason?: unknown }).reason;
-  if (reason !== undefined) return reason;
-  const err = new Error('The operation was aborted');
-  err.name = 'AbortError';
-  return err;
-}
-
-function setTimeoutPromise<T = void>(
-  delay = 1,
-  value?: T,
-  options: TimerPromiseOptions = {},
-): Promise<T> {
-  const { signal, ref = true } = options;
-  return new Promise<T>((resolve, reject) => {
-    if (signal?.aborted) {
-      reject(abortError(signal));
-      return;
-    }
-    let onAbort: (() => void) | undefined;
-    const handle = setTimeout(() => {
-      if (onAbort && signal) signal.removeEventListener('abort', onAbort);
-      resolve(value as T);
-    }, delay);
-    if (ref === false) (handle as unknown as { unref?: () => void }).unref?.();
-    if (signal) {
-      onAbort = () => {
-        clearTimeout(handle);
-        reject(abortError(signal));
-      };
-      signal.addEventListener('abort', onAbort, { once: true });
-      const abortListener = onAbort;
-      onTimerScopeDispose(handle, () => signal.removeEventListener('abort', abortListener));
-    }
-  });
-}
-
 function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions = {}): Promise<T> {
   const { signal } = options;
   return new Promise<T>((resolve, reject) => {
@@ -457,34 +424,12 @@ function setImmediatePromise<T = void>(value?: T, options: TimerPromiseOptions =
   });
 }
 
-async function* setIntervalPromise<T = void>(
-  delay = 1,
-  value?: T,
-  options: TimerPromiseOptions = {},
-): AsyncGenerator<T> {
-  // Forward `ref` so `{ref:false}` opts the between-iterations timer out of
-  // keepalive (Node parity); `signal` aborts the iterator.
-  const { signal, ref } = options;
-  while (true) {
-    if (signal?.aborted) throw abortError(signal);
-    await setTimeoutPromise(delay, undefined, { signal, ref });
-    yield value as T;
-  }
-}
-
-export const timersPromises = {
-  setTimeout: setTimeoutPromise,
-  setImmediate: setImmediatePromise,
-  setInterval: setIntervalPromise,
-  scheduler: {
-    wait(delay?: number, options: TimerPromiseOptions = {}): Promise<void> {
-      return setTimeoutPromise(delay, undefined, options);
-    },
-    yield(): Promise<void> {
-      return setImmediatePromise(undefined);
-    },
-  },
-};
+export const timersPromises = createTimerPromises((run, delay, repeat, ref, retire) => {
+  const handle = repeat ? setInterval(run, delay) : setTimeout(run, delay);
+  if (ref === false) handle.unref();
+  onTimerScopeDispose(handle, retire);
+  return () => clearTimeout(handle);
+}, setImmediatePromise);
 
 /** Install setImmediate / clearImmediate + keepalive-wrapped setTimeout/setInterval on globalThis. */
 export function installTimerGlobals(): void {

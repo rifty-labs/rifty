@@ -1,1 +1,2 @@
 - Node parity runner retires each program’s timeouts and intervals on success or failure, keeping late callbacks out of the next program.
+- Preserve host timers scheduled during a parity case, including callbacks that resume after an await.

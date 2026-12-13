@@ -1,0 +1,229 @@
+import { getEventListeners } from 'node:events';
+import { timers, timersPromises } from '@riftydev/runtime-js/builtins/timers';
+import { activeRefs } from '@riftydev/runtime-js/internal';
+import { expect, it } from 'vitest';
+import { runInNode } from './run-in-node.ts';
+import { runInRifty } from './run-in-rifty.ts';
+
+it('keeps the earlier timer’s follow-ups and retires only the guest listener', async () => {
+  const ctl = new AbortController();
+  const { signal } = ctl;
+  let ready!: () => void;
+  const wait = new Promise<void>((resolve) => {
+    ready = resolve;
+  });
+  const old = timers.setInterval(async () => {
+    if (!Reflect.get(globalThis, '__timerEntered')) return;
+    timers.clearInterval(old);
+    void timersPromises.setTimeout(60000, null, { signal }).catch(() => {});
+    await Promise.resolve();
+    void timersPromises.setTimeout(60000, null, { signal }).catch(() => {});
+    ready();
+  }, 1);
+  Object.assign(globalThis, { __timerWait: wait, __timerSignal: signal });
+  try {
+    await expect(
+      runInRifty({
+        kind: 'esm',
+        code: `
+          const hold=setInterval(()=>{},60000);
+          globalThis.__timerEntered=true;
+          await globalThis.__timerWait;
+          const tp=await import('node:timers/promises');
+          tp.setTimeout(60000,null,{signal:globalThis.__timerSignal}).catch(()=>{});
+          throw Error('end');
+        `,
+      }),
+    ).rejects.toThrow('end');
+    expect(getEventListeners(signal, 'abort')).toHaveLength(2);
+    expect(activeRefs()).toBe(2);
+  } finally {
+    timers.clearInterval(old);
+    ctl.abort();
+    for (const name of ['__timerSignal', '__timerEntered', '__timerWait'])
+      Reflect.deleteProperty(globalThis, name);
+  }
+  expect(activeRefs()).toBe(0);
+});
+
+it('preserves a started promise interval when the next tick is requested during a guest', async () => {
+  const ctl = new AbortController();
+  const signal = ctl.signal;
+  const interval = timersPromises.setInterval(1, 'tick', { signal, ref: false });
+  await interval.next();
+  let tick: Promise<IteratorResult<string>> | undefined;
+  Object.assign(globalThis, {
+    __advanceTimer: () => {
+      tick = interval.next();
+    },
+  });
+  try {
+    await expect(
+      runInRifty({ code: "globalThis.__advanceTimer(); throw Error('end');" }),
+    ).rejects.toThrow('end');
+    expect(getEventListeners(signal, 'abort')).toHaveLength(1);
+    expect(await tick).toEqual({ done: false, value: 'tick' });
+  } finally {
+    Reflect.deleteProperty(globalThis, '__advanceTimer');
+    ctl.abort();
+    await tick?.catch(() => {});
+  }
+});
+
+it.each([
+  'tp.setTimeout(10)',
+  'tp.scheduler.wait(10)',
+  "(async()=>{for await(const value of tp.setInterval(10,'tick')) break})()",
+])('a live child keeps %s after the parent fails', async (expression) => {
+  const result = (await runInRifty({
+    kind: 'esm',
+    cwd: '/project',
+    setup: {
+      files: {
+        'project/child.cjs': `
+          const tp=require('node:timers/promises');
+          const hold=setInterval(()=>{},60000);
+          const guard=setTimeout(()=>{process.stdout.write('missed');clearInterval(hold)},100);
+          ${expression}.then(()=>{process.stdout.write('done');clearInterval(hold);clearTimeout(guard)});
+          process.stdout.write('ready');
+        `,
+      },
+    },
+    code: `
+      import {spawn} from 'node:child_process';
+      const child=spawn('node',['child.cjs'],{cwd:'/project'});
+      let data='';
+      child.stdout.on('data',b=>data+=String(b));
+      const closed=new Promise(resolve=>child.once('close',(code,signal)=>resolve([code,signal,data])));
+      await new Promise((resolve,reject)=>{child.on('error',reject);child.stdout.once('data',resolve)});
+      throw {closed};
+    `,
+  }).catch((error: unknown) => error)) as { closed: Promise<unknown> };
+  if (!result.closed) throw result;
+  expect(await result.closed).toEqual([0, null, 'readydone']);
+});
+
+it('a child’s terminal detaches promise listeners without running guest removal code', async () => {
+  const ctl = new AbortController();
+  const signal = ctl.signal;
+  let unrelated = 0;
+  signal.addEventListener('abort', () => {
+    unrelated++;
+  });
+  const late: string[] = [];
+  Object.assign(globalThis, {
+    __childSignal: signal,
+    __lateTimer: (value: string) => late.push(value),
+  });
+  try {
+    const output = await runInRifty({
+      cwd: '/project',
+      setup: {
+        files: {
+          'project/child.cjs': `
+            const tp=require('node:timers/promises');
+            const signal=globalThis.__childSignal;
+            const delegated={addEventListener:signal.addEventListener.bind(signal),get aborted(){return signal.aborted}};
+            signal.removeEventListener=()=>{globalThis.__lateTimer('detach');throw Error('detach')};
+            for(const s of [signal,delegated]){
+             tp.setTimeout(60000,null,{signal:s,ref:false}).then(()=>globalThis.__lateTimer('late'),()=>globalThis.__lateTimer('abort'));
+            }
+            tp.setInterval(60000,null,{signal,ref:false}).next().catch(()=>globalThis.__lateTimer('interval'));
+            process.exit(4);
+          `,
+        },
+      },
+      code: `
+        const child=require('node:child_process').spawn('node',['child.cjs'],{cwd:'/project'});
+        child.once('close',(code,signal)=>console.log(code,signal));
+      `,
+    });
+    expect(output).toBe('4 null\n');
+    expect(getEventListeners(signal, 'abort')).toHaveLength(2);
+    ctl.abort();
+    await Promise.resolve();
+    expect(unrelated).toBe(1);
+    expect(late).toEqual([]);
+  } finally {
+    Reflect.deleteProperty(globalThis, '__childSignal');
+    Reflect.deleteProperty(globalThis, '__lateTimer');
+  }
+});
+
+it('a timer armed inside a shared poll completion belongs to the submitting guest', async () => {
+  const code = `
+    import fs from 'node:fs/promises';
+    let reads=0;
+    const signal={get aborted(){
+      const n=++reads;
+      if(n>1)setTimeout(()=>console.log('timer',n),20);
+      return false;
+    }};
+    console.log(await fs.readFile('/project/foo',{encoding:'utf8',signal}));
+  `;
+  expect(
+    await runInRifty({
+      kind: 'esm',
+      cwd: '/project',
+      setup: { files: { 'project/foo': 'ok' } },
+      code,
+    }),
+  ).toBe('ok\ntimer 2\ntimer 3\ntimer 4\n');
+});
+
+it('promise interval abort has Node’s code, cause and listener priority', async () => {
+  const program = {
+    code: `
+      const ac=new AbortController();
+      ac.signal.addEventListener('abort', e=>e.stopImmediatePropagation());
+      const it=require('node:timers/promises').setInterval(100,'tick',{signal:ac.signal});
+      const print=e=>console.log(e.name,e.code,e.cause);
+      it.next().then(console.log,print);
+      ac.abort('stop');
+      require('node:timers/promises').setInterval(1,null,{signal:ac.signal}).next().catch(print);
+    `,
+  };
+  const node = await runInNode(program);
+  expect(node).toBe('AbortError ABORT_ERR stop\nAbortError ABORT_ERR stop\n');
+  expect(await runInRifty(program)).toBe(node);
+});
+
+it('an interval holds one ref and abort listener across a yield until return', async () => {
+  const { signal } = new AbortController();
+  const state = () => [activeRefs(), getEventListeners(signal, 'abort').length];
+  const interval = timersPromises.setInterval(1, 'tick', { signal });
+  expect(state()).toEqual([0, 0]);
+  try {
+    const tick = interval.next();
+    expect(state()).toEqual([1, 1]);
+    expect(await tick).toEqual({ done: false, value: 'tick' });
+    expect(state()).toEqual([1, 1]);
+    // The already running interval ticks before the next same-delay timeout.
+    await timersPromises.setTimeout(1);
+    const next = interval.next().then(() => 'tick');
+    const turn = new Promise<string>((resolve) => setImmediate(() => resolve('turn')));
+    expect(await Promise.race([next, turn])).toBe('tick');
+  } finally {
+    await interval.return(undefined);
+  }
+  expect(state()).toEqual([0, 0]);
+});
+
+it('starting a child does not read a getter on the parent’s live timer exports', async () => {
+  const result = await runInRifty({
+    cwd: '/project',
+    setup: { files: { 'project/child.cjs': "process.stdout.write('ok')" } },
+    code: `
+      const t=require('node:timers/promises');
+      const original=Object.getOwnPropertyDescriptor(t,'setImmediate');
+      Object.defineProperty(t,'setImmediate',{configurable:true,get(){throw Error('parent getter')}});
+      const child=require('node:child_process').spawn('node',['child.cjs'],{cwd:'/project'});
+      child.stdout.on('data',b=>console.log(String(b)));
+      child.on('close',code=>{
+        Object.defineProperty(t,'setImmediate',original);
+        console.log('close',code);
+      });
+    `,
+  });
+  expect(result).toBe('ok\nclose 0\n');
+});

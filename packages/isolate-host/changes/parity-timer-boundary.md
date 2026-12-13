@@ -1,0 +1,1 @@
+- Aborted promise intervals reject with Node’s `AbortError` and preserve the signal’s reason as the cause.

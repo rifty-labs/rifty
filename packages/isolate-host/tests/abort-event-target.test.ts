@@ -49,12 +49,11 @@ const CASES_DECLARED: Declared = {
   'util.inspect(controller)': '"AbortController {}"',
   'util.inspect(signal)': '"AbortSignal {}"',
   'util.inspect(event)': '"Event {}"',
-  // rifty's `timers/promises` rejects with the reason itself (every host):
+  // Promise timeouts and immediates reject with the reason itself (every host):
   // backlog runtime-js/signal-apis-as-node.
   'timers/promises.setTimeout aborted': NOT_ABORT,
   'timers/promises.setTimeout abort later': NOT_ABORT,
   'timers/promises.setImmediate aborted': 'throw why',
-  'timers/promises.setInterval aborted': NOT_ABORT,
   // Transferring a signal: Node's kTransferList makes a MessageChannel, the guest's gap.
   'signal[kTransferList]()': `throw NotImplementedError|NotImplementedError: Not implemented: isolate-host.MessageChannel ${GAP}`,
 };

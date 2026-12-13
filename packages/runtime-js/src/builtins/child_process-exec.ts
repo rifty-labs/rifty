@@ -18,6 +18,7 @@ import {
   loadBuiltin,
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
+import { retireAbortListener } from '../internal/abort-listener.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -38,7 +39,9 @@ import { defineNodeProcessIdentity } from './process-own-identity.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { patchPromiseForNextTick, riftyProcess } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
+import { createTimerPromises } from './timer-promises.ts';
 import timersModule, {
+  timersPromises,
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
@@ -119,6 +122,7 @@ export class SameRealmStdinPipe {
   }
 }
 
+const stockImmediatePromise = timersPromises.setImmediate;
 const hostQueueMicrotask = globalThis.queueMicrotask;
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
@@ -214,7 +218,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         realm.process = previous;
       }
     };
+    const promiseTimers = new Set<() => void>();
     const cleanupTimers = (): void => {
+      for (const retire of promiseTimers) retire();
       for (const handle of timeouts) hostClearTimeout(handle);
       for (const handle of intervals) hostClearInterval(handle);
       for (const handle of immediates) runtimeClearImmediate(handle);
@@ -451,6 +457,34 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           clearImmediate: localClearImmediate,
           queueMicrotask: hostQueueMicrotask,
         });
+      if (loadBuiltin('timers/promises') === timersPromises) {
+        overrides.set(
+          'node:timers/promises',
+          createTimerPromises((run, delay, repeat, ref, detach) => {
+            const handle = repeat
+              ? localSetInterval(run, delay)
+              : localSetTimeout(() => {
+                  promiseTimers.delete(retire);
+                  run();
+                }, delay);
+            if (ref === false) {
+              (repeat ? intervals : timeouts).delete(handle);
+              (handle as unknown as { unref?: () => void }).unref?.();
+            }
+            function cancel() {
+              if (!promiseTimers.delete(retire)) return;
+              if (repeat) localClearInterval(handle);
+              else localClearTimeout(handle);
+            }
+            function retire() {
+              cancel();
+              detach(retireAbortListener);
+            }
+            promiseTimers.add(retire);
+            return cancel;
+          }, stockImmediatePromise),
+        );
+      }
       if (loadBuiltin('worker_threads') === workerThreadsModule) {
         const ctor = runtimeProxy(Worker, {
           construct(target, args, newTarget) {

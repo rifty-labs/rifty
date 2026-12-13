@@ -124,6 +124,38 @@ export function currentLoopRefs(): LoopRefs {
   return STATE.refs;
 }
 
+interface TimerContext {
+  getStore(): LoopRefs | undefined;
+  run<T>(owner: LoopRefs, run: () => T): T;
+}
+
+let parity: { context: TimerContext; host: LoopRefs } | undefined;
+
+export function timerRefs(): LoopRefs {
+  return parity ? (parity.context.getStore() ?? parity.host) : STATE.refs;
+}
+
+// The poll MessagePort predates the program. Carry the submitter across its delivery.
+export function bindParityTurn(run: () => void): () => void {
+  const context = parity?.context;
+  const owner = context?.getStore();
+  return context && owner ? () => context.run(owner, run) : run;
+}
+
+/** Test-only, in-process parity: timers outside the program still belong to the host. */
+export async function withParityLoop<T>(context: TimerContext, run: () => Promise<T>): Promise<T> {
+  const previous = parity;
+  const host = STATE.refs;
+  parity = { context, host };
+  STATE.refs = new LoopRefs();
+  try {
+    return await context.run(STATE.refs, run);
+  } finally {
+    STATE.refs = host;
+    parity = previous;
+  }
+}
+
 /** Increment the active-handle count (timer/immediate/import scheduled). */
 export function ref(): void {
   currentLoopRefs().ref();
