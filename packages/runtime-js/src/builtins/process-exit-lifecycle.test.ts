@@ -393,6 +393,70 @@ describe('realm exit mark (ADR-0548)', () => {
       }
     });
   }
+
+  for (const method of ['exit', 'reallyExit'] as const) {
+    for (const ordering of [
+      'cancel-after-exit',
+      'second-listener-cancel',
+      'cancel-after-two-exits',
+      'cancel-between-two-exits',
+      'cancel-before-exit',
+      'uncanceled-after-exit',
+    ] as const) {
+      it(`same-dispatch ${method} with ${ordering} settles against final cancellation`, async () => {
+        markRealmExiting(false);
+        let seals = 0;
+        const { process, frames, flush } = processWithControl(undefined, () => {
+          seals++;
+        });
+        const realm = new EventTarget();
+        installUnhandledErrorTrap(
+          realm as unknown as Parameters<typeof installUnhandledErrorTrap>[0],
+        );
+        const invoke = (code: number) => {
+          if (method === 'exit') process.exit(code);
+          else Reflect.apply(Reflect.get(process, 'reallyExit'), process, [code]);
+        };
+        realm.addEventListener('error', (event) => {
+          if (ordering === 'cancel-before-exit') {
+            event.preventDefault();
+            expect(() => invoke(3)).toThrow(exitSignal(3));
+            return;
+          }
+          expect(() => invoke(3)).toThrow(exitSignal(3));
+          if (ordering === 'cancel-after-two-exits') {
+            expect(() => invoke(9)).toThrow(exitSignal(9));
+          }
+          if (
+            ordering === 'cancel-after-exit' ||
+            ordering === 'cancel-after-two-exits' ||
+            ordering === 'cancel-between-two-exits'
+          ) {
+            event.preventDefault();
+          }
+          if (ordering === 'cancel-between-two-exits') {
+            expect(() => invoke(9)).toThrow(exitSignal(9));
+          }
+        });
+        if (ordering === 'second-listener-cancel') {
+          realm.addEventListener('error', (event) => event.preventDefault());
+        }
+        realm.dispatchEvent(
+          Object.assign(new Event('error', { cancelable: true }), { error: new Error('first') }),
+        );
+        await Promise.resolve();
+        await Promise.resolve();
+        await flush();
+        if (ordering === 'uncanceled-after-exit') {
+          expect(seals).toBe(0);
+          expect(frames).toEqual([]);
+        } else {
+          expect(seals).toBe(1);
+          expect(frames).toEqual([{ kind: 'control:self-exit', code: 3 }]);
+        }
+      });
+    }
+  }
 });
 
 describe('fatal unhandled rejection (ADR-0445)', () => {

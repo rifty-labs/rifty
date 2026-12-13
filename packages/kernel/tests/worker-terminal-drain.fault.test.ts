@@ -1037,6 +1037,67 @@ describe('Worker terminal drain fault matrix', () => {
     }
   }
 
+  for (const retirement of ['normal', 'SIGTERM'] as const) {
+    for (const deadline of [false, true] as const) {
+      it(`retiring same-realm owner via ${retirement} honors physical child remote-descendant barrier, deadline=${deadline}`, async () => {
+        const manager = new ProcessManager();
+        let finishOwner!: () => void;
+        let ownerStarted!: () => void;
+        const started = new Promise<void>((resolve) => {
+          ownerStarted = resolve;
+        });
+        const owner = manager.spawn('same-realm-owner', (io) => {
+          ownerStarted();
+          return new Promise<void>((resolve) => {
+            finishOwner = resolve;
+            io.signal.addEventListener('abort', () => resolve(), { once: true });
+          });
+        });
+        await started;
+        const ownerClosed = new Promise<void>((resolve) => owner.once('close', () => resolve()));
+        const child = spawnSubject(new BoundaryWorker(), true, manager, owner.pid);
+        const grand = manager.reserveRemoteProcess(
+          'grand',
+          child.handle.pid,
+          '/',
+          child.handle.pid,
+        );
+        manager.commitRemoteProcess(grand, child.handle.pid);
+        const observed = outputEvents(child);
+        const release = await writeChildInFlight(child, 'stdout', 'A');
+        const words = new Int32Array(child.init.spec.outputState);
+        Atomics.store(words, 1, 3);
+
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+        try {
+          if (retirement === 'normal') finishOwner();
+          else expect(owner.kill('SIGTERM')).toBe(true);
+          await ownerClosed;
+
+          expect(child.worker.terminate).not.toHaveBeenCalled();
+          expect(Atomics.load(words, 0)).toBe(0);
+          expect(Atomics.load(words, 1)).toBe(3);
+
+          if (!deadline) manager.settleRemoteProcess(grand, child.handle.pid, null, 'SIGTERM');
+          await vi.advanceTimersByTimeAsync(deadline ? DESCENDANT_SETTLEMENT_DEADLINE_MS : 0);
+        } finally {
+          vi.useRealTimers();
+        }
+
+        expect(child.worker.terminate).toHaveBeenCalledTimes(1);
+        expect(Atomics.load(words, 1)).toBe(0);
+        release();
+        await observed.closed;
+        expect(observed.events).toEqual([
+          'stdout:A',
+          ...(deadline ? [`stderr:${settlementWarning(child.handle.pid)}\n`] : []),
+          'exit:null/SIGTERM',
+          'close:null/SIGTERM',
+        ]);
+      });
+    }
+  }
+
   // The route can attest posting, not when the receiving manager starts its cut. A grandchild
   // holds that cut back. Use real control frames in both directions and a committed prefix in flight.
   for (const route of ['remote', 'forwarded']) {

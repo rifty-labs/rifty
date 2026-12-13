@@ -1712,8 +1712,13 @@ export class ProcessManager {
       }
       if (!this.isLive(child)) continue;
       try {
-        if (!child.terminationRequested) child.terminate(signal);
-        else if (signal === 'SIGKILL') child.killPendingCut?.();
+        if (!child.terminationRequested) {
+          const afterDescendants =
+            signal !== 'SIGKILL' && child.handle?.kind === 'worker'
+              ? this.waitForPhysicalRemoteDescendants(child)
+              : undefined;
+          child.terminate(signal, afterDescendants);
+        } else if (signal === 'SIGKILL') child.killPendingCut?.();
         if (retireLocal && child.remoteOwnerPid === undefined) child.killPendingCut?.();
       } catch (error) {
         errors.push(error);
