@@ -168,7 +168,7 @@ export function spawnWithWorkerInput(
   identity: SpawnWorkerIdentity,
   from?: SyncRpcCallerContext,
   canResume?: () => boolean,
-): SpawnWorkerResult {
+): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
   const url = kernelWorkerUrl;
   if (url === null) {
     throw new NotImplementedError(
@@ -481,7 +481,11 @@ export function spawnWithWorkerInput(
     worker,
     ports,
     spec: fullSpec,
-    ...(inputBinding === undefined ? {} : { stdinWriter: inputBinding.input }),
+    ...(from
+      ? { revokeInheritedInput: inputBinding?.dispose }
+      : inputBinding === undefined
+        ? {}
+        : { stdinWriter: inputBinding.input }),
     dispatcher,
     callerContext,
     ring,

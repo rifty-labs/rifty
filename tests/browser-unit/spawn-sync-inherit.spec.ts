@@ -52,6 +52,13 @@ if(role==='leaf'){
  run('again');
 }else if(role==='again'){
  put(2,'again');
+}else if(role==='relaunch'){
+ run('self');
+}else if(role==='self'){
+ const r=spawnSync(process.argv[0],[__filename,'relaunched'],{stdio:'inherit'});
+ put(1,JSON.stringify([process.argv[0]===process.execPath,r.status,r.error?.code]));
+}else if(role==='relaunched'){
+ put(1,'relaunched');
 }else if(role==='async'){
  const c=spawn(node,[__filename,'top'],{stdio:'inherit'});
  c.once('close',(code,signal)=>{
@@ -267,6 +274,13 @@ test('a signal and a missing script start a real process, failed starts have no 
   expect(run.out.split('\n').filter((line) => line.startsWith('[['))).toEqual(
     expected.stdout.trim().split('\n'),
   );
+});
+
+test('an inherited program can relaunch through process.argv[0]', async ({ page }) => {
+  const expected = oracle('relaunch');
+  const run = await execLine(page, 'node main.cjs relaunch');
+  expect(run.exit, run.out).toBe(0);
+  expect(run.out).toBe(expected.stdout);
 });
 
 test('redirected stdout keeps its file descriptor and stderr stays separate', async ({ page }) => {

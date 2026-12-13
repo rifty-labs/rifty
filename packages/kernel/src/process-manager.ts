@@ -61,6 +61,7 @@ interface PhysicalStdio {
   readonly context: SyncRpcCallerContext;
   readonly entry: SpawnWorkerSpec['entry'];
   readonly receiver: WorkerStdioOutputReceiver;
+  readonly revokeInheritedInput?: () => void;
   project(stream: 'stdout' | 'stderr', bytes: Uint8Array): void;
   child?: WorkerProcessHandle;
   size?: readonly [number, number];
@@ -93,6 +94,12 @@ interface ProcessRecord {
   killPendingCut?(): boolean;
   fail(code: number): boolean;
   peerFail(error: Error): boolean;
+}
+
+/** A borrowed read must stop taking bytes as soon as its caller can no longer resume. */
+function fenceWorker(record: ProcessRecord): void {
+  record.terminationRequested = true;
+  record.stdio?.revokeInheritedInput?.();
 }
 
 type WorkerTerminalOutcome =
@@ -710,6 +717,7 @@ export class ProcessManager {
           context: spawnResult.callerContext,
           entry: spec.entry,
           receiver: this.#outputReceiver,
+          revokeInheritedInput: spawnResult.revokeInheritedInput,
           project,
         };
       }
@@ -973,7 +981,7 @@ export class ProcessManager {
           cause: 'failure',
           error,
         };
-        record.terminationRequested = true;
+        fenceWorker(record);
         this.#terminalOutcome = failure;
         this._abandonTerminal(true);
       }
@@ -985,7 +993,7 @@ export class ProcessManager {
       _acceptOutcome(outcome: WorkerTerminalOutcome): boolean {
         if (!manager.isLive(record) || this.#terminalFinishing) return false;
         if (this.#terminalOutcome !== null) return false;
-        record.terminationRequested = true;
+        fenceWorker(record);
         this.#terminalOutcome = outcome;
         return true;
       }
@@ -1002,7 +1010,7 @@ export class ProcessManager {
         // sealed or not, after an accepted end too, so output committed before it arrives. A writer
         // that died mid-write needs a physical stop or owner teardown.
         if (this.#terminalOutcome === null) {
-          record.terminationRequested = true;
+          fenceWorker(record);
           this.#terminalOutcome = {
             kind: 'exit',
             code: 1,
@@ -1270,7 +1278,7 @@ export class ProcessManager {
           errors.push(failure);
         }
       };
-      record.terminationRequested = true;
+      fenceWorker(record);
       attempt(() => abortController.abort(error));
       // The Worker exists physically but was never published upstream. Tear it
       // down synchronously: no owner settlement barrier can discover or await it.
@@ -1659,7 +1667,7 @@ export class ProcessManager {
       const escalated = record.stdio?.child?.kill(signal) ?? false;
       return (record.killPendingCut?.() ?? false) || escalated;
     }
-    record.terminationRequested = true;
+    fenceWorker(record);
     const errors: unknown[] = [];
     try {
       this.cancelPhysicalPendingReservations(record);

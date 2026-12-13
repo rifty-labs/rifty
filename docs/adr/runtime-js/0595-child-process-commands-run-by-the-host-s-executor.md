@@ -63,8 +63,9 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
   a blocked caller can resume and mutate files during its own shutdown. SIGTERM drains admitted
   writes. A later SIGKILL reaches a writer even after the caller's own output drained.
 - The single outstanding request makes the caller unable to read. Lend its ADR-0542 pipe to the
-  active child. Closing the borrowed descriptor cancels that read and restores readiness to the
-  nearest live lender. Callback fd reads pull only the requested length. A second pump could
-  consume the unread tail. Replay would deadlock interactive programs.
+  active child. Close or accepted termination revokes the loan immediately, cancels its pending
+  read and restores readiness to the nearest live lender. Waiting for output drain would let
+  a canceled read take the caller's bytes. Callback fd reads pull only the requested length.
+  A second pump could consume the unread tail. Replay would deadlock interactive programs.
 - Proof in `spawn-sync-inherit.spec.ts`, `kernel-inherited-stdio.fault.spec.ts` and
   `inherited-stdio.fault.test.ts`.

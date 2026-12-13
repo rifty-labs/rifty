@@ -3,7 +3,7 @@ import {
   globalProcessManager,
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
-import { installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
+import { NODE_PROCESS_IDENTITY, installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
 import {
   NODE_ENTRY_BOOTSTRAP_PROTOCOL,
   type NodeEntryBootstrapPayload,
@@ -113,7 +113,7 @@ export function installInheritedNodeSpawn(
             runtimeBindings,
             execArgv,
           }),
-          argv: ['rifty', entryPath, ...args],
+          argv: [NODE_PROCESS_IDENTITY.execPath, entryPath, ...args],
           cwd,
           env,
           serve: true,

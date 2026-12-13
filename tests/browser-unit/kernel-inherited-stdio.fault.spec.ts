@@ -155,3 +155,111 @@ for (const phase of ['admission', 'committed', 'writing'] as const) {
     await expect.poll(() => page.workers().length).toBe(0);
   });
 }
+
+test('killing nested borrowers revokes reads before output drain and leaves the parent its tail', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  const result = await page.evaluate(async (url) => {
+    const kernel: typeof import('../../packages/kernel/src/index.ts') = await import(
+      /* @vite-ignore */ url
+    );
+    const assetsUrl = '/src/browser-unit/workbench-vite-host-assets.ts';
+    const assets = await import(/* @vite-ignore */ assetsUrl);
+    kernel.setKernelWorkerUrl(assets.workbenchViteHostAssets.workers.kernel);
+    const manager = new kernel.ProcessManager();
+    const rpc = kernel.getKernelDispatcher();
+    const program = (code: string) => ({
+      entry: { kind: 'source' as const, sourceUrl: 'browser-unit://borrow.js', code },
+      argv: [],
+      env: {},
+      cwd: '/',
+      stdinMode: 'pull' as const,
+    });
+    const borrowers: SyncRpcCallerContext[] = [];
+    let middle!: { kill(signal: string): boolean };
+    let started!: () => void;
+    let projected!: () => void;
+    const reading = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const prefix = new Promise<void>((resolve) => {
+      projected = resolve;
+    });
+    const read = (caller: SyncRpcCallerContext, wait: boolean) =>
+      rpc.dispatch(
+        {
+          method: 'kernel.stdin',
+          payload: { op: 'read', length: 1, wait },
+        },
+        caller,
+      );
+    rpc.register('park', (_, caller) => {
+      if (!caller) throw Error('no leaf');
+      borrowers.push(caller);
+      const pending = read(caller, true);
+      started();
+      return pending;
+    });
+    const signals: unknown[] = [];
+    rpc.register('launch', async (role, caller) => {
+      if (!caller) throw Error('no caller');
+      if (role === 'leaf') borrowers.push(caller);
+      const child = await manager.spawnInheritedWorker(caller, String(role), async () =>
+        program(
+          role === 'middle'
+            ? "globalThis.__riftyKernelSyncCall('launch','leaf');process.stdout.write('unexpected')"
+            : `const head=globalThis.__riftyKernelSyncCall('kernel.stdin',{op:'read',length:1,wait:true});
+          process.stdout.write(String.fromCharCode(...head));
+          globalThis.__riftyKernelSyncCall('park',null);
+          process.stdout.write('unexpected');`,
+        ),
+      );
+      if (role === 'middle') middle = child;
+      return new Promise((resolve) =>
+        child.once('close', (_, signal) => {
+          signals.push(signal);
+          resolve(null);
+        }),
+      );
+    });
+    const parent = manager.spawnWorker(
+      'parent',
+      program(`
+      globalThis.__riftyKernelSyncCall('launch','middle');
+      for(let i=0;i<2;i++) {
+        const b=globalThis.__riftyKernelSyncCall('kernel.stdin',{op:'read',length:8,wait:true});
+        process.stdout.write(b.length?String.fromCharCode(...b):'EOF');
+      }
+    `),
+    ) as WorkerProcessHandle;
+    let text = '';
+    parent.stdout().on('data', (b: Uint8Array) => {
+      text += new TextDecoder().decode(b);
+      projected();
+    });
+    const closed = new Promise<void>((resolve) => parent.once('close', () => resolve()));
+    parent.stdin().write(Uint8Array.of(80));
+    await Promise.all([reading, prefix]);
+    middle.kill('SIGTERM');
+    parent.stdin().write(Uint8Array.of(65, 66));
+    parent.stdin().end();
+    const late = borrowers.map((caller) => {
+      try {
+        return read(caller, false);
+      } catch (error) {
+        return (error as { code: string }).code;
+      }
+    });
+    await closed;
+    return { text, signals, late, code: parent.exitCode, live: manager.list().length };
+  }, kernelUrl);
+  expect(result).toEqual({
+    text: 'PABEOF',
+    signals: ['SIGTERM', 'SIGTERM'],
+    late: ['EBADF', 'EBADF'],
+    code: 0,
+    live: 0,
+  });
+  await expect.poll(() => page.workers().length).toBe(0);
+});
