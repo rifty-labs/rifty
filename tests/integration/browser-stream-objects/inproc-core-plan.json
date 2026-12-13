@@ -1,5 +1,5 @@
 {
-  "generatedAtHead": "c96cbede549f5e4a54b1a169ed26baff0e62f463",
+  "generatedAtHead": "971e501b314772a3b979c3131da757df9372c6db",
   "host": "in-process",
   "command": "GENERATE_CORE_PLAN=1 pnpm exec vitest run --project integration tests/integration/browser-stream-objects.test.ts",
   "excludedCoreObjects": {
