@@ -56,8 +56,13 @@ export class ServerResponse extends EventEmitter {
   private resolveResp!: (res: Response | Error) => void;
   private readonly responsePromise: Promise<Response | Error>;
   private detach?: () => void;
-  #exchange: { req: IncomingMessage; signal: AbortSignal } | undefined;
-  declare readonly [bindRequest]: (request: Request, req: IncomingMessage) => void;
+  // The Request owns the controller that forwards a disconnect after upload EOF.
+  #exchange: { req: IncomingMessage; request: Request } | undefined;
+  declare readonly [bindRequest]: (
+    request: Request,
+    req: IncomingMessage,
+    live: Set<ServerResponse>,
+  ) => void;
 
   constructor() {
     super();
@@ -86,10 +91,11 @@ export class ServerResponse extends EventEmitter {
     this.#reset('client', canceled());
   };
 
-  #bindRequest(request: Request, req: IncomingMessage): void {
+  #bindRequest(request: Request, req: IncomingMessage, live: Set<ServerResponse>): void {
     this.noBody = request.method === 'HEAD';
     const signal = request.signal;
-    this.#exchange = { req, signal };
+    this.#exchange = { req, request };
+    live.add(this);
     req[abortResponse] = (err) =>
       signal.aborted ? this.#disconnect() : this.#reset('request', err ?? undefined);
     const disconnect = (): void => {
@@ -100,6 +106,7 @@ export class ServerResponse extends EventEmitter {
     const dump = (): void => dumpUnreadRequest(req);
     this.once('finish', dump);
     this.detach = () => {
+      live.delete(this);
       signal.removeEventListener('abort', disconnect);
       req.removeListener('close', this.#disconnect);
       this.removeListener('finish', dump);
@@ -257,7 +264,7 @@ export class ServerResponse extends EventEmitter {
 
   #flushHeaders(writeCallback?: WriteCallback): void {
     if (this._headersSent || this.destroyed) return;
-    if (this.#exchange?.signal.aborted) {
+    if (this.#exchange?.request.signal.aborted) {
       if (writeCallback) deferTick(() => writeCallback(connectionReset()));
       this.#disconnect();
       return;

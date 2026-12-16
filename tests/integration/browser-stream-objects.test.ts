@@ -353,6 +353,14 @@ function parseTagJson<T>(stdout: string, tag: string): T {
 }
 
 describe('server teardown with a parked upload', () => {
+  it.each(['reply', 'discard'])('keeps the %s connected to abort across GC', (side) => {
+    execFileSync(
+      process.execPath,
+      ['--expose-gc', '--import', 'tsx', join(FIXTURES, 'request-lifetime.mjs'), side],
+      { cwd: repo, timeout: 15_000 },
+    );
+  });
+
   it.each(['client', 'request'])(
     'fails the pending write before close on %s reset',
     async (side) => {

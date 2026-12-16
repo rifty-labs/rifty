@@ -82,6 +82,17 @@ the message, both observe disconnect during pause. On a 65535-byte POST
 the client error preceded server `aborted` on Node and followed it here.
 The event order within each endpoint agrees.
 
+Unanswered reply after server shutdown (2026-12-16, Node v24.16.0).
+Pause a 65535-byte POST, register only terminal listeners, call
+`server.close()`, drop the server, collect garbage and disconnect the
+client. Node's connection keeps the server alive through request
+`aborted`, response `close`, request `error ECONNRESET` and request
+`close`. Here `close()` unregisters the port immediately. Once the
+server is collected the exchange can disappear without any of those
+events, leaving dispatch pending. Retire with a server shutdown that
+waits for open exchanges. The listening-server control is
+`tests/integration/browser-stream-objects/request-lifetime.mjs`.
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing

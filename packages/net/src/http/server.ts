@@ -70,6 +70,8 @@ export class HttpServer extends EventEmitter {
   private boundAddress: AddressInfo | null = null;
   private pendingPort: number | null = null;
   private readonly handler: RequestListener;
+  // An open socket keeps even a listener-only handler's exchange alive in Node.
+  private readonly liveReplies = new Set<ServerResponse>();
   private readonly upgradeChannels: BroadcastChannel[] = [];
   private readonly upgradeSockets: Map<string, WebSocketUpgradeSocket> = new Map();
 
@@ -128,9 +130,14 @@ export class HttpServer extends EventEmitter {
         }
         const req = new IncomingMessage(request);
         const res = new ServerResponse();
-        res[bindRequest](request, req);
-        this.handler(req, res);
-        this.emit('request', req, res);
+        res[bindRequest](request, req, this.liveReplies);
+        try {
+          this.handler(req, res);
+          this.emit('request', req, res);
+        } catch (err) {
+          this.liveReplies.delete(res);
+          throw err;
+        }
         return res.toResponse();
       };
       registerPort(port, handler, portRegistrationOwner(this));

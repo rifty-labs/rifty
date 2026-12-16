@@ -134,7 +134,8 @@ function isIncomingMessageInit(value: Request | IncomingMessageInit): value is I
  */
 interface BodyHooks {
   readonly complete: () => void;
-  readonly signal?: AbortSignal | undefined;
+  // Undici's Request owns its abort controller, even after a detached upload's reply.
+  readonly request?: Request | undefined;
   /** Each chunk the transport delivered (the client's idle-timeout activity). */
   readonly chunk?: () => void;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
@@ -191,8 +192,8 @@ async function pipeBodyStream(
   const onClose = (): void => {
     target[demand]?.();
     if (terminal) return;
-    if (detached() && !hooks.signal?.aborted) {
-      hooks.signal?.addEventListener('abort', onClose, { once: true });
+    if (detached() && !hooks.request?.signal.aborted) {
+      hooks.request?.signal.addEventListener('abort', onClose, { once: true });
       return;
     }
     terminal = 'cancelled';
@@ -213,7 +214,7 @@ async function pipeBodyStream(
     () => {
       // A paused upload sees a peer reset on its next read or reply. Other
       // transport failures reach the pump through the rejected read.
-      if (!hooks.signal?.aborted) target[demand]?.();
+      if (!hooks.request?.signal.aborted) target[demand]?.();
     },
   );
   try {
@@ -221,7 +222,9 @@ async function pipeBodyStream(
       // After reset a read can still deliver queued bytes or EOF. Never
       // await new network input from a peer that has already left.
       const read = reader.read();
-      const result = hooks.signal?.aborted ? await Promise.race([read, undefined]) : await read;
+      const result = hooks.request?.signal.aborted
+        ? await Promise.race([read, undefined])
+        : await read;
       if (!result) {
         onClose();
         throw responseAbortedError();
@@ -252,7 +255,7 @@ async function pipeBodyStream(
       if (failure !== null) target.destroy(failure);
     }
   } finally {
-    hooks.signal?.removeEventListener('abort', onClose);
+    hooks.request?.signal.removeEventListener('abort', onClose);
     target.off('close', onClose);
     reader.releaseLock();
   }
@@ -321,7 +324,7 @@ export class IncomingMessage extends Readable {
     }
     defineLazyHeaders(this, headers, u.host);
     void pipeBodyStream(init.body ?? null, this, {
-      signal: request instanceof Request ? request.signal : undefined,
+      request: request instanceof Request ? request : undefined,
       complete: () => {
         this.complete = true;
       },
