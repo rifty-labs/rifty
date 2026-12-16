@@ -150,6 +150,9 @@ const INPROC_OTHERS: Readonly<
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
     owner: 'runtime-js/stream-core-node-sources',
   },
+  // Hash and Hmac lack Node's Transform interface. Both throw on pipe.
+  // Duplex.from(pair) recurses on the non-stream without an argument name,
+  // so Node's own ERR_INVALID_ARG_TYPE constructor raises ERR_INTERNAL_ASSERTION.
   'crypto.Hash': {
     entries: ['crypto Hash', "crypto.createHash('sha256')"],
     owner: 'runtime-js/crypto-hash-not-transform',
@@ -229,7 +232,7 @@ const INPROC_OTHERS: Readonly<
   },
   'child.process.stdin (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stdin"],
-    owner: 'PR-2 / runtime-js/same-realm-child-process-object-shape',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'child.process.stdout (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stdout"],
