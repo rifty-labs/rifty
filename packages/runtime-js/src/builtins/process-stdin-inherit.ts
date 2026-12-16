@@ -26,19 +26,53 @@ export function stdinInheritHook(source: unknown): InheritStdin | undefined {
   return typeof hook === 'function' ? (hook.bind(source) as InheritStdin) : undefined;
 }
 
-/** Hidden stdin has no guest error listener. The Writable can report a failed write
- * again after its callback and even after process close. Keep ownership until then. */
+// A private pipe may already be ending before the child's exit reaches its caller.
+// Keep the error listener even after exit. A pending write can fail after close.
 export function ownForwardedStdin(
-  target: { once(event: 'error', listener: (error: unknown) => void): unknown },
+  target: {
+    readonly writable: boolean;
+    write(chunk: unknown, callback?: (error?: Error | null) => void): unknown;
+    end(): unknown;
+    once(event: 'error', listener: (error: unknown) => void): unknown;
+  },
   stop: () => void,
   fail: (error: unknown) => void = (error) => {
     throw error;
   },
-): (error: unknown) => void {
-  const onError = (error: unknown): void => {
+) {
+  let stopped = false;
+  const stopOnce = (): void => {
+    if (stopped) return;
+    stopped = true;
     stop();
-    if ((error as NodeJS.ErrnoException | null)?.code !== 'EPIPE') fail(error);
+  };
+  let reported: unknown;
+  const onError = (error: unknown): void => {
+    stopOnce();
+    if ((error as NodeJS.ErrnoException | null)?.code === 'EPIPE' || error === reported) return;
+    reported = error;
+    fail(error);
   };
   target.once('error', onError);
-  return onError;
+  return {
+    write(chunk: unknown, done?: () => void): void {
+      if (stopped || !target.writable) {
+        stopOnce();
+        done?.();
+        return;
+      }
+      if (!done) {
+        target.write(chunk);
+        return;
+      }
+      target.write(chunk, (error) => {
+        if (error) onError(error);
+        done();
+      });
+    },
+    end(): void {
+      if (stopped || !target.writable) stopOnce();
+      else target.end();
+    },
+  };
 }

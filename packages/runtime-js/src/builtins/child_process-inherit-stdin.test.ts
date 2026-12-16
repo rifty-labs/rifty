@@ -52,10 +52,16 @@ function workerChild(): {
   stdin: unknown[];
 } {
   const stdin: unknown[] = [];
+  const writer = new Writable({
+    write(chunk, _encoding, callback) {
+      stdin.push(String(chunk));
+      callback();
+    },
+  });
   const handle = Object.assign(new EventEmitter(), {
     stdout: () => new Readable({ read() {} }),
     stderr: () => new Readable({ read() {} }),
-    stdin: () => ({ write: (chunk: unknown) => stdin.push(String(chunk)), end: () => {} }),
+    stdin: () => writer,
   });
   return { handle, stdin };
 }
@@ -63,30 +69,33 @@ function workerChild(): {
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
 
 describe('fork child inheriting stdin', () => {
-  it('reads the parent input without holding the parent, before or after its close', async () => {
-    const terminal = new MessageChannel();
-    const parent = installNodeProcessShim(spec(terminal.port1));
-    const child = workerChild();
-    forwardWorkerStdio(
-      child.handle,
-      resolveWorkerStdio(undefined, activeProcessStdio(), true, false),
-    );
+  it.each(['exit', 'close'])(
+    'releases inherited input without holding the parent on %s',
+    async (event) => {
+      const terminal = new MessageChannel();
+      const parent = installNodeProcessShim(spec(terminal.port1));
+      const child = workerChild();
+      forwardWorkerStdio(
+        child.handle,
+        resolveWorkerStdio(undefined, activeProcessStdio(), true, false),
+      );
 
-    terminal.port2.postMessage('typed');
-    await tick();
-    expect(child.stdin).toEqual(['typed']);
-    expect(activeRefs()).toBe(0);
+      terminal.port2.postMessage('typed');
+      await tick();
+      expect(child.stdin).toEqual(['typed']);
+      expect(activeRefs()).toBe(0);
 
-    child.handle.emit('close', 0, null);
-    terminal.port2.postMessage('after-close');
-    await tick();
-    expect(child.stdin).toEqual(['typed']);
-    expect(activeRefs()).toBe(0);
+      child.handle.emit(event, 0, null);
+      terminal.port2.postMessage('after-close');
+      await tick();
+      expect(child.stdin).toEqual(['typed']);
+      expect(activeRefs()).toBe(0);
 
-    // Unread input waits for the parent's own reader, as in the fd.
-    const later = new Promise((resolve) => parent.stdin.once('data', resolve));
-    expect(String(await later)).toBe('after-close');
-  });
+      // Unread input waits for the parent's own reader, as in the fd.
+      const later = new Promise((resolve) => parent.stdin.once('data', resolve));
+      expect(String(await later)).toBe('after-close');
+    },
+  );
 
   // A production realm runs the process (pre-entry bundle) and child_process
   // (node-entry bundle) from separate runtime-js copies: the hook key must be
@@ -115,4 +124,41 @@ it('a hidden stdin reports errors other than a broken pipe to its owner', async 
   target.destroy(failure);
   await closed;
   expect(events).toEqual(['stop', failure]);
+});
+
+it.each(['end', 'destroy'] as const)(
+  'drops a late chunk and settles the pump after %s',
+  async (close) => {
+    const target = new Writable();
+    const events: unknown[] = [];
+    const input = ownForwardedStdin(
+      target,
+      () => events.push('stop'),
+      (error) => events.push(error),
+    );
+    target[close]();
+    input.write('late', () => events.push('done'));
+    input.end();
+    await tick();
+    expect(events).toEqual(['stop', 'done']);
+  },
+);
+
+it.each(['EIO', 'EPIPE'])('owns the callback and trailing error once for %s', async (code) => {
+  const failure = Object.assign(new Error('write failed'), { code });
+  const target = new Writable({
+    write(_chunk, _encoding, callback) {
+      callback(failure);
+    },
+  });
+  const events: unknown[] = [];
+  const input = ownForwardedStdin(
+    target,
+    () => events.push('stop'),
+    (error) => events.push(error),
+  );
+  const closed = new Promise<void>((resolve) => target.once('close', () => resolve()));
+  input.write('data', () => events.push('done'));
+  await closed;
+  expect(events).toEqual(code === 'EIO' ? ['stop', failure, 'done'] : ['stop', 'done']);
 });

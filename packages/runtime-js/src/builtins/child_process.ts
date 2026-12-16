@@ -336,7 +336,8 @@ function spawnUnder(
       inputStopped = true;
     };
     // This pipe belongs to the shell, distinct from the launcher’s public stdin.
-    ownForwardedStdin(child.stdin, stopInput);
+    const input = ownForwardedStdin(child.stdin, stopInput);
+    child.once('exit', stopInput);
     const kill = (): void => {
       child.kill('SIGTERM');
     };
@@ -349,9 +350,9 @@ function spawnUnder(
       while (reader && !inputStopped) {
         const chunk = await reader.read();
         if (inputStopped || chunk === null) break;
-        child.stdin.write(chunk);
+        input.write(chunk);
       }
-      if (!inputStopped) child.stdin.end();
+      if (!inputStopped) input.end();
     })();
     let failed = false;
     child.once('error', (error) => {

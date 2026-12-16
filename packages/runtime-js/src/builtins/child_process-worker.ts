@@ -1,12 +1,7 @@
 /** Validated Worker launch and stdio plan shared by child_process adapters. */
 
-import { NotImplementedError, type Readable } from '@riftydev/io';
-import {
-  type ProcessHandle,
-  type SpawnWorkerSpec,
-  type WorkerProcessHandle,
-  globalProcessManager,
-} from '@riftydev/kernel';
+import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
+import { type ProcessHandle, type SpawnWorkerSpec, globalProcessManager } from '@riftydev/kernel';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
@@ -342,15 +337,12 @@ function detach(source: ReadableSource, event: string, listener: Listener): void
   else source.off?.(event, listener);
 }
 
-type StdioHandle =
-  | WorkerProcessHandle
-  | {
-      readonly kind?: undefined;
-      stdout(): Readable;
-      stderr(): Readable;
-      stdin(): WritableTarget;
-      once(event: string | symbol, listener: Listener): unknown;
-    };
+interface StdioHandle {
+  stdout(): Readable;
+  stderr(): Readable;
+  stdin(): Writable;
+  once(event: string | symbol, listener: Listener): unknown;
+}
 
 function forward(source: ReadableSource, target: WritableTarget, endTarget: boolean): () => void {
   const onData: Listener = (chunk) => {
@@ -369,35 +361,32 @@ function forward(source: ReadableSource, target: WritableTarget, endTarget: bool
 }
 
 /** Node's inherited fd: the child reads the parent's stdin, which stays unread and unheld. */
-function forwardStdin(source: ReadableSource, handle: StdioHandle): void {
-  const target = handle.stdin();
+function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): void {
   let unsubscribe: (() => void) | undefined;
+  let stopped = false;
   const stop = (): void => {
-    const remove = unsubscribe;
+    if (stopped) return;
+    stopped = true;
+    unsubscribe?.();
     unsubscribe = undefined;
-    remove?.();
   };
-  if (handle.kind === 'worker') {
-    ownForwardedStdin(handle.stdin(), stop);
+  const input = ownForwardedStdin(handle.stdin(), stop);
+  if (!source) {
+    input.end(); // 'ignore' is immediate EOF.
+    return;
   }
-  const inherit = stdinInheritHook(source);
-  unsubscribe =
-    inherit === undefined
-      ? forward(source, target, true)
-      : inherit({
-          data: (chunk) => {
-            target.write(chunk);
-          },
-          end: () => {
-            target.end?.();
-          },
-        });
+  handle.once('exit', stop);
   handle.once('close', stop);
+  const inherit = stdinInheritHook(source);
+  unsubscribe = inherit
+    ? inherit({ data: input.write, end: input.end })
+    : forward(source, input, true);
+  // A synchronous data listener can kill the child during subscription.
+  if (stopped) unsubscribe();
 }
 
 export function forwardWorkerStdio(handle: StdioHandle, plan: WorkerStdioPlan): void {
-  if (plan.stdin) forwardStdin(plan.stdin, handle);
-  else if (!plan.expose[0]) handle.stdin().end?.(); // 'ignore': Node's /dev/null, EOF at once
+  if (!plan.expose[0]) forwardStdin(plan.stdin, handle);
   if (plan.stdout) handle.once('close', forward(handle.stdout(), plan.stdout, false));
   if (plan.stderr) handle.once('close', forward(handle.stderr(), plan.stderr, false));
 }

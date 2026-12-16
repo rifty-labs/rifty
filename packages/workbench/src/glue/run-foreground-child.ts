@@ -27,12 +27,7 @@ export interface ForegroundReadable {
 }
 
 /** Write-side subset of the kernel Worker's real stdin stream. */
-export interface ForegroundWritable {
-  write(chunk: Uint8Array, callback: (error?: Error | null) => void): unknown;
-  end(): unknown;
-  once(event: 'finish' | 'error', listener: (...args: unknown[]) => void): unknown;
-  removeListener(event: 'finish' | 'error', listener: (...args: unknown[]) => void): unknown;
-}
+export type ForegroundWritable = Parameters<typeof ownForwardedStdin>[0];
 
 /**
  * The foreground child surface the driver needs — a subset of
@@ -90,10 +85,9 @@ function untilStopped<T>(operation: Promise<T>, stopped: Promise<void>): Promise
 
 async function pumpForegroundStdin(
   source: StdinReader,
-  destination: ForegroundWritable,
+  destination: ReturnType<typeof ownForwardedStdin>,
   stopped: Promise<void>,
   isStopped: () => boolean,
-  onError: (error: unknown) => void,
 ): Promise<void> {
   while (!isStopped()) {
     const read = await untilStopped(
@@ -102,16 +96,12 @@ async function pumpForegroundStdin(
     );
     if (read.kind === 'stopped' || isStopped()) return;
     const chunk = read.value;
-    const write = new Promise<void>((resolve, reject) => {
-      if (chunk === null) {
-        destination.once('finish', () => resolve());
-        destination.end();
-      } else {
-        destination.write(chunk, (error) => (error ? reject(error) : resolve()));
-      }
-    });
-    const written = await untilStopped(write.catch(onError), stopped);
-    if (chunk === null || written.kind === 'stopped') return;
+    if (chunk === null) {
+      destination.end();
+      return;
+    }
+    const write = new Promise<void>((resolve) => destination.write(chunk, resolve));
+    if ((await untilStopped(write, stopped)).kind === 'stopped') return;
   }
 }
 
@@ -282,21 +272,14 @@ export function runForegroundChild(
     );
 
     if (!exited && !aborted && !controlFailed && ctx.stdin) {
-      let destination: ForegroundWritable;
       try {
-        destination = handle.stdin();
+        const input = ownForwardedStdin(handle.stdin(), stopInput, inputFailed);
+        void pumpForegroundStdin(ctx.stdin, input, inputStop, () => inputStopped).catch(
+          inputFailed,
+        );
       } catch (error) {
         inputFailed(error);
-        return;
       }
-      const onError = ownForwardedStdin(destination, stopInput, inputFailed);
-      void pumpForegroundStdin(
-        ctx.stdin,
-        destination,
-        inputStop,
-        () => inputStopped,
-        onError,
-      ).catch(inputFailed);
     }
 
     function inputFailed(error: unknown): void {
