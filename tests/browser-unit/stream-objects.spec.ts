@@ -110,27 +110,10 @@ const WORKBENCH_OTHER_COVERAGE: Readonly<Record<string, string>> = {
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web CompressionStream': 'measured here (Chromium WHATWG CompressionStream)',
   'stream/web DecompressionStream': 'measured here (Chromium WHATWG DecompressionStream)',
-  'process stdout': 'shared factory `makeStdioWriter` — measured in-process (`process.stdout`)',
-  'process stderr': 'shared factory `makeStdioWriter` — measured in-process (`process.stderr`)',
-  'process stdin': 'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
-  'readline.createInterface({ input }).input':
-    'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
-  "child_process.spawn('node', …) child process.stdin":
-    'Worker route `NodeStdinEmitter` — same factory as `process.stdin` (measured in-process)',
-  "child_process.spawn('node', …) child process.stdout":
-    'Worker route `makeStdioWriter` — same factory as `process.stdout` (measured in-process)',
-  "child_process.spawn('node', …) child process.stderr":
-    'Worker route `makeStdioWriter` — same factory as `process.stderr` (measured in-process)',
   'crypto Hash': 'shared factory — measured in-process (`crypto.Hash`)',
   "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
   'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
   "crypto.createHmac('sha256', 'k')": 'shared factory — measured in-process (`crypto.Hmac`)',
-  'fs ReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs FileReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs.createReadStream()': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs WriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
-  'fs FileWriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
-  'fs.createWriteStream()': 'shared factory — measured in-process (`fs.WriteStream`)',
   'http ServerResponse': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.createServer() res': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
@@ -387,7 +370,7 @@ test('COI Workbench: classifies all live-Node stream entries + runtime objects +
     const r = await execLine(page, 'node run-classify.cjs');
     expect(r.exit, r.out).toBe(0);
     const meta = parseTagJson<{ legacyStreamChain: boolean }>(r.out, 'META');
-    expect(meta.legacyStreamChain).toBe(false);
+    expect(meta.legacyStreamChain).toBe(true);
     const classified = parseTagJson<Record<string, string>>(r.out, 'CLASSIFY');
 
     const rFile = await execLine(page, 'node file-stdout-classify.cjs > out.txt');

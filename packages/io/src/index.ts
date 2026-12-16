@@ -88,6 +88,7 @@ export {
   isWritable,
   isErrored,
   isDisturbed,
+  bindChildPipeCallback,
   type ReadableOptions,
   type ReadableFromWebOptions,
   type AsyncHelperOptions,
@@ -97,7 +98,10 @@ export {
   type DuplexOptions,
   type DuplexFromWebOptions,
   type TransformOptions,
-} from './streams/index.ts';
+  createHostStreams,
+  selectRootStreams,
+  streamSubclass,
+} from './streams/host.ts';
 export {
   admitPool,
   admitTask,

@@ -2,7 +2,7 @@
  * `process.stdout`/`process.stderr` writers + TTY control shape for
  * `NodeProcess` (`process.ts`); split out of it by concern.
  */
-import { bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
+import { type Duplex, bytesToString, deferTick, unpooledFromString } from '@riftydev/io';
 import type { KernelStdioOutputWriter } from '@riftydev/kernel';
 import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
@@ -182,4 +182,43 @@ export function makeDefaultStdioWriter(
     { cols: 80, rows: 24 },
     defer,
   );
+}
+
+/** Preserve the transport descriptor and TTY settings. Duplex owns buffering and callbacks. */
+export function installOutputStreams(process: object, DuplexClass: typeof Duplex): void {
+  const target = process as { stdout: NodeStdioWriter; stderr: NodeStdioWriter };
+  for (const name of ['stdout', 'stderr'] as const) {
+    const writer = Object.getOwnPropertyDescriptor(target, name)?.value as
+      | (NodeStdioWriter & { [OUTPUT_FD]?: OutputFdSource })
+      | undefined;
+    const descriptor = writer?.[OUTPUT_FD];
+    if (!writer || !descriptor) continue;
+    const stream = new DuplexClass({
+      readable: false,
+      decodeStrings: false,
+      emitClose: false,
+      allowHalfOpen: false,
+      write(chunk: string | Uint8Array, encoding: Encoding, done: WriteCallback) {
+        try {
+          descriptor.write(encodeChunk(chunk, encoding));
+        } catch (error) {
+          done(error as Error);
+          return;
+        }
+        done();
+      },
+      destroy(this: { _undestroy(): void }, error: Error | null, done: WriteCallback) {
+        done(error);
+        this._undestroy();
+        (process as { nextTick(fn: () => void): void }).nextTick(() => stream.emit('close'));
+      },
+    } as unknown as ConstructorParameters<typeof DuplexClass>[0]) as unknown as NodeStdioWriter;
+    Object.defineProperty(stream, OUTPUT_FD, { value: descriptor });
+    stream.fd = writer.fd;
+    applyTtyShape(stream, writer.isTTY === true, {
+      cols: writer.columns ?? 80,
+      rows: writer.rows ?? 24,
+    });
+    target[name] = stream;
+  }
 }

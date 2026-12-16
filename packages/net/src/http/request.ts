@@ -197,6 +197,16 @@ async function pipeBodyStream(
     void reader.cancel().catch(() => {});
   };
   target.once('close', onClose);
+  // A completed body in the same read as its headers can reach EOF while
+  // _destroy is pending. The request's _dump() is already draining it.
+  void reader.closed.then(
+    () => {
+      if (target.destroyed && target instanceof IncomingMessageFromFetch && target._dumped) {
+        target.push(null);
+      }
+    },
+    () => {},
+  );
   try {
     while (!target.destroyed) {
       const { done, value } = await reader.read();
@@ -237,13 +247,6 @@ export const abortResponse = Symbol('abortResponse');
 export class IncomingMessage extends Readable {
   declare [abortResponse]?: () => void;
 
-  override destroy(err?: Error): this {
-    if (this.destroyed) return this;
-    destroyIncoming(this, err, null);
-    if (this.aborted) this[abortResponse]?.();
-    return this;
-  }
-
   method: string;
   url: string;
   complete = false;
@@ -269,6 +272,10 @@ export class IncomingMessage extends Readable {
     return super.pause();
   }
 
+  _destroy(err: Error | null, done: (error?: Error | null) => void): void {
+    destroyIncoming(this, err, null, done);
+    if (this.aborted) this[abortResponse]?.();
+  }
   constructor(request: Request | IncomingMessageInit) {
     super({ objectMode: false });
     const init = isIncomingMessageInit(request)
@@ -357,27 +364,19 @@ export function responseAbortedError(): Error {
  */
 function destroyIncoming(
   msg: Readable & { aborted: boolean; complete: boolean },
-  err: Error | undefined,
+  err: Error | null,
   socket: ClientSocket | null,
+  done: (error?: Error | null) => void,
 ): void {
-  const state = msg._readableState;
-  state.destroyed = true;
-  state.disturbed = true;
-  if (err) state.errored = err;
   if (!msg.readableEnded || !msg.complete) {
     msg.aborted = true;
     msg.emit('aborted');
   }
   const onError = (error: Error | null | undefined): void => {
-    const emitted = msg.listenerCount('error') === 0 ? undefined : (error ?? undefined);
-    // Readable `emitErrorCloseNT`.
-    deferTick(() => {
-      if (emitted) msg.emit('error', emitted);
-      msg.emit('close');
-    });
+    done(msg.listenerCount('error') === 0 ? undefined : error);
   };
   if (socket && !socket.destroyed && msg.aborted) {
-    socket.destroy(err);
+    socket.destroy(err ?? undefined);
     socket.finished((e) => deferTick(() => onError(e ?? err)));
   } else {
     deferTick(() => onError(err));
@@ -491,18 +490,9 @@ export class IncomingMessageFromFetch extends Readable {
     this.resume();
   }
 
-  override destroy(err?: Error): this {
-    if (this.destroyed) return this;
+  _destroy(err: Error | null, done: (error?: Error | null) => void): void {
     const socket = this.#link && this.socket === this.#link.socket ? this.#link.socket : null;
-    destroyIncoming(this, err, socket);
-    return this;
-  }
-
-  /** Readable `autoDestroy`: destroyed once `'end'` was emitted. */
-  override emit(event: string | symbol, ...args: unknown[]): boolean {
-    const result = super.emit(event, ...args);
-    if (event === 'end') this.destroy();
-    return result;
+    destroyIncoming(this, err, socket, done);
   }
 }
 

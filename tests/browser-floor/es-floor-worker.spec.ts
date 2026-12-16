@@ -67,6 +67,34 @@ async function buildWorkerBundle(): Promise<string> {
         };
         const core = createNodeStreamCore(bindings.internalBinding, bindings.bind, fakeProcess);
         const stream = core('stream');
+        // 108 has no AbortSignal.any. A Request and a plain target must both
+        // keep observing the mapper's signal once the map has finished.
+        const source = new AbortController();
+        const reason = {};
+        const order = [];
+        let derived;
+        let request;
+        const target = new EventTarget();
+        source.signal.addEventListener('abort', e => {
+          order.push('before:' + derived.aborted);
+          e.stopImmediatePropagation();
+        });
+        const mapped = await stream.Readable.from([1]).map((n, { signal }) => {
+          derived = signal;
+          request = new Request('data:,', { signal });
+          target.addEventListener('test', () => order.push('live'), { signal });
+          signal.addEventListener('abort', () => order.push('derived'));
+          return n + 1;
+        }, { signal: source.signal }).toArray();
+        target.dispatchEvent(new Event('test'));
+        source.abort(reason);
+        target.dispatchEvent(new Event('test'));
+        const relay = {
+          mapped, order, fresh: derived !== source.signal,
+          forwarded: derived.reason === reason && request.signal.reason === reason,
+          plain: await stream.Readable.from([2]).map(n => n + 1).toArray(),
+          global: typeof AbortSignal.any,
+        };
         const readable = new stream.Readable({ read() {} });
         const writable = new stream.Writable({ write(_c, _e, cb) { cb(); } });
         const rAsyncType = typeof readable[kAsyncDispose];
@@ -141,6 +169,7 @@ async function buildWorkerBundle(): Promise<string> {
             fhClosed,
           },
           stream: {
+            relay,
             rAsyncType,
             wAsyncType,
             rDestroyed: readable.destroyed,
@@ -301,6 +330,14 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
         fhClosed: true,
       },
       stream: {
+        relay: {
+          mapped: [2],
+          order: ['live', 'before:false', 'derived'],
+          fresh: true,
+          forwarded: true,
+          plain: [3],
+          global: 'undefined',
+        },
         rAsyncType: 'function',
         wAsyncType: 'function',
         rDestroyed: true,

@@ -51,6 +51,27 @@ function fixture(files: Record<string, string> = {}) {
 }
 
 describe('no-COI invocation command', () => {
+  it('gives each invocation a fresh pipe, a real write callback and stdin EOF', async () => {
+    const { run } = fixture({
+      '/project/cat.cjs': `
+        let data = '';
+        process.stdin.setEncoding('utf8');
+        process.stdin.on('data', chunk => data += chunk);
+        process.stdin.on('end', () => {
+          process.stdout.write('[' + data + ']', () => process.stderr.write('done'));
+          process.stdout.end();
+        });
+      `,
+      '/project/body': 'héllo',
+    });
+    for (const [command, stdout] of [
+      ['node cat.cjs < body', '[héllo]'],
+      ['node cat.cjs', '[]'],
+    ] as const) {
+      expect(await run(command)).toMatchObject({ exitCode: 0, stdout, stderr: 'done' });
+    }
+  });
+
   it('restores process and os identity for the next command after a nonzero exit', async () => {
     const read = `const os = require('node:os');
       process.stdout.write(JSON.stringify([process.arch, os.arch(), process.platform, os.platform(), os.machine()]));`;

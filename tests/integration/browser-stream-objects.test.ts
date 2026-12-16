@@ -125,6 +125,17 @@ function gitHeadSha(): string {
  * Every `other` object on the in-process host, mapped from its classification entries to its op
  * table key and owning PR / backlog item.
  */
+const PROMOTED = new Set([
+  'process.stdin',
+  'process.stdout',
+  'process.stderr',
+  'child.process.stdin (same-realm)',
+  'child.process.stdout (same-realm)',
+  'child.process.stderr (same-realm)',
+  'fs.ReadStream',
+  'fs.WriteStream',
+]);
+
 const INPROC_OTHERS: Readonly<
   Record<string, { readonly entries: readonly string[]; readonly owner: string }>
 > = {
@@ -585,7 +596,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       const r = await runInRifty('today', CLASSIFY_TEXT, ['classify', ...entries]);
       expect(r.exitCode, r.stderr).toBe(0);
       const meta = parseTagJson<{ legacyStreamChain: boolean }>(r.stdout, 'META');
-      expect(meta.legacyStreamChain).toBe(false);
+      expect(meta.legacyStreamChain).toBe(true);
       const classified = parseTagJson<Record<string, string>>(r.stdout, 'CLASSIFY');
 
       const sorted = Object.fromEntries(
@@ -601,8 +612,12 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       }
 
       const others = Object.keys(sorted).filter((k) => sorted[k]?.startsWith('other '));
-      const ownedOthers = Object.values(INPROC_OTHERS)
-        .flatMap((o) => o.entries)
+      for (const name of PROMOTED) {
+        for (const entry of INPROC_OTHERS[name]!.entries) expect(sorted[entry], entry).toBe('core');
+      }
+      const ownedOthers = Object.entries(INPROC_OTHERS)
+        .filter(([name]) => !PROMOTED.has(name))
+        .flatMap(([, o]) => o.entries)
         .sort();
       expect(others.sort()).toEqual(ownedOthers);
       expect([...objectNames].sort()).toEqual(Object.keys(INPROC_OTHERS).sort());

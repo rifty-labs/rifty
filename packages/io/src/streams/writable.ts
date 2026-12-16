@@ -17,6 +17,7 @@ import {
   initializeWritable,
   makeCallableStreamConstructor,
 } from './callable-constructor.ts';
+import { pipeTask } from './child-pipe-callback.ts';
 import { acquireWritableFromWeb } from './from-web-validation.ts';
 import { methodNotImplementedError } from './method-not-implemented.ts';
 import { chunkSize } from './readable.ts';
@@ -113,11 +114,7 @@ export interface WritableState {
    * a final flush).
    */
   corked: number;
-  /**
-   * Coalescing flag: at most one `drainBuffer()` microtask is pending at a
-   * time. N writes in one tick schedule one turn, not N (the drain loop then
-   * processes synchronously-completing chunks in the same tick).
-   */
+  /** At most one drainBuffer microtask for all writes in a tick. */
   drainScheduled: boolean;
   /** True when the next flush may batch buffered chunks through `_writev`. */
   writevBatch: boolean;
@@ -125,16 +122,17 @@ export interface WritableState {
 
 const noopWrite = (): void => {};
 
-function deferWritable(callback: () => void): void {
+function deferWritable(stream: object, run: () => void): void {
+  const callback = pipeTask(stream, run);
   const process = readBuiltinUncached('process');
   if (typeof process?.nextTick === 'function') process.nextTick(callback);
   else queueMicrotask(callback);
 }
 
 /** In `destroy()` Node catches what reading `process._exiting` throws: no tick then. */
-function deferWritableDestroy(callback: () => void): void {
+function deferWritableDestroy(stream: object, callback: () => void): void {
   try {
-    deferWritable(callback);
+    deferWritable(stream, callback);
   } catch {}
 }
 
@@ -291,7 +289,7 @@ class WritableImplementation extends EventEmitter {
     const state = this._writableState;
     if (state.drainScheduled) return;
     state.drainScheduled = true;
-    deferWritable(() => {
+    deferWritable(this, () => {
       state.drainScheduled = false;
       this.drainBuffer();
     });
@@ -308,12 +306,12 @@ class WritableImplementation extends EventEmitter {
     // Node contract after destroy/end/finished: sync return false, cb errors next tick.
     if (state.destroyed || state.errored) {
       const err = state.errored ?? new Error('Cannot call write after a stream was destroyed');
-      deferWritable(() => cbFinal(err));
+      deferWritable(this, () => cbFinal(err));
       return false;
     }
     if (state.ending || state.finished) {
       const err = new Error('write after end');
-      deferWritable(() => {
+      deferWritable(this, () => {
         cbFinal(err);
         // Match Node: emit so unattended writes-after-end surface.
         if (this.listenerCount('error') > 0) this.emit('error', err);
@@ -364,7 +362,7 @@ class WritableImplementation extends EventEmitter {
         this.destroy(error);
       }
     };
-    if (synchronous) deferWritable(publish);
+    if (synchronous) deferWritable(this, publish);
     else publish();
   }
 
@@ -526,11 +524,11 @@ class WritableImplementation extends EventEmitter {
     }
     if (cbFinal) {
       if (state.finished) {
-        deferWritable(() => cbFinal(streamAlreadyFinishedError()));
+        deferWritable(this, () => cbFinal(streamAlreadyFinishedError()));
       } else if (state.destroyed) {
         if (state.errored) {
           const publish = (): void => cbFinal(streamDestroyedError());
-          if (state.closed) deferWritable(publish);
+          if (state.closed) deferWritable(this, publish);
           else this.once('close', publish);
         }
         return this;
@@ -553,14 +551,14 @@ class WritableImplementation extends EventEmitter {
       if (state.destroyed || state.closed || state.finished) return;
       if (err) {
         state.errored = err;
-        if (inSyncFinal) deferWritable(() => this.destroyInternal(err, true));
+        if (inSyncFinal) deferWritable(this, () => this.destroyInternal(err, true));
         else {
           this.publishEndCallbacks(err);
           this.destroy(err);
         }
       } else {
         this.emit('prefinish');
-        deferWritable(() => {
+        deferWritable(this, () => {
           if (state.destroyed || state.errored || state.finished) return;
           state.finished = true;
           this.publishEndCallbacks(null);
@@ -603,7 +601,7 @@ class WritableImplementation extends EventEmitter {
     const queue = takeBuffered(state);
     state.length = 0;
     const destroyErr = err ?? streamDestroyedError();
-    deferWritableDestroy(() => {
+    deferWritableDestroy(this, () => {
       for (const entry of queue) entry.cb(destroyErr);
       if (!endCallbacksAfterClose) this.publishEndCallbacks(destroyErr);
       // Match Node: emit error (if any) then close on the next tick.

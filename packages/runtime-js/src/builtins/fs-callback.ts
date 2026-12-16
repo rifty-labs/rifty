@@ -4,6 +4,7 @@
  * request's completion (`fs-io-turn.ts`).
  */
 import { invalidArgType } from '../internal/node-received.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 
 export type AnyCallback = (...args: never[]) => unknown;
@@ -17,7 +18,9 @@ export function cbOf(cb: unknown, name = 'cb'): AnyCallback {
 
 /** `cb(null, value)` (`cb(null)` when `voided`) or `cb(error)` once `run` settles. */
 export function deliver(cb: AnyCallback, run: Promise<unknown>, voided = false): void {
-  const callback = cb as unknown as Delivered;
+  const owner = sameRealmCallbacks();
+  const fn = cb as unknown as Delivered;
+  const callback = owner ? (...args: unknown[]) => owner.invoke(() => fn(...args)) : fn;
   run.then(
     (value) => (voided ? runNodeCallback(callback, null) : runNodeCallback(callback, null, value)),
     (error) => runNodeCallback(callback, error),

@@ -1,20 +1,16 @@
-/**
- * io's hand-written `Readable` on the in-process host, until `runtime-js/stream-core-node-sources`
- * removes it: PR #486's two guards, which ran on the isolate alone and cover Node's core there since
- * unit 8c-i. A sample, the programs unchanged (`packages/isolate-host/tests/`):
- * - before the exit, as `main` before #486 (its column, `hand-written-before-exit.json`, recorded by
- *   the isolate over this core): every 8th program and every single shape but `shape/order`, which
- *   the in-process tick order decides;
- * - at the exit (`node-flowing.ts`, `once-exiting.ts`), as live Node: one `node -e` a cell.
- */
+/** PR #486's in-process sample. Live Node, with the isolate's independently
+ * measured tick-order and inspect exceptions. */
 import { describe, expect, it } from 'vitest';
 import { cells, runNode } from '../../../../packages/isolate-host/tests/exit-differential-cells.ts';
+import ticks from '../../../../packages/isolate-host/tests/streams-before-exit-ticks.json' with {
+  type: 'json',
+};
 import {
   batchCode,
   beforeExitPrograms,
 } from '../../../../packages/isolate-host/tests/streams-before-exit.ts';
+import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
-import recorded from './hand-written-before-exit.json' with { type: 'json' };
 
 /** Under the runner's 1 s drain cap: a program takes 14 one-millisecond timers. */
 const PER_RUN = 24;
@@ -36,21 +32,34 @@ const AT_EXIT = [
   'stream:explicit:resumed/resumeEnd',
 ];
 
-describe('the hand-written stream core, in-process (PR #486)', () => {
-  it('behaves before the exit as on main', { timeout: 120_000 }, async () => {
+describe('Node stream core, in-process (PR #486)', () => {
+  it('behaves before exit as Node with the measured tick order', { timeout: 120_000 }, async () => {
     const sample = beforeExitPrograms().filter(
       ({ id }, i) => (i % 8 === 0 || id.startsWith('shape/')) && id !== 'shape/order',
     );
-    const here: Record<string, string> = {};
+    const logs = (stdout: string) =>
+      Object.fromEntries(
+        stdout
+          .split('\n')
+          .filter((line) => line.startsWith('@@'))
+          .map((line) => JSON.parse(line.slice(2)) as [string, string]),
+      );
     for (let i = 0; i < sample.length; i += PER_RUN) {
-      const code = batchCode(sample.slice(i, i + PER_RUN));
-      for (const line of (await runInRifty({ kind: 'cjs', code, cwd: '/app' })).split('\n'))
-        if (line.startsWith('@@')) {
-          const [id, log] = JSON.parse(line.slice(2)) as [string, string];
-          here[id] = log;
+      const batch = sample.slice(i, i + PER_RUN);
+      const c = { kind: 'cjs' as const, code: batchCode(batch), cwd: '/app', stdin: [] };
+      const [live, here] = await Promise.all([runInNode(c).then(logs), runInRifty(c).then(logs)]);
+      for (const { id } of batch) {
+        expect(live[id], id).toBeDefined();
+        if (id === 'shape/inspected') {
+          expect(live[id]).toContain('Symbol(kState)');
+          expect(here[id]).toBe(
+            'ReadableState { highWaterMark: 65536, buffer: [], bufferIndex: 0, length: 0, pipes: [], awaitDrainWriters: null }',
+          );
+        } else {
+          expect(here[id], id).toBe((ticks as Record<string, string>)[id] ?? live[id]);
         }
+      }
     }
-    expect(here).toEqual(recorded);
   });
 
   it('behaves at the exit as live Node', { timeout: 180_000 }, async () => {
