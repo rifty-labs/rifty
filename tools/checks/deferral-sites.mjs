@@ -195,7 +195,7 @@ export const SITES = [
     file: 'packages/runtime-js/src/builtins/child_process-child.ts',
     site: "a started child's 'spawn'; a kill's 'exit'; a failed spawn's events; a same-realm child's 'close' and parent-initiated 'disconnect'",
     node: 'process.nextTick(onSpawnNT); the child’s handle (onexit); process.nextTick(onErrorNT); process.nextTick(finish) admission',
-    gates: 5,
+    gates: 4,
     unreachable: OTHER_HOSTS,
   },
   {

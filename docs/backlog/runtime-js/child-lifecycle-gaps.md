@@ -78,6 +78,15 @@ exit listener. A leaf waiting on `setImmediate` to finish can remain live
 (three refs on main `650a7269c` and PR #803). `runImmediateTurn` checks the
 exiting root before the child's callback can run.
 
+PR #803, in-process, Node 24.16.0 and main `650a7269c`. From a root
+`exec('echo ok', {timeout:60000})`, queue `process.exit(7)` in a microtask
+from the child's `exit` listener. Both rifty trees can keep the collector
+deadline until it fires, with or without an abort signal. The microtask also
+exposes the internal exit signal to the host. Node exits 7 and leaves no
+parent process. The nested collector cases in
+`tests/conformance/builtins/child-process-owner-retire.test.ts` cover retirement
+during exit and before close. Generic microtask ownership remains open.
+
 Rows on the browser hosts only where a command other than `node` takes this route. Fault:
 `provenance-lie` (a wrong exit code is success-shaped).
 

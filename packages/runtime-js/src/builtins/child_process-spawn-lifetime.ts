@@ -2,7 +2,7 @@
 
 import { NotImplementedError, deferTick } from '@riftydev/io';
 import { AbortError } from '../internal/abort-error.ts';
-import { type ChildProcess, sameRealmChild } from './child_process-child.ts';
+import { type ChildProcess, retiredParentCleanup, sameRealmChild } from './child_process-child.ts';
 
 const removeListener = globalThis.EventTarget?.prototype.removeEventListener;
 const apply = Reflect.apply;
@@ -30,7 +30,7 @@ export function childTimeout(child: object, ms: number, run: () => void): () => 
     clear(timer);
     timer = undefined;
   };
-  sameRealmChild(child)?.onRetiredExit(cancel);
+  retiredParentCleanup(child)?.(cancel);
   return cancel;
 }
 
@@ -125,7 +125,8 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
       });
       return;
     }
-    if (!same) {
+    const onRetiredExit = retiredParentCleanup(child);
+    if (!onRetiredExit) {
       abort.addEventListener('abort', onAbort, { once: true });
       child.once('exit', () => abort.removeEventListener('abort', onAbort));
       return;
@@ -133,21 +134,21 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     // EventTarget calls synchronously. Admission of the reporting tick also
     // belongs to the receiver, even when an exiting sibling called abort().
     const relay = abortRelay(() => {
-      if (!owner) return onAbort();
-      if (same.receiver.ended()) return;
+      if (!owner || !receiver) return onAbort();
+      if (receiver.ended()) return;
       owner.run(() => {
         try {
           abortChild();
         } catch (error) {
           deferTick(() =>
-            same.receiver.deliverQueued(() => {
+            receiver.deliverQueued(() => {
               throw error;
             }),
           );
         }
       });
     });
-    same.onRetiredExit(() => {
+    onRetiredExit(() => {
       relay.clear();
       try {
         apply(removeListener, abort, ['abort', relay.listener]);
