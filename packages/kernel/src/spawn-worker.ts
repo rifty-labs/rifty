@@ -165,7 +165,7 @@ export function spawnKernelWorker(
 
 export function spawnWithWorkerInput(
   spec: SpawnWorkerSpec,
-  identity: SpawnWorkerIdentity & { readonly thread?: boolean },
+  identity: SpawnWorkerIdentity & { readonly directGuestChild?: boolean },
   from?: SyncRpcCallerContext,
   canResume?: () => boolean,
 ): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
@@ -433,7 +433,7 @@ export function spawnWithWorkerInput(
       pid,
       ppid,
       serve: spec.serve,
-      thread: identity.thread,
+      directGuestChild: identity.directGuestChild,
     };
 
     markWorkerSpawned();

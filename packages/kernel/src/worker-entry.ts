@@ -127,8 +127,8 @@ export interface WorkerSpawnSpec {
   readonly payloadCapacity?: number;
   readonly pid: number;
   readonly ppid: number;
-  /** A thread sharing its process's memory. Its waiters must retire with it (ADR-0548). */
-  readonly thread?: boolean;
+  /** This process's guest caller also owns its physical Worker (ADR-0548). */
+  readonly directGuestChild?: boolean;
   /**
    * Server-process flag (ADR-0144). When `true`, a worker whose entry finishes
    * setup WITHOUT throwing is NOT reaped: the kernel skips the exit message,
@@ -440,7 +440,7 @@ export function runEntryLifecycle(
  * `self.close()`. Everything else (a run-to-completion process, or a `serve`
  * entry that THREW during setup — including `process.exit` →
  * `RIFTY_PROCESS_EXIT`) posts the exit message, closes the stdio ports, and
- * ends the realm. A managed leaf can leave physical shutdown to its parent.
+ * ends the realm. A direct guest child with no nested Workers can leave shutdown to its parent.
  *
  * Pure + exported so the serve/reap decision is unit-testable without a Worker
  * realm (the full SAB `onMessage` path still needs COI). Replaces the
@@ -476,7 +476,7 @@ export function finalizeWorkerEntry(
   // ADR-0548: self-close can queue a termination notice just as the parent
   // exits. Park only after the terminal cut and handoff. A former parent
   // must keep processing its own nested Workers' notices.
-  if (firstError === undefined && spec.serve && !spec.thread && isExitingLeaf()) {
+  if (firstError === undefined && spec.serve && spec.directGuestChild && isExitingLeaf()) {
     awaitWorkerTermination();
   }
   try {
