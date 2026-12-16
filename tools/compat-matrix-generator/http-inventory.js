@@ -167,7 +167,7 @@ export const httpMatrix = {
     [
       'Agent DNS on fetch',
       '⚠️',
-      'IP literals skip lookup. A wrapper must call built-in `dns.lookup` for the same host synchronously, as npm does. Fetch resolves the name. Callback results are ignored, including address filters. A lookup that throws keeps its error. Other resolvers (e.g. cacheable-lookup returning a cached address or delegating later) fail at connect with `http.Agent.lookup`. No handshake event or npm connection timer on fetch. npm’s response timeout still applies. See `net/http-agent-connect-intent`.',
+      'IP literals skip lookup. A wrapper must call built-in `dns.lookup` for the same host synchronously, as npm does. Fetch resolves the name and does not expose the address. A wrapper that delegates synchronously is accepted even if its callback filters addresses. The callback result is ignored and the filter is not applied. Do not rely on it here. A lookup that throws keeps its error. Other resolvers (e.g. cacheable-lookup returning a cached address or delegating later) fail at connect with `http.Agent.lookup`. No handshake event or npm connection timer on fetch. npm’s response timeout still applies. See `net/http-agent-connect-intent`.',
     ],
     [
       'TLS observations and overrides on fetch',

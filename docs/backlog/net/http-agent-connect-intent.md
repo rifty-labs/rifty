@@ -15,10 +15,12 @@ need assignment before dispatch. A socket assigned independently works, even
 with a timing listener. An agent assigning only from `socket.once('connect', …)`
 can hang. No TLS handshake is exposed to a `secureConnect` listener either.
 A deferred call to base createConnection outside createSocket refuses.
-Fetch resolves names. A wrapper must call built-in `dns.lookup` synchronously
-for the same host. Callback results are ignored. A program’s own resolver
-(cacheable-lookup, address filters) needs control of the peer. Without that
-delegation, connect refuses with `http.Agent.lookup`. A thrown error propagates.
+Fetch resolves names and does not expose the address. A wrapper that calls
+built-in `dns.lookup` synchronously for the same host is accepted. Its callback
+result is ignored. A filter in that callback is not applied. Programs must
+not rely on it here. A lookup that does not delegate synchronously (e.g.
+cacheable-lookup returning a cached address) fails with `http.Agent.lookup`.
+A thrown error propagates.
 
 ## Resolver acceptance
 
