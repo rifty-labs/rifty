@@ -175,7 +175,7 @@ export class SameRealmStdinPipe {
       const request = this.#blocked;
       if (request) {
         this.#blocked = undefined;
-        this.#parent.deliver(() => this.#admit(request.bytes, request.done));
+        this.#parent.deliverInline(() => this.#admit(request.bytes, request.done));
       }
     }
     if (this.#ended && this.#pending.length === 0) {
@@ -191,7 +191,7 @@ export class SameRealmStdinPipe {
     this.#schedule = undefined;
     const request = this.#blocked;
     this.#blocked = undefined;
-    if (request) this.#parent.deliver(() => request.done(pipeError('EPIPE')));
+    if (request) this.#parent.deliverInline(() => request.done(pipeError('EPIPE')));
   }
 
   isActive(): boolean {
@@ -213,16 +213,16 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   if (a.io.signal.aborted) return a.stdinPipe.detach();
   let streamsClosed = false;
   const writeStdout = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.parent.deliver(() => a.io.write('stdout', chunk));
+    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stdout', chunk));
   };
   const writeStderr = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.parent.deliver(() => a.io.write('stderr', chunk));
+    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stderr', chunk));
   };
   const closeStreams = (): void => {
     if (streamsClosed) return;
     streamsClosed = true;
-    a.parent.deliver(() => a.stdoutPush(null));
-    a.parent.deliver(() => a.stderrPush(null));
+    a.parent.deliverInline(() => a.stdoutPush(null));
+    a.parent.deliverInline(() => a.stderrPush(null));
   };
   let finished = false;
   const finish = (exitCode: number): void => {
@@ -449,7 +449,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         const serialization = a.opts.serialization ?? 'json';
         const payload = encodeNodeIpcMessage(msg, serialization);
         queueMicrotask(() =>
-          a.parent.deliver(() =>
+          a.parent.deliverQueued(() =>
             a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
           ),
         );
@@ -484,7 +484,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         submitted,
         retired,
         run: withChildProcess,
-        signal: a.io.signal,
       },
     );
     const childConsole = new Console(childProcess.stdout, childProcess.stderr) as Console & {

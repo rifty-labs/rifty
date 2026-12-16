@@ -5,7 +5,11 @@ import {
   sameRealmCallbacks,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
-import { readNodeProcessTerminal, runNodeCallback } from './process-lifecycle-events.ts';
+import {
+  isNodeProcessExiting,
+  readNodeProcessTerminal,
+  runNodeCallback,
+} from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 
 const realm = globalThis as { process?: unknown };
@@ -35,23 +39,38 @@ export function captureParent() {
   const process = publicNodeProcess();
   const owner = sameRealmCallbacks(bootstrap?.process ?? null);
   const current = () => readActiveNodeProcess() === (bootstrap?.process ?? null);
-  const retired = owner?.retired ?? (() => readNodeProcessTerminal(process) !== null);
+  // Synchronous abort still runs inside exit listeners. A root's natural exit
+  // stops later tasks even before the host publishes its terminal.
+  const ended = owner?.retired ?? (() => readNodeProcessTerminal(process) !== null);
+  const retired = owner?.retired ?? (() => isNodeProcessExiting(process) || ended());
   const run = <T>(fn: () => T) => inProcess(value, bootstrap, fn);
-  const deliver = (fn: () => void) => {
-    if (owner) return owner.invoke(fn);
+
+  // A throw ends this callback's own turn before the next queued event.
+  const deliverQueued = (fn: () => void) => {
     if (retired()) return;
-    run(() =>
-      runNodeCallback(() => {
-        try {
-          fn();
-        } catch (error) {
-          const terminal = readNodeProcessTerminal(process);
-          if (terminal === null || terminal !== error) throw error;
-        }
-      }),
-    );
+    if (owner) return owner.invoke(fn);
+    run(() => {
+      try {
+        fn();
+      } catch (error) {
+        const terminal = readNodeProcessTerminal(process);
+        if (terminal === null || terminal !== error) throw error;
+      }
+    });
   };
-  return { run, deliver, owner, process, current, retired, abortPending: false };
+  // A synchronous caller (e.g. a child writing to its parent) must not catch the throw.
+  const deliverInline = (fn: () => void) => runNodeCallback(deliverQueued, fn);
+  return {
+    run,
+    deliverQueued,
+    deliverInline,
+    owner,
+    process,
+    current,
+    ended,
+    retired,
+    abortPending: false,
+  };
 }
 
 export type SameRealmParent = ReturnType<typeof captureParent>;
