@@ -2,6 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { bridgeCrossRealmPreview } from '../cross-realm/preview-port.ts';
 import net from '../net.ts';
 import { allocateEphemeralPort, registerPort, unregisterPort } from '../registry.ts';
+import { ClientRequest } from './client-request.ts';
 import type { ClientSocket } from './client-socket.ts';
 import http from './index.ts';
 
@@ -768,7 +769,47 @@ it('local TCP setters return the socket and coerce only the keep-alive delay', a
   }
 });
 
-it.each(['setKeepAlive', 'setNoDelay', 'write'] as const)(
+it.each(['refusal', 'guest'])(
+  'late createConnection callback after an immediate %s throw',
+  async (mode) => {
+    listen('unused');
+    const agent = new http.Agent();
+    const base = agent.createSocket;
+    const events: unknown[] = [];
+    const guest = Error('guest');
+    const late = Error('late');
+    agent.createSocket = (req, options, done) => {
+      if (req instanceof ClientRequest) {
+        req.on('error', (err) => events.push(err));
+        req.on('close', () => events.push('close'));
+      }
+      base.call(agent, req, options, done);
+    };
+    const callback = new Promise<void>((resolve) => {
+      agent.createConnection = (options, done) => {
+        const socket = net.connect(options);
+        socket.once('close', () => {
+          (done as (err: Error) => void)(late);
+          resolve();
+        });
+        if (mode === 'refusal') return socket.write('raw');
+        socket.destroy();
+        throw guest;
+      };
+    });
+    expect(() => http.request({ ...target, agent })).toThrow(
+      mode === 'guest' ? guest : /net.Socket.write/,
+    );
+    await callback;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // Node 24.16.0 still delivers the callback after a guest's own throw.
+    expect(events).toEqual(mode === 'guest' ? [late, 'close'] : []);
+    expect(hits).toEqual([]);
+    expect(agent.totalSocketCount).toBe(0);
+  },
+);
+
+it.each(['setKeepAlive', 'setNoDelay', 'write', 'write with late callback'] as const)(
   'a queued %s leaves the third GET serviceable at maxSockets 1',
   async (member) => {
     registerPort(port, (req) => {
@@ -777,10 +818,17 @@ it.each(['setKeepAlive', 'setNoDelay', 'write'] as const)(
     });
     const agent = new http.Agent({ maxSockets: 1 });
     let calls = 0;
-    agent.createConnection = (options) => {
+    let lateCalls = 0;
+    agent.createConnection = (options, done) => {
       const s = net.connect(options);
       if (++calls === 2) {
-        if (member === 'write') s.write('raw');
+        if (member === 'write with late callback') {
+          s.once('close', () => {
+            lateCalls++;
+            (done as (err: Error) => void)(Error('late'));
+          });
+          s.write('raw');
+        } else if (member === 'write') s.write('raw');
         else s[member](false);
       }
       return s;
@@ -796,15 +844,19 @@ it.each(['setKeepAlive', 'setNoDelay', 'write'] as const)(
               r.resume();
             });
             req.on('error', (e) => events.push(e));
-            req.on('close', () => resolve(events));
+            req.on('close', () => {
+              events.push('close');
+              resolve(events);
+            });
           }),
       ),
     );
-    const raw = member === 'write';
+    const raw = member.startsWith('write');
+    expect(lateCalls).toBe(member === 'write with late callback' ? 1 : 0);
     expect(results).toEqual([
-      [200],
-      [raw ? expect.objectContaining({ feature: 'net.Socket.write' }) : 200],
-      [200],
+      [200, 'close'],
+      [raw ? expect.objectContaining({ feature: 'net.Socket.write' }) : 200, 'close'],
+      [200, 'close'],
     ]);
     expect(hits).toEqual(raw ? ['/first', '/third'] : paths);
     expect(agent.totalSocketCount).toBe(0);

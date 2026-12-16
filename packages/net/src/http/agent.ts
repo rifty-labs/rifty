@@ -455,6 +455,10 @@ function defineAgent(): AgentConstructor {
     let newSocket: unknown;
     try {
       newSocket = this.createConnection(options, oncreate);
+    } catch (err) {
+      // The caller handles a synchronous transport refusal. A late callback cannot settle it again.
+      if (err instanceof ConnectRefusal) created = true;
+      throw err;
     } finally {
       connecting = outer;
     }
