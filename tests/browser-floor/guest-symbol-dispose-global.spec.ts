@@ -283,10 +283,12 @@ async function buildKernelWorkerBundle(coreJsCode: string): Promise<string> {
         const guestStream = loader.require('node:stream', '/');
         const lowered = {
           ts_guestReadable: await tryRow(async () => {
-            await tsAsync(async () => new guestStream.Readable({ read() {} }));
+            const s = await tsAsync(async () => new guestStream.Readable({ read() {} }));
+            return { destroyed: s.destroyed, closed: s.closed };
           }),
           esb_guestWritable: await tryRow(async () => {
-            await esbAsync(async () => new guestStream.Writable({ write(_c, _e, cb) { cb(); } }));
+            const s = await esbAsync(async () => new guestStream.Writable({ write(_c, _e, cb) { cb(); } }));
+            return { destroyed: s.destroyed, closed: s.closed };
           }),
           ts_mkdtempSync: await tryRow(() => {
             const d = tsSync(() => fs.mkdtempDisposableSync('/tmp/ts-s-')) as { path: string };
@@ -676,9 +678,9 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
       webIterator: native,
       dir: 'undefined',
       dirAsync: 'undefined',
-      readable: 'undefined',
-      writable: 'undefined',
-      streamIterator: 'undefined',
+      readable: 'function',
+      writable: 'function',
+      streamIterator: native,
       readlineIterator: 'undefined',
       watch: 'NotImplementedError',
     });
@@ -735,8 +737,8 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
         esb_mkdtempAsync: { ok: true, removed: true },
         ts_fileHandle: { ok: true, fd: -1 },
         esb_fileHandle: { ok: true, fd: -1 },
-        ts_guestReadable: { ok: false, error: 'TypeError: Object not disposable.' },
-        esb_guestWritable: { ok: false, error: 'TypeError: Object not disposable' },
+        ts_guestReadable: { ok: true, destroyed: true, closed: true },
+        esb_guestWritable: { ok: true, destroyed: true, closed: true },
         ts_ioCoreReadable: { ok: true, destroyed: true },
         esb_ioCoreReadable: { ok: true, destroyed: true },
         ts_addAbort: { ok: true, fired: 0 },
