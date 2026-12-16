@@ -617,7 +617,13 @@ export class ProcessManager {
     try {
       spawnResult = spawnWithWorkerInput(
         { ...spec, cwd: initialCwd },
-        { pid, ppid: processPpid },
+        {
+          pid,
+          ppid: processPpid,
+          // Only a guest that created its own child can exit on its close and
+          // drop the notice. A sync caller's creator hosts its child (ADR-0548).
+          directGuestChild: published && federation !== null && !inherited,
+        },
         inherited?.context,
         () => !record.terminationRequested,
       );

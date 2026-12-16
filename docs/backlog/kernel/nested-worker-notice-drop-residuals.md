@@ -79,3 +79,34 @@ nested Worker ended shortly before its process's end begins». Class kill: the t
 
 Dedup: no backlog item, goal map, trap or declined concept covered the drop
 before ADR-0548; this records only what ADR-0548 leaves.
+
+2026-12-16 (#825, ADR-0548): a finished `serve` leaf parks after the handoff
+only when its guest caller physically owns it. Unmodified `spawn-sync-inherit`
+shell-pump, alternate 20 each against 3c00337aa: main retained 10, parked 0.
+Chromium 148, production, 20 parent exits 1.9–2.1 s after child close: 0 retained.
+Work starting at 1.9 s and blocking 260 ms before exit: 0/20. The physical end remains asynchronous. A parent shutting
+down across that notice, a child killed before its own exit, a `worker_threads`
+thread or a child that created a kernel Worker can still hit the drop. A former
+parent must process its own notices even with an empty process table. No-COI
+uses its own constructor and cleanup.
+
+`shell-kill`, Chromium 148, alternating with `f1f0aeaf7`. The launcher kills
+the live bridge and leaf, then relaunches synchronously. Parking that relaunch
+(`84cf98719`) retained the launcher 7/12 vs main 0/12. It was the only parked
+Worker. Self-closing just that sibling left 0/10, parking only it 4/10,
+separating the forced retirements by 80 ms 7/10. Main with a 5 ms delay
+before the relaunch's own close left 1/10. Cause of the sibling effect unknown.
+
+Direct guest children only, same test 0/12 on both. With a guest outer process
+still alive 5 s after launcher close, main 2/12, direct only 3/12. No Worker
+parked on either tree in those runs. The live-child kill window remains.
+Ordinary async siblings, one finishes and the other kills a blocked child
+and exits while their parent stays alive: 0/12 retained on both trees,
+despite the first sibling parking in all 12 direct-child runs.
+
+2026-12-16 (#825), rejected ring wake. Chromium 148, five runs each, real
+`SabRing.waitReply` blocked when the owner called `terminate()`. A following
+`Atomics.notify` woke one caller, which waited again (no reply), physical close
+2002–2006 ms. A reply closed in 2–4 ms but ran the continuation, `finally` and
+following guest code 5/5. A version mismatch closed in 2–3 ms but ran `catch`,
+`finally` and following code 5/5. A killed synchronous caller must not resume.
