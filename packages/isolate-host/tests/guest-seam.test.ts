@@ -317,6 +317,7 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
       }));
       // Never an infrastructure failure of the host's, and never a hung call.
       expect(result).not.toHaveProperty('rejected');
+      // physical: observed 286 ms, margin 13× (max of 51 rows, linux-x64, Node v24.16.0, 2026-12-16)
       expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS);
       expect(JSON.stringify(result)).not.toMatch(/child\.js|dist\/|file:/);
     }, 10_000);
