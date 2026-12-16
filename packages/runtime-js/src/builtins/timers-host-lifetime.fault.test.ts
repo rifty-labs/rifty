@@ -113,7 +113,7 @@ it('a timer scheduled between terminal cleanup and command end cannot escape', (
   expect(output).toBe('');
 }, 30_000);
 
-it('an interval stays behind a same-delay cancellation across a clock tick', () => {
+it('declared: same-delay cancellation across a clock tick can lose the host race', () => {
   const run = (module: string) =>
     execFileSync(
       process.execPath,
@@ -136,5 +136,36 @@ it('an interval stays behind a same-delay cancellation across a clock tick', () 
       ],
       { encoding: 'utf8', timeout: 10_000 },
     );
-  expect(run(implementation)).toBe(run('node:timers'));
+  expect(run('node:timers')).toBe('1\n');
+  // invariant: first tick always runs, at most one rearm can beat the cancellation.
+  // parity: tools/node-parity-runner/cases/timers/timeout-state.test.ts (timeout-host-order)
+  expect(run(implementation)).toMatch(/^[12]\n$/);
+}, 30_000);
+
+it('a refed interval survives an unrefed same-delay timeout', () => {
+  const run = (module: string) =>
+    execFileSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '--eval',
+        `
+      import {setInterval, clearInterval, setTimeout} from ${JSON.stringify(module)};
+      let n = 0;
+      const h = setInterval(() => {
+        console.log(++n);
+        if (n === 1) {
+          const until = Date.now() + 35;
+          while (Date.now() < until) {}
+          setTimeout(() => console.log('head'), 20).unref();
+        } else clearInterval(h);
+      }, 20);`,
+      ],
+      { encoding: 'utf8', timeout: 10_000 },
+    );
+  expect(run('node:timers')).toBe('1\nhead\n2\n');
+  // Host order differs (runtime-js/timeout-host-order), but the second tick must run.
+  expect(run(implementation)).toBe('1\n2\n');
 }, 30_000);

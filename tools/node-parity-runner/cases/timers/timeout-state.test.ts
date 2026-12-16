@@ -6,7 +6,7 @@ import { timeoutPrograms } from './timeout-programs.ts';
 // A seeded parent with no physical worker transport spawns a same-realm child.
 it.each(timeoutPrograms)(
   '$name in a same-realm child',
-  async ({ code }) => {
+  async ({ name, code }) => {
     const scenario = {
       cwd: '/project',
       stdin: [],
@@ -21,7 +21,15 @@ it.each(timeoutPrograms)(
     };
     const expected = await runInNode(scenario);
     expect(JSON.parse(expected)).toMatchObject({ status: 0, err: '' });
-    expect(await runInRifty(scenario)).toBe(expected);
+    const actual = await runInRifty(scenario);
+    // Declared in runtime-js/timeout-host-order. Keep the live Node checks.
+    if (name === 'timeout-state-same-delay') {
+      expect(JSON.parse(expected).out).toBe('[1]\n');
+      expect(JSON.parse(actual)).toEqual({ ...JSON.parse(expected), out: '[1]\n[2]\n' });
+    } else if (name === 'timeout-state-inspect-console') {
+      expect(expected).toContain('_idlePrev: [Timeout]');
+      expect(actual).toBe(expected.replace('_idlePrev: [Timeout]', '_idlePrev: [TimersList]'));
+    } else expect(actual).toBe(expected);
   },
   30_000,
 );

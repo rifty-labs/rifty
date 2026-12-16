@@ -110,6 +110,7 @@ interface InspectContext {
   nextReferenceId: number;
   readonly getters?: boolean | 'get' | 'set' | undefined;
   readonly customInspect: boolean;
+  readonly customDepth: number;
 }
 
 export interface InspectOptions {
@@ -145,6 +146,7 @@ export function inspect(value: unknown, options?: InspectOptions): string {
       nextReferenceId: 1,
       getters: options?.getters,
       customInspect: options?.customInspect !== false,
+      customDepth: depthOpt === undefined ? 2 : maxDepth,
     },
     maxDepth,
   );
@@ -482,10 +484,10 @@ function propertyValue(
   );
 }
 
-// Timeout owns its shallow view. All inspector callers, including console, use it.
-let inspectTimeout: ((value: object) => string | undefined) | undefined;
-export function installTimeoutInspector(inspector: (value: object) => string | undefined): void {
-  inspectTimeout = inspector;
+const customInspect = Symbol.for('nodejs.util.inspect.custom');
+// Node v24 internal/timers. Share the method by identity with the formatter.
+export function timeoutInspect(this: object, _: number, options: InspectOptions): string {
+  return inspect(this, { ...options, depth: 0, customInspect: false });
 }
 
 function formatObject(
@@ -494,11 +496,35 @@ function formatObject(
   context: InspectContext,
   maxDepth: number,
 ): string {
-  const timer = context.customInspect ? inspectTimeout?.(obj) : undefined;
-  if (timer !== undefined) return timer;
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
   if (depth > maxDepth) return '[Object]';
+  const proto = getPrototypeOfPrimordial(obj);
+  if (proto && getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect) {
+    const hook = context.customInspect && primordials.ReflectGet(obj, customInspect);
+    if (typeof hook === 'function') {
+      const options = { depth: context.customDepth, getters: context.getters, customInspect: true };
+      const result = reflectApplyPrimordial(hook, obj, [options.depth - depth, options, inspect]);
+      if (typeof result === 'string') return result;
+      if (result !== obj) return inspectValue(result, depth, context, options.depth);
+    }
+    if (maxDepth === 0) {
+      const keys = dateKeys(obj);
+      let body = '';
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!;
+        const value = getOwnPropertyDescriptorPrimordial(obj, key)?.value;
+        let text = propertyValue(obj, key, depth, context, maxDepth);
+        if (text === '[Object]') text = `[${constructorNameOf(value) || 'Object'}]`;
+        if (typeof value === 'function') {
+          const kind = constructorNameOf(value) || 'Function';
+          text = value.name ? `[${kind}: ${value.name}]` : `[${kind} (anonymous)]`;
+        }
+        body += `${i ? ',\n  ' : ''}${dateKeyText(key)}: ${text}`;
+      }
+      return `Timeout {\n  ${body}\n}`;
+    }
+  }
   context.ancestors.add(obj);
   const long = longTypedArray(obj);
   const keys = long === null ? Object.keys(obj) : long.firstKeys;

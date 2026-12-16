@@ -1,9 +1,9 @@
 /** Node timers, scheduled one host turn at a time. */
 import { primordials } from '@riftydev/io';
-import { inspect, installTimeoutInspector, installedProxyIdentity } from '@riftydev/io/internal';
+import { installedProxyIdentity, timeoutInspect } from '@riftydev/io/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { invalidCallback } from '../internal/node-received.ts';
-import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
+import { type SameRealmCallbacks, sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { isActiveProcessExiting } from './process-lifecycle-events.ts';
 
 /** Node's `Immediate`: the callback's `this`; `_onImmediate` is null once run or cleared. */
@@ -30,10 +30,8 @@ const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const now = performance.now.bind(performance);
 const max = Math.max;
-const ownKeys = Reflect.ownKeys;
 const create = Object.create;
 const SafeSet = primordials.SafeSet as SetConstructor;
-const forEachList = Map.prototype.forEach;
 const { SymbolDispose: dispose, MathTrunc: trunc } = primordials;
 const refed = Symbol('refed');
 const hasPrimitive = Symbol('kHasPrimitive');
@@ -54,33 +52,10 @@ type TimerLike = {
 class TimersList {
   constructor(readonly msecs: number) {}
 }
-class Group extends SafeSet<Timeout> {
-  readonly order = this.values();
-  readonly view: TimersList;
-  constructor(
-    readonly ms: number,
-    public head: Timeout,
-  ) {
-    super();
-    this.view = new TimersList(ms);
-    this.add(head);
-    this.order.next();
-  }
-}
-
 // Node v24.16.0 lib/timers.js and internal/timers.js. Each logical process owns
-// its list membership and primitive ids. Only coercion publishes an id to clear*.
-interface ChildTimers {
-  invoke(run: () => void): void;
-  wake(): void;
-  retired(): boolean;
-}
-
-interface TimerBoundary {
-  id: number;
-  retired: boolean;
-  parent?: TimerBoundary;
-}
+// its armed timers and primitive ids. Only coercion publishes an id to clear*.
+type ChildTimers = Pick<SameRealmCallbacks, 'invoke' | 'wake' | 'retired'>;
+type TimerBoundary = { id: number; retired: boolean; parent?: TimerBoundary };
 
 export function createTimerScope(child?: ChildTimers) {
   const known: Record<string, Timeout> = create(null);
@@ -88,7 +63,7 @@ export function createTimerScope(child?: ChildTimers) {
     child,
     dispatch: child ? (timer: Timeout) => child.invoke(() => fire(timer)) : fire,
     known,
-    lists: new primordials.SafeMap<number, Group>(),
+    armed: new SafeSet<Timeout>(),
     refs: 0,
     boundary: undefined as TimerBoundary | undefined,
     currentId: 1,
@@ -119,11 +94,7 @@ export function createTimerScope(child?: ChildTimers) {
       scope.clearTimeout(timer);
     },
     retire(boundary = 0) {
-      reflectApply(forEachList, scope.lists, [
-        (list: Group) => {
-          primordials.SetPrototypeForEach(list, (timer) => disposeSince(timer, boundary));
-        },
-      ]);
+      primordials.SetPrototypeForEach(scope.armed, (timer) => disposeSince(timer, boundary));
       // Coercion can publish an already-destroyed handle.
       for (const key in known) if (+key >= boundary) delete known[key];
     },
@@ -176,7 +147,6 @@ class Timeout {
   readonly #scope: Scope;
   #owner?: TimerBoundary;
   #raw: HostTimeout | undefined | null;
-  #list?: Group;
   #held: boolean;
   #id: number;
   #coerced = false;
@@ -197,7 +167,7 @@ class Timeout {
     this._onTimeout = callback;
     this._timerArgs = args;
     this._repeat = repeat ? after : null;
-    this.#held = ref;
+    this.#held = !!ref;
     this[refed] = ref;
     const scope = owner ?? sameRealmCallbacks()?.timers ?? root;
     this.#scope = scope;
@@ -217,52 +187,39 @@ class Timeout {
     else keepaliveUnref();
   }
 
-  // A turn owns exactly one host handle and, when refed, one hold. Neither
-  // guest accessors nor public links participate in disarm or retirement.
+  // Armed = own host handle + own hold if refed. The scope set is only for retirement.
   #disarm() {
-    const list = this.#list;
-    if (!list) return;
-    if (this.#raw != null) hostClearTimeout(this.#raw);
+    if (this.#raw == null) return;
+    hostClearTimeout(this.#raw);
     this.#raw = undefined;
-    this.#list = undefined;
     if (this.#held) this.#count(-1);
-    list.delete(this);
-    if (!list.size) this.#scope.lists.delete(list.ms);
-    else if (list.head === this) {
-      list.head = list.order.next().value!;
-      if (list.head.#raw === undefined) list.head.#schedule(0);
-    }
+    this.#scope.armed.delete(this);
   }
 
-  #schedule(delay: number) {
-    const raw = hostSetTimeout(this.#scope.dispatch, delay, this);
-    this.#raw = raw;
-    if (!this.#held && typeof raw === 'object') (raw as HostTimerRefHooks).unref?.();
+  get #retired() {
+    return this.#owner?.retired || this.#scope.child?.retired();
   }
 
   #arm(ms: number, start?: number, zero = false) {
     const scope = this.#scope;
-    if (scope.child?.retired() || this.#owner?.retired) return;
+    if (this.#retired) return;
     const revive = this.#raw === null;
     this.#disarm();
     const time = trunc(now());
     const stamp = start ?? time;
-    let list = scope.lists.get(ms);
-    const delay = zero && !list ? 0 : max(1, ms + stamp - time);
-    if (!list) {
-      list = new Group(ms, this);
-      scope.lists.set(ms, list);
-    } else list.add(this);
-    this.#list = list;
-    this.#schedule(delay);
+    const delay = zero ? 0 : max(1, ms + stamp - time);
+    const raw = hostSetTimeout(scope.dispatch, delay, this);
+    this.#raw = raw;
+    scope.armed.add(this);
     if (this.#held) this.#count(1);
+    else if (typeof raw === 'object') (raw as HostTimerRefHooks).unref?.();
     if (revive) {
       this.#id = scope.nextId++;
       this[asyncId] = this.#id;
       this[triggerId] = scope.currentId;
       this._destroyed = false;
     }
-    this._idlePrev = this._idleNext = list.view;
+    this._idlePrev = this._idleNext = new TimersList(ms);
     this._idleStart = stamp;
   }
 
@@ -290,7 +247,7 @@ class Timeout {
       }
     };
     onDispose = (timer, fn) => {
-      if (!timer.#list) return () => {};
+      if (timer.#raw === null || timer.#retired) return () => {};
       const id = timer.#scope.nextId++;
       timer.#disposers ??= create(null) as Record<string, () => void>;
       const disposers = timer.#disposers;
@@ -317,17 +274,11 @@ class Timeout {
     function createDispatch() {
       return (timer: Timeout) => {
         const scope = timer.#scope;
-        // An interval can become due before a peer added by its callback.
-        // The old head's removal schedules that waiting turn.
-        if (timer.#list?.head !== timer) {
-          timer.#raw = undefined;
-          return;
-        }
         timer.#disarm();
         timer._idlePrev = timer._idleNext = null;
         const callback = timer._onTimeout;
         if (isActiveProcessExiting() || !callback) {
-          if (!timer.#list) destroy(timer);
+          if (timer.#raw === undefined) destroy(timer);
           return;
         }
         const start = timer._repeat ? trunc(now()) : undefined;
@@ -344,40 +295,10 @@ class Timeout {
           if (repeat && timer._idleTimeout !== -1 && !isActiveProcessExiting()) {
             timer._idleTimeout = repeat;
             timer.#arm(trunc(repeat), start);
-          } else if (!timer.#list) destroy(timer);
+          } else if (timer.#raw === undefined) destroy(timer);
         }
       };
     }
-  }
-
-  [customInspect](): string {
-    const timer = timeoutOf(this)!;
-    let last: Timeout | undefined;
-    if (timer.#list)
-      primordials.SetPrototypeForEach(timer.#list, (member) => {
-        last = member;
-      });
-    const keys = ownKeys(this);
-    let entries = '';
-    for (let i = 0; i < keys.length; i++) {
-      const key = keys[i]!;
-      const d = primordials.ObjectGetOwnPropertyDescriptor(this, key);
-      if (!d?.enumerable) continue;
-      const value = d.value;
-      let text: string;
-      if (d.get || d.set) text = d.get ? (d.set ? '[Getter/Setter]' : '[Getter]') : '[Setter]';
-      else if (value instanceof TimersList)
-        text =
-          (key === '_idlePrev' ? last : timer.#list?.head) === timer ? '[TimersList]' : '[Timeout]';
-      else if (timeoutOf(value)) text = '[Timeout]';
-      else if (typeof value === 'function') {
-        const kind = primordials.ObjectGetPrototypeOf(value)?.constructor?.name ?? 'Function';
-        text = value.name ? `[${kind}: ${value.name}]` : `[${kind} (anonymous)]`;
-      } else text = inspect(value, { depth: -1, customInspect: false });
-      if (entries) entries += ',\n  ';
-      entries += `${primordials.String(key)}: ${text}`;
-    }
-    return `Timeout {\n  ${entries}\n}`;
   }
 
   refresh(): this {
@@ -389,9 +310,9 @@ class Timeout {
   #setRef(ref: boolean) {
     if (this.#held === ref) return;
     this.#held = ref;
-    if (this.#list) {
+    if (this.#raw != null) {
       this.#count(ref ? 1 : -1);
-      if (this.#raw && typeof this.#raw === 'object')
+      if (typeof this.#raw === 'object')
         (this.#raw as HostTimerRefHooks)[ref ? 'ref' : 'unref']?.();
     }
     this[refed] = ref;
@@ -416,35 +337,36 @@ class Timeout {
     return this;
   }
 
-  [dispose](): void {
-    (sameRealmCallbacks()?.timers ?? root).clearTimeout(this);
-  }
+  static {
+    // biome-ignore lint/complexity/noThisInStatic: a class self-reference makes esbuild name it _Timeout in guest errors.
+    const proto = this.prototype;
+    Object.defineProperty(proto, customInspect, {
+      value: timeoutInspect,
+      configurable: true,
+      writable: true,
+    });
+    Object.assign(proto, {
+      [dispose](this: Timeout): void {
+        (sameRealmCallbacks()?.timers ?? root).clearTimeout(this);
+      },
 
-  [Symbol.toPrimitive](): number {
-    const timer = timeoutOf(this)!;
-    const id = timer.#id;
-    if (!timer.#coerced) {
-      timer.#coerced = true;
-      if (!timer.#owner?.retired && !timer.#scope.child?.retired()) timer.#scope.known[id] = timer;
-      this[hasPrimitive] = true;
-    }
-    return id;
+      [Symbol.toPrimitive](this: Timeout): number {
+        const timer = timeoutOf(this)!;
+        const id = timer.#id;
+        if (!timer.#coerced) {
+          timer.#coerced = true;
+          if (!timer.#retired) timer.#scope.known[id] = timer;
+          this[hasPrimitive] = true;
+        }
+        return id;
+      },
+    });
   }
 }
-
-for (const key of ['close', dispose, Symbol.toPrimitive])
-  Object.defineProperty(Timeout.prototype, key, { enumerable: true });
+Object.defineProperty(Timeout.prototype, 'close', { enumerable: true });
 
 const root = createTimerScope();
 export const { setTimeout, setInterval, clearTimeout, clearInterval } = root;
-
-installTimeoutInspector((value) => {
-  const timer = timeoutOf(value);
-  const hook = timer?.[customInspect];
-  if (typeof hook !== 'function') return;
-  const result: unknown = reflectApply(hook, timer, []);
-  if (result !== timer) return typeof result === 'string' ? result : inspect(result);
-});
 
 // ADR-0085: setImmediate queue rep + check-phase drain-order contract.
 // `./builtins/timers` is a PUBLIC cross-package subpath export (ADR-0018), so

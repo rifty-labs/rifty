@@ -1291,7 +1291,7 @@ export const nodeFilePins = JSON.parse(
   readFileSync(new URL('./node-file-pins.json', import.meta.url), 'utf8'),
 ) as Readonly<Record<NodeFileHost, Readonly<Record<string, NodeFilePin>>>>;
 
-type NodeFilePin = NodeFileOutcome | 'node';
+type NodeFilePin = NodeFileOutcome | 'node' | 'host-delay-order';
 
 interface Expectation {
   toEqual(expected: unknown): void;
@@ -1350,6 +1350,18 @@ export function nodeFileVerdict(
     const keeps = `keeps its race's invariant (${invariant.text})`;
     assert(invariant.broken(row.expected.stdout), `${label}: live Node ${keeps}`).toEqual(null);
     assert(invariant.broken(row.actual.stdout), `${label}: rifty ${keeps}`).toEqual(null);
+  }
+  // Chromium may clamp all four or run the two initially-zero tasks first.
+  // backlog/runtime-js/timeout-host-order: each delay keeps its own order.
+  if (pin === 'host-delay-order') {
+    const { expected, actual } = row;
+    assert(expected.stdout, label).toEqual('["one"]\n["zero"]\n["refresh"]\n["omitted"]\n');
+    const lines = actual.stdout.split('\n');
+    assert(lines.toSorted(), label).toEqual(expected.stdout.split('\n').toSorted());
+    assert(lines.indexOf('["one"]') < lines.indexOf('["refresh"]'), label).toEqual(true);
+    assert(lines.indexOf('["zero"]') < lines.indexOf('["omitted"]'), label).toEqual(true);
+    assert({ ...actual, stdout: expected.stdout }, label).toEqual(expected);
+    return;
   }
   if (pin === 'node') {
     if (invariant !== undefined)

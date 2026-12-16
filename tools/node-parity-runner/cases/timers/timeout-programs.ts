@@ -159,6 +159,14 @@ const cases: Record<string, string> = {
     out(h.constructor.length, t.hasRef(), t._idleTimeout, t._idleStart, t._idleNext === t);
     t.ref().refresh();
     clearTimeout(h);`,
+  'constructor-ref': `
+    const h = setTimeout(() => {}, 1000);
+    const Ctor = h.constructor;
+    clearTimeout(h);
+    const t = new Ctor(() => out('unexpected'), 10, undefined, false, 1);
+    t.refresh().ref();
+    clearTimeout(t);
+    out(t._destroyed);`,
   'destroyed-flag': `
     const a = setTimeout(() => out('fired'), 5);
     a._destroyed = true;
@@ -209,6 +217,8 @@ const cases: Record<string, string> = {
     h[key] = null;
     out(typeof inspect(h));
     h[key] = () => ({ ok: 1 });
+    out(inspect(h));
+    h[key] = () => ({ h });
     out(inspect(h));
     clearTimeout(h);
     clearTimeout(other);`,
