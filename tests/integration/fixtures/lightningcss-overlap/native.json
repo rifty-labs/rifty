@@ -1,9 +1,7 @@
 {
   "direct reentry": {
     "code": ".outer_card{width:3px}",
-    "exports": [
-      "card"
-    ]
+    "exports": ["card"]
   },
   "first finishes first": [
     {
@@ -12,9 +10,7 @@
     },
     {
       "code": ".card_card{width:3px}",
-      "exports": [
-        "card"
-      ]
+      "exports": ["card"]
     }
   ],
   "second finishes first": [
@@ -24,9 +20,7 @@
     },
     {
       "code": ".card_card{width:3px}",
-      "exports": [
-        "card"
-      ]
+      "exports": ["card"]
     }
   ],
   "three simultaneous": [
@@ -37,9 +31,7 @@
     [
       {
         "code": ".card_card{width:3px}",
-        "exports": [
-          "card"
-        ]
+        "exports": ["card"]
       },
       {
         "code": ".third{height:1px}",
@@ -49,9 +41,7 @@
   ],
   "never settles": {
     "code": ".card_card{width:3px}",
-    "exports": [
-      "card"
-    ]
+    "exports": ["card"]
   },
   "first rejects": [
     {
@@ -61,15 +51,11 @@
     },
     {
       "code": ".card_card{width:3px}",
-      "exports": [
-        "card"
-      ]
+      "exports": ["card"]
     },
     {
       "code": ".card_card{width:3px}",
-      "exports": [
-        "card"
-      ]
+      "exports": ["card"]
     }
   ],
   "read rejects": [
@@ -147,9 +133,7 @@
     },
     {
       "code": ".card_card{width:3px}",
-      "exports": [
-        "card"
-      ]
+      "exports": ["card"]
     }
   ],
   "resolver bundles": [
@@ -159,9 +143,7 @@
     },
     {
       "code": ".card_card{width:3px}",
-      "exports": [
-        "card"
-      ]
+      "exports": ["card"]
     }
   ],
   "visitor bundles": [
@@ -171,9 +153,7 @@
     },
     {
       "code": ".card_card{width:3px}",
-      "exports": [
-        "card"
-      ]
+      "exports": ["card"]
     }
   ],
   "transform": [
