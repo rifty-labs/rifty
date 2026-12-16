@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 import {
   KERNEL_ENTRY_BOOTSTRAP_KEY,
   type KernelEntryBootstrapEnvelope,
@@ -107,6 +107,8 @@ describe('entry-scoped bootstrap envelope', () => {
     expect(worker?.posted[0]?.message).toMatchObject({ type: 'init', spec: { entry } });
     expect(worker?.posted[0]?.transfer).toHaveLength(4);
     expect(result.spec.entry).toBe(entry);
+    expect(result.spec).not.toHaveProperty('pageHeapSizeLimit');
+    expectTypeOf<WorkerSpawnSpec>().not.toHaveProperty('pageHeapSizeLimit');
     result.terminate();
   });
 
