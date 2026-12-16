@@ -9,7 +9,14 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { EventEmitter, NotImplementedError, Readable, streamSubclass, deferTick, unpooledCopy } from '@riftydev/io';
+import {
+  EventEmitter,
+  NotImplementedError,
+  Readable,
+  deferTick,
+  streamSubclass,
+  unpooledCopy,
+} from '@riftydev/io';
 import type { ClientSocket } from './client-socket.ts';
 
 /**
@@ -179,6 +186,16 @@ async function pipeBodyStream(
     return;
   }
   const reader = body.getReader();
+  // A completed body in the same read as its headers can reach EOF while
+  // _destroy is pending. The request's _dump() is already draining it.
+  void reader.closed.then(
+    () => {
+      if (target.destroyed && target instanceof IncomingMessageFromFetch && target._dumped) {
+        target.push(null);
+      }
+    },
+    () => {},
+  );
   try {
     for (;;) {
       const { done, value } = await reader.read();
