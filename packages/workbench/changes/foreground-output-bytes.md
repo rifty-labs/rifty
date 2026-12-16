@@ -1,0 +1,1 @@
+- Workbench terminal redirects and pipes preserve binary output from foreground Node programs and installed bins. Terminal listeners keep a leading UTF-8 BOM.

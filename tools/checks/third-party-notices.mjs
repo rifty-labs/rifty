@@ -147,7 +147,19 @@ export function checkPackage({ root, dir, name, packed, read, inputs, manifest }
   return { entries: entries.length, used, violations: out };
 }
 
+/** `--manifest` (lane check:third-party-manifest, static): the manifest rules alone, no packed file. */
+function manifestOnly() {
+  const violations = validateManifest(ROOT, loadManifest(ROOT), publishableDirs(ROOT));
+  if (violations.length) {
+    console.error(`third-party-notices: ${violations.length} violation(s):`);
+    for (const v of violations) console.error(`  ${v}`);
+    process.exit(1);
+  }
+  console.log('third-party-notices: the manifest validates (--manifest: no packed files read)');
+}
+
 function main() {
+  if (process.argv[2] === '--manifest') return manifestOnly();
   const violations = [];
   const usedSets = [];
   const manifest = loadManifest(ROOT);
