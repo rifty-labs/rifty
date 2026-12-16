@@ -36,6 +36,7 @@ interface PackageScope {
 
 export interface TwinSubstitutionHook {
   redirect(realPath: string, owner: PackageScope | null): string | undefined;
+  owns(scope: PackageScope): boolean;
   clearCaches(): void;
 }
 
@@ -62,6 +63,10 @@ export function createTwinSubstitutionHook(
 
   return {
     clearCaches: () => roots.clear(),
+    owns({ dir, pkg }) {
+      const root = roots.get(`${pkg.name}@${pkg.version}`);
+      return !!root && vfs.realpathSync(root) === dir;
+    },
     redirect(realPath, owner) {
       // The resolver already found the real file's scope, including links and npm aliases.
       if (!owner || typeof owner.pkg.name !== 'string') return;

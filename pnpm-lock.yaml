@@ -406,6 +406,9 @@ importers:
       '@riftydev/runtime-wasi':
         specifier: workspace:*
         version: link:../runtime-wasi
+      '@riftydev/shadow-registry':
+        specifier: workspace:*
+        version: link:../../tools/shadow-registry
       '@riftydev/vfs':
         specifier: workspace:*
         version: link:../vfs

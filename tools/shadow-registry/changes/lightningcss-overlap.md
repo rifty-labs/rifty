@@ -1,0 +1,1 @@
+- Isolate concurrent lightningcss bundles so Vite builds keep CSS-module exports when another stylesheet finishes first (#824).
