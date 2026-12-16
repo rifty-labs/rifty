@@ -39,6 +39,13 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     markers: ['of type string or an instance of Buffer or ArrayBuffer'],
   },
   {
+    id: 'io/AsyncResource',
+    source: 'packages/io/src/util/async-resource.ts',
+    kind: 'class',
+    why: 'AsyncResource class identity',
+    markers: ['async_hooks.AsyncResource.asyncId'],
+  },
+  {
     id: 'io/node-events',
     source: 'packages/io/src/events/generated/node-events.js',
     kind: 'class+singleton',
@@ -148,8 +155,8 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     id: 'runtime-js/async_hooks',
     source: 'packages/runtime-js/src/builtins/misc-stubs.ts',
     kind: 'class',
-    why: 'AsyncResource & AsyncLocalStorage class identities',
-    markers: ['async_hooks.AsyncResource.asyncId'],
+    why: 'AsyncLocalStorage class identity',
+    markers: [],
   },
   {
     id: 'runtime-js/quickjs-loader',
