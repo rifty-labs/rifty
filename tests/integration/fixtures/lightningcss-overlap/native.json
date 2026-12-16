@@ -1,0 +1,286 @@
+{
+  "direct reentry": {
+    "code": ".outer_card{width:3px}",
+    "exports": ["card"]
+  },
+  "first finishes first": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    }
+  ],
+  "second finishes first": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    }
+  ],
+  "three simultaneous": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    [
+      {
+        "code": ".card_card{width:3px}",
+        "exports": ["card"]
+      },
+      {
+        "code": ".third{height:1px}",
+        "exports": []
+      }
+    ]
+  ],
+  "never settles": {
+    "code": ".card_card{width:3px}",
+    "exports": ["card"]
+  },
+  "first rejects": [
+    {
+      "name": "Error",
+      "message": "first failed",
+      "data": "ResolverError"
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    }
+  ],
+  "read rejects": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "name": "Error",
+      "message": "read failed",
+      "data": "ResolverError"
+    }
+  ],
+  "read throws": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "name": "Error",
+      "message": "read threw",
+      "data": "ResolverError"
+    }
+  ],
+  "resolve rejects": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "name": "Error",
+      "message": "resolve failed",
+      "fileName": "imports.css",
+      "loc": {
+        "line": 1,
+        "column": 1
+      },
+      "data": "ResolverError"
+    }
+  ],
+  "suspended resolve": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".card{width:3px}",
+      "exports": []
+    }
+  ],
+  "parse fails": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "name": "SyntaxError",
+      "message": "Unexpected end of input",
+      "fileName": "card.css",
+      "loc": {
+        "line": 1,
+        "column": 9
+      },
+      "data": {
+        "ParserError": {
+          "type": "EndOfInput"
+        }
+      }
+    }
+  ],
+  "resolver transforms": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    }
+  ],
+  "resolver bundles": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    }
+  ],
+  "visitor bundles": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    }
+  ],
+  "transform": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    ".card{width:3px}"
+  ],
+  "bundle": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    ".sync{height:5px}"
+  ],
+  "style attribute": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    "width:1px"
+  ],
+  "visitors": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    ".card{width:7px}"
+  ],
+  "reuse options": [
+    ["one", "two", "three"],
+    [
+      [
+        ".one_one{width:3px}",
+        [
+          {
+            "type": "file",
+            "filePath": "one"
+          }
+        ]
+      ],
+      [
+        ".two_two{width:3px}",
+        [
+          {
+            "type": "file",
+            "filePath": "two"
+          }
+        ]
+      ],
+      [
+        ".three_three{width:5px}",
+        [
+          {
+            "type": "file",
+            "filePath": "three"
+          }
+        ]
+      ]
+    ]
+  ],
+  "same tick": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    }
+  ],
+  "typed rejection": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "name": "TypeError",
+      "message": "not readable",
+      "code": "EACCES",
+      "data": "ResolverError"
+    }
+  ],
+  "retained result": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    [[true, true], [true, true]]
+  ],
+  "default read": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".sync{height:5px}",
+      "exports": []
+    }
+  ],
+  "saved options": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    [
+      {
+        "code": ".sync{height:5px}",
+        "exports": []
+      },
+      ["filename", "minify"],
+      {
+        "code": ".sync{height:5px}",
+        "exports": []
+      }
+    ]
+  ],
+  "visitor factory throws": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "returned": false,
+      "name": "RangeError",
+      "message": "visitor failed"
+    }
+  ]
+}

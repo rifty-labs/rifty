@@ -17,6 +17,11 @@ function buildLightningcssMatrix(verified) {
         "`transform` (minify, targets; CSS modules with a relative filename) and `bundleAsync` with CSS modules run in rifty equal to native lightningcss on Node 24 for every verified version (`exports` compared as a map: native key order is a Rust HashMap's). Vite 8.4.1 `vite build` with `css.transformer: 'lightningcss'`, `.module.css` and lightningcss CSS minify gives a dist byte-equal to Node's when the CSS-module pattern has no `[hash]`.",
       ],
       [
+        'Overlapping bundleAsync calls',
+        '⚠️',
+        'The installer (`^1.32.0`, no-COI 1.32.0) and load-time twin (`^1.23.0`) isolate overlapping calls. Verified on 1.33.0 against native Node 24, including nested and failed resolvers. Each call uses a private WASM instance. Returned CSS and source maps are copied out of linear memory. Keeping a parse error with an unread stack can retain its instance on V8. Remove the shim when upstream isolates Asyncify state (#824).',
+      ],
+      [
         'CSS-module class names with `projectRoot` (Vite lightningcss transformer)',
         '⚠️',
         "Declared ceiling, both tiers, both recipes: upstream lightningcss-wasm ignores `projectRoot` and hashes the absolute filename (reproduced on Node 24 without rifty, 1.32.0 and 1.33.0). A Vite build with `css.transformer: 'lightningcss'` and the default `[hash]_[local]` pattern gets class names, and therefore content-hashed asset names, different from a native-Node build of the same project. JS and CSS agree on every name, so the app behaves the same. Names are stable for one project root and change with it: rifty's root is `/home/project`; an embedder can set another with the Workbench option `publicProjectRoot` (ADR-0531). Kill: upstream wasm honours `projectRoot` (`docs/backlog/npm-client/lightningcss-wasm-project-root-hash.md`).",
@@ -29,12 +34,12 @@ function buildLightningcssMatrix(verified) {
       [
         'CJS / ESM facade',
         '⚠️',
-        'CJS re-exports the twin. ESM re-exports `Features`, `browserslistToTargets`, `bundle`, `bundleAsync`, `composeVisitors`, `transform`, and `transformStyleAttribute`; its default is the twin namespace. A real Node 24 probe transforms CSS through both facade entries without calling init: the twin selects synchronously initialized `wasm-node.cjs` / `wasm-node.mjs`.',
+        'In rifty, CJS and ESM share the guarded `bundleAsync`. ESM re-exports `Features`, `browserslistToTargets`, `bundle`, `bundleAsync`, `composeVisitors`, `transform`, and `transformStyleAttribute`; its default is the facade API. A real Node 24 probe transforms CSS through both facade entries without calling init: the twin selects synchronously initialized `wasm-node.cjs` / `wasm-node.mjs`.',
       ],
       [
         'Default browser entry initialization',
         '⚠️',
-        'The upstream default entry `index.mjs`, probed directly on Node, throws `TypeError` on `transform` before async `init()`; after initialization with the real WASM bytes it transforms CSS. The facade does not call init; rifty resolves the `node` condition, so the facade never loads this entry.',
+        'The upstream browser entry `index.mjs`, probed directly on Node, throws `TypeError` on `transform` before async `init()`; after initialization with the real WASM bytes it transforms CSS. The loader runs the upstream Node entry with a shared compiled WASM module and private bindings for each `bundleAsync` call.',
       ],
       [
         'No-COI requests not admitting 1.32.0',
@@ -76,6 +81,8 @@ function buildLightningcssMatrix(verified) {
       '`packages/npm-client/src/internal/shadow/node-entry.contract.test.ts`',
       '`packages/workbench/src/glue/npm-shell-lightningcss-lock-exit.contract.test.ts`',
       '`tests/browser-unit/lightningcss-twin-parity.spec.ts`',
+      '`tests/browser-unit/lightningcss-overlap.spec.ts`',
+      '`tests/integration/twin-substitution-parity.test.ts`',
       '`tests/browser-unit/vite-css-build.spec.ts`',
     ],
     limitations: [

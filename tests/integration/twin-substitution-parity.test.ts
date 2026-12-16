@@ -15,7 +15,9 @@ import {
   resetSyncMirror,
   setSyncMirror,
 } from '../../packages/vfs/src/internal/index.ts';
+import { builtinShadowSubstitutionCatalog } from '../../tools/shadow-registry/src/internal/index.ts';
 import { TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
+import overlapOracle from './fixtures/lightningcss-overlap/native.json';
 import { twinHost } from './fixtures/twin-host.ts';
 import oracleFixture from './fixtures/twin-substitution-node-oracle.json';
 
@@ -514,6 +516,125 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         );
       });
     });
+  }
+
+  it('isolates two installed facades sharing one hoisted twin and leaves direct users alone', async () => {
+    const vfs = new MemoryFsSync();
+    installPackageLayout(vfs, 'npm', 'lightningcss-wasm', '1.33.0', 'lightningcss-wasm@1.33.0');
+    const recipe = builtinShadowSubstitutionCatalog.recipes.find(
+      ({ id }) => id === 'rifty.shadow-substitution.lightningcss.wasm.v1',
+    );
+    if (!recipe) throw new Error('Missing lightningcss recipe');
+    for (const dir of ['/project', '/project/node_modules/tool']) {
+      for (const { path, content } of recipe.materialization.files) {
+        writeText(
+          vfs,
+          `${dir}/node_modules/lightningcss/${path}`,
+          content.replace('$version', '1.33.0'),
+        );
+      }
+    }
+    writeText(
+      vfs,
+      '/project/overlap.cjs',
+      readFileSync(new URL('./fixtures/lightningcss-overlap/overlap.cjs', import.meta.url), 'utf8'),
+    );
+    writeText(
+      vfs,
+      '/project/check.mjs',
+      `
+      import css, {bundleAsync} from 'lightningcss';
+      import {createRequire} from 'node:module';
+      import overlap from './overlap.cjs';
+      const require = createRequire(import.meta.url);
+      const second = createRequire('/project/node_modules/tool/index.cjs')('lightningcss');
+      const direct = require('lightningcss-wasm');
+      export const identity = [css === require('lightningcss'), css.bundleAsync === bundleAsync, direct.bundleAsync !== bundleAsync];
+      export const result = await overlap({
+        bundleAsync(options) {
+          return (options.filename === 'plain.css' ? css : second).bundleAsync(options);
+        }
+      }, 'first finishes first');
+    `,
+    );
+    setSyncMirror(vfs);
+    const loader = createModuleLoader(vfs, { cwd: '/project' });
+    const check = await loader.import('/project/check.mjs');
+    expect(check.identity).toEqual([true, true, true]);
+    expect(check.result).toEqual(overlapOracle['first finishes first']);
+  });
+
+  it('keeps a project re-export named lightningcss on its own entry', () => {
+    const vfs = new MemoryFsSync();
+    installPackageLayout(vfs, 'npm', 'lightningcss-wasm', '1.33.0', 'lightningcss-wasm@1.33.0');
+    writeText(
+      vfs,
+      '/project/package.json',
+      JSON.stringify({ name: 'lightningcss', version: '1.33.0', private: true }),
+    );
+    writeText(vfs, '/project/index.cjs', "module.exports = require('lightningcss-wasm');\n");
+    setSyncMirror(vfs);
+    const loader = createModuleLoader(vfs, { cwd: '/project' });
+    expect(loader.require('./index.cjs')).toBe(loader.require('lightningcss-wasm'));
+  });
+
+  it('loads a deliberate WASM install after its same-version redirect root disappears', () => {
+    const vfs = new MemoryFsSync();
+    installPackageLayout(vfs, 'npm', 'lightningcss', '1.33.0', 'lightningcss@1.33.0');
+    installPackageLayout(vfs, 'npm', 'lightningcss-wasm', '1.33.0', 'lightningcss-wasm@1.33.0');
+    const ensureTwin = createTwinEnsurer(vfs, [
+      ['lightningcss-wasm', '1.33.0', 'lightningcss-wasm@1.33.0'],
+    ]);
+    setSyncMirror(vfs);
+    const loader = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin },
+    });
+    const redirected = loader.require('lightningcss');
+    vfs.renameSync('/.rifty/twins', '/.rifty/old');
+    const direct = loader.require('lightningcss-wasm');
+    expect(direct).not.toBe(redirected);
+    expect(Object.getOwnPropertyDescriptor(direct, 'bundleAsync')?.get).toBeTypeOf('function');
+  });
+
+  for (const entry of ['require', 'import']) {
+    it.each(Object.entries(overlapOracle))(
+      `lightningcss@1.33.0 ${entry} overlap: %s`,
+      async (row, expected) => {
+        const vfs = new MemoryFsSync();
+        installPackageLayout(vfs, 'pnpm', 'lightningcss', '1.33.0', 'lightningcss@1.33.0');
+        const ensureTwin = createTwinEnsurer(vfs, [
+          ['lightningcss-wasm', '1.33.0', 'lightningcss-wasm@1.33.0'],
+        ]);
+        for (const file of ['overlap.cjs', 'sync.css']) {
+          writeText(
+            vfs,
+            `/project/${file}`,
+            readFileSync(
+              new URL(`./fixtures/lightningcss-overlap/${file}`, import.meta.url),
+              'utf8',
+            ),
+          );
+        }
+        setSyncMirror(vfs);
+        const loader = createModuleLoader(vfs, {
+          cwd: '/project',
+          twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin },
+        });
+        const probe = loader.require('/project/overlap.cjs') as (
+          css: unknown,
+          row: string,
+          file: string,
+        ) => Promise<unknown>;
+        const css =
+          entry === 'require'
+            ? loader.require('lightningcss')
+            : await loader.import('lightningcss');
+        expect(JSON.parse(JSON.stringify(await probe(css, row, '/project/sync.css')))).toEqual(
+          expected,
+        );
+      },
+    );
   }
 
   it('supports another in-range version (rollup@4.42.0 and lightningcss@1.32.0) automatically', async () => {
