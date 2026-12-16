@@ -21,6 +21,7 @@
 import { bytesToString } from '@riftydev/io';
 import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { base64ToBytes } from './fs-rpc-protocol.ts';
 import { type NodeEntryRunner, makeRecursiveRunner } from './recursive-runner.ts';
 
 /** Argument shape the runtime-js `execSync` shim writes into the request. */
@@ -35,6 +36,8 @@ export interface ExecSyncPayload {
   readonly opts: {
     readonly cwd: string;
     readonly env: Record<string, string>;
+    /** Omitted for an empty pipe, null for a non-private descriptor. */
+    readonly stdinBase64?: string | null;
   };
 }
 
@@ -101,11 +104,15 @@ export function installRuntimeJsExecSyncHandler(
         code: 'ENOENT',
       });
     }
+    const { stdinBase64 } = payload.opts;
     const result = await runWorker(
       {
         entryPath: scriptPath,
         argv: ['rifty', scriptPath, ...tokens.slice(2)],
         env: payload.opts.env,
+        ...(stdinBase64 === undefined
+          ? {}
+          : { input: stdinBase64 === null ? ('external' as const) : base64ToBytes(stdinBase64) }),
         cwd,
       },
       caller?.callerPid === undefined ? undefined : { parentPid: caller.callerPid },
@@ -141,14 +148,21 @@ function coerceExecSyncPayload(v: unknown): ExecSyncPayload {
   if (typeof p.opts !== 'object' || p.opts === null || Array.isArray(p.opts)) {
     throw new TypeError('execSync: payload.opts must be an object');
   }
-  const o = p.opts as { cwd?: unknown; env?: unknown };
+  const o = p.opts as { cwd?: unknown; env?: unknown; stdinBase64?: unknown };
   if (typeof o.cwd !== 'string') {
     throw new TypeError('execSync: payload.opts.cwd must be a string');
   }
   if (!isStringRecord(o.env)) {
     throw new TypeError('execSync: payload.opts.env must be a string record');
   }
-  return { cmd: p.cmd, opts: { cwd: o.cwd, env: o.env } };
+  const { stdinBase64 } = o;
+  if (stdinBase64 != null && typeof stdinBase64 !== 'string') {
+    throw new TypeError('execSync: invalid stdin');
+  }
+  return {
+    cmd: p.cmd,
+    opts: { cwd: o.cwd, env: o.env, ...(stdinBase64 === undefined ? {} : { stdinBase64 }) },
+  };
 }
 
 function isStringRecord(v: unknown): v is Record<string, string> {

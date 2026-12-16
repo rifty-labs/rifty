@@ -31,6 +31,32 @@ export function isDocumentationOnlyPath(path) {
   return DOCUMENT_BASENAMES.has(basename);
 }
 
+/**
+ * Process files: how we work (skills, process docs, AGENTS.md, backlog items, ADRs, changelog
+ * fragments). Only Markdown, the skills' `agents/openai.yaml` and `.claude/skills/<name>` links:
+ * of the static + build lanes only `PROCESS_READERS` (pr-check.mjs) read such a file (strace
+ * probe 2026-12-16); biome 1.9 parses neither md nor yaml, no lock carrier is `.md`. Backlog
+ * `reference/` is oracle data tests read: not process.
+ */
+const PROCESS_PATHS = [
+  /^(?:AGENTS|CLAUDE)\.md$/u,
+  /^\.(?:agents|claude)\/.+\.md$/u,
+  /^\.agents\/skills\/[^/]+\/agents\/openai\.yaml$/u,
+  /^\.claude\/skills\/[^/.]+$/u,
+  /^docs\/(?:process|adr)\/.+\.md$/u,
+  /^docs\/backlog\/(?!(?:.*\/)?reference\/).+\.md$/u,
+  CHANGELOG_FRAGMENT,
+];
+
+export function isProcessPath(path) {
+  return PROCESS_PATHS.some((re) => re.test(path));
+}
+
+/** Every path a process file, non-empty: the fast lane (ci.yml); anything else the full gate. */
+export function processOnly(paths) {
+  return paths.length > 0 && paths.every(isProcessPath);
+}
+
 export function requiresHeavyCi(paths) {
   // An empty diff is unexpected for a PR event. Fail open rather than silently
   // weakening the gate if GitHub's event SHAs or checkout behavior drift.
@@ -54,7 +80,8 @@ export function changedPathsBetween(base, head, cwd = process.cwd()) {
  * A push to main the merge queue already proved: the queue fast-forwards main to the candidate it
  * tested, so the push's SHA is that `merge_group` run's head (same SHA ⇒ same tree). Proof = a
  * `merge_group` run of this workflow at `sha` whose `CI gate` and static/build jobs succeeded and
- * whose node + browser lane jobs all succeeded, or all skipped (a docs-only candidate). Anything
+ * whose node + browser lane jobs all succeeded, or all skipped (a docs-only candidate; build too
+ * may skip there: a process-only one). Anything
  * else is no proof: the push runs the full gate.
  * @param {Array<{ id: number, event: string, head_sha: string, path: string }>} runs
  * @param {(id: number) => Promise<Array<{ name: string, conclusion: string | null }>>} jobsOf
@@ -76,12 +103,16 @@ export async function queueProof(runs, jobsOf, sha, path) {
       return cs.length > 0 && cs.every((x) => x === c);
     };
     const [light, heavy] = [QUEUE_PROOF_JOBS.light, QUEUE_PROOF_JOBS.heavy];
+    const ran = heavy.every((name) => all(name, 'success'));
+    const docs = heavy.every((name) => all(name, 'skipped'));
     const bad = [
       ...light.filter((name) => !all(name, 'success')),
       ...QUEUE_PROOF_JOBS.skipped.filter((name) => !all(name, 'skipped')),
+      // a process-only candidate skips build, docs-only lanes beside it
+      ...QUEUE_PROOF_JOBS.build.filter(
+        (name) => !(all(name, 'success') || (docs && all(name, 'skipped'))),
+      ),
     ];
-    const ran = heavy.every((name) => all(name, 'success'));
-    const docs = heavy.every((name) => all(name, 'skipped'));
     if (bad.length === 0 && (ran || docs)) return { run: run.id, why };
     why.push(
       `merge_group run ${run.id}: ${[...bad, ...(ran || docs ? [] : ['lanes neither all success nor all skipped'])].join(', ')}`,
@@ -123,8 +154,8 @@ export function githubRuns({ apiUrl, repo, token }) {
   };
 }
 
-function writeResult(code, paths, reason, proof = '') {
-  process.stdout.write(`code=${code}\nproof=${proof}\n`);
+function writeResult(code, paths, reason, proof = '', processScope = false) {
+  process.stdout.write(`code=${code}\nproof=${proof}\nprocess=${processScope}\n`);
   const detail = paths.length === 0 ? '' : ` paths=${JSON.stringify(paths)}`;
   process.stderr.write(`heavy CI ${code ? 'enabled' : 'skipped'}: ${reason}${detail}\n`);
 }
@@ -133,7 +164,11 @@ function classify(base, head, what) {
   try {
     const paths = changedPathsBetween(base, head);
     const code = requiresHeavyCi(paths);
-    writeResult(code, paths, code ? 'code-affecting or empty diff' : `documentation-only ${what}`);
+    const proc = processOnly(paths);
+    const reason = code
+      ? 'code-affecting or empty diff'
+      : `${proc ? 'process-only' : 'documentation-only'} ${what}`;
+    writeResult(code, paths, reason, '', proc);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     writeResult(true, [], `diff classification failed open (${message})`);

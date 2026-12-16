@@ -31,7 +31,7 @@ import {
   unionReach,
 } from './owner-vfs-applied-journal.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
-import { changesProjectFrame, projectMutations } from './project-revision-reach.ts';
+import { projectState } from './project-revision-reach.ts';
 import { atomicDirectory, atomicFile, projectReads } from './workbench-project-vfs-reads.ts';
 
 export interface WorkbenchProjectVfsOptions {
@@ -223,25 +223,22 @@ export function createWorkbenchProjectVfs(
     return records;
   };
 
-  const rawPublishCurrent = (): void => {
+  const rawPublishCurrent = (mode: 'force' | 'guarded' | 'background' = 'force'): void => {
     const records = pendingRecords();
-    const fromTreeRevision = publishedRevision as number;
-    const frame = collectSnapshot(options.authority, projectRoot);
-    options.emit({
-      type: 'workbench:project-vfs-state',
-      fromTreeRevision,
-      mutations: projectMutations(projectRoot, records),
-      frame,
-    });
-    publishedRevision = frame.treeRevision;
-    consume(records, frame.treeRevision);
-  };
-
-  /** Publish pending revisions, or consume them unpublished when the frame cannot change. */
-  const reflectCurrent = (): void => {
-    const records = pendingRecords();
-    if (changesProjectFrame(projectRoot, records)) rawPublishCurrent();
-    else consume(records, options.authority.treeRevision);
+    const state = projectState(
+      options.authority,
+      projectRoot,
+      publishedRevision as number,
+      records,
+      mode,
+    );
+    if (state === null) {
+      consume(records, options.authority.treeRevision);
+      return;
+    }
+    options.emit(state);
+    publishedRevision = state.frame.treeRevision;
+    consume(records, state.frame.treeRevision);
   };
 
   const failOwner = (error: Error): void => {
@@ -284,7 +281,7 @@ export function createWorkbenchProjectVfs(
     const targetRevision = options.authority.treeRevision;
     if (consumedRevision !== null && consumedRevision >= targetRevision) return;
     try {
-      reflectCurrent();
+      rawPublishCurrent(admitted ? 'guarded' : 'background');
     } catch (error) {
       throw failOwnerPreserving(error);
     }
