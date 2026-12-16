@@ -126,3 +126,26 @@ describe('I3 acquisition policy is a closed public and owner union', () => {
     expect(() => validateWorkbenchOptions(options(input), context)).toThrow(TypeError);
   });
 });
+
+it('binds an exact public registry origin to the page-resolved path', () => {
+  const registryUrl = '/registry';
+  const registryOrigin = 'https://registry.test';
+  const mapped = validateWorkbenchOptions(options({ registryUrl, registryOrigin }), context);
+  expect(mapped.owner.packageAcquisition).toEqual({
+    mode: 'registry',
+    registryUrl: 'https://host.test/registry',
+    registryOrigin,
+  });
+  for (const value of [
+    '/registry',
+    'https://user@registry.test',
+    'https://registry.test/path',
+    'https://registry.test?',
+    'https://registry.test#x',
+    'file:///',
+  ]) {
+    expect(() =>
+      validateWorkbenchOptions(options({ registryUrl, registryOrigin: value }), context),
+    ).toThrow();
+  }
+});

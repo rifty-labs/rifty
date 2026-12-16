@@ -99,7 +99,7 @@ export function checkShouldUseProxy(config: ProxyConfig | null | undefined, opti
 /** _http_client.js:151. Observable even before the agent receives the request. */
 export function rewriteForProxiedHttp(req: ClientRequest, options: Env): void {
   const agent = req.agent;
-  if (!agent[kProxyConfig] || (options.protocol || agent.protocol) !== 'http:') return;
+  if (!agent?.[kProxyConfig] || (options.protocol || agent.protocol) !== 'http:') return;
   if (!checkShouldUseProxy(agent[kProxyConfig], options)) return;
   const { auth } = agent[kProxyConfig];
   if (auth) req.setHeader('proxy-authorization', auth);

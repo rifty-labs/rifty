@@ -33,6 +33,7 @@ import {
   type SandboxProjectOptions,
   createSandboxProject,
 } from './sandbox-project.ts';
+import { sandboxRegistry } from './sandbox-registry.ts';
 
 /** Which VFS backend booted. */
 export type VfsBackend = 'opfs' | 'memory';
@@ -73,7 +74,11 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
   /** Explicit admission for the shared-memory-free tier. */
   readonly requireCrossOriginIsolation: false;
   /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */
-  readonly toolchain: { readonly workerUrl: string | URL; readonly registryUrl?: string };
+  readonly toolchain: {
+    readonly workerUrl: string | URL;
+    readonly registryUrl?: string;
+    readonly registryOrigin?: string;
+  };
 }
 
 export type SandboxOpening<T extends Sandbox> = Promise<T> & {
@@ -317,20 +322,13 @@ async function bootSandbox(
       startupTimeoutMs: options.startupTimeoutMs,
     });
     const workerUrl = String(options.toolchain.workerUrl);
-    const registryUrl = options.toolchain.registryUrl;
-    if (
-      registryUrl !== undefined &&
-      (typeof registryUrl !== 'string' ||
-        registryUrl.trim().length === 0 ||
-        registryUrl.includes('\0'))
-    )
-      throw new TypeError('toolchain.registryUrl must be a non-empty string without NUL');
+    const registry = sandboxRegistry(options.toolchain);
     const { swError } = await bootServiceWorker(options, deps, logger);
     return bootToolchainSandbox(
       {
         ...startup,
         workerUrl,
-        ...(registryUrl === undefined ? {} : { registryUrl }),
+        ...registry,
         vmEngine: startup.vmEngine ?? 'rewrite',
         capabilities,
         childProcesses: !options.skipServiceWorker && swError === undefined,

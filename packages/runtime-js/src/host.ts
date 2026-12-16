@@ -58,7 +58,8 @@ export interface RuntimeOptions {
   readonly vmEngine?: VmEngineName;
 }
 
-export type ToolchainRuntimeOptions = RuntimeOptions & RuntimeStartupOptions;
+export type ToolchainRuntimeOptions = RuntimeOptions &
+  RuntimeStartupOptions & { readonly httpRegistry?: string };
 
 export type RuntimeEvent =
   | RuntimeProgressEvent
@@ -383,6 +384,8 @@ function createRuntimeController(
             );
             break;
           }
+          if (opts.httpRegistry)
+            peer.postMessage({ type: 'no-coi-http-registry', config: opts.httpRegistry });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;
           settleToolchainReady();

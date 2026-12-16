@@ -1,3 +1,4 @@
+import { installHttpRegistry } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 /// <reference lib="webworker" />
 import { installChildCommandExecutor } from '@riftydev/runtime-js';
@@ -8,5 +9,5 @@ declare const self: DedicatedWorkerGlobalScope;
 registerNetBuiltins();
 // Owner and child alike: `/bin/sh` is the rifty shell over the realm's sync mirror (ADR-0595).
 installChildCommandExecutor(createShellChildCommands());
-if (self.name === NO_COI_CHILD_NAME) installNoCoiChildWorker();
+if (self.name === NO_COI_CHILD_NAME) installNoCoiChildWorker(installHttpRegistry);
 else void import('./no-coi-toolchain-owner.ts');

@@ -102,11 +102,11 @@ export function handleCompletion(run: () => void): void {
 export class HttpSocketStream extends Duplex {
   override _read(): void {}
 
-  override write(): never {
+  override write(..._args: unknown[]): never {
     throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
   }
 
-  override end(): never {
+  override end(..._args: unknown[]): never {
     throw new NotImplementedError('http.socket.end', 'end the HTTP message instead');
   }
 
@@ -115,10 +115,31 @@ export class HttpSocketStream extends Duplex {
   }
 }
 
+interface Target {
+  readonly protocol: string;
+  readonly host: string;
+  readonly port: number;
+}
+
 export class ClientSocket extends HttpSocketStream {
-  constructor() {
+  readonly #target: Target | undefined;
+
+  constructor(target?: Target) {
     const options = { allowHalfOpen: true, emitClose: false };
     super(options);
+    this.#target = target;
+  }
+
+  // Agent-owned sockets can be handed to another waiter for the same target.
+  assignmentError(target: Target): Error | undefined {
+    if (
+      this.used ||
+      this.destroyed ||
+      this.#target?.protocol !== target.protocol ||
+      this.#target.host !== target.host ||
+      this.#target.port !== target.port
+    )
+      return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
 
   readonly remoteAddress: string | undefined = undefined;
@@ -201,6 +222,7 @@ export class ClientSocket extends HttpSocketStream {
   /** The request body's end, which `destroySoon` performs. */
   onWritableEnd(end: () => void): void {
     this.#onWritableEnd = end;
+    this.#timer?.ref?.();
   }
 
   /**
@@ -232,11 +254,27 @@ export class ClientSocket extends HttpSocketStream {
       this.#timer = undefined;
       this.emit('timeout');
     }, this.timeout);
+    // A factory can throw or decline the socket before assignment.
+    if (this.#target && !this.used) this.#timer.unref?.();
   }
 
   #clear(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+  }
+}
+
+/** No handshake is observable on the exchange. The browser verifies TLS at fetch. */
+export class TlsExchange extends ClientSocket {
+  readonly secureConnecting = false;
+  get authorized(): never {
+    throw new NotImplementedError('tls.TLSSocket.authorized');
+  }
+  getPeerCertificate(): never {
+    throw new NotImplementedError('tls.TLSSocket.getPeerCertificate');
+  }
+  getCipher(): never {
+    throw new NotImplementedError('tls.TLSSocket.getCipher');
   }
 }
 

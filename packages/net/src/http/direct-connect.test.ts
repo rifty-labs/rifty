@@ -133,7 +133,11 @@ it('classifies the actual socket options, with no fallback to another route or r
   }
   const agent = new http.Agent();
   agent.createConnection = (o) => net.connect(o);
-  await expect(request(agent, 'example.invalid')).rejects.toMatchObject({ feature: 'net.connect' });
+  // The agent now reaches DNS. Node 24 reports this reserved name on the request.
+  expect(await request(agent, 'example.invalid')).toMatchObject({
+    code: 'ENOTFOUND',
+    syscall: 'getaddrinfo',
+  });
   unregisterPort(port);
   await expect(request(agent)).rejects.toMatchObject({ feature: 'net.connect' });
   expect(hits).toEqual([]);
