@@ -5,7 +5,8 @@ import { constants, brotliCompressSync } from 'node:zlib';
 import { registryUpstream } from '../../../../tools/registry/src/registry-mode.ts';
 import { archive, cli, withRegistry } from './oracle.ts';
 
-const upstream = registryUpstream(process.env);
+// Use the same public origin as replay, even on a machine configured with a mirror.
+const upstream = registryUpstream({});
 const entries = new Map<string, Buffer>();
 await withRegistry(
   async (req, res) => {
@@ -42,6 +43,8 @@ await withRegistry(
   },
 );
 if (!process.exitCode) {
+  // npm can exit before its background update check. Never replace a complete archive.
+  if (!entries.has('GET /npm')) throw Error('npm update metadata was not recorded');
   const ordered = [...entries].sort(([a], [b]) => a.localeCompare(b, 'en'));
   const index = Buffer.from(
     `${JSON.stringify(ordered.map(([key, bytes]) => [key, bytes.length]))}\n`,

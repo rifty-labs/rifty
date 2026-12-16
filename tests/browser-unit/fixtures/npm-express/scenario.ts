@@ -1,6 +1,6 @@
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { brotliDecompressSync } from 'node:zlib';
+import { brotliDecompressSync, gunzipSync } from 'node:zlib';
 import { type Page, expect } from '@playwright/test';
 import { registryUpstream } from '../../../../tools/registry/src/registry-mode.ts';
 import { STEP_URL, UNPACK, serveSteps } from '../zlib-scenario.ts';
@@ -77,11 +77,41 @@ export async function expressTable(
   run: (input: Awaited<ReturnType<typeof setup>>) => Promise<Result>,
 ) {
   const responses = recordings();
-  const hits = new Set<string>();
+  const hits: { command: string; key: string }[] = [];
+  const audits: { command: string; encoding: string | undefined; chunks: Buffer[] }[] = [];
+  function requests() {
+    // Arborist prefetches transitive manifests concurrently. Cache races depend on
+    // os.availableParallelism() and response order. Count all other requests.
+    const prefetch = new Set<string>();
+    const counted: string[] = [];
+    for (const { command, key } of hits) {
+      if (
+        command === 'install' &&
+        key.startsWith('GET ') &&
+        !key.endsWith('.tgz') &&
+        key !== 'GET /express' &&
+        key !== 'GET /npm'
+      )
+        prefetch.add(key);
+      else counted.push(`${command} ${key}`);
+    }
+    const bodies = audits.map(({ command, encoding, chunks }) => ({
+      command,
+      encoding,
+      body: JSON.parse(gunzipSync(Buffer.concat(chunks)).toString()),
+    }));
+    return { prefetch, counted: counted.sort(), bodies };
+  }
   await withRegistry(
     (req, res) => {
       const key = `${req.method} ${req.url}`;
-      hits.add(key);
+      const command = String(req.headers['npm-command']);
+      hits.push({ command, key });
+      if (req.method === 'POST') {
+        const chunks: Buffer[] = [];
+        audits.push({ command, encoding: req.headers['content-encoding'], chunks });
+        req.on('data', (chunk) => chunks.push(chunk));
+      }
       req.resume();
       const body = responses.get(key);
       if (!body) return res.writeHead(404).end();
@@ -90,7 +120,7 @@ export async function expressTable(
         key.endsWith('.tgz') ? 'application/octet-stream' : 'application/json',
       );
       res.setHeader('content-length', body.length);
-      res.end(body);
+      req.on('end', () => res.end(body));
     },
     async (dir, origin, node) => {
       writeFileSync(join(dir, 'app/serve.cjs'), serve);
@@ -99,6 +129,7 @@ export async function expressTable(
       const oracle = async (args: string[]) => {
         const command = await node([cli, ...args]);
         const tree = await node(['../inspect.cjs']);
+        expect(tree.stderr).toBe('');
         return { command, tree: JSON.parse(tree.stdout) };
       };
       const install = await oracle(['install', 'express']);
@@ -107,26 +138,37 @@ export async function expressTable(
       // A no-op cannot pass as ci. Both projects start it with this extra file.
       if (host === 'sdk') writeFileSync(join(dir, 'app/node_modules/stale'), 'stale');
       const ci = host === 'sdk' ? await oracle(['ci']) : undefined;
-      expect(hits).toEqual(new Set(responses.keys()));
-      hits.clear();
-      await page.context().route(`${input.origin}/**`, (route) => route.abort());
+      const expectedRequests = requests();
+      expect(new Set(hits.map(({ key }) => key))).toEqual(new Set(responses.keys()));
+      hits.length = 0;
+      audits.length = 0;
       await page.context().route('**/npm-registry/**', (route) => {
-        const path = new URL(route.request().url()).pathname.slice('/npm-registry'.length);
-        return route.continue({ url: origin + path });
+        const { pathname, search } = new URL(route.request().url());
+        return route.continue({ url: origin + pathname.slice('/npm-registry'.length) + search });
       });
+      const external: string[] = [];
+      await page.context().route(
+        (url) =>
+          /^https?:$/.test(url.protocol) && !['localhost', '127.0.0.1'].includes(url.hostname),
+        (route) => {
+          external.push(route.request().url());
+          return route.abort();
+        },
+      );
       const actual = await run(input);
+      expect(external).toEqual([]);
       expect(await page.evaluate(() => crossOriginIsolated)).toBe(host === 'workbench');
-      function compare(guest: Install, expected: typeof install, delta: string) {
+      function compare(guest: Install, expected: typeof install, allowedStderr: string[]) {
         expect(guest.command.exitCode, guest.command.stderr).toBe(0);
         expect(duration(guest.command.stdout)).toEqual(duration(expected.command.stdout));
-        // Only Node reports npm 12.2.3. See the captured notice and engine gate above.
-        expect(expected.command.stderr).toBe(delta);
+        // npm's cli/entry.js starts the update check but never awaits it.
+        expect(allowedStderr).toContain(expected.command.stderr);
         expect(guest.command.stderr).toBe('');
         expect(guest.inspect.exitCode, guest.inspect.stderr).toBe(0);
         expect(guest.inspect.stderr).toBe('');
         expect(JSON.parse(guest.inspect.stdout)).toEqual(expected.tree);
       }
-      compare(actual.install, install, notice);
+      compare(actual.install, install, ['', notice]);
       expect(actual.serve).toMatchObject({
         exitCode: 0,
         stdout: answer.stdout,
@@ -134,9 +176,9 @@ export async function expressTable(
       });
       if (ci) {
         if (!actual.ci) throw Error('missing npm ci outcome');
-        compare(actual.ci, ci, '');
+        compare(actual.ci, ci, ['']);
       }
-      expect(hits).toEqual(new Set(responses.keys()));
+      expect(requests()).toEqual(expectedRequests);
     },
   );
 }

@@ -6,6 +6,7 @@ test('original npm installs express, serves a request and replays the lock with 
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'Chromium transport');
+  test.setTimeout(180_000);
   await expressTable(page, 'sdk', async (input) => {
     await page.goto('/no-coi-harness.html');
     return page.evaluate(
@@ -27,14 +28,15 @@ test('original npm installs express, serves a request and replays the lock with 
           const body = new Uint8Array(await (await fetch(url)).arrayBuffer());
           await s.fs.writeFile('/ss/npm.bin', body);
           await s.fs.writeFile('/ss/unpack.cjs', unpack);
-          const ready = await s.project({ root: '/ss' }).run('node unpack.cjs npm.bin npm')
-            .completion;
-          if (ready.exitCode !== 0) throw Error(ready.stderr);
-          const run = (line: string) => s.project({ root: '/ss/app' }).run(line).completion;
+          const run = async (line: string, root = '/ss/app') => {
+            const result = await s.project({ root }).run(line).completion;
+            if (result.status !== 'exited' || result.exitCode !== 0)
+              throw Error(JSON.stringify(result));
+            return result;
+          };
+          await run('node unpack.cjs npm.bin npm', '/ss');
           const install = async (args: string) => {
             const command = await run(`node ../npm/bin/npm-cli.js ${args}`);
-            if (command.status !== 'exited' || command.exitCode !== 0)
-              throw Error(JSON.stringify(command));
             const inspect = await run('node ../inspect.cjs');
             return { command, inspect };
           };

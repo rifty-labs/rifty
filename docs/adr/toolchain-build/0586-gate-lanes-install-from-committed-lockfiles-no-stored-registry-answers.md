@@ -27,6 +27,10 @@ Mechanism sweep (fault-classes §Class-kill): registry stand-ins today — `test
 - **No lockfile in a product template** (§Fidelity, never a starter pin). A preset test supplies the lock; the cold install as the user gets it is nightly's.
 - **No scheduled lock regeneration.** A lock changes only in a PR that needs it.
 
+### Original npm CLI parity fixture (2026-12-16)
+
+The two Chromium `npm-express.spec.ts` tests compare npm 11.21.3 with itself on Node from an empty project. A lock would skip the resolution under test. Only this fixture replays captured public responses (`tests/browser-unit/fixtures/npm-express/express.br`) on loopback. It supplies neither the lane registry nor a product template.
+
 ### Presets
 
 A from-scratch preset runs `npm install && <dev>` the moment it opens, and its first install clears a foreign lock, so a test cannot lay one down. The lock is therefore an input of the first install, not part of the project:

@@ -28,8 +28,9 @@ export async function withRegistry(
   );
   const dir = mkdtempSync(join(tmpdir(), 'npm-express-'));
   const server = createServer(handler);
+  const mask = process.umask(0o022);
   try {
-    execFileSync('tar', ['xzf', npm, '-C', dir]);
+    execFileSync('tar', ['xzf', npm, '-C', dir], { timeout: 30_000 });
     const cwd = join(dir, 'app');
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), manifest);
@@ -41,12 +42,18 @@ export async function withRegistry(
     await run(dir, origin, (args) =>
       promisify(execFile)(process.execPath, args, {
         cwd,
-        env: { HOME: dir, npm_config_registry: `${origin}/` },
-        timeout: 30000,
+        env: {
+          HOME: dir,
+          TMPDIR: dir,
+          npm_config_globalconfig: join(dir, 'global.npmrc'),
+          npm_config_registry: `${origin}/`,
+        },
+        timeout: 30_000,
         encoding: 'utf8',
       }),
     );
   } finally {
+    process.umask(mask);
     server.close();
     server.closeAllConnections();
     rmSync(dir, { recursive: true, force: true });

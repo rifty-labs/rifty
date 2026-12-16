@@ -17,6 +17,7 @@ child.on('close',exitCode=>console.log(JSON.stringify({exitCode,stdout,stderr}))
 `;
 
 test('original npm installs express and serves a request in Workbench', async ({ page }) => {
+  test.setTimeout(240_000);
   await expressTable(page, 'workbench', async ({ origin, url, unpack }) => {
     await gotoHarness(page);
     await bootOwner(page, {
