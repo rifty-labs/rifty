@@ -875,3 +875,34 @@ describe('shipped ES2022 floor', () => {
     expect(violations(emitted)).toEqual([]);
   });
 });
+
+it('distinguishes the stream operator’s private AbortSignal from an unguarded global', () => {
+  const file = 'packages/workbench/dist/assets/chunk-stream.js';
+  const input = 'packages/io/src/streams/node/generated/node-streams.js';
+  const read = 'AbortSignal.any([options?.signal].filter(Boolean))';
+  const source = `const defs = {
+    "internal/streams/operators": function(exports, require2, module, process, internalBinding, primordials) {
+      const { AbortController, AbortSignal } = require2("internal/abort_controller");
+      const signal = ${read};
+    }
+  };`;
+  const check = (text: string, inputs = [input]) =>
+    bundleViolations(
+      file,
+      text,
+      () => null,
+      () => inputs,
+    );
+  expect(check(source)).toEqual([]);
+  for (const code of [
+    source.replace('AbortController, AbortSignal', 'AbortController'),
+    source.replace('internal/abort_controller', 'other'),
+    source.replace('require2("', 'load("'),
+    source.replace('internal/streams/operators', 'other'),
+    source.replace('options?.signal', 'other'),
+    source.replace('const signal', 'const extra = ' + read + '; const signal'),
+    source + ';' + read,
+  ])
+    expect(check(code).join('\n')).toContain('AbortSignal.any');
+  expect(check(source, []).join('\n')).toContain('AbortSignal.any');
+});

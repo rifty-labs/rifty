@@ -256,9 +256,61 @@ export function isSymbolDisposePolyfillInstall(
   return true;
 }
 
-/** Narrowly pinned rifty-owned floor sites: `node-primordials.ts` seed and `symbol-dispose-polyfill.ts` install. */
+// Node's operators.js gets this receiver from its private require parameter.
+// Chromium 108 exercises the binding's relay in es-floor-worker.spec.ts.
+function isStreamAbortAny(node, { file, origin, inputs, seen, parents, immutableBinding }) {
+  const input = 'packages/io/src/streams/node/generated/node-streams.js';
+  const mapped = origin
+    ? origin.source.endsWith('/' + input) ||
+      origin.source === input ||
+      (file.startsWith('packages/io/dist/') &&
+        origin.source.endsWith('/src/streams/node/generated/node-streams.js'))
+    : WORKBENCH_ASSET_BUNDLE.test(file) && inputs?.includes(input);
+  if (!mapped || seen.has(input) || node.object.type !== 'Identifier') return false;
+  const init = immutableBinding(node.object);
+  const load = init?.object;
+  if (
+    init?.property?.name !== 'AbortSignal' ||
+    load?.type !== 'CallExpression' ||
+    load.arguments.length !== 1 ||
+    load.arguments[0].value !== 'internal/abort_controller'
+  )
+    return false;
+  const factory = parents.get(parents.get(parents.get(init)));
+  const entry = parents.get(factory);
+  if (
+    entry?.key?.value !== 'internal/streams/operators' ||
+    factory.type !== 'FunctionExpression' ||
+    factory.params[1]?.name !== load.callee.name ||
+    load.callee.type !== 'Identifier'
+  )
+    return false;
+  const call = parents.get(node);
+  const filter = call?.arguments?.[0];
+  const array = filter?.callee?.object;
+  const source = array?.elements?.[0]?.expression;
+  if (
+    call?.type !== 'CallExpression' ||
+    call.callee !== node ||
+    call.arguments.length !== 1 ||
+    filter?.type !== 'CallExpression' ||
+    filter.callee.property?.name !== 'filter' ||
+    filter.arguments.length !== 1 ||
+    !/^Boolean\d*$/.test(filter.arguments[0]?.name) ||
+    array?.elements?.length !== 1 ||
+    !source?.optional ||
+    source.property?.name !== 'signal' ||
+    !/^options\d*$/.test(source.object?.name)
+  )
+    return false;
+  seen.add(input);
+  return true;
+}
+
+/** Only the private stream binding and the two installation sites. */
 export function isRiftyFloorSite(node, intrinsic, kind, ctx) {
   return (
+    (intrinsic === 'AbortSignal.any' && kind === 'member' && isStreamAbortAny(node, ctx)) ||
     isNodePrimordialsSeed(node, intrinsic, kind, ctx) ||
     (kind === 'call' && isSymbolDisposePolyfillInstall(node, intrinsic, ctx))
   );
