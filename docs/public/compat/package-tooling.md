@@ -8,6 +8,8 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 
 | Feature | Status | Notes |
 |---|---|---|
+| Original npm 11.21.3 as a guest | ⚠️ | Given the npm files and a mapped registry, `node …/bin/npm-cli.js install express` in Chromium installs Express 5.3.0 from a cold cache. Workbench (COI) and SDK (no COI) match Node 24.16.0 on the full project tree, modes, link targets and bytes of both lockfiles. The installed server answers a request. SDK also replays the lock with `npm ci`. Recorded registry from 2026-12-16. See `tests/{browser-unit,no-coi}/npm-express.spec.ts`. The shell command `npm` still runs rifty’s built-in installer. |
+| Original npm upgrade notice | ⚠️ | Node 24.16.0 prints the npm 11.21.3 → 12.2.3 notice on stderr. The guest reports Node 24.0.0 (ADR-0345), below npm 12.2.3’s Node 24 minimum of 24.15.0, so npm selects 11.21.3 and prints no notice. |
 | `npm install` from `package.json` | ✅ | Installs registry `dependencies`/`devDependencies`/root `optionalDependencies` tarballs and honors `dist-tags.latest` for unconstrained specs |
 | Dependency specs naming a dist-tag other than `latest` | ❌ | npm resolves `"pkg": "next"` from `dist-tags` and its lock replays that pin offline even after the tag moves (Arborist dep-valid: a tag spec is satisfied by any registry-resolved node); rifty throws `NotImplementedError('npm-client.dependency-spec.dist-tag')` after the packument read, before any tarball or lock write — plain and `npm:` alias specs alike. Real npm reference: `packages/npm-client/src/installer-dist-tag.parity.test.ts`; tracked in `backlog/npm-client/dist-tag-dependency-spec-replay` |
 | SDK no-COI agent shell `npm install [<pkg>…]` | ✅ | `toolchain.registryUrl` connects the existing installer; native saved dependency ranges/sections, readonly policy, busy rejection and Stop. No connection is valid and fails with SDK `registry-missing`; a host per-call install does not establish it (ADR-0487). |
@@ -40,6 +42,10 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | TTY/color formatter surface | ✅ | `util.styleText` + `stripVTControlCharacters` support ESLint's `stylish` formatter; terminal tests strip ANSI for assertions |
 | Helper-spawning ESLint subcommands | ❌ | `eslint --init`, MCP/inspector helpers, and any path that expects host `npm`/`npx` child orchestration are not claimed |
 | Native/binary toolchains | ❌ | Native packages remain unsupported unless shadow-substituted; see `incompatible-packages.md` |
+
+On a shared Linux development machine, one cold Express install against the recorded registry took
+15.3 s in COI Workbench (Node 1.2 s) and 4.1 s in the no-COI SDK (Node 0.9 s).
+Times exclude placing npm’s files and checking the result.
 
 ## Test Sources
 
