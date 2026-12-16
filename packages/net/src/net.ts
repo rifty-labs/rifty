@@ -9,7 +9,7 @@
  * the type level — `net.Socket` remains as a deprecated alias that emits a
  * one-shot `console.warn` on writable instantiation.
  *
- * Agent-owned local HTTP exchanges can connect via net.connect(options).
+ * net.connect(options) can open a local HTTP exchange.
  * Calling `Socket.prototype.connect()` for a TCP socket throws
  * `NotImplementedError` — raw OS TCP sockets are a browser ceiling, not a
  * feature this package can faithfully emulate.
@@ -17,9 +17,13 @@
 
 import { EventEmitter, NotImplementedError, deferTick } from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
-import { directConnect } from './http/agent.ts';
-import type { DirectSocket } from './http/client-socket.ts';
+import { connResetException } from './http/client-connection.ts';
+import { DirectSocket, loopTask } from './http/client-socket.ts';
+import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
+import { isLoopbackHost } from './http/loopback.ts';
+import { checkShouldUseProxy, parseProxyConfigFromEnv } from './http/proxy-config.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
+import { localServer } from './port-registrations.ts';
 import {
   addrInUseError,
   allocateEphemeralPort,
@@ -302,12 +306,55 @@ export function createServer(handler?: (socket: HttpFramedSocket) => void): Serv
 }
 
 export function connect(...args: unknown[]): DirectSocket {
-  const socket = directConnect(args);
-  if (socket) return socket;
-  throw new NotImplementedError(
-    'net.connect',
-    'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
-  );
+  const options = args[0] as Record<string, unknown> | undefined;
+  const host = options?.host || 'localhost';
+  if (
+    !options ||
+    typeof options !== 'object' ||
+    typeof host !== 'string' ||
+    !isLoopbackHost(host) ||
+    (options.protocol && options.protocol !== 'http:') ||
+    options.secureEndpoint
+  ) {
+    throw new ConnectRefusal(
+      'net.connect',
+      'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
+    );
+  }
+  const port = Number(options.port);
+  const proxy = options.proxyEnv;
+  if (
+    proxy &&
+    typeof proxy === 'object' &&
+    checkShouldUseProxy(parseProxyConfigFromEnv(proxy as Record<string, unknown>, 'http:'), options)
+  )
+    throw new ConnectRefusal(
+      'http.Agent.proxyEnv',
+      'the agent connects to its proxy; rifty has no socket to it',
+    );
+  const refusal = connectRefusal({ noDelay: true, ...options }, { host, port }, false, options);
+  if (refusal) throw refusal;
+  const registration = localServer(port);
+  if (!registration)
+    throw new ConnectRefusal(
+      'net.connect',
+      'no registered local HTTP server; raw TCP sockets are unavailable',
+    );
+  const socket = new DirectSocket(port, registration);
+  if (options.timeout) socket.setTimeout(options.timeout);
+  const listener = args.at(-1);
+  if (typeof listener === 'function') socket.once('connect', listener as never);
+  loopTask(() => {
+    if (socket.destroyed) return;
+    if (!socket.route()) {
+      socket.destroy(connResetException('socket hang up'));
+      return;
+    }
+    socket.connecting = false;
+    socket.emit('connect');
+    socket.emit('ready');
+  });
+  return socket;
 }
 
 export const createConnection = connect;

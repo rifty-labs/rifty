@@ -11,10 +11,11 @@ code: [packages/net/src/http/client.ts, packages/net/src/http/agent.ts, packages
 
 ## Landed subset (ADR-0600)
 
-Direct HTTP to a registered same-realm server via the agent's copied connection options.
+Direct HTTP to a registered same-realm server via `net.connect(options)`.
+The socket holds the registration. `ClientRequest.onSocket` adopts it once.
 IP-literal npm registry, 15 simultaneous requests, cancellation, queue release and original
 archive bytes covered by `http/npm-direct` and Chromium. A hostname with npm's DNS wrapper
-refuses by name. Positional calls and options rebuilt without request identity still refuse.
+refuses by name. Positional calls still refuse. Copied or rebuilt options open independent connections.
 The remaining question covers other transports, lookup and the no-agent branch.
 
 ## Original context
@@ -110,29 +111,13 @@ another address, or any byte written into that socket → loud
 (`connect-options.ts`) as the one rule for both?
 
 Constraints for extending the local path:
-- **Tie to its request, not its address.** 15 parallel npm requests to one
-  registry all ask for the same host:port. A tie by address hands request A's
-  exchange to request B (wrong body, wrong headers, cross-delivery). The tie
-  is checkable at `req.onSocket(socket)` (`client-request.ts`: only the
-  request's own minted exchange is accepted) — the connect call must mint for
-  the request whose `createSocket` is on the stack, and `onSocket` must see
-  that same request.
+- Preserve assignment at `req.onSocket(socket)` across async `connect` and queue
+  replacement. Fifteen parallel requests to one address must keep their own
+  headers and bodies. A used socket cannot serve another request.
 - The placeholder `new net.Socket({ writable: false })` under a finite
   `maxSockets` must construct without connecting.
-- `connect()` is async (`await`ed `once(socket, 'connect')`): the correlation
-  outlives the synchronous `createSocket` frame — a new correlation mechanism:
-  `docs/process/rules/fault-classes.md` §Class-kill inventory before code.
-- The intent rule must survive a later HTTP-speaking virtual socket
-  (`/home/user/rifty-npm-pnpm-research/virtual-socket-prototype.md`) returning
-  real sockets from the same calls: state it as "a connect for an in-flight
-  request to that request's own target", not "a connect returns a fake".
-- **Open, not decided:** `@npmcli/agent`'s connect passes `lookup` (a caching
-  wrapper over `dns.lookup`, `lib/agents.js:108`) and `family: 0`. The base
-  `createConnection` today refuses a set `lookup` for a hostname target
-  (`http.Agent.lookup`; no effect for an IP literal) and treats `family: 0` as
-  no effect. Whether npm's wrapper is "no effect over the transport" (it resolves
-  the same host the transport resolves) or a refusal needs a probe with npm's
-  own call site (matrix row `package/@npmcli/agent` information cells).
+- Keep npm's caching `lookup` wrapper loud on hostnames until it runs faithfully.
+  IP literals skip lookup. `family: 0` has no effect (matrix `direct/lookup`).
 - agent-base's stack-sniffed `protocol` on `https:` (Context): set
   `secureEndpoint`, show a `node:https` frame, or refuse by name.
 

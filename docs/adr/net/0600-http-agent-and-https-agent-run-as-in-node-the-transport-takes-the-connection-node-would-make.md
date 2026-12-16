@@ -56,7 +56,7 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    `http.Agent.createConnection`/`https.Agent.createConnection`. Outside direct local HTTP (below),
    an agent's own connect meets rifty's `net.connect`/`net.Socket`/`req._implicitHeader`, each a
    named refusal. Headers freeze the rewritten `req.path` (origin-form; an absolute form → `http.request.path`). A
-   socket handed in via `req.onSocket` → `http.ClientRequest.onSocket`; an error handed in is the
+   foreign or already used socket handed in via `req.onSocket` → `http.ClientRequest.onSocket`; an error handed in is the
    request's `'error'`, as `onSocketNT`.
 4. **No pool.** A finished exchange leaves the agent's books (`agentRemove`): `freeSockets` stays empty,
    `reusedSocket` `false`, `keepSocketAlive`/`reuseSocket` never called; a queued request gets a fresh
@@ -94,34 +94,31 @@ immediately or later carries the request without notification. A wrapper assigni
 looks identical before assignment (`net/http-agent-connect-intent`). A deferred call to the
 base outside `createSocket` stays refused.
 
-## Agent-owned local HTTP
+## Direct local HTTP
 
-Agent-base 7 copies options and defers `connect` before calling the base `createSocket`.
-The synchronous slot cannot identify that call. Address matching would mix concurrent requests.
-On each claim, including queue replacement, an enumerable symbol on the options carries a
-fresh opaque key into the existing `transportExchange` weak map. The key expires on callback,
-throw or delegation. Delegating creation rotates the key and keeps the callback chain.
-A new `addRequest` supersedes the claim. Only the live claim can assign a socket, once.
-A delegator's callback error still reaches the request. After synchronous assignment,
-Node delivers error and close, then the response and close. Before assignment, the
-connection is returned unused (matrix `direct/handoff`).
-Check ownership before accounting and completion. Failed creation destroys only its
-unassigned direct socket. A synchronous transport refusal after dequeue reaches that
-request. Recheck both limits before passing on the slot. An error listener can take it.
-Guest throws propagate.
+Agent-base 7 defers `connect` before calling the base `createSocket`. A synchronous
+slot cannot identify its request. Matching by address mixes concurrent requests.
+Options can also be copied or reused for another waiter. Leave the request undecided
+until `ClientRequest.onSocket`, as Node does.
 
-An override can dequeue and start another request itself before reporting failure, reusing
-the failed options. An inherited callable data override gets a non-enumerable own
-`createSocket` forwarder. It claims that waiter by request, using the same key lifetime.
-The forwarder looks up the current prototype method at the call. Its identity and ownership
-differ from Node (matrix `direct/override`). Reassignment keeps it non-enumerable.
-Stock methods and getters stay inherited.
+`net.connect(options)` and its alias classify the supplied options and proxy settings.
+A local HTTP server proves readiness. A preview bridge cannot. Bind the socket to that
+registration through connect and dispatch. A rebind fails with `ECONNRESET`. No
+broker or fetch fallback. IP literals skip lookup. A hostname with custom lookup
+refuses. Raw writes refuse even before assignment. The non-writable `net.Socket`
+used to reserve an agent slot connects nowhere.
 
-`net.connect(options)` and its alias classify the actual options at the same boundary as the
-base. Only a local HTTP route can prove readiness. A preview bridge cannot. Hold the registry
-entry through connect and dispatch. No broker or fetch fallback after rebind. Refuse raw writes, other destinations
-and unsupported options at the call. IP literals skip lookup as in Node. A hostname with a
-custom lookup still refuses. The non-writable `net.Socket` used for pending slots connects nowhere.
+The request accepts its base exchange or adopts an unused direct socket once.
+The same check runs before agent accounting. The request supplies method, headers
+and body. The socket selects the registered server. An unreturned socket stays
+with its creator. An unsupported socket fails through the request error path.
+A delegator's callback error after assignment gives error and close, then response
+and close. Before assignment the connection returns unused (matrix `direct/handoff`).
+
+A synchronous local connection refusal after dequeue reaches the waiting request.
+Recheck both limits before handing on the slot. An error listener may have taken it.
+Guest throws propagate. A replacement callback error leaves live waiters queued
+until another release, as in Node.
 
 ## Consequences
 

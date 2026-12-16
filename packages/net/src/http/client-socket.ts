@@ -9,7 +9,7 @@
  * are not known to rifty: `undefined` (compat `http.md`).
  */
 import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
-import { type PortRegistration, portRegistration } from '../port-registrations.ts';
+import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -164,6 +164,11 @@ export class ClientSocket extends EventEmitter {
     deferTask(() => this.destroy());
   }
 
+  /** A request has already bound its body to this exchange. */
+  get used(): boolean {
+    return this.#onWritableEnd !== null;
+  }
+
   /** The request body's end, which `destroySoon` performs. */
   onWritableEnd(end: () => void): void {
     this.#onWritableEnd = end;
@@ -209,14 +214,18 @@ export class ClientSocket extends EventEmitter {
 /** A direct HTTP connect is to one registration, even if the port is rebound before dispatch. */
 export class DirectSocket extends ClientSocket {
   readonly #registration: PortRegistration;
-  constructor(registration: PortRegistration) {
+  readonly #port: number;
+
+  constructor(port: number, registration: PortRegistration) {
     super();
+    this.#port = port;
     this.#registration = registration;
     this.connecting = true;
   }
 
-  ownsPort(port: number): boolean {
-    return portRegistration(port) === this.#registration;
+  route() {
+    if (registrations.get(this.#port) !== this.#registration) return;
+    return { kind: 'local' as const, port: this.#port };
   }
 
   write(..._args: unknown[]): never {

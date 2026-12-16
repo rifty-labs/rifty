@@ -63,13 +63,6 @@ function noPool(node: string): string {
 
 const RULES: readonly Rule[] = [
   {
-    match: /^request\/loopback\/direct\/override$/,
-    verdict: 'declared',
-    why: 'Inherited createSocket overrides have a non-enumerable own forwarder for agent-claimed waiters (ADR-0600).',
-    rifty: (node) =>
-      node.replace(/^false false 0 false true false /, 'false false 0 true false false '),
-  },
-  {
     match: /^request\/loopback\/proxy-owner\/(wrapped|inherited|getter|noHeaders)$/,
     verdict: 'declared',
     why: 'The request exposes the same proxy state. Only the proxy connection is refused.',

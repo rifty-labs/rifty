@@ -1,5 +1,3 @@
-import { type PortRegistration, portRegistration } from '../port-registrations.ts';
-
 /** Loopback hosts: the realm's port registry is their whole network (ADR-0180). */
 const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '::1', '[::1]']);
 
@@ -22,32 +20,4 @@ export function isLoopbackHost(hostname: string): boolean {
     }
   }
   return /^127(\.\d{1,3}){3}$/.test(lower);
-}
-
-type ClientRoute =
-  | { kind: 'local'; port: number; registration: PortRegistration }
-  | { kind: 'refused'; address: string; port: number }
-  | { kind: 'fetch' };
-
-/**
- * Route an outgoing client request. `http:` + loopback host: a registered port
- * dispatches in-process; an unregistered one is a dead end (the registry is the
- * realm's whole network namespace), surfaced as Node-shaped `ECONNREFUSED`
- * instead of leaking to the host machine's real loopback. Anything else
- * (external hosts, `https:`) keeps real `fetch` egress.
- */
-export function routeClientRequest(url: string): ClientRoute {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch {
-    return { kind: 'fetch' };
-  }
-  if (parsed.protocol !== 'http:' || !isLoopbackHost(parsed.hostname)) return { kind: 'fetch' };
-  const port = parsed.port === '' ? 80 : Number(parsed.port);
-  if (!Number.isInteger(port)) return { kind: 'fetch' };
-  const registration = portRegistration(port);
-  if (registration) return { kind: 'local', port, registration };
-  const address = parsed.hostname.includes(':') ? '::1' : '127.0.0.1';
-  return { kind: 'refused', address, port };
 }

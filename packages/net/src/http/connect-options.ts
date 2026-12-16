@@ -15,6 +15,9 @@ import {
 import { isIP } from '../ip-address.ts';
 import { invalidArgType, nodeError, outOfRange, received } from './client-headers.ts';
 
+// A synchronous transport refusal after dequeue belongs to the waiter. Guest throws propagate.
+export class ConnectRefusal extends NotImplementedError {}
+
 type Options = Record<string, unknown>;
 type Target = { readonly host: string; readonly port: number };
 /** Read by: `net` the http socket only; `tls` an https agent's `tls.connect`; `ctx` its `createSecureContext` (skipped for a `secureContext`); `both`. */
@@ -513,5 +516,5 @@ export function connectRefusal(
           : fetchTls
             ? 'the page fetch performs its own validated TLS'
             : 'the transport owns the connection and cannot apply it';
-  return new NotImplementedError(name, hint);
+  return new ConnectRefusal(name, hint);
 }

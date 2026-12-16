@@ -5,7 +5,6 @@
  * Node's parser is named where it happens.
  */
 import { deferTick } from '@riftydev/io';
-import type { AgentInstance } from './agent.ts';
 import type { ClientRequest } from './client-request.ts';
 import { type ClientSocket, loopTask } from './client-socket.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
@@ -21,20 +20,16 @@ export const kAgentTimeout = Symbol('kAgentTimeout');
  */
 export interface TransportExchange {
   readonly readEnv: (() => Record<string, string | undefined>) | undefined;
-  claim?: { key: symbol; agent: AgentInstance; refusal?: Error } | undefined;
-  readonly url: string;
-  socket(): ClientSocket | null;
   readonly host: string;
   readonly port: number;
+  socketError(socket: unknown): Error | undefined;
   mint(
     timeout: number | undefined,
     refusal: Error | undefined,
     tls: boolean,
-    socket?: ClientSocket,
   ): { socket: ClientSocket; refusal: Error | undefined };
 }
-export const transportExchange: WeakMap<object | symbol, TransportExchange> =
-  /* @__PURE__ */ new WeakMap();
+export const transportExchange: WeakMap<object, TransportExchange> = /* @__PURE__ */ new WeakMap();
 
 /** Node `ConnResetException`. */
 export function connResetException(message: string): Error {

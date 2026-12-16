@@ -42,6 +42,7 @@ import {
 } from './client-headers.ts';
 import {
   ClientSocket,
+  DirectSocket,
   assertKeepAlive,
   assertNoDelay,
   closedByPeer,
@@ -272,19 +273,15 @@ export class ClientRequest extends EventEmitter {
     const { host, port } = init.agent.options as { host: string; port: number };
     transportExchange.set(this, {
       readEnv: init.readEnv,
-      url: init.url,
-      socket: () => this.#minted,
       host,
       port: Number(port),
-      mint: (t, refusal, tls, socket) => this.#mint(t, refusal, tls, socket),
+      socketError: (socket) => this.#socketError(socket),
+      mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
     });
     agent.addRequest(this as unknown as AgentRequest, init.agent.options);
   }
 
-  /**
-   * rifty: the agent's base `createConnection` takes the request's own exchange
-   * (`agent.ts`); one per request. A `refusal` is its connect error, as Node's socket reports one.
-   */
+  /** Bind exactly one transport exchange, from base creation or a direct socket. */
   #mint(
     timeout: number | undefined,
     given: Error | undefined,
@@ -315,31 +312,36 @@ export class ClientRequest extends EventEmitter {
     return { socket, refusal };
   }
 
-  /** `_http_client.js:968`: the agent hands the request its socket — only its own exchange here. */
+  #socketError(socket: unknown): Error | undefined {
+    if (socket instanceof DirectSocket) {
+      const local = this.protocol === 'http:' && isLoopbackHost(this.host);
+      if (local && !this.#minted && !socket.used && !socket.destroyed) return;
+    } else if (socket && socket === this.#minted) return;
+    return socketRefusal('onSocket', 'expected the request exchange or an unused local socket');
+  }
+
+  /** `_http_client.js:968`: accept a direct connection once, at assignment. */
   onSocket(socket: unknown, err?: unknown): void {
-    if (err) {
-      // `onSocketNT`'s error branch (`:981`): the agent could not create one.
-      deferTick(() => {
-        this.destroyed = true;
-        const close = (reason?: Error): void => {
-          this.emit('error', reason ?? err);
-          this._closed = true;
-          this.emit('close');
-        };
-        if (socket) {
-          const stream = socket as EventEmitter & { destroy(error: unknown): EventEmitter };
-          finished(stream.destroy(err), close);
-        } else close();
-      });
-      return;
+    if (!err) {
+      if (socket instanceof DirectSocket && socket === this.#minted) return;
+      const refusal = this.#socketError(socket);
+      if (refusal) return void this.onSocket(undefined, refusal);
+      if (socket instanceof DirectSocket) this.#mint(undefined, undefined, false, socket);
+      return void onSocket(this, socket as ClientSocket);
     }
-    if (socket !== this.#minted || socket === null) {
-      throw new NotImplementedError(
-        'http.ClientRequest.onSocket',
-        'rifty has no socket layer: a request rides its own transport exchange, not a socket the agent supplies',
-      );
-    }
-    onSocket(this, socket as ClientSocket);
+    // `onSocketNT`'s error branch (`:981`): the agent could not create one.
+    deferTick(() => {
+      this.destroyed = true;
+      const close = (reason?: Error): void => {
+        this.emit('error', reason ?? err);
+        this._closed = true;
+        this.emit('close');
+      };
+      if (socket && !(socket instanceof DirectSocket)) {
+        const stream = socket as EventEmitter & { destroy(error: unknown): EventEmitter };
+        finished(stream.destroy(err), close);
+      } else close();
+    });
   }
 
   /**
