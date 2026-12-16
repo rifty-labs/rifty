@@ -11,9 +11,8 @@ async function buildWorkerBundle(): Promise<string> {
     import { installAbortSignalPatch } from ${JSON.stringify(resolve(root, 'packages/io/src/abort-signal-patch.ts'))};
     import { abortSignalEngineFacts } from ${JSON.stringify(resolve(root, 'tests/browser-unit/fixtures/abort-signal-engine-facts.ts'))};
     import { primordials } from ${JSON.stringify(resolve(root, 'packages/io/src/primordials/node-primordials.ts'))};
-    import { coreBindings, createNodeStreamCore } from ${JSON.stringify(resolve(root, 'packages/io/src/streams/node/index.ts'))};
     import { MemoryFsSync, setSyncMirror } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-sync-mirror.ts'))};
-    import { ensureRuntimeJsBuiltinsRegistered } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/index.ts'))};
+    import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/index.ts'))};
     import fs from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs.ts'))};
     import { FileHandle } from ${JSON.stringify(resolve(root, 'packages/runtime-js/src/builtins/fs-filehandle.ts'))};
 
@@ -57,16 +56,7 @@ async function buildWorkerBundle(): Promise<string> {
         await fh[kAsyncDispose]();
         const fhClosed = fh.fd === -1;
 
-        const bindings = coreBindings();
-        const fakeProcess = {
-          emitWarning() {},
-          nextTick: (fn, ...args) => queueMicrotask(() => fn(...args)),
-          platform: 'linux',
-          stdout: {},
-          stderr: {},
-        };
-        const core = createNodeStreamCore(bindings.internalBinding, bindings.bind, fakeProcess);
-        const stream = core('stream');
+        const stream = loadBuiltin('stream');
         // 108 has no AbortSignal.any. A Request and a plain target must both
         // keep observing the mapper's signal once the map has finished.
         const source = new AbortController();

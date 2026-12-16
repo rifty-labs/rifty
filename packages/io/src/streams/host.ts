@@ -77,9 +77,15 @@ export function selectRootStreams(stream: Core): void {
 }
 
 /** Host web streams have no Node-internal closed promise. Keep the public refusal. */
-function guardWebStreams(core: Core): void {
-  const isWeb = (value: unknown) =>
-    value instanceof ReadableStream || value instanceof WritableStream;
+function guardWebStreams(core: Core, bindings: ReturnType<typeof coreBindings>): void {
+  const { isReadableStream } = bindings.bind('internal/webstreams/readablestream') as {
+    isReadableStream(value: unknown): boolean;
+  };
+  const { isWritableStream } = bindings.bind('internal/webstreams/writablestream') as {
+    isWritableStream(value: unknown): boolean;
+  };
+  const { CompressionStream, DecompressionStream, TransformStream } = globalThis;
+  const isWeb = (value: unknown) => isReadableStream(value) || isWritableStream(value);
   const compression = (value: unknown) =>
     (typeof CompressionStream === 'function' && value instanceof CompressionStream) ||
     (typeof DecompressionStream === 'function' && value instanceof DecompressionStream);
@@ -97,19 +103,16 @@ function guardWebStreams(core: Core): void {
       const fn = api[name] as (...args: unknown[]) => unknown;
       (api as Namespace)[name] = new Proxy(fn, {
         apply(target, receiver, args) {
-          const stages =
-            name === 'finished'
-              ? [args[0]]
-              : Array.isArray(args[0]) && args.length <= (api === core ? 2 : 1)
-                ? args[0]
-                : args;
-          if (
-            stages.some(
-              (stage: unknown) =>
-                isWeb(stage) ||
-                (name === 'pipeline' && (stage instanceof TransformStream || compression(stage))),
-            )
-          ) {
+          const webStage = (stage: unknown) =>
+            isWeb(stage) || stage instanceof TransformStream || compression(stage);
+          // pipeline([stages], callback) and promises.pipeline([stages], options)
+          // unwrap a stage array. An iterable followed by a sink stays a source.
+          const array =
+            Array.isArray(args[0]) &&
+            (args.length === 1 || (args.length === 2 && (api === core || !webStage(args[1]))));
+          const refused =
+            name === 'finished' ? isWeb(args[0]) : (array ? args[0] : args).some(webStage);
+          if (refused) {
             const error = new NotImplementedError(`stream.${name}.webStream`);
             if (api === core) throw error;
             return Promise.reject(error);
@@ -139,6 +142,6 @@ export function createHostStreams(
   };
   const load = createNodeStreamCore(bindings.internalBinding, bind, process);
   const stream = load('stream') as Core;
-  guardWebStreams(stream);
+  guardWebStreams(stream, bindings);
   return { stream, classes: load('internal/fs/streams') as Namespace };
 }

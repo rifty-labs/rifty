@@ -1,6 +1,7 @@
 import {
   createHostStreams,
   installAbortSignalPatch,
+  primordials,
   registerBuiltin,
   selectRootStreams,
 } from '@riftydev/io';
@@ -11,7 +12,16 @@ import { installOutputStreams } from './process-stdio-writer.ts';
 type Namespace = Record<string, unknown>;
 type ProcessStreams = ReturnType<typeof createHostStreams>['stream'];
 type Class = new (path: unknown, options?: unknown) => object;
-const cores = new WeakMap<object, { stream: ProcessStreams; fs: Namespace }>();
+const cores = new primordials.SafeWeakMap<
+  object,
+  {
+    stream: ProcessStreams;
+    fs: Namespace;
+    descriptors: PropertyDescriptorMap;
+    Duplex: ProcessStreams['Duplex'];
+    Writable: ProcessStreams['Writable'];
+  }
+>();
 
 /** The live fs receiver must survive a detached method read by internal/fs/streams. */
 function streamsFs(fs: Namespace) {
@@ -77,8 +87,9 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
       return new WriteStream(path, options);
     },
   };
-  Object.defineProperties(fs, Object.getOwnPropertyDescriptors(accessors));
-  const core = { stream, fs };
+  const descriptors = Object.getOwnPropertyDescriptors(accessors);
+  if (invoke) Object.defineProperties(fs, descriptors);
+  const core = { stream, fs, descriptors, Duplex: stream.Duplex, Writable: stream.Writable };
   cores.set(process, core);
   installOutputStreams(process, stream.Duplex);
   installInputStream(process, stream.Duplex);
@@ -88,7 +99,8 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
 let selected: object | undefined;
 export function installRootStreams(process: object) {
   if (selected === process) return;
-  const { stream } = processStreams(process);
+  const { stream, fs, descriptors } = processStreams(process);
+  Object.defineProperties(fs, descriptors);
   selectRootStreams(stream);
   registerBuiltin('stream', () => stream);
   registerBuiltin('stream/promises', () => stream.promises);

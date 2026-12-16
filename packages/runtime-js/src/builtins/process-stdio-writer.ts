@@ -184,6 +184,21 @@ export function makeDefaultStdioWriter(
   );
 }
 
+/** Node internal/bootstrap/switches/is_main_thread.js dummyDestroy. A pipeline
+ * can end stdio. Its descriptor stays open for later writes. */
+export function stdioDestroy(process: object) {
+  return function destroy(
+    this: { _undestroy(): void; _writableState: { emitClose: boolean }; emit(name: string): void },
+    error: Error | null,
+    done: WriteCallback,
+  ) {
+    done(error);
+    this._undestroy();
+    if (!this._writableState.emitClose)
+      (process as { nextTick(fn: () => void): void }).nextTick(() => this.emit('close'));
+  };
+}
+
 /** Preserve the transport descriptor and TTY settings. Duplex owns buffering and callbacks. */
 export function installOutputStreams(process: object, DuplexClass: typeof Duplex): void {
   const target = process as { stdout: NodeStdioWriter; stderr: NodeStdioWriter };
@@ -207,11 +222,7 @@ export function installOutputStreams(process: object, DuplexClass: typeof Duplex
         }
         done();
       },
-      destroy(this: { _undestroy(): void }, error: Error | null, done: WriteCallback) {
-        done(error);
-        this._undestroy();
-        (process as { nextTick(fn: () => void): void }).nextTick(() => stream.emit('close'));
-      },
+      destroy: stdioDestroy(process),
     } as unknown as ConstructorParameters<typeof DuplexClass>[0]) as unknown as NodeStdioWriter;
     Object.defineProperty(stream, OUTPUT_FD, { value: descriptor });
     stream.fd = writer.fd;

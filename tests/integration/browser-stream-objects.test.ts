@@ -140,15 +140,15 @@ const INPROC_OTHERS: Readonly<
 > = {
   'process.stdout': {
     entries: ['process stdout'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'process.stderr': {
     entries: ['process stderr'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'process.stdin': {
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'crypto.Hash': {
     entries: ['crypto Hash', "crypto.createHash('sha256')"],
@@ -160,11 +160,11 @@ const INPROC_OTHERS: Readonly<
   },
   'fs.ReadStream': {
     entries: ['fs ReadStream', 'fs FileReadStream', 'fs.createReadStream()'],
-    owner: 'PR-7 (9r fs-read-stream-node-source)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'fs.WriteStream': {
     entries: ['fs WriteStream', 'fs FileWriteStream', 'fs.createWriteStream()'],
-    owner: 'PR-7 (9w fs-write-stream-node-source)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'http.ServerResponse': {
     entries: ['http ServerResponse', 'http.createServer() res'],
@@ -233,11 +233,11 @@ const INPROC_OTHERS: Readonly<
   },
   'child.process.stdout (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stdout"],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'child.process.stderr (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stderr"],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
 };
 

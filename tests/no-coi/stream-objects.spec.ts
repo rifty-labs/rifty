@@ -50,22 +50,19 @@ const SDK_CORE_PLAN_COMMAND =
   'GENERATE_CORE_PLAN=1 pnpm exec playwright test --config playwright.no-coi.config.ts --project=chromium tests/no-coi/stream-objects.spec.ts';
 
 const SDK_EXCLUDED_CORE_OBJECTS = [
-  'child.stdin (no-coi-child-process) (`no-coi-child-process.ts` — classified `core`, `new Writable`)',
+  'child.stdin (no-coi-child-process) (`no-coi-child-process.ts` — classified `core`, `Duplex`)',
   'http.IncomingMessage / IncomingMessageFromFetch / zlib.Gzip (classified `core`)',
 ] as const;
 
 const SDK_OP_OWNERS: Readonly<Record<string, string>> = {
-  'process.stdout (SDK)':
-    'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)',
-  'process.stderr (SDK)':
-    'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)',
+  'process.stdout (SDK)': 'runtime-js/stream-core-node-sources',
+  'process.stderr (SDK)': 'runtime-js/stream-core-node-sources',
   'stream/web.ReadableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.WritableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.TransformStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.CompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.DecompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'child.stdin (no-coi-child-process)':
-    'PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)',
+  'child.stdin (no-coi-child-process)': 'runtime-js/stream-core-node-sources',
 };
 
 /**

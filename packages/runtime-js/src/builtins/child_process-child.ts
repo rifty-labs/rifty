@@ -126,7 +126,6 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     for (const pipe of pipes) {
-      pipe.once('end', () => pipe.destroy());
       pipe.once('close', settle);
     }
     const exit = (code: unknown, signal: unknown): void => {
@@ -329,7 +328,6 @@ export function failedSpawn(
     const stream = new Readable({ read() {}, autoDestroy: false } as ConstructorParameters<
       typeof Readable
     >[0]);
-    stream.push(null);
     return stream;
   };
   // A pipe no process reads: a write stays pending (`false`) until stdin is destroyed.
@@ -388,7 +386,11 @@ export function failedSpawn(
     child.exitCode = errno;
     child.emit('error', error);
     if (pipes.length === 0) close();
-    else for (const stream of [stdout, stderr]) stream?.resume();
+    else
+      for (const stream of [stdout, stderr]) {
+        stream?.push(null);
+        stream?.resume();
+      }
   });
   return child as unknown as ChildProcess;
 }

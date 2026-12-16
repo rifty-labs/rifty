@@ -69,3 +69,40 @@ it('each same-realm loader owns both stream modules, stdio and HWM state', async
     root.owner,
   ]).toEqual([65536, 16, undefined]);
 });
+
+it('refuses reverse writes without wedging stream teardown or losing child output', async () => {
+  writeFileSync('/output.cjs', 'process.stdout.write("ok");process.stderr.write("diagnostic");');
+  const child = spawn('node', ['/output.cjs']);
+  const closed = new Promise((resolve) => child.once('close', resolve));
+  const output = [child.stdout, child.stderr].map((pipe) => {
+    const stream = pipe as unknown as import('node:stream').Duplex;
+    const text: string[] = [];
+    stream.on('data', (chunk) => text.push(String(chunk)));
+    const refusal = expect.objectContaining({ feature: 'child_process.output.reverseWrite' });
+    expect(() => stream.write('x')).toThrow(refusal);
+    expect(() => stream.write('y')).toThrow(refusal);
+    expect(() => stream.end('z')).toThrow(refusal);
+    return text;
+  });
+  expect(await closed).toBe(0);
+  expect(output).toEqual([['ok'], ['diagnostic']]);
+});
+
+it('restores fs constructors and factories along with the previous process core', async () => {
+  const { installRootStreams } = await import('./process-streams.ts');
+  const { NodeProcess, riftyProcess } = await import('./process.ts');
+  const fs = loadBuiltin('fs') as unknown as typeof import('node:fs');
+  const stream = loadBuiltin('stream');
+  const initial = [fs.ReadStream, fs.WriteStream, fs.createReadStream, fs.createWriteStream];
+  try {
+    installRootStreams(new NodeProcess());
+    expect(fs.ReadStream).not.toBe(initial[0]);
+    expect(loadBuiltin('stream')).not.toBe(stream);
+  } finally {
+    installRootStreams(riftyProcess);
+  }
+  expect(loadBuiltin('stream')).toBe(stream);
+  expect([fs.ReadStream, fs.WriteStream, fs.createReadStream, fs.createWriteStream]).toEqual(
+    initial,
+  );
+});

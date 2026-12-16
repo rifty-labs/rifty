@@ -1,5 +1,15 @@
-import { EventEmitter, Readable, type Writable, retireEventEmitterListeners } from '@riftydev/io';
-import { type ProcessHandle, bindPortAsWritable, globalProcessManager } from '@riftydev/kernel';
+import {
+  EventEmitter,
+  type Readable,
+  type Writable,
+  retireEventEmitterListeners,
+} from '@riftydev/io';
+import {
+  type ProcessHandle,
+  bindPortAsWritable,
+  createChildOutput,
+  globalProcessManager,
+} from '@riftydev/kernel';
 import {
   type SpawnWorkerChildOptions,
   activeChildProcessContext,
@@ -55,8 +65,8 @@ export function spawnNoCoiChild(
   inbound.on('send', (payload) => control.port1.postMessage({ kind: 'ipc:message', payload }));
   inbound.on('disconnect-request', () => control.port1.postMessage({ kind: 'ipc:disconnect' }));
   inbound.on('signal', (signal) => control.port1.postMessage({ kind: 'control:signal', signal }));
-  const stdout = new Readable({ read() {} });
-  const stderr = new Readable({ read() {} });
+  const stdout = createChildOutput();
+  const stderr = createChildOutput();
   const stdin = bindPortAsWritable(input.port1);
   const handle: ProcessHandle = (() => {
     try {

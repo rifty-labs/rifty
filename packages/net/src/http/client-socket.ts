@@ -148,7 +148,7 @@ export class ClientSocket extends EventEmitter {
       this.#error = err;
       responseTick(() => this.emit('error', err));
     }
-    closePhase(() => this.emit('close', err !== undefined));
+    closePhase(() => responseTick(() => this.emit('close', err !== undefined)));
     return this;
   }
 
@@ -174,8 +174,10 @@ export class ClientSocket extends EventEmitter {
   peerEnded(): void {
     if (this.destroyed || !this.readable) return;
     this.readable = false;
-    this.emit('end');
-    this.destroySoon();
+    responseTick(() => {
+      this.emit('end');
+      this.destroySoon();
+    });
   }
 
   /**
@@ -185,7 +187,7 @@ export class ClientSocket extends EventEmitter {
    * cells `mid-body/res.destroy()`).
    */
   finished(cb: (err: Error | null) => void): void {
-    deferTick(() => cb(this.#error));
+    responseTick(() => cb(this.#error));
   }
 
   /** Bytes moved for the request: restart the idle timer. */
