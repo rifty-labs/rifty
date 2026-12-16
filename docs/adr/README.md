@@ -527,6 +527,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
 | 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
 | 0464 §4 `http.Agent` call-shape gap and construction ceiling | 0600 / note 2026-12-11 (§Corrections) | `http.Agent` is Node's: callable, constructs, carries a request over the transport |

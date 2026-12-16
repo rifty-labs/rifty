@@ -1,9 +1,9 @@
 ---
 area: net
 status: draft
-title: rifty's http objects miss Node's stream lifecycle — ServerResponse has no 'close' on a client abort and no destroy()
+title: HTTP stream lifecycle gaps on requests and sockets
 created: 2026-11-29
-why: ServerResponse, the request sockets and the upgrade sockets are hand-written EventEmitters (ClientRequest too, by its class chain); code that waits for their 'close' (on-finished, Express, proxies) never hears back, a server res.destroy() throws TypeError, and Node's stream functions on them hang or throw
+why: Request and upgrade sockets miss terminal events needed by Express and proxies. Outgoing HTTP objects lack the Stream class chain.
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, docs/backlog/epics/node-streams-as-in-node/map.md]
 code: [packages/net/src/http/response.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts]
 ---
@@ -42,8 +42,72 @@ The client request's missing Writable/Stream members (`closed`, `cork`, `errored
 PR-1 browser stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts`,
 in-process vs live Node v24.16.0):
 - `http.createServer() res.socket` is `undefined` (`ServerResponse` has no `.socket` property; Node: `net.Socket` === `req.socket`).
-- `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) on `main` today (Node: `cb null`).
+- `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) at PR-1 (Node: `cb null`).
 - Under Node's generated stream core (`8a`) over unchanged `main` objects: `WebSocketUpgradeSocket` hits 6 `false success` cells and `WebSocketClientSocket` hits 1 `hang` + 5 `false success` cells (due to their partial `_readableState`/`_writableState` objects); `req.socket` (`PortRegistrySocket`) loses 3 cells (`finished`, `pipelineFrom`, `writableToWeb`) and `clientRes.socket` (`ClientSocket`) loses 4 cells (`finished`, `pipelineFrom`, `addAbortSignal`, `writableToWeb`) to `ERR_INVALID_ARG_TYPE`; `ServerResponse` and `ClientRequest` lose `pairWritable` (and `ClientRequest` loses `pairWrite`) for lacking `writable: true`.
+
+2026-12-16 — response subset for the 8c-b switch. Local disconnect, `res.destroy()`,
+`addAbortSignal(signal, res)`, `pipe(res)` close and `pairWrite` now covered by
+`g-http*` and the stream-object matrix. The server now discards unread GET and POST
+bodies on finish. `finished(req.socket)`, `finished(clientRes.socket)` and
+`addAbortSignal(signal, req.socket)` throw `ERR_INVALID_ARG_TYPE` on the
+generated core. The missing `res.socket`, class chain and socket rows remain here.
+
+Post-header reset (`tests/integration/browser-stream-objects/pipe-lifecycle.cjs`).
+On a streaming POST with the reply already started, server `res.destroy()`
+aborts the reply and releases the socket. Node v24.16.0 also emits `ECONNRESET`
+on the client request. The fetch body failure takes the FIN path through
+`socketOnEnd` so only the reply reports the error. A paused
+upload buffers a whole incoming chunk (262144 bytes in the probe, Node 130971
+on Linux). Exact kernel buffering varies. Abort and close wait for resume
+or a reply. A reply attempted after the fetch signal aborts fails at once.
+Node can accept an initial write into the kernel before discovering the reset
+(64 KiB succeeded on Linux). Both fail a longer pipeline with
+`ERR_STREAM_PREMATURE_CLOSE` (see `response.cjs`, parked upload).
+
+Paused upload boundary (2026-12-16, Node v24.16.0 loopback). A handler
+pauses an unanswered POST. The client writes four 16 KiB chunks, ends
+with one more byte in the same turn, then disconnects while paused.
+Both Content-Length 65537 and chunked gave the same result.
+
+| Before resume | Node | rifty (also main 650a7269c) |
+|---|---|---|
+| Buffered bytes and `req.complete` | 65537, true | 65536, false |
+| Server on client disconnect | `aborted`, response `close`, request `error ECONNRESET`, request `close` | no `aborted` or `close` on request or response |
+
+The last byte is still queued in the web stream. A speculative read could
+take an arbitrarily large next chunk. With the suffix sent after the first
+65536 bytes have filled the buffer, both runtimes wait for demand and
+then deliver every byte (`response.cjs`, `heldSuffix`). With all bytes in
+the message, both observe disconnect during pause. On a 65535-byte POST
+the client error preceded server `aborted` on Node and followed it here.
+The event order within each endpoint agrees.
+
+Unanswered reply after server shutdown (2026-12-16, Node v24.16.0).
+Pause a 65535-byte POST, register only terminal listeners, call
+`server.close()`, drop the server, collect garbage and disconnect the
+client. Node's connection keeps the server alive through request
+`aborted`, response `close`, request `error ECONNRESET` and request
+`close`. Here `close()` unregisters the port immediately. Once the
+server is collected the exchange can disappear without any of those
+events, leaving dispatch pending. Retire with a server shutdown that
+waits for open exchanges. The listening-server control is
+`tests/integration/browser-stream-objects/request-lifetime.mjs`.
+
+Unfinished upload after a normal early reply (also main 650a7269c).
+Dispatch a streaming POST, reply without reading it and leave the body
+open. After response close, abort only the fetch Request's signal.
+The pending read keeps the body locked. Throwing synchronously from
+the handler also leaves the reader locked until a transport abort.
+Retire when transport cancellation unlocks the reader exactly once.
+Node v24.16.0 emitted no server request `aborted` after the early
+reply on loopback. Reader cleanup must preserve that event sequence.
+
+Three `ServerResponse` differences from Node v24.16.0 remain. Shadowing
+a two-byte `Uint8Array`'s `length` with 1 throws `RangeError` here and
+3 adds a zero byte. Node sends both bytes unchanged. A boxed
+`Object('hex')` encoding works here but Node throws `ERR_UNKNOWN_ENCODING`.
+After `res.destroy(); res.write('x', cb)`, an unread request emits
+`aborted` before `cb(ERR_STREAM_DESTROYED)` here and after it on Node.
 
 ## Next
 

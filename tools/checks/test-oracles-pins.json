@@ -71,11 +71,6 @@
       "cross-realm preview port — SSE ceiling (ADR-0048) › fails loud for an unending non-SSE body even while chunks keep arriving ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/feed'))).then((r) => ({ kind: 'response' as const, r})), delay(500).then(() => ({ kind: 'pending' as const }))]) ⟨500 ms⟩",
       "cross-realm preview port — SSE ceiling (ADR-0048) › refuses to drain an unending text/event-stream body → fast 502 naming the ceiling (no silent hang) ⟫ await Promise.race([Promise.resolve(handler(new Request('http://preview.local/events'))).then((r) => ({ kind: 'response' as const, r})), delay(300).then(() => ({ kind: 'pending' as const }))]) ⟨300 ms⟩"
     ],
-    "packages/net/src/http/response.test.ts": [
-      "ServerResponse — Node-style 'drain' (F05-T3, Q-2026-05-30-102) › does NOT emit drain when no write was backpressured ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩",
-      "ServerResponse — Node-style 'drain' (F05-T3, Q-2026-05-30-102) › emits drain after a backpressured write resolves on pull() ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩",
-      "ServerResponse — backpressure (Item 5) › pauses write() when desiredSize <= 0 and resumes on pull() ⟫ await new Promise<void>((r) => setTimeout(r, 20)) ⟨20 ms⟩"
-    ],
     "packages/net/src/http/server.test.ts": [
       "HttpServer — WebSocket upgrade bridge › accepts a remapped open frame whose URL keeps the page-origin port (ADR-0189) ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",
       "HttpServer — WebSocket upgrade bridge › runs the real ws package in { server } mode over the bridge ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩",

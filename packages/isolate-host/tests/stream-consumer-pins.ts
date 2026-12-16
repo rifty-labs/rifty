@@ -196,20 +196,11 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-http-abort': {
       outcome: {
         stdout:
-          'server req: addAbortSignal then abort: o => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nserver req: addAbortSignal then abort: client => 200 still open\nrunner rejected => Not implemented: http.IncomingMessage.socket.destroy (the per-request port-registry view cannot tear down its shared fetch/preview transport)\n',
+          'server req: addAbortSignal then abort: o => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nserver req: addAbortSignal then abort: client => error ECONNRESET\nserver req.socket: addAbortSignal then abort: o => addAbortSignal threw ERR_INVALID_ARG_TYPE\nserver req.socket: addAbortSignal then abort: client => 200 not aborted\nserver res: addAbortSignal then abort: o => after abort destroyed=true, close destroyed=true\nserver res: addAbortSignal then abort: client => error ECONNRESET\nClientRequest: addAbortSignal then abort: req => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nClientRequest: addAbortSignal then abort: server => req close\nserver.close(): cb => args=0\ntail => done\n',
       },
       rows: {
-        'ClientRequest: addAbortSignal then abort: req': 'net/http-objects-stream-lifecycle',
-        'ClientRequest: addAbortSignal then abort: server': 'net/http-objects-stream-lifecycle',
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'runner rejected': 'net/http-objects-stream-lifecycle',
         'server req.socket: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
         'server req.socket: addAbortSignal then abort: o': 'net/http-objects-stream-lifecycle',
-        'server req: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
-        'server res: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
-        'server res: addAbortSignal then abort: o': 'net/http-objects-stream-lifecycle',
-        'server.close(): cb': 'net/http-objects-stream-lifecycle',
-        tail: 'net/http-objects-stream-lifecycle',
       },
     },
     'g-web-streams': {
@@ -922,7 +913,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'server req: chain, finished: chain => Stream:false Readable:true Writable:false isReadable:true isWritable:null\nserver req: chain, finished: events => (none)\nserver req: chain, finished: client => 200 ok chunks string\nserver req: chain, finished: TIMEOUT => 3000 ms, no finished cb\nserver req.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nserver req.socket: chain, finished: events => (none)\nserver req.socket: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: TIMEOUT => 3000 ms, no finished cb\nserver res: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nserver res: chain, finished: events => finish, finished cb args=0\nserver res: chain, finished: client => 200 ok chunks string\nReadable.from(req): values => "posted" chunks Buffer\nReadable.from(req): client => 200 read chunks string\ncompose(res): compose => threw ERR_INVALID_ARG_TYPE\ncompose(res): client => 200 direct chunks string\nReadable.from(res) on the server: from => threw TypeError:Readable.from: the "iterable" argument must implement Symbol.iterator or Symbol.asyncIterator\nReadable.from(res) on the server: client => 200 ok chunks string\npipeline(Readable.from, res): cb => args=2 undefined undefined\npipeline(Readable.from, res): client => 200 abc chunks string\npipeline(Readable.from, res): order => cb < client end\nReadable.pipe(res): res => finish\nReadable.pipe(res): client => 200 xy chunks string\nReadable.pipe(res): TIMEOUT => 3000 ms, no res close\npipeline(req, sink) of a small POST body: cb => args=2 undefined undefined body="hello" chunks Buffer\npipeline(req, sink) of a small POST body: client => 200 got chunks string\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: held => sink holds <=256 KiB: true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced => >=1: true, <1000: true, count 12\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb => args=2 undefined undefined bytes=16384000 same=true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: client => 200 got\nClientRequest: chain, pipeline(Readable.from, req), finished(req): chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nClientRequest: chain, pipeline(Readable.from, req), finished(req): req => finish, finished cb args=0, pipeline cb args=2 undefined undefined, close\nClientRequest: chain, pipeline(Readable.from, req), finished(req): server body => "pq" chunks string\nClientRequest: chain, pipeline(Readable.from, req), finished(req): client => 200 echo\nClientRequest.destroy(err) before end(): req => destroyed=true, error Error:cboom, close\nclient res: chain, finished, pipeline(res, sink): chain => Stream:false Readable:true Writable:false isReadable:true isWritable:null\nclient res: chain, finished, pipeline(res, sink): res => end, finished cb args=0, pipeline cb args=2 undefined undefined, close\nclient res: chain, finished, pipeline(res, sink): body => "body!" chunks Buffer\nclient res.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nclient res.socket: chain, finished: socket => close, finished cb args=0\nReadable.from(client res): values => "v1v2" chunks Buffer\nclient res.destroy() mid-body: client res => data first, close destroyed=true\nclient res.destroy() mid-body: server res => (none)\nclient res.destroy() mid-body: TIMEOUT => 3000 ms, no server close\nReadable.pipe(res) of an unread response, then read: paused => 1<=reads<=700 true\nReadable.pipe(res) of an unread response, then read: reads => count 8\nReadable.pipe(res) of an unread response, then read: read => bytes=16384000 of 16384000 same=true\nnew Readable().wrap(client res): values => "w1w2" chunks Buffer\nstream/consumers text(req), for await over client res: text => "consumed"\nstream/consumers text(req), for await over client res: for await => "f1f2" chunks Buffer\nserver.close(): cb => args=0\ntail => done\n',
+          'server req: chain, finished: chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nserver req: chain, finished: events => end, close, finished cb args=0\nserver req: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:false isWritable:false\nserver req.socket: chain, finished: events => finished threw ERR_INVALID_ARG_TYPE\nserver req.socket: chain, finished: client => 200 ok chunks string\nserver res: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nserver res: chain, finished: events => finish, close, finished cb args=0\nserver res: chain, finished: client => 200 ok chunks string\nReadable.from(req): values => "posted" chunks Buffer\nReadable.from(req): client => 200 read chunks string\ncompose(res): compose => error ERR_STREAM_WRITE_AFTER_END, close\ncompose(res): client => error ECONNRESET\nReadable.from(res) on the server: from => threw ERR_INVALID_ARG_TYPE\nReadable.from(res) on the server: client => 200 ok chunks string\npipeline(Readable.from, res): cb => args=2 undefined undefined\npipeline(Readable.from, res): client => 200 abc chunks string\npipeline(Readable.from, res): order => cb < client end\nReadable.pipe(res): res => finish, close\nReadable.pipe(res): client => 200 xy chunks string\npipeline(req, sink) of a small POST body: cb => args=2 undefined undefined body="hello" chunks Buffer\npipeline(req, sink) of a small POST body: client => 200 got chunks string\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: held => sink holds <=256 KiB: true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced => >=1: true, <1000: true, count 13\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb => args=2 undefined undefined bytes=16384000 same=true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: client => 200 got\nClientRequest: chain, pipeline(Readable.from, req), finished(req): chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nClientRequest: chain, pipeline(Readable.from, req), finished(req): req => finish, finished cb args=0, pipeline cb args=2 undefined undefined, close\nClientRequest: chain, pipeline(Readable.from, req), finished(req): server body => "pq" chunks string\nClientRequest: chain, pipeline(Readable.from, req), finished(req): client => 200 echo\nClientRequest.destroy(err) before end(): req => destroyed=true, error Error:cboom, close\nclient res: chain, finished, pipeline(res, sink): chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nclient res: chain, finished, pipeline(res, sink): res => end, close, finished cb args=0, pipeline cb args=2 undefined undefined\nclient res: chain, finished, pipeline(res, sink): body => "body!" chunks Buffer\nclient res.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:false isWritable:false\nclient res.socket: chain, finished: socket => finished threw ERR_INVALID_ARG_TYPE\nReadable.from(client res): values => "v1v2" chunks Buffer\nclient res.destroy() mid-body: client res => data first, close destroyed=true\nclient res.destroy() mid-body: server res => close writableFinished=false\nReadable.pipe(res) of an unread response, then read: paused => 1<=reads<=700 true\nReadable.pipe(res) of an unread response, then read: reads => count 12\nReadable.pipe(res) of an unread response, then read: read => bytes=16384000 of 16384000 same=true\nnew Readable().wrap(client res): values => "w1w2" chunks Buffer\nstream/consumers text(req), for await over client res: text => "consumed"\nstream/consumers text(req), for await over client res: for await => "f1f2" chunks Buffer\nserver.close(): cb => args=0\nlate: client res.socket: chain, finished: socket => close\ntail => done\n',
         stderr: '',
         output: null,
       },
@@ -931,59 +922,30 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'net/http-objects-stream-lifecycle',
         'ClientRequest: chain, pipeline(Readable.from, req), finished(req): req':
           'net/http-objects-stream-lifecycle',
-        'Readable.from(res) on the server: from':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'Readable.pipe(res) of an unread response, then read: reads':
           "declared: how much the kernel's socket buffers take in Node is the machine's (the row's band)",
-        'Readable.pipe(res): TIMEOUT': 'net/http-objects-stream-lifecycle',
-        'Readable.pipe(res): res': 'net/http-objects-stream-lifecycle',
-        'client res.destroy() mid-body: TIMEOUT': 'net/http-objects-stream-lifecycle',
-        'client res.destroy() mid-body: server res': 'net/http-objects-stream-lifecycle',
         'client res.socket: chain, finished: chain': 'net/http-objects-stream-lifecycle',
         'client res.socket: chain, finished: socket': 'net/http-objects-stream-lifecycle',
-        'client res: chain, finished, pipeline(res, sink): chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'client res: chain, finished, pipeline(res, sink): res':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'compose(res): client':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'compose(res): compose':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
+        'late: client res.socket: chain, finished: socket': 'net/http-objects-stream-lifecycle',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
         'pipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced':
           "declared: how much the kernel's socket buffers take in Node is the machine's (the row's band)",
-        'server req.socket: chain, finished: TIMEOUT': 'net/http-objects-stream-lifecycle',
         'server req.socket: chain, finished: chain': 'net/http-objects-stream-lifecycle',
         'server req.socket: chain, finished: events': 'net/http-objects-stream-lifecycle',
-        'server req: chain, finished: TIMEOUT': 'net/http-objects-stream-lifecycle',
-        'server req: chain, finished: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'server req: chain, finished: events': 'net/http-objects-stream-lifecycle',
         'server res: chain, finished: chain': 'net/http-objects-stream-lifecycle',
-        'server res: chain, finished: events': 'net/http-objects-stream-lifecycle',
       },
     },
     'g-http-abort': {
       outcome: {
         exitCode: 0,
         stdout:
-          'server req: addAbortSignal then abort: o => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nserver req: addAbortSignal then abort: client => 200 still open\nserver req.socket: addAbortSignal then abort: o => after abort destroyed=false\nserver req.socket: addAbortSignal then abort: client => 200 still open\nserver req.socket: addAbortSignal then abort: TIMEOUT => 3000 ms, no o close\nserver res: addAbortSignal then abort: o => after abort destroyed=undefined\nserver res: addAbortSignal then abort: client => 200 still open\nserver res: addAbortSignal then abort: TIMEOUT => 3000 ms, no o close\nClientRequest: addAbortSignal then abort: req => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nClientRequest: addAbortSignal then abort: server => req close\nserver.close(): cb => args=0\nuncaught: NotImplementedError http.IncomingMessage.socket.destroy => seen\nuncaught: TypeError:stream.destroy is not a function => seen\ntail => done\n',
+          'server req: addAbortSignal then abort: o => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nserver req: addAbortSignal then abort: client => error ECONNRESET\nserver req.socket: addAbortSignal then abort: o => addAbortSignal threw ERR_INVALID_ARG_TYPE\nserver req.socket: addAbortSignal then abort: client => 200 not aborted\nserver res: addAbortSignal then abort: o => after abort destroyed=true, close destroyed=true\nserver res: addAbortSignal then abort: client => error ECONNRESET\nClientRequest: addAbortSignal then abort: req => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nClientRequest: addAbortSignal then abort: server => req close\nserver.close(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
       },
       rows: {
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'server req.socket: addAbortSignal then abort: TIMEOUT':
-          'net/http-objects-stream-lifecycle',
         'server req.socket: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
         'server req.socket: addAbortSignal then abort: o': 'net/http-objects-stream-lifecycle',
-        'server req: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
-        'server res: addAbortSignal then abort: TIMEOUT': 'net/http-objects-stream-lifecycle',
-        'server res: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
-        'server res: addAbortSignal then abort: o': 'net/http-objects-stream-lifecycle',
-        'uncaught: NotImplementedError http.IncomingMessage.socket.destroy':
-          'net/http-objects-stream-lifecycle',
-        'uncaught: TypeError:stream.destroy is not a function': 'net/http-objects-stream-lifecycle',
       },
     },
     'g-http-upgrade': {
@@ -1206,7 +1168,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'server req: chain, finished: chain => Stream:false Readable:true Writable:false isReadable:true isWritable:null\nserver req: chain, finished: events => (none)\nserver req: chain, finished: client => 200 ok chunks string\nserver req: chain, finished: TIMEOUT => 3000 ms, no finished cb\nserver req.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nserver req.socket: chain, finished: events => (none)\nserver req.socket: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: TIMEOUT => 3000 ms, no finished cb\nserver res: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nserver res: chain, finished: events => finish, finished cb args=0\nserver res: chain, finished: client => 200 ok chunks string\nReadable.from(req): values => "posted" chunks Buffer\nReadable.from(req): client => 200 read chunks string\ncompose(res): compose => threw ERR_INVALID_ARG_TYPE\ncompose(res): client => 200 direct chunks string\nReadable.from(res) on the server: from => threw TypeError:Readable.from: the "iterable" argument must implement Symbol.iterator or Symbol.asyncIterator\nReadable.from(res) on the server: client => 200 ok chunks string\npipeline(Readable.from, res): cb => args=2 undefined undefined\npipeline(Readable.from, res): client => 200 abc chunks string\npipeline(Readable.from, res): order => cb < client end\nReadable.pipe(res): res => finish\nReadable.pipe(res): client => 200 xy chunks string\nReadable.pipe(res): TIMEOUT => 3000 ms, no res close\npipeline(req, sink) of a small POST body: cb => args=2 undefined undefined body="hello" chunks Buffer\npipeline(req, sink) of a small POST body: client => 200 got chunks string\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: held => sink holds <=256 KiB: true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced => >=1: true, <1000: true, count 12\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb => args=2 undefined undefined bytes=16384000 same=true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: client => 200 got\nClientRequest: chain, pipeline(Readable.from, req), finished(req): chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nClientRequest: chain, pipeline(Readable.from, req), finished(req): req => finish, finished cb args=0, pipeline cb args=2 undefined undefined, close\nClientRequest: chain, pipeline(Readable.from, req), finished(req): server body => "pq" chunks string\nClientRequest: chain, pipeline(Readable.from, req), finished(req): client => 200 echo\nClientRequest.destroy(err) before end(): req => destroyed=true, error Error:cboom, close\nclient res: chain, finished, pipeline(res, sink): chain => Stream:false Readable:true Writable:false isReadable:true isWritable:null\nclient res: chain, finished, pipeline(res, sink): res => end, finished cb args=0, pipeline cb args=2 undefined undefined, close\nclient res: chain, finished, pipeline(res, sink): body => "body!" chunks Buffer\nclient res.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nclient res.socket: chain, finished: socket => close, finished cb args=0\nReadable.from(client res): values => "v1v2" chunks Buffer\nclient res.destroy() mid-body: client res => data first, close destroyed=true\nclient res.destroy() mid-body: server res => (none)\nclient res.destroy() mid-body: TIMEOUT => 3000 ms, no server close\nReadable.pipe(res) of an unread response, then read: paused => 1<=reads<=700 true\nReadable.pipe(res) of an unread response, then read: reads => count 8\nReadable.pipe(res) of an unread response, then read: read => bytes=16384000 of 16384000 same=true\nnew Readable().wrap(client res): values => "w1w2" chunks Buffer\nstream/consumers text(req), for await over client res: text => "consumed"\nstream/consumers text(req), for await over client res: for await => "f1f2" chunks Buffer\nserver.close(): cb => args=0\ntail => done\n',
+          'server req: chain, finished: chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nserver req: chain, finished: events => end, close, finished cb args=0\nserver req: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:false isWritable:false\nserver req.socket: chain, finished: events => finished threw ERR_INVALID_ARG_TYPE\nserver req.socket: chain, finished: client => 200 ok chunks string\nserver res: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nserver res: chain, finished: events => finish, close, finished cb args=0\nserver res: chain, finished: client => 200 ok chunks string\nReadable.from(req): values => "posted" chunks Buffer\nReadable.from(req): client => 200 read chunks string\ncompose(res): compose => error ERR_STREAM_WRITE_AFTER_END, close\ncompose(res): client => error ECONNRESET\nReadable.from(res) on the server: from => threw ERR_INVALID_ARG_TYPE\nReadable.from(res) on the server: client => 200 ok chunks string\npipeline(Readable.from, res): cb => args=2 undefined undefined\npipeline(Readable.from, res): client => 200 abc chunks string\npipeline(Readable.from, res): order => cb < client end\nReadable.pipe(res): res => finish, close\nReadable.pipe(res): client => 200 xy chunks string\npipeline(req, sink) of a small POST body: cb => args=2 undefined undefined body="hello" chunks Buffer\npipeline(req, sink) of a small POST body: client => 200 got chunks string\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: held => sink holds <=256 KiB: true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced => >=1: true, <1000: true, count 13\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb => args=2 undefined undefined bytes=16384000 same=true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: client => 200 got\nClientRequest: chain, pipeline(Readable.from, req), finished(req): chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nClientRequest: chain, pipeline(Readable.from, req), finished(req): req => finish, finished cb args=0, pipeline cb args=2 undefined undefined, close\nClientRequest: chain, pipeline(Readable.from, req), finished(req): server body => "pq" chunks string\nClientRequest: chain, pipeline(Readable.from, req), finished(req): client => 200 echo\nClientRequest.destroy(err) before end(): req => destroyed=true, error Error:cboom, close\nclient res: chain, finished, pipeline(res, sink): chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nclient res: chain, finished, pipeline(res, sink): res => end, close, finished cb args=0, pipeline cb args=2 undefined undefined\nclient res: chain, finished, pipeline(res, sink): body => "body!" chunks Buffer\nclient res.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:false isWritable:false\nclient res.socket: chain, finished: socket => finished threw ERR_INVALID_ARG_TYPE\nReadable.from(client res): values => "v1v2" chunks Buffer\nclient res.destroy() mid-body: client res => data first, close destroyed=true\nclient res.destroy() mid-body: server res => close writableFinished=false\nReadable.pipe(res) of an unread response, then read: paused => 1<=reads<=700 true\nReadable.pipe(res) of an unread response, then read: reads => count 12\nReadable.pipe(res) of an unread response, then read: read => bytes=16384000 of 16384000 same=true\nnew Readable().wrap(client res): values => "w1w2" chunks Buffer\nstream/consumers text(req), for await over client res: text => "consumed"\nstream/consumers text(req), for await over client res: for await => "f1f2" chunks Buffer\nserver.close(): cb => args=0\nlate: client res.socket: chain, finished: socket => close\ntail => done\n',
         stderr: '',
         output: null,
         status: 'exited',
@@ -1219,43 +1181,24 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'net/http-objects-stream-lifecycle',
         'ClientRequest: chain, pipeline(Readable.from, req), finished(req): req':
           'net/http-objects-stream-lifecycle',
-        'Readable.from(res) on the server: from':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'Readable.pipe(res) of an unread response, then read: reads':
           "declared: how much the kernel's socket buffers take in Node is the machine's (the row's band)",
-        'Readable.pipe(res): TIMEOUT': 'net/http-objects-stream-lifecycle',
-        'Readable.pipe(res): res': 'net/http-objects-stream-lifecycle',
-        'client res.destroy() mid-body: TIMEOUT': 'net/http-objects-stream-lifecycle',
-        'client res.destroy() mid-body: server res': 'net/http-objects-stream-lifecycle',
         'client res.socket: chain, finished: chain': 'net/http-objects-stream-lifecycle',
         'client res.socket: chain, finished: socket': 'net/http-objects-stream-lifecycle',
-        'client res: chain, finished, pipeline(res, sink): chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'client res: chain, finished, pipeline(res, sink): res':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'compose(res): client':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'compose(res): compose':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
+        'late: client res.socket: chain, finished: socket': 'net/http-objects-stream-lifecycle',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
         'pipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced':
           "declared: how much the kernel's socket buffers take in Node is the machine's (the row's band)",
-        'server req.socket: chain, finished: TIMEOUT': 'net/http-objects-stream-lifecycle',
         'server req.socket: chain, finished: chain': 'net/http-objects-stream-lifecycle',
         'server req.socket: chain, finished: events': 'net/http-objects-stream-lifecycle',
-        'server req: chain, finished: TIMEOUT': 'net/http-objects-stream-lifecycle',
-        'server req: chain, finished: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'server req: chain, finished: events': 'net/http-objects-stream-lifecycle',
         'server res: chain, finished: chain': 'net/http-objects-stream-lifecycle',
-        'server res: chain, finished: events': 'net/http-objects-stream-lifecycle',
       },
     },
     'g-http-abort': {
       outcome: {
         exitCode: 0,
         stdout:
-          'server req: addAbortSignal then abort: o => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nserver req: addAbortSignal then abort: client => 200 still open\nserver req.socket: addAbortSignal then abort: o => after abort destroyed=false\nserver req.socket: addAbortSignal then abort: client => 200 still open\nserver req.socket: addAbortSignal then abort: TIMEOUT => 3000 ms, no o close\nserver res: addAbortSignal then abort: o => after abort destroyed=undefined\nserver res: addAbortSignal then abort: client => 200 still open\nserver res: addAbortSignal then abort: TIMEOUT => 3000 ms, no o close\nClientRequest: addAbortSignal then abort: req => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nClientRequest: addAbortSignal then abort: server => req close\nserver.close(): cb => args=0\nuncaught: NotImplementedError http.IncomingMessage.socket.destroy => seen\nuncaught: TypeError:stream.destroy is not a function => seen\ntail => done\n',
+          'server req: addAbortSignal then abort: o => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nserver req: addAbortSignal then abort: client => error ECONNRESET\nserver req.socket: addAbortSignal then abort: o => addAbortSignal threw ERR_INVALID_ARG_TYPE\nserver req.socket: addAbortSignal then abort: client => 200 not aborted\nserver res: addAbortSignal then abort: o => after abort destroyed=true, close destroyed=true\nserver res: addAbortSignal then abort: client => error ECONNRESET\nClientRequest: addAbortSignal then abort: req => after abort destroyed=true, error ABORT_ERR, close destroyed=true\nClientRequest: addAbortSignal then abort: server => req close\nserver.close(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
         status: 'exited',
@@ -1264,18 +1207,8 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         failure: null,
       },
       rows: {
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'server req.socket: addAbortSignal then abort: TIMEOUT':
-          'net/http-objects-stream-lifecycle',
         'server req.socket: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
         'server req.socket: addAbortSignal then abort: o': 'net/http-objects-stream-lifecycle',
-        'server req: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
-        'server res: addAbortSignal then abort: TIMEOUT': 'net/http-objects-stream-lifecycle',
-        'server res: addAbortSignal then abort: client': 'net/http-objects-stream-lifecycle',
-        'server res: addAbortSignal then abort: o': 'net/http-objects-stream-lifecycle',
-        'uncaught: NotImplementedError http.IncomingMessage.socket.destroy':
-          'net/http-objects-stream-lifecycle',
-        'uncaught: TypeError:stream.destroy is not a function': 'net/http-objects-stream-lifecycle',
       },
     },
     'g-http-upgrade': {

@@ -56,7 +56,7 @@
   },
   "addAbortSignal http.ServerResponse": {
     "node": "same=true [close]",
-    "today": "same=true [uncaught TypeError]",
+    "today": "same=true [close]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "addAbortSignal net.Server socket": {
@@ -1788,7 +1788,7 @@
   },
   "pairRead http.ServerResponse": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pairRead net.Server socket": {
@@ -2018,9 +2018,8 @@
   },
   "pairWrite http.ServerResponse": {
     "node": "cb null",
-    "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-    "todayForbidden": "hang"
+    "today": "cb null",
+    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pairWrite net.Server socket": {
     "node": "cb null",
@@ -2135,7 +2134,7 @@
   },
   "pipeFrom http.ServerResponse": {
     "node": "threw ERR_STREAM_CANNOT_PIPE",
-    "today": "threw TypeError",
+    "today": "threw ERR_STREAM_CANNOT_PIPE",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pipeFrom net.Server socket": {
@@ -2366,9 +2365,8 @@
   },
   "pipelineFrom http.ServerResponse": {
     "node": "cb ERR_STREAM_CANNOT_PIPE",
-    "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-    "todayForbidden": "hang"
+    "today": "cb ERR_STREAM_CANNOT_PIPE",
+    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pipelineFrom net.Server socket": {
     "node": "does not settle",

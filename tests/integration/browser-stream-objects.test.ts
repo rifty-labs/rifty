@@ -30,6 +30,8 @@ import { Stream } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Writable, pipeline } from '../../packages/io/src/index.ts';
+import * as net from '../../packages/net/src/index.ts';
 import {
   type CorePlanCell,
   type ForbiddenKind,
@@ -42,6 +44,7 @@ import {
 } from './browser-stream-objects/analysis.ts';
 import recordedClasses from './browser-stream-objects/inproc-objects.json' with { type: 'json' };
 import recordedOps from './browser-stream-objects/inproc-ops.json' with { type: 'json' };
+import { heldWrites, responseProgram, responseRows } from './browser-stream-objects/response.ts';
 import memberAudit from './browser-stream-objects/stream-member-audit.json' with { type: 'json' };
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -352,6 +355,208 @@ function parseTagJson<T>(stdout: string, tag: string): T {
   return JSON.parse(line.slice(prefix.length)) as T;
 }
 
+describe('server teardown with a parked upload', () => {
+  it.each(['reply', 'discard'])('keeps the %s connected to abort across GC', (side) => {
+    execFileSync(
+      process.execPath,
+      ['--expose-gc', '--import', 'tsx', join(FIXTURES, 'request-lifetime.mjs'), side],
+      { cwd: repo, timeout: 15_000 },
+    );
+  });
+
+  it.each(['client', 'request'])(
+    'fails the pending write before close on %s reset',
+    async (side) => {
+      const events: unknown[] = [];
+      const abort = new AbortController();
+      const boom = new Error('boom');
+      let stop!: () => void;
+      const server = net.createHttpServer((req, res) => {
+        req.pause();
+        req.on('error', () => {});
+        res.once('close', () => events.push('close'));
+        stop = () => {
+          if (side === 'client') abort.abort();
+          expect(
+            res.write(new Uint8Array(65536), (err) => {
+              events.push([res.closed, err === boom ? boom : (err as NodeJS.ErrnoException)?.code]);
+            }),
+          ).toBe(false);
+          if (side === 'request') req.destroy(boom);
+        };
+      });
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      try {
+        const request = new Request('http://localhost/', {
+          method: 'POST',
+          body: new ReadableStream({
+            start(c) {
+              c.enqueue(new Uint8Array(65536));
+            },
+          }),
+          signal: abort.signal,
+          duplex: 'half',
+        } as RequestInit);
+        const result = net.dispatchToPort(server.address()!.port, request).catch((e: unknown) => e);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        stop();
+        await result;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(events).toEqual([[false, side === 'request' ? boom : 'ECONNRESET'], 'close']);
+      } finally {
+        server.close();
+      }
+    },
+  );
+
+  it('cancels the detached upload reader only when the transport disconnects', async () => {
+    const server = net.createHttpServer((req, res) => {
+      pipeline(
+        req,
+        new Writable({
+          write(_c, _enc, cb) {
+            cb(Error('denied'));
+          },
+        }),
+        (err) => {
+          res.statusCode = err ? 413 : 200;
+          res.end();
+        },
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    try {
+      const abort = new AbortController();
+      let cancelled = 0;
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(Uint8Array.of(42));
+        },
+        cancel() {
+          cancelled++;
+        },
+      });
+      const request = new Request('http://localhost/', {
+        method: 'POST',
+        body,
+        duplex: 'half',
+        signal: abort.signal,
+      } as RequestInit);
+      const result = await net.dispatchToPort(server.address()!.port, request);
+      expect(result.status).toBe(413);
+      await result.text();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect([cancelled, body.locked]).toEqual([0, true]);
+      abort.abort();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect([cancelled, body.locked]).toEqual([1, false]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('leaves a queued suffix behind a full push until demand, then publishes EOF', async () => {
+    let incoming!: InstanceType<typeof net.IncomingMessage>;
+    let reply!: () => void;
+    const server = net.createHttpServer((req, res) => {
+      incoming = req.pause();
+      reply = () => res.end('ok');
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    try {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < 4; i++) c.enqueue(new Uint8Array(16384));
+          c.enqueue(Uint8Array.of(42));
+          c.close();
+        },
+      });
+      const request = new Request('http://localhost/', {
+        method: 'POST',
+        body,
+        duplex: 'half',
+      } as RequestInit);
+      const result = net.dispatchToPort(server.address()!.port, request);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect([incoming.readableLength, incoming.complete, body.locked]).toEqual([
+        65536,
+        false,
+        true,
+      ]);
+      expect(incoming.read(1)).toHaveLength(1);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect([incoming.readableLength, incoming.complete, body.locked]).toEqual([
+        65536,
+        true,
+        false,
+      ]);
+      expect((incoming.read() as Uint8Array).at(-1)).toBe(42);
+      reply();
+      expect(await (await result).text()).toBe('ok');
+    } finally {
+      server.close();
+    }
+  });
+
+  it.each(['request', 'response', 'client'])(
+    'destroying the %s resets both sides and unlocks the reader',
+    async (side) => {
+      const events: string[] = [];
+      const ac = new AbortController();
+      let stop!: () => void;
+      const server = net.createHttpServer((req, res) => {
+        if (side === 'client') req.pause();
+        req.on('aborted', () => events.push('aborted'));
+        req.on('error', (e) => events.push((e as NodeJS.ErrnoException).code!));
+        req.on('close', () => events.push('req-close'));
+        res.on('close', () => events.push('res-close'));
+        stop = () => {
+          expect(req.readableLength).toBe(65536);
+          if (side === 'request') {
+            req.destroy();
+            res.end('late');
+          } else if (side === 'client') req.resume();
+          else res.destroy();
+        };
+      });
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new Uint8Array(65536));
+        },
+        cancel() {
+          events.push('cancel');
+        },
+      });
+      const request = new Request('http://localhost/', {
+        method: 'POST',
+        body,
+        signal: ac.signal,
+        duplex: 'half',
+      } as RequestInit);
+      const result = net.dispatchToPort(server.address()!.port, request).catch((e: unknown) => e);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (side === 'client') {
+        ac.abort();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(events).toEqual([]);
+      }
+      expect(body.locked).toBe(true);
+      stop();
+      await expect(result).resolves.toMatchObject({ code: 'ECONNRESET' });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      server.close();
+      expect(body.locked).toBe(false);
+      expect(events.filter((e) => e === 'cancel')).toHaveLength(1);
+      expect(events.filter((e) => e !== 'cancel')).toEqual(
+        side === 'request'
+          ? ['aborted', 'req-close', 'res-close']
+          : ['aborted', 'res-close', 'ECONNRESET', 'req-close'],
+      );
+    },
+  );
+});
+
 describe('browser/in-process stream-object inventory & 2-column operation matrix', () => {
   afterAll(() => {
     if (bundledRunnerDir !== undefined) rmSync(bundledRunnerDir, { recursive: true, force: true });
@@ -361,6 +566,41 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       encoding: 'utf8',
     }).stdout,
   ) as [string[], string[]];
+
+  it('HTTP response pressure and premature close on the installed stream core', async () => {
+    const program = responseProgram();
+    const oracle = responseRows(await runInNode(program, []));
+    expect(oracle.at(-1)).toBe('FLOW done');
+    const result = await runInRifty('today', program, []);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(heldWrites(result.stdout)).toEqual(['HELD 2', 'HELD 2']);
+    expect(responseRows(result.stdout)).toEqual(oracle);
+  }, 60_000);
+
+  it('preserves pipe lifecycle and queued bytes across HTTP teardown', async () => {
+    const program = readFileSync(join(FIXTURES, 'pipe-lifecycle.cjs'), 'utf8');
+    const rows = (text: string) => text.trim().split('\n');
+    const node = rows(await runInNode(program, []));
+    const premature =
+      '[["close","finished=ERR_STREAM_PREMATURE_CLOSE","pipeline=ERR_STREAM_PREMATURE_CLOSE"],true,true]';
+    expect(node).toEqual([
+      'reattach gaptail gaptail',
+      'manual hello',
+      'legacy x finished=ERR_STREAM_PREMATURE_CLOSE,pipeline=ERR_STREAM_PREMATURE_CLOSE',
+      `chain ${premature}`,
+      'normal [["finish","close","finished=undefined","pipeline=undefined"],true,true]',
+      `disconnect ${premature}`,
+      `destroy ${premature}`,
+      'early [["finish","close","finished=undefined","pipeline=ERR_STREAM_PREMATURE_CLOSE"],true,true]',
+      `source ${premature}`,
+      'reset req=ECONNRESET,aborted,req-close,res=ECONNRESET',
+    ]);
+    // net/http-objects-stream-lifecycle: a broken response body reaches socketOnEnd as FIN.
+    const reset = 'reset aborted,req-close,res=ECONNRESET';
+    const result = await runInRifty('today', program, []);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(rows(result.stdout)).toEqual([...node.slice(0, -1), reset]);
+  }, 60_000);
 
   it('uses the exact 26 operations of isolate-host stream-object-ops.cjs', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bso-iso-ops-'));

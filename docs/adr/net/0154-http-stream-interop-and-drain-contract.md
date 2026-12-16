@@ -43,3 +43,11 @@ less stable than the tested implementation.
 - `packages/io/src/streams/readable.from.test.ts`
 - `packages/net/src/http/response.test.ts`
 - `tools/node-parity-runner/cases/http/server-streaming-drain.case.ts`
+
+## Corrections
+
+2026-12-16 — The response change ships with ADR-0575 item 8c-b.
+The old `finished(res)` treats a premature close as success.
+D1 and D3 no longer widen `ServerResponse.write`. It returns a boolean,
+counting body bytes at the fetch queue. A full queue drains when empty.
+Ending or disconnecting suppresses drain.
