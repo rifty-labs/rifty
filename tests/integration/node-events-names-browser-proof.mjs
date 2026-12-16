@@ -23,10 +23,18 @@ export async function provePackedNodeEventsNames(root, report, repoRoot) {
   await proveProgram(root, report, program);
   // The fromWeb invalid-signal path can expose a minified local in a native
   // TypeError. Exercise the same cases on the consumer's actual worker.
-  await proveProgram(root, report, fromWebOptions.code);
+  await proveProgram(root, report, fromWebOptions.code, (stdout) => {
+    assert.equal(stdout.trimEnd(), fromWebOptions.expected);
+    // ADR-0575. The fixture calls any error without an option name "source".
+    // Only V8's three raw signal errors lose the parameter name.
+    return stdout.replace(
+      /^(stage-signal-raw-(?:Readable|Writable|Duplex):TypeError\/none\/)signal /gm,
+      '$1source ',
+    );
+  });
 }
 
-async function proveProgram(root, report, program) {
+async function proveProgram(root, report, program, expected = (stdout) => stdout) {
   const oracleRoot = await mkdtemp(join(tmpdir(), 'rifty-packed-events-oracle-'));
   try {
     await writeFile(join(oracleRoot, 'names.cjs'), program);
@@ -62,7 +70,7 @@ async function proveProgram(root, report, program) {
           },
         );
         assert.equal(run.exitCode, 0, JSON.stringify(run));
-        assert.equal(run.stdout, oracle.stdout);
+        assert.equal(run.stdout, expected(oracle.stdout));
       } finally {
         await page.close();
       }
