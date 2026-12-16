@@ -11,9 +11,11 @@ require('npm-registry-fetch')(`${base}/nested`, { fetchRetries: 0 })
       // An unassigned socket's idle timer cannot keep the child alive.
       require('node:http')
         .request({
-          host: 'pending.invalid',
+          host: new URL(base).hostname,
           timeout: 500,
-          lookup() {},
+          lookup(host, options) {
+            require('node:dns').lookup(host, options, () => {});
+          },
           createConnection(options) {
             const socket = require('node:net').connect(options);
             socket.on('timeout', () => console.log('kept alive'));

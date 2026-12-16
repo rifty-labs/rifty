@@ -124,7 +124,7 @@ export function createConnectionCells(): Cell[] {
           const finish = () => resolve(events.join(','));
           let req;
           try { req = ctx.http.request(options); }
-          catch (e) { events.push('throw ' + e.message); return finish(); }
+          catch (e) { if (e.feature) throw e; events.push('throw ' + e.message); return finish(); }
           req.on('socket', socket => {
             events.push('socket');
             if (mode === 'abort') ac.abort();
@@ -136,7 +136,7 @@ export function createConnectionCells(): Cell[] {
           });
           req.on('timeout', () => { events.push('timeout'); req.destroy(); });
           req.on('finish', () => events.push('finish'));
-          req.on('error', e => { events.push(e.code || e.message); if (mode === 'throw') finish(); });
+          req.on('error', e => { if(e.feature) return resolve('error '+e.name+':'+e.message); events.push(e.code || e.message); if (mode === 'throw') finish(); });
           req.on('close', () => { events.push('close'); finish(); });
           if (mode !== 'no-end') req.end();
         })]);`,

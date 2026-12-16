@@ -43,27 +43,29 @@ function read(output: string) {
   };
   expect(uncaught).toEqual([]);
   expect(hung).toBeUndefined();
-  expect(Object.keys(rows)).toHaveLength(102);
+  expect(Object.keys(rows)).toHaveLength(109);
   return rows;
 }
 
 function expected(id: string, node: Log): Log {
   const [owner, op, action] = id.split('/');
-  const cancelled = action === 'abort-now' || action === 'abort-pending' || action === 'destroy';
-  // An address cannot select the peer of a fetch. npm waits for DNS before handing off.
-  if (op === 'address' && (owner === 'npm' || !cancelled))
-    return owner === 'npm'
-      ? ['http.Agent.lookup', 'close']
-      : ['socket', 'http.Agent.lookup', 'close'];
-  // npm waits for connect before assignment. A late delegation cannot proceed there.
-  if (owner === 'npm' && op === 'delegate-late') return ['http.Agent.lookup', 'close'];
-  // An inline resolver failure is delivered on a later turn, after cancellation.
-  if (op === 'fail-sync' && owner !== 'npm' && cancelled)
-    return [action === 'destroy' ? 'ECONNRESET' : 'ABORT_ERR', 'close'];
-  return node;
+  if (op === 'delegate-sync' || id === 'clear') return node;
+  if (op === 'write') {
+    expect(node, id).toEqual([
+      'socket:true',
+      action === 'destroy' ? 'error:ECONNRESET' : 'error:no dns',
+      'close',
+      'write:ERR_SOCKET_CLOSED_BEFORE_CONNECTION',
+    ]);
+  }
+  // Fetch resolves names. Only synchronous delegation to dns.lookup can proceed.
+  if (owner === 'http' || owner === 'agent') return ['throw:http.Agent.lookup'];
+  if (owner === 'factory')
+    return [op === 'write' ? 'error:http.Agent.lookup' : 'http.Agent.lookup'];
+  return ['http.Agent.lookup', 'close'];
 }
 
-it('npm 11.21.3 DNS and socket assignment: two failure traces and 4 owners × 5 lookups × 5 actions', async () => {
+it('npm 11.21.3 DNS and socket assignment: handoff, writes, clearTimeout and 4 owners × 5 lookups × 5 actions', async () => {
   const server = createServer((_req, res) => res.end('ok'));
   await new Promise<void>((resolve) => server.listen(0, '0.0.0.0', resolve));
   try {
@@ -80,6 +82,13 @@ it('npm 11.21.3 DNS and socket assignment: two failure traces and 4 owners × 5 
     };
     const node = read(await runInNode(cfg, { timeoutMs: 30000 }));
     const rifty = read(await runInRifty(cfg, { caseTimeoutMs: 30000 }));
+    expect(node.clear).toEqual([
+      'socket:true',
+      'cleared:0',
+      'response:200:timer=0',
+      'end',
+      'close',
+    ]);
     expect(node.late).toEqual(['dns failed', 'close']);
     expect(node.early).toEqual(['socket', 'no dns', 'close']);
     for (const [id, trace] of Object.entries(node)) {

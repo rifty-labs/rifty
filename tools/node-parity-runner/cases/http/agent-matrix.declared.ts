@@ -63,6 +63,13 @@ function noPool(node: string): string {
 
 const RULES: readonly Rule[] = [
   {
+    match:
+      /^request\/loopback\/create-connection\/lookup(-before-assignment|\/(agent|factory)\/(preabort|abort|error|no-end|timeout|setTimeout))$/,
+    verdict: 'refused',
+    why: 'fetch resolves names, so a lookup must delegate to dns.lookup synchronously',
+    feature: () => 'http.Agent.lookup',
+  },
+  {
     match: /^request\/loopback\/create-connection\/queued-tls$/,
     verdict: 'declared',
     why: 'No in-browser TLS server. Each queued refusal reaches its own request.',

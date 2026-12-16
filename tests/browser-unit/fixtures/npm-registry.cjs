@@ -275,7 +275,9 @@ async function main() {
     });
     try {
       return await new Promise((resolve) => {
-        https.get('https://pending.invalid/', { agent: a }).on('error', (e) => resolve(e.code));
+        https
+          .get('https://pending.invalid/', { agent: a })
+          .on('error', (e) => resolve(e.feature || e.code));
       });
     } finally {
       a.destroy();
@@ -287,7 +289,7 @@ async function main() {
       return await new Promise((resolve, reject) => {
         const q = https.get('https://pending.invalid/', { agent: a, timeout: 40 });
         q.on('timeout', () => q.destroy(Error('request timeout')));
-        q.on('error', (e) => resolve(e.code || e.message));
+        q.on('error', (e) => resolve(e.feature || e.code || e.message));
         q.on('response', (r) => {
           r.resume();
           reject(Error('unexpected response'));

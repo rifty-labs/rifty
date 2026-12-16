@@ -244,6 +244,8 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       write: 'http.socket.write',
       cors: `request to ${direct}/cors failed, reason: ${direct}: Failed to fetch`,
       lookup: 'http.Agent.lookup',
+      idleLookup: 'http.Agent.lookup',
+      pendingLookup: 'http.Agent.lookup',
       facts: [
         'tls.TLSSocket.authorized',
         'tls.TLSSocket.getPeerCertificate',
