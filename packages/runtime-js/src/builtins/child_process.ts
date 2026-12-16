@@ -66,7 +66,6 @@ import {
   activeGuestCwd,
   activeProcessStdio,
   forkExecArgv,
-  forwardStdin,
   forwardWorkerStdio,
   resolveWorkerStdio,
   snapshotChildEnvironment,
@@ -532,7 +531,8 @@ function spawnViaSameRealm(
   const { Duplex, Writable } = processStreams(receiver.process);
   const stdout = createChildOutput(Duplex);
   const stderr = createChildOutput(Duplex);
-  const stdinPipe = new SameRealmStdinPipe(Writable, receiver);
+  const input = stdio.expose[0] ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore';
+  const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
   const execution = buildChildExecutionPlan(
@@ -584,13 +584,6 @@ function spawnViaSameRealm(
     slots: stdio.slots,
   });
   wiring.child = child;
-  if (!stdio.expose[0]) {
-    stdinPipe.onFirstRead = () =>
-      forwardStdin(stdio.stdin, {
-        stdin: () => stdinPipe.writable,
-        once: handle.once.bind(handle),
-      });
-  }
   if (stdio.stdout) stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
   if (stdio.stderr) stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
   return child;

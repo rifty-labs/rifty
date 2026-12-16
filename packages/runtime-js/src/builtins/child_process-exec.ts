@@ -45,6 +45,7 @@ import {
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
+import { stopStdinOnPause } from './process-stdin-reader.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { processStreams } from './process-streams.ts';
 import { installProcessWarnings } from './process-warnings.ts';
@@ -103,13 +104,20 @@ export class SameRealmStdinPipe {
   #blocked?: { bytes: Uint8Array; done: WriteDone };
   #child?: Duplex;
   #schedule?: () => void;
-  onFirstRead?: () => void;
+  readonly #mode: 'pipe' | 'inherit' | 'ignore';
+  #referenced = true;
   #reading = false;
   #ended = false;
   #detached = false;
   readonly #parent: SameRealmParent;
 
-  constructor(Writable: typeof import('@riftydev/io').Writable, parent: SameRealmParent) {
+  constructor(
+    Writable: typeof import('@riftydev/io').Writable,
+    parent: SameRealmParent,
+    mode: 'pipe' | 'inherit' | 'ignore',
+  ) {
+    this.#mode = mode;
+    this.#ended = mode === 'ignore';
     this.#parent = parent;
     const tick = (parent.process as { nextTick(fn: () => void): void }).nextTick;
     this.writable = new Writable({
@@ -155,14 +163,27 @@ export class SameRealmStdinPipe {
     this.#child = new Duplex({
       writable: false,
       read: () => {
-        const start = this.onFirstRead;
-        this.onFirstRead = undefined;
-        start?.();
+        if (this.#mode === 'inherit')
+          throw new NotImplementedError('child_process.same-realm.stdin.inherit');
         this.#reading = true;
         this.#pump();
       },
     } as ConstructorParameters<typeof Duplex>[0]);
-    return this.#child;
+    const input = Object.assign(this.#child, { fd: 0 });
+    if (this.#mode === 'ignore') return input;
+    stopStdinOnPause(input, tick, () => {
+      this.#reading = false;
+    });
+    return Object.assign(input, {
+      ref: () => {
+        this.#referenced = true;
+        return input;
+      },
+      unref: () => {
+        this.#referenced = false;
+        return input;
+      },
+    });
   }
 
   #pump(): void {
@@ -199,7 +220,7 @@ export class SameRealmStdinPipe {
   }
 
   isActive(): boolean {
-    return this.#reading && !this.#ended && !this.#child?.destroyed;
+    return this.#referenced && this.#reading && !this.#ended && !this.#child?.destroyed;
   }
 }
 

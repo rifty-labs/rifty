@@ -17,6 +17,16 @@ registration. Retire those files, their standalone tests and the old fs factorie
 only when their remaining package consumers have moved. Browser zlib and web stream
 completion retain their own items. Original measurements and acceptance follow.
 
+First removal step for runtime-js. Turn `NodeStdinEmitter` in
+`process-stdin-reader.ts` into a byte source under one Duplex. Both layers
+track flow and pause. The source also owns a keepalive. In #814 a pause
+before iteration stranded the first pull, listener cleanup followed by
+destroy leaked a reference, and an immediate pause missed a queued resume.
+Keep `process/stdin-paused-iteration`, `child_process-inherit-stdin.test.ts`
+and `child_process/same-realm-stdin-pause` green through removal.
+The SDK shell's `bufferStdin` only resolves bytes or EOF. If it gains a
+fallible source, deliver an in-flight rejection even after pause.
+
 Unit 8c-b «Core wiring, browser hosts and removal» of goal node-streams-as-in-node (map item 8c-b, ADR-0575 §7). Stands on 8c-i, 8a, 8b, the
 bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and `toolchain-build/worker-bundle-shared-runtime-dedup`.
 

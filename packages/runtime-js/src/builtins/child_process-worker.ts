@@ -361,10 +361,7 @@ function forward(source: ReadableSource, target: WritableTarget, endTarget: bool
 }
 
 /** Node's inherited fd: the child reads the parent's stdin, which stays unread and unheld. */
-export function forwardStdin(
-  source: ReadableSource | undefined,
-  handle: Pick<StdioHandle, 'stdin' | 'once'>,
-): void {
+function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): void {
   let unsubscribe: (() => void) | undefined;
   let stopped = false;
   const stop = (): void => {

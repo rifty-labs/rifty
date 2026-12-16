@@ -226,7 +226,7 @@ child	data	pause-pipeline	resume b=6162630a end pause finish pipeline close exit
 child	data	resume	resume end close exit=0,null	error=TypeError end exit=0,null	resume end close exit=0,null
 child	data	encoding	resume string b=6162630a end close exit=0,null	error=TypeError end exit=0,null	resume string b=6162630a end close exit=0,null
 child	data	destroy	close exit=0,null	error=TypeError end exit=0,null	close exit=0,null
-child	data	unref	unref exit=0,null	error=TypeError end exit=0,null	error=TypeError exit=0,null
+child	data	unref	unref exit=0,null	error=TypeError end exit=0,null	unref exit=0,null
 child	data	stat	socket exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
 child	data	sync	b=6162630a exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
 child	data	fs	resume b=6162630a end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume error=fs.stdin close exit=0,null
@@ -247,7 +247,7 @@ child	empty	pause-pipeline	resume end pause finish pipeline close exit=0,null	er
 child	empty	resume	resume end close exit=0,null	error=TypeError end exit=0,null	resume end close exit=0,null
 child	empty	encoding	resume end close exit=0,null	error=TypeError end exit=0,null	resume end close exit=0,null
 child	empty	destroy	close exit=0,null	error=TypeError end exit=0,null	close exit=0,null
-child	empty	unref	unref exit=0,null	error=TypeError end exit=0,null	error=TypeError exit=0,null
+child	empty	unref	unref exit=0,null	error=TypeError end exit=0,null	unref exit=0,null
 child	empty	stat	socket exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
 child	empty	sync	b= exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
 child	empty	fs	resume end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume error=fs.stdin close exit=0,null
@@ -293,24 +293,24 @@ child	ignore	unref	error=TypeError exit=0,null	timeout error=TypeError exit=null
 child	ignore	stat	char exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
 child	ignore	sync	b= exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
 child	ignore	fs	resume end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume error=fs.stdin close exit=0,null
-child	inherit	data	resume b=6162630a end close exit=0,null	timeout exit=null,SIGTERM	resume b=6162630a end close exit=0,null
-child	inherit	readable	readable b=6162630a readable end close exit=0,null	timeout exit=null,SIGTERM	readable b=6162630a readable end close exit=0,null
-child	inherit	read	b=null exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=null exit=0,null
-child	inherit	read2	b=null exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=null exit=0,null
-child	inherit	iterate	b=6162630a end done close exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=6162630a end close done exit=0,null
-child	inherit	pipe	resume b=6162630a end finish close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume b=6162630a end finish close exit=0,null
-child	inherit	pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	timeout exit=null,SIGTERM	resume b=6162630a end pause finish close pipeline exit=0,null
+child	inherit	data	resume b=6162630a end close exit=0,null	timeout exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	readable	readable b=6162630a readable end close exit=0,null	timeout exit=null,SIGTERM	error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	read	b=null exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=null error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	read2	b=null exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=null error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	iterate	b=6162630a end done close exit=0,null	timeout error=TypeError exit=null,SIGTERM	error=child_process.same-realm.stdin.inherit close error=child_process.same-realm.stdin.inherit exit=0,null
+child	inherit	pipe	resume b=6162630a end finish close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	timeout exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close error=child_process.same-realm.stdin.inherit error=child_process.same-realm.stdin.inherit exit=0,null
 child	inherit	pause-data	exit=0,null	error=TypeError exit=0,null	exit=0,null
-child	inherit	pause-readable	readable b=6162630a readable end close exit=0,null	error=TypeError exit=0,null	readable b=6162630a readable end close exit=0,null
-child	inherit	pause-read	b=null exit=0,null	error=TypeError exit=0,null	b=null exit=0,null
-child	inherit	pause-read2	b=null exit=0,null	error=TypeError exit=0,null	b=null exit=0,null
-child	inherit	pause-iterate	b=6162630a end done close exit=0,null	error=TypeError exit=0,null	b=6162630a end close done exit=0,null
-child	inherit	pause-pipe	resume b=6162630a end finish close exit=0,null	error=TypeError exit=0,null	resume b=6162630a end finish close exit=0,null
-child	inherit	pause-pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	error=TypeError exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
-child	inherit	resume	resume end close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume end close exit=0,null
-child	inherit	encoding	resume string b=6162630a end close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume string b=6162630a end close exit=0,null
+child	inherit	pause-readable	readable b=6162630a readable end close exit=0,null	error=TypeError exit=0,null	error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pause-read	b=null exit=0,null	error=TypeError exit=0,null	b=null error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pause-read2	b=null exit=0,null	error=TypeError exit=0,null	b=null error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pause-iterate	b=6162630a end done close exit=0,null	error=TypeError exit=0,null	error=child_process.same-realm.stdin.inherit close error=child_process.same-realm.stdin.inherit exit=0,null
+child	inherit	pause-pipe	resume b=6162630a end finish close exit=0,null	error=TypeError exit=0,null	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pause-pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	error=TypeError exit=0,null	resume error=child_process.same-realm.stdin.inherit close error=child_process.same-realm.stdin.inherit error=child_process.same-realm.stdin.inherit exit=0,null
+child	inherit	resume	resume end close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	encoding	resume string b=6162630a end close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close exit=0,null
 child	inherit	destroy	close exit=0,null	timeout error=TypeError exit=null,SIGTERM	close exit=0,null
-child	inherit	unref	unref exit=0,null	timeout error=TypeError exit=null,SIGTERM	error=TypeError exit=0,null
+child	inherit	unref	unref exit=0,null	timeout error=TypeError exit=null,SIGTERM	unref exit=0,null
 child	inherit	stat	fifo exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
 child	inherit	sync	b=6162630a exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
 child	inherit	fs	resume b=6162630a end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume error=fs.stdin close exit=0,null

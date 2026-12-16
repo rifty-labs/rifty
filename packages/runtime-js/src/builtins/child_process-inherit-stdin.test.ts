@@ -193,3 +193,21 @@ it.each(['pause', 'destroy', 'pause+destroy'] as const)(
     }
   },
 );
+
+it.each(['data', 'resume'])('releases a queued %s followed immediately by pause', async (op) => {
+  const terminal = new MessageChannel();
+  try {
+    const proc = installNodeProcessShim(spec(terminal.port1));
+    installRootStreams(proc);
+    const input = proc.stdin;
+    if (op === 'data') input.on('data', () => {});
+    else input.resume();
+    input.pause();
+    await tick();
+    expect(activeRefs()).toBe(0);
+  } finally {
+    installRootStreams(riftyProcess);
+    terminal.port1.close();
+    terminal.port2.close();
+  }
+});

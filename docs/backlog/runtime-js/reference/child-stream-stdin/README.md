@@ -10,9 +10,16 @@ the child's exit code and signal. `timeout` marks a child still waiting after
 | --- | ---: | ---: | ---: |
 | Workbench | 15 | 64 | 0 / 0 |
 | SDK | 10 | 59 | 3 / 0 |
-| Same-realm child | 0 | 34 | 22 / 0 |
+| Same-realm child | 0 | 26 | 22 / 0 |
 
-No exact row lost. Byte delivery and event order are separate observations.
+Every exact row on main stayed exact. Against b2bafd7f0, refusing inherited
+reads costs 11 exact same-realm rows. Three `unref` rows now match Node
+(data, empty and inherit), taking the total from 34 to 26. Both browser
+columns are unchanged. A paused data listener alone requests no bytes.
+See [shared input](../../same-realm-child-process-object-shape.md#shared-input-in-a-same-realm-child)
+for the competing readers that a single-reader comparison misses.
+
+Byte delivery and event order are separate observations.
 For example, async iteration can publish end and close before the loop body.
 The table includes file inputs where the host supplies bytes over a pipe,
 the unsupported numeric fd launch and fd 0 reads in the same-realm fallback.

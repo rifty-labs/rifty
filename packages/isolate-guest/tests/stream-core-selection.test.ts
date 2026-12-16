@@ -110,9 +110,12 @@ describe('the bundle', () => {
 
   it('keeps the child pipe binding private and refuses it at use in the guest', async () => {
     const text = await guestBuild([
-      entryWith(`import { bindChildPipeCallback } from '@riftydev/io';
+      entryWith(`import { bindChildPipeCallback, pipeTask, rootStreamTick } from '@riftydev/io';
 globalThis.probe = () => {
+  rootStreamTick(() => { globalThis.ticked = true; });
   const exposed = ['stream', 'child_process'].map(id => 'bindChildPipeCallback' in loadBuiltin(id));
+  try { pipeTask({}, () => {}); }
+  catch (error) { globalThis.pipeError = error.feature; }
   try { bindChildPipeCallback({}, undefined); }
   catch (error) { return [...exposed, error instanceof NotImplementedError, error.feature]; }
 };`),
@@ -135,6 +138,8 @@ globalThis.probe = () => {
     expect(status).toBe(0);
     expect(realm).toMatchObject({
       result: [false, false, true, 'isolate-host.child_process.ChildProcess'],
+      ticked: true,
+      pipeError: 'isolate-host.child_process.ChildProcess',
     });
   });
 
@@ -358,6 +363,8 @@ it('the replacement exports every value io takes from its streams', () => {
     'isErrored',
     'isDisturbed',
     'bindChildPipeCallback',
+    'pipeTask',
+    'rootStreamTick',
     'createHostStreams',
     'bindRootStreams',
   ]);

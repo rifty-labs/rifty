@@ -1,4 +1,5 @@
 /** Root bindings for host-side kernel and net consumers. The isolate selects its own module. */
+import { readBuiltinUncached } from '../builtin-registry.ts';
 import { NotImplementedError } from '../errors.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
@@ -16,7 +17,7 @@ export type {
   DuplexFromWebOptions,
   TransformOptions,
 } from './index.ts';
-export { bindChildPipeCallback } from './child-pipe-callback.ts';
+export { bindChildPipeCallback, pipeTask } from './child-pipe-callback.ts';
 
 export type Readable = standalone.Readable;
 export type Writable = standalone.Writable;
@@ -181,11 +182,12 @@ export function rootStreamTick(fn: (...args: unknown[]) => void, ...args: unknow
 function streamProcess(child?: HostProcess) {
   return {
     platform: child?.platform ?? 'linux',
+    // pipe() leaves the calling process’s stdio open, including from a root HTTP or zlib stream.
     get stdout() {
-      return (child ?? activeProcess)?.stdout;
+      return (child ?? readBuiltinUncached('process') ?? activeProcess)?.stdout;
     },
     get stderr() {
-      return (child ?? activeProcess)?.stderr;
+      return (child ?? readBuiltinUncached('process') ?? activeProcess)?.stderr;
     },
     get noDeprecation() {
       return (child ?? activeProcess)?.noDeprecation;
@@ -220,8 +222,17 @@ export const Duplex = rootCore.stream.Duplex;
 export const Transform = rootCore.stream.Transform;
 export const PassThrough = rootCore.stream.PassThrough;
 export const Stream = rootCore.stream.Stream;
-export const pipeline = rootCore.stream.pipeline;
-export const finished = rootCore.stream.finished;
+// Only the public ESM helpers have callback-free overloads.
+function optionalCallback<T extends (...args: never[]) => unknown>(fn: T, key: string) {
+  return new Proxy(fn, {
+    apply(target, self, args) {
+      const call = typeof args.at(-1) === 'function' ? target : rootCore.stream.promises[key];
+      return Reflect.apply(call as T, self, args);
+    },
+  });
+}
+export const pipeline = /* @__PURE__ */ optionalCallback(rootCore.stream.pipeline, 'pipeline');
+export const finished = /* @__PURE__ */ optionalCallback(rootCore.stream.finished, 'finished');
 export const compose = rootCore.stream.compose;
 export const addAbortSignal = rootCore.stream.addAbortSignal;
 export const getDefaultHighWaterMark = rootCore.stream.getDefaultHighWaterMark;
@@ -230,5 +241,4 @@ export const isReadable = rootCore.stream.isReadable;
 export const isWritable = rootCore.stream.isWritable;
 export const isErrored = rootCore.stream.isErrored;
 export const isDisturbed = rootCore.stream.isDisturbed;
-export const hostPromises = rootCore.stream.promises;
-export const pipelinePromise = hostPromises.pipeline;
+export const pipelinePromise = rootCore.stream.promises.pipeline;

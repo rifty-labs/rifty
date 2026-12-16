@@ -345,17 +345,7 @@ export function installInputStream(
       done(error);
     },
   } as ConstructorParameters<typeof Duplex>[0]);
-  // Node stops a reading handle on the next tick. Pausing before the
-  // first pull leaves a later explicit read free to start the transport.
-  input.on('pause', () => {
-    if (reading)
-      target.nextTick(() => {
-        if (!input._readableState.flowing) {
-          source.pause();
-          input._readableState.reading = false;
-        }
-      });
-  });
+  stopStdinOnPause(input, target.nextTick, () => source.pause());
   for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
     Object.defineProperty(input, key, {
       configurable: true,
@@ -364,4 +354,25 @@ export function installInputStream(
     });
   }
   target.stdin = input as unknown as NodeStdin;
+}
+
+// A queued resume can start the handle after pause. A pause before any
+// demand must still allow a subsequent explicit read to start it.
+export function stopStdinOnPause(
+  input: import('@riftydev/io').Duplex,
+  tick: (run: () => void) => void,
+  stop: () => void,
+): void {
+  input.on('pause', () => {
+    const state = input._readableState as typeof input._readableState & {
+      resumeScheduled: boolean;
+    };
+    if (!state.reading && !state.resumeScheduled) return;
+    tick(() => {
+      if (!state.flowing) {
+        stop();
+        state.reading = false;
+      }
+    });
+  });
 }

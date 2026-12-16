@@ -18,19 +18,6 @@
  * `runtime-js/src/builtins/{events,buffer,stream}.ts`).
  */
 
-import { finished as eos, hostPromises, pipeline as pipe } from './streams/host.ts';
-
-// Only the public ESM helpers have callback-free overloads.
-function optionalCallback<T extends (...args: never[]) => unknown>(fn: T, key: string) {
-  return new Proxy(fn, {
-    apply(target, self, args) {
-      const call = typeof args.at(-1) === 'function' ? target : hostPromises[key];
-      return Reflect.apply(call as T, self, args);
-    },
-  });
-}
-export const pipeline = /* @__PURE__ */ optionalCallback(pipe, 'pipeline');
-export const finished = /* @__PURE__ */ optionalCallback(eos, 'finished');
 export { NotImplementedError } from './errors.ts';
 export {
   EventEmitter,
@@ -90,7 +77,9 @@ export {
   Transform,
   PassThrough,
   Stream,
+  pipeline,
   pipelinePromise,
+  finished,
   compose,
   addAbortSignal,
   getDefaultHighWaterMark,
@@ -100,6 +89,8 @@ export {
   isErrored,
   isDisturbed,
   bindChildPipeCallback,
+  pipeTask,
+  rootStreamTick,
   type ReadableOptions,
   type ReadableFromWebOptions,
   type AsyncHelperOptions,
@@ -111,9 +102,7 @@ export {
   type TransformOptions,
   createHostStreams,
   bindRootStreams,
-  rootStreamTick,
 } from './streams/host.ts';
-export { pipeTask } from './streams/child-pipe-callback.ts';
 export {
   admitPool,
   admitTask,
