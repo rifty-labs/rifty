@@ -12,16 +12,14 @@ import { installOutputStreams } from './process-stdio-writer.ts';
 type Namespace = Record<string, unknown>;
 type ProcessStreams = ReturnType<typeof createHostStreams>['stream'];
 type Class = new (path: unknown, options?: unknown) => object;
-const cores = new primordials.SafeWeakMap<
-  object,
-  {
-    stream: ProcessStreams;
-    fs: Namespace;
-    descriptors: PropertyDescriptorMap;
-    Duplex: ProcessStreams['Duplex'];
-    Writable: ProcessStreams['Writable'];
-  }
->();
+interface ProcessCore {
+  stream: ProcessStreams;
+  fs: Namespace;
+  descriptors: PropertyDescriptorMap;
+  Duplex: ProcessStreams['Duplex'];
+  Writable: ProcessStreams['Writable'];
+}
+const cores = new primordials.SafeWeakMap<object, ProcessCore>();
 
 /** The live fs receiver must survive a detached method read by internal/fs/streams. */
 function streamsFs(fs: Namespace) {
@@ -38,7 +36,7 @@ function streamsFs(fs: Namespace) {
   );
 }
 
-export function processStreams(process: object, invoke?: (run: () => void) => void) {
+export function processStreams(process: object, invoke?: (run: () => void) => void): ProcessCore {
   const previous = cores.get(process);
   if (previous) return previous;
   installAbortSignalPatch();
