@@ -120,6 +120,7 @@ const STATE = {
       keys: Reflect.ownKeys(h).map(String),
       prototype: Reflect.ownKeys(proto).map(String),
       enumerable: Object.keys(proto),
+      arity: [proto.init.length, proto.params.length, proto.constructor.length],
       owner,
       writesOwner,
     };

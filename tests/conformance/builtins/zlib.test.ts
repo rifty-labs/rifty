@@ -376,3 +376,23 @@ it('params from finish cannot overwrite an in-flight deflate block', async () =>
   });
   expect(events).toEqual(['789c', 'finish', ['Z_STREAM_ERROR', -2, 'stream error']]);
 });
+
+// Node v24.16.0 accepts both pipelines. Do not race the native pool in CI.
+it.each([false, true])('pipelined params preserves all input (extra write %s)', async (extra) => {
+  const d = zlib.createDeflate({ level: extra ? 9 : 6 });
+  const chunks: Uint8Array[] = [];
+  const before = 'hello '.repeat(extra ? 100 : 1);
+  const after = 'world '.repeat(extra ? 200 : 0);
+  let called = 0;
+  await new Promise<void>((resolve, reject) => {
+    d.on('data', (c) => chunks.push(c));
+    d.once('error', reject);
+    d.once('end', resolve);
+    d.write(before);
+    d.params(extra ? 0 : 1, extra ? 0 : zlib.constants.Z_FILTERED, () => called++);
+    if (extra) d.write(after);
+    d.end('!');
+  });
+  expect(called).toBe(1);
+  expect(nodeZlib.inflateSync(Buffer.concat(chunks)).toString()).toBe(`${before + after}!`);
+});

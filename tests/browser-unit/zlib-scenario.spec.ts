@@ -5,6 +5,9 @@ import {
   STEPS,
   type StepId,
   browserMasks,
+  callbackFile,
+  callbackFiles,
+  callbackOracle,
   observed,
   outPath,
   pinOf,
@@ -87,6 +90,7 @@ test.describe('node:zlib goal scenario vs Node (COI Workbench)', () => {
       () =>
         new Map<string, { files: ReadonlyMap<string, Uint8Array> }>([
           ...oracleOf(),
+          ['callback', { files: callbackFiles }],
           ['diff', { files: diffFiles }],
           ['tar', { files: tarFiles }],
         ]),
@@ -111,6 +115,14 @@ test.describe('node:zlib goal scenario vs Node (COI Workbench)', () => {
   test.afterAll(async () => {
     await closeOwner(page);
     await page.close();
+  });
+
+  test('uncaught gzip callback prints the Node error and exits 1', async () => {
+    const expected = callbackOracle();
+    const run = await inWorkbench({ id: 'callback', program: callbackFile }, 'none');
+    expect(run.stderr).toContain(expected.diagnostic);
+    expect(run.exitCode).toBe(expected.exitCode);
+    expect(run.stdout).toBe(expected.stdout);
   });
 
   test('zlib-diff vs Node', async () => {

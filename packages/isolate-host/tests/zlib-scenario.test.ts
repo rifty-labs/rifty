@@ -12,6 +12,9 @@ import {
   STEPS,
   type StepId,
   browserMasks,
+  callbackFile,
+  callbackFiles,
+  callbackOracle,
   observed,
   outPath,
   pinOf,
@@ -32,6 +35,14 @@ describe('node:zlib goal scenario vs Node (isolate host)', () => {
       expect(pinOf(observed(run))).toEqual(pinOf(observed(s.node)));
     });
   }
+});
+
+it('uncaught gzip callback prints the Node error and exits 1', async () => {
+  const expected = callbackOracle();
+  const run = await inSandbox(callbackFiles, callbackFile, 'none');
+  expect(run.stderr.split('\n')[0]).toBe(expected.diagnostic);
+  expect(run.exitCode).toBe(expected.exitCode);
+  expect(run.stdout).toBe(expected.stdout);
 });
 
 // External review of PR #453 (B1): a pin that kept one stderr line let these pass.

@@ -259,3 +259,14 @@ export const pinOf = (o: Observed, masks: readonly Mask[] = []): Pin => ({
   stderr: masked(o.stderr, masks),
   output: o.output,
 });
+
+// Fatal-report wrappers differ across hosts (ADR-0445). Compare the exception and exit.
+export const callbackThrow = "require('zlib').gzip('hello', () => { throw Error('cb-boom'); })";
+export const callbackFile = 'callback.cjs';
+export const callbackFiles = new Map([[callbackFile, Buffer.from(callbackThrow)]]);
+export function callbackOracle() {
+  const { stderr, exitCode, stdout } = inNode(callbackFiles, callbackFile, 'none');
+  const diagnostic = /^Error: cb-boom$/m.exec(stderr)?.[0];
+  if (exitCode !== 1 || !diagnostic) throw new Error(`Unexpected Node exit ${exitCode}: ${stderr}`);
+  return { diagnostic, exitCode, stdout };
+}
