@@ -311,7 +311,7 @@ export class ClientRequest extends EventEmitter {
       if (local && !this.#minted && !socket.used && !socket.destroyed) return;
     } else if (socket instanceof ClientSocket) {
       if (socket === this.#minted) return;
-      if (!this.#minted && socket.accepts(transportExchange.get(this)!)) return;
+      if (!this.#minted) return socket.assignmentError(transportExchange.get(this)!);
     }
     return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
@@ -542,7 +542,6 @@ export class ClientRequest extends EventEmitter {
     this.#outputHeld = false;
     for (const { callback } of output) if (callback) this.#toSocket(callback);
     this.#connect(socket);
-    this.#startDispatch();
   }
 
   /** The socket's write completion: once it has connected. */
@@ -566,13 +565,14 @@ export class ClientRequest extends EventEmitter {
       for (const callback of take()) callback(socketClosedBeforeConnectionError());
     };
     socket.once('close', onClose);
-    socket.afterLookup(() =>
+    socket.whenReady(() => {
       loopTask(() => {
         if (socket.destroyed) return;
         socket.off('close', onClose);
         for (const callback of take()) callback();
-      }),
-    );
+      });
+      this.#startDispatch();
+    });
   }
 
   /** `_http_client.js:501` */
@@ -607,9 +607,8 @@ export class ClientRequest extends EventEmitter {
     listenSocketTimeout(this);
     const ms = timerDuration(msecs, 'msecs');
     if (callback) this.once('timeout', callback);
-    const arm = (s: ClientSocket) => s.afterLookup(() => s.setTimeout(ms));
-    if (this.socket) arm(this.socket);
-    else this.once('socket', (s) => arm(s as ClientSocket));
+    if (this.socket) this.socket.setRequestTimeout(ms);
+    else this.once('socket', (s) => (s as ClientSocket).setRequestTimeout(ms));
     return this;
   }
 
@@ -704,9 +703,9 @@ export class ClientRequest extends EventEmitter {
   /** The exchange starts once the socket is assigned and the head is rendered. */
   #startDispatch(): void {
     const socket = this.socket;
-    if (this.#dispatchStarted || socket === null || this.#wire === null) return;
+    if (this.#dispatchStarted || socket === null || socket.resolving || this.#wire === null) return;
     this.#dispatchStarted = true;
-    socket.afterLookup(() => void this.#dispatch(socket));
+    void this.#dispatch(socket);
   }
 
   async #dispatch(socket: ClientSocket): Promise<void> {

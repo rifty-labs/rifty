@@ -1,4 +1,4 @@
-import { LookupUnavailable, deferTick } from '@riftydev/io';
+import { deferTick } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
 import { localServer } from '../port-registrations.ts';
 import type { AgentInstance, AgentRequest } from './agent.ts';
@@ -15,7 +15,6 @@ export const kRequest = Symbol('request');
 type Options = Record<string, unknown> & {
   [kRequest]?: ClientRequest;
 };
-let creating: Options | undefined;
 
 /** _http_client.js:405–436. A callback and a return value compete for one assignment. */
 export function startRequest(
@@ -25,8 +24,6 @@ export function startRequest(
 ) {
   options[kRequest] = req;
   if (agent) return agent.addRequest(req as unknown as AgentRequest, options);
-  const outer = creating;
-  creating = options;
   if (options.path || options.socketPath) options.path = options.socketPath || undefined;
   let assigned = false;
   const done = (error: Error | null, socket?: ClientSocket) => {
@@ -43,26 +40,7 @@ export function startRequest(
     if (socket) done(null, socket);
   } catch (error) {
     done(error as Error);
-  } finally {
-    creating = outer;
   }
-}
-
-// A positional factory call has no request options to carry the symbol.
-export function connectOptions(args: unknown[], tls: boolean): Options {
-  const [port, host, third] = args;
-  if (typeof port !== 'number' && !(typeof port === 'string' && Number(port) >= 0)) {
-    const options = port as Options;
-    if (!creating || !options || typeof options !== 'object' || options[kRequest]) return options;
-    return Object.create(options, { [kRequest]: { value: creating[kRequest] } });
-  }
-  const extra = tls && (typeof host === 'object' ? host : third);
-  return {
-    ...(creating && { [kRequest]: creating[kRequest] }),
-    port,
-    ...(typeof host === 'string' ? { host } : {}),
-    ...(extra && typeof extra === 'object' ? extra : {}),
-  };
 }
 
 export function hasIntent(options?: Options): boolean {
@@ -95,22 +73,9 @@ export function connectHttp(options: Options, tls: boolean): ClientSocket {
   if (invalid) throw invalid;
   if (tls && isLoopbackHost(target.host))
     throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
-  let pending: Promise<Error | undefined> | undefined;
-  if (lookup) {
-    // A synchronous resolver throw belongs to connect. Only the matching
-    // built-in lookup gap delegates DNS to fetch. An address cannot be applied.
-    let answer!: (error?: Error) => void;
-    pending = new Promise((resolve) => {
-      answer = resolve;
-    });
-    lookup(target.host, { family: 0, hints: 32, all: true }, (err?: Error) => {
-      if (err instanceof LookupUnavailable && err.host === target.host) answer();
-      else answer(err || new ConnectRefusal('http.Agent.lookup', 'fetch cannot select an address'));
-    });
-  }
   const { host, port, protocol } = target;
   const Socket = tls ? TlsExchange : ClientSocket;
-  const socket = new Socket({ host, port, protocol }, pending);
+  const socket = new Socket({ host, port, protocol }, lookup);
   if (opts.timeout) socket.setTimeout(opts.timeout);
   return socket;
 }

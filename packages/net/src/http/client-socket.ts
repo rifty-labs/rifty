@@ -11,8 +11,10 @@
 import {
   Duplex,
   type EventEmitter,
+  LookupUnavailable,
   NotImplementedError,
   deferTask,
+  deferTick,
   loadBuiltin,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
@@ -121,35 +123,56 @@ interface Target {
   readonly port: number;
 }
 
+const resolved = Symbol('resolved');
+
 export class ClientSocket extends HttpSocketStream {
   readonly #target: Target | undefined;
-  readonly #lookup: Promise<Error | undefined> | undefined;
+  resolving = false;
 
-  constructor(target?: Target, lookup?: Promise<Error | undefined>) {
+  constructor(target?: Target, lookup?: unknown) {
     const options = { allowHalfOpen: true, emitClose: false };
     super(options);
     this.#target = target;
-    this.#lookup = lookup;
+    if (!target || typeof lookup !== 'function') return;
+    const { host } = target;
+    let answered = false;
+    this.resolving = true;
+    // Only the built-in resolver's gap delegates this name to fetch.
+    lookup(host, { family: 0, hints: 32, all: true }, (err?: Error) => {
+      if (this.destroyed || answered) return;
+      answered = true;
+      if (err instanceof LookupUnavailable && err.host === host) {
+        this.resolving = false;
+        this.emit(resolved);
+        return;
+      }
+      if (err) this.emit('lookup', err, undefined, undefined, host);
+      const reason =
+        err || new ConnectRefusal('http.Agent.lookup', 'fetch cannot select an address');
+      deferTick(() => this.destroy(reason));
+    });
   }
 
   // Agent-owned sockets can be handed to another waiter for the same target.
-  accepts(target: Target): boolean {
-    return (
-      !this.used &&
-      !this.destroyed &&
-      this.#target?.protocol === target.protocol &&
-      this.#target.host === target.host &&
-      this.#target.port === target.port
-    );
+  assignmentError(target: Target): Error | undefined {
+    if (
+      this.used ||
+      this.#target?.protocol !== target.protocol ||
+      this.#target.host !== target.host ||
+      this.#target.port !== target.port
+    )
+      return socketRefusal('onSocket', 'expected an unused socket for this request');
+    // A resolver can fail while the agent is still handing off the socket.
+    if (this.destroyed) return this.#error ?? socketRefusal('onSocket', 'socket already closed');
   }
 
-  afterLookup(ready: () => void): void {
-    if (!this.#lookup) return void ready();
-    void this.#lookup.then((error) => {
-      if (this.destroyed) return;
-      if (error) this.destroy(error);
-      else ready();
-    });
+  whenReady(ready: () => void): void {
+    if (this.resolving) this.once(resolved, ready);
+    else ready();
+  }
+
+  setRequestTimeout(ms: number): void {
+    this.whenReady(() => this.setTimeout(ms));
   }
 
   readonly remoteAddress: string | undefined = undefined;

@@ -24,6 +24,37 @@ export function createConnectionCells(): Cell[] {
       inner.on('socket', s => s.on('connect', () => done(null,ctx.net.connect(o))));
     }`),
     ],
+    [
+      'nested-positional',
+      withCreateConnection(`(o, done) => {
+      const agent = new ctx.http.Agent();
+      agent.createConnection = opts => ctx.net.connect(opts.port, opts.host);
+      ctx.http.get({...ctx.base, port: ctx.other, agent}, r => {
+        r.on('end', () => done(null, ctx.net.connect(o)));
+        r.resume();
+      }).on('error',done);
+    }`),
+    ],
+    [
+      'lookup-before-assignment',
+      `
+      const events = [];
+      const agent = new ctx.http.Agent();
+      agent.createConnection = (o, done) => {
+        const socket = ctx.net.connect(o);
+        socket.on('lookup', err => events.push('lookup ' + err.code));
+        socket.once('error', err => done(Error('wrapped: ' + err.message)));
+      };
+      return Promise.race([ctx.wait(1000).then(() => 'no answer'), new Promise(resolve => {
+        const req = ctx.http.get({host: 'registry.invalid', agent, lookup(host, opts, cb) {
+          setImmediate(() => cb(Object.assign(Error('no address'), {code:'ETEST'})));
+        }});
+        req.on('socket', () => events.push('socket'));
+        req.on('error', err => events.push(err.message));
+        req.on('close', () => resolve(events.join(',')));
+      })]);
+    `,
+    ],
     ['string-port', withCreateConnection('(o) => ctx.net.connect(String(o.port), o.host)')],
     [
       'later',

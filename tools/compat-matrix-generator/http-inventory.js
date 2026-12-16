@@ -157,7 +157,7 @@ export const httpMatrix = {
     [
       '`http.request({ createConnection })` without an agent',
       '⚠️',
-      'Node calls the factory once and accepts its callback or returned socket. So does rifty. The request’s own target rides the transport, including real ws. A different port fails with `http.Agent.port`. With an agent the option is ignored. See `http/agent-matrix`.',
+      'Node calls the factory once and accepts its callback or returned socket. So does rifty. Pass on the options (a spread or `Object.assign` works) for external requests, including real ws. Changing that port fails with `http.Agent.port`. Positional arguments and fresh options can reach a registered local HTTP server. External calls in those forms refuse with `net.connect` or `tls.connect`. With an agent the option is ignored. See `http/agent-matrix`.',
     ],
     [
       'Agent-owned HTTP(S) connections',
@@ -167,7 +167,7 @@ export const httpMatrix = {
     [
       'Agent DNS on fetch',
       '⚠️',
-      'Hostname lookup wrappers run. The built-in external `dns.lookup` reports its named gap. When the wrapper relays that error for the same name, fetch resolves it. No DNS result enters npm’s cache. An address answer refuses with `http.Agent.lookup`, other errors propagate. IP literals skip lookup. No handshake event, so npm’s connection timeout does not start. A lookup that never answers needs an abort or request timeout. npm’s fetch timeout still bounds a stalled reply.',
+      'Hostname lookup wrappers run. The built-in external `dns.lookup` reports its named gap. When the wrapper relays that error for the same name, fetch resolves it. No DNS result enters npm’s cache. An address answer refuses with `http.Agent.lookup`, other errors propagate. IP literals skip lookup. Without a handshake, npm’s connection timeout does not start and its idle timeout can fire before a slow DNS failure. A lookup that never answers needs an abort or request timeout. npm’s fetch timeout still bounds a stalled reply.',
     ],
     [
       'TLS observations and overrides on fetch',

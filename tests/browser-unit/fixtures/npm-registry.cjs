@@ -236,6 +236,51 @@ async function main() {
           .on('error', (e) => resolve(e.code || e.feature || e.message));
       }),
   );
+  for (const [name, connect] of [
+    ['tlsPort', (o) => require('node:tls').connect(o.port, o.host)],
+    ['tlsFresh', (o) => require('node:tls').connect({ host: o.host, port: o.port })],
+    ['tcpPort', (o) => require('node:net').connect(o.port, o.host)],
+    ['tcpFresh', (o) => require('node:net').connect({ host: o.host, port: o.port })],
+  ]) {
+    await cell(
+      name,
+      () =>
+        new Promise((resolve, reject) => {
+          const secure = name.startsWith('tls');
+          const mod = secure ? https : require('node:http');
+          mod
+            .get(
+              secure ? `${base}/factory` : `${direct}/direct`,
+              {
+                defaultPort: secure ? 443 : 80,
+                createConnection: connect,
+              },
+              (r) => {
+                r.resume();
+                resolve(r.statusCode);
+              },
+            )
+            .on('error', reject);
+        }),
+    );
+  }
+  await cell('idleLookup', async () => {
+    const a = new Agent({
+      timeout: 20,
+      dns: {
+        lookup(host, opts, cb) {
+          setTimeout(() => cb(Object.assign(Error('failed'), { code: 'ELOOKUP' })), 100);
+        },
+      },
+    });
+    try {
+      return await new Promise((resolve) => {
+        https.get('https://pending.invalid/', { agent: a }).on('error', (e) => resolve(e.code));
+      });
+    } finally {
+      a.destroy();
+    }
+  });
   await cell('pendingLookup', async () => {
     const a = new Agent({ dns: { lookup() {} }, timeouts: { connection: 200 } });
     try {

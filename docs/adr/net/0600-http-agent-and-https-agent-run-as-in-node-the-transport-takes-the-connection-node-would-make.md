@@ -129,9 +129,12 @@ until another release, as in Node.
 ## Agent-owned fetch
 
 A symbol on the options preserves the target across spreads and promise jobs.
-npm can pass failed options to a new waiter. Validate at connect, then assign
-the unused socket once at `onSocket` after checking scheme, host and port. A wrapper returning the built-in lookup gap
-for that name delegates DNS to fetch. An address cannot be honoured.
+Positional or freshly built options have no external target. A local HTTP
+registration can still accept them. npm can pass failed options to a new waiter.
+Validate at connect, then assign the unused socket once at `onSocket` after
+checking scheme, host and port. The socket reports lookup errors even before
+assignment. A wrapper returning the built-in lookup gap for that name delegates
+DNS to fetch. An address cannot be honoured.
 The HTTPS frame covers agent resolution and socket creation (agent-base).
 No handshake event or TLS peer facts. No raw writes.
 

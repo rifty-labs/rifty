@@ -192,12 +192,6 @@ const RULES: readonly Rule[] = [
     feature: () => 'node:https.loopback',
   },
   {
-    match: /^request\/loopback\/create-connection\/other-target$/,
-    verdict: 'declared',
-    why: 'The factory ran, but connecting to a different port is refused before dispatch.',
-    rifty: () => 'error NotImplementedError calls=1',
-  },
-  {
     match: /\/agent-option\/proxyEnv$/,
     verdict: 'refused',
     why: "a proxyEnv agent's createConnection connects to the proxy; rifty has no socket to it",

@@ -24,7 +24,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
-import { connectHttp, connectOptions, hasIntent } from './http/agent-connect.ts';
+import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
 import {
   type ClientSocket,
@@ -290,7 +290,11 @@ export function createServer(handler?: (socket: HttpFramedSocket) => void): Serv
 }
 
 export function connect(...args: unknown[]): ClientSocket {
-  const options = connectOptions(args, false);
+  const [first, second] = args;
+  const options: Record<string, unknown> =
+    typeof first === 'number' || (typeof first === 'string' && Number(first) >= 0)
+      ? { port: first, host: typeof second === 'string' ? second : undefined }
+      : (first as Record<string, unknown>);
   const host = options?.host || 'localhost';
   if (hasIntent(options)) return connectHttp(options, false);
   if (

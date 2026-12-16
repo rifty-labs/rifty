@@ -164,6 +164,9 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.object).toBe(200);
     expect(expected.drain).toEqual(['declined', 200, 200]);
     expect(expected.queueAbort).toEqual(['ABORT_ERR', 200, 200]);
+    for (const form of ['tlsPort', 'tlsFresh', 'tcpPort', 'tcpFresh'])
+      expect(expected[form]).toBe(200);
+    expect(expected.idleLookup).toBe('ELOOKUP');
     expect(expected.pendingLookup).toBe('ECONNECTIONTIMEOUT');
     expect(expected.positional).toBe('ERR_TLS_INVALID_PROTOCOL_VERSION');
     expect(expected.slow).toBe(
@@ -214,6 +217,12 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.redirect).toBe('/followed');
     const refusal = (request: string) => `Not implemented: http.registry.credentials (${request})`;
     const declared: Record<string, unknown> = {
+      positional: 'tls.connect',
+      tlsPort: 'tls.connect',
+      tlsFresh: 'tls.connect',
+      tcpPort: 'net.connect',
+      tcpFresh: 'net.connect',
+      idleLookup: 'EIDLETIMEOUT',
       pendingLookup: 'request timeout',
       legacy: ['http.registry.credentials', refusal('PUT /-/user/org.couchdb.user:fixture')],
       web: ['http.registry.credentials', refusal('POST /-/v1/login')],
