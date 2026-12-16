@@ -1,5 +1,14 @@
 import { primordials } from '@riftydev/io';
 
+export interface SameRealmCallbacks {
+  readonly invoke: (run: () => void) => void;
+  readonly signal: AbortSignal;
+  readonly submitted: Set<() => void>;
+  readonly run: <T>(fn: () => T) => T;
+  readonly wake: () => void;
+  readonly retired: () => boolean;
+}
+
 interface NodeProcessBootstrapIdentity {
   readonly pid: number;
   readonly ppid: number;
@@ -15,21 +24,34 @@ export interface ActiveNodeProcessBootstrap {
 // ADR-0580) after a guest may have replaced intrinsics: primordials only
 // (`tools/checks/primordials-only.mjs`).
 const { ObjectFreeze, SafeWeakMap } = primordials;
-const identities = new SafeWeakMap<object, NodeProcessBootstrapIdentity>();
+const identities = new SafeWeakMap<
+  object,
+  { identity: NodeProcessBootstrapIdentity; callbacks: SameRealmCallbacks | undefined }
+>();
 let activeProcess: object | null = null;
 let activeProcessFederated = false;
 
 export function attachNodeProcessBootstrapIdentity(
   process: object,
   identity: NodeProcessBootstrapIdentity,
+  callbacks?: SameRealmCallbacks,
 ): void {
-  identities.set(process, ObjectFreeze({ pid: identity.pid, ppid: identity.ppid }));
+  identities.set(process, {
+    identity: ObjectFreeze({ pid: identity.pid, ppid: identity.ppid }),
+    callbacks,
+  });
+}
+
+export function sameRealmCallbacks(
+  process: object | null = activeProcess,
+): SameRealmCallbacks | undefined {
+  return process === null ? undefined : identities.get(process)?.callbacks;
 }
 
 export function readNodeProcessBootstrapIdentity(
   process: object,
 ): NodeProcessBootstrapIdentity | null {
-  return identities.get(process) ?? null;
+  return identities.get(process)?.identity ?? null;
 }
 
 /** Runtime-owned realm binding; guest replacement of globalThis.process cannot replace it. */

@@ -148,9 +148,9 @@ export class ClientSocket extends HttpSocketStream {
     this.#exchange.abort();
     if (err) {
       this.#error = err;
-      deferTick(() => this.emit('error', err));
+      responseTick(() => this.emit('error', err));
     }
-    closePhase(() => this.emit('close', err !== undefined));
+    closePhase(() => responseTick(() => this.emit('close', err !== undefined)));
     return this;
   }
 
@@ -176,9 +176,11 @@ export class ClientSocket extends HttpSocketStream {
   peerEnded(): void {
     if (this.destroyed || !this.readable) return;
     this.readable = false;
-    this._readableState.endEmitted = true;
-    this.emit('end');
-    this.destroySoon();
+    responseTick(() => {
+      this._readableState.endEmitted = true;
+      this.emit('end');
+      this.destroySoon();
+    });
   }
 
   /**
@@ -188,7 +190,7 @@ export class ClientSocket extends HttpSocketStream {
    * cells `mid-body/res.destroy()`).
    */
   finished(cb: (err: Error | null) => void): void {
-    deferTick(() => cb(this.#error));
+    responseTick(() => cb(this.#error));
   }
 
   /** Bytes moved for the request: restart the idle timer. */
@@ -205,4 +207,12 @@ export class ClientSocket extends HttpSocketStream {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
   }
+}
+
+/** Socket errors and keep-alive release share the response stream's tick queue.
+ * A net-only host has no installed process. */
+export function responseTick(run: () => void): void {
+  const process = loadBuiltin('process') as { nextTick(fn: () => void): void } | null;
+  if (process) process.nextTick(run);
+  else deferTick(run);
 }

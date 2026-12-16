@@ -6,9 +6,9 @@
  * rather than in runtime-js, preserves the top-down layering rule
  * (runtime-* must not depend on net).
  */
-import { registerBuiltin, registerHttpBuiltinFactory } from '@riftydev/io';
+import { registerBuiltin, registerHttpBuiltinFactory, streamSubclass } from '@riftydev/io';
 import { requestWithAgent } from './http/client.ts';
-import http from './http/index.ts';
+import http, { IncomingMessage, IncomingMessageFromFetch } from './http/index.ts';
 import {
   HttpServer as BaseHttpServer,
   type RequestListener,
@@ -29,6 +29,9 @@ export function registerNetBuiltins(): void {
   // it — in every bundle that imports net (the SDK document entry's io budget).
   Object.defineProperty(BaseHttpServer, 'name', { value: 'Server', configurable: true });
 
+  // Keep registration off the SDK document's import path, as for Server above.
+  streamSubclass(IncomingMessage, 'Readable');
+  streamSubclass(IncomingMessageFromFetch, 'Readable');
   registerBuiltin('net', () => net);
   registerHttpBuiltinFactory(guestHttpBuiltins);
   registerBuiltin('http', () => http);

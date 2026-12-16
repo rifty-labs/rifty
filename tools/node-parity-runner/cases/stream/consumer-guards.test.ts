@@ -76,6 +76,8 @@ describe('unit 8b consumer rows vs Node (in-process)', () => {
         kind,
         cwd: '/app',
         stdin: [],
+        // 17 × 20 ms between rows, open/abort waits and a 250 ms tail already take over 1 s.
+        ...(p.id === 'g-process-stdio' ? { drainCapMs: 20_000 } : {}),
         ...(p.workers === undefined ? {} : { expectedPhysicalWorkers: p.workers }),
         code: readFileSync(new URL(`${p.id}.cjs`, PROGRAMS), 'utf8'),
       };

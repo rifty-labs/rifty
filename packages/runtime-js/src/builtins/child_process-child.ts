@@ -5,6 +5,7 @@ import {
   NotImplementedError,
   Readable,
   Writable,
+  bindChildPipeCallback,
   deferTask,
   deferTick,
   retireEventEmitterListeners,
@@ -18,12 +19,14 @@ import {
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
+import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
 import {
   readActiveNodeProcessBootstrap,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { publicNodeProcess } from './process-public.ts';
 
 /**
  * A process a host program started (`sh -c` running `node`) is that program's
@@ -31,6 +34,11 @@ import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
  * caller's loop, so its `unref()` lets the caller end (Node's sh child).
  */
 export let releaseOwnerLoop: (child: ChildProcess) => void;
+
+/** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
+export let sameRealmChild: (
+  child: object,
+) => { receiver: SameRealmParent; handle: ProcessHandle } | undefined;
 
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
@@ -45,6 +53,7 @@ export class ChildProcess extends EventEmitter {
   declare send?: (message: unknown, ...unsupported: unknown[]) => boolean;
   declare disconnect?: () => void;
   private readonly handle: ProcessHandle;
+  readonly #receiver?: SameRealmParent;
   private readonly ownerProcess: unknown;
   private readonly ownerBootstrap: ReturnType<typeof readActiveNodeProcessBootstrap>;
   readonly #reference = new WorkerReference();
@@ -63,6 +72,7 @@ export class ChildProcess extends EventEmitter {
     /** The fork's IPC `serialization`; `null` without an IPC channel. */
     ipc: NodeIpcSerialization | null,
     streams: {
+      readonly receiver?: SameRealmParent;
       readonly stdout: Readable;
       readonly stderr: Readable;
       readonly stdin: Writable;
@@ -72,7 +82,14 @@ export class ChildProcess extends EventEmitter {
   ) {
     super();
     this.handle = handle;
-    this.ownerProcess = (globalThis as { process?: unknown }).process;
+    this.#receiver = streams.receiver;
+    const owner = streams.receiver?.owner;
+    if (streams.receiver) {
+      bindChildPipeCallback(streams.stdout, owner?.invoke);
+      bindChildPipeCallback(streams.stderr, owner?.invoke);
+      if (owner) bindChildPipeCallback(streams.stdin, owner.invoke);
+    }
+    this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
     this.pid = handle.pid;
     this.stdin = (streams.expose[0] ? streams.stdin : null) as unknown as Writable;
@@ -109,7 +126,6 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     for (const pipe of pipes) {
-      pipe.once('end', () => pipe.destroy());
       pipe.once('close', settle);
     }
     const exit = (code: unknown, signal: unknown): void => {
@@ -117,16 +133,22 @@ export class ChildProcess extends EventEmitter {
       this.finishIpc();
       streams.stdin.destroy();
       this.#status = { code: code as number | null, signal: signal as string | null };
-      this.emitToOwner('exit', code, signal);
-      settle();
+      // A throw interrupts Node's exit listener before maybeClose.
+      if (this.emitToOwner('exit', code, signal) || !this.#receiver) settle();
+    };
+    // Recursive termination visits descendants before aborting their owner. Let
+    // that stack unwind before any nested exit listener or automatic pipe resume.
+    const terminal = (run: () => void, deferKill = false): void => {
+      if (owner || deferKill) {
+        deferTask(owner ? () => owner.invoke(run) : run, this.ownerProcess);
+      } else if (!streams.receiver) run();
+      else if (readNodeProcessTerminal(this.ownerProcess) !== null) streams.receiver.run(run);
+      else streams.receiver.deliver(run);
     };
     handle.on('exit', (code, signal) => {
-      // Node reports a kill's exit from the loop, never inside `kill()`.
-      if (this.#killing) deferTask(() => exit(code, signal), this.ownerProcess);
-      else exit(code, signal);
+      terminal(() => exit(code, signal), this.#killing);
     });
-    handle.on('close', (code, signal) => {
-      this.#releaseKeepalive();
+    const close = (code: unknown, signal: unknown) => {
       const parentEnded = readNodeProcessTerminal(this.ownerProcess) !== null;
       if (parentEnded) {
         retireEventEmitterListeners(streams.stdout);
@@ -140,6 +162,10 @@ export class ChildProcess extends EventEmitter {
       }
       if (parentEnded) for (const pipe of pipes) pipe.destroy();
       maybeClose();
+    };
+    handle.on('close', (code, signal) => {
+      this.#releaseKeepalive();
+      terminal(() => close(code, signal));
     });
     handle.on('peererror', (error) => {
       this.emitToOwner('error', error instanceof Error ? error : new Error(String(error)));
@@ -163,7 +189,7 @@ export class ChildProcess extends EventEmitter {
         if (!this.connected) return;
         this.#ipcClosedByParent = true;
         if (handle.kind === 'worker') handle.disconnect();
-        this.finishIpc();
+        this.finishIpc(true);
       };
       handle.on('message', (message) => {
         this.emitToOwner('message', decodeNodeIpcMessage(message, ipc));
@@ -178,14 +204,23 @@ export class ChildProcess extends EventEmitter {
     this.emitToOwner('spawn');
   }
 
-  private finishIpc(): void {
+  private finishIpc(synchronous = false): void {
     if (!this.connected) return;
     this.connected = false;
     this.channel = null;
-    this.emitToOwner('disconnect');
+    if (synchronous && this.#receiver) super.emit('disconnect');
+    else this.emitToOwner('disconnect');
   }
 
   private emitToOwner(event: string, ...args: unknown[]): boolean {
+    if (this.#receiver) {
+      let completed = false;
+      this.#receiver.deliver(() => {
+        super.emit(event, ...args);
+        completed = true;
+      });
+      return completed;
+    }
     if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
     const realm = globalThis as { process?: unknown };
     const previous = realm.process;
@@ -216,6 +251,10 @@ export class ChildProcess extends EventEmitter {
   }
 
   static {
+    sameRealmChild = (child) => {
+      if (!(#receiver in child) || !child.#receiver) return undefined;
+      return { receiver: child.#receiver, handle: child.handle };
+    };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {
       if (#reference in child) child.#releaseKeepalive();
@@ -285,8 +324,10 @@ export function failedSpawn(
 ): ChildProcess {
   const expose = stdio?.expose ?? [false, true, true];
   const ended = (): Readable => {
-    const stream = new Readable({ read() {} });
-    stream.push(null);
+    // Close both failed pipes together, in handle order, after both EOFs.
+    const stream = new Readable({ read() {}, autoDestroy: false } as ConstructorParameters<
+      typeof Readable
+    >[0]);
     return stream;
   };
   // A pipe no process reads: a write stays pending (`false`) until stdin is destroyed.
@@ -340,11 +381,16 @@ export function failedSpawn(
       if (--flowing === 0) for (const pipe of pipes) pipe.destroy();
     });
   }
-  deferTick(() => {
+  // The failed launch precedes the first readable tick on its pipes.
+  (publicNodeProcess() as { nextTick(run: () => void): void }).nextTick(() => {
     child.exitCode = errno;
     child.emit('error', error);
     if (pipes.length === 0) close();
-    else for (const stream of [stdout, stderr]) stream?.resume();
+    else
+      for (const stream of [stdout, stderr]) {
+        stream?.push(null);
+        stream?.resume();
+      }
   });
   return child as unknown as ChildProcess;
 }

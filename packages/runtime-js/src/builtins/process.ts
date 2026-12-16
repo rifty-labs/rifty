@@ -89,7 +89,8 @@ const NODE_PROCESS_BOOTSTRAP_IDENTITY = Symbol.for(
   'rifty.runtime-js.process-bootstrap-identity.v1',
 );
 let processExitErrorTrapInstalled = false;
-const nextTickQueue: Array<{ fn: (...args: unknown[]) => void; args: unknown[] }> = [];
+const nextTickQueue: Array<{ owner?: object; fn: (...args: unknown[]) => void; args: unknown[] }> =
+  [];
 // Head cursor instead of shift()-per-item: O(n) drain, not O(n^2) (#27, perf-audit
 // 2026-06-05). Reset to 0 only after a full drain (see drainNextTicks).
 let drainHead = 0;
@@ -139,7 +140,7 @@ function drainNextTicks(): void {
       reflectApply(item.fn, undefined, item.args);
     } catch (err) {
       // Guest code can replace globalThis.process, but not the installed lifecycle.
-      const target = readActiveNodeProcess() ?? riftyProcess;
+      const target = item.owner ?? readActiveNodeProcess() ?? riftyProcess;
       const outcome = dispatchUncaughtException(err, 'uncaughtException', target);
       if (outcome.kind === 'handled') continue;
       // ADR-0445: the process is terminating — later ticks never run. An exit()
@@ -164,10 +165,23 @@ function ensureDrainScheduled(): void {
 }
 
 function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+  enqueueTick(fn, args);
+}
+
+export function enqueueTick(
+  fn: (...args: unknown[]) => void,
+  args: unknown[],
+  owner?: { _exiting?: boolean },
+  invoke?: (run: () => void) => void,
+): void {
   if (typeof fn !== 'function') throw invalidCallback(fn);
   // Node `task_queues.js`: nothing is queued once the process is exiting (`_exiting`).
-  if (isActiveProcessNodeExiting()) return;
-  nextTickQueue.push({ fn, args });
+  if (owner ? owner._exiting : isActiveProcessNodeExiting()) return;
+  nextTickQueue.push(
+    invoke
+      ? { fn: () => invoke(() => reflectApply(fn, undefined, args)), args: [] }
+      : { owner, fn, args },
+  );
   ensureDrainScheduled();
 }
 
@@ -267,6 +281,7 @@ export { resetNodeProcessExit } from './process-lifecycle-events.ts';
  * `process instanceof require('events')` keeps working.
  */
 export class NodeProcess extends EventEmitter {
+  declare _exiting: boolean;
   declare emitWarning: EmitWarning;
   pid: number;
   ppid: number;
@@ -344,7 +359,8 @@ export class NodeProcess extends EventEmitter {
   stdout: NodeStdioWriter;
   stderr: NodeStdioWriter;
   stdin: NodeStdin;
-  nextTick = nextTick;
+  nextTick = (fn: (...args: unknown[]) => void, ...args: unknown[]): void =>
+    enqueueTick(fn, args, this);
   cwd = cwd;
   chdir = chdir;
   hrtime = hrtime;

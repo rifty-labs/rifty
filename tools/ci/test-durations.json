@@ -473,7 +473,7 @@
     "[parity] › tools/node-parity-runner/cases/fs/node-file-verdict.test.ts": 0.4,
     "[parity] › tools/node-parity-runner/cases/process/next-tick-order.test.ts": 43.7,
     "[parity] › tools/node-parity-runner/cases/stream/consumer-guards.test.ts": 25.1,
-    "[parity] › tools/node-parity-runner/cases/stream/hand-written-core.test.ts": 25.7,
+    "[parity] › tools/node-parity-runner/cases/stream/node-core.test.ts": 25.7,
     "[playground] › apps/playground/src/App.test.ts": 0.1,
     "[playground] › apps/playground/src/adapters/cleanup-after-failure.contract.test.ts": 0.1,
     "[playground] › apps/playground/src/adapters/playground-app-runtime.contract.test.ts": 2.4,

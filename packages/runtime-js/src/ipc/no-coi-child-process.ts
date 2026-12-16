@@ -1,5 +1,15 @@
-import { EventEmitter, Readable, Writable, retireEventEmitterListeners } from '@riftydev/io';
-import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
+import {
+  EventEmitter,
+  type Readable,
+  type Writable,
+  retireEventEmitterListeners,
+} from '@riftydev/io';
+import {
+  type ProcessHandle,
+  bindPortAsWritable,
+  createChildOutput,
+  globalProcessManager,
+} from '@riftydev/kernel';
 import {
   type SpawnWorkerChildOptions,
   activeChildProcessContext,
@@ -55,23 +65,9 @@ export function spawnNoCoiChild(
   inbound.on('send', (payload) => control.port1.postMessage({ kind: 'ipc:message', payload }));
   inbound.on('disconnect-request', () => control.port1.postMessage({ kind: 'ipc:disconnect' }));
   inbound.on('signal', (signal) => control.port1.postMessage({ kind: 'control:signal', signal }));
-  const stdout = new Readable({ read() {} });
-  const stderr = new Readable({ read() {} });
-  const stdin = new Writable({
-    write(chunk, _encoding, callback) {
-      try {
-        // Its own bytes: cloning a view sends its whole ArrayBuffer (a pooled Buffer: the slab).
-        input.port1.postMessage(chunk instanceof Uint8Array ? new Uint8Array(chunk) : chunk);
-        callback();
-      } catch (error) {
-        callback(error instanceof Error ? error : new Error(String(error)));
-      }
-    },
-    final(callback) {
-      input.port1.postMessage({ kind: 'stdin:eof' });
-      callback();
-    },
-  });
+  const stdout = createChildOutput();
+  const stderr = createChildOutput();
+  const stdin = bindPortAsWritable(input.port1);
   const handle: ProcessHandle = (() => {
     try {
       return globalProcessManager.spawn(

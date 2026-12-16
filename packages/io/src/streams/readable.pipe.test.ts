@@ -184,3 +184,41 @@ describe('Readable.pipe / Readable.unpipe', () => {
     expect(seen).toEqual(['a', 'b', 'c']);
   });
 });
+
+it('ordinary streams never consult a guest property for child pipe delivery', async () => {
+  const key = Symbol.for('rifty.io.child-pipe-callback');
+  let calls = 0;
+  const observe = <T extends object>(stream: T) => {
+    Object.defineProperty(stream, key, {
+      value: (run: () => void) => {
+        calls++;
+        run();
+      },
+    });
+    return new Proxy(stream, {
+      getOwnPropertyDescriptor(target, k) {
+        if (k === key) calls++;
+        return Reflect.getOwnPropertyDescriptor(target, k);
+      },
+    });
+  };
+  const source = observe(new Readable({ read() {} }));
+  const dest = observe(
+    new Writable({
+      write(_c, _e, done) {
+        done();
+      },
+    }),
+  );
+  const events: string[] = [];
+  const ended = new Promise<void>((resolve) => source.once('end', () => resolve()));
+  const finished = new Promise<void>((resolve) => dest.once('finish', () => resolve()));
+  source.on('data', () => events.push('data'));
+  source.push('x');
+  source.push(null);
+  dest.write('x', () => events.push('write'));
+  dest.end();
+  await Promise.all([ended, finished]);
+  expect(events.sort()).toEqual(['data', 'write']);
+  expect(calls).toBe(0);
+});

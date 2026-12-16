@@ -8,8 +8,8 @@
  * are started by `spawn` under its pid, so killing it ends its tree.
  */
 
-import { Readable, Writable } from '@riftydev/io';
-import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
+import { type Readable, Writable } from '@riftydev/io';
+import { type ProcessHandle, createChildOutput, globalProcessManager } from '@riftydev/kernel';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 
@@ -229,8 +229,8 @@ export function startHostCommand(
   ) => Promise<ChildCommandExit>,
   programs: readonly string[],
 ): HostCommandProcess {
-  const stdout = new Readable({ read() {} });
-  const stderr = new Readable({ read() {} });
+  const stdout = createChildOutput();
+  const stderr = createChildOutput();
   const stdin = new StdinQueue();
   const wiring: { handle?: ProcessHandle } = {};
   const handle = globalProcessManager.spawn(

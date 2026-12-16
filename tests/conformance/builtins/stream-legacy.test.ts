@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import '../../../packages/runtime-js/src/builtins/index.ts';
 import stream, {
   Duplex,
   PassThrough,
@@ -12,8 +13,7 @@ import util from '../../../packages/runtime-js/src/builtins/util.ts';
  * Regression for the real-express run path: `send/index.js` does
  * `util.inherits(SendStream, require('stream'))` then `Stream.call(this)`.
  * Node's `require('stream')` is the legacy callable `Stream` base (a function
- * inheriting EventEmitter) with the modern classes attached. We collapse the
- * Readable→Stream→EventEmitter chain, but the stream module must still BE that
+ * inheriting EventEmitter) with the modern classes attached. The module must be that
  * callable base or `util.inherits` throws "expects constructors".
  */
 describe('node:stream — legacy callable Stream base', () => {

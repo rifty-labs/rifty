@@ -1,0 +1,1 @@
+- Nested same-realm child pipes deliver deferred stream callbacks in the process that opened the pipe. A handled data listener error leaves buffered output and pipe closure intact.

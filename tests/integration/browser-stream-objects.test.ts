@@ -125,20 +125,31 @@ function gitHeadSha(): string {
  * Every `other` object on the in-process host, mapped from its classification entries to its op
  * table key and owning PR / backlog item.
  */
+const PROMOTED = new Set([
+  'process.stdin',
+  'process.stdout',
+  'process.stderr',
+  'child.process.stdin (same-realm)',
+  'child.process.stdout (same-realm)',
+  'child.process.stderr (same-realm)',
+  'fs.ReadStream',
+  'fs.WriteStream',
+]);
+
 const INPROC_OTHERS: Readonly<
   Record<string, { readonly entries: readonly string[]; readonly owner: string }>
 > = {
   'process.stdout': {
     entries: ['process stdout'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'process.stderr': {
     entries: ['process stderr'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'process.stdin': {
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'crypto.Hash': {
     entries: ['crypto Hash', "crypto.createHash('sha256')"],
@@ -150,11 +161,11 @@ const INPROC_OTHERS: Readonly<
   },
   'fs.ReadStream': {
     entries: ['fs ReadStream', 'fs FileReadStream', 'fs.createReadStream()'],
-    owner: 'PR-7 (9r fs-read-stream-node-source)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'fs.WriteStream': {
     entries: ['fs WriteStream', 'fs FileWriteStream', 'fs.createWriteStream()'],
-    owner: 'PR-7 (9w fs-write-stream-node-source)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'http.ServerResponse': {
     entries: ['http ServerResponse', 'http.createServer() res'],
@@ -223,11 +234,11 @@ const INPROC_OTHERS: Readonly<
   },
   'child.process.stdout (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stdout"],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'child.process.stderr (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stderr"],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
 };
 
@@ -534,7 +545,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       const r = await runInRifty('today', CLASSIFY_TEXT, ['classify', ...entries]);
       expect(r.exitCode, r.stderr).toBe(0);
       const meta = parseTagJson<{ legacyStreamChain: boolean }>(r.stdout, 'META');
-      expect(meta.legacyStreamChain).toBe(false);
+      expect(meta.legacyStreamChain).toBe(true);
       const classified = parseTagJson<Record<string, string>>(r.stdout, 'CLASSIFY');
 
       const sorted = Object.fromEntries(
@@ -550,8 +561,12 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       }
 
       const others = Object.keys(sorted).filter((k) => sorted[k]?.startsWith('other '));
-      const ownedOthers = Object.values(INPROC_OTHERS)
-        .flatMap((o) => o.entries)
+      for (const name of PROMOTED) {
+        for (const entry of INPROC_OTHERS[name]!.entries) expect(sorted[entry], entry).toBe('core');
+      }
+      const ownedOthers = Object.entries(INPROC_OTHERS)
+        .filter(([name]) => !PROMOTED.has(name))
+        .flatMap(([, o]) => o.entries)
         .sort();
       expect(others.sort()).toEqual(ownedOthers);
       expect([...objectNames].sort()).toEqual(Object.keys(INPROC_OTHERS).sort());

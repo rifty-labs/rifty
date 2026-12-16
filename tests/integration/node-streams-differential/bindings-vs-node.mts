@@ -117,7 +117,8 @@ async function collidingBundle(): Promise<string> {
   });
   const text = (built.outputFiles[0] as { text: string }).text;
   const unrenamed = names.filter((n) => !new RegExp(`\\b${n}\\d+\\b`).test(text));
-  if (names.length < 30 || unrenamed.length > 0)
+  // Count declarations exactly. The primordials namespace replaces 12 destructured locals.
+  if (names.length !== 22 || unrenamed.length > 0)
     throw new Error(`--collide: ${names.length} names, not renamed: ${unrenamed.join()}`);
   writeFileSync(out, text);
   return out;
@@ -125,7 +126,9 @@ async function collidingBundle(): Promise<string> {
 const real = await (collide
   ? import(pathToFileURL(await collidingBundle()).href)
   : bindingsAt < 0
-    ? load('packages/io/src/streams/node/bindings.ts')
+    ? // Runtime bootstrap now creates the root core. Evaluate fresh bindings under
+      // the missing globals so this probe still tests the first capture.
+      import(`${pathToFileURL(join(repo, 'packages/io/src/streams/node/bindings.ts')).href}?probe`)
     : import(pathToFileURL(process.argv[bindingsAt + 1] as string).href));
 for (const [n, d] of installed) if (d) defineProperty(globalThis, n, d);
 /** The message `coreBindings()` throws while `name` is absent from the realm (N6, review round 5). */

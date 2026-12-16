@@ -10,6 +10,13 @@ sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-
 
 ## Context
 
+2026-12-16 split (8c-b). The browser and in-process switch includes both
+`internal/fs/streams` classes, stdio and per-process child cores. Removal remains a
+separate change. Standalone io still supplies the old classes before runtime
+registration. Retire those files, their standalone tests and the old fs factories
+only when their remaining package consumers have moved. Browser zlib and web stream
+completion retain their own items. Original measurements and acceptance follow.
+
 Unit 8c-b «Core wiring, browser hosts and removal» of goal node-streams-as-in-node (map item 8c-b, ADR-0575 §7). Stands on 8c-i, 8a, 8b, the
 bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and `toolchain-build/worker-bundle-shared-runtime-dedup`.
 

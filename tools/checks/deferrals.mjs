@@ -44,6 +44,11 @@ export const ALLOWED = [
     3,
     'Node’s `task_queues.queueMicrotask`, the host’s captured for the stream core’s generated source (a list entry, the capture, the binding); no call',
   ],
+  [
+    'packages/io/src/streams/host.ts',
+    2,
+    'Node’s task_queues.queueMicrotask, with the receiving child’s callback scope',
+  ],
   ['packages/io/src/streams/node-flowing.ts', 1, 'clears rifty’s own flag; runs no guest code'],
   [
     'packages/isolate-guest/src/guest/node-blob/bindings.ts',
@@ -74,8 +79,8 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/child_process-exec.ts',
-    3,
-    'one message on the receiver’s loop and two references to the host’s `queueMicrotask` (capture and child timers export, neither calls it)',
+    4,
+    'one message on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
   ],
   [
     'packages/runtime-js/src/builtins/child_process-child.ts',
