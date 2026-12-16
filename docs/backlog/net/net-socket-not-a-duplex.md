@@ -17,19 +17,22 @@ of 300 at 16 in parallel per stdin kind, rifty's one outcome in 50 of 50 runs pe
 - Node: `net.Socket.prototype instanceof stream.Duplex` true, `new net.Socket()` true, `isReadable`/
   `isWritable` true; stderr empty.
 - rifty (Workbench, SDK): `HttpFramedSocket` is an `EventEmitter`: `instanceof stream.Duplex` false,
-  `isReadable`/`isWritable` null; construction prints `[rifty/net] net.Socket is a deprecated alias …`
+  `isReadable`/`isWritable` now true on an open socket; construction prints `[rifty/net] net.Socket is a deprecated alias …`
   on stderr.
 
-Compat: no `node:net` row. Dedup: `net-framed-socket-sync-data-write-dropped` (a connection's reply,
-chunk type, `destroy(err)`), `net/http-objects-stream-lifecycle` (http sockets).
+The socket matrix (`tests/integration/browser-stream-objects.test.ts`) checks
+both cores. Framed writes call back. An unconnected write returns false, calls
+back with `ERR_SOCKET_CLOSED`, then emits error and close. Both pipelines
+deliver that error. Socket async iteration still throws.
 
-PR-1 browser stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts`,
-in-process vs live Node v24.16.0): `HttpFramedSocket.write(chunk)` (`packages/net/src/net.ts:49`)
-ignores its callback argument, so `Duplex.from({ readable, writable: sock }).write('D', cb)` hangs
-(`does not settle`) on `main` today (Node: `cb null`). Under Node's generated stream core (`8a`)
-over unchanged `HttpFramedSocket`/`net.Socket`, `pairWritable` is lost (no `writable: true`),
-`pairRead` gives `false success` (`ended "" [error ABORT_ERR]` where Node does not settle), and
-`finishedOnFinish` (plus `pipelineInto` on unconnected `new net.Socket()`) remain `false success`.
+Hand-written core pins until the generated core switch:
+- `finishedOnFinish` completes on just the writable half.
+- `pairWrite` on an unconnected socket calls back with the error. Node emits
+  the duplex error without calling back.
+- `pipeInto` waits for source end. With one chunk Node reaches end and reports
+  the unhandled socket error. The old pipe absorbs the error and leaves the
+  source paused after write returned false. A second destination can stall.
+  `socket-program.cjs` observes the actual socket error on both cores.
 
 ## Next
 

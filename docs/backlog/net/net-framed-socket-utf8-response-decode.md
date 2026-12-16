@@ -29,8 +29,6 @@ writes `HTTP/1.1 200 OK\r\nX-L: caf<E9>\r\nContent-Length: 3\r\n…\r\n\r\n` + b
 Code read, not probed: `headers.set` (`:198`) collapses duplicate header lines
 (`Set-Cookie` ×2 → 1); leading `EF BB BF` before the status line is stripped and
 still parses 200 (Node client outcome not probed).
-Separate mechanism: sync writes inside `'data'` dropped —
-`net-framed-socket-sync-data-write-dropped`.
 Fault: corrupt-input (lossy decode) at the node:net framed-response boundary.
 Compat: no `node:net` row in `docs/public/compat/` (only `net.Server.address()`, `http.md:20`).
 Dedup: `git grep -i 'HttpFramedSocket|UTF8_DECODER|net\.ts|node:net|raw http'` over

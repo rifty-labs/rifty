@@ -8,7 +8,14 @@
  * body chunks), and the TCP options the transports already hold. Its addresses
  * are not known to rifty: `undefined` (compat `http.md`).
  */
-import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
+import {
+  type EventEmitter,
+  NotImplementedError,
+  deferTask,
+  deferTick,
+  loadBuiltin,
+} from '@riftydev/io';
+import { HttpSocketStream } from '../socket-stream.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -86,16 +93,13 @@ function closePhase(run: () => void): void {
   else loopTask(run);
 }
 
-export class ClientSocket extends EventEmitter {
+export class ClientSocket extends HttpSocketStream {
   readonly remoteAddress: string | undefined = undefined;
   readonly remotePort: number | undefined = undefined;
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
   /** Only a registered local HTTP handler can report a connect event. */
   readonly connecting = false;
-  readable = true;
-  writable = true;
-  destroyed = false;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
@@ -139,9 +143,7 @@ export class ClientSocket extends EventEmitter {
    */
   destroy(err?: Error): this {
     if (this.destroyed) return this;
-    this.destroyed = true;
-    this.readable = false;
-    this.writable = false;
+    this.markDestroyed(err);
     this.#clear();
     this.#exchange.abort();
     if (err) {
@@ -174,6 +176,7 @@ export class ClientSocket extends EventEmitter {
   peerEnded(): void {
     if (this.destroyed || !this.readable) return;
     this.readable = false;
+    this._readableState.endEmitted = true;
     this.emit('end');
     this.destroySoon();
   }

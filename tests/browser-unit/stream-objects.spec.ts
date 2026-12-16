@@ -35,6 +35,11 @@ import {
   mergeMonotonicPins,
   outcome,
 } from '../integration/browser-stream-objects/analysis.ts';
+import inprocOps from '../integration/browser-stream-objects/inproc-ops.json' with { type: 'json' };
+import {
+  expectedSocketCore,
+  socketObjects,
+} from '../integration/browser-stream-objects/socket-ops.ts';
 import {
   bootOwner,
   closeOwner,
@@ -516,4 +521,53 @@ test('COI Workbench: worker-stdin-writer (child.stdin) × 26 ops (Node | today)'
   }
 
   assertObjectCells('child.stdin (worker-stdin-writer)', await nodePromise, todayMap);
+});
+
+test('COI Workbench: socket operations and programs on both stream cores', async ({ page }) => {
+  test.setTimeout(240_000);
+  const { buildGuestCoreBundle } = await import(
+    '../integration/browser-stream-objects/guest-core-bundle.ts'
+  );
+  const program = readFileSync(join(SHARED, 'socket-program.cjs'), 'utf8');
+  const oracle = parseTagJson(
+    execFileSync(process.execPath, [join(SHARED, 'socket-program.cjs')], {
+      encoding: 'utf8',
+      timeout: 15000,
+    }),
+    'SOCKET',
+  );
+  await bootWithFiles(page, 'bu-stream-objects-socket', {
+    '/ops.cjs': OPS_TEXT,
+    '/program.cjs': program,
+    '/generated.cjs':
+      "globalThis.__bsoCoreStream = require('./core.cjs').createGuestStreamCore(process); require('./program.cjs');",
+  });
+  try {
+    await writeGuestFile(page, '/scratch/core.cjs', buildGuestCoreBundle());
+    for (const generated of [false, true]) {
+      const result = await execLine(page, generated ? 'node generated.cjs' : 'node program.cjs');
+      expect(result.exit, result.out).toBe(0);
+      expect(parseTagJson(result.out, 'SOCKET')).toEqual(oracle);
+      for (const name of socketObjects) {
+        const path = `socket-${generated}-${socketObjects.indexOf(name)}.txt`;
+        const r = await execLine(
+          page,
+          `node ops.cjs batch "${name}" --out=${path}${generated ? ' --core=./core.cjs' : ''}`,
+        );
+        expect(r.exit, r.out).toBe(0);
+        const file = await readOwnerFile(page, `/scratch/${path}`);
+        expect(file.ok, file.error).toBe(true);
+        const rows = parseTagJson<Record<string, string>>(file.text, 'BATCH');
+        for (const op of OPS_LIST) {
+          const cell = `${op} ${name}`;
+          const pin = (inprocOps as Record<string, OpCellPin>)[cell]!;
+          expect
+            .soft(generated ? outcome(rows[op]!) : rows[op], `${cell} generated=${generated}`)
+            .toBe(generated ? expectedSocketCore(cell, pin.node) : pin.today);
+        }
+      }
+    }
+  } finally {
+    await closeOwner(page);
+  }
 });

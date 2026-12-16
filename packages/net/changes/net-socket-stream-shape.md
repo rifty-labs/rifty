@@ -1,0 +1,1 @@
+- Recognize HTTP, upgrade and framed sockets in stream operations. Report closed socket writes, deliver synchronous framed replies and support piping into client requests.

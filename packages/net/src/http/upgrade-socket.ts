@@ -1,5 +1,6 @@
-import { Buffer, EventEmitter, NotImplementedError } from '@riftydev/io';
+import { Buffer, NotImplementedError } from '@riftydev/io';
 import { unpooledConcat, unpooledCopy } from '@riftydev/io';
+import { SocketStream, type WriteCallback } from '../socket-stream.ts';
 import { type WsMessage, ownChunk } from '../ws/in-process.ts';
 
 export interface WebSocketBridgeFrame {
@@ -47,19 +48,12 @@ type FragmentedMessage = {
   size: number;
 };
 
-export class WebSocketUpgradeSocket extends EventEmitter {
+export class WebSocketUpgradeSocket extends SocketStream {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
   readonly localPort = 0;
   readonly encrypted: boolean;
-
-  writable = true;
-  readable = true;
-  destroyed = false;
-  _readableState = { endEmitted: false };
-  // Real ws reads `_socket._writableState.length`; the bridge has no queued bytes.
-  _writableState = { finished: false, errorEmitted: false, length: 0 };
 
   private readonly cid: string;
   private readonly protocols: readonly string[];
@@ -104,18 +98,6 @@ export class WebSocketUpgradeSocket extends EventEmitter {
     return this;
   }
 
-  pause(): this {
-    return this;
-  }
-
-  resume(): this {
-    return this;
-  }
-
-  read(): null {
-    return null;
-  }
-
   cork(): void {}
 
   uncork(): void {}
@@ -128,15 +110,13 @@ export class WebSocketUpgradeSocket extends EventEmitter {
     return this;
   }
 
-  write(chunk: string | Uint8Array, cb?: (err?: Error) => void): boolean {
-    if (this.destroyed) {
-      const err = Object.assign(new Error('write after destroy'), { code: 'ERR_STREAM_DESTROYED' });
-      queueMicrotask(() => {
-        cb?.(err);
-        this.emit('error', err);
-      });
-      return false;
-    }
+  write(
+    chunk: string | Uint8Array,
+    encoding?: string | WriteCallback,
+    callback?: WriteCallback,
+  ): boolean {
+    const cb = typeof encoding === 'function' ? encoding : callback;
+    if (!this.writable) return this.rejectWrite(cb);
     const bytes = ownChunk(chunk);
     if (this.handshakeState === 'pending') {
       this.consumeHandshakeBytes(bytes);
@@ -149,6 +129,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
 
   end(chunk?: string | Uint8Array, cb?: () => void): this {
     if (chunk !== undefined) this.write(chunk);
+    this.finishWriting();
     this.destroy();
     cb?.();
     return this;
@@ -160,12 +141,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
     if (this.handshakeState === 'accepted' && !this.closeFrameSent) {
       this.sendBridgeClose(1006, err?.message ?? 'socket destroyed');
     }
-    this.destroyed = true;
-    this.writable = false;
-    this.readable = false;
-    this._readableState.endEmitted = true;
-    this._writableState.finished = true;
-    if (err) this._writableState.errorEmitted = true;
+    this.markDestroyed(err);
     if (err) this.emit('error', err);
     this.emitClose();
     return this;
@@ -192,7 +168,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
   _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
     if (this.destroyed) return;
     const frameOpcode = opcode ?? (typeof data === 'string' ? 0x1 : 0x2);
-    this.emit('data', encodeClientFrame(frameOpcode, normalisePayload(data)));
+    this.receive(encodeClientFrame(frameOpcode, normalisePayload(data)));
   }
 
   _receiveBridgeClose(code = 1000, reason = ''): void {
@@ -205,7 +181,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
       this.destroy();
       return;
     }
-    this.emit('data', encodeClientFrame(0x8, closeFrameBody(code, reason)));
+    this.receive(encodeClientFrame(0x8, closeFrameBody(code, reason)));
   }
 
   private _requestKey = '';
@@ -292,7 +268,7 @@ export class WebSocketUpgradeSocket extends EventEmitter {
       // Echo a Close back so the ws server finishes the handshake (RFC6455
       // §5.5.1) and its 'close' fires with the negotiated code, not 1006 from
       // socket EOF.
-      this.emit('data', encodeClientFrame(0x8, closeFrameBody(code, reason)));
+      this.receive(encodeClientFrame(0x8, closeFrameBody(code, reason)));
       this.destroy();
       return;
     }
@@ -381,18 +357,12 @@ export class WebSocketUpgradeSocket extends EventEmitter {
   }
 }
 
-export class WebSocketClientSocket extends EventEmitter {
+export class WebSocketClientSocket extends SocketStream {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
   readonly localPort = 0;
   readonly encrypted = false;
-
-  writable = true;
-  readable = true;
-  destroyed = false;
-  _readableState = { endEmitted: false };
-  _writableState = { finished: false, errorEmitted: false, length: 0 };
 
   private readonly cid: string;
   private readonly maxPayload: number;
@@ -405,6 +375,7 @@ export class WebSocketClientSocket extends EventEmitter {
 
   constructor(opts: WebSocketClientSocketOptions) {
     super();
+    this._readableState.disturbed = true; // Already read the upgrade response.
     this.cid = opts.cid;
     this.maxPayload = normaliseMaxPayload(opts.maxPayload);
     this.sendBridgeFrame = opts.sendBridgeFrame;
@@ -430,20 +401,8 @@ export class WebSocketClientSocket extends EventEmitter {
     return this;
   }
 
-  pause(): this {
-    return this;
-  }
-
-  resume(): this {
-    return this;
-  }
-
-  read(): null {
-    return null;
-  }
-
   unshift(chunk: Uint8Array): void {
-    if (chunk.byteLength > 0) this.emit('data', unpooledCopy(chunk));
+    if (chunk.byteLength > 0) this.receive(unpooledCopy(chunk));
   }
 
   cork(): void {}
@@ -458,15 +417,13 @@ export class WebSocketClientSocket extends EventEmitter {
     return this;
   }
 
-  write(chunk: string | Uint8Array, cb?: (err?: Error) => void): boolean {
-    if (this.destroyed) {
-      const err = Object.assign(new Error('write after destroy'), { code: 'ERR_STREAM_DESTROYED' });
-      queueMicrotask(() => {
-        cb?.(err);
-        this.emit('error', err);
-      });
-      return false;
-    }
+  write(
+    chunk: string | Uint8Array,
+    encoding?: string | WriteCallback,
+    callback?: WriteCallback,
+  ): boolean {
+    const cb = typeof encoding === 'function' ? encoding : callback;
+    if (!this.writable) return this.rejectWrite(cb);
     const bytes = ownChunk(chunk);
     this.consumeClientFrameBytes(bytes);
     queueMicrotask(() => cb?.());
@@ -475,6 +432,7 @@ export class WebSocketClientSocket extends EventEmitter {
 
   end(chunk?: string | Uint8Array, cb?: () => void): this {
     if (chunk !== undefined) this.write(chunk);
+    this.finishWriting();
     cb?.();
     return this;
   }
@@ -482,12 +440,7 @@ export class WebSocketClientSocket extends EventEmitter {
   destroy(err?: Error): this {
     if (this.destroyed) return this;
     if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
-    this.destroyed = true;
-    this.writable = false;
-    this.readable = false;
-    this._readableState.endEmitted = true;
-    this._writableState.finished = true;
-    if (err) this._writableState.errorEmitted = true;
+    this.markDestroyed(err);
     if (err) this.emit('error', err);
     this.sendBridgeClose(1006, err?.message ?? 'socket destroyed');
     this.emitClose();
@@ -505,7 +458,7 @@ export class WebSocketClientSocket extends EventEmitter {
   _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
     if (this.destroyed) return;
     const frameOpcode = opcode ?? (typeof data === 'string' ? 0x1 : 0x2);
-    this.emit('data', encodeServerFrame(frameOpcode, normalisePayload(data)));
+    this.receive(encodeServerFrame(frameOpcode, normalisePayload(data)));
   }
 
   _receiveBridgeClose(code = 1000, reason = ''): void {
@@ -514,13 +467,9 @@ export class WebSocketClientSocket extends EventEmitter {
     // so the ws client concludes 1006 from socket 'close', never an invalid
     // 1006 body. 1005/valid codes still flow through closeFrameBody.
     if (code !== 1006) {
-      this.emit('data', encodeServerFrame(0x8, closeFrameBody(code, reason)));
+      this.receive(encodeServerFrame(0x8, closeFrameBody(code, reason)));
     }
-    this.destroyed = true;
-    this.writable = false;
-    this.readable = false;
-    this._readableState.endEmitted = true;
-    this._writableState.finished = true;
+    this.markDestroyed();
     this.emitClose();
   }
 

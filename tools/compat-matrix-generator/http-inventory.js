@@ -10,6 +10,16 @@ export const httpMatrix = {
       '✅',
       'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin.',
     ],
+    [
+      'WebSocket closing handshake and half-close',
+      '⚠️',
+      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
+    ],
+    [
+      'Raw HTTP request and response socket writes',
+      '❌',
+      '`http.socket.write` and `http.socket.end` throw `NotImplementedError`. Write to the message instead. See `net/http-objects-stream-lifecycle`.',
+    ],
     ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
     [
       'POST request body',

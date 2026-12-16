@@ -106,8 +106,8 @@ Node's pins are per stdin configuration (`CONSUMER_NODE`, `CONSUMER_NODE_STDIN_I
 In-process (IP): `tools/node-parity-runner/cases/stream/consumer-guards.test.ts` — stdout only, under the
 runner's default bounds (a 1 s post-entry drain cap for in-realm kinds): pinned there are `g-gzip`,
 `g-process-stdio`, `g-process-stderr-pipeline`, `g-class-chain`, `g-http-upgrade`, `g-http-abort`,
-`g-web-streams`, `g-worker-stdio`, `g-child-release` (one outcome in 50 of 50 runs each). Not pinned, with the reason
-beside the skip: `g-child-stdio`, `g-http`, `g-net-server` — slow because rifty waits out its own
+`g-web-streams`, `g-worker-stdio`, `g-child-release` (one outcome in 50 of 50 runs each). `g-net-server` runs since the framed reply fix. Not pinned, with the reason
+beside the skip: `g-child-stdio`, `g-http` — slow because rifty waits out its own
 TIMEOUT rows (10 s / 3 s for events Node delivers at once: product gaps with owners, not a runner
 limit; an in-realm case that needs more than the 1 s cap has no declared bound,
 `toolchain-build/parity-in-realm-drain-cap-no-declared-bound`) — and `g-gzip-alone`, whose outcome races in-process. C1's same-realm `node` child has in-process
