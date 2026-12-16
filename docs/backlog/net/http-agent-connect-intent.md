@@ -15,9 +15,12 @@ need assignment before dispatch. A socket assigned independently works, even
 with a timing listener. An agent assigning only from `socket.once('connect', …)`
 can hang. No TLS handshake is exposed to a `secureConnect` listener either.
 A deferred call to base createConnection outside createSocket refuses.
+Without a handshake npm’s connection timer does not start. A lookup that
+never answers needs an abort or request timeout. The npm registry table
+compares both timers and checks the fetch timeout on a stalled reply.
 
 Direct agents that carry their request options through connect can use fetch
-(Chromium npm registry table). Rebuilding options from scratch loses the request.
+(Chromium npm registry table). Rebuilding options after the factory returns loses the external target.
 The no-agent factory runs, but a different port refuses (`http.Agent.port`).
 Standalone sockets, custom lookup addresses, proxy connections, TLS peer facts
 and raw bytes remain outside this HTTP transport.

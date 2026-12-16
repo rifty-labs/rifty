@@ -248,7 +248,7 @@ const RULES: readonly Rule[] = [
     feature: () => 'net.connect',
   },
   {
-    match: /\/override\/addRequest\+onSocket\(net\.connect\)$/,
+    match: /^request\/egress\/override\/addRequest\+onSocket\(net\.connect\)$/,
     verdict: 'refused',
     why: 'an agent handing the request its own socket needs a socket layer (net.connect itself is the refusal)',
     feature: () => 'net.connect',

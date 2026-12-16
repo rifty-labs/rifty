@@ -169,7 +169,6 @@ export class ClientRequest extends EventEmitter {
   readonly protocol: string;
   /** Each request gets a fresh transport view; none is reused. */
   reusedSocket = false;
-  /** Own only when a constructed Agent carries the request. */
   declare agent: Agent | undefined;
   aborted = false;
   destroyed = false;
@@ -197,7 +196,6 @@ export class ClientRequest extends EventEmitter {
   #wirePath = '';
   #removedConnection: boolean;
   readonly #transport: ClientTransport;
-  /** The transport exchange minted for this request (an agent's `createSocket`). */
   #minted: ClientSocket | null = null;
   #tls = false;
   readonly #headers = new OutgoingHeaders();
@@ -311,17 +309,20 @@ export class ClientRequest extends EventEmitter {
     if (socket instanceof DirectSocket) {
       const local = this.protocol === 'http:' && isLoopbackHost(this.host);
       if (local && !this.#minted && !socket.used && !socket.destroyed) return;
-    } else if (socket && socket === this.#minted) return;
-    return socketRefusal('onSocket', 'expected the request exchange or an unused local socket');
+    } else if (socket instanceof ClientSocket) {
+      if (socket === this.#minted) return;
+      if (!this.#minted && socket.accepts(transportExchange.get(this)!)) return;
+    }
+    return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
 
-  /** `_http_client.js:968`: accept a direct connection once, at assignment. */
   onSocket(socket: unknown, err?: unknown): void {
     if (!err) {
       if (socket instanceof DirectSocket && socket === this.#minted) return;
       const refusal = this.#socketError(socket);
       if (refusal) return void this.onSocket(undefined, refusal);
-      if (socket instanceof DirectSocket) this.#mint(undefined, undefined, false, socket);
+      if (socket instanceof ClientSocket && !this.#minted)
+        this.#mint(undefined, undefined, socket instanceof TlsExchange, socket);
       return void onSocket(this, socket as ClientSocket);
     }
     if (socket instanceof ClientSocket) return void onSocket(this, socket, err as Error);
@@ -565,11 +566,13 @@ export class ClientRequest extends EventEmitter {
       for (const callback of take()) callback(socketClosedBeforeConnectionError());
     };
     socket.once('close', onClose);
-    loopTask(() => {
-      if (socket.destroyed) return;
-      socket.off('close', onClose);
-      for (const callback of take()) callback();
-    });
+    socket.afterLookup(() =>
+      loopTask(() => {
+        if (socket.destroyed) return;
+        socket.off('close', onClose);
+        for (const callback of take()) callback();
+      }),
+    );
   }
 
   /** `_http_client.js:501` */
@@ -604,8 +607,9 @@ export class ClientRequest extends EventEmitter {
     listenSocketTimeout(this);
     const ms = timerDuration(msecs, 'msecs');
     if (callback) this.once('timeout', callback);
-    if (this.socket) this.socket.setTimeout(ms);
-    else this.once('socket', (socket) => (socket as ClientSocket).setTimeout(ms));
+    const arm = (s: ClientSocket) => s.afterLookup(() => s.setTimeout(ms));
+    if (this.socket) arm(this.socket);
+    else this.once('socket', (s) => arm(s as ClientSocket));
     return this;
   }
 
@@ -624,7 +628,6 @@ export class ClientRequest extends EventEmitter {
     this.#headers.sent = true;
   }
 
-  /** `_http_outgoing.js:484`: an Agent's request says whether its connection stays. */
   #withConnection(wire: [string, string][]): [string, string][] {
     if (!this.#removedConnection && !wire.some(([name]) => name.toLowerCase() === 'connection'))
       wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
@@ -703,7 +706,7 @@ export class ClientRequest extends EventEmitter {
     const socket = this.socket;
     if (this.#dispatchStarted || socket === null || this.#wire === null) return;
     this.#dispatchStarted = true;
-    void this.#dispatch(socket);
+    socket.afterLookup(() => void this.#dispatch(socket));
   }
 
   async #dispatch(socket: ClientSocket): Promise<void> {

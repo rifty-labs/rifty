@@ -16,6 +16,12 @@ or npm-otp header. Chromium Workbench and no-COI refuse before dispatch
 (`http.registry.credentials`). The local Node 24.16.0 oracle receives the
 request. No private registry or publishing attempt against an external host.
 
+The route admits GET, HEAD and audit POST under `/-/npm/v1/security/` only.
+Other requests fail before upload with `http.registry.credentials` naming method
+and path. A legacy login PUT carries account data in its body without an
+Authorization header. Both browser hosts refuse npm 11.21.3 legacy login,
+web login POST and publish PUT. Audit POST reaches the local registry.
+
 ## Question
 
 What host authority, if any, could permit an authenticated private install

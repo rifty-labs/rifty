@@ -128,17 +128,17 @@ until another release, as in Node.
 
 ## Agent-owned fetch
 
-A symbol on the options keeps the request through spreads and promise jobs.
-Rebind on queue replacement. The existing request exchange checks scheme, host,
-port and options before assignment. A wrapper returning the built-in lookup gap
+A symbol on the options preserves the target across spreads and promise jobs.
+npm can pass failed options to a new waiter. Validate at connect, then assign
+the unused socket once at `onSocket` after checking scheme, host and port. A wrapper returning the built-in lookup gap
 for that name delegates DNS to fetch. An address cannot be honoured.
-The HTTPS frame covers protocol and default-port getters (agent-base).
+The HTTPS frame covers agent resolution and socket creation (agent-base).
 No handshake event or TLS peer facts. No raw writes.
 
 A host may bind one public origin to its registry base. npm’s custom headers
 need a preflight the public registry rejects. Preserve them on a same-origin
-route. Never send credentials there or follow a redirect. Buffer mapped uploads
-for Chromium HTTP/1.1. Carry the mapping with worker startup outside guest env.
+route. Never send credentials there or follow a redirect. Allow reads and audit POSTs only.
+Buffer audit uploads for Chromium HTTP/1.1. Carry the mapping with worker startup outside guest env.
 The library has no default. See the Chromium npm registry table on both hosts.
 
 ## Consequences

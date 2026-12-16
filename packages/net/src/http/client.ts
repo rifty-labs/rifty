@@ -12,7 +12,7 @@
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
-import { connResetException, handoffUpgrade, transportExchange } from './client-connection.ts';
+import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
 import { DirectSocket, socketRefusal } from './client-socket.ts';
@@ -154,12 +154,6 @@ function headerRecord(pairs: readonly [string, string][]): Record<string, string
 }
 
 const transport: ClientTransport = async (req, out): Promise<TransportResult> => {
-  const lookup = transportExchange.get(req)?.lookup;
-  if (lookup) {
-    const error = await lookup;
-    if (error) throw error;
-    out.signal.throwIfAborted();
-  }
   const route =
     out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
@@ -248,9 +242,17 @@ export function requestWithAgent(
     ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
     : { ...urlOrOpts };
   if (httpsAgent) opts._defaultAgent = httpsAgent();
-  const { agent, protocol, defaultPort } = httpsAgent
-    ? secure['node:https:request'](opts, globalAgent)
-    : resolveAgent(opts, globalAgent);
+  const create = httpsAgent ? secure['node:https:request'] : createRequest;
+  return create(opts, globalAgent, readEnv, cb);
+}
+
+function createRequest(
+  opts: RequestOptions,
+  globalAgent: () => unknown,
+  readEnv: (() => Record<string, string | undefined>) | undefined,
+  cb: unknown,
+) {
+  const { agent, protocol, defaultPort } = resolveAgent(opts, globalAgent);
   // `_http_client.js:249-256`
   const port = opts.port || defaultPort || 80;
   opts.port = port as number;
@@ -309,10 +311,10 @@ function validateHost(host: unknown, name: string): string | null | undefined {
   return host;
 }
 
-// agent-base detects HTTPS from the module frame while reading protocol.
+// agent-base reads the HTTPS frame at protocol selection and at addRequest.
 const secure = {
-  'node:https:request'(opts: RequestOptions, globalAgent: () => unknown) {
-    return resolveAgent(opts, globalAgent);
+  'node:https:request'(...args: Parameters<typeof createRequest>) {
+    return createRequest(...args);
   },
 };
 

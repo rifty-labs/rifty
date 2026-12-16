@@ -115,10 +115,41 @@ export class HttpSocketStream extends Duplex {
   }
 }
 
+interface Target {
+  readonly protocol: string;
+  readonly host: string;
+  readonly port: number;
+}
+
 export class ClientSocket extends HttpSocketStream {
-  constructor() {
+  readonly #target: Target | undefined;
+  readonly #lookup: Promise<Error | undefined> | undefined;
+
+  constructor(target?: Target, lookup?: Promise<Error | undefined>) {
     const options = { allowHalfOpen: true, emitClose: false };
     super(options);
+    this.#target = target;
+    this.#lookup = lookup;
+  }
+
+  // Agent-owned sockets can be handed to another waiter for the same target.
+  accepts(target: Target): boolean {
+    return (
+      !this.used &&
+      !this.destroyed &&
+      this.#target?.protocol === target.protocol &&
+      this.#target.host === target.host &&
+      this.#target.port === target.port
+    );
+  }
+
+  afterLookup(ready: () => void): void {
+    if (!this.#lookup) return void ready();
+    void this.#lookup.then((error) => {
+      if (this.destroyed) return;
+      if (error) this.destroy(error);
+      else ready();
+    });
   }
 
   readonly remoteAddress: string | undefined = undefined;
@@ -201,6 +232,7 @@ export class ClientSocket extends HttpSocketStream {
   /** The request body's end, which `destroySoon` performs. */
   onWritableEnd(end: () => void): void {
     this.#onWritableEnd = end;
+    this.#timer?.ref?.();
   }
 
   /**
@@ -232,6 +264,8 @@ export class ClientSocket extends HttpSocketStream {
       this.#timer = undefined;
       this.emit('timeout');
     }, this.timeout);
+    // A factory can throw or decline the socket before assignment.
+    if (this.#target && !this.used) this.#timer.unref?.();
   }
 
   #clear(): void {

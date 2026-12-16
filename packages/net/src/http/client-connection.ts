@@ -19,7 +19,6 @@ export const kAgentTimeout = Symbol('kAgentTimeout');
  */
 export interface TransportExchange {
   readonly protocol: string;
-  lookup?: Promise<Error | undefined>;
   readonly readEnv: (() => Record<string, string | undefined>) | undefined;
   readonly host: string;
   readonly port: number;

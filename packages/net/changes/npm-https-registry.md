@@ -1,1 +1,1 @@
-- Carry agent-owned connections to the HTTP request target over fetch. Honor standalone createConnection and refuse a different port.
+- Carry agent-owned connections to the HTTP request target over fetch. Honor standalone createConnection and refuse a different port. Limit mapped requests to GET, HEAD and audit POST.

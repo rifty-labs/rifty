@@ -152,7 +152,7 @@ export const httpMatrix = {
     [
       'Local `net.connect(options)` / `net.createConnection(options)`',
       '⚠️',
-      "Direct HTTP only. A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server. Upgrades fail with `http.ClientRequest.upgrade` before bridge discovery. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call. A missing local registration is `net.connect` (Node may report `ECONNREFUSED`). Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Later reads and all raw writes refuse by name, including a proxy's CONNECT write. Before adoption a raw refusal closes the socket. Direct sockets accept both values for `setKeepAlive` and `setNoDelay`. The npm agent fetches metadata and tarball bytes with or without keep-alive. No pool, TLS, sibling or remote readiness. Positional calls and raw bracketed hosts throw `net.connect`. IPv6 URLs supply an unbracketed address.",
+      "Direct HTTP only. A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server. Upgrades fail with `http.ClientRequest.upgrade` before bridge discovery. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call. A missing local registration is `net.connect` (Node may report `ECONNREFUSED`). Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Later reads and all raw writes refuse by name, including a proxy's CONNECT write. Before adoption a raw refusal closes the socket. Direct sockets accept both values for `setKeepAlive` and `setNoDelay`. The npm agent fetches metadata and tarball bytes with or without keep-alive. No pool, TLS, sibling or remote readiness. A positional port and optional host also reach a registered server. Raw bracketed hosts throw `net.connect`. IPv6 URLs supply an unbracketed address.",
     ],
     [
       '`http.request({ createConnection })` without an agent',
@@ -167,7 +167,7 @@ export const httpMatrix = {
     [
       'Agent DNS on fetch',
       '⚠️',
-      'Hostname lookup wrappers run. The built-in external `dns.lookup` reports its named gap. When the wrapper relays that error for the same name, fetch resolves it. No DNS result enters npm’s cache. An address answer refuses with `http.Agent.lookup`, other errors propagate. IP literals skip lookup.',
+      'Hostname lookup wrappers run. The built-in external `dns.lookup` reports its named gap. When the wrapper relays that error for the same name, fetch resolves it. No DNS result enters npm’s cache. An address answer refuses with `http.Agent.lookup`, other errors propagate. IP literals skip lookup. No handshake event, so npm’s connection timeout does not start. A lookup that never answers needs an abort or request timeout. npm’s fetch timeout still bounds a stalled reply.',
     ],
     [
       'TLS observations and overrides on fetch',
@@ -182,12 +182,12 @@ export const httpMatrix = {
     [
       'Public registry mapping',
       '⚠️',
-      'Host opts in with `registryOrigin` beside `registryUrl`. Exact origin only. Other origins go direct under CORS. A Chromium fetch failure names the origin and cause. Playground uses its configured registry route because preflight with npm and pacote headers fails at the public registry. Chromium supplies Host, Connection, Content-Length, Accept-Encoding and User-Agent. Mapped uploads buffer in memory until end. An unterminated body never sends. Decoded responses omit encoded length and coding.',
+      'Host opts in with `registryOrigin` beside `registryUrl`. Exact origin only. Other origins go direct under CORS. A Chromium fetch failure names the origin and cause. Playground uses its configured registry route because preflight with npm and pacote headers fails at the public registry. Chromium supplies Host, Connection, Content-Length, Accept-Encoding and User-Agent. Only GET, HEAD and POST under `/-/npm/v1/security/` (audit) are allowed. Audit uploads buffer in memory until end. An unterminated body never sends. Decoded responses omit encoded length and coding.',
     ],
     [
       'Mapped registry credentials and publishing',
       '❌',
-      'No browser credentials or referrer. Final Authorization (including URL userinfo or auth), Proxy-Authorization, Cookie or npm-otp refuses before dispatch with `http.registry.credentials`. No authenticated private installs or publishing via the route. See `net/mapped-registry-credentials`.',
+      'No browser credentials or referrer. Final Authorization (including URL userinfo or auth), Proxy-Authorization, Cookie or npm-otp refuses before dispatch with `http.registry.credentials`. Other methods and non-audit POSTs (including login and publish) fail with the same error naming method and path before sending the body. See `net/mapped-registry-credentials`.',
     ],
     [
       'Mapped registry redirects',

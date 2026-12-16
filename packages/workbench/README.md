@@ -229,8 +229,9 @@ Set `packageAcquisition.registryOrigin` beside `registryUrl` to route guest
 HTTP(S) requests for one public origin through that base, resolved on the page.
 Use an absolute HTTP(S) origin without credentials, path, query or fragment.
 Omit the option for direct fetch under CORS. Guest URLs stay unchanged.
-The mapped route omits browser credentials and referrer, refuses credential
-headers and redirects, and buffers uploads until end.
+The route accepts GET, HEAD and audit POST under `/-/npm/v1/security/`.
+It buffers audit uploads, omits browser credentials and referrer, and refuses
+credential headers and redirects.
 
 ## Dependency snapshot production
 

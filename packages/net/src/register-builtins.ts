@@ -7,7 +7,7 @@
  * (runtime-* must not depend on net).
  */
 import { registerBuiltin, registerHttpBuiltinFactory, registerHttpTls } from '@riftydev/io';
-import { connectHttp } from './http/agent-connect.ts';
+import { connectHttp, connectOptions } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import http from './http/index.ts';
 import {
@@ -34,7 +34,7 @@ export function registerNetBuiltins(): void {
 
   registerBuiltin('net', () => net);
   registerHttpBuiltinFactory(guestHttpBuiltins);
-  registerHttpTls((...args) => connectHttp(args, true));
+  registerHttpTls((...args) => connectHttp(connectOptions(args, true), true));
   registerBuiltin('http', () => http);
   // `https` client `request`/`get` route over the page fetch (ADR-0181); the
   // TLS server/socket surface (`createServer`/`Agent`/TLS opts) still throws —

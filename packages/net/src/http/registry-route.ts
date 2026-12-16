@@ -24,6 +24,13 @@ export async function fetchHttp(url: string, init: RequestInit): Promise<Respons
   const mapped = mapping?.origin === target.origin ? mapping : undefined;
   let destination = url;
   if (mapped) {
+    const method = init.method ?? 'GET';
+    if (
+      method !== 'GET' &&
+      method !== 'HEAD' &&
+      !(method === 'POST' && target.pathname.startsWith('/-/npm/v1/security/'))
+    )
+      throw new NotImplementedError('http.registry.credentials', `${method} ${target.pathname}`);
     const headers = new Headers(init.headers);
     for (const name of privateHeaders) {
       if (headers.has(name))
