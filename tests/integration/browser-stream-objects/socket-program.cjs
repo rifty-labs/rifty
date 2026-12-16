@@ -2,8 +2,7 @@
 const http = require('node:http');
 const net = require('node:net');
 const { once } = require('node:events');
-const { Readable, Writable, Duplex, finished, pipeline } =
-  globalThis.__bsoCoreStream ?? require('node:stream');
+const { Readable, Writable, Duplex, finished, pipeline, isWritable } = require('node:stream');
 
 async function listen(server) {
   server.listen(0, '127.0.0.1');
@@ -62,12 +61,18 @@ async function framed() {
   return String(body);
 }
 
+const HANDSHAKE =
+  'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n';
+const UPGRADE_HEADERS = {
+  Connection: 'Upgrade',
+  Upgrade: 'websocket',
+  'Sec-WebSocket-Version': '13',
+  'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+};
 async function upgrade() {
   const server = http.createServer();
   server.on('upgrade', (_, socket) => {
-    socket.write(
-      'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\r\n\r\n',
-    );
+    socket.write(HANDSHAKE);
     socket.pipe(
       new Writable({
         write(chunk, encoding, cb) {
@@ -80,12 +85,7 @@ async function upgrade() {
   });
   const req = http.request({
     ...(await listen(server)),
-    headers: {
-      Connection: 'Upgrade',
-      Upgrade: 'websocket',
-      'Sec-WebSocket-Version': '13',
-      'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
-    },
+    headers: UPGRADE_HEADERS,
   });
   const upgraded = once(req, 'upgrade');
   req.end();
@@ -113,8 +113,124 @@ async function closed() {
   return [await done, (await error)[0].code];
 }
 
+async function callbackReply() {
+  const trace = [];
+  const server = net.createServer((socket) => {
+    socket.on('finish', () => trace.push('finish'));
+    setImmediate(() =>
+      socket.once('data', () => {
+        const bytes = Buffer.from('ok');
+        socket.write('HTTP/1.1 200 OK\r\nConnection: close\r\n\r\n');
+        socket.write(bytes, () => {
+          bytes.fill(120);
+          trace.push('write');
+          socket.end(() => trace.push('end'));
+        });
+      }),
+    );
+  });
+  const [res] = await once(http.get(await listen(server)), 'response');
+  const body = [];
+  res.on('data', (b) => body.push(b));
+  await once(res, 'end');
+  server.close();
+  return [Buffer.concat(body).toString('hex'), trace];
+}
+async function lifecycle(actions, connected) {
+  const trace = [];
+  let server;
+  await new Promise((resolve) => {
+    function run(s) {
+      const record = (what) => (err) => trace.push([what, err?.code ?? err?.message]);
+      s.on('error', record('error'));
+      s.on('finish', record('finish'));
+      s.once('close', () => {
+        trace.push(['close', s.writableEnded, s.writableFinished, s.closed, s.readableDidRead]);
+        setImmediate(resolve);
+      });
+      for (const action of actions) {
+        if (action === 'e') s.end(record('end'));
+        if (action === 'w') trace.push(s.write('x', record('write')));
+        if (action === 'd') s.destroy();
+        if (action === 'x') s.destroy(new Error('oops'));
+      }
+      trace.push(['sync', s.writableEnded, s.writableFinished, s.destroyed, s.errored?.code]);
+    }
+    if (connected === 'bare') return run(new net.Socket());
+    if (connected === 'upgrade') {
+      server = http.createServer();
+      server.once('upgrade', (_, s) => {
+        s.write(HANDSHAKE);
+        run(s);
+      });
+      listen(server).then((opts) => {
+        const req = http.request({ ...opts, headers: UPGRADE_HEADERS });
+        req.on('error', () => {});
+        req.on('upgrade', (_, s) => {
+          s.on('error', () => {});
+          s.resume();
+        });
+        req.end();
+      });
+      return;
+    }
+    server = net.createServer(run);
+    listen(server).then((opts) => http.get(opts).on('error', () => {}));
+  });
+  server?.close();
+  return trace;
+}
+
+async function faults() {
+  const rows = [];
+  for (const connected of ['bare', 'framed', 'upgrade']) {
+    for (const actions of ['ed', 'ex', 'ew', 'dw', 'xw'])
+      rows.push(await lifecycle(actions, connected));
+  }
+  return rows;
+}
+
+async function endDestroy() {
+  const server = net.createServer((s) => {
+    s.once('data', () => {
+      s.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok');
+      s.destroy();
+    });
+  });
+  const [res] = await once(http.get(await listen(server)), 'response');
+  const [chunk] = await once(res, 'data');
+  server.close();
+  return String(chunk);
+}
+
+async function clientFinish() {
+  const server = http.createServer((_, res) => res.end('ok'));
+  const [res] = await once(http.get(await listen(server)), 'response');
+  const s = res.socket;
+  const rows = [];
+  const note = (ev) =>
+    rows.push([ev, s.writable, s.writableEnded, s.writableFinished, isWritable(s)]);
+  res.on('end', () => note('end'));
+  s.on('finish', () => note('finish'));
+  const closed = once(s, 'close');
+  res.resume();
+  await closed;
+  note('close');
+  server.close();
+  return rows;
+}
+
 (async () => {
-  const result = [await post(), await framed(), await upgrade(), await closed()];
+  const result = [
+    await post(),
+    await framed(),
+    await upgrade(),
+    await closed(),
+    await faults(),
+    await callbackReply(),
+    await endDestroy(),
+    await clientFinish(),
+  ];
   console.log(`@@SOCKET ${JSON.stringify(result)}`);
 })().catch((e) => {
   console.error(e);

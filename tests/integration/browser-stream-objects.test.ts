@@ -42,7 +42,7 @@ import {
 } from './browser-stream-objects/analysis.ts';
 import recordedClasses from './browser-stream-objects/inproc-objects.json' with { type: 'json' };
 import recordedOps from './browser-stream-objects/inproc-ops.json' with { type: 'json' };
-import { expectedSocketCore, socketObjects } from './browser-stream-objects/socket-ops.ts';
+import { socketObjects } from './browser-stream-objects/socket-ops.ts';
 import memberAudit from './browser-stream-objects/stream-member-audit.json' with { type: 'json' };
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -126,6 +126,7 @@ function gitHeadSha(): string {
  * table key and owning PR / backlog item.
  */
 const PROMOTED = new Set([
+  ...socketObjects.filter((name) => name !== 'http.ClientRequest'),
   'process.stdin',
   'process.stdout',
   'process.stderr',
@@ -357,11 +358,9 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
   it('socket fault parity: POST, response teardown, framed reply, upgrade echo and closed writes', async () => {
     const program = readFileSync(join(FIXTURES, 'socket-program.cjs'), 'utf8');
     const node = parseTagJson(await runInNode(program, []), 'SOCKET');
-    for (const side of ['today', 'core'] as const) {
-      const r = await runInRifty(side, program, []);
-      expect(r.exitCode, r.stderr).toBe(0);
-      expect(parseTagJson(r.stdout, 'SOCKET'), side).toEqual(node);
-    }
+    const r = await runInRifty('today', program, []);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(parseTagJson(r.stdout, 'SOCKET')).toEqual(node);
   }, 30_000);
   const [ops, objectNames] = JSON.parse(
     spawnSync(process.execPath, [join(FIXTURES, 'ops.cjs'), 'list'], {
@@ -605,9 +604,6 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
           }
         } else {
           for (const side of sides) queue.push({ kind: 'batch', name, side });
-          if (!GENERATE_CORE_PLAN && socketObjects.includes(name)) {
-            queue.push({ kind: 'batch', name, side: 'core' });
-          }
         }
       }
 
@@ -674,9 +670,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
           observed.set(cell, {
             node: nodeMap.get(cell) ?? 'no line',
             today: todayMap.get(cell) ?? 'no line',
-            ...(socketObjects.includes(name) || GENERATE_CORE_PLAN
-              ? { core: coreMap.get(cell) ?? 'no line' }
-              : {}),
+            ...(GENERATE_CORE_PLAN ? { core: coreMap.get(cell) ?? 'no line' } : {}),
           });
         }
       }
@@ -762,11 +756,13 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
           return { cell, obs: row };
         });
         if (socketObjects.includes(name)) {
-          const regressions = rows.filter(
-            ({ cell, obs }) =>
-              !obs.core || outcome(obs.core) !== expectedSocketCore(cell, obs.node),
-          );
-          expect(regressions).toEqual([]);
+          for (const { cell, obs } of rows) {
+            // net/ws-bridge-close: the bridge closes without awaiting the peer.
+            const exception = cell === 'composeIntoEnd WebSocketUpgradeSocket';
+            expect(forbidden(obs.node, obs.today), cell).toBe(
+              exception ? 'false success' : undefined,
+            );
+          }
         }
         if (UPDATE_PINS || GENERATE_CORE_PLAN) {
           const summary = summarizeObject(rows.map((r) => r.obs));
