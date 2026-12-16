@@ -72,3 +72,53 @@ for (const operation of ['install', 'build', 'locked build'] as const) {
     });
   });
 }
+
+for (const mode of ['command', 'runBin'] as const) {
+  test(`${mode} keeps a locked global's realm on failed flush so unsaved files remain readable`, async ({
+    page,
+  }) => {
+    await page.goto('/no-coi-harness.html');
+    const result = await page.evaluate(
+      async ({ root, mode, nativeReplicaProbeSource }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const binPath = '/fault/node_modules/.bin/save';
+          await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../save.cjs');\n");
+          await sandbox.fs.writeFile(
+            '/fault/save.cjs',
+            `Object.defineProperty(globalThis,'locked',{value:1});
+          require('node:fs').writeFileSync('/fault/unsaved','kept');`,
+          );
+          const injected = await sandbox.runtime.eval(`
+          ${nativeReplicaProbeSource}
+          observeNativeReplicaWrites(records => {
+            if (records.some(record => record.path === '/fault/unsaved' && record.kind === 'file')) throw new DOMException('quota probe','QuotaExceededError');
+          });
+        `);
+          if (!injected.ok) throw Error('fault setup failed');
+          let error;
+          if (mode === 'command') {
+            const done = await sandbox.project({ root: '/fault' }).run('node save.cjs').completion;
+            error = done.error?.message;
+          } else {
+            error = await sandbox.toolchain
+              .runBin({ cwd: '/fault', binPath, args: [] })
+              .catch((e: Error) => e.message);
+          }
+          return { error, content: await sandbox.fs.readFile('/fault/unsaved', 'utf8') };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, mode, nativeReplicaProbeSource },
+    );
+    expect(result).toEqual({ error: expect.stringContaining('quota probe'), content: 'kept' });
+  });
+}

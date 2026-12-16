@@ -36,7 +36,10 @@ interface Row {
   name: string;
   change: string;
   read: string;
-  retire?: string;
+  // A locked slot retires at the command boundary only. The second segment
+  // still runs in that realm, or fails during stdio setup on a frozen process.
+  residue?: string | 'frozen';
+  seed?: string;
 }
 
 const rows: Row[] = [
@@ -90,28 +93,43 @@ const rows: Row[] = [
     read: `console.log(process.stdout.write.name === 'guest', process.stderr.write.name === 'guest');`,
   },
   {
+    name: 'locked symbol global and shared fs',
+    change: `Object.defineProperty(globalThis, Symbol.for('signal-exit emitter'), {value:1});
+      require('fs').guest = true;
+      process.cwd = () => '/ss/app';`,
+    read: `console.log(process.cwd().split('/').pop(), typeof globalThis[Symbol.for('signal-exit emitter')], !!require('fs').guest)`,
+    residue: 'warm number true\n',
+  },
+  {
+    name: 'changed locked string global',
+    seed: "Object.defineProperty(globalThis,'locked',{value:0,writable:true})",
+    change: 'globalThis.locked = 1',
+    read: 'console.log(typeof globalThis.locked)',
+    residue: 'number\n',
+  },
+  {
     name: 'locked addition',
     change: "Object.defineProperty(process, Symbol.for('guest'), {value:1})",
     read: "console.log(typeof process[Symbol.for('guest')])",
-    retire: 'Symbol(guest)',
+    residue: 'number\n',
   },
   {
     name: 'non-configurable method',
     change: "Object.defineProperty(process, 'cwd', {configurable:false})",
     read: "console.log(Object.getOwnPropertyDescriptor(process, 'cwd').configurable)",
-    retire: 'process.cwd',
+    residue: 'false\n',
   },
   {
     name: 'non-extensible process',
     change: 'Object.preventExtensions(process)',
     read: 'console.log(Object.isExtensible(process))',
-    retire: 'process',
+    residue: 'false\n',
   },
   {
     name: 'frozen process',
     change: 'process.on("unused", () => {}); process.exitCode = 9; Object.freeze(process)',
     read: 'console.log(Object.isFrozen(process), process.exitCode)',
-    retire: 'process',
+    residue: 'frozen',
   },
 ];
 
@@ -147,7 +165,7 @@ for (const row of rows) {
       const native = await oracle(row);
       await page.goto('/no-coi-harness.html');
       const observed = await page.evaluate(
-        async ({ root, mode, change, read, separator }) => {
+        async ({ root, mode, change, read, separator, seed }) => {
           const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
           const sandbox = await createSandbox({
             requireCrossOriginIsolation: false,
@@ -166,6 +184,7 @@ for (const row of rows) {
             },
           );
           try {
+            if (seed && !(await sandbox.runtime.eval(seed)).ok) throw Error('global setup failed');
             await sandbox.fs.writeFile('/ss/app/entry.cjs', change);
             await sandbox.fs.writeFile('/ss/warm/entry.cjs', read);
             if (mode === 'line')
@@ -200,26 +219,28 @@ for (const row of rows) {
         {
           root: process.cwd().replaceAll('\\', '/'),
           mode,
+          seed: row.seed,
           change: row.change,
           read: row.read,
           separator: native[0]!.exitCode ? ';' : '&&',
         },
       );
       const label = JSON.stringify({ node: process.version, native, observed });
-      const worker = row.retire ? 'replaced' : 'retained';
+      const worker = row.residue ? 'replaced' : 'retained';
       if (mode === 'line') {
-        if (row.retire) {
-          expect(observed[0], label).toMatchObject({
-            exitCode: 1,
-            stdout: native[0]!.stdout,
-            worker,
-          });
-          expect(observed[0].stderr).toContain('no-coi.nodeAfterRetiredRealm');
-          expect(observed[0].stderr).toContain(row.retire);
-        } else
+        if (row.residue === 'frozen') {
+          expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
+          expect(observed[0].stderr).toContain('stdin');
+        } else {
+          if (row.residue) expect(row.residue).not.toBe(native[1]!.stdout);
           expect(observed, label).toMatchObject([
-            { exitCode: native[1]!.exitCode, stdout: native.map((r) => r.stdout).join(''), worker },
+            {
+              exitCode: native[1]!.exitCode,
+              stdout: native[0]!.stdout + (row.residue ?? native[1]!.stdout),
+              worker,
+            },
           ]);
+        }
       } else
         expect(observed, label).toMatchObject([
           { ...native[0], worker },

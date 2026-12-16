@@ -501,9 +501,7 @@ test('an [eval] binding the realm cannot restore fails loudly and replaces the W
   }
 });
 
-// Declared: a non-configurable guest global an earlier command left under an
-// [eval] name makes a later `-e` throw (Node's wrapper assigns, never defines).
-test('a non-configurable guest global under an [eval] name fails a later eval loudly', async ({
+test('a non-configurable guest global under an [eval] name retires before the later eval', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -511,19 +509,14 @@ test('a non-configurable guest global under an [eval] name fails a later eval lo
   const native = await nativeOracle(steps);
   const rifty = await runRifty(page, steps);
   const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
-  expectSameRealm(rifty, label);
-  expect(native[1]!.code, label).toBe(0);
-  expect({ status: rifty[1]!.status, exitCode: rifty[1]!.exitCode }, label).toEqual({
-    status: 'exited',
-    exitCode: 1,
+  expect(
+    rifty.map((r) => r.worker),
+    label,
+  ).toEqual(['replaced', 'retained', 'retained']);
+  steps.forEach((step, index) => {
+    expectSameStatus(rifty[index]!, native[index]!, step, label);
+    expect(rows(rifty[index]!.stdout), label).toEqual(rows(native[index]!.stdout));
   });
-  expect(rifty[1]!.stderr, label).toContain('TypeError: Cannot redefine property: __dirname');
-  // The guest value persists (declared shared realm); the eval's other bindings do not.
-  expect(rows(rifty[2]!.stdout), label).toEqual(
-    rows(native[2]!.stdout).map((line) =>
-      line.startsWith('L|__dirname ') ? 'L|__dirname string:' : line,
-    ),
-  );
 });
 
 // Any `node` that makes globalThis non-extensible: the console mirror cannot return.
