@@ -19,6 +19,7 @@ import {
   exitNodeProcessNaturally,
   installConsole,
   isNodeProcessExiting,
+  openCommandStdio,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
   terminateFatal,
@@ -84,7 +85,7 @@ export async function runNoCoiProjectCommand(
 ): Promise<ToolchainCommandResult> {
   let requiresTermination = false;
   let retireRealm = false;
-  let lostErrorSlot: string | null = null;
+  let lostSlot: string | null = null;
   let failed = false;
   let failure: unknown;
   let registryFailure: unknown;
@@ -100,6 +101,7 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
+    const restoreStdio = openCommandStdio(ctx.stdin);
     const invocation = openNoCoiInvocationScope();
     const previous = {
       cwd: riftyProcess.cwd(),
@@ -107,22 +109,12 @@ export async function runNoCoiProjectCommand(
       argv: riftyProcess.argv,
       execArgv: riftyProcess.execArgv,
       exitCode: riftyProcess.exitCode,
-      stdout: riftyProcess.stdout.write,
       stderr: riftyProcess.stderr.write,
     };
     const restoreConsole = installConsole({
       stdout: (chunk) => ctx.stdout.write(chunk),
       stderr: (chunk) => ctx.stderr.write(chunk),
     });
-    riftyProcess.stdout.write = (chunk) => {
-      ctx.stdout.write(chunk);
-      return true;
-    };
-    const writeStderr = (chunk: string | Uint8Array): boolean => {
-      ctx.stderr.write(chunk);
-      return true;
-    };
-    riftyProcess.stderr.write = writeStderr;
     // fd 1/2 themselves (`fs.writeSync`, an inheriting child): the exact bytes, as Node's.
     const previousSink = setDefaultProcessOutputSink((fd, bytes) =>
       (fd === 1 ? ctx.stdout : ctx.stderr).write(bytes),
@@ -156,7 +148,7 @@ export async function runNoCoiProjectCommand(
         // prints it now, to the invocation's stderr as Node writes fd 2 (not a
         // guest-patched `process.stderr.write`); none of its timers runs after.
         const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
-        if (fatal) Reflect.set(riftyProcess.stderr, 'write', writeStderr);
+        if (fatal) Reflect.set(riftyProcess.stderr, 'write', previous.stderr);
         executionError = fatal ? (terminateFatal(error) ?? error) : error;
         if (processExitCode(executionError) !== null) invocation.clearTimers();
       }
@@ -200,8 +192,7 @@ export async function runNoCoiProjectCommand(
         invocation.end();
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
-        riftyProcess.stdout.write = previous.stdout;
-        riftyProcess.stderr.write = previous.stderr;
+        restoreStdio();
         riftyProcess.env = previous.env;
         riftyProcess.argv = previous.argv;
         riftyProcess.execArgv = previous.execArgv;
@@ -220,24 +211,24 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    // An earlier process of this command left an Error slot's value the realm cannot put
+    // An earlier process of this command left a slot's value the realm cannot put
     // back: this process would observe it (Node: fresh). Loud rather than wrong. Lost
     // attributes or extensibility only (a frozen `Error`) run on, as main did (declared).
-    if (lostErrorSlot !== null)
+    if (lostSlot !== null)
       throw new NotImplementedError(
         'no-coi.nodeAfterRetiredRealm',
-        `an earlier node process in this command left ${lostErrorSlot}, so its value cannot be put back; run this node as its own command`,
+        `an earlier node process in this command left ${lostSlot}, so its value cannot be put back; run this node as its own command`,
       );
-    const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval');
+    const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval', riftyProcess);
     const settled = await runInPlace(entry, argv, execArgv, ctx).then(
       (exitCode) => ({ ok: true as const, exitCode }),
       (error: unknown) => ({ ok: false as const, error }),
     );
     const restored = requiresTermination ? null : restoreGlobals();
-    // A changed Error slot that cannot go back (a frozen `Error`): the program's status
+    // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;
-    lostErrorSlot ??= restored?.lostValue ?? null;
+    lostSlot ??= restored?.lostValue ?? null;
     const unrestored = restored?.unrestored ?? null;
     if (unrestored !== null) {
       // A non-configurable binding or non-extensible globalThis: only a new realm returns it.

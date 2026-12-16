@@ -8,8 +8,15 @@
  *      consume;
  *   3. rejects mismatched frame OR routing version independently (ADR-0040).
  */
-import { describe, expect, it, vi } from 'vitest';
-import { createPreviewInterceptor, setupPreviewBridge } from '../src/preview-bridge.ts';
+import { once } from 'node:events';
+import { MessageChannel } from 'node:worker_threads';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
+import {
+  type PreviewBridgeOptions,
+  type PreviewHandler,
+  createPreviewInterceptor,
+  setupPreviewBridge,
+} from '../src/preview-bridge.ts';
 import {
   SW_FRAME_VERSION,
   SW_PREVIEW_GOODBYE,
@@ -77,32 +84,34 @@ function makeSwScope(clients: MockSwClient[]): MockSwScope {
   };
 }
 
+type NavigatorListener = (event: unknown) => void | Promise<void>;
+
 function installNavigator(): {
   setController: (controller: { postMessage: ReturnType<typeof vi.fn> }) => void;
   controller: { postMessage: ReturnType<typeof vi.fn> };
-  listeners: Record<string, ((event: unknown) => void)[]>;
+  listeners: Record<string, NavigatorListener[]>;
   restore: () => void;
 } {
   const controller = {
     postMessage: vi.fn<(message: unknown, transfer?: Transferable[]) => void>(),
   };
   let currentController = controller;
-  const listeners: Record<string, ((event: unknown) => void)[]> = {};
+  const listeners: Record<string, NavigatorListener[]> = {};
   const sw = {
     get controller(): { postMessage: ReturnType<typeof vi.fn> } {
       return currentController;
     },
-    addEventListener: vi.fn((type: string, fn: (event: unknown) => void) => {
+    addEventListener: vi.fn((type: string, fn: NavigatorListener) => {
       const arr = listeners[type] ?? [];
       arr.push(fn);
       listeners[type] = arr;
     }),
-    removeEventListener: vi.fn((type: string, fn: (event: unknown) => void) => {
+    removeEventListener: vi.fn((type: string, fn: NavigatorListener) => {
       const arr = listeners[type];
       if (arr) arr.splice(arr.indexOf(fn), 1);
     }),
   };
-  const originalNavigator = globalThis.navigator;
+  const originalNavigator = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   Object.defineProperty(globalThis, 'navigator', {
     configurable: true,
     value: { serviceWorker: sw },
@@ -114,12 +123,57 @@ function installNavigator(): {
     },
     listeners,
     restore(): void {
-      Object.defineProperty(globalThis, 'navigator', {
-        configurable: true,
-        value: originalNavigator,
-      });
+      if (originalNavigator) Object.defineProperty(globalThis, 'navigator', originalNavigator);
+      else Reflect.deleteProperty(globalThis, 'navigator');
     },
   };
+}
+
+async function previewReplies(
+  handler: PreviewHandler,
+  {
+    port = 3000,
+    frameVersion = SW_FRAME_VERSION,
+    routingVersion = SW_ROUTING_VERSION,
+  }: { port?: number; frameVersion?: string; routingVersion?: string } = {},
+  options?: PreviewBridgeOptions,
+): Promise<unknown[]> {
+  const env = installNavigator();
+  // Vitest runs these cleanups even if the listener exceeds the test timeout.
+  onTestFinished(env.restore);
+  onTestFinished(setupPreviewBridge(handler, options));
+  const { port1, port2 } = new MessageChannel();
+  onTestFinished(() => {
+    port1.close();
+    port2.close();
+  });
+
+  const replies: unknown[] = [];
+  port1.on('message', (data: unknown) => replies.push(data));
+  const closed = once(port1, 'close');
+  const messageFn = env.listeners.message?.[0];
+  expect(messageFn).toBeDefined();
+  await messageFn!({
+    data: {
+      type: SW_PREVIEW_REQUEST,
+      requestId: 1,
+      frameVersion,
+      routingVersion,
+      request: { port, url: 'http://preview.local/', method: 'GET', headers: {} },
+    },
+    ports: [port2],
+  });
+
+  // After the listener settles, the marker follows every reply and proves the port stayed open.
+  port2.postMessage('end');
+  port2.close();
+  await closed;
+  expect(replies.pop()).toBe('end');
+  return replies;
+}
+
+async function okResponse() {
+  return { status: 200, statusText: 'OK', headers: {}, body: null };
 }
 
 describe('main-thread setupPreviewBridge handshake', () => {
@@ -318,184 +372,62 @@ describe('main-thread setupPreviewBridge handshake', () => {
   });
 
   it('echoes both frame and routing versions in dispatched response frames', async () => {
-    const env = installNavigator();
-    try {
-      let received: unknown = null;
-      const channel = new MessageChannel();
-      channel.port1.onmessage = (e): void => {
-        received = e.data;
-      };
-      const teardown = setupPreviewBridge(async () => ({
+    const handler = vi.fn(async () => ({
+      status: 201,
+      statusText: 'Created',
+      headers: { 'x-test': '1' },
+      body: new Uint8Array([1, 2, 3]),
+    }));
+    const replies = await previewReplies(handler);
+    expect(handler).toHaveBeenCalledTimes(1);
+    expect(replies).toStrictEqual([
+      {
         status: 201,
         statusText: 'Created',
         headers: { 'x-test': '1' },
         body: new Uint8Array([1, 2, 3]),
-      }));
-      const messageFn = env.listeners.message?.[0];
-      expect(messageFn).toBeDefined();
-      messageFn!({
-        data: {
-          type: SW_PREVIEW_REQUEST,
-          requestId: 1,
-          frameVersion: SW_FRAME_VERSION,
-          routingVersion: SW_ROUTING_VERSION,
-          request: { port: 3000, url: 'http://preview.local/', method: 'GET', headers: {} },
-        },
-        ports: [channel.port2],
-      });
-      await new Promise((r) => setTimeout(r, 5));
-      expect(received).toBeTruthy();
-      const r = received as { status: number; frameVersion: string; routingVersion: string };
-      expect(r.status).toBe(201);
-      expect(r.frameVersion).toBe(SW_FRAME_VERSION);
-      expect(r.routingVersion).toBe(SW_ROUTING_VERSION);
-      channel.port1.close();
-      channel.port2.close();
-      teardown();
-    } finally {
-      env.restore();
-    }
+        frameVersion: SW_FRAME_VERSION,
+        routingVersion: SW_ROUTING_VERSION,
+      },
+    ]);
   });
 
   it('does not let a port-scoped bridge answer requests for another port', async () => {
-    const env = installNavigator();
-    try {
-      let received: unknown = null;
-      const channel = new MessageChannel();
-      channel.port1.onmessage = (e): void => {
-        received = e.data;
-      };
-      const handler = vi.fn(async () => ({
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        body: null,
-      }));
-      const teardown = setupPreviewBridge(handler, { ports: [5174] });
-      const messageFn = env.listeners.message?.[0];
-      expect(messageFn).toBeDefined();
-      messageFn!({
-        data: {
-          type: SW_PREVIEW_REQUEST,
-          requestId: 1,
-          frameVersion: SW_FRAME_VERSION,
-          routingVersion: SW_ROUTING_VERSION,
-          request: { port: 4173, url: 'http://preview.local/', method: 'GET', headers: {} },
-        },
-        ports: [channel.port2],
-      });
-      await new Promise((r) => setTimeout(r, 5));
-      expect(handler).not.toHaveBeenCalled();
-      expect(received).toBeNull();
-      channel.port1.close();
-      channel.port2.close();
-      teardown();
-    } finally {
-      env.restore();
-    }
+    const handler = vi.fn(okResponse);
+    const replies = await previewReplies(handler, { port: 4173 }, { ports: [5174] });
+    expect(handler).not.toHaveBeenCalled();
+    expect(replies).toStrictEqual([]);
   });
 
   it('rejects a SW_PREVIEW_REQUEST with mismatched frame version without calling the handler', async () => {
-    const env = installNavigator();
-    try {
-      let received: unknown = null;
-      const channel = new MessageChannel();
-      channel.port1.onmessage = (e): void => {
-        received = e.data;
-      };
-      const handler = vi.fn(async () => ({
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        body: null,
-      }));
-      const teardown = setupPreviewBridge(handler);
-      const messageFn = env.listeners.message?.[0];
-      expect(messageFn).toBeDefined();
-      messageFn!({
-        data: {
-          type: SW_PREVIEW_REQUEST,
-          requestId: 1,
-          frameVersion: '999',
-          routingVersion: SW_ROUTING_VERSION,
-          request: { port: 3000, url: 'http://preview.local/', method: 'GET', headers: {} },
+    const handler = vi.fn(okResponse);
+    const replies = await previewReplies(handler, { frameVersion: '999' });
+    expect(handler).not.toHaveBeenCalled();
+    expect(replies).toStrictEqual([
+      {
+        error: {
+          kind: 'PROTOCOL_VERSION_MISMATCH',
+          expected: { frame: SW_FRAME_VERSION, routing: SW_ROUTING_VERSION },
+          got: { frame: '999', routing: SW_ROUTING_VERSION },
+          message: expect.any(String),
         },
-        ports: [channel.port2],
-      });
-      await new Promise((r) => setTimeout(r, 5));
-      expect(handler).not.toHaveBeenCalled();
-      expect(received).toBeTruthy();
-      const r = received as {
-        error?: {
-          kind?: string;
-          expected?: { frame: string; routing: string };
-          got?: { frame: string; routing: string };
-        };
-      };
-      expect(r.error).toBeDefined();
-      expect(r.error?.kind).toBe('PROTOCOL_VERSION_MISMATCH');
-      expect(r.error?.expected).toEqual({
-        frame: SW_FRAME_VERSION,
-        routing: SW_ROUTING_VERSION,
-      });
-      expect(r.error?.got).toEqual({ frame: '999', routing: SW_ROUTING_VERSION });
-      channel.port1.close();
-      channel.port2.close();
-      teardown();
-    } finally {
-      env.restore();
-    }
+      },
+    ]);
   });
 
   it('rejects a SW_PREVIEW_REQUEST with mismatched routing version only (frame matches)', async () => {
-    const env = installNavigator();
-    try {
-      let received: unknown = null;
-      const channel = new MessageChannel();
-      channel.port1.onmessage = (e): void => {
-        received = e.data;
-      };
-      const handler = vi.fn(async () => ({
-        status: 200,
-        statusText: 'OK',
-        headers: {},
-        body: null,
-      }));
-      const teardown = setupPreviewBridge(handler);
-      const messageFn = env.listeners.message?.[0];
-      expect(messageFn).toBeDefined();
-      messageFn!({
-        data: {
-          type: SW_PREVIEW_REQUEST,
-          requestId: 1,
-          frameVersion: SW_FRAME_VERSION,
-          routingVersion: '999',
-          request: { port: 3000, url: 'http://preview.local/', method: 'GET', headers: {} },
+    const handler = vi.fn(okResponse);
+    const replies = await previewReplies(handler, { routingVersion: '999' });
+    expect(handler).not.toHaveBeenCalled();
+    expect(replies).toStrictEqual([
+      {
+        error: {
+          kind: 'PROTOCOL_VERSION_MISMATCH',
+          expected: { frame: SW_FRAME_VERSION, routing: SW_ROUTING_VERSION },
+          got: { frame: SW_FRAME_VERSION, routing: '999' },
+          message: expect.any(String),
         },
-        ports: [channel.port2],
-      });
-      await new Promise((r) => setTimeout(r, 5));
-      expect(handler).not.toHaveBeenCalled();
-      expect(received).toBeTruthy();
-      const r = received as {
-        error?: {
-          kind?: string;
-          expected?: { frame: string; routing: string };
-          got?: { frame: string; routing: string };
-        };
-      };
-      expect(r.error).toBeDefined();
-      expect(r.error?.kind).toBe('PROTOCOL_VERSION_MISMATCH');
-      expect(r.error?.expected).toEqual({
-        frame: SW_FRAME_VERSION,
-        routing: SW_ROUTING_VERSION,
-      });
-      expect(r.error?.got).toEqual({ frame: SW_FRAME_VERSION, routing: '999' });
-      channel.port1.close();
-      channel.port2.close();
-      teardown();
-    } finally {
-      env.restore();
-    }
+      },
+    ]);
   });
 });

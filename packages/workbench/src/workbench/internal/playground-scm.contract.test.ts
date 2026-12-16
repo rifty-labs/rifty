@@ -553,6 +553,31 @@ describe('Playground SCM real-backend Contract+RED', () => {
     await expect(scm.refresh()).resolves.toMatchObject({ changes: [] });
   });
 
+  it('keeps the accepted baseline and listeners intact when Git history is invalid', async () => {
+    const { git, scm } = await harness();
+    const before = scm.snapshot();
+    const target = await git.resolveRef('HEAD');
+    const observed: PlaygroundScmSnapshot[] = [];
+    scm.subscribe(() => {
+      throw new Error('isolated observer');
+    });
+    scm.subscribe((snapshot) => observed.push(snapshot));
+
+    await git.commit({
+      message: 'author time in nanoseconds',
+      author: { ...COMMIT_IDENTITY, timestamp: 1_700_000_000_000_000_000 },
+      committer: COMMIT_IDENTITY,
+    });
+    await expect(scm.refresh()).rejects.toThrow('Invalid SCM identity timestamp');
+    expect(scm.snapshot()).toBe(before);
+    expect(observed).toEqual([before]);
+
+    await git.reset({ target, mode: 'soft' });
+    const repaired = await scm.refresh();
+    expect(repaired.history).toEqual(before.history);
+    expect(observed).toEqual([before, repaired]);
+  });
+
   it('publishes one exact frozen project-rooted snapshot and replays the latest value', async () => {
     const h = await harness();
     const initial = await expectExactSnapshot(h, INITIAL_CHANGES);

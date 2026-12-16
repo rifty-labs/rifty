@@ -19,6 +19,14 @@ active run, but raw/cooked state and richer process-group/job ownership do not
 exist. Interactive Node TUIs therefore cannot enter raw mode or receive literal
 ETX.
 
+Workbench still sends `stdinIsTTY: false` even for terminal commands.
+`childTerminalBootstrap` describes the output terminal. Track [input provenance](../runtime-js/stdin-terminal-source.md)
+separately from raw mode. The installed
+Duplex uses the pipe threshold and suppresses refill on a pause inside
+a data handler, even when the source is a pipe. Preserve the
+[one-answer cases](../runtime-js/reference/child-stream-stdin/pause/README.md#terminal-input)
+without enabling raw mode or watch shortcuts on a pipe.
+
 ## Options or Next
 
 Keep the three ADR-0122 residuals together: (1) `setRawMode`/`isRaw` with one

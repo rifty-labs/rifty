@@ -18,7 +18,6 @@ import {
   withLostFile,
   withOpenedFile,
   withStreamCore,
-  withoutAssembly,
 } from '../scripts/node-stream-core.mjs';
 
 const ts = createRequire(new URL('../../../package.json', import.meta.url))(
@@ -109,6 +108,41 @@ describe('the bundle', () => {
       expect(bundleText().includes(name), name).toBe(false);
   });
 
+  it('keeps the child pipe binding private and refuses it at use in the guest', async () => {
+    const text = await guestBuild([
+      entryWith(`import { bindChildPipeCallback, pipeTask, rootStreamTick } from '@riftydev/io';
+globalThis.probe = () => {
+  rootStreamTick(() => { globalThis.ticked = true; });
+  const exposed = ['stream', 'child_process'].map(id => 'bindChildPipeCallback' in loadBuiltin(id));
+  try { pipeTask({}, () => {}); }
+  catch (error) { globalThis.pipeError = error.feature; }
+  try { bindChildPipeCallback({}, undefined); }
+  catch (error) { return [...exposed, error instanceof NotImplementedError, error.feature]; }
+};`),
+      nodeStreamCore,
+    ]);
+    const realm = {
+      __riftyIsolateHost: {
+        write() {},
+        timerStart() {},
+        timerClear() {},
+        now: () => 0,
+        random: (n: number) => new Uint8Array(n),
+        timeOrigin: 0,
+      },
+    };
+    const status = await runInNewContext(
+      `${withStreamCore(text)};__riftyGuest.run('globalThis.result = probe(); process.exit(0)')`,
+      realm,
+    );
+    expect(status).toBe(0);
+    expect(realm).toMatchObject({
+      result: [false, false, true, 'isolate-host.child_process.ChildProcess'],
+      ticked: true,
+      pipeError: 'isolate-host.child_process.ChildProcess',
+    });
+  });
+
   it('carries the generated file’s text, byte for byte, once', () => {
     const at = bundleText().indexOf(core);
     expect(at).toBeGreaterThan(0);
@@ -185,15 +219,6 @@ describe('the bundle', () => {
 });
 
 describe('a replacement that is not met fails the build', () => {
-  const stream = read('runtime-js/src/builtins/stream.ts');
-  it('stream.ts’s assembly: none, or two', () => {
-    expect(() =>
-      withoutAssembly(stream.replace('Object.assign(Stream', 'assemble(Stream')),
-    ).toThrow(/found 0 times/);
-    expect(() => withoutAssembly(stream + stream)).toThrow(/found 2 times/);
-    expect(withoutAssembly(stream)).toContain('streamConsumers');
-    expect(withoutAssembly(stream)).not.toContain('Object.assign(Stream');
-  });
   it('the generated core’s import of io’s primordials: none, or another', () => {
     for (const changed of [
       GENERATED.replace('import { primordials as', 'import { other as'),
@@ -283,7 +308,7 @@ describe('a replacement that is not met fails the build', () => {
           stdin: { contents: "import '@riftydev/vfs';", resolveDir: PACKAGE },
         }),
       ),
-    ).toMatch(/stream core selection did not meet .*io\/src\/streams\/index\.ts/);
+    ).toMatch(/stream core selection did not meet .*io\/src\/streams\/host\.ts/);
     expect(
       await fails(
         guestBuild([
@@ -317,10 +342,34 @@ const NAMES = [
 it('the replacement exports every value io takes from its streams', () => {
   // esbuild drops a re-export it finds nowhere from a TypeScript file: it could be a type.
   const [, block = ''] =
-    /export \{([^}]*)\} from '\.\/streams\/index\.ts';/.exec(read('io/src/index.ts')) ?? [];
+    /export \{([^}]*)\} from '\.\/streams\/host\.ts';/.exec(read('io/src/index.ts')) ?? [];
   const taken = block.split(',').flatMap((n) => (/^\s*(?:type\s|$)/.test(n) ? [] : [n.trim()]));
-  expect(taken).toHaveLength(17);
-  expect([...NAMES].sort()).toEqual(taken.sort());
+  expect(taken).toEqual([
+    'Readable',
+    'Writable',
+    'Duplex',
+    'Transform',
+    'PassThrough',
+    'Stream',
+    'pipeline',
+    'pipelinePromise',
+    'finished',
+    'compose',
+    'addAbortSignal',
+    'getDefaultHighWaterMark',
+    'setDefaultHighWaterMark',
+    'isReadable',
+    'isWritable',
+    'isErrored',
+    'isDisturbed',
+    'bindChildPipeCallback',
+    'pipeTask',
+    'rootStreamTick',
+    'createHostStreams',
+    'bindRootStreams',
+  ]);
+  // The two host hooks are specific to the browser selection.
+  expect([...NAMES].sort()).toEqual(taken.slice(0, -2).sort());
 });
 
 it('the replacement exports every value fs.ts takes from its streams', () => {
@@ -506,7 +555,7 @@ describe('the core is created after the host installed its globals', () => {
     expect(await created('  installCeilingGlobals();')).toContain(
       'node-streams: this realm has no AbortController when the core is created',
     );
-    expect(await created('  const { webidl, blob } = installBlobGlobals();')).toContain(
+    expect(await created('  const { webidl, blob, file } = installBlobGlobals();')).toContain(
       'node-streams: this realm has no AbortController when the core is created',
     );
   });

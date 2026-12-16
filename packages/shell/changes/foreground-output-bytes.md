@@ -1,0 +1,1 @@
+- Shell display flushes incomplete UTF-8 characters in stream arrival order on exit and worker failure, without emitting empty chunks for partial writes.

@@ -14,15 +14,14 @@
  * upstream form import from there, not from this file.
  */
 
-export type PortHandler = (request: Request) => Promise<Response> | Response;
-export type PortRegistrationOwner = symbol;
+import {
+  type PortHandler,
+  type PortRegistrationOwner,
+  registrations,
+} from './port-registrations.ts';
 
-interface PortRegistration {
-  readonly handler: PortHandler;
-  readonly owner?: PortRegistrationOwner;
-}
+export type { PortHandler, PortRegistrationOwner } from './port-registrations.ts';
 
-const registrations = new Map<number, PortRegistration>();
 const boundOwners = new WeakMap<object, PortRegistrationOwner>();
 const events = new EventTarget();
 

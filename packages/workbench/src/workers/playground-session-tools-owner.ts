@@ -5,6 +5,7 @@ import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
 import {
   type PlaygroundScm,
+  type PlaygroundScmSnapshot,
   createPlaygroundScmAdapter,
 } from '../workbench/internal/playground-scm.ts';
 import {
@@ -17,7 +18,6 @@ import {
   assertSessionToolsTsRequestScope,
   inspectOwnerPlaygroundSessionToolsFrame,
   inspectPagePlaygroundSessionToolsFrame,
-  inspectPlaygroundScmSnapshot,
   operationalHealthForScmSnapshot,
 } from '../workbench/internal/playground-session-tools-transport.ts';
 import {
@@ -33,6 +33,7 @@ import {
   recoverOwnerPlaygroundArchiveTransaction,
   runPlaygroundArchivePublicOperation,
 } from './playground-archive-integration.ts';
+import { createScmRevisionReach, gitDirIndirect } from './scm-revision-reach.ts';
 import { type TsLspChildHandle, createTsLspOwnerRelay } from './ts-lsp-owner-relay.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
@@ -59,7 +60,7 @@ export interface CreateOwnerPlaygroundSessionToolsOptions {
 }
 
 export interface OwnerPlaygroundSessionTools {
-  readonly initialScmSnapshot: ReturnType<typeof inspectPlaygroundScmSnapshot>;
+  readonly initialScmSnapshot: PlaygroundScmSnapshot;
   handle(frame: PagePlaygroundSessionToolsFrame): Promise<void>;
   close(): Promise<void>;
 }
@@ -84,7 +85,7 @@ function errorFrom(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-function scmSnapshotSignature(snapshot: ReturnType<typeof inspectPlaygroundScmSnapshot>): string {
+function scmSnapshotSignature(snapshot: PlaygroundScmSnapshot): string {
   return JSON.stringify([
     snapshot.branch ?? null,
     snapshot.history.map((entry) => entry.oid),
@@ -105,11 +106,15 @@ export async function createOwnerPlaygroundSessionTools(
     owner: options.owner,
     packages: options.packages,
   });
+  let scmRefreshFailure: Error | null = null;
   const scm: PlaygroundScm = await createPlaygroundScmAdapter({
     projectRoot: options.projectRoot,
     vfs: options.vfs,
     git: options.git,
     commitIdentity: options.commitIdentity,
+    onMutationRefreshFailure(error) {
+      scmRefreshFailure = errorFrom(error);
+    },
   });
   const archive = await createOwnerPlaygroundArchive({
     projectRoot: options.projectRoot,
@@ -142,22 +147,25 @@ export async function createOwnerPlaygroundSessionTools(
     ...(options.spawnTsWorker === undefined ? {} : { spawnWorker: options.spawnTsWorker }),
   });
 
-  let latestScmSnapshot = inspectPlaygroundScmSnapshot(scm.snapshot());
-  let replay = true;
-  const unsubscribeScm = scm.subscribe((snapshot) => {
-    latestScmSnapshot = inspectPlaygroundScmSnapshot(snapshot);
-    if (replay) replay = false;
+  const initialScmSnapshot = scm.snapshot();
+  const unsubscribeScm = scm.subscribe(() => {
+    scmRefreshFailure = null;
   });
-  const initialScmSnapshot = latestScmSnapshot;
   const seenRequestIds = new Set<string>();
   let accepting = true;
   let tail: Promise<void> = Promise.resolve();
   let closePromise: Promise<void> | null = null;
-  let requestedScmRevision = options.owner.authority.treeRevision;
-  let reflectedScmRevision = requestedScmRevision;
-  let automaticRefreshAttemptedRevision = reflectedScmRevision;
+  const scmReach = createScmRevisionReach(
+    options.projectRoot,
+    (path) => options.git.statusSkips(path),
+    () => gitDirIndirect(options.owner.authority, `${options.projectRoot}/.git`),
+  );
+  // Paths of consumed revisions that may change SCM's answer, since the last read began.
+  let scmDirty: string[] | 'all' | null = null;
   let publishedScmSignature = scmSnapshotSignature(initialScmSnapshot);
   let automaticRefreshQueued = false;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let nextRefreshAt = 0;
   let invariantFailure: Error | null = null;
 
   const revision = () =>
@@ -166,25 +174,11 @@ export async function createOwnerPlaygroundSessionTools(
       treeRevision: options.owner.authority.treeRevision,
     });
 
-  const publishScm = (force = true): void => {
-    const signature = scmSnapshotSignature(latestScmSnapshot);
-    if (!force && signature === publishedScmSignature) return;
-    emit({
-      type: 'workbench:playground-session-tools-scm-snapshot',
-      snapshot: latestScmSnapshot,
-    });
-    publishedScmSignature = signature;
-  };
-
   const publishOperationalHealth = (health: PlaygroundSessionToolsOperationalHealth): void => {
     emit({
       type: 'workbench:playground-session-tools-operational-health',
       health,
     });
-  };
-
-  const publishScmClassificationHealth = (): void => {
-    publishOperationalHealth(operationalHealthForScmSnapshot(latestScmSnapshot));
   };
 
   const publishDegradedScm = (error: Error): void => {
@@ -220,42 +214,38 @@ export async function createOwnerPlaygroundSessionTools(
   const readScmConsistent = <T>(operation: () => Promise<T>): Promise<T> =>
     options.projectVfs.readConsistent(operation);
 
-  const readScm = async (): Promise<{
-    readonly targetRevision: number;
-    readonly failure: Error | null;
-  }> => {
-    let targetRevision = requestedScmRevision;
-    let failure: Error | null = null;
-    await readScmConsistent(async () => {
-      targetRevision = requestedScmRevision;
-      try {
-        await scm.refresh();
-      } catch (error) {
-        failure = errorFrom(error);
-      }
-    });
-    return Object.freeze({ targetRevision, failure });
-  };
-
-  const settleSuccessfulRefresh = (
-    targetRevision: number,
-    force: boolean,
-  ): ReturnType<typeof inspectPlaygroundScmSnapshot> => {
-    reflectedScmRevision = Math.max(reflectedScmRevision, targetRevision);
-    publishScm(force);
-    publishScmClassificationHealth();
-    return latestScmSnapshot;
-  };
-
-  const refreshScm = async (
-    force = true,
-  ): Promise<ReturnType<typeof inspectPlaygroundScmSnapshot>> => {
-    const read = await readScm();
-    if (read.failure !== null) {
-      publishDegradedScm(read.failure);
-      throw read.failure;
+  /** Inside a consistent read: the refresh's failure, or `null`. */
+  const refreshInRead = async (): Promise<Error | null> => {
+    scmReach.forget();
+    try {
+      await scm.refresh();
+      return null;
+    } catch (error) {
+      // The consistent read already attempted every pending revision. Retry only on new work.
+      scmDirty = null;
+      scmRefreshFailure = errorFrom(error);
+      return scmRefreshFailure;
     }
-    return settleSuccessfulRefresh(read.targetRevision, force);
+  };
+
+  const settleSuccessfulRefresh = (force: boolean): PlaygroundScmSnapshot => {
+    const snapshot = scm.snapshot();
+    const signature = scmSnapshotSignature(snapshot);
+    if (force || signature !== publishedScmSignature) {
+      emit({ type: 'workbench:playground-session-tools-scm-snapshot', snapshot });
+      publishedScmSignature = signature;
+    }
+    publishOperationalHealth(operationalHealthForScmSnapshot(snapshot));
+    return snapshot;
+  };
+
+  const refreshScm = async (): Promise<PlaygroundScmSnapshot | Error> => {
+    const failure = await readScmConsistent(refreshInRead);
+    if (failure !== null) {
+      publishDegradedScm(failure);
+      return failure;
+    }
+    return settleSuccessfulRefresh(true);
   };
 
   const failInvariant = (error: unknown): void => {
@@ -269,31 +259,51 @@ export async function createOwnerPlaygroundSessionTools(
     }
   };
 
+  /** Refresh only when a dirty path can change the answer. */
   const refreshPublishedRevisions = async (): Promise<void> => {
-    if (!accepting || automaticRefreshAttemptedRevision >= requestedScmRevision) return;
-    automaticRefreshAttemptedRevision = requestedScmRevision;
-    const read = await readScm();
-    automaticRefreshAttemptedRevision = Math.max(
-      automaticRefreshAttemptedRevision,
-      read.targetRevision,
-    );
-    if (read.failure !== null) {
-      publishDegradedScm(read.failure);
-      return;
-    }
-    settleSuccessfulRefresh(read.targetRevision, false);
+    if (scmDirty === null) return;
+    let started = 0;
+    const failure = await readScmConsistent(async () => {
+      const dirty = scmDirty;
+      scmDirty = null;
+      if (dirty === null) return undefined;
+      try {
+        if (dirty !== 'all' && (await scmReach.unreported(dirty))) return undefined;
+      } catch {
+        // An unreadable prune fact proves nothing: the refresh reports the failure.
+      }
+      started = performance.now();
+      return refreshInRead();
+    });
+    if (failure === undefined) return;
+    if (failure !== null) publishDegradedScm(failure);
+    else settleSuccessfulRefresh(false);
+    // Include publication. Later writes join the same deadline, never extend it.
+    const finished = performance.now();
+    nextRefreshAt = finished + Math.min(500, 8 * (finished - started));
   };
 
-  const queueAutomaticRefresh = (): void => {
-    if (!accepting || automaticRefreshQueued) return;
+  const queueAutomaticRefresh = (immediate = false): void => {
+    if (!accepting || automaticRefreshQueued || scmDirty === null) return;
+    if (refreshTimer !== undefined) {
+      if (!immediate) return;
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    }
+    const delay = nextRefreshAt - performance.now();
+    if (!immediate && delay > 0) {
+      refreshTimer = setTimeout(() => {
+        refreshTimer = undefined;
+        queueAutomaticRefresh(true);
+      }, Math.ceil(delay));
+      return;
+    }
     automaticRefreshQueued = true;
     const operation = tail.then(refreshPublishedRevisions);
     tail = operation.then(
       () => {
         automaticRefreshQueued = false;
-        if (accepting && automaticRefreshAttemptedRevision < requestedScmRevision) {
-          queueAutomaticRefresh();
-        }
+        if (accepting && scmDirty !== null) queueAutomaticRefresh();
       },
       (error: unknown) => {
         automaticRefreshQueued = false;
@@ -302,14 +312,19 @@ export async function createOwnerPlaygroundSessionTools(
     );
   };
 
-  const noteProjectPublication = (treeRevision: number): void => {
-    if (!accepting || treeRevision <= requestedScmRevision) return;
-    requestedScmRevision = treeRevision;
+  const noteProjectRevision = (_treeRevision: number, reach: readonly string[] | null): void => {
+    if (!accepting || reach?.length === 0) return;
+    const candidates = scmRefreshFailure !== null ? 'all' : scmReach.candidates(reach);
+    if (candidates !== 'all' && candidates.length === 0) return;
+    if (candidates === 'all') scmDirty = 'all';
+    else if (scmDirty !== 'all') {
+      scmDirty ??= [];
+      for (const path of candidates) scmDirty.push(path);
+    }
     queueAutomaticRefresh();
   };
 
-  const unsubscribeProjectPublications =
-    options.projectVfs.subscribePublications(noteProjectPublication);
+  const unsubscribeProjectPublications = options.projectVfs.subscribeRevisions(noteProjectRevision);
 
   const scmMetadataIntent = Object.freeze({
     kind: 'write' as const,
@@ -327,12 +342,19 @@ export async function createOwnerPlaygroundSessionTools(
       finalTreeRevision = options.owner.authority.treeRevision;
       return value;
     });
-    if (finalTreeRevision > priorTreeRevision) {
-      await options.recordMutation?.('scm', finalTreeRevision);
+    try {
+      if (finalTreeRevision > priorTreeRevision) {
+        await options.recordMutation?.('scm', finalTreeRevision);
+      }
+      await settleScmMutation();
+    } finally {
+      if (scmRefreshFailure !== null) {
+        // The barrier may have queued this very revision. Keep any newer work.
+        if (options.owner.authority.treeRevision === finalTreeRevision) scmDirty = null;
+        publishDegradedScm(scmRefreshFailure);
+      }
     }
-    await settleScmMutation();
-    publishScm();
-    publishScmClassificationHealth();
+    if (scmRefreshFailure === null) settleSuccessfulRefresh(true);
     return result;
   };
 
@@ -340,8 +362,11 @@ export async function createOwnerPlaygroundSessionTools(
     operation: Exclude<PlaygroundSessionToolOperation, { readonly type: 'close' }>,
   ): Promise<PlaygroundSessionToolResult> => {
     switch (operation.type) {
-      case 'scm:refresh':
-        return Object.freeze({ type: 'scm:snapshot', snapshot: await refreshScm() });
+      case 'scm:refresh': {
+        const snapshot = await refreshScm();
+        if (snapshot instanceof Error) throw snapshot;
+        return Object.freeze({ type: 'scm:snapshot', snapshot });
+      }
       case 'scm:diff':
         return Object.freeze({
           type: 'scm:diff',
@@ -376,6 +401,7 @@ export async function createOwnerPlaygroundSessionTools(
             await options.recordMutation?.('archive', options.owner.authority.treeRevision);
           }
           await options.projectVfs.publicationBarrier();
+          // A failed derived read degrades SCM. Documents still need the applied revision.
           await refreshScm();
           return Object.freeze({ type: 'archive:import', revision: revision() });
         });
@@ -407,9 +433,10 @@ export async function createOwnerPlaygroundSessionTools(
   const beginClose = (prior: Promise<void>): Promise<void> => {
     if (closePromise !== null) return closePromise;
     accepting = false;
+    clearTimeout(refreshTimer);
     closePromise = (async () => {
       const failures: unknown[] = [];
-      if (invariantFailure !== null) failures.push(invariantFailure);
+
       try {
         unsubscribeProjectPublications();
       } catch (error) {
@@ -417,6 +444,8 @@ export async function createOwnerPlaygroundSessionTools(
       }
       try {
         await prior;
+        if (invariantFailure !== null) failures.push(invariantFailure);
+        else await refreshPublishedRevisions();
       } catch (error) {
         failures.push(error);
       }
@@ -481,6 +510,8 @@ export async function createOwnerPlaygroundSessionTools(
       return response;
     }
 
+    // A pending publication keeps its place ahead of explicit requests.
+    queueAutomaticRefresh(true);
     const operation = tail.then(() => respond(frame.requestId, requestedOperation));
     tail = operation.catch(() => {});
     return operation;

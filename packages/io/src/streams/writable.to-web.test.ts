@@ -1,3 +1,4 @@
+// Legacy core until deletion. The web close promise resolves on Node.
 import { describe, expect, it } from 'vitest';
 import { Writable } from './writable.ts';
 

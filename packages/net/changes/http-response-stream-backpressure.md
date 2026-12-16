@@ -1,0 +1,1 @@
+- `ServerResponse.write()` returns a boolean. After `false`, wait for `'drain'` before sending more. Write callbacks, `end()`, cancellation and `destroy()` now follow response progress. An unread local HTTP response holds the producer back and keeps its bytes for the reader. Destroying either side of an unfinished server exchange aborts its peer and lets queued requests proceed.

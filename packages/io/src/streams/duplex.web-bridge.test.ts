@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Buffer } from '../buffer.ts';
-import { Duplex } from './duplex.ts';
-import { Transform } from './transform.ts';
+import { Duplex, Transform } from './host.ts';
 
 const tick = (ms = 30): Promise<void> => new Promise((res) => setTimeout(res, ms));
 

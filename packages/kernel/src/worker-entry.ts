@@ -35,6 +35,7 @@
  *     follow-ups.
  */
 
+import { inheritPageHeapSizeLimit } from '@riftydev/io';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
 import { SyncRpcClient } from './ipc/sync-client.ts';
 import {
@@ -44,6 +45,7 @@ import {
   type KernelProcessSpec,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
+  isExitingLeaf,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
@@ -125,6 +127,8 @@ export interface WorkerSpawnSpec {
   readonly payloadCapacity?: number;
   readonly pid: number;
   readonly ppid: number;
+  /** This process's guest caller also owns its physical Worker (ADR-0548). */
+  readonly directGuestChild?: boolean;
   /**
    * Server-process flag (ADR-0144). When `true`, a worker whose entry finishes
    * setup WITHOUT throwing is NOT reaped: the kernel skips the exit message,
@@ -275,6 +279,9 @@ function publishProcessSpec(spec: WorkerSpawnSpec): void {
   watchWorkerControlClose(spec.stdio.ipc);
   const out: KernelProcessSpec = {
     awaitTermination: awaitWorkerTermination,
+    sealOutput: () => {
+      sealWorkerOutput(spec.outputState);
+    },
     pid: spec.pid,
     ppid: spec.ppid,
     argv: spec.argv,
@@ -433,7 +440,7 @@ export function runEntryLifecycle(
  * `self.close()`. Everything else (a run-to-completion process, or a `serve`
  * entry that THREW during setup — including `process.exit` →
  * `RIFTY_PROCESS_EXIT`) posts the exit message, closes the stdio ports, and
- * closes the realm, exactly as before.
+ * ends the realm. A direct guest child with no nested Workers can leave shutdown to its parent.
  *
  * Pure + exported so the serve/reap decision is unit-testable without a Worker
  * realm (the full SAB `onMessage` path still needs COI). Replaces the
@@ -466,6 +473,12 @@ export function finalizeWorkerEntry(
     }
   }
   closeWorkerPorts(spec.stdio);
+  // ADR-0548: self-close can queue a termination notice just as the parent
+  // exits. Park only after the terminal cut and handoff. A former parent
+  // must keep processing its own nested Workers' notices.
+  if (firstError === undefined && spec.serve && spec.directGuestChild && isExitingLeaf()) {
+    awaitWorkerTermination();
+  }
   try {
     target.close();
   } catch (error) {
@@ -533,7 +546,9 @@ export function installWorkerEntry(
   const postToParent = target.postMessage.bind(target);
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
-    const msg = ev.data as WorkerInitMessage | undefined;
+    const msg = ev.data as
+      | (WorkerInitMessage & { readonly pageHeapSizeLimit?: unknown })
+      | undefined;
     if (!msg || msg.type !== 'init') return;
     // Init is one-shot: detach so a stray second message doesn't double-execute.
     target.removeEventListener('message', onMessage as unknown as EventListener);
@@ -563,6 +578,7 @@ export function installWorkerEntry(
           workerSpec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY,
         );
         publishSyncCallShim(ring);
+        inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
         publishProcessSpec(workerSpec);
       },
       preEntryHook,

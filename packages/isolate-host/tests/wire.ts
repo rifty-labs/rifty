@@ -37,17 +37,20 @@ export class Wire {
   /** With `os`: per watchdog sample signalled, the index in `reads` of its read (its first after it). */
   readonly #samples: number[] = [];
   readonly #wake = new Set<() => void>();
-  constructor(flags: readonly string[] = [], { os = false, stdout = false } = {}) {
+  constructor(
+    flags: readonly string[] = [],
+    { os = false, stdout = false, platform = false } = {},
+  ) {
     const preload = os ? ['--import', OS_RSS] : [];
     this.child = spawn(
       process.execPath,
       ['--no-node-snapshot', ...preload, ...flags, WORKER_ENTRY],
       {
-        env: {},
+        env: platform ? { NODE_DEBUG_NATIVE: 'PLATFORM_MINIMAL' } : {},
         stdio: [
           'pipe',
           stdout ? 'pipe' : 'ignore',
-          'ignore',
+          platform ? 'pipe' : 'ignore',
           'pipe',
           ...(os ? (['pipe'] as const) : []),
         ],

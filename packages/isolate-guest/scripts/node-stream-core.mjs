@@ -9,9 +9,9 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const IO_INDEX = `${ROOT}packages/io/src/index.ts`;
-const IO_STREAMS = `${ROOT}packages/io/src/streams/index.ts`;
+const IO_STREAMS = `${ROOT}packages/io/src/streams/host.ts`;
 const CORE = `${ROOT}packages/io/src/streams/node/generated/node-streams.js`;
-const STREAM = `${ROOT}packages/runtime-js/src/builtins/stream.ts`;
+const STREAM = `${ROOT}packages/runtime-js/src/builtins/process-streams.ts`;
 const ZLIB = `${ROOT}packages/runtime-js/src/builtins/zlib.ts`;
 const FS = `${ROOT}packages/runtime-js/src/builtins/fs.ts`;
 const FS_FD = `${ROOT}packages/runtime-js/src/builtins/fs-fd.ts`;
@@ -25,10 +25,6 @@ const MARK = '__RIFTY_NODE_STREAM_CORE__';
 /** The generated file's one import: io's primordials, which the inserted text takes as its parameter. */
 const IMPORT =
   "import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\n";
-/** `stream.ts`'s statement that assembles `require('stream')` while the module loads. */
-const ASSEMBLY =
-  /const stream: StreamModule = Object\.assign\(Stream, \{[^{}]*\}\);\nexport default stream;\n/;
-
 /** `text` cut at the only match of `anchor`. */
 function cut(text, anchor, where) {
   const parts = text.split(anchor);
@@ -36,10 +32,6 @@ function cut(text, anchor, where) {
     throw new Error(`guest bundle: ${anchor} found ${parts.length - 1} times in ${where}`);
   return parts;
 }
-
-/** Node's `require('stream')` is the constructor with its members; `streamConsumers` below it stays. */
-export const withoutAssembly = (text) =>
-  cut(text, ASSEMBLY, STREAM).join('export { Stream as default };\n');
 
 /** Where `fs-fd-sync.ts` makes a descriptor's record. */
 const OPENED = '  fdTable.set(fd, {\n    path: real,\n';
@@ -56,7 +48,15 @@ export const withLostFile = (text) =>
 const LOADS = {
   [FS_FD_SYNC]: (text) => ({ contents: withOpenedFile(text), loader: 'ts' }),
   [FS_FD]: (text) => ({ contents: withLostFile(text), loader: 'ts' }),
-  [STREAM]: (text) => ({ contents: withoutAssembly(text), loader: 'ts' }),
+  // The isolate's single process creates its core after setUp installed its globals.
+  [STREAM]: () => ({
+    contents: `
+      import { Stream, registerBuiltin, NotImplementedError } from '@riftydev/io';
+      export function installRootStreams() { registerBuiltin('stream', () => Stream); }
+      export function processStreams() { throw new NotImplementedError('isolate-host.child_process.ChildProcess'); }
+    `,
+    loader: 'ts',
+  }),
   // Its `class Gzip extends Transform` evaluates at load. The guest's `zlib` is Node's lib/zlib.js
   // from the core (`node-streams.ts` `loadZlib`), and this module's only importer registers it.
   [ZLIB]: () => ({ contents: 'export default undefined;\n', loader: 'ts' }),
@@ -69,7 +69,7 @@ export const nodeStreamCore = {
   setup(build) {
     const reached = new Set();
     build.onStart(() => reached.clear());
-    build.onResolve({ filter: /^\.\/streams\/index\.ts$/ }, ({ importer }) => {
+    build.onResolve({ filter: /^\.\/streams\/host\.ts$/ }, ({ importer }) => {
       if (importer !== IO_INDEX) return undefined;
       reached.add(IO_STREAMS);
       return { path: GUEST_STREAMS };

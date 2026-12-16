@@ -10,11 +10,15 @@ import { runtimeProxy } from '../internal/proxy-identity.ts';
  */
 
 import {
+  type Duplex,
   EventEmitter,
   NotImplementedError,
-  Writable,
+  type Writable,
   bytesToString,
+  isBuiltinSpecifier,
   loadBuiltin,
+  primordials,
+  unpooledCopy,
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
@@ -23,28 +27,44 @@ import {
   decodeNodeIpcMessage,
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
+import { type ChildLoaderOwner, sameRealmLoader } from '../internal/same-realm-loader.ts';
+import { sameRealmChild } from './child_process-child.ts';
+import { type SameRealmParent, inProcess } from './child_process-owner.ts';
 import { Console } from './console.ts';
+import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
-import {
-  attachNodeProcessBootstrapIdentity,
-  readActiveNodeProcessBootstrap,
-  setActiveNodeProcessBootstrap,
-} from './process-bootstrap-identity.ts';
+import osModule, { childOsModule } from './os.ts';
+import { attachNodeProcessBootstrapIdentity } from './process-bootstrap-identity.ts';
+import { coerceExitCode } from './process-exit-code.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
-import { defineNodeProcessBrand } from './process-own-identity.ts';
-import { makeStdioWriter } from './process-stdio-writer.ts';
-import { patchPromiseForNextTick, riftyProcess } from './process.ts';
-import { captureProcessStdio } from './stdio-fd-source.ts';
 import {
+  NodeProcessExit,
+  attachNodeProcessExit,
+  dispatchUncaughtException,
+  terminateFatal,
+} from './process-lifecycle-events.ts';
+import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
+import { defineReallyExit } from './process-really-exit.ts';
+import { stopStdinOnPause } from './process-stdin-reader.ts';
+import { makeStdioWriter } from './process-stdio-writer.ts';
+import { processStreams } from './process-streams.ts';
+import { installProcessWarnings } from './process-warnings.ts';
+import { enqueueTick, patchPromiseForNextTick } from './process.ts';
+import { captureProcessStdio } from './stdio-fd-source.ts';
+import timersModule, {
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
+import workerThreadsModule, { Worker, createWorkerThreadsModule } from './worker_threads.ts';
 
 export interface ExecScriptArgs {
+  parent: SameRealmParent;
+  loaderOwner: ChildLoaderOwner | undefined;
+  childProcessBuiltin: Record<string, unknown>;
   command: string;
   args: string[];
   opts: {
-    cwd?: string;
+    cwd: string;
     env?: Record<string, string>;
     __fork?: boolean;
     serialization?: NodeIpcSerialization;
@@ -64,55 +84,152 @@ export interface ExecScriptArgs {
 
 type Listener = (...args: unknown[]) => void;
 
-/** Real in-realm pipe used only when a physical Worker route is unavailable. */
+/** Fresh child_process socket pair on Linux Node 24.16.0. Measured by
+ * same-realm-stdin-cancel.case.ts on either side of the first short write.
+ * Admission is independent of the JS streams' high water marks. */
+const PIPE_CAPACITY = 146_176;
+type WriteDone = (error?: Error | null) => void;
+const pipeError = (code: 'EPIPE' | 'ECANCELED') =>
+  Object.assign(new Error(`write ${code}`), {
+    code,
+    errno: code === 'EPIPE' ? -32 : -125,
+    syscall: 'write',
+  });
+
+/** Writable serializes requests. Only the current suffix still belongs to its writer. */
 export class SameRealmStdinPipe {
   readonly writable: Writable;
-  readonly #child = new EventEmitter();
-  readonly #pending: unknown[] = [];
-  #attached = false;
+  readonly #pending: Uint8Array[] = [];
+  #remaining = PIPE_CAPACITY;
+  #blocked?: { bytes: Uint8Array; done: WriteDone };
+  #child?: Duplex;
+  #schedule?: () => void;
+  readonly #mode: 'pipe' | 'inherit' | 'ignore';
+  #referenced = true;
+  #reading = false;
   #ended = false;
-  #notify: () => void = () => {};
+  #detached = false;
+  readonly #parent: SameRealmParent;
 
-  constructor() {
+  constructor(
+    Writable: typeof import('@riftydev/io').Writable,
+    parent: SameRealmParent,
+    mode: 'pipe' | 'inherit' | 'ignore',
+  ) {
+    this.#mode = mode;
+    this.#ended = mode === 'ignore';
+    this.#parent = parent;
+    const tick = (parent.process as { nextTick(fn: () => void): void }).nextTick;
     this.writable = new Writable({
-      write: (chunk, _encoding, callback) => {
-        if (this.#attached) this.#child.emit('data', chunk);
-        else this.#pending.push(chunk);
-        callback();
+      emitClose: false,
+      write: (chunk: Uint8Array, _encoding: string, done: WriteDone) => {
+        if (this.#detached) return done(pipeError('EPIPE'));
+        this.#admit(chunk, done);
+        this.#schedule?.();
       },
-      final: (callback) => {
+      final: (done: WriteDone) => {
         this.#ended = true;
-        this.#flush();
-        callback();
-        this.#notify();
+        this.#schedule?.();
+        done();
+      },
+      destroy: (err: Error | null, done: WriteDone) => {
+        this.#ended = true;
+        const request = this.#blocked;
+        this.#blocked = undefined;
+        this.#schedule?.();
+        done(err);
+        tick(() => {
+          request?.done(pipeError('ECANCELED'));
+          tick(() => this.writable.emit('close'));
+        });
+      },
+    } as unknown as ConstructorParameters<typeof Writable>[0]);
+  }
+
+  #admit(bytes: Uint8Array, done: WriteDone): void {
+    const accepted = Math.min(bytes.byteLength, this.#remaining);
+    if (accepted > 0) {
+      this.#pending.push(unpooledCopy(bytes.subarray(0, accepted)));
+      this.#remaining -= accepted;
+    }
+    if (accepted === bytes.byteLength) done();
+    else this.#blocked = { bytes: bytes.subarray(accepted), done };
+  }
+
+  attach(tick: (run: () => void) => void, Duplex: typeof import('@riftydev/io').Duplex): Duplex {
+    this.#schedule = () => {
+      if (this.#reading) tick(() => this.#pump());
+    };
+    this.#child = new Duplex({
+      writable: false,
+      read: () => {
+        if (this.#mode === 'inherit')
+          throw new NotImplementedError('child_process.same-realm.stdin.inherit');
+        this.#reading = true;
+        this.#pump();
+      },
+    } as ConstructorParameters<typeof Duplex>[0]);
+    const input = Object.assign(this.#child, { fd: 0 });
+    if (this.#mode === 'ignore') return input;
+    stopStdinOnPause(
+      input,
+      tick,
+      () => this.#reading,
+      () => {
+        this.#reading = false;
+      },
+    );
+    return Object.assign(input, {
+      ref: () => {
+        this.#referenced = true;
+        return input;
+      },
+      unref: () => {
+        this.#referenced = false;
+        return input;
       },
     });
   }
 
-  attach(notify: () => void): EventEmitter {
-    this.#attached = true;
-    this.#notify = notify;
-    return this.#child;
+  #pump(): void {
+    const child = this.#child;
+    if (!child || child.destroyed) return;
+    while (this.#reading && this.#pending.length) {
+      const head = this.#pending[0]!;
+      const bytes = head.subarray(0, 65536);
+      if (bytes.length === head.length) this.#pending.shift();
+      else this.#pending[0] = head.subarray(bytes.length);
+      this.#remaining += bytes.length;
+      if (!child.push(bytes)) this.#reading = false;
+      if (this.#detached || child.destroyed) return;
+      const request = this.#blocked;
+      if (request) {
+        this.#blocked = undefined;
+        this.#parent.deliverInline(() => this.#admit(request.bytes, request.done));
+      }
+    }
+    if (this.#ended && this.#pending.length === 0) {
+      this.#reading = false;
+      child.push(null);
+    }
   }
 
-  flush(): void {
-    this.#flush();
+  detach(): void {
+    this.#detached = true;
+    this.#child = undefined;
+    this.#pending.length = 0;
+    this.#schedule = undefined;
+    const request = this.#blocked;
+    this.#blocked = undefined;
+    if (request) this.#parent.deliverInline(() => request.done(pipeError('EPIPE')));
   }
 
   isActive(): boolean {
-    return (
-      !this.#ended &&
-      (this.#child.listenerCount('data') > 0 || this.#child.listenerCount('end') > 0)
-    );
-  }
-
-  #flush(): void {
-    if (!this.#attached) return;
-    for (const chunk of this.#pending.splice(0)) this.#child.emit('data', chunk);
-    if (this.#ended) this.#child.emit('end');
+    return this.#referenced && this.#reading && !this.#ended && !this.#child?.destroyed;
   }
 }
 
+const hostQueueMicrotask = globalThis.queueMicrotask;
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
 const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
 const hostSetInterval = globalThis.setInterval.bind(globalThis);
@@ -120,62 +237,68 @@ const hostClearInterval = globalThis.clearInterval.bind(globalThis);
 
 /** Run a same-realm script; the kernel owns terminal publication and retirement. */
 export async function execScript(a: ExecScriptArgs): Promise<void> {
+  // Only an observed cancellation yields to the pre-abort tick and its queued
+  // kill. A live fork must install its IPC listener before an immediate send.
+  if (a.parent.abortPending) await new primordials.Promise<void>(hostQueueMicrotask);
+  if (a.io.signal.aborted) return a.stdinPipe.detach();
   let streamsClosed = false;
   const writeStdout = (chunk: string | Uint8Array): void => {
-    a.io.write('stdout', chunk);
+    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stdout', chunk));
   };
   const writeStderr = (chunk: string | Uint8Array): void => {
-    a.io.write('stderr', chunk);
+    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stderr', chunk));
   };
   const closeStreams = (): void => {
     if (streamsClosed) return;
     streamsClosed = true;
-    a.stdoutPush(null);
-    a.stderrPush(null);
+    a.parent.deliverInline(() => a.stdoutPush(null));
+    a.parent.deliverInline(() => a.stderrPush(null));
   };
   let finished = false;
   const finish = (exitCode: number): void => {
     if (finished || a.ownHandle.exitCode !== null || a.ownHandle.signalCode !== null) return;
     finished = true;
+    a.stdinPipe.detach();
     closeStreams();
-    a.io.complete(exitCode);
+    a.parent.run(() => a.io.complete(exitCode));
   };
 
   if (a.command !== 'node') {
     writeStderr(`spawn ${a.command} ENOENT\n`);
-    closeStreams();
     finish(127);
     return;
   }
   const scriptPath = a.args[0];
   if (!scriptPath) {
     writeStderr('node: missing script\n');
-    closeStreams();
     finish(1);
     return;
   }
 
   try {
-    const source = syncMirror().readFileBytesSync(scriptPath);
+    const store = syncMirror();
+    const source = store.readFileBytesSync(scriptPath);
     const code = bytesToString(source, 'utf8');
     patchPromiseForNextTick();
     let wakeLifecycle = (): void => {};
     const lifecycleWake = (): void => wakeLifecycle();
-    const stdin = a.stdinPipe.attach(lifecycleWake);
-    const processEvents = new EventEmitter();
+    const submitted = new Set<() => void>();
+    const retired = () => finished || a.io.signal.aborted;
     const timeouts = new Set<ReturnType<typeof hostSetTimeout>>();
     const intervals = new Set<ReturnType<typeof hostSetInterval>>();
     const immediates = new Set<ReturnType<typeof runtimeSetImmediate>>();
     const ownedChildren = new Set<object>();
-    let ipcActive = false;
-    let aborted = a.io.signal.aborted;
-    let childProcess!: {
+    let childProcess!: EventEmitter & {
       argv: string[];
       env: Record<string, string>;
+      platform: string;
+      arch: string;
       versions: Record<string, string>;
       pid: number;
       ppid: number;
-      stdin: EventEmitter;
+      stdin?: EventEmitter;
+      nextTick: (fn: Listener, ...args: unknown[]) => void;
+      _exiting?: boolean;
       stdout: { write(c: string): void };
       stderr: { write(c: string): void };
       cwd(): string;
@@ -183,26 +306,26 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       disconnect?: () => void;
       connected?: boolean;
       channel?: ReturnType<typeof nodeIpcChannel> | null;
-      on(event: string, cb: Listener): unknown;
-      once(event: string, cb: Listener): unknown;
       kill(pid: number, signal?: string): boolean;
-      exit(code?: number): never;
+      exit(code?: number): undefined;
     };
-    const withChildProcess = <T>(run: () => T): T => {
-      const realm = globalThis as { process?: unknown };
-      const previous = realm.process;
-      const previousActive = readActiveNodeProcessBootstrap();
-      realm.process = childProcess;
-      setActiveNodeProcessBootstrap(childProcess, a.federated);
-      try {
-        return run();
-      } finally {
-        setActiveNodeProcessBootstrap(
-          previousActive?.process ?? null,
-          previousActive?.federated ?? false,
-        );
-        realm.process = previous;
-      }
+    const withChildProcess = <T>(run: () => T): T =>
+      inProcess(childProcess, { process: childProcess, federated: a.federated }, run);
+    const invokeGuest = (run: () => void): void => {
+      if (retired()) return;
+      withChildProcess(() => {
+        try {
+          run();
+        } catch (error) {
+          // Only this process's terminal is control flow. Guest errors can have any shape.
+          if (life.terminal !== null && life.terminal === error) return;
+          const outcome = dispatchUncaughtException(error, 'uncaughtException', childProcess, true);
+          if (outcome.kind === 'unhandled') terminateFatal(error, childProcess);
+          if (outcome.kind === 'no-process') throw error;
+        } finally {
+          lifecycleWake();
+        }
+      });
     };
     const cleanupTimers = (): void => {
       for (const handle of timeouts) hostClearTimeout(handle);
@@ -215,13 +338,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const localSetTimeout = (callback: Listener, delay?: number, ...args: unknown[]) => {
       const handle = hostSetTimeout(() => {
         timeouts.delete(handle);
-        try {
-          withChildProcess(() => callback(...args));
-        } finally {
-          lifecycleWake();
-        }
+        invokeGuest(() => callback(...args));
       }, delay);
-      timeouts.add(handle);
+      if (retired()) hostClearTimeout(handle);
+      else timeouts.add(handle);
       lifecycleWake();
       return handle;
     };
@@ -231,8 +351,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       lifecycleWake();
     };
     const localSetInterval = (callback: Listener, delay?: number, ...args: unknown[]) => {
-      const handle = hostSetInterval(() => withChildProcess(() => callback(...args)), delay);
-      intervals.add(handle);
+      const handle = hostSetInterval(() => invokeGuest(() => callback(...args)), delay);
+      if (retired()) hostClearInterval(handle);
+      else intervals.add(handle);
       lifecycleWake();
       return handle;
     };
@@ -244,13 +365,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const localSetImmediate = (callback: Listener, ...args: unknown[]) => {
       const handle = runtimeSetImmediate(() => {
         immediates.delete(handle);
-        try {
-          withChildProcess(() => callback(...args));
-        } finally {
-          lifecycleWake();
-        }
+        invokeGuest(() => callback(...args));
       });
-      immediates.add(handle);
+      if (retired()) runtimeClearImmediate(handle);
+      else immediates.add(handle);
       lifecycleWake();
       return handle;
     };
@@ -261,107 +379,98 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (handle !== undefined) immediates.delete(handle);
       lifecycleWake();
     };
-    const invokeGuest = (listener: Listener, ...args: unknown[]): void => {
-      try {
-        withChildProcess(() => listener(...args));
-      } catch (error) {
-        if (
-          typeof error !== 'object' ||
-          error === null ||
-          (error as { code?: unknown }).code !== 'RIFTY_PROCESS_EXIT'
-        ) {
-          throw error;
-        }
-      }
-    };
     const onChildMessage = (message: unknown): void => {
-      invokeGuest(() => processEvents.emit('message', message));
+      invokeGuest(() => childProcess.emit('message', message));
     };
     const onSignal = (signal: unknown): void => {
       invokeGuest(() => {
-        if (!processEvents.emit(String(signal))) a.ownHandle.kill(String(signal));
+        if (!childProcess.emit(String(signal))) a.ownHandle.kill(String(signal));
       });
     };
     a.inboundIpc.on('childMessage', onChildMessage);
     a.inboundIpc.on('signal', onSignal);
+    let stop!: () => void;
+    const stopped = new Promise<void>((resolve) => {
+      stop = resolve;
+    });
     a.io.signal.addEventListener(
       'abort',
       () => {
-        aborted = true;
+        a.inboundIpc.off('childMessage', onChildMessage);
+        a.inboundIpc.off('signal', onSignal);
+        a.stdinPipe.detach();
+        // A signal cancels pending turns. A normal exit already joined them.
+        if (submitted.size) completeSubmittedIo(childProcess);
+        stop();
         cleanupTimers();
         closeStreams();
         lifecycleWake();
       },
       { once: true },
     );
-    // Node: a child starts in the parent's cwd at spawn unless `cwd` is given.
-    const childCwd =
-      a.opts.cwd ?? (globalThis as { process?: { cwd?: () => string } }).process?.cwd?.() ?? '/';
-    childProcess = {
+    const childCwd = a.opts.cwd;
+    const deferStdio = (callback: Listener, ...args: unknown[]) =>
+      enqueueTick(callback, args, childProcess, invokeGuest);
+    childProcess = Object.assign(new EventEmitter(), {
       argv: ['rifty', scriptPath, ...a.args.slice(1)],
       env: a.opts.env ?? {},
+      platform: NODE_PROCESS_IDENTITY.platform,
+      arch: NODE_PROCESS_IDENTITY.arch,
       // Own mutable copy (ADR-0150), read with the brand by Node detectors (ADR-0345).
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,
-      stdin,
+      nextTick: deferStdio,
+      argv0: NODE_PROCESS_IDENTITY.argv0,
       stdout: makeStdioWriter(
         { write: (bytes) => writeStdout(bytes) },
         1,
         false,
         { cols: 80, rows: 24 },
-        (callback) =>
-          riftyProcess.nextTick(() => {
-            if (!finished && !aborted) invokeGuest(callback);
-          }),
+        deferStdio,
       ),
       stderr: makeStdioWriter(
         { write: (bytes) => writeStderr(bytes) },
         2,
         false,
         { cols: 80, rows: 24 },
-        (callback) =>
-          riftyProcess.nextTick(() => {
-            if (!finished && !aborted) invokeGuest(callback);
-          }),
+        deferStdio,
       ),
       cwd: () => childCwd,
-      on(event, cb) {
-        processEvents.on(event, cb);
-        if (event === 'message') ipcActive = true;
-        lifecycleWake();
-        return childProcess;
-      },
-      once(event, cb) {
-        const wrapped: Listener = (...args) => {
-          processEvents.removeListener(event, wrapped);
-          cb(...args);
-          if (event === 'message' && processEvents.listenerCount('message') === 0) {
-            ipcActive = false;
-          }
-          lifecycleWake();
-        };
-        processEvents.on(event, wrapped);
-        if (event === 'message') ipcActive = true;
-        lifecycleWake();
-        return childProcess;
-      },
-      kill(pid, signal = 'SIGTERM') {
+      kill(pid: number, signal = 'SIGTERM') {
         if (pid !== a.ownHandle.pid || signal !== 'SIGUSR2') {
           throw new NotImplementedError(
             'process.kill',
             'same-realm child supports only process.kill(process.pid, "SIGUSR2")',
           );
         }
-        closeStreams();
         return a.ownHandle.kill(signal);
       },
-      exit(exitCode = 0) {
-        finish(exitCode);
-        cleanupTimers();
-        throw Object.assign(new Error('__process.exit'), { code: 'RIFTY_PROCESS_EXIT' });
+      exit(...args: unknown[]) {
+        return life.exit(args.length > 0, args[0]);
       },
+    });
+    let status: number | undefined;
+    const setStatus = (value: unknown) => {
+      status = value == null ? undefined : coerceExitCode(value);
     };
+    const life = new NodeProcessExit({
+      process: childProcess,
+      readExitCode: () => status,
+      writeExitCode: setStatus,
+      writeStderr,
+      requestExit: (signal) => finish(signal.exitCode),
+      hasExitControl: () => true,
+      sealsExplicitExit: () => false,
+      explicitExitSent: retired,
+    });
+    Object.defineProperty(childProcess, 'exitCode', {
+      enumerable: true,
+      get: () => status,
+      set: setStatus,
+    });
+    attachNodeProcessExit(childProcess, life);
+    defineReallyExit(childProcess, (code) => life.reallyExit(code));
     if (a.opts.__fork) {
       childProcess.connected = true;
       childProcess.channel = nodeIpcChannel('process');
@@ -370,7 +479,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         const serialization = a.opts.serialization ?? 'json';
         const payload = encodeNodeIpcMessage(msg, serialization);
         queueMicrotask(() =>
-          a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
+          a.parent.deliverQueued(() =>
+            a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
+          ),
         );
         return true;
       };
@@ -378,16 +489,33 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         if (!childProcess.connected) return;
         childProcess.connected = false;
         childProcess.channel = null;
-        ipcActive = false;
         lifecycleWake();
       };
     }
+    defineNodeProcessIdentity(childProcess);
+    defineNodeProcessRelease(childProcess);
+    installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
+    const { stream, fs } = withChildProcess(() => processStreams(childProcess, invokeGuest));
+    childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);
-    defineNodeProcessBrand(childProcess);
-    attachNodeProcessBootstrapIdentity(childProcess, {
-      pid: a.ownHandle.pid,
-      ppid: a.ownHandle.ppid,
-    });
+    const release = (identity: object) => {
+      ownedChildren.delete(identity);
+      lifecycleWake();
+    };
+    attachNodeProcessBootstrapIdentity(
+      childProcess,
+      {
+        pid: a.ownHandle.pid,
+        ppid: a.ownHandle.ppid,
+      },
+      {
+        invoke: invokeGuest,
+        wake: lifecycleWake,
+        submitted,
+        retired,
+        run: withChildProcess,
+      },
+    );
     const childConsole = new Console(childProcess.stdout, childProcess.stderr) as Console & {
       Console: typeof Console;
     };
@@ -402,18 +530,14 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (typeof candidate.once !== 'function') return value;
       const identity = value as object;
       ownedChildren.add(identity);
-      candidate.once(event, () => {
-        ownedChildren.delete(identity);
-        lifecycleWake();
-      });
+      const done = () => release(identity);
+      const nested = event === 'close' ? sameRealmChild(identity) : undefined;
+      if (nested?.receiver.owner) nested.handle.once('close', done);
+      else candidate.once(event, done);
       lifecycleWake();
       return value;
     };
-    let childProcessBuiltin: Record<string, unknown> | null = null;
-    let workerThreadsBuiltin: Record<string, unknown> | null = null;
-    let timersBuiltin: Record<string, unknown> | null = null;
     const bindChildProcessBuiltin = (builtin: Record<string, unknown>): Record<string, unknown> => {
-      if (childProcessBuiltin !== null) return childProcessBuiltin;
       const bound = { ...builtin };
       for (const name of ['spawn', 'exec', 'fork', 'execSync'] as const) {
         const value = builtin[name];
@@ -423,20 +547,32 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           return name === 'execSync' ? result : trackOwnedChild(result, 'close');
         };
       }
-      childProcessBuiltin = bound;
       return bound;
     };
-    const bindWorkerThreadsBuiltin = (
-      builtin: Record<string, unknown>,
-    ): Record<string, unknown> => {
-      if (workerThreadsBuiltin !== null) return workerThreadsBuiltin;
-      const bound = Object.create(
-        Object.getPrototypeOf(builtin),
-        Object.getOwnPropertyDescriptors(builtin),
-      ) as Record<string, unknown>;
-      const WorkerConstructor = builtin.Worker;
-      if (typeof WorkerConstructor === 'function') {
-        const processWorker = runtimeProxy(WorkerConstructor, {
+    function entryRequire() {
+      const overrides = new Map<string, Record<string, unknown>>([
+        ['node:stream', stream],
+        ['node:stream/promises', stream.promises],
+        ['node:fs', fs],
+        ['node:fs/promises', fs.promises as Record<string, unknown>],
+        ['node:process', childProcess as unknown as Record<string, unknown>],
+        ['node:console', childConsole as unknown as Record<string, unknown>],
+        ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
+      ]);
+      // Only specialize the shipped builtins. Never read properties of the parent's live exports.
+      if (loadBuiltin('os') === osModule) overrides.set('node:os', childOsModule(childProcess));
+      if (loadBuiltin('timers') === timersModule)
+        overrides.set('node:timers', {
+          setTimeout: localSetTimeout,
+          clearTimeout: localClearTimeout,
+          setInterval: localSetInterval,
+          clearInterval: localClearInterval,
+          setImmediate: localSetImmediate,
+          clearImmediate: localClearImmediate,
+          queueMicrotask: hostQueueMicrotask,
+        });
+      if (loadBuiltin('worker_threads') === workerThreadsModule) {
+        const ctor = runtimeProxy(Worker, {
           construct(target, args, newTarget) {
             return trackOwnedChild(
               withChildProcess(() => Reflect.construct(target, args, newTarget)),
@@ -444,27 +580,26 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             );
           },
         });
-        Object.defineProperty(bound, 'Worker', {
-          ...Object.getOwnPropertyDescriptor(builtin, 'Worker'),
-          value: processWorker,
-        });
+        overrides.set('node:worker_threads', createWorkerThreadsModule(ctor));
       }
-      workerThreadsBuiltin = bound;
-      return bound;
-    };
-    const bindTimersBuiltin = (builtin: Record<string, unknown>): Record<string, unknown> => {
-      if (timersBuiltin !== null) return timersBuiltin;
-      timersBuiltin = {
-        ...builtin,
-        setTimeout: localSetTimeout,
-        clearTimeout: localClearTimeout,
-        setInterval: localSetInterval,
-        clearInterval: localClearInterval,
-        setImmediate: localSetImmediate,
-        clearImmediate: localClearImmediate,
+      // Construct before entry, while the child's process and environment are active.
+      const loader = a.loaderOwner
+        ? a.loaderOwner(childCwd, overrides, childGlobal)
+        : sameRealmLoader?.(store, childCwd, overrides, childGlobal);
+      return (specifier: unknown): unknown => {
+        if (typeof specifier !== 'string')
+          throw new TypeError('require specifier must be a string');
+        const id = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
+        const local = overrides.get(id);
+        if (local) return local;
+        if (isBuiltinSpecifier(specifier))
+          return loader ? loader.require(specifier) : loadBuiltin(specifier);
+        throw new NotImplementedError(
+          'child_process.same-realm.require',
+          `same-realm child cannot require non-builtin ${specifier}`,
+        );
       };
-      return timersBuiltin;
-    };
+    }
     const childGlobal = Object.create(globalThis) as Record<PropertyKey, unknown>;
     Object.defineProperties(childGlobal, {
       process: {
@@ -506,8 +641,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       `return (${Function.prototype.toString.call(validatedFunction)});`,
     ) as (console: Console) => (...args: unknown[]) => unknown;
     const fn = createChildFunction(childConsole);
-    const result = withChildProcess(() =>
-      fn(
+    let result: unknown;
+    invokeGuest(() => {
+      result = fn(
         writeStdout,
         writeStderr,
         childProcess,
@@ -521,58 +657,41 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         childGlobal,
         childGlobal,
         childGlobal,
-        (specifier: unknown) => {
-          if (typeof specifier !== 'string') {
-            throw new TypeError('require specifier must be a string');
-          }
-          const name = specifier.startsWith('node:') ? specifier.slice(5) : specifier;
-          if (name === 'process') return childProcess;
-          if (name === 'console') return childConsole;
-          const builtin = loadBuiltin(specifier);
-          if (builtin !== null) {
-            if (name === 'child_process') return bindChildProcessBuiltin(builtin);
-            if (name === 'worker_threads') return bindWorkerThreadsBuiltin(builtin);
-            if (name === 'timers') return bindTimersBuiltin(builtin);
-            return builtin;
-          }
-          throw new NotImplementedError(
-            'child_process.same-realm.require',
-            `same-realm child cannot require non-builtin ${specifier}`,
-          );
-        },
-      ),
-    );
-    a.stdinPipe.flush();
-    await Promise.resolve(result);
+        entryRequire(),
+      );
+    });
+    try {
+      await Promise.race([result, stopped]);
+    } catch (error) {
+      invokeGuest(() => {
+        throw error;
+      });
+    }
+    if (retired()) return;
     const drainGuestMicrotasks = (): Promise<void> =>
       new Promise((resolve) => hostSetTimeout(resolve, 0));
     await drainGuestMicrotasks();
     while (
-      !finished &&
-      !aborted &&
+      !retired() &&
       (timeouts.size > 0 ||
         intervals.size > 0 ||
         immediates.size > 0 ||
         ownedChildren.size > 0 ||
         a.stdinPipe.isActive() ||
-        ipcActive)
+        submitted.size > 0 ||
+        (childProcess.connected && childProcess.listenerCount('message') > 0))
     ) {
       await new Promise<void>((resolve) => {
         wakeLifecycle = resolve;
       });
       wakeLifecycle = () => {};
-      await drainGuestMicrotasks();
+      if (!retired()) await drainGuestMicrotasks();
     }
-    cleanupTimers();
-    a.inboundIpc.off('childMessage', onChildMessage);
-    a.inboundIpc.off('signal', onSignal);
-    closeStreams();
+    // A handled throw interrupts the natural 'exit' emission, not the final status read.
+    invokeGuest(() => life.beginNatural());
+    invokeGuest(() => life.terminateAsIs(0, true));
   } catch (err) {
-    const isProcessExit =
-      err && typeof err === 'object' && (err as { code?: string }).code === 'RIFTY_PROCESS_EXIT';
-    if (isProcessExit) return;
     writeStderr(err instanceof Error ? `${err.stack ?? err.message}\n` : String(err));
-    closeStreams();
     finish(1);
   }
 }

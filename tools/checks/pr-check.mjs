@@ -12,6 +12,8 @@
  *                 related to the changed files, test:parity runs only when its inputs
  *                 changed; no merge-base → whole input (fail-open).
  *   --all         every stage, whole input.
+ *   --process     the static + build lanes that read process files (not PROCESS_BLIND), whole
+ *                 input: CI on a process-only diff (ci-change-scope.mjs `processOnly`).
  *
  * Static lanes run 4 at a time: none times anything (2026-12-06, 20 cpus: 47 s vs 80 s
  * one at a time). A static stage holds a machine-wide slot (`static-slot.mjs`): K pushes at once
@@ -36,6 +38,7 @@ export const SOURCE_LANES = new Set([
   'build:libs',
   'build:playground',
   'check:es-floor',
+  'check:worker-runtime-dedup',
   'check:third-party-notices',
   'check:arch',
   'zlib-wasm:rebuild',
@@ -308,6 +311,7 @@ export const STAGES = {
     'check:node-comparisons-drift',
     'check:primordials-only',
     'check:node-event-target-drift',
+    'check:node-transferable-drift',
     'check:shadow-catalog-drift',
     'check:install-artifact-drift',
     'check:snapshot-artifact-drift',
@@ -319,12 +323,15 @@ export const STAGES = {
     'check:file-size',
     'check:install-stamp-writers',
     'check:runtime-adapter-boundary', // ADR-0308
+    // manifest rules, no build: an `unshipped` mark names a docs/backlog unit (a process file)
+    'check:third-party-manifest',
     'refs:check',
   ],
   build: [
     'build:libs', // publish build stays green (ADR-0070)
     'build:playground',
     'check:es-floor', // package and playground bundles (ADR-0469)
+    'check:worker-runtime-dedup', // one runtime module copy per guest realm across shipped artifacts
     'check:third-party-notices', // packed files of build:libs
     'check:esbuild-legacy-retirement', // packages/*/dist workers
     'check:arch', // D-002; these three also read sw.js
@@ -335,6 +342,62 @@ export const STAGES = {
   test: ['test:run', 'test:parity'],
 };
 
+/**
+ * Static + build lanes that read no process file (ci-change-scope.mjs `isProcessPath`): strace
+ * probe 2026-12-16 of every lane (open/stat/getdents/execve) — these open none, or only list
+ * their dirs and judge `.ts`/`.js` names (lint: biome 1.9 has no md/yaml; test-oracles,
+ * dir-owner, file-size, arch, sync-sha256-cores, third-party-notices, build:libs). A probe sees
+ * today's data only: a read behind a data condition (third-party-notices opens the backlog unit
+ * an `unshipped` mark names, 0 marks that day) is found by reading the lane, and its rule moved
+ * to a lane `--process` runs (check:third-party-manifest). `--process` runs every other lane:
+ * one this list does not name runs on a process diff too.
+ */
+export const PROCESS_BLIND = new Set([
+  'typecheck',
+  'check:lockfile-registry',
+  'lint',
+  'check:parity-coverage',
+  'check:e2e-coverage',
+  'check:compat-drift',
+  'check:esbuild-runtime-drift',
+  'check:eval-compiler-drift',
+  'check:fetch-classes-drift',
+  'check:url-legacy-drift',
+  'check:node-path-drift',
+  'check:zlib-wasm-drift',
+  'check:node-encoding-drift',
+  'check:node-blob-drift',
+  'check:node-url-drift',
+  'check:ada-wasm-drift',
+  'check:node-streams-drift',
+  'check:node-events-drift',
+  'check:node-primordials-drift',
+  'check:node-comparisons-drift',
+  'check:primordials-only',
+  'check:node-event-target-drift',
+  'check:node-transferable-drift',
+  'check:shadow-catalog-drift',
+  'check:install-artifact-drift',
+  'check:snapshot-artifact-drift',
+  'check:publish-config-drift',
+  'check:source-grep',
+  'check:test-oracles',
+  'check:deferrals',
+  'check:dir-owner',
+  'check:file-size',
+  'check:install-stamp-writers',
+  'check:runtime-adapter-boundary',
+  'build:libs',
+  'build:playground',
+  'check:es-floor',
+  'check:worker-runtime-dedup',
+  'check:third-party-notices',
+  'check:esbuild-legacy-retirement',
+  'check:arch',
+  'check:sync-sha256-cores',
+  'zlib-wasm:rebuild',
+]);
+
 /** @type {Task[]} */
 export const TASKS = Object.entries(STAGES).flatMap(([stage, names]) =>
   names.map((name) => ({ name, command: 'pnpm', args: ['run', name], stage })),
@@ -342,17 +405,26 @@ export const TASKS = Object.entries(STAGES).flatMap(([stage, names]) =>
 
 /**
  * The lanes a run takes and how it reads. `paths`/`base` (the diff) matter only to `--full`.
- * @param {{ stage?: string, full?: boolean, all?: boolean, 'pre-push'?: boolean }} flags
+ * @param {{ stage?: string, full?: boolean, all?: boolean, 'pre-push'?: boolean, process?: boolean }} flags
  * @param {string[] | null} [paths] @param {string | null} [base]
  * @returns {{ tasks: Task[], scope: string }}
  */
 export function planTasks(flags, paths = null, base = null) {
-  const modes = ['stage', 'full', 'all', 'pre-push'].filter(
+  const modes = ['stage', 'full', 'all', 'pre-push', 'process'].filter(
     (k) => flags[/** @type {keyof typeof flags} */ (k)] !== undefined,
   );
   if (modes.length > 1) throw new Error(`pr:check: pick one of --${modes.join(', --')}`);
   const stage = flags.stage ?? 'static';
   if (flags.all) return { tasks: TASKS, scope: 'every stage, whole input' };
+  if (flags.process)
+    return {
+      // one static stage: none reads build output, all run side by side and each red is seen
+      tasks: TASKS.filter((t) => t.stage !== 'test' && !PROCESS_BLIND.has(t.name)).map((t) => ({
+        ...t,
+        stage: 'static',
+      })),
+      scope: 'process-only diff: the lanes that read process files, whole input',
+    };
   if (flags.full) {
     const diffClass = classifyDiff(paths);
     const tasks = scopeTasks(selectTasks(TASKS, diffClass), paths, base);
@@ -378,6 +450,7 @@ async function main() {
       stage: { type: 'string' },
       full: { type: 'boolean' },
       all: { type: 'boolean' },
+      process: { type: 'boolean' },
       'pre-push': { type: 'boolean' },
     },
   });
@@ -433,7 +506,7 @@ async function main() {
   console.log(
     `\n${ok ? `✓ pr:check passed (${results.length})` : `✗ pr:check failed (${failed.length}/${results.length}): ${failed.map((r) => r.name).join(', ')}${stopped}`}`,
   );
-  if (ok && !flags.full && !flags.all) {
+  if (ok && !flags.full && !flags.all && !flags.process) {
     console.log(
       '  heavier lanes: --full (diff-scoped build + tests + parity); CI at HEAD runs them all',
     );

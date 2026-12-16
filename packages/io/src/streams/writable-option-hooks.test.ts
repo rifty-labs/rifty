@@ -1,6 +1,6 @@
 import { Writable as NativeWritable } from 'node:stream';
 import { expect, it } from 'vitest';
-import { Writable } from './writable.ts';
+import { Writable } from './host.ts';
 
 const run = new Function(
   'Writable',

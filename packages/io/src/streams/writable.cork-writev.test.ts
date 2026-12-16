@@ -1,3 +1,4 @@
+// Legacy core until deletion. Node includes callbacks in the writev vector.
 import { describe, expect, it } from 'vitest';
 import { Writable, type WriteChunk } from './writable.ts';
 

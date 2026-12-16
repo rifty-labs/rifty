@@ -29,13 +29,26 @@ writes `HTTP/1.1 200 OK\r\nX-L: caf<E9>\r\nContent-Length: 3\r\n…\r\n\r\n` + b
 Code read, not probed: `headers.set` (`:198`) collapses duplicate header lines
 (`Set-Cookie` ×2 → 1); leading `EF BB BF` before the status line is stripped and
 still parses 200 (Node client outcome not probed).
-Separate mechanism: sync writes inside `'data'` dropped —
-`net-framed-socket-sync-data-write-dropped`.
 Fault: corrupt-input (lossy decode) at the node:net framed-response boundary.
 Compat: no `node:net` row in `docs/public/compat/` (only `net.Server.address()`, `http.md:20`).
 Dedup: `git grep -i 'HttpFramedSocket|UTF8_DECODER|net\.ts|node:net|raw http'` over
 docs/backlog, traps.md, ADR §Declined: only perf codec-singleton lines
 (`perf/none-items-quick-wins.md`) and `net/server-address-full-shape` — other mechanisms.
+
+Run `pnpm exec tsx docs/backlog/net/reference/framed-reply.mjs`.
+Node v24.16.0 vs 650a7269c, with replies deferred until after the request:
+
+| mode | Node | rifty |
+|---|---|---|
+| binary | ff0080 | efbfbd00efbfbd |
+| reuse before end, no callback | 6f6b | 7878 |
+| complete Content-Length, no end | 6f6b | pending at 500 ms |
+| complete Content-Length, destroy instead of end | 6f6b | pending at 500 ms |
+
+The last case now gives ECONNRESET. Invalid headers reject the exchange.
+Reuse before end (`framed-reply.mjs`) and reuse in the write callback
+(`socket-program.cjs`) both give 6f6b.
+A complete response without end still waits for finish.
 
 ## Next
 

@@ -6,7 +6,9 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
+import { classifyNodeInvocation } from '../node-cli-invocation.ts';
 import {
   commandStartError,
   cwdStartFailure,
@@ -18,15 +20,25 @@ import {
   activeGuestCwd,
   snapshotChildEnvironment,
 } from './child_process-worker.ts';
+import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
 interface SpawnSyncOptions {
   readonly cwd?: string;
   readonly env?: Record<string, string>;
   readonly shell?: boolean | string;
+  readonly stdio?: unknown;
+  readonly input?: unknown;
+  readonly timeout?: number;
+  readonly killSignal?: unknown;
+  readonly detached?: boolean;
+  readonly argv0?: string;
+  readonly uid?: number;
+  readonly gid?: number;
+  readonly maxBuffer?: number;
 }
 
-export interface SpawnSyncResult {
+interface StartFailure {
   readonly pid: number;
   readonly output: null;
   readonly stdout?: undefined;
@@ -40,7 +52,7 @@ function startFailure(
   file: string,
   args: string[],
   code: 'ENOENT' | 'ENOTDIR' | 'EACCES',
-): SpawnSyncResult {
+): StartFailure {
   // Node's key order: `{ error, status, signal, output, pid, stdout, stderr }`.
   return {
     error: commandStartError('spawnSync', file, args, code),
@@ -53,7 +65,43 @@ function startFailure(
   };
 }
 
-function runSync(file: string, args: string[], opts: SpawnSyncOptions, member: string) {
+interface InheritedResult {
+  readonly status: number | null;
+  readonly signal: string | null;
+  readonly output: [null, null, null];
+  readonly pid: number;
+  readonly stdout: null;
+  readonly stderr: null;
+}
+export type SpawnSyncResult = StartFailure | InheritedResult;
+
+function inheritsAll(stdio: unknown): boolean {
+  return (
+    stdio === 'inherit' ||
+    (Array.isArray(stdio) &&
+      stdio.length === 3 &&
+      stdio[0] === 'inherit' &&
+      stdio[1] === 'inherit' &&
+      stdio[2] === 'inherit')
+  );
+}
+
+function inheritedResult(raw: unknown): InheritedResult {
+  const { status, signal, pid } = raw as InheritedResult;
+  if (
+    !Number.isSafeInteger(pid) ||
+    pid <= 0 ||
+    !(
+      (Number.isInteger(status) && signal === null) ||
+      (status === null && typeof signal === 'string')
+    )
+  ) {
+    throw new TypeError('spawnSync: invalid child outcome');
+  }
+  return { status, signal, output: [null, null, null], pid, stdout: null, stderr: null };
+}
+
+function resolveCommand(file: string, args: string[], opts: SpawnSyncOptions) {
   const parent = activeChildProcessContext();
   const cwd = buildChildExecutionPlan(activeGuestCwd(), opts.cwd).cwd;
   // A `cwd` it cannot enter: Node's ENOENT / ENOTDIR result for the command.
@@ -61,14 +109,30 @@ function runSync(file: string, args: string[], opts: SpawnSyncOptions, member: s
     const failure = cwdStartFailure(cwd);
     if (failure !== null) return startFailure(file, args, failure);
   }
-  if (file !== NODE_PROCESS_IDENTITY.execPath) {
-    const env = snapshotChildEnvironment(opts.env, parent.env);
+  const env = snapshotChildEnvironment(opts.env, parent.env);
+  let argv: readonly string[] | undefined;
+  if (file === NODE_PROCESS_IDENTITY.execPath) argv = args;
+  else {
     const found = lookupChildCommand(file, args, { cwd, env });
     if (found.kind === 'error') return startFailure(file, args, found.code);
+    if (found.kind === 'node') argv = found.argv;
+    if (found.kind === 'machine' && found.name === 'node') argv = args;
   }
-  throw new NotImplementedError(
-    `child_process.${member}`,
-    'a synchronous child of a command that exists is not wired; use async spawn/execFile',
+  return { cwd, env, argv };
+}
+
+function supportsInheritance(opts: SpawnSyncOptions): boolean {
+  const { stdio, timeout, maxBuffer, killSignal } = opts;
+  return (
+    inheritsAll(stdio) &&
+    opts.input === undefined &&
+    (timeout === undefined || timeout === 0) &&
+    (killSignal === undefined || killSignal === 'SIGTERM' || killSignal === 15) &&
+    !opts.detached &&
+    opts.argv0 === undefined &&
+    opts.uid === undefined &&
+    opts.gid === undefined &&
+    (maxBuffer === undefined || (typeof maxBuffer === 'number' && maxBuffer >= 0))
   );
 }
 
@@ -78,12 +142,43 @@ export function spawnSync(
   options?: unknown,
 ): SpawnSyncResult {
   const call = normalizeSpawnCall(file, argsOrOptions, options as SpawnSyncOptions | undefined);
-  return runSync(call.file, call.args, call.options, 'spawnSync');
+  const command = resolveCommand(call.file, call.args, call.options);
+  if ('error' in command) return command;
+  const { cwd, env, argv } = command;
+  if (argv && supportsInheritance(call.options)) {
+    const invocation = classifyNodeInvocation(argv);
+    const api = readKernelSyncApi();
+    const launch = readNodeEntryBootstrapIfPresent()?.launch;
+    if (
+      invocation.kind === 'entry' &&
+      invocation.arg !== '-' &&
+      api &&
+      isSabIpcSupported() &&
+      launch?.remoteFsRoot &&
+      launch.kind !== 'worker-thread'
+    ) {
+      const { entryPath } = buildChildExecutionPlan(cwd, undefined, invocation.arg);
+      return inheritedResult(
+        api.call('spawnSync', {
+          cwd,
+          env,
+          entryPath,
+          args: invocation.scriptArgs,
+          execArgv: invocation.execArgv ?? [],
+        }),
+      );
+    }
+  }
+  throw new NotImplementedError(
+    'child_process.spawnSync',
+    'supports COI Node programs with inherited stdio; use async spawn for other forms',
+  );
 }
 
 export function execFileSync(file: string, argsOrOptions?: unknown, options?: unknown): never {
   const call = normalizeSpawnCall(file, argsOrOptions, options as SpawnSyncOptions | undefined);
-  const result = runSync(call.file, call.args, call.options, 'execFileSync');
+  const result = resolveCommand(call.file, call.args, call.options);
   // Node: the start error carries the whole result (`checkExecSyncError`).
-  throw Object.assign(result.error, result);
+  if ('error' in result) throw Object.assign(result.error, result);
+  throw new NotImplementedError('child_process.execFileSync', 'use async execFile');
 }

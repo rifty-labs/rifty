@@ -1,3 +1,9 @@
+/** Dirs never walked into a snapshot — heavy or derived, not user project source. */
+export const SNAPSHOT_EXCLUDE_DIRS: readonly string[] = ['node_modules', '.git', 'dist'];
+
+/** Files at/under this many bytes ship their content; larger send size only. */
+export const SNAPSHOT_MAX_CONTENT_BYTES = 128 * 1024;
+
 /** Fresh nonce for one owner lifetime. Consumers compare it; they never parse it. */
 export type OwnerEpoch = string;
 
@@ -36,4 +42,11 @@ export interface VfsSnapshotFrame extends OwnerVfsRevisionFrame {
   readonly entries: readonly VfsSnapshotEntry[];
   /** True when an excluded `node_modules` exists under root. */
   readonly nodeModulesPresent: boolean;
+}
+
+/** One ordinary file and its existing directory ancestors, outermost first (ADR-0611). */
+export interface VfsFileUpdate extends OwnerVfsRevisionFrame {
+  readonly type: 'file-update';
+  readonly root: string;
+  readonly entries: readonly VfsSnapshotEntry[];
 }

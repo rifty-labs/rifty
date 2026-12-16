@@ -73,8 +73,10 @@ import {
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
+import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
 import isProxyCase from '../../../tools/node-parity-runner/cases/util/types-is-proxy.case.ts';
+import { exitOutputSealInvariants, exitOutputSealPrograms } from './exit-output-seal-programs.ts';
 import { fsIoTurnPrograms } from './fs-io-turn-programs.ts';
 import {
   nextTickCoiNodeFilePrograms,
@@ -521,8 +523,7 @@ fs.write(1, 'last\\n', NaN, (e, n) => console.log(e, n));
     argv: ['main.js'],
   },
   {
-    // Node's listener resists an earlier `stopImmediatePropagation()` (`kResistStopPropagation`);
-    // a host `EventTarget` does not: pinned, owner runtime-js/stream-core-abort-listeners-host-event-target.
+    // Resists an earlier `stopImmediatePropagation()` via Cs (`installAbortSignalPatch`).
     name: 'events-add-abort-listener-stop-propagation',
     files: {
       'main.js': `const { addAbortListener } = require('node:events');
@@ -616,8 +617,7 @@ console.log(AbortSignal.abort().reason.message + ' | ' + ac.signal.reason.messag
     argv: ['main.js'],
   },
   {
-    // As `events-add-abort-listener-stop-propagation`: `events.once`'s abort listener resists in
-    // Node, not on a host `EventTarget` (same owner); the event then resolves it.
+    // `events.once`'s abort listener resists `stopImmediatePropagation()` via Cs.
     name: 'events-once-signal-stop-propagation',
     files: {
       'main.js': `const { EventEmitter, once } = require('node:events');
@@ -652,9 +652,9 @@ console.log('after abort');
     argv: ['main.js'],
   },
   { name: 'util-aborted', files: { 'main.js': utilAbortedCase.code }, argv: ['main.js'] },
+  { name: 'util-inspect-date', files: { 'main.js': inspectDateCase.code }, argv: ['main.js'] },
   {
-    // A host `EventTarget` ignores Node's `kResistStopPropagation`: pinned, owner
-    // runtime-js/stream-core-abort-listeners-host-event-target.
+    // `util.aborted` resists `stopImmediatePropagation()` via Cs (`installAbortSignalPatch`).
     name: 'util-aborted-stop-propagation',
     files: {
       'main.js': `const ac = new AbortController();
@@ -683,6 +683,7 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   ...workerSyncWaitPrograms,
   ...workerTransferListPrograms,
   ...workerExitTerminatePrograms,
+  ...exitOutputSealPrograms,
   ...workerTerminateCutPrograms,
   {
     name: 'fs-write-shared-array-buffer-ownership',
@@ -1307,6 +1308,7 @@ const nodeFileInvariants: ReadonlyMap<string, Invariant> = new Map([
       : [],
   ),
   ...workerErrorInvariants,
+  ...exitOutputSealInvariants,
 ]);
 function invariantOf(program: NodeFileProgram): Invariant {
   const invariant = nodeFileInvariants.get(program.name);

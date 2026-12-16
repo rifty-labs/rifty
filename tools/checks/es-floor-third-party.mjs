@@ -34,10 +34,16 @@ const PI_AI_ABORT_ANY = {
   call: 'AbortSignal.any([callerSignal, controller.signal])',
 };
 
-const QUICKJS_SOURCE =
+const QUICKJS_BUNDLE_INPUT =
   /(?:^|\/)quickjs-emscripten-core@0\.32\.0(?:_[^/]*)?\/node_modules\/quickjs-emscripten-core\/dist\/chunk-V2S4ZYJR\.mjs$/u;
-const QUICKJS_PLAYGROUND_BUNDLE =
-  /^apps\/playground\/dist\/assets\/(?:quickjs-kernel-worker-host|dev-server-child-bootstrap|node-entry-main|index)-[^/]+\.js$/u;
+// esbuild chains quickjs-emscripten-core@0.32.0's upstream sourcemap to its exact TypeScript sources.
+const QUICKJS_LIFETIME_SOURCE =
+  /(?:^|\/)quickjs-emscripten-core@0\.32\.0(?:_[^/]*)?\/node_modules\/quickjs-emscripten-core\/src\/lifetime\.ts$/u;
+const QUICKJS_CONTEXT_SOURCE =
+  /(?:^|\/)quickjs-emscripten-core@0\.32\.0(?:_[^/]*)?\/node_modules\/quickjs-emscripten-core\/src\/context\.ts$/u;
+// Playground workers come from the shared esbuild splitting graph (`chunk-*.js`), so
+// QuickJS's Symbol.dispose sites live in a single shared chunk rather than 4 per-worker bundles.
+const QUICKJS_PLAYGROUND_BUNDLE = /^apps\/playground\/dist\/assets\/chunk-[^/]+\.js$/u;
 const WORKBENCH_ASSET_BUNDLE = /^packages\/workbench\/dist\/assets\/[^/]+\.js$/u;
 
 const NODE_PRIMORDIALS_INPUT = 'packages/io/src/primordials/node-primordials.ts';
@@ -45,6 +51,12 @@ const NODE_PRIMORDIALS_SEEDS = new Map([
   ['Symbol.dispose', ['dispose', 'SymbolDispose']],
   ['Symbol.asyncDispose', ['asyncDispose', 'SymbolAsyncDispose']],
   ['Promise.withResolvers', ['withResolvers', 'PromiseWithResolvers']],
+]);
+
+const SYMBOL_DISPOSE_POLYFILL_INPUT = 'packages/runtime-js/src/internal/symbol-dispose-polyfill.ts';
+const SYMBOL_DISPOSE_POLYFILL_KEYS = new Map([
+  ['Symbol.dispose', 'dispose'],
+  ['Symbol.asyncDispose', 'asyncDispose'],
 ]);
 
 export function isMonacoOwnWith(origin) {
@@ -75,16 +87,22 @@ export function isQuickJsDispose(
   node,
   { file, origin, inputs, seen, parents, memberName, propertyName, stringValue },
 ) {
-  const hasSourcemapOrigin =
-    origin !== null && QUICKJS_PLAYGROUND_BUNDLE.test(file) && QUICKJS_SOURCE.test(origin.source);
   const hasWorkbenchInput =
     origin === null &&
     WORKBENCH_ASSET_BUNDLE.test(file) &&
-    Boolean(inputs?.some((entry) => QUICKJS_SOURCE.test(entry)));
-  if (!hasSourcemapOrigin && !hasWorkbenchInput) return false;
+    Boolean(inputs?.some((entry) => QUICKJS_BUNDLE_INPUT.test(entry)));
+  const isPlaygroundChunk = origin !== null && QUICKJS_PLAYGROUND_BUNDLE.test(file);
+  const matchesSiteOrigin = (site) => {
+    if (hasWorkbenchInput) return true;
+    if (!isPlaygroundChunk) return false;
+    return site === 'quickjs:context-memory'
+      ? QUICKJS_CONTEXT_SOURCE.test(origin.source)
+      : QUICKJS_LIFETIME_SOURCE.test(origin.source);
+  };
+  if (!hasWorkbenchInput && !isPlaygroundChunk) return false;
 
   const claim = (site) => {
-    if (seen.has(site)) return false;
+    if (!matchesSiteOrigin(site) || seen.has(site)) return false;
     seen.add(site);
     return true;
   };
@@ -178,4 +196,122 @@ export function isNodePrimordialsSeed(
   if (seen.has(slot)) return false;
   seen.add(slot);
   return true;
+}
+
+function isSymbolDisposePolyfillOrigin(file, origin, inputs) {
+  if (origin) {
+    if (
+      origin.source.endsWith(`/${SYMBOL_DISPOSE_POLYFILL_INPUT}`) ||
+      origin.source === SYMBOL_DISPOSE_POLYFILL_INPUT
+    )
+      return true;
+    return (
+      file.startsWith('packages/runtime-js/dist/') &&
+      origin.source.endsWith('/src/internal/symbol-dispose-polyfill.ts')
+    );
+  }
+  if (file === SYMBOL_DISPOSE_POLYFILL_INPUT) return true;
+  return (
+    WORKBENCH_ASSET_BUNDLE.test(file) && Boolean(inputs?.includes(SYMBOL_DISPOSE_POLYFILL_INPUT))
+  );
+}
+
+// Exact guest-realm Symbol.dispose / Symbol.asyncDispose define site in
+// `packages/runtime-js/src/internal/symbol-dispose-polyfill.ts` (Node v20.19 rule).
+export function isSymbolDisposePolyfillInstall(
+  node,
+  intrinsic,
+  { file, origin, inputs, seen, memberName, propertyName, stringValue },
+) {
+  const expectedKey = SYMBOL_DISPOSE_POLYFILL_KEYS.get(intrinsic);
+  if (!expectedKey || !isSymbolDisposePolyfillOrigin(file, origin, inputs)) return false;
+  if (node?.type !== 'CallExpression' || node.arguments.length !== 3) return false;
+  if (memberName(node.arguments[0]) !== 'Symbol') return false;
+  if (stringValue(node.arguments[1]) !== expectedKey) return false;
+  const descriptor = node.arguments[2];
+  if (descriptor?.type !== 'ObjectExpression') return false;
+  // esbuild renames the primordials binding and spells false as !1.
+  const owner = node.callee.object;
+  if (owner?.type !== 'Identifier' || propertyName(node.callee) !== 'ObjectDefineProperty')
+    return false;
+  const props = descriptor.properties;
+  if (
+    props.length !== 5 ||
+    props.some((p) => p.type !== 'Property' || p.computed || p.kind !== 'init')
+  )
+    return false;
+  const fields = new Map(props.map((p) => [propertyName({ property: p.key }), p.value]));
+  const proto = fields.get('__proto__');
+  if (proto?.type !== 'Literal' || proto.value !== null) return false;
+  const key = expectedKey === 'dispose' ? 'SymbolDispose' : 'SymbolAsyncDispose';
+  if (memberName(fields.get('value')) !== `${owner.name}.${key}`) return false;
+  for (const flag of ['writable', 'enumerable', 'configurable']) {
+    const v = fields.get(flag);
+    if (v?.type === 'Literal' && v.value === false) continue;
+    if (v?.type !== 'UnaryExpression' || v.operator !== '!' || v.argument.value !== 1) return false;
+  }
+  const slot = `symbol-dispose-polyfill:${intrinsic}`;
+  if (seen.has(slot)) return false;
+  seen.add(slot);
+  return true;
+}
+
+// Node's operators.js gets this receiver from its private require parameter.
+// Chromium 108 exercises the binding's relay in es-floor-worker.spec.ts.
+function isStreamAbortAny(node, { file, origin, inputs, seen, parents, immutableBinding }) {
+  const input = 'packages/io/src/streams/node/generated/node-streams.js';
+  const mapped = origin
+    ? origin.source.endsWith(`/${input}`) ||
+      origin.source === input ||
+      (file.startsWith('packages/io/dist/') &&
+        origin.source.endsWith('/src/streams/node/generated/node-streams.js'))
+    : WORKBENCH_ASSET_BUNDLE.test(file) && inputs?.includes(input);
+  if (!mapped || seen.has(input) || node.object.type !== 'Identifier') return false;
+  const init = immutableBinding(node.object);
+  const load = init?.object;
+  if (
+    init?.property?.name !== 'AbortSignal' ||
+    load?.type !== 'CallExpression' ||
+    load.arguments.length !== 1 ||
+    load.arguments[0].value !== 'internal/abort_controller'
+  )
+    return false;
+  const factory = parents.get(parents.get(parents.get(init)));
+  const entry = parents.get(factory);
+  if (
+    entry?.key?.value !== 'internal/streams/operators' ||
+    factory.type !== 'FunctionExpression' ||
+    factory.params[1]?.name !== load.callee.name ||
+    load.callee.type !== 'Identifier'
+  )
+    return false;
+  const call = parents.get(node);
+  const filter = call?.arguments?.[0];
+  const array = filter?.callee?.object;
+  const source = array?.elements?.[0]?.expression;
+  if (
+    call?.type !== 'CallExpression' ||
+    call.callee !== node ||
+    call.arguments.length !== 1 ||
+    filter?.type !== 'CallExpression' ||
+    filter.callee.property?.name !== 'filter' ||
+    filter.arguments.length !== 1 ||
+    !/^Boolean\d*$/.test(filter.arguments[0]?.name) ||
+    array?.elements?.length !== 1 ||
+    !source?.optional ||
+    source.property?.name !== 'signal' ||
+    !/^options\d*$/.test(source.object?.name)
+  )
+    return false;
+  seen.add(input);
+  return true;
+}
+
+/** Only the private stream binding and the two installation sites. */
+export function isRiftyFloorSite(node, intrinsic, kind, ctx) {
+  return (
+    (intrinsic === 'AbortSignal.any' && kind === 'member' && isStreamAbortAny(node, ctx)) ||
+    isNodePrimordialsSeed(node, intrinsic, kind, ctx) ||
+    (kind === 'call' && isSymbolDisposePolyfillInstall(node, intrinsic, ctx))
+  );
 }

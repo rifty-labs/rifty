@@ -1,3 +1,4 @@
+// Legacy core until deletion. The old API offered promises without a callback and checked stages by index. Node separates the promise APIs.
 import { describe, expect, it } from 'vitest';
 import { finished, pipeline, pipelinePromise } from './pipeline.ts';
 import { Readable } from './readable.ts';

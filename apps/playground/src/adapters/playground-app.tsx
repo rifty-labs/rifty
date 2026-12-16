@@ -1233,13 +1233,16 @@ export function App(props: AppProps) {
     popup.document.close();
   }
 
-  function selectSidebarView(view: 'explorer' | 'scm'): Promise<void> {
-    return selectPlaygroundSidebarView(view, {
+  function selectSidebarView(view: 'explorer' | 'scm'): void {
+    const project = bound();
+    void selectPlaygroundSidebarView(view, {
       currentView: layout.view,
       sidebarCollapsed: layout.sidebarCollapsed,
-      flushPendingWrites: () => editorApi?.flushPendingWrites() ?? Promise.resolve(),
-      refreshScm: () => bound()?.context.tools.scm.refresh() ?? Promise.resolve(),
-      selectView: layout.selectView,
+      flushPendingWrites: async () => editorApi?.flushPendingWrites(),
+      refreshScm: async () => bound() === project && project?.context.tools.scm.refresh(),
+      selectView: (next) => bound() === project && layout.selectView(next),
+    }).catch((error: unknown) => {
+      if (bound() === project) flashError(`Could not open Git: ${errorMessage(error)}`);
     });
   }
 
@@ -1531,7 +1534,7 @@ export function App(props: AppProps) {
                 role="tab"
                 class="rf-sidebar__tab"
                 aria-selected={layout.view() !== 'scm'}
-                onClick={() => void selectSidebarView('explorer')}
+                onClick={() => selectSidebarView('explorer')}
               >
                 Files
               </button>
@@ -1540,7 +1543,7 @@ export function App(props: AppProps) {
                 role="tab"
                 class="rf-sidebar__tab"
                 aria-selected={layout.view() === 'scm'}
-                onClick={() => void selectSidebarView('scm')}
+                onClick={() => selectSidebarView('scm')}
               >
                 GIT
               </button>

@@ -190,7 +190,7 @@ const viteCommandMatrix = {
     [
       "Vite at project root `/` (`publicProjectRoot: '/'`)",
       '⚠️',
-      "Installed Vite runs its upstream bytes at every root, so a `/`-rooted project takes upstream's own code paths, as real Node 24 + Vite 7.3.6 at `/`: every resolved id is served as `/@id//<path>` (the React Refresh preamble `/@react-refresh` and the component's `/@id//@react-refresh` are two module instances), and with the watcher on Vite restarts on `vite.config.js` and re-emits root files with no edit. `vite build`/`preview` work. Not repaired by rifty (ADR-0533); the default root `/home/project` has neither edge. Vite 8 at `/`: byte identity only.",
+      "Installed Vite runs its upstream bytes at every root, so a `/`-rooted project takes upstream's own code paths, as real Node 24 + Vite 7.3.6 at `/`: every resolved id is served as `/@id//<path>` (the React Refresh preamble `/@react-refresh` and the component's `/@id//@react-refresh` are two module instances). With watching enabled, Vite restarts on `vite.config.js` without edits. In the tested layout, an ignored `sbin → src` symlink also causes root-file changes to be reported. `vite build`/`preview` work. Not repaired by rifty (ADR-0533); the default root `/home/project` has neither edge. Vite 8 at `/`: byte identity only.",
     ],
     [
       'Server-capable non-Vite `.bin` commands',
@@ -500,8 +500,8 @@ const matrices = [
       ],
       [
         '`.gitignore` honored',
-        '✅',
-        "Ignored paths (`node_modules/`, build output, `*.log`) are excluded from `git status`, `git add .`, and `git diff` — the fs-adapter reads `.gitignore` via the string-encoding `readFile` form iso-git's ignore manager uses",
+        '⚠️',
+        "Ignored paths (`node_modules/`, build output, `*.log`) are excluded from `git status`, `git add .`, and `git diff` — the fs-adapter reads `.gitignore` via the string-encoding `readFile` form iso-git's ignore manager uses. A `.gitignore` that is a symbolic link is read through it; Git ≥ 2.32 ignores such a file (backlog `shell/git-gitignore-link-followed`)",
       ],
       [
         'Repository guard',

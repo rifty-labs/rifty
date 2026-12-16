@@ -54,9 +54,9 @@ export const BASELINE = [
   { file: 'packages/kernel/src/process-manager.ts', max: 2365 },
   { file: 'packages/workbench/src/workers/playground-project-authority.ts', max: 2356 },
   { file: 'tools/node-parity-runner/src/run-in-rifty.ts', max: 2064 },
-  { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 2058 },
   { file: 'packages/runtime-js/src/module-loader/cjs.ts', max: 2052 },
   { file: 'packages/terminal/src/terminal.ts', max: 2012 },
+  { file: 'packages/runtime-js/src/builtins/vm/membrane.ts', max: 1985 },
   { file: 'apps/playground/src/adapters/playground-app.tsx', max: 1874 },
   { file: 'tools/shadow-registry/src/esbuild-contract-probe.ts', max: 1753 },
   { file: 'packages/io/src/streams/readable.ts', max: 1667 },
@@ -83,12 +83,10 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/builtins/fs-streams.ts', max: 1016 },
   { file: 'packages/workbench/src/glue/pty-client.ts', max: 1012 },
   { file: 'packages/runtime-js/src/builtins/process.ts', max: 1003 },
-  { file: 'packages/net/src/http/upgrade-socket.ts', max: 976 },
   { file: 'apps/playground/src/templates/socket-lab.ts', max: 968 },
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
   { file: 'packages/ts-language-service/src/worker/protocol.ts', max: 890 },
-  { file: 'packages/workbench/src/workers/workbench-project-vfs.ts', max: 875 },
   { file: 'packages/runtime-js/src/builtins/crypto.ts', max: 811 },
 ];
 

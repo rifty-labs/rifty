@@ -8,11 +8,18 @@
  * execution) without a Worker realm; the Worker transport is COI/e2e-only.
  */
 
+import type { KernelProcessSpec } from '@riftydev/kernel';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
-import { beginNodeEvalUnhandled, resetKeepalive } from '../internal/event-loop-keepalive.ts';
+import {
+  beginNodeEvalUnhandled,
+  handleRealmUncaughtError,
+  resetKeepalive,
+} from '../internal/event-loop-keepalive.ts';
+import { installNodeProcessShim } from '../ipc/install-process.ts';
 import { createRequire } from './module.ts';
 import { parseBinLauncherTarget, runNodeEntry } from './node-entry.ts';
+import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 
 const g = globalThis as Record<string, unknown>;
 const originalProcessDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'process');
@@ -20,6 +27,7 @@ const originalProcessDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'p
 afterEach(() => {
   resetSyncMirror();
   resetKeepalive();
+  setActiveNodeProcessBootstrap(null);
   if (originalProcessDescriptor === undefined) Reflect.deleteProperty(globalThis, 'process');
   else Object.defineProperty(globalThis, 'process', originalProcessDescriptor);
 });
@@ -359,6 +367,67 @@ describe('runNodeEntry', () => {
     expect(stderr).toHaveLength(1);
     expect(stderr[0]).toContain('Error: stdout failed');
     expect(exits).toEqual([1]);
+  });
+
+  it('direct eval fatal posts control:self-exit even with sealOutput and a competing queued exit', async () => {
+    const ipc = new MessageChannel();
+    const frames: unknown[] = [];
+    const stdout: string[] = [];
+    const stderr: string[] = [];
+    let seals = 0;
+    let flushed: (() => void) | undefined;
+    ipc.port2.onmessage = (event) => {
+      if (event.data === 'flush') flushed?.();
+      else frames.push(event.data);
+    };
+    ipc.port2.start();
+    const flush = () =>
+      new Promise<void>((resolve) => {
+        flushed = resolve;
+        ipc.port1.postMessage('flush');
+      });
+    const spec: KernelProcessSpec = {
+      pid: 2,
+      ppid: 1,
+      argv: ['node', '-p', '42'],
+      env: {},
+      cwd: '/work',
+      stdio: {
+        stdout: { write: (bytes: Uint8Array) => stdout.push(new TextDecoder().decode(bytes)) },
+        stderr: { write: (bytes: Uint8Array) => stderr.push(new TextDecoder().decode(bytes)) },
+        stdin: new MessageChannel().port1,
+        ipc: ipc.port1,
+      },
+      sealOutput: () => {
+        seals++;
+      },
+    };
+    const proc = installNodeProcessShim(spec);
+    let competing: Promise<void> | undefined;
+    proc.once('exit', () => {
+      competing = Promise.resolve().then(() => {
+        expect(() => proc.exit(0)).toThrow();
+      });
+    });
+
+    await runNodeEntry({
+      kind: 'eval',
+      vfs: new MemoryFsSync(),
+      cwd: '/work',
+      source: '42',
+      print: true,
+      explicitCommonJs: false,
+    });
+    expect(handleRealmUncaughtError(new Error('microtask later'))).toBe(true);
+    await competing;
+    await Promise.resolve();
+    await Promise.resolve();
+    await flush();
+
+    expect(stdout).toEqual(['42\n']);
+    expect(stderr.join('')).toContain('Error: microtask later');
+    expect(seals).toBe(0);
+    expect(frames).toEqual([{ kind: 'control:self-exit', code: 1 }]);
   });
 
   it('does not treat a plain script exported Promise as a process-lifecycle handle', async () => {

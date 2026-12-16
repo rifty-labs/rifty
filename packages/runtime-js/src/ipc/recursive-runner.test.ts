@@ -2,6 +2,7 @@ import {
   KERNEL_PROCESS_SPEC_KEY,
   KERNEL_SYNC_CALL_KEY,
   type KernelProcessSpec,
+  globalProcessManager,
   publishKernelProcessSpec,
   publishKernelSyncApi,
   setKernelWorkerUrl,
@@ -138,6 +139,35 @@ describe('makeRecursiveRunner', () => {
         cwd: '/project',
       }),
     ).toThrow(/node-entry.*bootstrap config.*not configured/i);
+  });
+
+  it('reports a failed pending input write after the recursive child retires', async () => {
+    let pid = 0;
+    const restoreWorker = installKernelWorkerBoundary(({ spec }) => {
+      pid = spec.pid;
+    });
+    setKernelWorkerUrl('https://host.test/kernel-worker.js');
+    configureNodeEntryWorker('https://host.test/node.js', {
+      RIFTY_KERNEL_WORKER_URL: 'https://host.test/kernel-worker.js',
+      RIFTY_NODE_ENTRY_WORKER_URL: 'https://host.test/node.js',
+    });
+    try {
+      const result = makeRecursiveRunner()({
+        entryPath: '/child.js',
+        argv: ['rifty', '/child.js'],
+        env: {},
+        cwd: '/project',
+        input: new Uint8Array(131072),
+      });
+      const child = globalProcessManager.get(pid);
+      if (child?.kind !== 'worker') throw new Error('missing recursive worker');
+      const failure = Object.assign(new Error('stdin write failed'), { code: 'EIO' });
+      child.stdin().destroy(failure);
+      await expect(result).rejects.toBe(failure);
+      expect(globalProcessManager.get(pid)).toBeNull();
+    } finally {
+      restoreWorker();
+    }
   });
 
   it('rejects when the recursive worker peer dies instead of leaving its sync caller pending', async () => {

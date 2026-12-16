@@ -8,6 +8,7 @@
 import {
   NotImplementedError,
   loadBuiltin,
+  markTransferMode,
   normalizeEncoding,
   primordials,
   unknownEncodingError,
@@ -46,6 +47,8 @@ import { utimesArgs } from './fs-times.ts';
 import { parseFileMode } from './process-umask.ts';
 import { isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
+const gopd = Object.getOwnPropertyDescriptor;
+const hasOwn = Object.hasOwn;
 
 export const kRef: unique symbol = Symbol('kRef');
 export const kUnref: unique symbol = Symbol('kUnref');
@@ -99,17 +102,77 @@ async function fsCall<A extends unknown[], R>(
   }
 }
 
+let checkFileHandleBrand: (value: unknown) => boolean = () => false;
+let checkUnmodifiedIdleOpenFileHandle: (value: unknown) => boolean = () => false;
+let runFileHandleDefaultTransfer: (
+  value: unknown,
+  onInUse: () => never,
+  onClosed: () => never,
+  onOpen: () => never,
+) => never = (_v, _inUse, onClosed) => onClosed();
+/** Strictly side-effect-free `FileHandle` brand check (`#fd in value`) for `structuredClone` (ADR-0598). */
+export function isFileHandleBrand(value: unknown): boolean {
+  return checkFileHandleBrand(value);
+}
+/** Strictly side-effect-free idle-open check (never invokes getters on `[kRefs]`) for `structuredClone`. */
+export function isUnmodifiedIdleOpenFileHandle(value: unknown): boolean {
+  return checkUnmodifiedIdleOpenFileHandle(value);
+}
+/**
+ * Default `FileHandle.prototype[kTransfer]` body (Node's `lib/internal/fs/promises.js`): checks
+ * `#closePromise` / `this[kRefs] > 1`, writes `this[kRefs] = 0` (matching Node's read-only /
+ * accessor `kRefs` behavior without clobbering an open handle's writable ref before throwing the
+ * declared ceiling), and delegates to the caller's in-use / closed / open handlers.
+ */
+export function executeFileHandleDefaultTransfer(
+  value: unknown,
+  onInUse: () => never,
+  onClosed: () => never,
+  onOpen: () => never,
+): never {
+  return runFileHandleDefaultTransfer(value, onInUse, onClosed, onOpen);
+}
+
 export class FileHandle extends EventEmitter {
   #fd: number;
+  readonly #streams: StreamClasses | undefined;
   [kRefs] = 1;
   #closePromise: Promise<void> | null | undefined = null;
   #closeResolve: (() => void) | undefined;
   #closeReject: ((error: unknown) => void) | undefined;
+  static {
+    checkFileHandleBrand = (value: unknown): boolean =>
+      typeof value === 'object' && value !== null && #fd in value;
+    checkUnmodifiedIdleOpenFileHandle = (value: unknown): boolean => {
+      if (typeof value !== 'object' || value === null || !(#fd in value)) return false;
+      const handle = value as FileHandle;
+      if (handle.#fd === -1 || handle.#closePromise != null) return false;
+      const desc = gopd(handle, kRefs);
+      return (
+        desc !== undefined && hasOwn(desc, 'value') && desc.writable === true && desc.value === 1
+      );
+    };
+    runFileHandleDefaultTransfer = (value, onInUse, onClosed, onOpen): never => {
+      if (typeof value !== 'object' || value === null || !(#fd in value)) return onClosed();
+      const handle = value as FileHandle;
+      if (handle.#closePromise != null || handle[kRefs] > 1) return onInUse();
+      if (handle.#fd === -1) {
+        handle[kRefs] = 0;
+        return onClosed();
+      }
+      const desc = gopd(handle, kRefs);
+      if (desc === undefined || !hasOwn(desc, 'value') || !desc.writable) handle[kRefs] = 0;
+      return onOpen();
+    };
+  }
 
-  constructor(fd: number) {
+  constructor(fd: number, streams: StreamClasses | undefined = undefined) {
     super();
+    this.#streams = streams;
     this.#fd = fd;
     unclosed.register(this, fd, this);
+    // Node's `FileHandle` is transferable, not cloneable (read by the isolate guest's structuredClone).
+    markTransferMode(this, false, true);
   }
 
   // TODO(backlog: runtime-js/fs-filehandle-named-gaps)
@@ -205,11 +268,11 @@ export class FileHandle extends EventEmitter {
     throw new NotImplementedError('fs.FileHandle.readableWebStream');
   }
   createReadStream(options?: object): unknown {
-    const { ReadStream } = loadBuiltin('fs') as unknown as { ReadStream: StreamClass };
+    const { ReadStream } = this.#streams ?? (loadBuiltin('fs') as unknown as StreamClasses);
     return new ReadStream(undefined, { ...options, fd: this });
   }
   createWriteStream(options?: object): unknown {
-    const { WriteStream } = loadBuiltin('fs') as unknown as { WriteStream: StreamClass };
+    const { WriteStream } = this.#streams ?? (loadBuiltin('fs') as unknown as StreamClasses);
     return new WriteStream(undefined, { ...options, fd: this });
   }
 
@@ -228,12 +291,22 @@ export class FileHandle extends EventEmitter {
 }
 type StreamClass = new (path: undefined, options: object) => unknown;
 
-/** `fs.promises.open`: the open in its I/O turn, as the sync form decides it. */
-export async function open(path: unknown, flags?: unknown, mode?: unknown): Promise<FileHandle> {
-  const p = validatedPath(path);
-  const fd = await ioTurn(() => openSync(p, (flags ?? 'r') as string, mode as number));
-  return new FileHandle(fd);
+interface StreamClasses {
+  ReadStream: StreamClass;
+  WriteStream: StreamClass;
 }
+
+/** Child handles keep their own fs namespace across awaits. Look up its live
+ * constructors when creating the stream, as Node does. */
+export function openForStreams(streams?: StreamClasses) {
+  return async function open(path: unknown, flags?: unknown, mode?: unknown): Promise<FileHandle> {
+    const p = validatedPath(path);
+    const fd = await ioTurn(() => openSync(p, (flags ?? 'r') as string, mode as number));
+    return new FileHandle(fd, streams);
+  };
+}
+
+export const open = openForStreams();
 
 /**
  * Every member below takes its arguments at the call, as Node's: the fd, a view's memory (`heldAtCall`), a

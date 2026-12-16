@@ -1,5 +1,5 @@
 import { NotImplementedError, Writable } from '@riftydev/io';
-import type { NodeStdioWriter } from './process-stdio-writer.ts';
+import { type NodeStdioWriter, stdioDestroy } from './process-stdio-writer.ts';
 import { OUTPUT_FD, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
 
 interface FileWriterModule {
@@ -25,7 +25,7 @@ export function bindFileStdoutFactory(process: object, fs: FileWriterModule): vo
           done();
         },
       }),
-      { fd: 1, readable: false },
+      { fd: 1, readable: false, _destroy: stdioDestroy(process) },
     );
     Object.defineProperty(stream, OUTPUT_FD, { value: sources.stdout });
     return stream;

@@ -1,0 +1,912 @@
+{
+  "addAbortSignal child.stdin (worker-stdin-writer)": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "addAbortSignal process.stdout (file)": {
+    "node": "same=true [error ABORT_ERR; close]",
+    "today": "same=true [error ABORT_ERR; close]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "addAbortSignal stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.ReadableStream": {
+    "node": "same=true",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "addAbortSignal stream/web.WritableStream": {
+    "node": "same=true",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose child.stdin (worker-stdin-writer)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=true readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "compose process.stdout (file)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "compose stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "same=false readable=true writable=false false/true",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "compose stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd child.stdin (worker-stdin-writer)": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeEnd process.stdout (file)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeEnd stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "today": "cb TypeError [error TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished child.stdin (worker-stdin-writer)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeFinished process.stdout (file)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeFinished stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.ReadableStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeFinished stream/web.WritableStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto child.stdin (worker-stdin-writer)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeInto process.stdout (file)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeInto stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeInto stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd child.stdin (worker-stdin-writer)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeIntoEnd process.stdout (file)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeIntoEnd stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.DecompressionStream": {
+    "node": "cb null [error Z_BUF_ERROR]",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeIntoEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf child.stdin (worker-stdin-writer)": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeOutOf process.stdout (file)": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeOutOf stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeOutOf stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_VALUE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead child.stdin (worker-stdin-writer)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeRead process.stdout (file)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite child.stdin (worker-stdin-writer)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeWrite process.stdout (file)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "composeWrite stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.DecompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "composeWrite stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished child.stdin (worker-stdin-writer)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finished process.stdout (file)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finished stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.ReadableStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.finished.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finished stream/web.WritableStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.finished.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish child.stdin (worker-stdin-writer)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finishedOnFinish process.stdout (file)": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "finishedOnFinish stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw NotImplementedError stream.finished.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "finishedOnFinish stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw NotImplementedError stream.finished.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait child.stdin (worker-stdin-writer)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "forAwait process.stdout (file)": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "forAwait stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "forAwait stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from child.stdin (worker-stdin-writer)": {
+    "node": "same=true readable=false writable=true true/false",
+    "today": "same=true readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "from process.stdout (file)": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "from stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "same=false readable=true writable=false false/true",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "from stream/web.WritableStream": {
+    "node": "same=false readable=false writable=true true/false",
+    "today": "same=false readable=false writable=true true/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd child.stdin (worker-stdin-writer)": {
+    "node": "same",
+    "today": "same",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromEnd process.stdout (file)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromEnd stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
+    "today": "cb TypeError [error TypeError]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromEnd stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead child.stdin (worker-stdin-writer)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromRead process.stdout (file)": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "fromRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "fromRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead child.stdin (worker-stdin-writer)": {
+    "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "today": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairRead process.stdout (file)": {
+    "node": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairRead stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.ReadableStream": {
+    "node": "ended \"ab\" [error ABORT_ERR]",
+    "today": "ended \"ab\" [error ABORT_ERR]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "does not settle",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairRead stream/web.WritableStream": {
+    "node": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+    "today": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable child.stdin (worker-stdin-writer)": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWritable process.stdout (file)": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWritable stream/web.CompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.DecompressionStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.ReadableStream": {
+    "node": "same=false readable=true writable=false false/true",
+    "today": "same=false readable=true writable=false false/true",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.TransformStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWritable stream/web.WritableStream": {
+    "node": "same=false readable=true writable=true false/false",
+    "today": "same=false readable=true writable=true false/false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite child.stdin (worker-stdin-writer)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWrite process.stdout (file)": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pairWrite stream/web.CompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.DecompressionStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.ReadableStream": {
+    "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.TransformStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pairWrite stream/web.WritableStream": {
+    "node": "cb null",
+    "today": "cb null",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom child.stdin (worker-stdin-writer)": {
+    "node": "sink finished",
+    "today": "sink finished",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeFrom process.stdout (file)": {
+    "node": "throws uncaught, unsettled [uncaught ERR_STREAM_CANNOT_PIPE]",
+    "today": "throws uncaught, unsettled [uncaught ERR_STREAM_CANNOT_PIPE]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeFrom stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeFrom stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto child.stdin (worker-stdin-writer)": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeInto process.stdout (file)": {
+    "node": "source ended",
+    "today": "source ended",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipeInto stream/web.CompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.DecompressionStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.ReadableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.TransformStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipeInto stream/web.WritableStream": {
+    "node": "threw TypeError",
+    "today": "threw TypeError",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom child.stdin (worker-stdin-writer)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineFrom process.stdout (file)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineFrom stream/web.CompressionStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.DecompressionStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.ReadableStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineFrom stream/web.WritableStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto child.stdin (worker-stdin-writer)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineInto process.stdout (file)": {
+    "node": "cb undefined",
+    "today": "cb undefined",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "pipelineInto stream/web.CompressionStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.DecompressionStream": {
+    "node": "cb Z_BUF_ERROR",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.ReadableStream": {
+    "node": "throws uncaught, unsettled [uncaught TypeError]",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.TransformStream": {
+    "node": "does not settle",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "pipelineInto stream/web.WritableStream": {
+    "node": "cb undefined",
+    "today": "threw NotImplementedError stream.pipeline.webStream",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates child.stdin (worker-stdin-writer)": {
+    "node": "false,true,false,false",
+    "today": "false,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "predicates process.stdout (file)": {
+    "node": "false,true,false,false",
+    "today": "false,true,false,false",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "predicates stream/web.CompressionStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.DecompressionStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.ReadableStream": {
+    "node": "true,,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.TransformStream": {
+    "node": ",,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "predicates stream/web.WritableStream": {
+    "node": ",true,false,false",
+    "today": ",,false,false",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom child.stdin (worker-stdin-writer)": {
+    "node": "ended \"\"",
+    "today": "ended \"\"",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableFrom process.stdout (file)": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableFrom stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.ReadableStream": {
+    "node": "ended \"ab\"",
+    "today": "ended \"ab\"",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableFrom stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb child.stdin (worker-stdin-writer)": {
+    "node": "[object ReadableStream]",
+    "today": "[object ReadableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableToWeb process.stdout (file)": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "readableToWeb stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "readableToWeb stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb child.stdin (worker-stdin-writer)": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "writableToWeb process.stdout (file)": {
+    "node": "[object WritableStream]",
+    "today": "[object WritableStream]",
+    "owner": "runtime-js/stream-core-node-sources"
+  },
+  "writableToWeb stream/web.CompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.DecompressionStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.ReadableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.TransformStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  },
+  "writableToWeb stream/web.WritableStream": {
+    "node": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_TYPE",
+    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+  }
+}

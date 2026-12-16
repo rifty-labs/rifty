@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -589,5 +590,22 @@ describe('repo manifest', () => {
     for (const record of Object.values(m.npm) as { licenseFiles: string[] }[])
       for (const f of record.licenseFiles)
         expect(readFileSync(f, 'utf8').length).toBeGreaterThan(100);
+  });
+});
+
+describe('check:third-party-manifest', () => {
+  it('runs the manifest rules alone: no pack, no build output (a process diff, ADR-0323 2026-12-16)', () => {
+    // PATH without pnpm: the packed-files gate could not run, the manifest rules need none
+    const out = execFileSync(
+      process.execPath,
+      ['tools/checks/third-party-notices.mjs', '--manifest'],
+      {
+        encoding: 'utf8',
+        env: { PATH: '' },
+      },
+    );
+    expect(out).toBe(
+      'third-party-notices: the manifest validates (--manifest: no packed files read)\n',
+    );
   });
 });

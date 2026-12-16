@@ -1,0 +1,1 @@
+- Keep the isolate’s single stream core and host bindings separate from browser process selection.

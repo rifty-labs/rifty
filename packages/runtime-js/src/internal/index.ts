@@ -12,6 +12,7 @@ export { installRealmStackHook } from './error-stack-hook.ts';
 export { inspect } from '../repl/inspect.ts';
 export { ZLIB_CODES, ZLIB_CONSTANTS } from '../builtins/zlib-constants.ts';
 export { format } from '../builtins/util.ts';
+export { openCommandStdio } from './command-stdio.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 // The runtime's own first terminal signal: identity, so a host cannot be fooled
 // by a guest-thrown lookalike (isolate host, ADR-0557 §5).
@@ -28,6 +29,7 @@ export {
   handleRealmUncaughtError,
   handleRealmUnhandledRejection,
 } from './event-loop-keepalive.ts';
+export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
 export { installedProxyIdentity, proxyIdentity } from './proxy-identity.ts';
@@ -49,7 +51,7 @@ export { activeRefs, takeUnhandledRejection } from './event-loop-keepalive.ts';
 export { markSharedRealm } from './pending-imports.ts';
 export { isNodeProcessExiting, terminateFatal } from '../builtins/process-lifecycle-events.ts';
 export { createModuleLoaderWithBuiltinOverrides } from '../module-loader/loader.ts';
-export { captureNodeProcessGlobals } from './node-process-globals.ts';
+export { captureNodeProcessGlobals, captureNodeProcessIdentity } from './node-process-globals.ts';
 export {
   claimSandboxToolchainResidentTransition,
   releaseSandboxToolchainResidentTransition,
@@ -88,9 +90,17 @@ export type {
 export type { RuntimeProgressEvent, SnapshotProgress } from '../protocol.ts';
 export { setFileBackedBlobScope } from '../builtins/fs-file-backed-blob.ts';
 export {
+  executeFileHandleDefaultTransfer,
+  isFileHandleBrand,
+  isUnmodifiedIdleOpenFileHandle,
+} from '../builtins/fs-filehandle.ts';
+export {
   installWebAssemblyHold,
   maskSource,
+  unmaskSource,
   wrapFunction,
   wrapMethod,
 } from '../builtins/host-async-hold.ts';
 export { bindNodeAborted } from '../builtins/util-aborted.ts';
+export { endExecSyncInput } from '../ipc/recursive-runner.ts';
+export { ownForwardedStdin } from '../builtins/process-stdin-inherit.ts';

@@ -3,12 +3,44 @@ area: runtime-js
 status: draft
 title: "`process.nextTick` takes Node's place against promise jobs on every host — which mechanism per host, at what cost, and which rows the browser hosts cannot reach"
 created: 2026-11-29
-why: "Node's stream core (PR #471, wired by streams unit 8c) schedules through `process.nextTick`; rifty runs a tick as one more microtask, so a tick queued inside a promise job, after `await` or in an async iterator runs before later promise jobs where Node runs it once the microtask queue is empty, and a stream beside an `await` shows it (the three review programs below)"
+why: "Every step scheduled by Node’s stream core now follows this queue. Early ticks can turn working programs into errors and drop buffered data (first regression in #814). Resolve R2 to restore these programs across hosts."
 sources: [docs/backlog/runtime-js/reference/next-tick-order/README.md, docs/backlog/toolchain-build/parity-runner-next-tick-after-promise-jobs.md, docs/backlog/runtime-js/late-unhandled-rejection-drain.md, docs/backlog/runtime-js/node-eval-unhandled-rejection-timing.md, docs/backlog/epics/node-streams-as-in-node/map.md, "PR #471 outside review (manager-relayed, 2026-11-29)"]
 code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/ipc/install-process.ts, packages/runtime-js/src/builtins/child_process-exec.ts, packages/isolate-host/src/child/main.ts]
 ---
 
 ## Context
+
+### First known regression from the switch (#814)
+
+This now affects data delivery. Every stream step scheduled through
+`process.nextTick` depends on this item. In a promise job, attach a data
+listener to a manually fed Readable without a read method, push 1 and 2,
+pause, await a microtask, push 3, await another, resume and push EOF.
+
+| Program | Node 24.16.0 | main 650a7269c | Generated core |
+|---|---|---|---|
+| paused-no-read | 1,2,3,end,close | 1,2,3,end | ERR_METHOD_NOT_IMPLEMENTED,close |
+| paused-read | 1,2,3,end,close | 1,2,3,end | 1,2,3,end,close |
+
+The runner and installed kernel Worker give these results. Workbench and
+the no-COI SDK also give the generated-core column against live Node.
+Under R2 Node waits for the microtasks to finish before the first resume
+tick. Here the tick asks for more input before EOF. Without a read method
+that request fails. See `process/next-tick-order.test.ts` and the shared
+`next-tick-order-programs.ts` for both rows. Candidate B targets this order.
+
+### Generated core on browser hosts (8c-b)
+
+`process/next-tick-order.test.ts` interleaves 12 promise jobs (`c0` through `c11`)
+with a stream. Each position below follows the named job. Rifty runs its tick
+queue on microtasks. With Node’s core the first write moved closer to Node,
+but pipeline completion (`done`) got earlier and further from Node.
+
+| Event | Node 24.16.0 | main 650a7269c | Generated core |
+|---|---|---|---|
+| map m1 / m2 / done | c1 / c11 / c11 | c3 / c7 / c11 | c1 / c10 / c11 |
+| pipeline got / done (runner and kernel eval) | before c0 / c11 | c1 / c5 | c0 / c3 |
+| pipeline got / done (Workbench and SDK files) | before c0 / c11 | c1 / c4 | c0 / c2 |
 
 ### Node's rule (v24.16.0, `lib/internal/process/task_queues.js`, `src/api/callback.cc`)
 

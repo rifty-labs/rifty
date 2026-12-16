@@ -12,7 +12,7 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, pageHeapSizeLimitForWorker } from '@riftydev/io';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
@@ -105,6 +105,12 @@ export interface SpawnWorkerIdentity {
   ppid: number;
 }
 
+type WorkerErrorListener = (
+  message: string,
+  outputSealedByChild: boolean,
+  invalidOutput?: { readonly report: string },
+) => void;
+
 /** Outcome of the spawn. Cleanup runs on `kill` and on natural exit. */
 export interface SpawnWorkerResult {
   readonly stdinWriter?: Pick<WorkerInput, 'write' | 'end'>;
@@ -130,11 +136,11 @@ export interface SpawnWorkerResult {
    * ESCAPED worker-entry's top-level try/catch (thrown in a queueMicrotask /
    * timer, or an unhandled EventEmitter `'error'` re-throw like EADDRINUSE) and
    * surfaced via the worker's `error` event. Fires once, just before the exit-1
-   * dispatch, with a newline-terminated message. The process manager forwards
-   * it onto the child's stderr stream so the diagnostic is not lost behind the
-   * opaque exit 1 (backlog/kernel/worker-global-error-to-stderr).
+   * dispatch, with a newline-terminated message. If checking the seal failed,
+   * invalidOutput separates the original report (empty for a control frame)
+   * from the combined message so the manager reports the fault only once.
    */
-  onUncaughtError(cb: (message: string, outputSealedByChild: boolean) => void): () => void;
+  onUncaughtError(cb: WorkerErrorListener): () => void;
   /** Forcibly terminate the worker, also one released before. Idempotent. */
   terminate(): void;
   /**
@@ -154,6 +160,15 @@ export function spawnKernelWorker(
   spec: SpawnWorkerSpec,
   identity: SpawnWorkerIdentity,
 ): SpawnWorkerResult {
+  return spawnWithWorkerInput(spec, identity);
+}
+
+export function spawnWithWorkerInput(
+  spec: SpawnWorkerSpec,
+  identity: SpawnWorkerIdentity & { readonly directGuestChild?: boolean },
+  from?: SyncRpcCallerContext,
+  canResume?: () => boolean,
+): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
   const url = kernelWorkerUrl;
   if (url === null) {
     throw new NotImplementedError(
@@ -176,7 +191,7 @@ export function spawnKernelWorker(
   const acquiredFixedPorts: MessagePort[] = [];
   const exitListeners: ((code: number) => void)[] = [];
   const messageErrorListeners: ((ev: MessageEvent) => void)[] = [];
-  const uncaughtErrorListeners: ((message: string, outputSealedByChild: boolean) => void)[] = [];
+  const uncaughtErrorListeners: WorkerErrorListener[] = [];
   let sealedExitCode: number | null = null;
   let uncaughtErrorObserved = false;
 
@@ -189,10 +204,8 @@ export function spawnKernelWorker(
     for (const cb of [...messageErrorListeners]) cb(ev);
   };
 
-  const dispatchUncaughtError = (message: string, outputSealedByChild: boolean): void => {
-    for (const cb of [...uncaughtErrorListeners]) {
-      cb(message, outputSealedByChild);
-    }
+  const dispatchUncaughtError = (...args: Parameters<WorkerErrorListener>): void => {
+    for (const cb of [...uncaughtErrorListeners]) cb(...args);
   };
 
   /**
@@ -281,7 +294,7 @@ export function spawnKernelWorker(
   const onMessage = (ev: MessageEvent): void => {
     const outputSeal = inspectOutputSeal();
     if (outputSeal.diagnostic.length > 0) {
-      dispatchUncaughtError(outputSeal.diagnostic, false);
+      dispatchUncaughtError(outputSeal.diagnostic, false, { report: '' });
       return;
     }
     if (!outputSeal.sealed) return;
@@ -346,7 +359,10 @@ export function spawnKernelWorker(
         ? ` (${e.filename}:${typeof e.lineno === 'number' ? e.lineno : 0})`
         : '';
     const outputSeal = inspectOutputSeal();
-    dispatchUncaughtError(`${message}${loc}\n${outputSeal.diagnostic}`, outputSeal.sealed);
+    const report = `${message}${loc}\n`;
+    if (outputSeal.diagnostic)
+      dispatchUncaughtError(report + outputSeal.diagnostic, false, { report });
+    else dispatchUncaughtError(report, outputSeal.sealed);
   };
 
   // `messageerror` fires when the browser fails to structured-clone an
@@ -417,20 +433,25 @@ export function spawnKernelWorker(
       pid,
       ppid,
       serve: spec.serve,
+      directGuestChild: identity.directGuestChild,
     };
 
     markWorkerSpawned();
     worker = makeKernelWorker(url);
     dispatcher = getKernelDispatcher();
-    callerContext = dispatcher.attach(ring, { callerPid: pid });
+    callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
     if (spec.stdinMode === 'pull') {
-      inputBinding = registerWorkerInput(dispatcher, callerContext, () =>
-        stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+      inputBinding = registerWorkerInput(
+        dispatcher,
+        callerContext,
+        () => stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+        from,
       );
     }
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
-    worker.postMessage(init, [
+    const pageHeapSizeLimit = pageHeapSizeLimitForWorker();
+    worker.postMessage(pageHeapSizeLimit === undefined ? init : { ...init, pageHeapSizeLimit }, [
       childPorts.stdout,
       childPorts.stderr,
       childPorts.stdin,
@@ -462,7 +483,11 @@ export function spawnKernelWorker(
     worker,
     ports,
     spec: fullSpec,
-    ...(inputBinding === undefined ? {} : { stdinWriter: inputBinding.input }),
+    ...(from
+      ? { revokeInheritedInput: inputBinding?.dispose }
+      : inputBinding === undefined
+        ? {}
+        : { stdinWriter: inputBinding.input }),
     dispatcher,
     callerContext,
     ring,
