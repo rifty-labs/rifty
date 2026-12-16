@@ -80,7 +80,7 @@ function batches(cells: readonly Cell[]): Cell[][] {
 function program(
   batch: readonly Cell[],
   host: Host,
-): { kind: 'http'; code: string; drainCapMs: number } {
+): { kind: 'http'; stdin: []; code: string; drainCapMs: number } {
   const route = batch[0]?.route;
   return {
     kind: 'http',
