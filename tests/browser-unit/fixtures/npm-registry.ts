@@ -45,7 +45,9 @@ function workspace(dir: string) {
       path === 'probe.cjs' ||
       path === 'nested.cjs' ||
       path === 'audit.gz' ||
-      (path.startsWith('node_modules/') && /\.(?:js|cjs|mjs|json)$/.test(path))
+      path === 'package.json' ||
+      ((path.startsWith('lib/') || path.startsWith('node_modules/')) &&
+        /\.(?:js|cjs|mjs|json)$/.test(path))
     ) {
       files.set(path, readFileSync(join(dir, path)));
     }
@@ -69,6 +71,11 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     const url = req.url!;
     hits.push(url);
     res.setHeader('cache-control', 'no-store');
+    if (req.method === 'PUT' || url === '/-/v1/login') {
+      req.resume();
+      res.writeHead(403, { 'content-type': 'application/json' });
+      return res.end('{"error":"fixture"}');
+    }
     if (url === '/ms') {
       res.setHeader('etag', '"ms"');
       if (req.headers['if-none-match'] === '"ms"') res.writeHead(304);
@@ -87,6 +94,8 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       res.writeHead(200, { 'content-encoding': 'gzip', 'content-length': bytes.length });
       return res.end(bytes);
     }
+    if (url === '/npm.tgz') return res.end(readFileSync(join(archives, 'npm-11.21.3.tgz')));
+    if (url === '/no-content') return res.writeHead(204).end();
     if (url.endsWith('.tgz')) return res.end(archive);
     if (url.startsWith('/parallel/')) return res.end(`${url}:${req.headers['x-id']}`);
     if (url === '/redirect') res.writeHead(302, { location: '/followed' });
@@ -151,6 +160,23 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     const expected = read(stdout);
     expect(expected.tarball).toBe(archive.toString('base64'));
     expect(expected.conditional).toEqual([304, '"ms"', '']);
+    expect(expected.timeout).toBe('network timeout at: <origin>/stall');
+    expect(expected.object).toBe(200);
+    expect(expected.drain).toEqual(['declined', 200, 200]);
+    expect(expected.queueAbort).toEqual(['ABORT_ERR', 200, 200]);
+    expect(expected.pendingLookup).toBe('ECONNECTIONTIMEOUT');
+    expect(expected.positional).toBe('ERR_TLS_INVALID_PROTOCOL_VERSION');
+    expect(expected.slow).toBe(
+      createHash('sha512')
+        .update(readFileSync(join(archives, 'npm-11.21.3.tgz')))
+        .digest('base64'),
+    );
+    expect(expected.noContent).toEqual([204, '']);
+    expect(expected.head).toBe(200);
+    expect(expected.login).toContain(
+      '403 Forbidden - PUT <origin>/-/user/org.couchdb.user:fixture',
+    );
+    for (const key of ['legacy', 'web', 'publish']) expect(expected[key]).toBe(403);
     hits.length = 0;
     setDefaultCACertificates([...original, ca.certPem]);
     const route = createRegistryRoute({ mode: 'live', upstream });
@@ -162,6 +188,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     const local = await listen(proxy);
     const publicOrigin = 'https://registry.test';
     const leftPage: string[] = [];
+    const writes: string[] = [];
     page.context().on('request', (req) => {
       if (/\/(credentials|proxy|tls|lookup|moved)$/.test(req.url())) leftPage.push(req.url());
     });
@@ -171,6 +198,8 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     );
     await page.context().route('**/npm-registry/**', (r) => {
       const path = r.request().url().split('/npm-registry/')[1];
+      if (r.request().method() !== 'GET' && r.request().method() !== 'HEAD')
+        writes.push(`${r.request().method()} /${path}`);
       return r.continue({ url: `http://127.0.0.1:${local}/${path}` });
     });
     await serveSteps(page, () => new Map([['npm', { files }]]));
@@ -183,7 +212,13 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.cors).toBe('/cors');
     expect(expected.facts).toEqual([true, true, true]);
     expect(expected.redirect).toBe('/followed');
+    const refusal = (request: string) => `Not implemented: http.registry.credentials (${request})`;
     const declared: Record<string, unknown> = {
+      pendingLookup: 'request timeout',
+      legacy: ['http.registry.credentials', refusal('PUT /-/user/org.couchdb.user:fixture')],
+      web: ['http.registry.credentials', refusal('POST /-/v1/login')],
+      publish: ['http.registry.credentials', refusal('PUT /ms')],
+      login: `request to <origin>/-/user/org.couchdb.user:fixture failed, reason: ${refusal('PUT /-/user/org.couchdb.user:fixture')}`,
       reuse: [
         [200, false],
         [200, false],
@@ -238,6 +273,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       expect.soft(actual[key], key).toEqual(declared[key] ?? row);
     expect(leftPage).toEqual([]);
     expect(sent).toEqual([]);
+    expect(writes).toEqual(['POST /-/npm/v1/security/advisories/bulk']);
     expect(hits).not.toContain('/credentials');
     expect(hits).not.toContain('/proxy');
     expect(hits).not.toContain('/followed');

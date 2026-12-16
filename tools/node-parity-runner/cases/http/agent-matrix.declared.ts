@@ -63,6 +63,12 @@ function noPool(node: string): string {
 
 const RULES: readonly Rule[] = [
   {
+    match: /^request\/loopback\/create-connection\/queued-tls$/,
+    verdict: 'declared',
+    why: 'No in-browser TLS server. Each queued refusal reaches its own request.',
+    rifty: (node) => node.replaceAll('ECONNREFUSED', 'node:https.loopback'),
+  },
+  {
     match: /^request\/loopback\/proxy-owner\/(wrapped|inherited|getter|noHeaders)$/,
     verdict: 'declared',
     why: 'The request exposes the same proxy state. Only the proxy connection is refused.',

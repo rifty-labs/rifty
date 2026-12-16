@@ -6,5 +6,22 @@ require('npm-registry-fetch')(`${base}/nested`, { fetchRetries: 0 })
   .then((r) => r.text())
   .then((text) => {
     if (parentPort) parentPort.postMessage(text);
-    else console.log(text);
+    else {
+      console.log(text);
+      // An unassigned socket's idle timer cannot keep the child alive.
+      require('node:http')
+        .request({
+          host: 'pending.invalid',
+          timeout: 500,
+          lookup() {},
+          createConnection(options) {
+            const socket = require('node:net').connect(options);
+            socket.on('timeout', () => console.log('kept alive'));
+            throw Error('declined');
+          },
+        })
+        .on('error', (e) => {
+          if (e.message !== 'declined') throw e;
+        });
+    }
   });

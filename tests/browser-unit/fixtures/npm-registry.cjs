@@ -161,6 +161,162 @@ async function main() {
     (await registry(`${direct}/direct`, { fetchRetries: 0 })).text(),
   );
   await cell('cors', async () => (await registry(`${direct}/cors`, { fetchRetries: 0 })).text());
+  await cell('drain', async () => {
+    class Failed extends Agent {
+      connect(req, opts) {
+        if (req.path === '/fail') throw Error('declined');
+        return super.connect(req, opts);
+      }
+    }
+    const a = new Failed({ maxSockets: 1 });
+    const send = (path) =>
+      call(path, a).then(
+        ([code]) => code,
+        (e) => e.feature || e.code || e.message,
+      );
+    try {
+      return await Promise.all([send('/fail'), send('/two'), send('/three')]);
+    } finally {
+      a.destroy();
+    }
+  });
+  await cell('object', async () => {
+    const dest = new URL(base);
+    const a = new Agent();
+    try {
+      return await new Promise((resolve, reject) => {
+        https
+          .get(
+            { hostname: dest.hostname, port: dest.port || undefined, path: '/object', agent: a },
+            (r) => {
+              r.resume();
+              resolve(r.statusCode);
+            },
+          )
+          .on('error', reject);
+      });
+    } finally {
+      a.destroy();
+    }
+  });
+  await cell('queueAbort', async () => {
+    const a = new Agent({ maxSockets: 1 });
+    const ac = new AbortController();
+    try {
+      const send = (opts) =>
+        call('/queue', a, opts).then(
+          ([code]) => code,
+          (e) => e.code || e.feature,
+        );
+      const batch = [send({ signal: ac.signal }), send(), send()];
+      ac.abort();
+      return await Promise.all(batch);
+    } finally {
+      a.destroy();
+    }
+  });
+  await cell(
+    'positional',
+    () =>
+      new Promise((resolve, reject) => {
+        https
+          .get(
+            `${base}/positional`,
+            {
+              defaultPort: 443,
+              createConnection(o) {
+                return require('node:tls').connect(o.port, o.host, { minVersion: 'invalid' });
+              },
+            },
+            (r) => {
+              r.resume();
+              resolve(r.statusCode);
+            },
+          )
+          .on('error', (e) => resolve(e.code || e.feature || e.message));
+      }),
+  );
+  await cell('pendingLookup', async () => {
+    const a = new Agent({ dns: { lookup() {} }, timeouts: { connection: 200 } });
+    try {
+      return await new Promise((resolve, reject) => {
+        const q = https.get('https://pending.invalid/', { agent: a, timeout: 40 });
+        q.on('timeout', () => q.destroy(Error('request timeout')));
+        q.on('error', (e) => resolve(e.code || e.message));
+        q.on('response', (r) => {
+          r.resume();
+          reject(Error('unexpected response'));
+        });
+      });
+    } finally {
+      a.destroy();
+    }
+  });
+  await cell('noContent', async () => {
+    const response = await get('/no-content');
+    return [response.status, await response.text()];
+  });
+  await cell(
+    'slow',
+    () =>
+      new Promise((resolve, reject) => {
+        https
+          .get(`${base}/npm.tgz`, { agent }, (res) => {
+            const hash = require('node:crypto').createHash('sha512');
+            res.on('data', (chunk) => {
+              hash.update(chunk);
+              res.pause();
+              setImmediate(() => res.resume());
+            });
+            res.on('end', () => resolve(hash.digest('base64')));
+            res.on('error', reject);
+          })
+          .on('error', reject);
+      }),
+  );
+  await cell('head', async () => (await call('/ms', agent, { method: 'HEAD' }))[0]);
+  for (const [name, method, path] of [
+    ['legacy', 'PUT', '/-/user/org.couchdb.user:fixture'],
+    ['web', 'POST', '/-/v1/login'],
+    ['publish', 'PUT', '/ms'],
+  ]) {
+    await cell(name, async () => {
+      try {
+        return (await call(path, agent, { method }))[0];
+      } catch (e) {
+        return [e.feature, e.message];
+      }
+    });
+  }
+  await cell('login', async () => {
+    const Npm = require('./lib/npm.js');
+    const args = process.argv.splice(2);
+    const npm = new Npm({
+      argv: [
+        'login',
+        '--auth-type=legacy',
+        `--registry=${base}`,
+        '--fetch-retries=0',
+        '--logs-max=0',
+        `--userconfig=${__dirname}/blank.npmrc`,
+      ],
+    });
+    // Supply the two terminal answers at npm's proc-log input boundary.
+    const input = (level, resolve) => {
+      if (level === 'read') resolve('fixture');
+    };
+    try {
+      const loaded = await npm.load();
+      npm.unload();
+      process.on('input', input);
+      await npm.exec(loaded.command, loaded.args);
+    } catch (e) {
+      return e.message.replaceAll(base, '<origin>');
+    } finally {
+      process.off('input', input);
+      process.argv.push(...args);
+    }
+  });
   const custom = new Agent({
     dns: {
       lookup: (_host, opts, cb) =>
