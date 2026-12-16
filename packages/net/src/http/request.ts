@@ -147,7 +147,7 @@ export const demand = Symbol('bodyDemand');
 
 async function pipeBodyStream(
   body: ReadableStream<Uint8Array> | null,
-  target: Readable & { [demand]?: (() => void) | undefined },
+  target: IncomingMessage | IncomingMessageFromFetch,
   hooks: BodyHooks,
 ): Promise<void> {
   const onComplete = hooks.complete;
@@ -184,65 +184,75 @@ async function pipeBodyStream(
     return;
   }
   const reader = body.getReader();
-  let cancelled = false;
+  // A failed server pipeline detaches its socket so the handler can reply.
+  // Its message is closed, but the exchange still owns the rest of the upload.
+  const detached = (): boolean => target instanceof IncomingMessage && !target.socket;
+  let terminal: 'eof' | 'cancelled' | undefined;
   const onClose = (): void => {
-    if (cancelled) return;
-    cancelled = true;
     target[demand]?.();
-    // A failed transport may already have rejected the read. The message
-    // has its terminal error and must not fail again during cancellation.
+    if (terminal) return;
+    if (detached() && !hooks.signal?.aborted) {
+      hooks.signal?.addEventListener('abort', onClose, { once: true });
+      return;
+    }
+    terminal = 'cancelled';
     void reader.cancel().catch(() => {});
   };
   target.once('close', onClose);
-  // A completed body in the same read as its headers can reach EOF while
-  // _destroy is pending. The request's _dump() is already draining it.
+  // closed can precede delivery of the final read. Wake a parked push, but
+  // leave publication of EOF to the pump after it has processed those bytes.
   void reader.closed.then(
     () => {
-      if (
-        !cancelled &&
-        target.destroyed &&
-        target instanceof IncomingMessageFromFetch &&
-        target._dumped
-      ) {
+      if (terminal) return;
+      terminal = 'eof';
+      target[demand]?.();
+      // The client can already be destroying a dumped response when EOF wins.
+      if (target.destroyed && target instanceof IncomingMessageFromFetch && target._dumped)
         target.push(null);
-      }
     },
-    () => {},
+    () => {
+      // A paused upload sees a peer reset on its next read or reply. Other
+      // transport failures reach the pump through the rejected read.
+      if (!hooks.signal?.aborted) target[demand]?.();
+    },
   );
   try {
-    while (!target.destroyed) {
-      const { done, value } = await reader.read();
-      if (done || target.destroyed) break;
+    while (!terminal && (!target.destroyed || detached())) {
+      // After reset a read can still deliver queued bytes or EOF. Never
+      // await new network input from a peer that has already left.
+      const read = reader.read();
+      const result = hooks.signal?.aborted ? await Promise.race([read, undefined]) : await read;
+      if (!result) {
+        onClose();
+        throw responseAbortedError();
+      }
+      if (result.done) break;
+      const { value } = result;
       hooks.chunk?.();
-      // Push a `Buffer`, not the raw `Uint8Array`: Node delivers `IncomingMessage`
-      // body chunks as `Buffer`s, so the canonical `let b=''; res.on('data', c => b
-      // += c)` client idiom decodes utf8 — a bare `Uint8Array` would stringify to
-      // CSV byte values. `Buffer.from` over the chunk (a fresh per-read view) is safe.
-      if (target instanceof IncomingMessage && target._dumped) continue;
-      if (value && value.byteLength > 0 && !target.push(unpooledCopy(value)) && !target.destroyed) {
+      if (target.destroyed || target._dumped || !value?.byteLength) continue;
+      // A pending read can finish after destroy. Never start a second read
+      // just to discover whether a full buffer is the last one.
+      if (!target.push(unpooledCopy(value)) && !terminal && !target.destroyed) {
         await new Promise<void>((resolve) => {
           target[demand] = resolve;
         });
         target[demand] = undefined;
-        // read(n) asks for more before delivering its buffered bytes. Observe
-        // a paused peer's reset here, after that read has returned.
-        if (hooks.signal?.aborted) target.destroy(responseAbortedError());
       }
     }
-    // Either await (read or demand) can resume after destroy() but before
-    // 'close'. Cancel before finally detaches the listener and unlocks.
-    if (target.destroyed) {
+    if (terminal === 'cancelled') return;
+    if (target.destroyed && !detached()) {
       onClose();
       return;
     }
     onComplete();
-    target.push(null);
+    if (!target.destroyed) target.push(null);
   } catch (err) {
     if (!target.destroyed) {
       const failure = hooks.failure ? hooks.failure(err) : (err as Error);
       if (failure !== null) target.destroy(failure);
     }
   } finally {
+    hooks.signal?.removeEventListener('abort', onClose);
     target.off('close', onClose);
     reader.releaseLock();
   }
@@ -251,7 +261,7 @@ async function pipeBodyStream(
 export const abortResponse = Symbol('abortResponse');
 
 export class IncomingMessage extends Readable {
-  declare [abortResponse]?: () => void;
+  declare [abortResponse]?: (err: Error | null) => void;
 
   method: string;
   url: string;
@@ -281,7 +291,7 @@ export class IncomingMessage extends Readable {
   _destroy(err: Error | null, done: (error?: Error | null) => void): void {
     destroyIncoming(this, err, null, done);
     // pipeline's destroyer detaches the socket so its callback can still reply.
-    if (this.aborted && this.socket) this[abortResponse]?.();
+    if (this.aborted && this.socket) this[abortResponse]?.(err);
   }
   constructor(request: Request | IncomingMessageInit) {
     super({ objectMode: false });

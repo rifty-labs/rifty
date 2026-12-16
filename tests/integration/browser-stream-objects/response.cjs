@@ -312,6 +312,7 @@ async function delayedUpload() {
 }
 
 async function rejectUpload() {
+  let client;
   const rejected = new Promise((resolve, reject) => {
     serve = (res, req) => {
       const sink = new stream.Writable({
@@ -325,19 +326,35 @@ async function rejectUpload() {
         res.end('rejected');
       });
     };
-    const client = http
-      .request({ ...options('/'), agent: false, method: 'POST' }, (res) => {
-        client.end();
-        resolve(res);
-      })
-      .on('error', reject);
+    client = http.request({ ...options('/'), method: 'POST' }, resolve).on('error', reject);
     client.write('x');
   });
+  const next = probe('/next');
   const res = await rejected;
-  console.log(`FLOW rejected ${res.statusCode} ${await read(res)}`);
+  const digest = await read(res);
+  // The failing pipeline detached the request, not its transport.
+  if (!client.write('after')) throw Error('write stalled after rejection');
+  client.end();
+  await next;
+  console.log(`FLOW rejected ${res.statusCode} ${digest}`);
 }
 
-async function completeUpload(consume) {
+async function pausedReply() {
+  const body = Buffer.alloc(65536, 65);
+  serve = (res) => res.end(body);
+  const res = await get('/', true);
+  const next = probe('/next');
+  await probe();
+  await probe();
+  if (!res.complete || res.readableEnded || res.readableLength !== body.length)
+    throw Error('missing paused reply EOF');
+  if ((await read(res)) !== createHash('sha256').update(body).digest('hex'))
+    throw Error('paused bytes');
+  await next;
+  console.log('FLOW paused reply');
+}
+
+async function completeUpload(consume, size = 1, split = false, chunked = false) {
   const events = [];
   let req;
   const closed = new Promise((resolve) => {
@@ -358,18 +375,74 @@ async function completeUpload(consume) {
       } else req.pause();
     };
   });
-  const client = http.request({ ...options('/'), method: 'POST' }, (res) => res.resume());
+  const headers = chunked ? { 'Transfer-Encoding': 'chunked' } : { 'Content-Length': size };
+  const client = http.request({ ...options('/'), method: 'POST', headers }, (res) => res.resume());
   client.on('error', (err) => {
     if (consume || err.code !== 'ECONNRESET') throw err;
   });
-  client.end('x');
+  // Only the last push reaches the water mark, even for 65537 bytes.
+  if (split) {
+    client.write(Buffer.alloc(16384));
+    client.write(Buffer.alloc(16384));
+  }
+  client.end(Buffer.alloc(size - (split ? 32768 : 0)));
   await probe();
   await probe();
-  if (!req.complete) throw Error('incomplete upload');
+  if (!req.complete || (!consume && (req.readableEnded || req.readableLength !== size)))
+    throw Error(`incomplete upload ${size} ${split} ${chunked}`);
   if (!consume) client.destroy();
   await closed;
   await probe('/next');
-  console.log(`FLOW complete ${consume} ${events.join()}`);
+  console.log(`FLOW complete ${consume} ${size} ${split} ${chunked} ${events.join()}`);
+}
+
+// The sender closes the upload while a full push blocks the last byte.
+// Losing the peer afterwards does not remove bytes already in the transport.
+async function heldSuffix() {
+  let req;
+  const events = [];
+  const closed = new Promise((resolve) => {
+    serve = (res, msg) => {
+      req = msg.pause();
+      req.on('aborted', () => events.push('aborted'));
+      req.on('error', (err) => events.push(err.code));
+      req.on('end', () => events.push('end'));
+      req.on('close', () => events.push('close'));
+      res.on('close', () => {
+        events.push('response-close');
+        resolve();
+      });
+    };
+  });
+  const client = http.request({
+    ...options('/'),
+    method: 'POST',
+    headers: { 'Content-Length': 65537 },
+  });
+  client.on('error', (err) => {
+    if (err.code !== 'ECONNRESET') throw err;
+  });
+  client.write(Buffer.alloc(65536, 65));
+  await probe();
+  await probe();
+  if (req.readableLength !== 65536) throw Error('upload not parked');
+  const finished = new Promise((resolve) => client.once('finish', resolve));
+  client.end('!');
+  await finished;
+  await probe();
+  const gone = new Promise((resolve) => client.once('close', resolve));
+  client.destroy();
+  await gone;
+  await probe('/next');
+  if (req.complete || events.length) throw Error('read ahead on paused upload');
+  const parts = [];
+  req.on('data', (chunk) => parts.push(chunk));
+  req.resume();
+  await closed;
+  await probe();
+  if (!Buffer.concat(parts).equals(Buffer.concat([Buffer.alloc(65536, 65), Buffer.from('!')])))
+    throw Error('missing queued upload suffix');
+  console.log(`FLOW suffix ${req.complete} ${events.join()}`);
 }
 
 async function interrupt(side) {
@@ -452,6 +525,13 @@ server.listen(0, '127.0.0.1', async () => {
     await rejectUpload();
     await completeUpload(false);
     await completeUpload(true);
+    for (const size of [65535, 65536, 65537]) {
+      for (const split of [false, true]) {
+        for (const chunked of [false, true]) await completeUpload(false, size, split, chunked);
+      }
+    }
+    await pausedReply();
+    await heldSuffix();
     await disconnect();
     await earlyEnd(false);
     await earlyEnd(true);

@@ -64,6 +64,24 @@ Node can accept an initial write into the kernel before discovering the reset
 (64 KiB succeeded on Linux). Both fail a longer pipeline with
 `ERR_STREAM_PREMATURE_CLOSE` (see `response.cjs`, parked upload).
 
+Paused upload boundary (2026-12-16, Node v24.16.0 loopback). A handler
+pauses an unanswered POST. The client writes four 16 KiB chunks, ends
+with one more byte in the same turn, then disconnects while paused.
+Both Content-Length 65537 and chunked gave the same result.
+
+| Before resume | Node | rifty (also main 650a7269c) |
+|---|---|---|
+| Buffered bytes and `req.complete` | 65537, true | 65536, false |
+| Server on client disconnect | `aborted`, response `close`, request `error ECONNRESET`, request `close` | no `aborted` or `close` on request or response |
+
+The last byte is still queued in the web stream. A speculative read could
+take an arbitrarily large next chunk. With the suffix sent after the first
+65536 bytes have filled the buffer, both runtimes wait for demand and
+then deliver every byte (`response.cjs`, `heldSuffix`). With all bytes in
+the message, both observe disconnect during pause. On a 65535-byte POST
+the client error preceded server `aborted` on Node and followed it here.
+The event order within each endpoint agrees.
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing

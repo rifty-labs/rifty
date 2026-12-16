@@ -137,7 +137,7 @@ export const httpMatrix = {
     [
       '`ServerResponse.write` and response flow',
       '⚠️',
-      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket.",
+      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket. If a paused upload fills the buffer with a final byte still queued, `req.complete` stays false. The server can miss `'aborted'` and `'close'` during the pause when Node has already read that byte. See `net/http-objects-stream-lifecycle`.",
     ],
     [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',

@@ -90,15 +90,18 @@ export class ServerResponse extends EventEmitter {
     this.noBody = request.method === 'HEAD';
     const signal = request.signal;
     this.#exchange = { req, signal };
-    req[abortResponse] = () => (signal.aborted ? this.#disconnect() : this.#reset('request'));
+    req[abortResponse] = (err) =>
+      signal.aborted ? this.#disconnect() : this.#reset('request', err ?? undefined);
     const disconnect = (): void => {
       // A parked upload observes the reset at its next read or reply.
-      if (!req[demand] || this.headersSent) this.#disconnect();
+      if (req[demand] && !this.headersSent) req.once('close', this.#disconnect);
+      else this.#disconnect();
     };
     const dump = (): void => dumpUnreadRequest(req);
     this.once('finish', dump);
     this.detach = () => {
       signal.removeEventListener('abort', disconnect);
+      req.removeListener('close', this.#disconnect);
       this.removeListener('finish', dump);
       delete req[abortResponse];
       this.#exchange = undefined;
@@ -249,8 +252,13 @@ export class ServerResponse extends EventEmitter {
    * throw. Called automatically on first `write` or on `end`.
    */
   flushHeaders(): void {
+    this.#flushHeaders();
+  }
+
+  #flushHeaders(writeCallback?: WriteCallback): void {
     if (this._headersSent || this.destroyed) return;
     if (this.#exchange?.signal.aborted) {
+      if (writeCallback) deferTick(() => writeCallback(connectionReset()));
       this.#disconnect();
       return;
     }
@@ -303,11 +311,8 @@ export class ServerResponse extends EventEmitter {
       this.writeError(done);
       return false;
     }
-    this.flushHeaders();
-    if (this.destroyed) {
-      if (done) deferTick(() => done(connectionReset()));
-      return false;
-    }
+    this.#flushHeaders(done);
+    if (this.destroyed) return false;
     if (this.noBody) {
       if (done) deferTick(() => done());
       return true;
@@ -415,8 +420,7 @@ export class ServerResponse extends EventEmitter {
     return this;
   }
 
-  // A server destroy resets the exchange. On client disconnect the upload
-  // observes its own transport error when the handler resumes reading.
+  // On explicit server destroy, close the initiating side first.
   #reset(from: 'request' | 'response' | 'client', error?: Error): void {
     if (this._destroyed) return;
     this._destroyed = true;

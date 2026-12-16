@@ -357,6 +357,141 @@ describe('server teardown with a parked upload', () => {
     await import('../../packages/runtime-js/src/builtins/index.ts');
     net = await import('../../packages/net/src/index.ts');
   });
+  it.each(['client', 'request'])(
+    'fails the pending write before close on %s reset',
+    async (side) => {
+      const events: unknown[] = [];
+      const abort = new AbortController();
+      const boom = new Error('boom');
+      let stop!: () => void;
+      const server = net.createHttpServer((req, res) => {
+        req.pause();
+        req.on('error', () => {});
+        res.once('close', () => events.push('close'));
+        stop = () => {
+          if (side === 'client') abort.abort();
+          expect(
+            res.write(new Uint8Array(65536), (err) => {
+              events.push([res.closed, err === boom ? boom : (err as NodeJS.ErrnoException)?.code]);
+            }),
+          ).toBe(false);
+          if (side === 'request') req.destroy(boom);
+        };
+      });
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      try {
+        const request = new Request('http://localhost/', {
+          method: 'POST',
+          body: new ReadableStream({
+            start(c) {
+              c.enqueue(new Uint8Array(65536));
+            },
+          }),
+          signal: abort.signal,
+          duplex: 'half',
+        } as RequestInit);
+        const result = net.dispatchToPort(server.address()!.port, request).catch((e: unknown) => e);
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        stop();
+        await result;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(events).toEqual([[false, side === 'request' ? boom : 'ECONNRESET'], 'close']);
+      } finally {
+        server.close();
+      }
+    },
+  );
+
+  it('cancels the detached upload reader only when the transport disconnects', async () => {
+    const { pipeline, Writable } = await import('../../packages/io/src/index.ts');
+    const server = net.createHttpServer((req, res) => {
+      pipeline(
+        req,
+        new Writable({
+          write(_c, _enc, cb) {
+            cb(Error('denied'));
+          },
+        }),
+        (err) => {
+          res.statusCode = err ? 413 : 200;
+          res.end();
+        },
+      );
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    try {
+      const abort = new AbortController();
+      let cancelled = 0;
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(Uint8Array.of(42));
+        },
+        cancel() {
+          cancelled++;
+        },
+      });
+      const request = new Request('http://localhost/', {
+        method: 'POST',
+        body,
+        duplex: 'half',
+        signal: abort.signal,
+      } as RequestInit);
+      const result = await net.dispatchToPort(server.address()!.port, request);
+      expect(result.status).toBe(413);
+      await result.text();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect([cancelled, body.locked]).toEqual([0, true]);
+      abort.abort();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect([cancelled, body.locked]).toEqual([1, false]);
+    } finally {
+      server.close();
+    }
+  });
+
+  it('leaves a queued suffix behind a full push until demand, then publishes EOF', async () => {
+    let incoming!: InstanceType<typeof net.IncomingMessage>;
+    let reply!: () => void;
+    const server = net.createHttpServer((req, res) => {
+      incoming = req.pause();
+      reply = () => res.end('ok');
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    try {
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          for (let i = 0; i < 4; i++) c.enqueue(new Uint8Array(16384));
+          c.enqueue(Uint8Array.of(42));
+          c.close();
+        },
+      });
+      const request = new Request('http://localhost/', {
+        method: 'POST',
+        body,
+        duplex: 'half',
+      } as RequestInit);
+      const result = net.dispatchToPort(server.address()!.port, request);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect([incoming.readableLength, incoming.complete, body.locked]).toEqual([
+        65536,
+        false,
+        true,
+      ]);
+      expect(incoming.read(1)).toHaveLength(1);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect([incoming.readableLength, incoming.complete, body.locked]).toEqual([
+        65536,
+        true,
+        false,
+      ]);
+      expect((incoming.read() as Uint8Array).at(-1)).toBe(42);
+      reply();
+      expect(await (await result).text()).toBe('ok');
+    } finally {
+      server.close();
+    }
+  });
+
   it.each(['request', 'response', 'client'])(
     'destroying the %s resets both sides and unlocks the reader',
     async (side) => {
