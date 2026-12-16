@@ -49,7 +49,10 @@ export const STACK_HOOK_OWNER = Symbol.for('rifty.runtime-js.error-stack-hook.v1
 
 /** An agent's lookup delegated this name to the browser-only resolver. */
 export class LookupUnavailable extends NotImplementedError {
-  constructor(readonly host: string) {
+  readonly host: string;
+
+  constructor(host: string) {
     super(`dns.lookup('${host}')`);
+    this.host = host;
   }
 }
