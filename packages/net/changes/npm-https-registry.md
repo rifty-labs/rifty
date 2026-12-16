@@ -1,1 +1,1 @@
-- Carry agent-owned connections to the HTTP request target over fetch. Honor standalone createConnection. External connections require the request options and original destination. Keep sockets connecting during custom DNS. Limit mapped requests to GET, HEAD and audit POST.
+- Carry agent-owned connections to the HTTP request target over fetch. Honor standalone createConnection. External connections require the request options and original destination. Require synchronous delegation to dns.lookup for fetch. Limit mapped requests to GET, HEAD and audit POST.

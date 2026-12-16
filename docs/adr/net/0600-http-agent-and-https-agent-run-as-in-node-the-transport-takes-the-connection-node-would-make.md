@@ -132,10 +132,10 @@ A symbol on the options preserves the target across spreads and promise jobs.
 Positional or freshly built options have no external target. A local HTTP
 registration can still accept them. npm can pass failed options to a new waiter.
 Validate at connect, then assign the unused socket once at `onSocket` after
-checking scheme, host and port. The socket reports lookup errors even before
-assignment. A synchronous call to the built-in resolver for that name delegates
-DNS to fetch. Otherwise the socket stays connecting. A late delegation needs
-an assigned request. An address cannot be honoured.
+checking scheme, host and port. Fetch resolves names. Invoke a lookup once.
+It must call the built-in resolver synchronously for that name, as npm does.
+Ignore callback results. Propagate a thrown error. Otherwise refuse a custom
+resolver with `http.Agent.lookup` before creating a socket.
 The HTTPS frame covers agent resolution and socket creation (agent-base).
 No handshake event or TLS peer facts. No raw writes.
 

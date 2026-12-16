@@ -18,7 +18,7 @@
  * `runtime-js/src/builtins/{events,buffer,stream}.ts`).
  */
 
-export { NotImplementedError, LookupUnavailable } from './errors.ts';
+export { NotImplementedError } from './errors.ts';
 export {
   EventEmitter,
   captureEventEmitterListenerScope,

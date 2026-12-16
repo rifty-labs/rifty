@@ -169,6 +169,7 @@ export class ClientRequest extends EventEmitter {
   readonly protocol: string;
   /** Each request gets a fresh transport view; none is reused. */
   reusedSocket = false;
+  /** Own only when a constructed Agent carries the request. */
   declare agent: Agent | undefined;
   aborted = false;
   destroyed = false;
@@ -196,7 +197,9 @@ export class ClientRequest extends EventEmitter {
   #wirePath = '';
   #removedConnection: boolean;
   readonly #transport: ClientTransport;
+  /** The transport exchange minted for this request (an agent's `createSocket`). */
   #minted: ClientSocket | null = null;
+  /** The connection the agent created speaks TLS: the transport's scheme (not the URL's). */
   #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
@@ -309,13 +312,13 @@ export class ClientRequest extends EventEmitter {
     if (socket instanceof DirectSocket) {
       const local = this.protocol === 'http:' && isLoopbackHost(this.host);
       if (local && !this.#minted && !socket.used && !socket.destroyed) return;
-    } else if (socket instanceof ClientSocket) {
-      if (socket === this.#minted) return;
-      if (!this.#minted) return socket.assignmentError(transportExchange.get(this)!);
-    }
+    } else if (socket && socket === this.#minted) return;
+    else if (socket instanceof ClientSocket && !this.#minted)
+      return socket.assignmentError(transportExchange.get(this)!);
     return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
 
+  /** `_http_client.js:968`: accept a direct connection once, at assignment. */
   onSocket(socket: unknown, err?: unknown): void {
     if (!err) {
       if (socket instanceof DirectSocket && socket === this.#minted) return;
@@ -537,12 +540,12 @@ export class ClientRequest extends EventEmitter {
   _flush(): void {
     const socket = this.socket;
     if (!socket?.writable) return;
-    if (socket.connecting) return void socket.once('connect', () => this._flush());
     const output = this.outputData;
     this.outputData = [];
     this.#outputHeld = false;
     for (const { callback } of output) if (callback) this.#toSocket(callback);
     this.#connect(socket);
+    this.#startDispatch();
   }
 
   /** The socket's write completion: once it has connected. */
@@ -571,7 +574,6 @@ export class ClientRequest extends EventEmitter {
       socket.off('close', onClose);
       for (const callback of take()) callback();
     });
-    this.#startDispatch();
   }
 
   /** `_http_client.js:501` */
@@ -595,6 +597,7 @@ export class ClientRequest extends EventEmitter {
     return this;
   }
 
+  /** `_http_client.js:1084` */
   clearTimeout(cb?: () => void): void {
     this.setTimeout(0, cb);
   }
@@ -605,12 +608,8 @@ export class ClientRequest extends EventEmitter {
     listenSocketTimeout(this);
     const ms = timerDuration(msecs, 'msecs');
     if (callback) this.once('timeout', callback);
-    const arm = (s: ClientSocket) => {
-      if (s.connecting) this.#toSocket(() => s.setTimeout(ms));
-      else s.setTimeout(ms);
-    };
-    if (this.socket) arm(this.socket);
-    else this.once('socket', (s) => arm(s as ClientSocket));
+    if (this.socket) this.socket.setTimeout(ms);
+    else this.once('socket', (socket) => (socket as ClientSocket).setTimeout(ms));
     return this;
   }
 
@@ -629,6 +628,7 @@ export class ClientRequest extends EventEmitter {
     this.#headers.sent = true;
   }
 
+  /** `_http_outgoing.js:484`: a request says whether its connection stays. */
   #withConnection(wire: [string, string][]): [string, string][] {
     if (!this.#removedConnection && !wire.some(([name]) => name.toLowerCase() === 'connection'))
       wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
@@ -705,7 +705,7 @@ export class ClientRequest extends EventEmitter {
   /** The exchange starts once the socket is assigned and the head is rendered. */
   #startDispatch(): void {
     const socket = this.socket;
-    if (this.#dispatchStarted || !socket || socket.connecting || !this.#wire) return;
+    if (this.#dispatchStarted || socket === null || this.#wire === null) return;
     this.#dispatchStarted = true;
     void this.#dispatch(socket);
   }

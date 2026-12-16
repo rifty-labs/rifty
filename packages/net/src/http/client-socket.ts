@@ -11,16 +11,13 @@
 import {
   Duplex,
   type EventEmitter,
-  LookupUnavailable,
   NotImplementedError,
   deferTask,
-  delegatesDns,
   loadBuiltin,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
 import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
-import type { ClientRequest } from './client-request.ts';
 import { ConnectRefusal } from './connect-options.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -127,51 +124,29 @@ interface Target {
 export class ClientSocket extends HttpSocketStream {
   readonly #target: Target | undefined;
 
-  constructor(target?: Target, lookup?: unknown) {
+  constructor(target?: Target) {
     const options = { allowHalfOpen: true, emitClose: false };
     super(options);
     this.#target = target;
-    if (!target || typeof lookup !== 'function') return;
-    const { host } = target;
-    this.connecting = !delegatesDns(host, () => {
-      lookup(host, { family: 0, hints: 32, all: true }, (err?: Error) => {
-        // Agent-base assigns in a promise job. Even a sync failure follows it.
-        loopTask(() => {
-          if (this.destroyed || !this.connecting) return;
-          if (err instanceof LookupUnavailable && err.host === host) {
-            if (!this._httpMessage)
-              return void this.destroy(
-                new ConnectRefusal('http.Agent.lookup', 'delegate to dns.lookup synchronously'),
-              );
-            this.connecting = false;
-            return (this._httpMessage as ClientRequest)._flush();
-          }
-          if (err) this.emit('lookup', err, undefined, undefined, host);
-          this.destroy(
-            err || new ConnectRefusal('http.Agent.lookup', 'fetch cannot select an address'),
-          );
-        });
-      });
-    });
   }
 
   // Agent-owned sockets can be handed to another waiter for the same target.
   assignmentError(target: Target): Error | undefined {
     if (
       this.used ||
+      this.destroyed ||
       this.#target?.protocol !== target.protocol ||
       this.#target.host !== target.host ||
       this.#target.port !== target.port
     )
       return socketRefusal('onSocket', 'expected an unused socket for this request');
-    // A resolver can fail while the agent is still handing off the socket.
-    if (this.destroyed) return this.#error ?? socketRefusal('onSocket', 'socket already closed');
   }
 
   readonly remoteAddress: string | undefined = undefined;
   readonly remotePort: number | undefined = undefined;
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
+  /** Only a registered local HTTP handler can report a connect event. */
   connecting = false;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
@@ -291,9 +266,7 @@ export class ClientSocket extends HttpSocketStream {
 
 /** No handshake is observable on the exchange. The browser verifies TLS at fetch. */
 export class TlsExchange extends ClientSocket {
-  get secureConnecting(): boolean {
-    return this.connecting;
-  }
+  readonly secureConnecting = false;
   get authorized(): never {
     throw new NotImplementedError('tls.TLSSocket.authorized');
   }

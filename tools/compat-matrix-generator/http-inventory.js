@@ -167,7 +167,7 @@ export const httpMatrix = {
     [
       'Agent DNS on fetch',
       '⚠️',
-      'IP literals skip lookup. Calling built-in `dns.lookup` for the same host during the wrapper call delegates DNS to fetch. Other lookups keep the socket connecting, including npm’s connection timeout. A late delegation can continue on an assigned socket. If an agent still waits for connect, or lookup returns an address, the socket fails with `http.Agent.lookup`. Resolver errors reach the socket even before assignment. An inline failure gets a later loop turn, so cancellation can win. No fetch handshake event. See `net/http-agent-connect-intent`.',
+      'IP literals skip lookup. A wrapper must call built-in `dns.lookup` for the same host synchronously, as npm does. Fetch resolves the name. Callback results are ignored, including address filters. A lookup that throws keeps its error. Other resolvers (e.g. cacheable-lookup returning a cached address or delegating later) fail at connect with `http.Agent.lookup`. No handshake event or npm connection timer on fetch. npm’s response timeout still applies. See `net/http-agent-connect-intent`.',
     ],
     [
       'TLS observations and overrides on fetch',

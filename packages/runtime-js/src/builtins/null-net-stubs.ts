@@ -8,7 +8,6 @@
  * `node:zlib` is a real web-compression-backed subset in `./zlib.ts` (ADR-0159).
  */
 import {
-  LookupUnavailable,
   NotImplementedError,
   admitPool,
   admitTick,
@@ -222,7 +221,7 @@ function lookupLocal(hostname: string): { address: string; family: number } {
   if (hostname === '::1') {
     return { address: '::1', family: 6 };
   }
-  throw new LookupUnavailable(hostname);
+  throw new NotImplementedError(`dns.lookup('${hostname}')`);
 }
 
 /** Node asks nobody: an address, or no name (here a gap, called back as ever). */

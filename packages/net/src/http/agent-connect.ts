@@ -1,4 +1,4 @@
-import { deferTick } from '@riftydev/io';
+import { deferTick, delegatesDns } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
 import { localServer } from '../port-registrations.ts';
 import type { AgentInstance, AgentRequest } from './agent.ts';
@@ -74,8 +74,17 @@ export function connectHttp(options: Options, tls: boolean): ClientSocket {
   if (tls && isLoopbackHost(target.host))
     throw new ConnectRefusal('node:https.loopback', 'no in-browser TLS server');
   const { host, port, protocol } = target;
+  // Fetch owns resolution. Callback results cannot select its peer.
+  if (
+    lookup &&
+    !delegatesDns(host, () => lookup(host, { family: 0, hints: 32, all: true }, () => {}))
+  )
+    throw new ConnectRefusal(
+      'http.Agent.lookup',
+      'browser fetch resolves names, a lookup must delegate to dns.lookup synchronously',
+    );
   const Socket = tls ? TlsExchange : ClientSocket;
-  const socket = new Socket({ host, port, protocol }, lookup);
+  const socket = new Socket({ host, port, protocol });
   if (opts.timeout) socket.setTimeout(opts.timeout);
   return socket;
 }

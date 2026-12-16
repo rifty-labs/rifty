@@ -15,13 +15,25 @@ need assignment before dispatch. A socket assigned independently works, even
 with a timing listener. An agent assigning only from `socket.once('connect', …)`
 can hang. No TLS handshake is exposed to a `secureConnect` listener either.
 A deferred call to base createConnection outside createSocket refuses.
-Synchronous delegation to the built-in resolver lets fetch own the name.
-A program’s own lookup keeps the socket connecting and npm’s connection
-timeout active. Returning an address fails with `http.Agent.lookup`. Delegating
-later while the agent still waits for connect fails with the same feature.
-An assigned request can still delegate later. An inline lookup error gets
-a later loop turn for promise-based agents. Immediate cancellation can win.
-See `tools/node-parity-runner/cases/http/agent-lookup.test.ts`.
+Fetch resolves names. A wrapper must call built-in `dns.lookup` synchronously
+for the same host. Callback results are ignored. A program’s own resolver
+(cacheable-lookup, address filters) needs control of the peer. Without that
+delegation, connect refuses with `http.Agent.lookup`. A thrown error propagates.
+
+## Resolver acceptance
+
+Match live Node in `tools/node-parity-runner/cases/http/agent-lookup.test.ts`:
+
+- Late failure after immediate abort with npm keep-alive reaches the request
+  once, then close. No uncaught socket error.
+- Inline failure through agent-base follows socket assignment, then close.
+- Handoff with a keep-alive agent or standalone factory: writes before and
+  after assignment complete once with `ERR_SOCKET_CLOSED_BEFORE_CONNECTION`
+  after lookup failure or destroy. Clearing a timeout on connect keeps it off.
+- Exercise all four owners across cancellation, timeout, address, failure
+  and delayed delegation. Verify the chosen peer and address filtering.
+
+## Connection limits
 
 Direct agents that carry their request options through connect can use fetch
 (Chromium npm registry table). A spread or Object.assign preserves the
