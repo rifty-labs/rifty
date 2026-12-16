@@ -45,6 +45,7 @@ import {
   type KernelProcessSpec,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
+  isExitingLeaf,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
@@ -437,7 +438,7 @@ export function runEntryLifecycle(
  * `self.close()`. Everything else (a run-to-completion process, or a `serve`
  * entry that THREW during setup — including `process.exit` →
  * `RIFTY_PROCESS_EXIT`) posts the exit message, closes the stdio ports, and
- * closes the realm, exactly as before.
+ * ends the realm. A managed leaf can leave physical shutdown to its parent.
  *
  * Pure + exported so the serve/reap decision is unit-testable without a Worker
  * realm (the full SAB `onMessage` path still needs COI). Replaces the
@@ -470,6 +471,10 @@ export function finalizeWorkerEntry(
     }
   }
   closeWorkerPorts(spec.stdio);
+  // ADR-0548: self-close can queue a termination notice just as the parent
+  // exits. Park only after the terminal cut and handoff. A former parent
+  // must keep processing its own nested Workers' notices.
+  if (firstError === undefined && spec.serve && isExitingLeaf()) awaitWorkerTermination();
   try {
     target.close();
   } catch (error) {

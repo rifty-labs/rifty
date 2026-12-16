@@ -79,3 +79,12 @@ nested Worker ended shortly before its process's end begins». Class kill: the t
 
 Dedup: no backlog item, goal map, trap or declined concept covered the drop
 before ADR-0548; this records only what ADR-0548 leaves.
+
+2026-12-16 (#825, ADR-0548): an exiting leaf of a managed `serve` program parks after
+the terminal handoff. Unmodified `spawn-sync-inherit` shell-pump, alternate 20 each
+against 3c00337aa: main retained 10, parked 0. Chromium 148, production, 20 parent
+exits 1.9–2.1 s after child close: 0 retained. Work starting at 1.9 s and blocking
+260 ms before exit: 0/20. The physical end remains asynchronous. A parent shutting
+down across that notice, a child killed before its own exit, or a child which has
+itself created a Worker can still hit the drop. A former parent must process its own
+notices even with an empty process table. No-COI uses its own constructor and cleanup.

@@ -306,6 +306,11 @@ export function markRealmExiting(exiting: boolean): void {
   realmExit().mark(exiting);
 }
 
+/** Only a process whose parent will terminate it sets the exit mark (ADR-0548). */
+export function isExitingLeaf(): boolean {
+  return !hasSpawnedWorker() && realmExit().exiting();
+}
+
 /** {@link markRealmExiting} holds: release, and call `end` again if the exit is called off. */
 export function releaseIfRealmExiting(release: () => void, end: () => void): boolean {
   const exit = realmExit();

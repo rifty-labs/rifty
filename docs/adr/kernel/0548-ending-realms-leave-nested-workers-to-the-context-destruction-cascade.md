@@ -97,3 +97,29 @@ ended ~60–110 ms later. Vite 8.4.1, local: 15 of 52 builds kept the `vite` rea
   `worker-end-at-process-exit.fault` called-off row (parked threads and a parked `fork` child killed
   with `kill()` end while the process lives on), node-file
   `worker-threads-terminate-in-exit-listener-*` (the released Worker writes, prints and posts nothing).
+
+## Correction — 2026-12-16 (a leaf's own end, #825)
+
+A child can finish before its caller begins exiting. Its native `close()` then races the
+caller's shutdown even if the parent defers `terminate()`. Reproduced with plain
+`spawn` → `'close'` → `exit()`, and with the empty stderr then stdout callbacks npm
+11.21.3 uses before exit. A pending stdin write is unnecessary.
+
+- At the end of a `serve` entry with the process exit mark, a realm that never created
+  a Worker parks in `awaitWorkerTermination` instead of self-closing. Only after the
+  output cut, exit handoff and port closes. A failed handoff still self-closes.
+  The parent already calls `terminate()` or has committed to the cascade. No timer,
+  later guest task or extra acknowledgement. ADR-0144's pre-entry failures still close.
+- The Workbench owns persistence and its lock. Node children use synchronous RPC.
+  A local fd holds a path and offset. Input disposal, child settlement and the output
+  drain stay in the parent. Physical shutdown is outside `'close'` and `run.close()`.
+- Chromium 148 forcibly ends a parked thread about 2 s later. In a production burst
+  of 50 sequential children, peak new Workers 2 → 10, renderer RSS 572 → 658 MiB.
+  Waiting 50 ms to terminate a released child instead let it broadcast after close
+  (3/3), despite cut stdio.
+- Never park a former parent. The end of its last child proves nothing about the
+  queued notice. A parent ending as Chromium forcibly retires a leaf can still
+  meet the drop. See `backlog/kernel/nested-worker-notice-drop-residuals`.
+- Proof: `worker-end-at-process-exit.fault` (busy close retained the caller on main,
+  no delayed broadcast to a live caller), `spawn-sync-inherit` unchanged (alternating
+  20 each: `shell-pump` retained 10 on main, 0 parked).
