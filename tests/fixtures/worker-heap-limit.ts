@@ -1,12 +1,16 @@
 import { getHeapStatistics } from 'node:v8';
 import { type Page, expect } from '@playwright/test';
 
-export const HEAP_GUEST = `
+export const HEAP_FIELDS = `
 const stats = require('node:v8').getHeapStatistics();
 const fields = Object.keys(stats).map(key => {
   try { return [key, stats[key]]; }
   catch (error) { return [key, error.name, error.feature]; }
 });
+module.exports = fields;
+`;
+
+export const HEAP_GUEST = `${HEAP_FIELDS}
 console.log(JSON.stringify(fields));
 const depth = Number(process.argv[2] || 0);
 if (depth < 2) {
@@ -32,12 +36,19 @@ export async function pageLimit(
   return limit;
 }
 
+export function expectedFields(limit: number | undefined, realm: 'page' | 'worker') {
+  return Object.keys(getHeapStatistics()).map((key) => {
+    if (limit !== undefined) {
+      if (key === 'heap_size_limit') return [key, limit];
+      if (realm === 'page' && (key === 'total_heap_size' || key === 'used_heap_size'))
+        return [key, expect.any(Number)];
+    }
+    return [key, 'NotImplementedError', `v8.getHeapStatistics.${key}`];
+  });
+}
+
 export function expectWorkerHeaps(output: string, limit: number | undefined): void {
-  const fields = Object.keys(getHeapStatistics()).map((key) =>
-    key === 'heap_size_limit' && limit !== undefined
-      ? [key, limit]
-      : [key, 'NotImplementedError', `v8.getHeapStatistics.${key}`],
-  );
+  const fields = expectedFields(limit, 'worker');
   expect(
     output
       .trim()

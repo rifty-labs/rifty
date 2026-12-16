@@ -1,5 +1,11 @@
 import { expect, test } from '@playwright/test';
-import { HEAP_GUEST, expectWorkerHeaps, pageLimit } from '../fixtures/worker-heap-limit.ts';
+import {
+  HEAP_FIELDS,
+  HEAP_GUEST,
+  expectWorkerHeaps,
+  expectedFields,
+  pageLimit,
+} from '../fixtures/worker-heap-limit.ts';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
 // Exercise the precise reading here and the default (possibly rounded) one in the SDK.
@@ -12,22 +18,18 @@ for (const absent of [false, true]) {
     await gotoHarness(page);
     const limit = await pageLimit(page, absent);
     const inPage = await page.evaluate(
-      async (root) => {
+      async ({ root, source }) => {
         const { createModuleLoader } = await import(
           `/@fs${root}/packages/runtime-js/src/module-loader/index.ts`
         );
         const { MemoryFsSync } = await import(`/@fs${root}/packages/vfs/src/internal/index.ts`);
-        const stats = createModuleLoader(new MemoryFsSync()).require('node:v8').getHeapStatistics();
-        try {
-          return stats.heap_size_limit;
-        } catch (error) {
-          if (!(error instanceof Error) || error.name !== 'NotImplementedError') throw error;
-          return Reflect.get(error, 'feature');
-        }
+        const fs = new MemoryFsSync();
+        fs.loadFixture({ '/heap.cjs': source });
+        return createModuleLoader(fs).require('/heap.cjs');
       },
-      process.cwd().replaceAll('\\', '/'),
+      { root: process.cwd().replaceAll('\\', '/'), source: HEAP_FIELDS },
     );
-    expect(inPage).toBe(limit ?? 'v8.getHeapStatistics.heap_size_limit');
+    expect(inPage).toEqual(expectedFields(limit, 'page'));
     await bootOwner(page, {
       workspaceId: 'worker-heap-limit',
       template: 'hidden-empty',
