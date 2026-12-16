@@ -1,5 +1,6 @@
 /** Root bindings for host-side kernel and net consumers. The isolate selects its own module. */
 import { NotImplementedError } from '../errors.ts';
+import { primordials } from '../primordials/node-primordials.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
 import { coreBindings, createNodeStreamCore } from './node/index.ts';
@@ -81,6 +82,15 @@ interface Files {
   fileURLToPath(url: URL | string): string;
 }
 
+// Node exposes these names even when a bundler has renamed the bindings.
+// Set them once per core so a guest's subsequent redefinition survives.
+function preserveName(ctor: unknown, value: string): void {
+  primordials.ObjectDefineProperty(ctor as object, 'name', {
+    __proto__: null,
+    value,
+  } as PropertyDescriptor);
+}
+
 export function createHostStreams(
   process: object,
   files: () => Files,
@@ -99,11 +109,25 @@ export function createHostStreams(
   };
   const load = createNodeStreamCore(bindings.internalBinding, bind, process);
   const stream = load('stream') as Core;
+  preserveName(stream.Stream, 'Stream');
+  preserveName(stream.Readable, 'Readable');
+  preserveName(stream.Writable, 'Writable');
+  preserveName(stream.Duplex, 'Duplex');
+  preserveName(stream.Transform, 'Transform');
+  preserveName(stream.PassThrough, 'PassThrough');
+  preserveName((stream.Readable as unknown as Namespace).ReadableState, 'ReadableState');
+  preserveName((stream.Writable as unknown as Namespace).WritableState, 'WritableState');
   guardWebStreams(stream, bindings);
+  let classes: Namespace | undefined;
   return {
     stream,
     get classes() {
-      return load('internal/fs/streams') as Namespace;
+      if (!classes) {
+        classes = load('internal/fs/streams') as Namespace;
+        preserveName(classes.ReadStream, 'ReadStream');
+        preserveName(classes.WriteStream, 'WriteStream');
+      }
+      return classes;
     },
   };
 }
