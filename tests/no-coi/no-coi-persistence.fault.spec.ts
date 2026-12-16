@@ -152,7 +152,16 @@ for (const mode of ['command', 'runBin', 'arch', 'Error'] as const) {
   });
 }
 
-for (const lock of ['global', 'env', 'execArgv', 'stdout', 'stderr'] as const) {
+for (const lock of [
+  'global',
+  'env',
+  'execArgv',
+  'stdout',
+  'stderr',
+  'passThrough',
+  'redirect',
+  'stdin',
+] as const) {
   test(`runBin throw after locking ${lock} preserves the memory workspace`, async ({ page }) => {
     await page.goto('/no-coi-harness.html');
     const result = await page.evaluate(
@@ -174,10 +183,18 @@ for (const lock of ['global', 'env', 'execArgv', 'stdout', 'stderr'] as const) {
             if (event.type === 'stdout' || event.type === 'stderr')
               output.push([event.type, event.chunk ?? '']);
           });
+          const descriptor = lock === 'passThrough' || lock === 'redirect' || lock === 'stdin';
+          const slot = descriptor && lock !== 'stdin' ? 'stdout' : lock;
+          const value =
+            lock === 'redirect'
+              ? 'process.stderr'
+              : descriptor
+                ? "new (require('node:stream').PassThrough)()"
+                : `process.${slot}`;
           const setup =
             lock === 'global'
               ? "Object.defineProperty(globalThis,'locked',{value:1})"
-              : `Object.defineProperty(process,'${lock}',{value:process.${lock},configurable:false,writable:false})`;
+              : `Object.defineProperty(process,'${slot}',{value:${value},configurable:false,writable:false})`;
           await sandbox.fs.writeFile(
             '/fault/save.cjs',
             `${setup};
@@ -191,15 +208,25 @@ for (const lock of ['global', 'env', 'execArgv', 'stdout', 'stderr'] as const) {
           const content = await sandbox.fs.readFile('/fault/report', 'utf8');
           const next = [];
           for (const code of [7, 8]) {
-            await sandbox.fs.writeFile(
-              '/fault/save.cjs',
-              `for (const key of ['stdout', 'stderr']) {
+            if (lock === 'stdin') sandbox.runtime.writeStdin('abc');
+            const checkInput =
+              lock === 'stdin'
+                ? `
+              const buf = Buffer.alloc(3);
+              fs.readSync(0, buf, 0, 3, null);
+              if (buf.toString() !== 'abc') throw Error('wrong fd 0');`
+                : '';
+            const probe = descriptor
+              ? `const fs = require('node:fs');
+                 fs.writeSync(1, 'out ${code}');
+                 fs.writeSync(2, 'err ${code}');
+                 ${checkInput}`
+              : `for (const key of ['stdout', 'stderr']) {
                  if (process[key].guest && key !== '${lock}') throw Error('stale ' + key);
                }
                process.stdout.write('out ${code}');
-               process.stderr.write('err ${code}');
-               process.exitCode = ${code};`,
-            );
+               process.stderr.write('err ${code}');`;
+            await sandbox.fs.writeFile('/fault/save.cjs', `${probe} process.exitCode = ${code};`);
             next.push(await sandbox.toolchain.runBin({ cwd: '/fault', binPath, args: [] }));
           }
           return {

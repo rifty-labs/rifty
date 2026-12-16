@@ -11,14 +11,18 @@ export function openCommandStdio(
 ): void {
   const proc = riftyProcess;
   // runBin shares the host stream. runtime.writeStdin can queue bytes between calls.
-  if (input !== 'host') {
-    const reader = makeStdinReader(undefined, false, undefined, input);
+  const reader = input === 'host' ? undefined : makeStdinReader(undefined, false, undefined, input);
+  if (reader) {
     if (!input) reader.end();
     proc.stdin = reader.stdin;
     installInputStream(proc, Duplex);
   }
-  for (const name of outputs)
-    proc[name] = makeDefaultStdioWriter(name === 'stdout' ? 1 : 2, proc.nextTick);
+  const streams = {
+    stdin: reader?.stdin ?? 'host',
+    stdout: makeDefaultStdioWriter(1, proc.nextTick),
+    stderr: makeDefaultStdioWriter(2, proc.nextTick),
+  };
+  captureProcessStdio(proc, streams);
+  for (const name of outputs) proc[name] = streams[name];
   installOutputStreams(proc, Duplex, outputs);
-  captureProcessStdio(proc);
 }
