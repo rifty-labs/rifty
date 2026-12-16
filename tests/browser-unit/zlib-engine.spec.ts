@@ -1,0 +1,78 @@
+import { expect, test } from '@playwright/test';
+
+// A fresh realm, before the builtins (including undici's early require) capture WebAssembly.
+const probe = `
+onmessage = async ({ data: root }) => {
+  try {
+    const calls = [];
+    let memory;
+    for (const key of ['Module', 'Instance', 'compile', 'instantiate', 'compileStreaming', 'instantiateStreaming']) {
+      WebAssembly[key] = new Proxy(WebAssembly[key], {
+        construct(target, args) {
+          calls.push(key);
+          const result = Reflect.construct(target, args);
+          if (key === 'Instance') memory = result.exports.memory;
+          return result;
+        },
+        apply(target, self, args) {
+          calls.push(key);
+          return Reflect.apply(target, self, args);
+        },
+      });
+    }
+    const { loadBuiltin } = await import(root + '/runtime-js/src/builtins/index.ts');
+    const z = loadBuiltin('zlib');
+    const before = calls.slice();
+    z.crc32('hello');
+    const first = calls.slice();
+    const { Transform } = loadBuiltin('stream');
+    const sizes = [];
+    // Retain the streams so finalization cannot hide a missing close.
+    const streams = [];
+    for (let i = 0; i < 1000; i++) {
+      const d = z.createDeflate();
+      if (!(d instanceof Transform)) throw new Error('different stream core');
+      streams.push(d);
+      await new Promise((resolve, reject) => {
+        d.on('error', reject).on('close', resolve).resume();
+        d.write('abc', () => {
+          if (i % 3 === 0) d.close();
+          if (i % 3 === 1) d.destroy();
+          if (i % 3 === 2) d.end();
+        });
+      });
+      if (i === 9 || i === 999) sizes.push(memory.buffer.byteLength);
+    }
+    postMessage({ before, first, calls, sizes, freed: streams.every(s => s._handle === null) });
+  } catch (e) { postMessage({ error: e.stack }); }
+};
+`;
+
+test('one lazy zlib instance reuses memory after close, destroy and end', async ({ page }) => {
+  await page.goto('/unit-harness.html');
+  const result = await page.evaluate(
+    async ({ source, root }) => {
+      const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+      const worker = new Worker(url, { type: 'module' });
+      try {
+        return await new Promise<{ sizes: number[] }>((resolve, reject) => {
+          worker.onmessage = ({ data }) =>
+            data.error ? reject(new Error(data.error)) : resolve(data);
+          worker.onerror = (e) => reject(new Error(e.message));
+          worker.postMessage(root);
+        });
+      } finally {
+        worker.terminate();
+        URL.revokeObjectURL(url);
+      }
+    },
+    { source: probe, root: new URL(`/@fs${process.cwd()}/packages`, page.url()).href },
+  );
+  expect(result).toMatchObject({
+    before: [],
+    first: ['Module', 'Instance'],
+    calls: ['Module', 'Instance'],
+    freed: true,
+  });
+  expect(result.sizes[1]).toBe(result.sizes[0]);
+});
