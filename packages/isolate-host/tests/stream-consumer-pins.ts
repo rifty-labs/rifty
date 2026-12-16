@@ -131,22 +131,10 @@ export const CONSUMER_NODE_STDIN_IGNORE: Readonly<Record<string, NodeOutcome>> =
 /** rifty ≥ 50/50 per host. */
 export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, ConsumerPin>>>> = {
   inproc: {
-    'g-gzip': {
-      outcome: {
-        stdout:
-          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => end, finish, close\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=false\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
-      },
-      rows: {
-        'pipeline(src, createGzip(), sink): gz':
-          'runtime-js/zlib-node-lib-port (browser compression ends the readable side before finish)',
-        'write() with no reader (backpressure): writes':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-      },
-    },
     'g-class-chain': {
       outcome: {
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
       },
       rows: {
         'crypto.Hash: chain': 'runtime-js/crypto-hash-not-transform',
@@ -161,18 +149,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'http.ServerResponse: chain': 'net/http-objects-stream-lifecycle',
         'http.ServerResponse: construct': 'net/http-objects-stream-lifecycle',
         'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
-        'zlib.Deflate: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Deflate: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gunzip: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gunzip: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Inflate: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Inflate: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
     },
     'g-net-server': {
@@ -904,21 +880,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'spawn kill -USR2 <own pid>: signal': 'runtime-js/child-lifecycle-gaps',
       },
     },
-    'g-gzip': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => end, finish, close\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=false\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
-        stderr: '',
-        output: null,
-      },
-      rows: {
-        'pipeline(src, createGzip(), sink): gz':
-          'runtime-js/zlib-node-lib-port (browser compression ends the readable side before finish)',
-        'write() with no reader (backpressure): writes':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-      },
-    },
     'g-http': {
       outcome: {
         exitCode: 0,
@@ -1005,7 +966,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
@@ -1027,18 +988,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'follows the owned row keys of this program (rows added, missing or moved)',
         'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
           'net/net-socket-not-a-duplex',
-        'zlib.Deflate: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Deflate: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gunzip: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gunzip: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Inflate: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Inflate: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
     },
     'g-web-streams': {
@@ -1130,28 +1079,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'declared: worker_threads.Worker on the no-COI toolchain (NotImplementedError, worker_threads.ts:135; compat)',
         'worker.stdout.destroy() mid-run: worker':
           'declared: worker_threads.Worker on the no-COI toolchain (NotImplementedError, worker_threads.ts:135; compat)',
-      },
-    },
-    'g-gzip': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => end, finish, close\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=false\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
-        stderr: '',
-        output: null,
-        status: 'exited',
-        worker: 'retained',
-        effects: {
-          applied: 'no',
-          persistence: 'flushed',
-        },
-        failure: null,
-      },
-      rows: {
-        'pipeline(src, createGzip(), sink): gz':
-          'runtime-js/zlib-node-lib-port (browser compression ends the readable side before finish)',
-        'write() with no reader (backpressure): writes':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
     },
     'g-http': {
@@ -1271,7 +1198,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gunzip: construct => ok instanceof stream.Transform:true\nzlib.Deflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Deflate: construct => ok instanceof stream.Transform:true\nzlib.Inflate: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Inflate: construct => ok instanceof stream.Transform:true\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
@@ -1300,18 +1227,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'follows the owned row keys of this program (rows added, missing or moved)',
         'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
           'net/net-socket-not-a-duplex',
-        'zlib.Deflate: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Deflate: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gunzip: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gunzip: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Inflate: chain':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Inflate: construct':
-          "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
     },
     'g-web-streams': {

@@ -1,13 +1,4 @@
-/**
- * `node:zlib` ceiling reasons — rifty's own `NotImplementedError(feature, hint)`
- * convention, not Node parity (Node runs these). Every export that throws names
- * its working async alternative, or states there is none. Observed defect: no-COI
- * office-docs pdf t1/t3 agents read `Not implemented: zlib.inflateSync` as "zlib is
- * not implemented" and never tried the working async `zlib.inflate`.
- *
- * `CEILINGS` is the closed list: the completeness case derives the module's actual
- * throwing exports and compares, so a new or changed ceiling cannot slip past it.
- */
+/** Browser ceiling names and messages are a rifty contract. Node runs these codecs. */
 import nodeZlib from 'node:zlib';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -16,83 +7,32 @@ import { ensureRuntimeJsBuiltinsRegistered } from '../../../packages/runtime-js/
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
 import { resetKeepalive } from '../../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 
-type OneShot = 'gzip' | 'gunzip' | 'deflate' | 'inflate' | 'deflateRaw' | 'inflateRaw';
-/** The working async alternative a row's message names; `by-header` = gunzip or inflate. */
-type Alternative = OneShot | 'by-header' | 'none';
-
-const call = (fn: OneShot): string =>
-  `zlib.${fn}(buf, cb) or await util.promisify(zlib.${fn})(buf)`;
-const BY_HEADER =
-  'pick by header: gzip input (starts 1f 8b) → async zlib.gunzip, else → async zlib.inflate; both take (buf, cb) and work with util.promisify';
-const sync = (fn: OneShot): string =>
-  `sync zlib not implemented yet; async zlib.${fn} works: ${call(fn)}`;
-const stream = (fn: OneShot): string =>
-  `this stream not implemented yet; buffer the input, then call async zlib.${fn}: ${call(fn)}`;
+type OneShot = 'gzip' | 'gunzip' | 'deflate' | 'inflate' | 'deflateRaw' | 'inflateRaw' | 'unzip';
 const none = (codec: string): string =>
   `${codec} not implemented yet; node:zlib has no working alternative`;
 
-const CEILINGS: Readonly<Record<string, readonly [Alternative, string]>> = Object.freeze({
-  gzipSync: ['gzip', sync('gzip')],
-  gunzipSync: ['gunzip', sync('gunzip')],
-  deflateSync: ['deflate', sync('deflate')],
-  inflateSync: ['inflate', sync('inflate')],
-  deflateRawSync: ['deflateRaw', sync('deflateRaw')],
-  inflateRawSync: ['inflateRaw', sync('inflateRaw')],
-
-  unzip: ['by-header', `gzip/zlib auto-detect not implemented yet; ${BY_HEADER}`],
-  unzipSync: ['by-header', `sync zlib not implemented yet; ${BY_HEADER}`],
-
-  brotliCompress: ['none', none('brotli')],
-  brotliCompressSync: ['none', none('brotli')],
-  brotliDecompress: ['none', none('brotli')],
-  brotliDecompressSync: ['none', none('brotli')],
-  zstdCompress: ['none', none('zstd')],
-  zstdCompressSync: ['none', none('zstd')],
-  zstdDecompress: ['none', none('zstd')],
-  zstdDecompressSync: ['none', none('zstd')],
-  crc32: ['none', none('crc32')],
-
-  createGunzip: ['gunzip', stream('gunzip')],
-  createDeflate: ['deflate', stream('deflate')],
-  createInflate: ['inflate', stream('inflate')],
-  createDeflateRaw: ['deflateRaw', stream('deflateRaw')],
-  createInflateRaw: ['inflateRaw', stream('inflateRaw')],
-  createUnzip: [
-    'by-header',
-    `this stream not implemented yet; buffer the input, then ${BY_HEADER}`,
-  ],
-  createBrotliCompress: ['none', none('brotli')],
-  createBrotliDecompress: ['none', none('brotli')],
-  createZstdCompress: ['none', none('zstd')],
-  createZstdDecompress: ['none', none('zstd')],
-
-  Gunzip: ['gunzip', stream('gunzip')],
-  Deflate: ['deflate', stream('deflate')],
-  Inflate: ['inflate', stream('inflate')],
-  DeflateRaw: ['deflateRaw', stream('deflateRaw')],
-  InflateRaw: ['inflateRaw', stream('inflateRaw')],
-  Unzip: ['by-header', `this stream not implemented yet; buffer the input, then ${BY_HEADER}`],
-  BrotliCompress: ['none', none('brotli')],
-  BrotliDecompress: ['none', none('brotli')],
-  ZstdCompress: ['none', none('zstd')],
-  ZstdDecompress: ['none', none('zstd')],
-});
-
-/** Function exports that run instead of throwing; with CEILINGS, all 45 (= Node 24.16's 45). */
-const WORKING = [
-  'gzip',
-  'gunzip',
-  'deflate',
-  'inflate',
-  'deflateRaw',
-  'inflateRaw',
-  'createGzip',
-  'Gzip',
-];
+const CEILINGS = {
+  brotliCompress: 'brotli',
+  brotliCompressSync: 'brotli',
+  brotliDecompress: 'brotli',
+  brotliDecompressSync: 'brotli',
+  createBrotliCompress: 'brotli',
+  createBrotliDecompress: 'brotli',
+  BrotliCompress: 'brotli',
+  BrotliDecompress: 'brotli',
+  zstdCompress: 'zstd',
+  zstdCompressSync: 'zstd',
+  zstdDecompress: 'zstd',
+  zstdDecompressSync: 'zstd',
+  createZstdCompress: 'zstd',
+  createZstdDecompress: 'zstd',
+  ZstdCompress: 'zstd',
+  ZstdDecompress: 'zstd',
+};
 
 ensureRuntimeJsBuiltinsRegistered();
 const zlib = loadBuiltin('node:zlib') as Record<string, unknown>;
-// The guest's own util.promisify — the one the messages tell a guest to call.
+// Guest util.promisify, including unzip.
 const { promisify } = loadBuiltin('node:util') as {
   promisify: typeof import('node:util').promisify;
 };
@@ -132,52 +72,38 @@ describe('node:zlib ceilings — the closed list matches the module', () => {
     );
     const throwing = exported.filter((key) => ceilingErrors(zlib[key]).length > 0);
     expect(throwing.sort()).toEqual(Object.keys(CEILINGS).sort());
-    expect(exported.filter((key) => !throwing.includes(key)).sort()).toEqual([...WORKING].sort());
+    const node = Object.entries(nodeZlib)
+      .filter(([, v]) => typeof v === 'function')
+      .map(([k]) => k);
+    expect(exported.sort()).toEqual(node.sort());
   });
 });
 
-describe('node:zlib ceilings — the message names the async alternative or states none', () => {
-  for (const [name, [alternative, reason]] of Object.entries(CEILINGS)) {
-    it(`${name} → ${alternative}`, () => {
+describe('node:zlib ceilings — the message states there is no alternative', () => {
+  for (const [name, codec] of Object.entries(CEILINGS)) {
+    it(name, () => {
       const errors = ceilingErrors(zlib[name]);
       expect(errors.length).toBeGreaterThan(0);
       for (const error of errors) {
         expect(error.feature).toBe(`zlib.${name}`);
-        expect(error.message).toBe(`Not implemented: zlib.${name} (${reason})`);
-        if (alternative === 'none') {
-          expect(error.message).toContain('no working alternative');
-        } else {
-          for (const fn of alternative === 'by-header' ? ['gunzip', 'inflate'] : [alternative]) {
-            expect(error.message).toContain(`zlib.${fn}`);
-          }
-          expect(error.message).toContain('util.promisify');
-        }
+        expect(error.message).toBe(`Not implemented: zlib.${name} (${none(codec)})`);
       }
     });
   }
 });
 
-describe('node:zlib ceilings — every named alternative works on the same module', () => {
+describe('guest util.promisify against Node', () => {
   const text = 'BT /F1 12 Tf (Invoice number 42) Tj ET '.repeat(20);
   const encoded: Record<OneShot, (data: Buffer) => Buffer> = {
     gzip: nodeZlib.gunzipSync,
     deflate: nodeZlib.inflateSync,
     deflateRaw: nodeZlib.inflateRawSync,
     gunzip: nodeZlib.gzipSync,
+    unzip: nodeZlib.gzipSync,
     inflate: nodeZlib.deflateSync,
     inflateRaw: nodeZlib.deflateRawSync,
   };
-  const named = new Set(
-    Object.values(CEILINGS).flatMap(([alternative]) =>
-      alternative === 'none'
-        ? []
-        : alternative === 'by-header'
-          ? ['gunzip', 'inflate']
-          : [alternative],
-    ),
-  ) as Set<OneShot>;
-
-  for (const fn of named) {
+  for (const fn of Object.keys(encoded) as OneShot[]) {
     it(`guest util.promisify(zlib.${fn}) round-trips with real Node zlib`, async () => {
       const run = promisify(
         zlib[fn] as (data: Buffer, cb: (e: Error | null, r: Buffer) => void) => void,
@@ -191,16 +117,13 @@ describe('node:zlib ceilings — every named alternative works on the same modul
   }
 });
 
-describe('node:zlib ceilings — the pdf t1 command sees the reason', () => {
+describe('node:zlib — the pdf t1 command', () => {
   afterEach(() => {
     resetSyncMirror();
     resetKeepalive();
   });
 
-  it('node -e inflateSync over a FlateDecode stream throws the reasoned ceiling', async () => {
-    // pdf/t1 trace: `node -e '…b=z.inflateSync(Buffer.from(m[1],"latin1"))…'` →
-    // stderr `node: Not implemented: zlib.inflateSync`; Node exits 0 (contrast-native.json).
-    // Path made absolute: this harness has no guest cwd.
+  it('node -e inflateSync over a FlateDecode stream reads Node’s bytes', async () => {
     const vfs = new MemoryFsSync();
     setSyncMirror(vfs);
     const content = nodeZlib.deflateSync(Buffer.from('BT /F1 20 Tf (Kestrel Supply Co.) Tj ET'));
@@ -214,23 +137,17 @@ describe('node:zlib ceilings — the pdf t1 command sees the reason', () => {
       ]),
     );
     const source =
-      'const fs=require("fs"),z=require("zlib");let s=fs.readFileSync("/work/attachments/invoice.pdf").toString("latin1"),m=s.match(/stream\\r?\\n([\\s\\S]*?)\\r?\\nendstream/),b=z.inflateSync(Buffer.from(m[1],"latin1"));console.log(b.toString("latin1"))';
-    let thrown: unknown;
-    try {
-      await runNodeEntry({
-        kind: 'eval',
-        vfs,
-        cwd: '/work',
-        source,
-        print: false,
-        explicitCommonJs: false,
-      });
-    } catch (error) {
-      thrown = error;
-    }
-    expect(isNotImplemented(thrown)).toBe(true);
-    expect((thrown as Error).message).toBe(
-      `Not implemented: zlib.inflateSync (${CEILINGS.inflateSync?.[1]})`,
+      'const fs=require("fs"),z=require("zlib");let s=fs.readFileSync("/work/attachments/invoice.pdf").toString("latin1"),m=s.match(/stream\\r?\\n([\\s\\S]*?)\\r?\\nendstream/),b=z.inflateSync(Buffer.from(m[1],"latin1"));fs.writeFileSync("/work/inflated",b)';
+    await runNodeEntry({
+      kind: 'eval',
+      vfs,
+      cwd: '/work',
+      source,
+      print: false,
+      explicitCommonJs: false,
+    });
+    expect(Buffer.from(vfs.readFileBytesSync('/work/inflated'))).toEqual(
+      nodeZlib.inflateSync(content),
     );
   });
 });

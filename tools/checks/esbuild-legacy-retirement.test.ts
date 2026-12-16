@@ -258,6 +258,24 @@ describe('esbuild carrier retirement', () => {
     );
   });
 
+  it('admits only the pinned zlib module in a Workbench asset', () => {
+    const source = readFileSync(
+      new URL('../../packages/runtime-js/src/zlib-engine/generated/zlib-wasm.js', import.meta.url),
+      'utf8',
+    );
+    const literal = source.match(/AGFzbQ[A-Za-z0-9+/]*={0,2}/u)?.[0];
+    if (!literal) throw new Error('missing zlib wasm');
+    expect(assetViolations('engine.js', Buffer.from(source))).toEqual([]);
+    for (const bad of [
+      source.replace(literal, `${literal.slice(0, 10)}X${literal.slice(11)}`),
+      `${source}"AGFzbQEAAAA="`,
+    ]) {
+      expect(assetViolations('engine.js', Buffer.from(bad))).toContainEqual(
+        expect.stringContaining('inline WebAssembly base64 prefix'),
+      );
+    }
+  });
+
   it('keeps the deletion inventory finite', () => {
     expect(RETIRED_ESBUILD_PATHS).toEqual([
       'packages/npm-client/src/internal/shadow/manager.ts',

@@ -1,8 +1,7 @@
 /**
  * ADR-0573: Node's `internalBinding('zlib')` deflate family over the committed `zlib.wasm`, which
  * compiles on the first operation that needs it (a write, `params`, `reset`, `crc32`), never at load.
- * Importers: the isolate guest's stream core and its URL engine (`check:arch`
- * `zlib-engine-reaches-the-isolate-guest-only`).
+ * Importers: browser zlib, the isolate stream core and its URL engine (ADR-0590).
  */
 import { ZlibEngine } from './engine';
 import { type ScheduleWork, type ZlibBinding, createZlibBinding } from './handle';

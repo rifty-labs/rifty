@@ -139,7 +139,6 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('tls', () => tls);
   registerBuiltin('dgram', () => dgram);
   registerBuiltin('http2', () => http2);
-  registerBuiltin('zlib', () => zlibModule);
   registerBuiltin('readline', () => readline);
   registerBuiltin('readline/promises', () => readlinePromises);
   registerBuiltin('v8', () => v8);
@@ -154,7 +153,9 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('sys', () => sys);
   registerBuiltin('cluster', () => cluster);
   runtimeJsBuiltinsRegistered = true;
-  installRootStreams(publicNodeProcess());
+  const root = installRootStreams(publicNodeProcess());
+  // Same-realm children share the realm's zlib classes, even on first require.
+  registerBuiltin('zlib', () => zlibModule(root.loadZlib));
 }
 
 ensureRuntimeJsBuiltinsRegistered();

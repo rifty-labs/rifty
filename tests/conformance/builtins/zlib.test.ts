@@ -1,19 +1,12 @@
-/**
- * node:zlib web-compression-backed async subset (ADR-0159).
- *
- * The unique fidelity check the parity harness can't do: rifty's
- * `CompressionStream`-backed output is decompressed by real Node's NATIVE
- * `node:zlib`, and vice versa — proving the wire format is interoperable, not
- * a self-consistent round-trip. Plus the loud ceilings (sync/brotli/streams/
- * unzip/unsupported-options) that diverge from Node by design and therefore
- * live here (rifty-only), not in a cross-runtime parity case.
- */
+/** Browser node:zlib against Node’s native codecs (ADR-0573). */
 import { promisify } from 'node:util';
 import nodeZlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { ServerResponse } from '../../../packages/net/src/http/response.ts';
 import { Buffer } from '../../../packages/runtime-js/src/builtins/buffer.ts';
-import zlib from '../../../packages/runtime-js/src/builtins/zlib.ts';
+import { loadBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
+
+const zlib = loadBuiltin('zlib') as unknown as typeof import('node:zlib');
 
 const text = 'The quick brown fox 🦊 jumps over the lazy dog. '.repeat(40);
 
@@ -85,7 +78,7 @@ describe('node:zlib — input shapes & callback contract', () => {
   it('round-trips empty input', async () => {
     expect(Buffer.from(await gunzip(await gzip(''))).length).toBe(0);
   });
-  it('accepts (and ignores) the level option — still round-trips', async () => {
+  it('accepts the level option — still round-trips', async () => {
     const compressed = await new Promise<Uint8Array>((resolve, reject) => {
       zlib.gzip(text, { level: 9 }, (err: Error | null, out: Uint8Array) =>
         err ? reject(err) : resolve(out),
@@ -109,47 +102,65 @@ describe('node:zlib — corrupt input rejects with an Error (error-first holds)'
   });
 });
 
-describe('node:zlib — wire/shape-affecting options throw (no silent lie)', () => {
-  it('one-shot flush options throw because CompressionStream cannot honor flush opcodes', () => {
-    expect(() => zlib.gzip(text, { flush: zlib.constants.Z_SYNC_FLUSH }, () => {})).toThrowError(
-      notImpl('zlib.gzip option: flush'),
-    );
-    expect(() =>
-      zlib.gunzip(Buffer.from([1, 2, 3]), { finishFlush: zlib.constants.Z_SYNC_FLUSH }, () => {}),
-    ).toThrowError(notImpl('zlib.gunzip option: finishFlush'));
-  });
+// Node's gzip OS byte reflects its build target. Rifty uses the default OS code (ADR-0573).
+function bytes(data: Uint8Array) {
+  const result = Buffer.from(data);
+  if (result[0] === 31 && result[1] === 139 && result[2] === 8) result[9] = 3;
+  return result.toString('hex');
+}
 
-  it('windowBits throws (CompressionStream emits a fixed max window; honoring a smaller request would emit window-15 bytes a strict zlib consumer rejects with Z_DATA_ERROR)', () => {
-    expect(() => zlib.gzip(text, { windowBits: 9 }, () => {})).toThrowError(
-      notImpl('zlib.gzip option: windowBits'),
+describe('node:zlib — wire and return shape against Node', () => {
+  const flush = nodeZlib.constants.Z_SYNC_FLUSH;
+  for (const options of [{ flush }, { windowBits: 9 }, { level: 1 }, { level: 9 }]) {
+    it(`gzip ${JSON.stringify(options)}`, async () => {
+      expect(bytes(await gzip(text, options))).toEqual(
+        bytes(await promisify(nodeZlib.gzip)(text, options)),
+      );
+    });
+  }
+  it('gunzip finishFlush on truncated data', async () => {
+    const partial = nodeZlib.gzipSync(text).subarray(0, -5);
+    const options = { finishFlush: flush };
+    expect(bytes(await gunzip(partial, options))).toEqual(
+      bytes(await promisify(nodeZlib.gunzip)(partial, options)),
     );
   });
-  it('dictionary throws (preset dict changes the wire bytes — cannot honor)', () => {
-    expect(() => zlib.deflate(text, { dictionary: Buffer.from('x') }, () => {})).toThrowError(
-      notImpl('zlib.deflate option: dictionary'),
+  it('deflate dictionary', async () => {
+    const options = { dictionary: Buffer.from('quick brown fox') };
+    expect(bytes(await deflate(text, options))).toEqual(
+      bytes(await promisify(nodeZlib.deflate)(text, options)),
     );
   });
-  it('info:true throws (changes return shape to {buffer,engine})', () => {
-    expect(() => zlib.gzip(text, { info: true }, () => {})).toThrowError(
-      notImpl('zlib.gzip option: info'),
-    );
-  });
-  it('any truthy info throws too — Node returns {buffer,engine} for any truthy info, not just true', () => {
-    // `info: 1` is caller misuse of the boolean option, but Node still takes the
-    // engine-shape branch; rifty must throw, not silently return a bare Buffer.
-    expect(() =>
-      zlib.gzip(text, { info: 1 } as unknown as Parameters<typeof zlib.gzip>[1], () => {}),
-    ).toThrowError(notImpl('zlib.gzip option: info'));
+  for (const info of [true, 1]) {
+    it(`gzip info: ${info}`, async () => {
+      const run = async (api: typeof nodeZlib) => {
+        const result = (await promisify(api.gzip)(text, { info: info as boolean })) as unknown as {
+          buffer: Uint8Array;
+          engine: object;
+        };
+        return { bytes: bytes(result.buffer), isGzip: result.engine instanceof api.Gzip };
+      };
+      expect(await run(zlib)).toEqual(await run(nodeZlib));
+    });
+  }
+  it('gzipSync, gunzipSync, unzip and stream factories', async () => {
+    const run = async (api: typeof nodeZlib) => {
+      const data = api.gzipSync(text);
+      const streams = [api.createGunzip(), api.createDeflate()];
+      const classes = streams.map((s) => s.constructor.name);
+      for (const s of streams) s.destroy();
+      return [
+        bytes(data),
+        bytes(api.gunzipSync(data)),
+        bytes(await promisify(api.unzip)(data)),
+        classes,
+      ];
+    };
+    expect(await run(zlib)).toEqual(await run(nodeZlib));
   });
 });
 
-describe('node:zlib — loud ceilings (sync / brotli / streams / unzip)', () => {
-  it('gzipSync throws NotImplementedError', () => {
-    expect(() => zlib.gzipSync(Buffer.from(text))).toThrowError(notImpl('zlib.gzipSync'));
-  });
-  it('gunzipSync throws NotImplementedError', () => {
-    expect(() => zlib.gunzipSync(Buffer.from(text))).toThrowError(notImpl('zlib.gunzipSync'));
-  });
+describe('node:zlib — loud ceilings', () => {
   it('brotliCompress throws NotImplementedError', () => {
     expect(() => zlib.brotliCompress(Buffer.from(text), () => {})).toThrowError(
       notImpl('zlib.brotliCompress'),
@@ -159,13 +170,6 @@ describe('node:zlib — loud ceilings (sync / brotli / streams / unzip)', () => 
     expect(() => zlib.brotliDecompressSync(Buffer.from(text))).toThrowError(
       notImpl('zlib.brotliDecompressSync'),
     );
-  });
-  it('remaining stream factories throw NotImplementedError', () => {
-    expect(() => zlib.createGunzip()).toThrowError(notImpl('zlib.createGunzip'));
-    expect(() => zlib.createDeflate()).toThrowError(notImpl('zlib.createDeflate'));
-  });
-  it('unzip throws NotImplementedError (auto-detect deferred)', () => {
-    expect(() => zlib.unzip(Buffer.from(text), () => {})).toThrowError(notImpl('zlib.unzip'));
   });
 });
 
@@ -205,68 +209,37 @@ describe('node:zlib — gzip Transform stream', () => {
     expect(nodeZlib.gunzipSync(compressed).toString('utf8')).toBe(text);
   });
 
-  it('createGzip flush option throws instead of pretending flush opcodes work', () => {
-    expect(() => zlib.createGzip({ flush: zlib.constants.Z_SYNC_FLUSH })).toThrowError(
-      notImpl('zlib.createGzip option: flush'),
-    );
-  });
-
-  it('createGzip finishFlush option throws instead of pretending flush opcodes work', () => {
-    expect(() => zlib.createGzip({ finishFlush: zlib.constants.Z_SYNC_FLUSH })).toThrowError(
-      notImpl('zlib.createGzip option: finishFlush'),
-    );
-  });
-
-  it('unsupported zlib stream instance APIs throw directed NotImplementedError', () => {
-    const stream = zlib.createGzip() as ReturnType<(typeof zlib)['createGzip']> & {
-      readonly bytesWritten: number;
-      flush(kind?: number, cb?: () => void): void;
-      params(level: number, strategy: number, cb?: () => void): void;
-      reset(): void;
-      close(cb?: () => void): void;
+  it('Gzip options, flush, params, reset, bytesWritten and close', async () => {
+    const run = async (api: typeof nodeZlib) => {
+      const stream = api.createGzip({
+        flush: api.constants.Z_SYNC_FLUSH,
+        finishFlush: api.constants.Z_SYNC_FLUSH,
+      });
+      const output = collect(stream);
+      stream.reset();
+      stream.write('hello');
+      await new Promise<void>((r) => stream.flush(api.constants.Z_SYNC_FLUSH, r));
+      await new Promise<void>((r) => stream.params(1, api.constants.Z_DEFAULT_STRATEGY, r));
+      stream.end(text);
+      const data = await output;
+      stream.close();
+      return [bytes(data), stream.bytesWritten, stream.destroyed];
     };
-
-    expect(() => stream.flush(zlib.constants.Z_SYNC_FLUSH)).toThrowError(
-      notImpl('zlib.Gzip.flush'),
-    );
-    expect(() => stream.params(1, zlib.constants.Z_DEFAULT_STRATEGY)).toThrowError(
-      notImpl('zlib.Gzip.params'),
-    );
-    expect(() => stream.reset()).toThrowError(notImpl('zlib.Gzip.reset'));
-    expect(() => stream.close()).toThrowError(notImpl('zlib.Gzip.close'));
-    expect(() => stream.bytesWritten).toThrowError(notImpl('zlib.Gzip.bytesWritten'));
+    expect(await run(zlib)).toEqual(await run(nodeZlib));
   });
 
-  it('destroy() mid-stream tears down the CompressionStream (releases the reader lock — no leak)', async () => {
-    // Capture the CompressionStream the Gzip creates so we can observe its
-    // readable lock. On destroy(), the writer must be aborted so drainCompressed's
-    // reader.read() rejects and releaseLock() runs; without that teardown the
-    // reader awaits forever and the lock (+ CompressionStream) leak.
-    const RealCompressionStream = globalThis.CompressionStream;
-    let captured: CompressionStream | undefined;
-    // Must be a `new`-able function (the Gzip ctor does `new CompressionStream`);
-    // an arrow function is not constructable, so it stays a function expression.
-    // biome-ignore lint/complexity/useArrowFunction: constructed with `new`
-    (globalThis as { CompressionStream: unknown }).CompressionStream = function (
-      format: string,
-    ): CompressionStream {
-      captured = new RealCompressionStream(format as 'gzip');
-      return captured;
-    };
-    try {
-      const stream = zlib.createGzip();
-      stream.on('error', () => {}); // absorb the destroy error
-      stream.write(Buffer.from('hello '));
-      await new Promise((resolve) => setTimeout(resolve, 0));
-
+  it('destroy mid-write releases the Gzip handle as in Node', async () => {
+    const run = async (api: typeof nodeZlib) => {
+      const stream = api.createGzip() as ReturnType<typeof api.createGzip> & { _handle: unknown };
+      const closed = new Promise<void>((resolve) => stream.on('close', resolve));
+      stream.on('error', () => {});
+      stream.write('hello ');
+      const opened = stream._handle !== null;
       stream.destroy(new Error('client aborted mid-response'));
-      await new Promise((resolve) => setTimeout(resolve, 10));
-
-      expect(captured).toBeDefined();
-      expect((captured as CompressionStream).readable.locked).toBe(false);
-    } finally {
-      (globalThis as { CompressionStream: unknown }).CompressionStream = RealCompressionStream;
-    }
+      await closed;
+      return [opened, stream._handle, stream.closed];
+    };
+    expect(await run(zlib)).toEqual(await run(nodeZlib));
   });
 
   it('supports Vite compression middleware shape over ServerResponse', async () => {

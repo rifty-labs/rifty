@@ -7,7 +7,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { createReadStream } from './fs-streams.ts';
 import { resetSyncMirror, setSyncMirror } from './fs-sync-mirror.ts';
-import zlib from './zlib.ts';
+import { loadBuiltin } from './index.ts';
+
+const zlib = loadBuiltin('zlib') as unknown as typeof import('node:zlib');
 
 afterEach(() => {
   resetKeepalive();

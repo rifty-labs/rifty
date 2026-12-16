@@ -173,7 +173,7 @@ throw e;`,
 
   it('names a declared gap behind a no-listener entry throw, as behind a fatal rejection', async () => {
     const { run } = fixture({
-      '/project/gap.cjs': "require('node:zlib').inflateRawSync(Buffer.from([1]));",
+      '/project/gap.cjs': "require('node:zlib').brotliDecompressSync(Buffer.from([1]));",
     });
 
     const result = await run('node gap.cjs');
@@ -181,9 +181,11 @@ throw e;`,
       status: 'failed',
       exitCode: null,
       requiresTermination: true,
-      error: { name: 'NotImplementedError', feature: 'zlib.inflateRawSync' },
+      error: { name: 'NotImplementedError', feature: 'zlib.brotliDecompressSync' },
     });
-    expect(result.stderr).toMatch(/^NotImplementedError: Not implemented: zlib\.inflateRawSync /u);
+    expect(result.stderr).toMatch(
+      /^NotImplementedError: Not implemented: zlib\.brotliDecompressSync /u,
+    );
     expect(result.stderr).toMatch(/\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\)\n/u);
   });
 });

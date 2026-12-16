@@ -26,12 +26,16 @@ onmessage = async ({ data: root }) => {
     z.crc32('hello');
     const first = calls.slice();
     const { Transform } = loadBuiltin('stream');
+    for (const name of ['Deflate','Inflate','Gzip','Gunzip','DeflateRaw','InflateRaw','Unzip']) {
+      const stream = new z[name]();
+      if (!(stream instanceof Transform)) throw new Error(name + ' has a different stream core');
+      stream.destroy();
+    }
     const sizes = [];
     // Retain the streams so finalization cannot hide a missing close.
     const streams = [];
     for (let i = 0; i < 1000; i++) {
       const d = z.createDeflate();
-      if (!(d instanceof Transform)) throw new Error('different stream core');
       streams.push(d);
       await new Promise((resolve, reject) => {
         d.on('error', reject).on('close', resolve).resume();
@@ -74,5 +78,10 @@ test('one lazy zlib instance reuses memory after close, destroy and end', async 
     calls: ['Module', 'Instance'],
     freed: true,
   });
+  test.info().annotations.push({
+    type: 'wasm memory after 10 and 1,000 streams',
+    description: JSON.stringify(result.sizes),
+  });
+  expect(result.sizes).toHaveLength(2);
   expect(result.sizes[1]).toBe(result.sizes[0]);
 });

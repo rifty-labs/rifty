@@ -10,6 +10,8 @@ code: [packages/runtime-js/src/builtins/fs.ts, packages/isolate-host/tests/fixtu
 
 ## Context
 
+If the parent closes fd 0 immediately after an async spawn with inherited stdin, bytes queued with EOF at close are lost to the child and it sees an empty EOF, while Node's child keeps its own descriptor and reads the remaining bytes.
+
 Found by the critic of unit 9-i (2026-12-01), isolate guest vs Node v24.16.0: `createWriteStream(null, { fd: 1 }).end('out')` → Node
 `finish close`, exit 0; guest `finish`, `error EBADF/close`, `close` (`fds.cjs`, case `stdout`). `fs.closeSync` deletes a record of
 `fdTable`, which holds no 1 and 2 (`closeSync(0)` is served). Before that unit the stream itself was a loud gap

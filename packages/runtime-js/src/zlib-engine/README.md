@@ -1,9 +1,8 @@
 # zlib-engine (ADR-0573)
 
 Node v24.16.0's `deps/zlib` as `zlib.wasm` and a port of Node's native zlib handle over it.
-Imported by tests and, in production, by the isolate guest's `node-streams.ts` (`index.ts`,
-`createNodeZlibBinding`) and its URL engine `node-url/ada.ts` (`zlibModule`, `decodeBase64`, ADR-0590; `check:arch` rule `zlib-engine-reaches-the-isolate-guest-only`, until zlib unit
-3's browser half; it sees imports, not `new URL('…', import.meta.url)` asset references — none exist).
+Browser `builtins/zlib.ts` and isolate `node-streams.ts` each bind it to the realm's stream core.
+The isolate URL engine also uses its compiled module (ADR-0590). See `zlib-engine-host-bindings-only`.
 `./zlib-engine` is a source-only subpath, dropped from the published `exports`.
 
 - `engine.ts` — one wasm instance; checked `malloc` (0 → `RangeError`), fresh views after every call.

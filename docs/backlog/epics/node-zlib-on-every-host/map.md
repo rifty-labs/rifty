@@ -9,28 +9,17 @@ so Node's `lib/zlib.js` comes to rifty only on a `Transform` equal to Node's on 
 1. `runtime-js/zlib-node-acceptance-carrier` — **carrier** (delivered, PR #453; decisions in `packages/isolate-host/tests/zlib-scenario.ts`) — the User scenario as 10 parity
    cases (isolate sandbox and both browser hosts vs a live `node` on the same runner). Isolate,
    2026-12-06: 10/10 = Node (case 1 since the legacy `Buffer` constructor, PR
-   t3/buffer-legacy-ctor-slice-view). Browser hosts: pinned until the browser half.
+   t3/buffer-legacy-ctor-slice-view). Browser hosts: 10/10 = Node (t3/browser-zlib).
 2. `runtime-js/zlib-engine` — **engine build + handle** (delivered with unit 3's isolate half, PR
    t3/zlib-isolate absorbing PR #452) — ADR-0573's wasm build from a pinned toolchain, rebuilt on Linux
    CI to the committed sha256, licence record, the handle port proven against Node.
 3. `runtime-js/zlib-node-lib-port` — **Node's `lib/zlib.js` whole + `crc32` + the engine entering the
    bundles**. Isolate half delivered (PR t3/zlib-isolate): `zlib-diff` state 0/45, load 0/1 in the
    isolate; real programs = Node (`packages/isolate-host/tests/zlib-programs.test.ts`). Browser half
-   (draft): lazy compile with the import instrumentation test, the Chromium 108 floor run, the
-   chunk/budget measurement, the exact pin of the engine's base64 in `check:esbuild-legacy-retirement`
-   (ADR-0391); today's browser `Gzip`/`CompressionStream` leaves in the same step. Absorbs the browser
-   rows of `runtime-js/zlib-crc32`, `runtime-js/zlib-trailing-bytes-after-stream-end`,
-   `runtime-js/zlib-class-call-shape`, `runtime-js/zlib-web-compression-subset`. → I1–I5, all carrier
-   cases.
-4. `runtime-js/zlib-streams-under-load` — **hypothesis** (draft) — exists only if the carrier after
-   unit 3 measures a wall under load; otherwise deleted.
-
-Merge order: units 2 and 3 are adjacent merges (manager 2026-11-24), so `main` never holds the engine
-without a caller for an open-ended time; the build work runs in parallel with the streams goal. Unit
-2's PR, titled `[hold: merges with zlib-node-lib-port]`, is GitHub-ready only for a full CI run and the
-external review, back to draft after a clean review, draft until `zlib-diff.mjs`'s state group is 0 on
-`main`; the manager merges it after marking it ready again and a fresh full CI run on the current
-`main`, then unit 3 follows.
+   delivered (t3/browser-zlib): Workbench and no-COI SDK equal Node on 45 state, 1 load and 8 memory
+   rows. Two input-mutation differences per ADR-0573 §1. Lazy compilation and handle release pinned
+   in `tests/browser-unit/zlib-engine.spec.ts`. → I1–I5.
+4. No extra load unit. The paused 5 MB deflate and carrier match Node on all hosts.
 
 ## Dependencies on the streams goal (thread `t3/node-streams-goal`)
 

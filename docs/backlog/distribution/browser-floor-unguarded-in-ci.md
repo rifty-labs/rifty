@@ -57,4 +57,4 @@ Candidates, not chosen:
 Not decided here: whether the static list should also carry Web APIs.
 
 Related: one-off floor runs inside units — `runtime-js/stream-core-node-sources` ("the Chromium 108
-lane"), `runtime-js/zlib-node-lib-port` (manual floor-lane run in its PR).
+lane"), `t3/browser-zlib` (manual floor-lane run in its PR).

@@ -108,8 +108,9 @@ export function createHostStreams(
     }
     return bindings.bind(id);
   };
+  let zlibBinding: object | undefined;
   const load = createNodeStreamCore(
-    bindings.internalBinding,
+    (id) => (id === 'zlib' && zlibBinding ? zlibBinding : bindings.internalBinding(id)),
     bind,
     streamProcess(process as HostProcess | undefined),
   );
@@ -126,6 +127,10 @@ export function createHostStreams(
   let classes: Namespace | undefined;
   return {
     stream,
+    loadZlib(binding: object) {
+      zlibBinding = binding;
+      return load('zlib') as Namespace;
+    },
     get classes() {
       if (!classes) {
         classes = load('internal/fs/streams') as Namespace;

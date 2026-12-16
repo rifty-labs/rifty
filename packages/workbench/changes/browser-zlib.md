@@ -1,0 +1,1 @@
+- Guest programs can extract npm tarballs with tar and minizlib on the Workbench and no-COI hosts.

@@ -129,9 +129,6 @@ export const STEPS: readonly Step[] = [
     inputs: { 'corrupt.zz': 'inputs' },
   },
 ];
-/** The map's verdict for every case: green after unit 3; one still red there is unit 4's measured wall. */
-export const GREEN_BY = 'expected green after unit 3 (runtime-js/zlib-node-lib-port)';
-
 const program = (name: string): Uint8Array => readFileSync(join(PROGRAMS, name));
 
 /** The step's workspace without its inputs: programs, closures, `package.json`, an empty `out/`. */

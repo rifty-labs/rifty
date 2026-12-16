@@ -1,8 +1,5 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// Round-trips every implemented format through the async one-shot API (promisified)
-// and prints the decoded text — identical in Node (native zlib) and rifty
-// (CompressionStream). ESM + top-level await so the runner sees settled output.
 const c: ParityCase = {
   kind: 'esm',
   code: `

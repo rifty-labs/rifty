@@ -1,0 +1,1 @@
+- Browser `node:zlib` runs Node’s deflate family, including sync calls, streams, auto-detecting Unzip and CRC-32, on a lazily compiled wasm engine.
