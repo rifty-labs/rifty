@@ -901,3 +901,28 @@ for (const mode of ['restorable', 'locked', 'failed'] as const) {
     });
   });
 }
+
+test('loading the builtin registry, fs I/O and a handled error retain the Worker', async ({
+  page,
+}) => {
+  const source = `const names = require('node:module').builtinModules;
+    for (const name of names) require(name.startsWith('node:') ? name : 'node:' + name);
+    const { port1, port2 } = new MessageChannel();
+    port1.close();
+    port2.close();
+    process.once('uncaughtException', e => console.log('L|' + e.message));
+    require('node:fs').readFile('counter.cjs', (error, data) => {
+      if (error) throw error;
+      const bytes = structuredClone(Uint8Array.from(data));
+      throw new Error('loaded ' + bytes.length);
+    });`;
+  const step = evalStep('-e', source);
+  const [node] = await nativeOracle([step]);
+  const runs = await runRifty(page, [step]);
+  const label = JSON.stringify({ node, runs });
+  expect(node!.code, label).toBe(0);
+  expect(node!.stdout, label).toMatch(/^L\|loaded \d+\n$/u);
+  expectSameStatus(runs[0]!, node!, step, label);
+  expect(runs[0]!.stdout, label).toBe(node!.stdout);
+  expectSameRealm(runs, label);
+});
