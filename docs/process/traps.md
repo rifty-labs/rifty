@@ -130,4 +130,4 @@
 - **codex-wait-clamps**: `exec_command` is clamped at 30 s and an empty `write_stdin` at 300 s, and unified-exec children die when the turn ends → keep the turn open and wait with one `write_stdin({chars:"", yield_time_ms:300000})` per 5 min, nothing between polls (no status message, log read or `ps`). Claude: background task + completion notification, never poll. A wait has no deadline.
 - **codex-escalate-gates-first**: `git push` (pre-push = static stage) / `pnpm pr:check` / playwright / `tsx` lanes need `sandbox_permissions: require_escalated` from the FIRST attempt (see codex-sandbox-listen-eperm); an in-sandbox failure is not a code failure.
 
-Probe (throwaway, PR to be closed): see docs/process/rules/no-such-file.md.
+Probe (throwaway, PR to be closed): see docs/process/rules/merge-queue.md.

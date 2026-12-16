@@ -95,4 +95,4 @@ a mixed diff (in #461 it did not).
 
 <!-- Advisory premise challenge, fresh independent critic — README §Challenge. -->
 
-- Probe: `docs/process/rules/no-such-file.md`.
+- Probe: `docs/process/rules/merge-queue.md`.
