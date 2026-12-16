@@ -167,7 +167,7 @@ it('a queued fork event reports a throw before work queued by its listener', () 
   });
 }, 30000);
 
-it('a root exit from a pipe callback consumes only its own terminal', () => {
+it('a root exit from a pipe callback does not escape to the host', () => {
   const result = runHost(`
     const {NodeProcess}=await import(${JSON.stringify(new URL('./process.ts', import.meta.url).href)});
     const {setActiveNodeProcessBootstrap}=await import(${JSON.stringify(new URL('./process-bootstrap-identity.ts', import.meta.url).href)});

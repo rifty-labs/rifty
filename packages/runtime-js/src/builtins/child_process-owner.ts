@@ -39,9 +39,10 @@ export function captureParent() {
   const process = publicNodeProcess();
   const owner = sameRealmCallbacks(bootstrap?.process ?? null);
   const current = () => readActiveNodeProcess() === (bootstrap?.process ?? null);
-  // Natural exit stops tasks before a terminal exists. reallyExit can set only the terminal.
-  const retired = () =>
-    owner?.retired() || isNodeProcessExiting(process) || readNodeProcessTerminal(process) !== null;
+  // Synchronous abort still runs inside exit listeners. A root's natural exit
+  // stops later tasks even before the host publishes its terminal.
+  const ended = owner?.retired ?? (() => readNodeProcessTerminal(process) !== null);
+  const retired = owner?.retired ?? (() => isNodeProcessExiting(process) || ended());
   const run = <T>(fn: () => T) => inProcess(value, bootstrap, fn);
 
   // A throw ends this callback's own turn before the next queued event.
@@ -66,6 +67,7 @@ export function captureParent() {
     owner,
     process,
     current,
+    ended,
     retired,
     abortPending: false,
   };

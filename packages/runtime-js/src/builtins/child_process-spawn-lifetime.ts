@@ -104,11 +104,11 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
       try {
         if (!child.kill('SIGTERM')) return;
         if (receiver) receiver.abortPending = true;
-        if (!receiver?.retired())
+        if (!receiver?.ended())
           child.emit('error', new AbortError(undefined, { cause: abort.reason }));
       } catch (error) {
         // Node re-emits a listener throw, but a real process.exit() ends delivery.
-        if (!receiver?.retired()) child.emit('error', error);
+        if (!receiver?.ended()) child.emit('error', error);
       }
     };
     const onAbort = (): void => {
@@ -135,7 +135,7 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     // belongs to the receiver, even when an exiting sibling called abort().
     const relay = abortRelay(() => {
       if (!owner) return onAbort();
-      if (same.receiver.retired()) return;
+      if (same.receiver.ended()) return;
       owner.run(() => {
         try {
           abortChild();

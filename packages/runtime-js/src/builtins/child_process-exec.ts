@@ -14,6 +14,7 @@ import {
   NotImplementedError,
   Writable,
   bytesToString,
+  deferTask,
   isBuiltinSpecifier,
   loadBuiltin,
   primordials,
@@ -39,6 +40,7 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
+  isActiveProcessExiting,
   terminateFatal,
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity } from './process-own-identity.ts';
@@ -83,27 +85,36 @@ type Listener = (...args: unknown[]) => void;
 export class SameRealmStdinPipe {
   readonly writable: Writable;
   readonly #pending: unknown[] = [];
-  #receiver?: { child: EventEmitter; invoke: (run: () => void) => void };
+  #receiver?: { process: object; child: EventEmitter; invoke: (run: () => void) => void };
   #ended = false;
 
   constructor() {
     this.writable = new Writable({
       write: (chunk, _encoding, callback) => {
-        const receiver = this.#receiver;
+        const receiver = this.#inlineReceiver();
         if (receiver) receiver.invoke(() => receiver.child.emit('data', chunk));
         else this.#pending.push(chunk);
         callback();
       },
       final: (callback) => {
         this.#ended = true;
-        this.flush();
+        if (this.#inlineReceiver()) this.flush();
         callback();
       },
     });
   }
 
-  attach(invoke: (run: () => void) => void): EventEmitter {
-    this.#receiver = { child: new EventEmitter(), invoke };
+  #inlineReceiver() {
+    const receiver = this.#receiver;
+    if (!receiver || this.#pending.length) return;
+    if (!isActiveProcessExiting()) return receiver;
+    // An exit hook can throw. Let the child read on its own loop after the
+    // hook unwinds, keeping subsequent writes and EOF behind the first byte.
+    deferTask(() => this.flush(), receiver.process);
+  }
+
+  attach(process: object, invoke: (run: () => void) => void): EventEmitter {
+    this.#receiver = { process, child: new EventEmitter(), invoke };
     return this.#receiver.child;
   }
 
@@ -224,7 +235,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         }
       });
     };
-    const stdin = a.stdinPipe.attach(invokeGuest);
+    const events = new EventEmitter();
+    const stdin = a.stdinPipe.attach(events, invokeGuest);
     const cleanupTimers = (): void => {
       for (const handle of timeouts) hostClearTimeout(handle);
       for (const handle of intervals) hostClearInterval(handle);
@@ -308,7 +320,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     );
     const childCwd = a.opts.cwd;
     const deferStdio = (callback: () => void) => riftyProcess.nextTick(() => invokeGuest(callback));
-    childProcess = Object.assign(new EventEmitter(), {
+    childProcess = Object.assign(events, {
       argv: ['rifty', scriptPath, ...a.args.slice(1)],
       env: a.opts.env ?? {},
       platform: NODE_PROCESS_IDENTITY.platform,

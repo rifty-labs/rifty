@@ -30,10 +30,15 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 
 In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`). A self-sent SIGUSR2 bypasses the child's
-listener and terminates it. Node invokes the listener. A parent's
-`child.disconnect()` emits synchronously, so a listener throw reaches the caller.
-Node returns first and dispatches the throw as uncaught. If the parent disconnects
-on the first message, a second queued message can arrive after disconnect.
+listener and terminates it. Node invokes the listener.
+
+On main, a parent's `child.disconnect()` emits synchronously. PR #803 matches
+Node's return before the event and the order on two sends followed by exit
+(`child_process-exit-hook.test.ts`). One channel EOF gap remains. Call
+`disconnect()` in an exit listener, throw, catch the throw, clear `_exiting`
+and end the leaf's stdin. Node 24.16.0 logs `hook;connected false;after;cancel;ERR_IPC_DISCONNECTED;`.
+The tick refused during exit never emits `disconnect`. PR #803 stops after
+`cancel`. Main emits `disconnect` inside the hook and also misses the error.
 
 The browser stream-core switch (`stream-core-node-sources`) owns the stdin
 reader check. The same-realm stdin emitter delivers EOF even without a reader.
