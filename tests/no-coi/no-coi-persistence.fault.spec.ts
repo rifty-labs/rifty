@@ -152,7 +152,7 @@ for (const mode of ['command', 'runBin', 'arch', 'Error'] as const) {
   });
 }
 
-for (const lock of ['global', 'env'] as const) {
+for (const lock of ['global', 'env', 'execArgv', 'stdout', 'stderr'] as const) {
   test(`runBin throw after locking ${lock} preserves the memory workspace`, async ({ page }) => {
     await page.goto('/no-coi-harness.html');
     const result = await page.evaluate(
@@ -169,28 +169,44 @@ for (const lock of ['global', 'env'] as const) {
         try {
           const binPath = '/fault/node_modules/.bin/save';
           await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../save.cjs');\n");
+          const output: [string, string][] = [];
+          sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+            if (event.type === 'stdout' || event.type === 'stderr')
+              output.push([event.type, event.chunk ?? '']);
+          });
+          const setup =
+            lock === 'global'
+              ? "Object.defineProperty(globalThis,'locked',{value:1})"
+              : `Object.defineProperty(process,'${lock}',{value:process.${lock},configurable:false,writable:false})`;
           await sandbox.fs.writeFile(
             '/fault/save.cjs',
-            `
-        ${
-          lock === 'global'
-            ? "Object.defineProperty(globalThis,'locked',{value:1})"
-            : "Object.defineProperty(process,'env',{value:{},configurable:false,writable:false})"
-        };
-        require('node:fs').writeFileSync('report','written');
-        throw Error('bad config');
-      `,
+            `${setup};
+             process.stdout.guest = process.stderr.guest = true;
+             require('node:fs').writeFileSync('report','written');
+             throw Error('bad config');`,
           );
           const error = await sandbox.toolchain
             .runBin({ cwd: '/fault', binPath, args: [] })
             .catch((e: Error) => e.message);
           const content = await sandbox.fs.readFile('/fault/report', 'utf8');
-          await sandbox.fs.writeFile('/fault/save.cjs', 'process.exitCode = 7');
-          const next = await sandbox.toolchain.runBin({ cwd: '/fault', binPath, args: [] });
+          const next = [];
+          for (const code of [7, 8]) {
+            await sandbox.fs.writeFile(
+              '/fault/save.cjs',
+              `for (const key of ['stdout', 'stderr']) {
+                 if (process[key].guest && key !== '${lock}') throw Error('stale ' + key);
+               }
+               process.stdout.write('out ${code}');
+               process.stderr.write('err ${code}');
+               process.exitCode = ${code};`,
+            );
+            next.push(await sandbox.toolchain.runBin({ cwd: '/fault', binPath, args: [] }));
+          }
           return {
             error,
             content,
             next,
+            output,
             after: await sandbox.fs.readFile('/fault/report', 'utf8'),
           };
         } finally {
@@ -202,7 +218,13 @@ for (const lock of ['global', 'env'] as const) {
     expect(result).toEqual({
       error: 'bad config',
       content: 'written',
-      next: { exitCode: 7 },
+      next: [{ exitCode: 7 }, { exitCode: 8 }],
+      output: [
+        ['stdout', 'out 7\n'],
+        ['stderr', 'err 7\n'],
+        ['stdout', 'out 8\n'],
+        ['stderr', 'err 8\n'],
+      ],
       after: 'written',
     });
   });

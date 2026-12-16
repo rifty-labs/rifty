@@ -204,13 +204,12 @@ async function runInstalledBin(
   let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
   let exitCode = 0;
   try {
-    openCommandStdio('host');
-    // A failed bin can leave env or execArgv locked. As on main, the next bin
-    // can still run with those values and flush before retirement.
-    if (Object.getOwnPropertyDescriptor(riftyProcess, 'env')?.writable)
-      riftyProcess.env = { ...riftyProcess.env };
-    if (Object.getOwnPropertyDescriptor(riftyProcess, 'execArgv')?.writable)
-      riftyProcess.execArgv = [];
+    // A failed bin can leave slots locked. Keep those values until a bin can flush.
+    const writable = (name: 'stdout' | 'stderr' | 'env' | 'execArgv') =>
+      Object.getOwnPropertyDescriptor(riftyProcess, name)?.writable;
+    openCommandStdio('host', (['stdout', 'stderr'] as const).filter(writable));
+    if (writable('env')) riftyProcess.env = { ...riftyProcess.env };
+    if (writable('execArgv')) riftyProcess.execArgv = [];
     riftyProcess.argv = ['node', input.binPath, ...input.args];
     resetNodeProcessExit(riftyProcess);
     setProcessCwd(input.cwd);

@@ -7,6 +7,7 @@ import { captureProcessStdio } from '../builtins/stdio-fd-source.ts';
 /** The process descriptor restore covers the streams and PROCESS_FDS. */
 export function openCommandStdio(
   input: { read(): Promise<Uint8Array | null> } | undefined | 'host',
+  outputs: readonly ('stdout' | 'stderr')[] = ['stdout', 'stderr'],
 ): void {
   const proc = riftyProcess;
   // runBin shares the host stream. runtime.writeStdin can queue bytes between calls.
@@ -16,8 +17,8 @@ export function openCommandStdio(
     proc.stdin = reader.stdin;
     installInputStream(proc, Duplex);
   }
-  proc.stdout = makeDefaultStdioWriter(1, proc.nextTick);
-  proc.stderr = makeDefaultStdioWriter(2, proc.nextTick);
-  installOutputStreams(proc, Duplex);
+  for (const name of outputs)
+    proc[name] = makeDefaultStdioWriter(name === 'stdout' ? 1 : 2, proc.nextTick);
+  installOutputStreams(proc, Duplex, outputs);
   captureProcessStdio(proc);
 }
