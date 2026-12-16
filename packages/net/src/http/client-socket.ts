@@ -9,7 +9,9 @@
  * are not known to rifty: `undefined` (compat `http.md`).
  */
 import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
+import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
+import { ConnectRefusal } from './connect-options.ts';
 
 export function timerDuration(value: unknown, name: string): number {
   if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
@@ -92,7 +94,7 @@ export class ClientSocket extends EventEmitter {
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
   /** Only a registered local HTTP handler can report a connect event. */
-  readonly connecting = false;
+  connecting = false;
   readable = true;
   writable = true;
   destroyed = false;
@@ -140,6 +142,7 @@ export class ClientSocket extends EventEmitter {
   destroy(err?: Error): this {
     if (this.destroyed) return this;
     this.destroyed = true;
+    this.connecting = false;
     this.readable = false;
     this.writable = false;
     this.#clear();
@@ -160,6 +163,11 @@ export class ClientSocket extends EventEmitter {
       this.#onWritableEnd?.();
     }
     deferTask(() => this.destroy());
+  }
+
+  /** A request has already bound its body to this exchange. */
+  get used(): boolean {
+    return this.#onWritableEnd !== null;
   }
 
   /** The request body's end, which `destroySoon` performs. */
@@ -201,5 +209,52 @@ export class ClientSocket extends EventEmitter {
   #clear(): void {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
+  }
+}
+
+/** A direct HTTP connect is to one registration, even if the port is rebound before dispatch. */
+export class DirectSocket extends ClientSocket {
+  readonly #registration: PortRegistration;
+  readonly #port: number;
+
+  constructor(port: number, registration: PortRegistration) {
+    super();
+    this.#port = port;
+    this.#registration = registration;
+    this.connecting = true;
+  }
+
+  route() {
+    if (registrations.get(this.#port) !== this.#registration) return;
+    return { kind: 'local' as const, port: this.#port };
+  }
+
+  // No TCP or fetch on a same-realm connection. Only Node's delay coercion is observable.
+  override setNoDelay(_enable?: unknown): this {
+    return this;
+  }
+
+  override setKeepAlive(_enable?: unknown, initialDelay?: unknown): this {
+    void ((initialDelay as number) / 1000);
+    return this;
+  }
+
+  #raw(member: string): never {
+    if (!this.used) this.destroy();
+    throw new ConnectRefusal(`net.Socket.${member}`, 'an HTTP exchange cannot carry raw bytes');
+  }
+
+  read(_size?: number): null {
+    // Node has no buffered input before the connection opens.
+    if (this.connecting) return null;
+    return this.#raw('read');
+  }
+
+  write(..._args: unknown[]): never {
+    return this.#raw('write');
+  }
+
+  end(..._args: unknown[]): never {
+    return this.#raw('end');
   }
 }

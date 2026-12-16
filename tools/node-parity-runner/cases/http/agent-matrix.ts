@@ -8,6 +8,7 @@
  */
 
 import { createConnectionCells } from './agent-matrix-create-connection.ts';
+import { directCells } from './agent-matrix-direct.ts';
 import { round2Cells } from './agent-matrix-r2.ts';
 import { round3Cells } from './agent-matrix-r3.ts';
 import { round4Cells } from './agent-matrix-r4.ts';
@@ -604,6 +605,7 @@ export function matrixCells(names: Enumerated): Cell[] {
     ...createConnectionCells(),
     ...round3Cells(),
     ...round4Cells(),
+    ...directCells(),
   ].filter((c, i, all) => all.findIndex((d) => d.id === c.id) === i);
 }
 

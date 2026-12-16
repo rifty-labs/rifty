@@ -27,7 +27,7 @@ interface Rule {
 /** The option a cell names: its last segment, without `=value`/`@condition`. */
 const last = (id: string): string => id.slice(id.lastIndexOf('/') + 1).replace(/[=@].*$/, '');
 const OWN_CONNECTIONS =
-  "the agent's own connect runs, as in Node, and reaches rifty's net.connect, which has no socket to open (backlog net/http-agent-connect-intent)";
+  "the agent's own net.connect has no direct same-realm HTTP exchange for this destination (backlog net/http-agent-connect-intent)";
 const WHERE_NODE_CONNECTS =
   "decided at the base createConnection, on the options Node would connect with: the transport goes to the request's own target and cannot apply this option, so the connect is refused by name (ADR-0600)";
 
@@ -48,9 +48,14 @@ function noPool(node: string): string {
       return `free={} requests=${requests} total=${Number(total) - pooled}`;
     },
   );
-  return out.replace(/saw (\S*)$/, (_, list: string) => {
+  return out.replace(/saw (\S*|createConnection PORT|own createConnection)$/, (_, list: string) => {
     const seen = list.split(';').filter((s) => s !== 'keepSocketAlive' && s !== 'reuseSocket');
-    for (const fresh of ['createSocket', 'getName'])
+    for (const fresh of [
+      'createSocket',
+      'getName',
+      'createConnection PORT',
+      'own createConnection',
+    ])
       if (seen.includes(fresh)) for (let i = 0; i < reuses; i++) seen.push(fresh);
     return `saw ${seen.filter(Boolean).join(';')}`;
   });
@@ -205,7 +210,20 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.Agent.proxyEnv',
   },
   {
-    match: /\/(package\/http-proxy-agent|(globalAgent|defaultAgent)\/http-proxy-agent(\/.*)?)$/,
+    match: /^request\/loopback\/direct\/live-proxy$/,
+    verdict: 'declared',
+    why: 'The registered proxy accepts a local connection, but its raw CONNECT write fails on the request.',
+    rifty: () => 'net.Socket.write,close 0 0',
+  },
+  {
+    match: /^request\/loopback\/direct\/lookup$/,
+    verdict: 'refused',
+    why: WHERE_NODE_CONNECTS,
+    feature: () => 'http.Agent.lookup',
+  },
+  {
+    match:
+      /\/(direct\/proxy|package\/http-proxy-agent|(globalAgent|defaultAgent)\/http-proxy-agent(\/.*)?)$/,
     verdict: 'refused',
     why: "http-proxy-agent's connect re-renders the request head (`req._implicitHeader()`, then `outputData`) before its net.connect; rifty keeps no head string (backlog net/http-agent-connect-intent)",
     feature: () => 'http.ClientRequest._implicitHeader',
@@ -230,7 +248,8 @@ const RULES: readonly Rule[] = [
       'THROW TypeError ERR_INVALID_PROTOCOL: Protocol "https:" not supported. Expected "http:" || proxy=none',
   },
   {
-    match: /\/(override\/(createConnection|own createConnection property)|package\/.*)$/,
+    match:
+      /^request\/(egress\/(override\/(createConnection|own createConnection property)|package\/.*)|loopback\/package\/https-proxy-agent)$/,
     verdict: 'refused',
     why: OWN_CONNECTIONS,
     feature: () => 'net.connect',

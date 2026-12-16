@@ -15,6 +15,9 @@ import {
 import { isIP } from '../ip-address.ts';
 import { invalidArgType, nodeError, outOfRange, received } from './client-headers.ts';
 
+// A synchronous transport refusal after dequeue belongs to the waiter. Guest throws propagate.
+export class ConnectRefusal extends NotImplementedError {}
+
 type Options = Record<string, unknown>;
 type Target = { readonly host: string; readonly port: number };
 /** Read by: `net` the http socket only; `tls` an https agent's `tls.connect`; `ctx` its `createSecureContext` (skipped for a `secureContext`); `both`. */
@@ -300,7 +303,9 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     },
   ),
   // internal/streams/readable.js:310; _http_agent.js:381 sets it null
-  row('encoding', 'net'),
+  row('encoding', 'net', truthy, (v) => {
+    if (v && normalizeEncoding(v) === undefined) throw unknownEncodingError(v);
+  }),
   // internal/streams/writable.js:317
   row(
     'writableHighWaterMark',
@@ -341,7 +346,7 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     );
   }),
   // net.js:475 Boolean(); _http_agent.js:102 defaults it true; the transport sets TCP_NODELAY
-  row('noDelay', 'both', (v) => !v),
+  row('noDelay', 'both', (v, o) => 'noDelay' in o && !v),
   // net.js:476: TCP keep-alive is the transport's own (compat `http.md`)
   row('keepAlive', 'both'),
   // net.js:478
@@ -511,5 +516,5 @@ export function connectRefusal(
           : fetchTls
             ? 'the page fetch performs its own validated TLS'
             : 'the transport owns the connection and cannot apply it';
-  return new NotImplementedError(name, hint);
+  return new ConnectRefusal(name, hint);
 }
