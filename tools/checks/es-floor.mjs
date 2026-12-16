@@ -486,6 +486,10 @@ export function bundleViolations(
     file,
     origin: originOf(node),
     inputs: inputsOf(),
+    immutableBinding(identifier) {
+      const declaration = binding(identifier);
+      return immutableBindings.has(declaration) ? declaration.init : null;
+    },
     seen: pinnedSeen,
     parents,
     memberName,

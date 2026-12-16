@@ -27,8 +27,8 @@ import type { ParityCase } from '../../src/types.ts';
 
 type Pin = string | 'node';
 
-const REVIEW_MAP = 'c0,c1,c2,c3,m1,c4,c5,c6,c7,m2,c8,c9,c10,c11,done1,2';
-const REVIEW_PIPELINE = 'c0,c1,got,c2,c3,c4,c5,done,c6,c7,c8,c9,c10,c11';
+const REVIEW_MAP = 'c0,c1,m1,c2,c3,c4,c5,c6,c7,c8,c9,c10,m2,c11,done1,2';
+const REVIEW_PIPELINE = 'c0,got,c1,c2,c3,done,c4,c5,c6,c7,c8,c9,c10,c11';
 const REVIEW_FOR_AWAIT = 'ita,tickaA,paA,itb,tickbA,pbA,end';
 const PATCHED_THEN =
   'name=,length=2,native=false,desc=true/false/true,species=true,receiver=TypeError:Method Promise.prototype.then called on incompatible receiver #<Object>,frames=cbFrame>wrapF';
@@ -55,6 +55,8 @@ const DEFAULT_MODE: Readonly<Record<string, Pin>> = {
   'fs-promise': 'cb,t,p',
   nested: 't1,p0,p1,t2,p1b,p2',
   args: 'node',
+  'paused-no-read': 'ERR_METHOD_NOT_IMPLEMENTED,close',
+  'paused-read': 'node',
   'review-map': REVIEW_MAP,
   'review-pipeline': REVIEW_PIPELINE,
   'review-for-await': REVIEW_FOR_AWAIT,
@@ -81,6 +83,8 @@ const EVAL_MODE: Readonly<Record<string, Pin>> = {
   'fs-promise': 'cb,t,p',
   nested: 't1,p0,p1,t2,p1b,p2',
   args: 'node',
+  'paused-no-read': 'ERR_METHOD_NOT_IMPLEMENTED,close',
+  'paused-read': 'node',
   'review-map': REVIEW_MAP,
   'review-pipeline': REVIEW_PIPELINE,
   'review-for-await': REVIEW_FOR_AWAIT,

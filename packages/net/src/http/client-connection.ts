@@ -4,7 +4,6 @@
  * The socket is `client-socket.ts` (a transport exchange); what differs from
  * Node's parser is named where it happens.
  */
-import { deferTick } from '@riftydev/io';
 import type { ClientRequest } from './client-request.ts';
 import { type ClientSocket, loopTask, responseTick } from './client-socket.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
@@ -237,7 +236,7 @@ export function listenSocketTimeout(req: ClientRequest): void {
 export function onSocket(req: ClientRequest, socket: ClientSocket): void {
   socket._httpMessage = req;
   socket.on('error', socketErrorListener);
-  deferTick(() => onSocketNT(req, socket));
+  responseTick(() => onSocketNT(req, socket));
 }
 
 /** `_http_client.js:981` */

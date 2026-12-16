@@ -2,17 +2,17 @@
   "addAbortSignal child.stdin (no-coi-child-process)": {
     "node": "same=true [error ABORT_ERR; close]",
     "today": "same=true [error ABORT_ERR; close]",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "addAbortSignal process.stderr (SDK)": {
     "node": "same=true [error ABORT_ERR; close]",
     "today": "same=true [error ABORT_ERR; close]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "addAbortSignal process.stdout (SDK)": {
     "node": "same=true [error ABORT_ERR; close]",
     "today": "same=true [error ABORT_ERR; close]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "addAbortSignal stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
@@ -42,17 +42,17 @@
   "compose child.stdin (no-coi-child-process)": {
     "node": "same=true readable=false writable=true true/false",
     "today": "same=true readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "compose process.stderr (SDK)": {
     "node": "same=true readable=false writable=true true/false",
     "today": "same=true readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "compose process.stdout (SDK)": {
     "node": "same=true readable=false writable=true true/false",
     "today": "same=true readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "compose stream/web.CompressionStream": {
     "node": "same=false readable=true writable=true false/false",
@@ -82,17 +82,17 @@
   "composeEnd child.stdin (no-coi-child-process)": {
     "node": "same",
     "today": "same",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeEnd process.stderr (SDK)": {
     "node": "same",
     "today": "same",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeEnd process.stdout (SDK)": {
     "node": "same",
     "today": "same",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeEnd stream/web.CompressionStream": {
     "node": "cb null",
@@ -122,17 +122,17 @@
   "composeFinished child.stdin (no-coi-child-process)": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeFinished process.stderr (SDK)": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeFinished process.stdout (SDK)": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeFinished stream/web.CompressionStream": {
     "node": "does not settle",
@@ -162,17 +162,17 @@
   "composeInto child.stdin (no-coi-child-process)": {
     "node": "same=false readable=false writable=true true/false",
     "today": "same=false readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeInto process.stderr (SDK)": {
     "node": "same=false readable=false writable=true true/false",
     "today": "same=false readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeInto process.stdout (SDK)": {
     "node": "same=false readable=false writable=true true/false",
     "today": "same=false readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeInto stream/web.CompressionStream": {
     "node": "same=false readable=true writable=true false/false",
@@ -202,17 +202,17 @@
   "composeIntoEnd child.stdin (no-coi-child-process)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeIntoEnd process.stderr (SDK)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeIntoEnd process.stdout (SDK)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeIntoEnd stream/web.CompressionStream": {
     "node": "does not settle",
@@ -242,17 +242,17 @@
   "composeOutOf child.stdin (no-coi-child-process)": {
     "node": "threw ERR_INVALID_ARG_VALUE",
     "today": "threw ERR_INVALID_ARG_VALUE",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeOutOf process.stderr (SDK)": {
     "node": "threw ERR_INVALID_ARG_VALUE",
     "today": "threw ERR_INVALID_ARG_VALUE",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeOutOf process.stdout (SDK)": {
     "node": "threw ERR_INVALID_ARG_VALUE",
     "today": "threw ERR_INVALID_ARG_VALUE",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeOutOf stream/web.CompressionStream": {
     "node": "does not settle",
@@ -282,17 +282,17 @@
   "composeRead child.stdin (no-coi-child-process)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeRead process.stderr (SDK)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeRead process.stdout (SDK)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeRead stream/web.CompressionStream": {
     "node": "does not settle",
@@ -322,17 +322,17 @@
   "composeWrite child.stdin (no-coi-child-process)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeWrite process.stderr (SDK)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeWrite process.stdout (SDK)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "composeWrite stream/web.CompressionStream": {
     "node": "cb null",
@@ -362,17 +362,17 @@
   "finished child.stdin (no-coi-child-process)": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finished process.stderr (SDK)": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finished process.stdout (SDK)": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finished stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
@@ -402,17 +402,17 @@
   "finishedOnFinish child.stdin (no-coi-child-process)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finishedOnFinish process.stderr (SDK)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finishedOnFinish process.stdout (SDK)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "finishedOnFinish stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
@@ -442,17 +442,17 @@
   "forAwait child.stdin (no-coi-child-process)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "forAwait process.stderr (SDK)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "forAwait process.stdout (SDK)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "forAwait stream/web.CompressionStream": {
     "node": "threw TypeError",
@@ -482,17 +482,17 @@
   "from child.stdin (no-coi-child-process)": {
     "node": "same=true readable=false writable=true true/false",
     "today": "same=true readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "from process.stderr (SDK)": {
     "node": "same=true readable=false writable=true true/false",
     "today": "same=true readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "from process.stdout (SDK)": {
     "node": "same=true readable=false writable=true true/false",
     "today": "same=true readable=false writable=true true/false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "from stream/web.CompressionStream": {
     "node": "same=false readable=true writable=true false/false",
@@ -522,17 +522,17 @@
   "fromEnd child.stdin (no-coi-child-process)": {
     "node": "same",
     "today": "same",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromEnd process.stderr (SDK)": {
     "node": "same",
     "today": "same",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromEnd process.stdout (SDK)": {
     "node": "same",
     "today": "same",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromEnd stream/web.CompressionStream": {
     "node": "cb null",
@@ -562,17 +562,17 @@
   "fromRead child.stdin (no-coi-child-process)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromRead process.stderr (SDK)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromRead process.stdout (SDK)": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "fromRead stream/web.CompressionStream": {
     "node": "does not settle",
@@ -602,17 +602,17 @@
   "pairRead child.stdin (no-coi-child-process)": {
     "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
     "today": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairRead process.stderr (SDK)": {
     "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
     "today": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairRead process.stdout (SDK)": {
     "node": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
     "today": "ended \"\" [uncaught ABORT_ERR; error ABORT_ERR]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairRead stream/web.CompressionStream": {
     "node": "does not settle",
@@ -642,17 +642,17 @@
   "pairWritable child.stdin (no-coi-child-process)": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWritable process.stderr (SDK)": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWritable process.stdout (SDK)": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWritable stream/web.CompressionStream": {
     "node": "same=false readable=true writable=true false/false",
@@ -682,17 +682,17 @@
   "pairWrite child.stdin (no-coi-child-process)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWrite process.stderr (SDK)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWrite process.stdout (SDK)": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pairWrite stream/web.CompressionStream": {
     "node": "cb null",
@@ -722,17 +722,17 @@
   "pipeFrom child.stdin (no-coi-child-process)": {
     "node": "sink finished",
     "today": "sink finished",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeFrom process.stderr (SDK)": {
     "node": "sink finished",
     "today": "sink finished",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeFrom process.stdout (SDK)": {
     "node": "sink finished",
     "today": "sink finished",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeFrom stream/web.CompressionStream": {
     "node": "threw TypeError",
@@ -762,17 +762,17 @@
   "pipeInto child.stdin (no-coi-child-process)": {
     "node": "source ended",
     "today": "source ended",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeInto process.stderr (SDK)": {
     "node": "source ended",
     "today": "source ended",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeInto process.stdout (SDK)": {
     "node": "source ended",
     "today": "source ended",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipeInto stream/web.CompressionStream": {
     "node": "threw TypeError",
@@ -802,17 +802,17 @@
   "pipelineFrom child.stdin (no-coi-child-process)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineFrom process.stderr (SDK)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineFrom process.stdout (SDK)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineFrom stream/web.CompressionStream": {
     "node": "does not settle",
@@ -842,17 +842,17 @@
   "pipelineInto child.stdin (no-coi-child-process)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineInto process.stderr (SDK)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineInto process.stdout (SDK)": {
     "node": "cb undefined",
     "today": "cb undefined",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "pipelineInto stream/web.CompressionStream": {
     "node": "cb undefined",
@@ -882,17 +882,17 @@
   "predicates child.stdin (no-coi-child-process)": {
     "node": "false,true,false,false",
     "today": "false,true,false,false",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "predicates process.stderr (SDK)": {
     "node": "false,true,false,false",
     "today": "false,true,false,false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "predicates process.stdout (SDK)": {
     "node": "false,true,false,false",
     "today": "false,true,false,false",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "predicates stream/web.CompressionStream": {
     "node": ",,false,false",
@@ -922,17 +922,17 @@
   "readableFrom child.stdin (no-coi-child-process)": {
     "node": "ended \"\"",
     "today": "ended \"\"",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableFrom process.stderr (SDK)": {
     "node": "ended \"\"",
     "today": "ended \"\"",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableFrom process.stdout (SDK)": {
     "node": "ended \"\"",
     "today": "ended \"\"",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableFrom stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
@@ -962,17 +962,17 @@
   "readableToWeb child.stdin (no-coi-child-process)": {
     "node": "[object ReadableStream]",
     "today": "[object ReadableStream]",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableToWeb process.stderr (SDK)": {
     "node": "[object ReadableStream]",
     "today": "[object ReadableStream]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableToWeb process.stdout (SDK)": {
     "node": "[object ReadableStream]",
     "today": "[object ReadableStream]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "readableToWeb stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
@@ -1002,17 +1002,17 @@
   "writableToWeb child.stdin (no-coi-child-process)": {
     "node": "[object WritableStream]",
     "today": "[object WritableStream]",
-    "owner": "PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "writableToWeb process.stderr (SDK)": {
     "node": "[object WritableStream]",
     "today": "[object WritableStream]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "writableToWeb process.stdout (SDK)": {
     "node": "[object WritableStream]",
     "today": "[object WritableStream]",
-    "owner": "PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)"
+    "owner": "runtime-js/stream-core-node-sources"
   },
   "writableToWeb stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",

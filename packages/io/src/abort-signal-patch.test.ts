@@ -29,6 +29,27 @@ async function runInChild(script: string, flags: string[] = []): Promise<string>
 }
 
 describe('host selection', () => {
+  it('reserves keys at bare import without installing a patch and uses them after install', async () => {
+    const out = await runInChild(`
+      const methods = () => [AbortSignal.any, AbortSignal.prototype.addEventListener,
+        AbortSignal.prototype.removeEventListener, Event.prototype.stopImmediatePropagation];
+      const before = methods();
+      const io = await import(${JSON.stringify(ioIndexUrl)});
+      console.log(methods().every((method, i) => method === before[i]));
+      try { io.bindNodeEventTargetSymbols({ kResistStopPropagation: Symbol() }); }
+      catch (error) { console.log(error.message); }
+      io.installAbortSignalPatch();
+      const source = new AbortController();
+      source.signal.addEventListener('abort', event => event.stopImmediatePropagation());
+      const stream = io.addAbortSignal(source.signal, new io.Readable({ read() {} }));
+      stream.on('error', error => console.log(stream.destroyed, error.code));
+      source.abort();
+    `);
+    expect(out).toBe(
+      'true\nnode-streams: internal/event_target bound after its first read\ntrue ABORT_ERR',
+    );
+  });
+
   it('uses Node’s two native keys, leaves prototypes intact and releases dropped owners', async () => {
     const out = JSON.parse(
       await runInChild(

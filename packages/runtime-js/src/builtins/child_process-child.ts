@@ -126,7 +126,6 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     for (const pipe of pipes) {
-      pipe.once('end', () => pipe.destroy());
       pipe.once('close', settle);
     }
     const exit = (code: unknown, signal: unknown): void => {
@@ -159,7 +158,10 @@ export class ChildProcess extends EventEmitter {
       closed = { code, signal, silent: parentEnded || this.#ipcClosedByParent };
       for (const pipe of pipes) {
         if (!pipe._readableState.ended) pipe.push(null);
-        if (!parentEnded && pipe.listenerCount('readable') === 0) pipe.resume();
+        if (!parentEnded)
+          deferTick(() => {
+            if (pipe.listenerCount('readable') === 0) pipe.resume();
+          });
       }
       if (parentEnded) for (const pipe of pipes) pipe.destroy();
       maybeClose();
@@ -329,7 +331,6 @@ export function failedSpawn(
     const stream = new Readable({ read() {}, autoDestroy: false } as ConstructorParameters<
       typeof Readable
     >[0]);
-    stream.push(null);
     return stream;
   };
   // A pipe no process reads: a write stays pending (`false`) until stdin is destroyed.
@@ -380,7 +381,11 @@ export function failedSpawn(
       if (--open === 0) close();
     });
     stream.once('end', () => {
-      if (--flowing === 0) for (const pipe of pipes) pipe.destroy();
+      // The failed process has reported its error. The handles close later.
+      if (--flowing === 0)
+        deferTask(() => {
+          for (const pipe of pipes) pipe.destroy();
+        });
     });
   }
   // The failed launch precedes the first readable tick on its pipes.
@@ -388,7 +393,11 @@ export function failedSpawn(
     child.exitCode = errno;
     child.emit('error', error);
     if (pipes.length === 0) close();
-    else for (const stream of [stdout, stderr]) stream?.resume();
+    else
+      for (const stream of [stdout, stderr]) {
+        stream?.push(null);
+        stream?.resume();
+      }
   });
   return child as unknown as ChildProcess;
 }

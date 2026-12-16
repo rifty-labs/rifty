@@ -64,8 +64,8 @@ const WB_CORE_PLAN_COMMAND =
   'GENERATE_CORE_PLAN=1 pnpm exec playwright test --config playwright.browser-unit.config.ts tests/browser-unit/stream-objects.spec.ts';
 
 const WB_EXCLUDED_CORE_OBJECTS = [
-  'process.stdout (file) (`process-file-stdout.ts` — classified `core`, `new Writable`)',
-  'child.stdin (worker-stdin-writer) (`worker-stdin-writer.ts` — classified `core`, `new Writable`)',
+  'process.stdout (file) (`process-file-stdout.ts` — classified `core`, `Writable`)',
+  'child.stdin (worker-stdin-writer) (`worker-stdin-writer.ts` — classified `core`, `Duplex`)',
   'http.IncomingMessage / IncomingMessageFromFetch / zlib.Gzip (classified `core`)',
 ] as const;
 
@@ -83,9 +83,8 @@ const WORKBENCH_OP_OWNERS: Readonly<Record<string, string>> = {
   'stream/web.TransformStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.CompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.DecompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'process.stdout (file)': 'PR-6 (8c-b / process-file-stdout.ts on Node Writable)',
-  'child.stdin (worker-stdin-writer)':
-    'PR-6 (8c-b / kernel worker-stdin-writer.ts on Node Writable)',
+  'process.stdout (file)': 'runtime-js/stream-core-node-sources',
+  'child.stdin (worker-stdin-writer)': 'runtime-js/stream-core-node-sources',
 };
 
 /**

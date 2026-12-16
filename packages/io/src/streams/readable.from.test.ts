@@ -1,3 +1,4 @@
+// Legacy core until deletion. The web reader of a previously destroyed stream reaches EOF on Node.
 import { describe, expect, it, vi } from 'vitest';
 import { Buffer } from '../buffer.ts';
 import { Readable, type ReadableOptions } from './readable.ts';

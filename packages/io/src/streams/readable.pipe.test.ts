@@ -1,3 +1,4 @@
+// Legacy core until deletion. Listener counts and duplicate pipes differ. Node also ignores a returned promise from write.
 import { describe, expect, it } from 'vitest';
 import { EventEmitter } from '../event-emitter.ts';
 import { Readable } from './readable.ts';

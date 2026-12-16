@@ -1,0 +1,1 @@
+- Use Node 24.16.0’s stream and fs stream implementations in guest processes. Isolate same-realm child stream state and preserve accepted stdin bytes on cancellation.

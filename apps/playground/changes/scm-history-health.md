@@ -1,0 +1,1 @@
+- If opening Git fails, show the error and keep the previous sidebar view. Retry after repairing the history.

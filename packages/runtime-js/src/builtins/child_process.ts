@@ -1,3 +1,4 @@
+import { createChildOutput } from '@riftydev/kernel/internal';
 /** Browser node:child_process. The kernel owns process identity and exit (ADR-0012). */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -518,11 +519,9 @@ function spawnViaSameRealm(
 ): ChildProcess {
   const receiver = captureParent();
   const wiring: { handle?: ProcessHandle; child?: ChildProcess } = {};
-  const {
-    stream: { Readable, Writable },
-  } = processStreams(receiver.process);
-  const stdout = new Readable({ objectMode: false, read() {} });
-  const stderr = new Readable({ objectMode: false, read() {} });
+  const { Duplex, Writable } = processStreams(receiver.process);
+  const stdout = createChildOutput(Duplex);
+  const stderr = createChildOutput(Duplex);
   const stdinPipe = new SameRealmStdinPipe(Writable, receiver);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);

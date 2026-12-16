@@ -131,57 +131,14 @@ export const CONSUMER_NODE_STDIN_IGNORE: Readonly<Record<string, NodeOutcome>> =
 /** rifty ≥ 50/50 per host. */
 export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, ConsumerPin>>>> = {
   inproc: {
-    'g-process-stdio': {
-      outcome: {
-        stdout:
-          "process.stdout chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=0, 1 calls\ncompose(process.stdout): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stderr chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=0, 1 calls\ncompose(process.stderr): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => args=0\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => threw ERR_INVALID_ARG_TYPE\nrunner rejected => stream.destroy is not a function\n",
-      },
-      rows: {
-        'Readable.from(process.stdin): values': 'runtime-js/process-stdio-writable-end-surface',
-        'Readable.pipe(process.stdout): stdout':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'addAbortSignal(process.stderr) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
-        'addAbortSignal(process.stdin) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
-        'addAbortSignal(process.stdout) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stdin): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'late: compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'late: compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'process.stderr chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'process.stdin chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'process.stdin: read, pipe, readable, iterate: calls':
-          'declared: process.stdin pull APIs (NotImplementedError; compat process.md «Flowing stdin»)',
-        'process.stdout chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'runner rejected': 'runtime-js/process-stdio-writable-end-surface',
-        tail: 'runtime-js/process-stdio-writable-end-surface',
-      },
-    },
-    'g-process-stderr-pipeline': {
-      outcome: { stdout: 'runner rejected => dst.end is not a function\n' },
-      rows: {
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'pipeline(src, process.stderr): cb': 'runtime-js/process-stdio-writable-end-surface',
-        'pipeline(src, process.stderr): stderr': 'runtime-js/process-stdio-writable-end-surface',
-        'pipeline(src, process.stderr): uncaught': 'runtime-js/process-stdio-writable-end-surface',
-        'runner rejected': 'runtime-js/process-stdio-writable-end-surface',
-        tail: 'runtime-js/process-stdio-writable-end-surface',
-      },
-    },
     'g-gzip': {
       outcome: {
         stdout:
-          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => finish, end\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=undefined\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
+          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => end, finish, close\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=false\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
       },
       rows: {
-        'pipeline(failing src, createGzip(), sink): gz':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'pipeline(src, createGzip(), sink): gz':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
+          'runtime-js/zlib-node-lib-port (browser compression ends the readable side before finish)',
         'write() with no reader (backpressure): writes':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
@@ -189,7 +146,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-class-chain': {
       outcome: {
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:false\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:false\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw TypeError:pipeline: argument must be a stream (index 1 received a non-stream value)\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
       },
       rows: {
         'crypto.Hash: chain': 'runtime-js/crypto-hash-not-transform',
@@ -198,8 +155,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'crypto.Hmac: construct': 'runtime-js/crypto-hash-not-transform',
         'http.ClientRequest: chain': 'net/http-module-export-list',
         'http.ClientRequest: construct': 'net/http-module-export-list',
-        'http.IncomingMessage: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'http.IncomingMessage: construct': 'net/http-objects-stream-lifecycle',
         'http.OutgoingMessage: chain': 'net/http-module-export-list',
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
@@ -216,8 +171,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
         'zlib.Gunzip: construct':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gzip: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'zlib.Inflate: chain':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
         'zlib.Inflate: construct':
@@ -928,26 +881,14 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'spawn echo: pipeline in and out: stdin => pipeline cb args=2 undefined undefined\nspawn echo: pipeline in and out: stdout => end, close, pipeline cb args=2 undefined undefined body="X\\nY\\n" chunks Buffer\nspawn echo: pipeline in and out: stderr => data Buffer e:4, finished args=0, end, close\nspawn echo: pipeline in and out: child => exit 0 null, close 0 null\nspawn echo: pipeline in and out: after close => stdin.destroyed=true, write cb Error:Cannot call write after a stream was destroyed\nchild.stdout.setEncoding(utf8): stdout => end body="one\\ntwo\\nthree\\n" chunks string\nchild.stdout.setEncoding(utf8): child => exit 0 null, close 0 null\nchild.stdout.destroy(err) mid-run: stdout => data Buffer a, destroyed=true, error Error:boom, close\nchild.stdout.destroy(err) mid-run: child => exit 3 null, close 3 null\nchild.stdin.destroy() before a write: stdin => destroyed=true, close\nchild.stdin.destroy() before a write: child => (none)\nchild.stdin.destroy() before a write: TIMEOUT => 10000 ms, no child close\nspawn in a missing cwd: ended stdout: stdout => end, finished args=0, close\nspawn in a missing cwd: ended stdout: child => error ENOENT, close -2 null\nspawn kill -USR2 <own pid>: stdout => end, close\nspawn kill -USR2 <own pid>: child => close 1 null\nspawn kill -USR2 <own pid>: signal => (none)\nspawn kill -USR2 <own pid>: TIMEOUT => 10000 ms, no SIGUSR2\nspawn a missing command: stdout => end, close\nspawn a missing command: child => error ENOENT spawn no-such-command-8b, close -2 null\nexec: buffered output: ok => none stdout=string "IN\\n" stderr="e:3"\nexec: buffered output: failing => code=2 killed=false stdout="partial" stderr="bad thing"\nexec: maxBuffer: cb => ERR_CHILD_PROCESS_STDIO_MAXBUFFER stdout="inhe"\ninherited line\nspawn with stdio \'inherit\': child => stdout=null, close 0 null\ninherited line\nspawn with process.stdout in a stdio slot: child => stdout=null, close 0 null\nexecSync: ok => "inherited line\\n"\nexecSync: failing => status=undefined stderr="undefined" stdout="undefined"\nreadline over child.stdout: lines => one, two, three, rl close\nreadline over child.stdout: child => exit 0 null, close 0 null\nchild.unref() with stdout open: stdout => data late line, end\nlate: child.stdin.destroy() before a write: child => exit null SIGTERM\nlate: child.stdin.destroy() before a write: child => close null SIGTERM\ntail => done\n',
+          'spawn echo: pipeline in and out: stdin => pipeline cb args=2 undefined undefined\nspawn echo: pipeline in and out: stdout => end, pipeline cb args=2 undefined undefined body="X\\nY\\n" chunks Buffer, close\nspawn echo: pipeline in and out: stderr => data Buffer e:4, end, finished args=0, close\nspawn echo: pipeline in and out: child => exit 0 null, close 0 null\nspawn echo: pipeline in and out: after close => stdin.destroyed=true, write cb ERR_STREAM_WRITE_AFTER_END\nchild.stdout.setEncoding(utf8): stdout => end body="one\\ntwo\\nthree\\n" chunks string\nchild.stdout.setEncoding(utf8): child => exit 0 null, close 0 null\nchild.stdout.destroy(err) mid-run: stdout => data Buffer a, destroyed=true, error Error:boom, close\nchild.stdout.destroy(err) mid-run: child => exit 3 null, close 3 null\nchild.stdin.destroy() before a write: stdin => destroyed=true, close\nchild.stdin.destroy() before a write: child => exit 3 null, close 3 null\nspawn in a missing cwd: ended stdout: stdout => end, finished args=0, close\nspawn in a missing cwd: ended stdout: child => error ENOENT, close -2 null\nspawn kill -USR2 <own pid>: stdout => end, close\nspawn kill -USR2 <own pid>: child => close 1 null\nspawn kill -USR2 <own pid>: signal => (none)\nspawn kill -USR2 <own pid>: TIMEOUT => 10000 ms, no SIGUSR2\nspawn a missing command: stdout => end, close\nspawn a missing command: child => error ENOENT spawn no-such-command-8b, close -2 null\nexec: buffered output: ok => none stdout=string "IN\\n" stderr="e:3"\nexec: buffered output: failing => code=2 killed=false stdout="partial" stderr="bad thing"\nexec: maxBuffer: cb => ERR_CHILD_PROCESS_STDIO_MAXBUFFER stdout="inhe"\ninherited line\nspawn with stdio \'inherit\': child => stdout=null, close 0 null\ninherited line\nspawn with process.stdout in a stdio slot: child => stdout=null, close 0 null\nexecSync: ok => "inherited line\\n"\nexecSync: failing => status=undefined stderr="undefined" stdout="undefined"\nreadline over child.stdout: lines => one, two, three, rl close\nreadline over child.stdout: child => exit 0 null, close 0 null\nchild.unref() with stdout open: stdout => data late line, end\ntail => done\n',
         stderr: '',
         output:
           'echo.cjs sha256 a940efa7f30e1c3c8ae827ff72cdad41341ed15702a26553b481a5fd91e85407\nfail.cjs sha256 02898fa0adef91f0d8ca7e0b5792c93732b6d060e11e1934ca0d63b6deca2956\nhold.cjs sha256 fadffb24ce0efcb0335fd3eb358cb39a7b338710eb7a6ceac455cf64d174750f\nlines.cjs sha256 7733fcc636ec89ba5e81700d98da1ca9cdd88fbe7727ca466caeb03ea55c6e3d\nsay.cjs sha256 d107137fc7ab6ceac0a84b1002e969130148c48dcfe4f840c4b260aeb2d3e335\nslow-say.cjs sha256 2d0dc8728c4e0c52712c51706491c9d74f160869d8df384af4f45230047904ab\n',
       },
       rows: {
-        'child.stdin.destroy() before a write: TIMEOUT': 'runtime-js/child-stdin-destroy-no-eof',
-        'child.stdin.destroy() before a write: child': 'runtime-js/child-stdin-destroy-no-eof',
         'execSync: failing': 'runtime-js/exec-sync-failure-error-shape',
-        'late: child.stdin.destroy() before a write: child':
-          'runtime-js/child-stdin-destroy-no-eof',
-        'late: child.stdin.destroy() before a write: child #2':
-          'runtime-js/child-stdin-destroy-no-eof',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'spawn echo: pipeline in and out: after close':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'spawn echo: pipeline in and out: stderr':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'spawn echo: pipeline in and out: stdout':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'spawn kill -USR2 <own pid>: TIMEOUT': 'runtime-js/child-lifecycle-gaps',
         'spawn kill -USR2 <own pid>: child': 'runtime-js/child-lifecycle-gaps',
         'spawn kill -USR2 <own pid>: signal': 'runtime-js/child-lifecycle-gaps',
@@ -957,15 +898,13 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => finish, end\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=undefined\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
+          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => end, finish, close\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=false\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
       },
       rows: {
-        'pipeline(failing src, createGzip(), sink): gz':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'pipeline(src, createGzip(), sink): gz':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
+          'runtime-js/zlib-node-lib-port (browser compression ends the readable side before finish)',
         'write() with no reader (backpressure): writes':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
@@ -1059,61 +998,22 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "process.stdout chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=0, 1 calls\ncompose(process.stdout): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stderr chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=0, 1 calls\ncompose(process.stderr): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => args=0\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => threw ERR_INVALID_ARG_TYPE\naddAbortSignal(process.stdin) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stderr) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stdout) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\nuncaught: TypeError:stream.destroy is not a function => seen\nuncaught: TypeError:stream.destroy is not a function => seen\nuncaught: TypeError:stream.destroy is not a function => seen\ntail => done\n",
+          "process.stdout chain: chain => Stream:true Readable:true Writable:true isReadable:false isWritable:true\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=0, 1 calls\ncompose(process.stdout): duplex => same=true Stream:true Readable:true Writable:true isReadable:false isWritable:true\nprocess.stderr chain: chain => Stream:true Readable:true Writable:true isReadable:false isWritable:true\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=0, 1 calls\ncompose(process.stderr): duplex => same=true Stream:true Readable:true Writable:true isReadable:false isWritable:true\nprocess.stdin chain: chain => Stream:true Readable:true Writable:true isReadable:true isWritable:false\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=false\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => args=0\nReadable.from(process.stdin): values => end\nprocess.stdin: read, pipe, readable, iterate: calls => read null, pipe true, on('readable') true, iterator function\ncompose(process.stdin): duplex => same=true Stream:true Readable:true Writable:true isReadable:false isWritable:false\naddAbortSignal(process.stdin) then abort: events => destroyed=true writable=false\naddAbortSignal(process.stderr) then abort: events => error ABORT_ERR, close, destroyed=false writable=true\naddAbortSignal(process.stdout) then abort: events => error ABORT_ERR, close, destroyed=false writable=true\nlate: compose(process.stderr): duplex => error ABORT_ERR\nlate: compose(process.stdout): duplex => error ABORT_ERR\ntail => done\n",
         stderr: '',
         output: null,
       },
       rows: {
-        'Readable.from(process.stdin): values': 'runtime-js/process-stdio-writable-end-surface',
-        'Readable.pipe(process.stdout): stdout':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'addAbortSignal(process.stderr) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
         'addAbortSignal(process.stdin) then abort: events':
           'runtime-js/process-stdio-writable-end-surface',
-        'addAbortSignal(process.stdout) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
         'compose(process.stdin): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'late: compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'late: compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'process.stderr chain: chain': 'runtime-js/process-stdio-writable-end-surface',
         'process.stdin chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'process.stdin: read, pipe, readable, iterate: calls':
-          'declared: process.stdin pull APIs (NotImplementedError; compat process.md «Flowing stdin»)',
-        'process.stdout chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream.destroy is not a function':
-          'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream.destroy is not a function #2':
-          'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream.destroy is not a function #3':
-          'runtime-js/process-stdio-writable-end-surface',
-      },
-    },
-    'g-process-stderr-pipeline': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'pipeline(src, process.stderr): cb => (none)\npipeline(src, process.stderr): stderr => (none)\npipeline(src, process.stderr): uncaught => TypeError:dst.end is not a function\nuncaught: TypeError:dst.end is not a function => seen\ntail => done\n',
-        stderr: 'to stderr\n',
-        output: null,
-      },
-      rows: {
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'pipeline(src, process.stderr): cb': 'runtime-js/process-stdio-writable-end-surface',
-        'pipeline(src, process.stderr): stderr': 'runtime-js/process-stdio-writable-end-surface',
-        'pipeline(src, process.stderr): uncaught': 'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:dst.end is not a function':
-          'runtime-js/process-stdio-writable-end-surface',
       },
     },
     'g-class-chain': {
       outcome: {
         exitCode: 0,
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:false\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:false\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw TypeError:pipeline: argument must be a stream (index 1 received a non-stream value)\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
@@ -1125,8 +1025,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'crypto.Hmac: construct': 'runtime-js/crypto-hash-not-transform',
         'http.ClientRequest: chain': 'net/http-module-export-list',
         'http.ClientRequest: construct': 'net/http-module-export-list',
-        'http.IncomingMessage: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'http.IncomingMessage: construct': 'net/http-objects-stream-lifecycle',
         'http.OutgoingMessage: chain': 'net/http-module-export-list',
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
@@ -1147,8 +1045,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
         'zlib.Gunzip: construct':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gzip: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'zlib.Inflate: chain':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
         'zlib.Inflate: construct':
@@ -1176,33 +1072,24 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'spawn echo: pipeline in and out: stdin => pipeline cb args=2 undefined undefined\nspawn echo: pipeline in and out: stdout => end, close, pipeline cb args=2 undefined undefined body="X\\nY\\n" chunks Buffer\nspawn echo: pipeline in and out: stderr => data Buffer e:4, finished args=0, end, close\nspawn echo: pipeline in and out: child => exit 0 null, close 0 null\nspawn echo: pipeline in and out: after close => stdin.destroyed=true, write cb Error:Cannot call write after a stream was destroyed\nchild.stdout.setEncoding(utf8): stdout => end body="one\\ntwo\\nthree\\n" chunks string\nchild.stdout.setEncoding(utf8): child => exit 0 null, close 0 null\nchild.stdout.destroy(err) mid-run: stdout => data Buffer a, destroyed=true, error Error:boom, close\nchild.stdout.destroy(err) mid-run: child => exit 3 null, close 3 null\nchild.stdin.destroy() before a write: stdin => destroyed=true, close\nchild.stdin.destroy() before a write: child => (none)\nchild.stdin.destroy() before a write: TIMEOUT => 10000 ms, no child close\nspawn in a missing cwd: ended stdout: stdout => end, finished args=0, close\nspawn in a missing cwd: ended stdout: child => error ENOENT, close -2 null\nspawn kill -USR2 <own pid>: stdout => end, close\nspawn kill -USR2 <own pid>: child => close 1 null\nspawn kill -USR2 <own pid>: signal => (none)\nspawn kill -USR2 <own pid>: TIMEOUT => 10000 ms, no SIGUSR2\nspawn a missing command: stdout => end, close\nspawn a missing command: child => error ENOENT spawn no-such-command-8b, close -2 null\nexec: buffered output: ok => none stdout=string "IN\\n" stderr="e:3"\nexec: buffered output: failing => code=2 killed=false stdout="partial" stderr="bad thing"\nexec: maxBuffer: cb => ERR_CHILD_PROCESS_STDIO_MAXBUFFER stdout="inhe"\ninherited line\nspawn with stdio \'inherit\': child => stdout=null, close 0 null\ninherited line\nspawn with process.stdout in a stdio slot: child => stdout=null, close 0 null\nexecSync: ok => threw NotImplementedError child_process.execSync\nexecSync: failing => status=undefined stderr="undefined" stdout="undefined"\nreadline over child.stdout: lines => one, two, three, rl close\nreadline over child.stdout: child => exit 0 null, close 0 null\nchild.unref() with stdout open: stdout => data late line, end\nlate: child.stdin.destroy() before a write: child => exit null SIGTERM\nlate: child.stdin.destroy() before a write: child => close null SIGTERM\ntail => done\n',
+          'spawn echo: pipeline in and out: stdin => pipeline cb args=2 undefined undefined\nspawn echo: pipeline in and out: stdout => end, pipeline cb args=2 undefined undefined body="X\\nY\\n" chunks Buffer, close\nspawn echo: pipeline in and out: stderr => data Buffer e:4, end, finished args=0, close\nspawn echo: pipeline in and out: child => exit 0 null, close 0 null\nspawn echo: pipeline in and out: after close => stdin.destroyed=true, write cb ERR_STREAM_WRITE_AFTER_END\nchild.stdout.setEncoding(utf8): stdout => end body="one\\ntwo\\nthree\\n" chunks string\nchild.stdout.setEncoding(utf8): child => exit 0 null, close 0 null\nchild.stdout.destroy(err) mid-run: stdout => data Buffer a, destroyed=true, error Error:boom, close\nchild.stdout.destroy(err) mid-run: child => exit 3 null, close 3 null\nchild.stdin.destroy() before a write: stdin => destroyed=true, close\nchild.stdin.destroy() before a write: child => exit 3 null, close 3 null\nspawn in a missing cwd: ended stdout: stdout => end, finished args=0, close\nspawn in a missing cwd: ended stdout: child => error ENOENT, close -2 null\nspawn kill -USR2 <own pid>: stdout => end, close\nspawn kill -USR2 <own pid>: child => close 1 null\nspawn kill -USR2 <own pid>: signal => (none)\nspawn kill -USR2 <own pid>: TIMEOUT => 10000 ms, no SIGUSR2\nspawn a missing command: stdout => end, close\nspawn a missing command: child => error ENOENT spawn no-such-command-8b, close -2 null\nexec: buffered output: ok => none stdout=string "IN\\n" stderr="e:3"\nexec: buffered output: failing => code=2 killed=false stdout="partial" stderr="bad thing"\nexec: maxBuffer: cb => ERR_CHILD_PROCESS_STDIO_MAXBUFFER stdout="inhe"\ninherited line\nspawn with stdio \'inherit\': child => stdout=null, close 0 null\ninherited line\nspawn with process.stdout in a stdio slot: child => stdout=null, close 0 null\nexecSync: ok => threw NotImplementedError child_process.execSync\nexecSync: failing => status=undefined stderr="undefined" stdout="undefined"\nreadline over child.stdout: lines => one, two, three, rl close\nreadline over child.stdout: child => exit 0 null, close 0 null\nchild.unref() with stdout open: stdout => data late line, end\ntail => done\n',
         stderr: '',
         output:
           'echo.cjs sha256 a940efa7f30e1c3c8ae827ff72cdad41341ed15702a26553b481a5fd91e85407\nfail.cjs sha256 02898fa0adef91f0d8ca7e0b5792c93732b6d060e11e1934ca0d63b6deca2956\nhold.cjs sha256 fadffb24ce0efcb0335fd3eb358cb39a7b338710eb7a6ceac455cf64d174750f\nlines.cjs sha256 7733fcc636ec89ba5e81700d98da1ca9cdd88fbe7727ca466caeb03ea55c6e3d\nsay.cjs sha256 d107137fc7ab6ceac0a84b1002e969130148c48dcfe4f840c4b260aeb2d3e335\nslow-say.cjs sha256 2d0dc8728c4e0c52712c51706491c9d74f160869d8df384af4f45230047904ab\n',
         status: 'exited',
         worker: 'retained',
-        effects: { applied: 'yes', persistence: 'flushed' },
+        effects: {
+          applied: 'yes',
+          persistence: 'flushed',
+        },
         failure: null,
       },
       rows: {
-        'child.stdin.destroy() before a write: TIMEOUT': 'runtime-js/child-stdin-destroy-no-eof',
-        'child.stdin.destroy() before a write: child': 'runtime-js/child-stdin-destroy-no-eof',
         'execSync: failing':
           'declared: execSync without cross-origin isolation (NotImplementedError, child_process-sync.ts; compat process.md)',
         'execSync: ok':
           'declared: execSync without cross-origin isolation (NotImplementedError, child_process-sync.ts; compat process.md)',
-        'late: child.stdin.destroy() before a write: child':
-          'runtime-js/child-stdin-destroy-no-eof',
-        'late: child.stdin.destroy() before a write: child #2':
-          'runtime-js/child-stdin-destroy-no-eof',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'spawn echo: pipeline in and out: after close':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'spawn echo: pipeline in and out: stderr':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'spawn echo: pipeline in and out: stdout':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'spawn kill -USR2 <own pid>: TIMEOUT': 'runtime-js/child-lifecycle-gaps',
         'spawn kill -USR2 <own pid>: child': 'runtime-js/child-lifecycle-gaps',
         'spawn kill -USR2 <own pid>: signal': 'runtime-js/child-lifecycle-gaps',
@@ -1259,19 +1146,20 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => finish, end\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=undefined\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
+          'pipeline(src, createGzip(), sink): cb => args=2 undefined undefined chunks Buffer, compressed sha256 05eea7a228883a26\npipeline(src, createGzip(), sink): round trip => hello world\npipeline(src, createGzip(), sink): gz => end, finish, close\nwrite() with no reader (backpressure): writes => true,true,true,true,true,true writableNeedDrain=false\ncreateGzip() shape: chain => Transform:true Gzip:true\ngz.destroy(err) after a write: gz => destroyed=true, error Error:gboom, close destroyed=true\npipeline(failing src, createGzip(), sink): cb => args=2 Error:srcboom undefined\npipeline(failing src, createGzip(), sink): gz => error Error:srcboom, close destroyed=true\nfinished(gz) after end(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
         status: 'exited',
         worker: 'retained',
-        effects: { applied: 'no', persistence: 'flushed' },
+        effects: {
+          applied: 'no',
+          persistence: 'flushed',
+        },
         failure: null,
       },
       rows: {
-        'pipeline(failing src, createGzip(), sink): gz':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'pipeline(src, createGzip(), sink): gz':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
+          'runtime-js/zlib-node-lib-port (browser compression ends the readable side before finish)',
         'write() with no reader (backpressure): writes':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
@@ -1377,108 +1265,41 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'net/net-framed-socket-sync-data-write-dropped',
       },
     },
-    'g-process-stdio': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          "process.stdout chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stdout): while open => 0 calls\nfinished(process.stdout): on 'finish' => cb args=0, 1 calls\ncompose(process.stdout): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stderr chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nfinished(process.stderr): while open => 0 calls\nfinished(process.stderr): on 'finish' => cb args=0, 1 calls\ncompose(process.stderr): duplex => threw ERR_INVALID_ARG_TYPE\nprocess.stdin chain: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\npiped\nReadable.pipe(process.stdout): source => end data/end listeners 0/1\nReadable.pipe(process.stdout): stdout => writableEnded=undefined\nreadline over a Readable: lines => a, b, c, last, close\nreadline over a Readable: input => data/end/close listeners 0/0/0\nfinished(process.stdin): cb => (none)\nfinished(process.stdin): TIMEOUT => 10000 ms, no finished cb\nReadable.from(process.stdin): values => threw NotImplementedError process.stdin[Symbol.asyncIterator]\nprocess.stdin: read, pipe, readable, iterate: calls => read threw NotImplementedError process.stdin.read, pipe threw NotImplementedError process.stdin.pipe, on('readable') threw NotImplementedError process.stdin.readable, iterator threw NotImplementedError process.stdin[Symbol.asyncIterator]\ncompose(process.stdin): duplex => threw ERR_INVALID_ARG_TYPE\naddAbortSignal(process.stdin) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stderr) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\naddAbortSignal(process.stdout) then abort: events => uncaught TypeError:stream.destroy is not a function, destroyed=undefined writable=undefined\nuncaught: TypeError:stream.destroy is not a function => seen\nuncaught: TypeError:stream.destroy is not a function => seen\nuncaught: TypeError:stream.destroy is not a function => seen\ntail => done\n",
-        stderr: '',
-        output: null,
-        status: 'exited',
-        worker: 'retained',
-        effects: { applied: 'no', persistence: 'flushed' },
-        failure: null,
-      },
-      rows: {
-        'Readable.from(process.stdin): values': 'runtime-js/process-stdio-writable-end-surface',
-        'Readable.pipe(process.stdout): stdout':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
-        'addAbortSignal(process.stderr) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
-        'addAbortSignal(process.stdin) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
-        'addAbortSignal(process.stdout) then abort: events':
-          'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stdin): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'finished(process.stdin): TIMEOUT': 'runtime-js/process-stdin-no-input-never-ends',
-        'finished(process.stdin): cb': 'runtime-js/process-stdin-no-input-never-ends',
-        'late: compose(process.stderr): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        'late: compose(process.stdout): duplex': 'runtime-js/process-stdio-writable-end-surface',
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'process.stderr chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'process.stdin chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'process.stdin: read, pipe, readable, iterate: calls':
-          'declared: process.stdin pull APIs (NotImplementedError; compat process.md «Flowing stdin»)',
-        'process.stdout chain: chain': 'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream.destroy is not a function':
-          'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream.destroy is not a function #2':
-          'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:stream.destroy is not a function #3':
-          'runtime-js/process-stdio-writable-end-surface',
-      },
-    },
-    'g-process-stderr-pipeline': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'pipeline(src, process.stderr): cb => (none)\npipeline(src, process.stderr): stderr => (none)\npipeline(src, process.stderr): uncaught => TypeError:dst.end is not a function\nuncaught: TypeError:dst.end is not a function => seen\ntail => done\n',
-        stderr: 'to stderr\n',
-        output: null,
-        status: 'exited',
-        worker: 'retained',
-        effects: { applied: 'no', persistence: 'flushed' },
-        failure: null,
-      },
-      rows: {
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'pipeline(src, process.stderr): cb': 'runtime-js/process-stdio-writable-end-surface',
-        'pipeline(src, process.stderr): stderr': 'runtime-js/process-stdio-writable-end-surface',
-        'pipeline(src, process.stderr): uncaught': 'runtime-js/process-stdio-writable-end-surface',
-        'uncaught: TypeError:dst.end is not a function':
-          'runtime-js/process-stdio-writable-end-surface',
-      },
-    },
     'g-duplex-from-writable': {
       outcome: {
         exitCode: 0,
         stdout:
-          'stdout through a Duplex\nDuplex.from({ writable: process.stdout }): duplex => writable=true\nDuplex.from({ writable: process.stdout }): write => (none)\nDuplex.from({ writable: process.stdout }): TIMEOUT => 3000 ms, no write cb\nDuplex.from({ writable: process.stderr }): duplex => writable=true\nDuplex.from({ writable: process.stderr }): write => (none)\nDuplex.from({ writable: process.stderr }): TIMEOUT => 3000 ms, no write cb\nDuplex.from({ writable: fs.WriteStream }): duplex => writable=true\nDuplex.from({ writable: fs.WriteStream }): end => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): file => "pair"\nfinished(fs.WriteStream) after end(): finished => cb none\nfinished(fs.WriteStream) after end(): file => hello\nfinished(fs.WriteStream) after end(), no such directory: finished => cb ENOENT\ntail => done\n',
+          'stdout through a Duplex\nDuplex.from({ writable: process.stdout }): duplex => writable=true\nDuplex.from({ writable: process.stdout }): write => cb args=1 null\nDuplex.from({ writable: process.stderr }): duplex => writable=true\nDuplex.from({ writable: process.stderr }): write => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): duplex => writable=true\nDuplex.from({ writable: fs.WriteStream }): end => cb args=1 null\nDuplex.from({ writable: fs.WriteStream }): file => "pair"\nfinished(fs.WriteStream) after end(): finished => cb none\nfinished(fs.WriteStream) after end(): file => hello\nfinished(fs.WriteStream) after end(), no such directory: finished => cb ENOENT\ntail => done\n',
         stderr: 'stderr through a Duplex\n',
         output:
           'ended.txt sha256 2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824\npair.txt sha256 47d8bd46877831ccd61c1cfac962cd4143bc818c7d5fd0989de4f061ce60351e\n',
         status: 'exited',
         worker: 'retained',
-        effects: { applied: 'unknown', persistence: 'flushed' },
+        effects: {
+          applied: 'unknown',
+          persistence: 'flushed',
+        },
         failure: null,
       },
       rows: {
-        'Duplex.from({ writable: process.stderr }): TIMEOUT':
-          'runtime-js/process-stdio-writable-end-surface',
-        'Duplex.from({ writable: process.stderr }): write':
-          'runtime-js/process-stdio-writable-end-surface',
-        'Duplex.from({ writable: process.stdout }): TIMEOUT':
-          'runtime-js/process-stdio-writable-end-surface',
-        'Duplex.from({ writable: process.stdout }): write':
-          'runtime-js/process-stdio-writable-end-surface',
         effects:
           "declared: the refused open is a mutation that threw, and the SDK's `applied` is then unknown (`no-coi-project-fs.test.ts`)",
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
       },
     },
     'g-class-chain': {
       outcome: {
         exitCode: 0,
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:false\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:false\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw TypeError:pipeline: argument must be a stream (index 1 received a non-stream value)\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
         status: 'exited',
         worker: 'retained',
-        effects: { applied: 'no', persistence: 'flushed' },
+        effects: {
+          applied: 'no',
+          persistence: 'flushed',
+        },
         failure: null,
       },
       rows: {
@@ -1488,8 +1309,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'crypto.Hmac: construct': 'runtime-js/crypto-hash-not-transform',
         'http.ClientRequest: chain': 'net/http-module-export-list',
         'http.ClientRequest: construct': 'net/http-module-export-list',
-        'http.IncomingMessage: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'http.IncomingMessage: construct': 'net/http-objects-stream-lifecycle',
         'http.OutgoingMessage: chain': 'net/http-module-export-list',
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
@@ -1510,8 +1329,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
         'zlib.Gunzip: construct':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
-        'zlib.Gzip: chain':
-          "runtime-js/stream-core-node-sources (8c: Node's stream core — callback arguments, autoDestroy 'close', error codes, Stream chain, web streams)",
         'zlib.Inflate: chain':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
         'zlib.Inflate: construct':

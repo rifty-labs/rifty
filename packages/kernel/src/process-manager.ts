@@ -11,7 +11,8 @@
  * manager; tests exercise the manager directly.
  */
 
-import { Readable, type Writable, retireEventEmitterListeners } from '@riftydev/io';
+import { type Readable, type Writable, retireEventEmitterListeners } from '@riftydev/io';
+import { createChildOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import type { SyncRpcCallerContext } from './ipc/sync-dispatch.ts';
@@ -715,8 +716,8 @@ export class ProcessManager {
 
       constructor() {
         super();
-        this.#stdoutReadable = new Readable({ read() {} });
-        this.#stderrReadable = new Readable({ read() {} });
+        this.#stdoutReadable = createChildOutput();
+        this.#stderrReadable = createChildOutput();
         this.#outputReceiver = bindWorkerStdioOutputReceiver(
           { stdout: ports.stdout, stderr: ports.stderr },
           spawnResult.spec.outputState,

@@ -46,8 +46,8 @@ export const ALLOWED = [
   ],
   [
     'packages/io/src/streams/host.ts',
-    2,
-    'Node’s task_queues.queueMicrotask, with the receiving child’s callback scope',
+    5,
+    'Captured host queue for standalone io, Node task_queues and owner-bound child pipe callbacks',
   ],
   ['packages/io/src/streams/node-flowing.ts', 1, 'clears rifty’s own flag; runs no guest code'],
   [

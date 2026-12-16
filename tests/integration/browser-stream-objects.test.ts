@@ -30,6 +30,8 @@ import { Stream } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import esbuild from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { Writable, pipeline } from '../../packages/io/src/index.ts';
+import * as net from '../../packages/net/src/index.ts';
 import {
   type CorePlanCell,
   type ForbiddenKind,
@@ -141,15 +143,15 @@ const INPROC_OTHERS: Readonly<
 > = {
   'process.stdout': {
     entries: ['process stdout'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'process.stderr': {
     entries: ['process stderr'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'process.stdin': {
     entries: ['process stdin', 'readline.createInterface({ input }).input'],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'crypto.Hash': {
     entries: ['crypto Hash', "crypto.createHash('sha256')"],
@@ -161,11 +163,11 @@ const INPROC_OTHERS: Readonly<
   },
   'fs.ReadStream': {
     entries: ['fs ReadStream', 'fs FileReadStream', 'fs.createReadStream()'],
-    owner: 'PR-7 (9r fs-read-stream-node-source)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'fs.WriteStream': {
     entries: ['fs WriteStream', 'fs FileWriteStream', 'fs.createWriteStream()'],
-    owner: 'PR-7 (9w fs-write-stream-node-source)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'http.ServerResponse': {
     entries: ['http ServerResponse', 'http.createServer() res'],
@@ -234,11 +236,11 @@ const INPROC_OTHERS: Readonly<
   },
   'child.process.stdout (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stdout"],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
   'child.process.stderr (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stderr"],
-    owner: 'PR-6 (8c-b stream-members / runtime-js/same-realm-child-process-object-shape)',
+    owner: 'runtime-js/stream-core-node-sources',
   },
 };
 
@@ -351,12 +353,6 @@ function parseTagJson<T>(stdout: string, tag: string): T {
 }
 
 describe('server teardown with a parked upload', () => {
-  let net: typeof import('../../packages/net/src/index.ts');
-  beforeAll(async () => {
-    await import('../../packages/net/src/register-builtins.ts');
-    await import('../../packages/runtime-js/src/builtins/index.ts');
-    net = await import('../../packages/net/src/index.ts');
-  });
   it.each(['client', 'request'])(
     'fails the pending write before close on %s reset',
     async (side) => {
@@ -403,7 +399,6 @@ describe('server teardown with a parked upload', () => {
   );
 
   it('cancels the detached upload reader only when the transport disconnects', async () => {
-    const { pipeline, Writable } = await import('../../packages/io/src/index.ts');
     const server = net.createHttpServer((req, res) => {
       pipeline(
         req,

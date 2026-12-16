@@ -100,7 +100,6 @@ const FILE_URL = 'runtime-js/file-url-host-error-platform';
 // TODO(backlog: runtime-js/inspect-default-format-gaps)
 const INSPECT = 'runtime-js/inspect-default-format-gaps';
 // TODO(backlog: runtime-js/process-stdio-writable-end-surface)
-const STDIO_END = 'runtime-js/process-stdio-writable-end-surface';
 interface Pinned {
   readonly owner: string;
   readonly node: string;
@@ -303,7 +302,7 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
     'Array.prototype.push marked': pin(
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[]',
-      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:process.ts:process.nextTick]',
+      'A.B.C. 12 hello intrinsics finished:ok core=[core:Readable.pipe core:_addListener core:addChunk core:pipelineImpl core:pump] rifty=[rifty:process.ts:enqueueTick]',
     ),
   },
   // What is left of rifty's callers of the live intrinsic (Node's own text is `core=`, `events` included).
@@ -361,14 +360,6 @@ const PINNED: Readonly<Record<string, Readonly<Record<string, Pinned>>>> = {
       LIVE,
       'A.B.C. 12 hello intrinsics finished:ok',
       'threw replaced min called',
-    ),
-  },
-  // rifty's process.stderr has no `end` (pipeline calls it).
-  'g-process-stderr-pipeline': {
-    stdout: pin(
-      STDIO_END,
-      'pipeline(src, process.stderr): cb => args=2 undefined undefined\npipeline(src, process.stderr): stderr => writableEnded=false\npipeline(src, process.stderr): uncaught => (none)\ntail => done\n',
-      'pipeline(src, process.stderr): cb => (none)\npipeline(src, process.stderr): stderr => (none)\npipeline(src, process.stderr): uncaught => TypeError:dst.end is not a function\nuncaught: TypeError:dst.end is not a function => seen\ntail => done\n',
     ),
   },
 };
