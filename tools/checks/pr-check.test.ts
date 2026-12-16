@@ -159,6 +159,8 @@ describe('pr:check picks its stage (default: static)', () => {
       'backlog:check',
     ]);
     expect(scope).toMatch(/process-only/u);
+    // one stage, side by side: a red lane never withholds another (backlog:check is a build lane)
+    expect(new Set(tasks.map((t: { stage: string }) => t.stage))).toEqual(new Set(['static']));
     // blind lanes are named one by one: a new static/build lane runs on a process diff until probed
     const lanes = [...STAGES.static, ...STAGES.build];
     for (const lane of PROCESS_BLIND) expect(lanes, lane).toContain(lane);

@@ -413,7 +413,11 @@ export function planTasks(flags, paths = null, base = null) {
   if (flags.all) return { tasks: TASKS, scope: 'every stage, whole input' };
   if (flags.process)
     return {
-      tasks: TASKS.filter((t) => t.stage !== 'test' && !PROCESS_BLIND.has(t.name)),
+      // one static stage: none reads build output, all run side by side and each red is seen
+      tasks: TASKS.filter((t) => t.stage !== 'test' && !PROCESS_BLIND.has(t.name)).map((t) => ({
+        ...t,
+        stage: 'static',
+      })),
       scope: 'process-only diff: the lanes that read process files, whole input',
     };
   if (flags.full) {
