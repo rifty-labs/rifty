@@ -72,6 +72,7 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
@@ -699,8 +700,13 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   },
 ];
 
-/** Fatal diagnostics: every program dies; stderr bytes and status are the contract. */
+/** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
+  ...timeoutPrograms.map(({ name, code }) => ({
+    name,
+    files: { 'main.js': code },
+    argv: ['main.js'],
+  })),
   {
     name: 'throw-top-level',
     files: { 'main.js': "throw new Error('boom');\n" },
@@ -930,7 +936,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // Declared: a number reaches a timer only via its `Symbol.toPrimitive` id in Node.
+    // A number reaches a timer only via its `Symbol.toPrimitive` id in Node.
     name: 'timer-not-cleared-by-unrelated-number',
     files: {
       'main.js':
@@ -939,7 +945,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // Declared: Node drops a timer's numeric id after its callback, not before.
+    // Node drops a timer's numeric id after its callback, not before.
     name: 'numeric-clear-inside-callback',
     files: {
       'main.js':
@@ -1217,7 +1223,7 @@ export async function runNodeFileOracle(
  * rifty counterpart — its frames are deleted, a report header naming it
  * (`node:…:N`, source, caret, blank) is deleted, the `... N lines matching
  * cause stack trace ...` line the frames feed is deleted, and an inspect props
- * opener ` {` on a deleted frame moves to the previous line; nothing else is
+ * opener ` {` or comma on a deleted frame moves to the previous line; nothing else is
  * rewritten (a frameless result keeps its unbracketed header); (2) the trailer
  * names the runtime's own `process.version`.
  */
@@ -1231,7 +1237,7 @@ export function nodeFileExpected(
   if (/^node:\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
   for (const line of lines) {
     if (/^\s+\.\.\. \d+ lines? matching cause stack trace \.\.\.$/u.test(line)) continue;
-    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*\)?( \{|,)?$/u.exec(line);
+    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*?\)?( \{|,)?$/u.exec(line);
     if (internal === null) kept.push(line);
     // inspect's props opener or list comma on the last frame line moves up a line.
     else if (internal[1] !== undefined) kept.push(`${kept.pop() ?? ''}${internal[1]}`);
@@ -1285,7 +1291,7 @@ export const nodeFilePins = JSON.parse(
   readFileSync(new URL('./node-file-pins.json', import.meta.url), 'utf8'),
 ) as Readonly<Record<NodeFileHost, Readonly<Record<string, NodeFilePin>>>>;
 
-type NodeFilePin = NodeFileOutcome | 'node';
+type NodeFilePin = NodeFileOutcome | 'node' | 'host-delay-order';
 
 interface Expectation {
   toEqual(expected: unknown): void;
@@ -1344,6 +1350,18 @@ export function nodeFileVerdict(
     const keeps = `keeps its race's invariant (${invariant.text})`;
     assert(invariant.broken(row.expected.stdout), `${label}: live Node ${keeps}`).toEqual(null);
     assert(invariant.broken(row.actual.stdout), `${label}: rifty ${keeps}`).toEqual(null);
+  }
+  // Chromium may clamp all four or run the two initially-zero tasks first.
+  // backlog/runtime-js/timeout-host-order: each delay keeps its own order.
+  if (pin === 'host-delay-order') {
+    const { expected, actual } = row;
+    assert(expected.stdout, label).toEqual('["one"]\n["zero"]\n["refresh"]\n["omitted"]\n');
+    const lines = actual.stdout.split('\n');
+    assert(lines.toSorted(), label).toEqual(expected.stdout.split('\n').toSorted());
+    assert(lines.indexOf('["one"]') < lines.indexOf('["refresh"]'), label).toEqual(true);
+    assert(lines.indexOf('["zero"]') < lines.indexOf('["omitted"]'), label).toEqual(true);
+    assert({ ...actual, stdout: expected.stdout }, label).toEqual(expected);
+    return;
   }
   if (pin === 'node') {
     if (invariant !== undefined)

@@ -60,6 +60,9 @@ properties are not printed — `util.inspect(Readable)` Node `[Function: Readabl
 from: [Function (anonymous)], … }`, rifty `[Function: Readable]`; `pipeline` Node
 `[Function: pipeline] { Symbol(nodejs.util.promisify.custom): [Getter] }`. Pinned there.
 
+2026-12-16 (#830, Node v24.16.0): `Error.stackTraceLimit = 0; throw { inner: new Error('x'), code: 7 }` prints `{ inner: [Error: x], code: 7 }`. Rifty omits the brackets.
+With `Error.stackTraceLimit = 1` and `e = new Error('x')`, Node breaks after the opener and before the closer in `[e]` and `new Map([['k', e]])`. Rifty keeps both delimiters on the item's lines.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

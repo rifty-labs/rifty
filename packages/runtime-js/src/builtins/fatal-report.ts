@@ -141,8 +141,8 @@ function frameTail(line: string): string {
 function guestStack(stack: string): { readonly text: string; readonly frames: string[] } {
   // Every frame line of the text, a nested error's included (an inspected
   // prop, `[errors]`, an object holding an error).
-  // A frame line inside inspect output may carry inspect text after the frame
-  // (` {`, `,`, ` }`, `, code: 7 }`): split it off and keep it.
+  // A nested error's last frame may end in a comma before the next property
+  // or ` {` before the error's own properties. Keep that suffix even if the frame goes.
   const lines = stack.split('\n');
   const suffixes = lines.map((line) => (FRAME.test(line) ? frameTail(line) : ''));
   for (let i = 0; i < lines.length; i += 1) {

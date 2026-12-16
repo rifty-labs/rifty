@@ -55,6 +55,7 @@ import { installProcessWarnings } from './process-warnings.ts';
 import { enqueueTick, patchPromiseForNextTick } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
 import timersModule, {
+  createTimerScope,
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
@@ -235,9 +236,6 @@ export class SameRealmStdinPipe {
 
 const hostQueueMicrotask = globalThis.queueMicrotask;
 const hostSetTimeout = globalThis.setTimeout.bind(globalThis);
-const hostClearTimeout = globalThis.clearTimeout.bind(globalThis);
-const hostSetInterval = globalThis.setInterval.bind(globalThis);
-const hostClearInterval = globalThis.clearInterval.bind(globalThis);
 
 /** Run a same-realm script; the kernel owns terminal publication and retirement. */
 export async function execScript(a: ExecScriptArgs): Promise<void> {
@@ -288,8 +286,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     const lifecycleWake = (): void => wakeLifecycle();
     const submitted = new Set<() => void>();
     const retired = () => finished || a.io.signal.aborted;
-    const timeouts = new Set<ReturnType<typeof hostSetTimeout>>();
-    const intervals = new Set<ReturnType<typeof hostSetInterval>>();
     const immediates = new Set<ReturnType<typeof runtimeSetImmediate>>();
     const ownedChildren = new Set<object>();
     let childProcess!: EventEmitter & {
@@ -331,40 +327,17 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         }
       });
     };
+    const timers = createTimerScope({ invoke: invokeGuest, wake: lifecycleWake, retired });
+    const {
+      setTimeout: localSetTimeout,
+      clearTimeout: localClearTimeout,
+      setInterval: localSetInterval,
+      clearInterval: localClearInterval,
+    } = timers;
     const cleanupTimers = (): void => {
-      for (const handle of timeouts) hostClearTimeout(handle);
-      for (const handle of intervals) hostClearInterval(handle);
+      timers.retire();
       for (const handle of immediates) runtimeClearImmediate(handle);
-      timeouts.clear();
-      intervals.clear();
       immediates.clear();
-    };
-    const localSetTimeout = (callback: Listener, delay?: number, ...args: unknown[]) => {
-      const handle = hostSetTimeout(() => {
-        timeouts.delete(handle);
-        invokeGuest(() => callback(...args));
-      }, delay);
-      if (retired()) hostClearTimeout(handle);
-      else timeouts.add(handle);
-      lifecycleWake();
-      return handle;
-    };
-    const localClearTimeout = (handle: ReturnType<typeof hostSetTimeout>): void => {
-      hostClearTimeout(handle);
-      timeouts.delete(handle);
-      lifecycleWake();
-    };
-    const localSetInterval = (callback: Listener, delay?: number, ...args: unknown[]) => {
-      const handle = hostSetInterval(() => invokeGuest(() => callback(...args)), delay);
-      if (retired()) hostClearInterval(handle);
-      else intervals.add(handle);
-      lifecycleWake();
-      return handle;
-    };
-    const localClearInterval = (handle: ReturnType<typeof hostSetInterval>): void => {
-      hostClearInterval(handle);
-      intervals.delete(handle);
-      lifecycleWake();
     };
     const localSetImmediate = (callback: Listener, ...args: unknown[]) => {
       const handle = runtimeSetImmediate(() => {
@@ -518,6 +491,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         invoke: invokeGuest,
         wake: lifecycleWake,
         submitted,
+        timers,
         retired,
         run: withChildProcess,
       },
@@ -687,8 +661,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     await drainGuestMicrotasks();
     while (
       !retired() &&
-      (timeouts.size > 0 ||
-        intervals.size > 0 ||
+      (timers.refs > 0 ||
         immediates.size > 0 ||
         ownedChildren.size > 0 ||
         a.stdinPipe.isActive() ||

@@ -80,8 +80,8 @@ output, exit 0). `console.ts`'s own maps and argument pass read captures too. Le
 PR #486 round 5 (2026-11-30): on the isolate host the exit signal, the exit code's coercion, the pool join, the lifecycle
 slot and `nextTick` read captured primordials; a fatal's status is Node's under every replacement measured
 (`distribution/reference/isolate-host-exit-differential.md`, `poison:*`). Left: the fatal report's text (a replaced
-`Array.prototype.push` / iterator, `Object.defineProperty`, `Function.prototype.call`, `Set` iterator names its own throw,
-or — the array iterator inside a timer — the run times out; `main` the same), the emitter (`exit()` under a replaced
+`Array.prototype.push` / iterator, `Object.defineProperty`, `Function.prototype.call`, `Set` iterator names its own throw),
+the emitter (`exit()` under a replaced
 `Map` / `WeakMap` method: Node's since PR #632, `console`'s own maps; its pins dropped).
 
 Sandbox (ADR-0568): a member of the lifecycle class, compat ⚠️ (row "A run's lifecycle and exit status", measured in `reference/isolate-host-sandbox-lifecycle-class.md`). Owner: runtime-js. Trigger: primordials for the runtime's post-guest paths, or a guest found breaking its own status this way.
@@ -114,8 +114,9 @@ captured); `Function.prototype.bind = function () { throw new Error('b') }; cons
 `process.stdout.write`, `1`/exit 0 and a timer's `2`/exit 0 as Node — corpus rows
 `bind-thrower-then-log`, `bind-thrower-then-timer`; through `console.log` Node prints nothing,
 its console dropping the line with `bind` replaced, while rifty's prints `1`); `setTimeout((a) => { process.stdout.write(String(a) + '\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}`
-→ prints `undefined`, Node `arg` (the runtime timer wrapper spreads its
-arguments). The isolate host's own tail keeps only the captures that hold
+→ printed `undefined`, Node `arg`. PR #830: timer dispatch uses captured `Reflect.apply` and prints `arg`.
+The array iterator no longer stalls the drain. `poison:crashInTimer/arrayIterator [file]` matches Node.
+That row and `poison:rejection/arrayIterator` in `-e` now exit 1 with `Error: ai` (Node `Error: boom`). The isolate host's own tail keeps only the captures that hold
 measured cases (ADR-0557 §6); these are the runtime's paths,
 shared with the browser realms. Parts of
 runtime-js already capture primordials (`reflectApplyPrimordial` in
