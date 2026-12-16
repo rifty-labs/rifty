@@ -22,13 +22,20 @@ import {
   rpcRecord,
   ttyDimension,
 } from './process-control-frame.ts';
+import type {
+  ProcessHandle,
+  ProcessIO,
+  ProcessListeningControl,
+  ProcessSnapshot,
+  SameRealmProcessHandle,
+  WorkerProcessHandle,
+} from './process-handle.ts';
 import {
   readKernelProcessSpec,
   readKernelSyncApi,
   releaseIfRealmExiting,
 } from './shared-globals.ts';
-import { type SpawnWorkerSpec, spawnKernelWorker } from './spawn-worker.ts';
-import type { WorkerStdioPorts } from './worker-entry.ts';
+import { type SpawnWorkerSpec, spawnWithWorkerInput } from './spawn-worker.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
 import {
   type WorkerOutputTargets,
@@ -40,116 +47,28 @@ import {
   releaseWorkerOutputWriter,
 } from './worker-stdio-drain.ts';
 
-export interface ProcessIO {
-  /** Publish a handler process's terminal outcome through its manager. */
-  complete(code: number): boolean;
-  write(stream: 'stdout' | 'stderr', chunk: string | Uint8Array): void;
-  /** Send a structured IPC message (used by fork). */
-  send(message: unknown): void;
-  /** Listen for incoming IPC messages. */
-  onMessage(handler: (msg: unknown) => void): () => void;
-  /** Resolve when the parent calls `kill` or the handler returns. */
-  signal: AbortSignal;
-}
+export type {
+  ProcessIO,
+  ProcessHandleKind,
+  ProcessHandle,
+  ProcessListeningControl,
+  SameRealmProcessHandle,
+  WorkerProcessHandle,
+  ProcessSnapshot,
+} from './process-handle.ts';
 
-/** Handler-based or kernel-Worker process; raw stdio ports exist only on Worker handles. */
-export type ProcessHandleKind = 'same-realm' | 'worker';
-
-export interface ProcessListeningControl {
-  /** Kernel-attested process identity; never accepted from the guest frame. */
-  readonly pid: number;
-  readonly ports: number[];
-  readonly previewScope?: string;
-}
-
-interface ProcessHandleBase extends EventEmitter {
-  readonly pid: number;
-  readonly ppid: number;
-  readonly command: string;
-  /** Per-ADR-0019: cwd is process-scoped state owned by the record. */
-  readonly cwd: string;
-  /** Mutate the record's cwd. The caller is responsible for validating the path. */
-  setCwd(next: string): void;
-  exitCode: number | null;
-  signalCode: string | null;
-  kill(signal?: string): boolean;
-  controlKill?(pid: number, signal: string, cascade: boolean): boolean;
-}
-
-/** Handler process; its control loop may own an external Worker (ADR-0539). */
-export interface SameRealmProcessHandle extends ProcessHandleBase {
-  readonly kind: 'same-realm';
-  readonly ports?: undefined;
-  /** Send a message into the child (for `fork`-style IPC). */
-  send(message: unknown): boolean;
-}
-
-/**
- * Worker-backed `spawnWorker(...)` handle — `ports` is always present.
- * Carries fork-mode IPC (ADR-0045) over the dedicated parent↔child
- * `MessagePort` pair: {@link send} posts a frame to the worker, the worker's
- * reciprocal `process.send` surfaces as a `'message'` event here, and
- * {@link disconnect} closes the channel.
- *
- * Stdio accessors (`stdout` / `stderr` / `stdin`) wrap the underlying
- * `MessagePort` triple as `@riftydev/io` streams — the supported surface for
- * parent-side stdio. The raw `ports` field is kept for tooling that needs the
- * `MessagePort` objects directly; prefer the accessors.
- */
-export interface WorkerProcessHandle extends ProcessHandleBase {
-  readonly kind: 'worker';
-  /**
-   * @deprecated Prefer `stdout()` / `stderr()` / `stdin()`. The raw triple
-   * is kept for an interim release to unblock M11's `WasiProcessHandle`
-   * dispatch experiments; remove when no consumer reaches for it directly.
-   */
-  readonly ports: WorkerStdioPorts;
-  /**
-   * Read-side of the worker's stdout. Pushes `Uint8Array` chunks as the
-   * worker writes; emits `'end'` after `push(null)` on worker exit. Same
-   * instance is returned on repeated calls (singleton per handle).
-   */
-  stdout(): Readable;
-  /** Read-side of the worker's stderr. Same shape as {@link stdout}. */
-  stderr(): Readable;
-  /**
-   * Write-side of the worker's stdin. `write(chunk)` posts `chunk` to the
-   * worker's stdin port; `end()` posts explicit EOF, then closes the data port.
-   * Same instance is returned on repeated calls.
-   */
-  stdin(): Writable;
-  /**
-   * Send an IPC message to the worker child (ADR-0045). Returns `false`
-   * after `disconnect()` or worker exit (matches Node's `subprocess.send`
-   * behaviour); `true` when the message is posted. A clone failure (a
-   * `DataCloneError`, a guest getter's throw) throws here, the port open.
-   * `transfer` moves with it (a detached sender's buffer, a port into the child).
-   */
-  send(message: unknown, transfer?: readonly Transferable[]): boolean;
-  /** Deliver a live terminal grid update over the physical control plane. */
-  resize(cols: number, rows: number): boolean;
-  /**
-   * Logically disconnect user IPC (ADR-0045). Idempotent. The physical port
-   * remains available for process controls such as TTY resize until exit.
-   */
-  disconnect(): void;
-  controlKill(pid: number, signal: string, cascade: boolean): boolean;
-  onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
-}
-
-/**
- * Public handle. Sealed discriminated union of {@link SameRealmProcessHandle}
- * and {@link WorkerProcessHandle}. Branch on `handle.kind` for type narrowing.
- */
-export type ProcessHandle = SameRealmProcessHandle | WorkerProcessHandle;
-
-export interface ProcessSnapshot {
-  readonly pid: number;
-  readonly ppid: number;
-  readonly command: string;
+interface PhysicalStdio {
+  readonly context: SyncRpcCallerContext;
+  readonly entry: SpawnWorkerSpec['entry'];
+  readonly receiver: WorkerStdioOutputReceiver;
+  readonly revokeInheritedInput?: () => void;
+  project(stream: 'stdout' | 'stderr', bytes: Uint8Array): void;
+  child?: WorkerProcessHandle;
+  size?: readonly [number, number];
 }
 
 interface ProcessRecord {
+  stdio?: PhysicalStdio;
   readonly pid: number;
   readonly ppid: number;
   readonly treeParentPid: number;
@@ -175,6 +94,12 @@ interface ProcessRecord {
   killPendingCut?(): boolean;
   fail(code: number): boolean;
   peerFail(error: Error): boolean;
+}
+
+/** A borrowed read must stop taking bytes as soon as its caller can no longer resume. */
+function fenceWorker(record: ProcessRecord): void {
+  record.terminationRequested = true;
+  record.stdio?.revokeInheritedInput?.();
 }
 
 type WorkerTerminalOutcome =
@@ -618,13 +543,62 @@ export class ProcessManager {
     }
   }
 
-  /** Spawn into its own Worker realm (ADR-0011). See `spawnKernelWorker`. */
+  /** Spawn into its own Worker realm (ADR-0011). See `spawnWithWorkerInput`. */
   spawnWorker(
     command: string,
     spec: SpawnWorkerSpec,
     ppid = 1,
     options: SpawnOptions = {},
   ): ProcessHandle {
+    return this.startWorker(command, spec, ppid, options);
+  }
+
+  /** One child on the blocked caller's physical descriptors. Drain before acquiring host admission. */
+  async spawnInheritedWorker(
+    caller: SyncRpcCallerContext,
+    command: string,
+    prepare: (entry: SpawnWorkerSpec['entry']) => Promise<SpawnWorkerSpec>,
+  ): Promise<Pick<WorkerProcessHandle, 'pid' | 'kill' | 'on' | 'off' | 'once'>> {
+    const parent = this.physicalRoutes.get(caller);
+    const stdio = parent?.stdio;
+    if (!parent || !stdio || !parent.published) throw new Error('spawn: missing physical caller');
+    const check = () => {
+      if (
+        this.physicalRoutes.get(caller) !== parent ||
+        parent.terminationRequested ||
+        stdio.child ||
+        !this.isLive(parent)
+      ) {
+        throw new Error('spawn: unavailable physical caller');
+      }
+    };
+    check();
+    await stdio.receiver.committedPrefix();
+    check();
+    const spec = await prepare(stdio.entry);
+    check();
+    const child = this.startWorker(
+      command,
+      { ...spec, stdinMode: 'pull' },
+      parent.pid,
+      { federated: parent.upstreamAuthority },
+      stdio,
+    );
+    stdio.child = child;
+    child.once('close', () => {
+      stdio.child = undefined;
+    });
+    if (stdio.size) child.resize(...stdio.size);
+    return child;
+  }
+
+  private startWorker(
+    command: string,
+    spec: SpawnWorkerSpec,
+    ppid: number,
+    options: SpawnOptions,
+    inherited?: PhysicalStdio,
+  ): WorkerProcessHandle {
     if (options.threadIdentity === undefined) this.assertAdmitsChild(ppid);
     const parentRecord = this.table.get(ppid);
     const initialCwd = options.cwd ?? spec.cwd ?? parentRecord?.cwd ?? DEFAULT_CWD;
@@ -639,9 +613,14 @@ export class ProcessManager {
     const processPpid = options.threadIdentity?.ppid ?? ppid;
     const published = options.threadIdentity === undefined;
 
-    let spawnResult: ReturnType<typeof spawnKernelWorker>;
+    let spawnResult: ReturnType<typeof spawnWithWorkerInput>;
     try {
-      spawnResult = spawnKernelWorker({ ...spec, cwd: initialCwd }, { pid, ppid: processPpid });
+      spawnResult = spawnWithWorkerInput(
+        { ...spec, cwd: initialCwd },
+        { pid, ppid: processPpid },
+        inherited?.context,
+        () => !record.terminationRequested,
+      );
     } catch (error) {
       federation?.abort();
       throw error;
@@ -717,14 +696,16 @@ export class ProcessManager {
         super();
         this.#stdoutReadable = new Readable({ read() {} });
         this.#stderrReadable = new Readable({ read() {} });
+        const project = (stream: 'stdout' | 'stderr', bytes: Uint8Array) => {
+          this.#outputProjected = true;
+          if (inherited) inherited.project(stream, bytes);
+          else (stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable).push(bytes);
+        };
         this.#outputReceiver = bindWorkerStdioOutputReceiver(
           { stdout: ports.stdout, stderr: ports.stderr },
           spawnResult.spec.outputState,
           {
-            onChunk: (stream, bytes) => {
-              this.#outputProjected = true;
-              (stream === 'stdout' ? this.#stdoutReadable : this.#stderrReadable).push(bytes);
-            },
+            onChunk: project,
             onDrained: () => {
               this.#outputDrained = true;
               this._finishTerminalIfDrained();
@@ -732,6 +713,13 @@ export class ProcessManager {
             onProtocolError: (error) => this._failStdioProtocol(error),
           },
         );
+        record.stdio = {
+          context: spawnResult.callerContext,
+          entry: spec.entry,
+          receiver: this.#outputReceiver,
+          revokeInheritedInput: spawnResult.revokeInheritedInput,
+          project,
+        };
       }
 
       get cwd(): string {
@@ -747,6 +735,7 @@ export class ProcessManager {
         return this.#stderrReadable;
       }
       stdin(): Writable {
+        if (inherited) throw new Error('inherited stdin belongs to the caller');
         if (!this.#stdinWritable)
           this.#stdinWritable = bindPortAsWritable(ports.stdin, spawnResult.stdinWriter);
         return this.#stdinWritable;
@@ -867,6 +856,10 @@ export class ProcessManager {
           cols: ttyDimension(cols, 'cols'),
           rows: ttyDimension(rows, 'rows'),
         } satisfies IpcFrame);
+        if (record.stdio) {
+          record.stdio.size = [cols, rows];
+          record.stdio.child?.resize(cols, rows);
+        }
         return true;
       }
       controlKill(targetPid: number, signal: string, cascade: boolean): boolean {
@@ -988,7 +981,7 @@ export class ProcessManager {
           cause: 'failure',
           error,
         };
-        record.terminationRequested = true;
+        fenceWorker(record);
         this.#terminalOutcome = failure;
         this._abandonTerminal(true);
       }
@@ -1000,7 +993,7 @@ export class ProcessManager {
       _acceptOutcome(outcome: WorkerTerminalOutcome): boolean {
         if (!manager.isLive(record) || this.#terminalFinishing) return false;
         if (this.#terminalOutcome !== null) return false;
-        record.terminationRequested = true;
+        fenceWorker(record);
         this.#terminalOutcome = outcome;
         return true;
       }
@@ -1017,7 +1010,7 @@ export class ProcessManager {
         // sealed or not, after an accepted end too, so output committed before it arrives. A writer
         // that died mid-write needs a physical stop or owner teardown.
         if (this.#terminalOutcome === null) {
-          record.terminationRequested = true;
+          fenceWorker(record);
           this.#terminalOutcome = {
             kind: 'exit',
             code: 1,
@@ -1135,7 +1128,8 @@ export class ProcessManager {
           if (!outcome || !manager.isLive(record) || this.#terminalFinishing) return;
           if (this.#terminalDiagnostics.length) {
             for (const diagnostic of this.#terminalDiagnostics.splice(0)) {
-              this.#stderrReadable.push(diagnostic);
+              if (inherited) inherited.project('stderr', diagnostic);
+              else this.#stderrReadable.push(diagnostic);
             }
             queueMicrotask(finish);
             return;
@@ -1150,6 +1144,17 @@ export class ProcessManager {
           this.#terminalOutcome !== outcome ||
           this.#terminalFinishing
         ) {
+          return;
+        }
+        // This local child still writes into our Readables even after a forced cut.
+        const writer = record.stdio?.child;
+        if (writer) {
+          this.#terminalScheduled = true;
+          writer.once('close', () => {
+            this.#terminalScheduled = false;
+            this._scheduleTerminalFinish();
+          });
+          writer.kill(this.#stopRequested || this.#terminalAbandoned ? 'SIGKILL' : 'SIGTERM');
           return;
         }
         this.#terminalFinishing = true;
@@ -1273,7 +1278,7 @@ export class ProcessManager {
           errors.push(failure);
         }
       };
-      record.terminationRequested = true;
+      fenceWorker(record);
       attempt(() => abortController.abort(error));
       // The Worker exists physically but was never published upstream. Tear it
       // down synchronously: no owner settlement barrier can discover or await it.
@@ -1658,9 +1663,11 @@ export class ProcessManager {
   private killRecordTree(record: ProcessRecord, signal: string): boolean {
     if (!this.isLive(record)) return false;
     if (record.terminationRequested) {
-      return signal === 'SIGKILL' && (record.killPendingCut?.() ?? false);
+      if (signal !== 'SIGKILL') return false;
+      const escalated = record.stdio?.child?.kill(signal) ?? false;
+      return (record.killPendingCut?.() ?? false) || escalated;
     }
-    record.terminationRequested = true;
+    fenceWorker(record);
     const errors: unknown[] = [];
     try {
       this.cancelPhysicalPendingReservations(record);

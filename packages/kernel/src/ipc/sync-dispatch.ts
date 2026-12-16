@@ -52,6 +52,8 @@ const hostClearInterval = globalThis.clearInterval.bind(globalThis);
  */
 export interface SyncRpcCallerContext {
   readonly callerPid?: number;
+  /** An accepted kill fences async replies before the descendant barrier retires the Worker. */
+  readonly canResume?: () => boolean;
 }
 
 export type SyncRpcHandler<T = unknown> = (
@@ -316,17 +318,24 @@ export class SyncRpcDispatcher {
       this.writeError(ring, err, '<decodeRequest>');
       return;
     }
+    const caller = this.callerContexts.get(ring);
     let result: unknown;
     try {
-      result = this.dispatch(req, this.callerContexts.get(ring) ?? {});
+      result = this.dispatch(req, caller);
     } catch (err) {
       this.writeError(ring, err, req.method);
       return;
     }
     if (isThenable(result)) {
+      const live = () =>
+        this.callerContexts.get(ring) === caller && caller?.canResume?.() !== false;
       result.then(
-        (value) => this.writeValue(ring, value, req.method),
-        (err: unknown) => this.writeError(ring, err, req.method),
+        (value) => {
+          if (live()) this.writeValue(ring, value, req.method);
+        },
+        (err: unknown) => {
+          if (live()) this.writeError(ring, err, req.method);
+        },
       );
       return;
     }

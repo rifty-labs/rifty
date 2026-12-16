@@ -212,6 +212,21 @@ describe('spawnRuntime fs controller', () => {
 
 // ADR-0383 VM bootstrap + diagnostic surfacing.
 describe('spawnRuntime VM bootstrap + diagnostic', () => {
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1n])(
+    'omits an invalid page limit (%s) from Worker startup',
+    (jsHeapSizeLimit) => {
+      installFakeWorker();
+      vi.stubGlobal('performance', { memory: { jsHeapSizeLimit } });
+      const runtime = spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'rewrite' });
+      const worker = fakeWorker(0);
+      worker.emit({ type: 'ready' });
+      runtime.writeStdin('input');
+      expect(worker.options.name).toBe('rifty-vm-engine=rewrite');
+      expect(worker.sent).toStrictEqual([{ type: 'stdin', data: 'input' }]);
+      runtime.dispose();
+    },
+  );
+
   it('supplies the engine at Worker construction before ready', () => {
     installFakeWorker();
     spawnRuntime({ workerUrl: '/worker.js', vmEngine: 'quickjs' });

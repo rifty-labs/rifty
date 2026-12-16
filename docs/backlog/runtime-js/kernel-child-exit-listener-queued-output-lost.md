@@ -54,7 +54,7 @@ with «exit»; titles and `code:` of the neighbours above; `docs/process/traps.m
 posts its end request as the `'exit'` listeners return. The microtasks they queued (Node runs them;
 live Node 24.16.0, 3/3 runs) then race the parent's cut. After #759 the node-file row
 `worker-threads-terminate-in-exit-listener-natural` no longer shows it (`terminate()` in a listener no
-longer settles; 40/40 runs equal Node after the merge), so no row in a blocking lane carries the race.
+longer settles; 40/40 runs equal Node after the merge), but a blocking shell row still carries the race (see PR #803 below).
 A microtask an `'exit'` listener queues at natural end throws. Node 24.16.0 prints the listener's
 lines and the report and exits 1. COI spawn ❌. The listener's lines always arrived. #763 R2,
 2026-12-12, interleaved blocks of 10 per mode. Report and status 1 counts each out of 20,
@@ -75,6 +75,29 @@ R3, separate quiet window on the full `a071c5d30` head. Same real COI spawn, 10 
 per block. Reports plain / Worker 9 / 9 (load 18.21–22.45) and 9 / 10 (17.72–16.01),
 totals 18 / 19 out of 20. Status 1 in 0 / 0. All listener output arrived. The last row of the
 interleaved table isolates the repair on `7228ee29f`. Neither frequency is an oracle.
+
+2026-12-16, PR #803 local browser check. The blocking
+`tests/browser-unit/owner-node-process-lifecycle.spec.ts` row
+`exiting-deleted-tick` lost the tick on `e519c2bc2`. Run
+`node exiting-deleted-tick.cjs` with the file from
+`tests/browser-unit/fixtures/process-lifecycle-cases.ts`. Node 24.16.0
+prints `L|exit 0 undefined` then `L|tick`. Chromium sometimes printed only
+`L|exit 0 undefined`. Every observation exited 0.
+
+Measured that row alone via `runOwnerCommand`, one COI Workbench per
+block, one Chromium worker, three blocks of 30 commands per tree. Rotate
+the first tree each round. One-minute load varied, so the last column
+also compares commands started at load ≥8 and <12.
+
+| Tree | Lost ticks by block | Total lost | Lost at comparable load |
+|---|---|---|---|
+| main `650a7269c` | 4, 4, 1 | 9/90 | 1/30 |
+| `4eb7dd022` | 3, 2, 3 | 8/90 | 4/69 |
+| `e519c2bc2` | 3, 1, 6 | 10/90 | 3/42 |
+
+The foreground shell uses `globalProcessManager.spawnWorker` directly.
+The program never creates a public ChildProcess or runs its IPC cleanup.
+The original assertion stays exact.
 
 **Closes it:** a natural end posts its request only after the microtask drain that follows the
 listeners, as Node; acceptance includes the queued line, that throw's report and its status 1.

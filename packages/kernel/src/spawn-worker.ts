@@ -12,7 +12,7 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, pageHeapSizeLimitForWorker } from '@riftydev/io';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
@@ -160,6 +160,15 @@ export function spawnKernelWorker(
   spec: SpawnWorkerSpec,
   identity: SpawnWorkerIdentity,
 ): SpawnWorkerResult {
+  return spawnWithWorkerInput(spec, identity);
+}
+
+export function spawnWithWorkerInput(
+  spec: SpawnWorkerSpec,
+  identity: SpawnWorkerIdentity,
+  from?: SyncRpcCallerContext,
+  canResume?: () => boolean,
+): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
   const url = kernelWorkerUrl;
   if (url === null) {
     throw new NotImplementedError(
@@ -429,15 +438,19 @@ export function spawnKernelWorker(
     markWorkerSpawned();
     worker = makeKernelWorker(url);
     dispatcher = getKernelDispatcher();
-    callerContext = dispatcher.attach(ring, { callerPid: pid });
+    callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
     if (spec.stdinMode === 'pull') {
-      inputBinding = registerWorkerInput(dispatcher, callerContext, () =>
-        stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+      inputBinding = registerWorkerInput(
+        dispatcher,
+        callerContext,
+        () => stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+        from,
       );
     }
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
-    worker.postMessage(init, [
+    const pageHeapSizeLimit = pageHeapSizeLimitForWorker();
+    worker.postMessage(pageHeapSizeLimit === undefined ? init : { ...init, pageHeapSizeLimit }, [
       childPorts.stdout,
       childPorts.stderr,
       childPorts.stdin,
@@ -469,7 +482,11 @@ export function spawnKernelWorker(
     worker,
     ports,
     spec: fullSpec,
-    ...(inputBinding === undefined ? {} : { stdinWriter: inputBinding.input }),
+    ...(from
+      ? { revokeInheritedInput: inputBinding?.dispose }
+      : inputBinding === undefined
+        ? {}
+        : { stdinWriter: inputBinding.input }),
     dispatcher,
     callerContext,
     ring,

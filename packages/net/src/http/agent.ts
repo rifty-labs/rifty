@@ -6,13 +6,13 @@
  * (`connect-options.ts`): it hands out the request's own exchange. Each
  * deviation is marked `rifty:`.
  */
-import { EventEmitter, NotImplementedError, loadBuiltin } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, deferTick, loadBuiltin } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
-import { getHandler } from '../registry.ts';
+import { localServer } from '../port-registrations.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { loopTask } from './client-socket.ts';
-import { connectRefusal } from './connect-options.ts';
+import { ConnectRefusal, connectRefusal } from './connect-options.ts';
 import { isLoopbackHost } from './loopback.ts';
 import {
   type ProxyConfig,
@@ -113,14 +113,21 @@ function setRequestSocket(agent: AgentInstance, req: AgentRequest, socket: Agent
   socket.setTimeout(req.timeout);
 }
 
+function hasCapacity(agent: AgentInstance, name: string): boolean {
+  return (
+    (agent.sockets[name]?.length ?? 0) < agent.maxSockets &&
+    agent.totalSocketCount < agent.maxTotalSockets
+  );
+}
+
 /**
  * A replacement exchange belongs to one request. Claim it before createSocket
  * can yield; a second release must get the next waiter, even on the same origin.
  */
 function startNext(agent: AgentInstance, name: string, options: Options): void {
-  if (agent.totalSocketCount >= agent.maxTotalSockets) return;
   const key = agent.requests[name]?.length ? name : Object.keys(agent.requests)[0];
-  if (key === undefined || (key !== name && agent.sockets[key]?.length)) return;
+  if (key === undefined || !hasCapacity(agent, key) || (key !== name && agent.sockets[key]?.length))
+    return;
   const queue = agent.requests[key];
   if (!queue) return;
   const req = queue.shift();
@@ -129,10 +136,17 @@ function startNext(agent: AgentInstance, name: string, options: Options): void {
   // As in Node, the releasing socket supplies same-origin options.
   const next = key === name ? options : (req[kRequestOptions] as Options);
   req[kRequestOptions] = undefined;
-  agent.createSocket(req, next, (err, socket) => {
-    if (err) req.onSocket(undefined, err);
-    else setRequestSocket(agent, req, socket as AgentSocket);
-  });
+  try {
+    agent.createSocket(req, next, (err, socket) => {
+      if (err) req.onSocket(undefined, err);
+      else setRequestSocket(agent, req, socket as AgentSocket);
+    });
+  } catch (err) {
+    if (!(err instanceof ConnectRefusal)) throw err;
+    // A refused direct connect produced no socket to release the slot.
+    req.onSocket(undefined, err);
+    deferTick(() => startNext(agent, name, options));
+  }
 }
 
 /** `_http_agent.js:410` */
@@ -250,7 +264,7 @@ export function connectExchange(agent: AgentInstance, args: unknown[], tls: bool
       if (socket.destroyed) return;
       let error = refusal;
       if (!error) {
-        if (isLoopbackHost(exchange.host) && getHandler(exchange.port)) {
+        if (isLoopbackHost(exchange.host) && localServer(exchange.port)) {
           socket.emit('connect');
           return;
         }
@@ -386,8 +400,7 @@ function defineAgent(): AgentConstructor {
     normalizeServerName(options, req);
     const name = this.getName(options);
     this.sockets[name] ||= [];
-    const sockLen = this.sockets[name].length;
-    if (sockLen < this.maxSockets && this.totalSocketCount < this.maxTotalSockets) {
+    if (hasCapacity(this, name)) {
       this.createSocket(req, options, (err, s) => {
         if (err) req.onSocket(s, err);
         else setRequestSocket(this, req, s as AgentSocket);
@@ -420,6 +433,11 @@ function defineAgent(): AgentConstructor {
         cb(err);
         return;
       }
+      const refusal = exchange?.socketError(s);
+      if (refusal) {
+        cb(refusal);
+        return;
+      }
       this.sockets[name] ||= [];
       this.sockets[name].push(s as AgentSocket);
       this.totalSocketCount++;
@@ -437,6 +455,10 @@ function defineAgent(): AgentConstructor {
     let newSocket: unknown;
     try {
       newSocket = this.createConnection(options, oncreate);
+    } catch (err) {
+      // The caller handles a synchronous transport refusal. A late callback cannot settle it again.
+      if (err instanceof ConnectRefusal) created = true;
+      throw err;
     } finally {
       connecting = outer;
     }

@@ -36,6 +36,8 @@ export interface ParityCase {
    * host-realm reader (esbuild `--ping` service, Node oracle, Vitest IPC) sees
    * the patched intrinsics and any un-restored patch dies with the Worker (#724).
    * Includes same-realm Node children: starting one patches Promise.prototype.then.
+   * Also isolates batches whose timers or process listeners can outlive their
+   * guest and run against the next guest's globals (HTTP Agent matrix, #794).
    */
   readonly patchesSharedRealm?: true;
   /**

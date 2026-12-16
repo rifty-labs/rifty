@@ -53,10 +53,10 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    - the exchange's scheme is the connection's (`tls.connect` → `https:`), not the URL's; a TLS
      connection to a loopback host → `node:https.loopback` (the port registry serves plaintext).
    The base `createConnection` with no request (direct call, fake request) →
-   `http.Agent.createConnection`/`https.Agent.createConnection`. An agent's own connect (an override, a
-   proxy agent) runs as in Node and meets rifty's `net.connect`/`net.Socket`/`req._implicitHeader`, each a
+   `http.Agent.createConnection`/`https.Agent.createConnection`. Outside direct local HTTP (below),
+   an agent's own connect meets rifty's `net.connect`/`net.Socket`/`req._implicitHeader`, each a
    named refusal. Headers freeze the rewritten `req.path` (origin-form; an absolute form → `http.request.path`). A
-   socket handed in via `req.onSocket` → `http.ClientRequest.onSocket`; an error handed in is the
+   foreign or already used socket handed in via `req.onSocket` → `http.ClientRequest.onSocket`; an error handed in is the
    request's `'error'`, as `onSocketNT`.
 4. **No pool.** A finished exchange leaves the agent's books (`agentRemove`): `freeSockets` stays empty,
    `reusedSocket` `false`, `keepSocketAlive`/`reuseSocket` never called; a queued request gets a fresh
@@ -94,6 +94,40 @@ immediately or later carries the request without notification. A wrapper assigni
 looks identical before assignment (`net/http-agent-connect-intent`). A deferred call to the
 base outside `createSocket` stays refused.
 
+## Direct local HTTP
+
+Agent-base 7 defers `connect` before calling the base `createSocket`. A synchronous
+slot cannot identify its request. Matching by address mixes concurrent requests.
+Options can also be copied or reused for another waiter. Leave the request undecided
+until `ClientRequest.onSocket`, as Node does.
+
+`net.connect(options)` and its alias read the original options, including inherited and
+non-enumerable values.
+A local HTTP server proves readiness. A preview bridge cannot. Bind the socket to that
+registration through connect and dispatch. A rebind fails with `ECONNRESET`. No
+broker or fetch fallback. IP literals skip lookup. A hostname with custom lookup
+refuses. Before connect, `read()` finds no bytes. Raw writes and reads after
+connect refuse by name. Before adoption a raw refusal closes the socket,
+cancelling readiness and its idle timer. A queued refusal reaches its request.
+Local sockets accept both TCP setter values. The same-realm handler has no TCP
+connection to tune. Fetch keeps its existing constraints. The non-writable
+`net.Socket` used to reserve an agent slot connects nowhere.
+
+The request accepts its base exchange or adopts an unused direct socket once.
+The same check runs before agent accounting. The request supplies method, headers
+and body. The socket selects the server. An upgrade would leave this registration
+for bridge discovery, so it fails with `http.ClientRequest.upgrade` before any
+channel opens. An unreturned socket stays with its creator.
+A socket handed over with an error is destroyed by `onSocketNT`. If its current
+request heard the error, `_hadError` suppresses a second delivery.
+A delegator's error without a socket after assignment gives error and close, then response
+and close. Before assignment the connection returns unused (matrix `direct/handoff`).
+
+A synchronous local connection refusal after dequeue reaches the waiting request.
+Recheck both limits before handing on the slot. An error listener may have taken it.
+Guest throws propagate. A replacement callback error leaves live waiters queued
+until another release, as in Node.
+
 ## Consequences
 
 - Plain agents in got/axios/node-fetch work over real tarballs (acceptance `http/agent-clients`); real TLS
@@ -102,7 +136,6 @@ base outside `createSocket` stays refused.
   the request's target and calls the base rides the transport.
 - `http.request('https://…')` is `ERR_INVALID_PROTOCOL`, as in Node: hosts use `node:https` for https
   (rifty's git plugin does).
-- Option refusals and Node's validation errors arrive where Node's do (validation synchronously out of
-  `http.request`; refusals as the request's `'error'`), not as an early synchronous guard.
-- Proxy agents and `@npmcli/agent` run their own connect and stay loud at rifty's socket layer until
-  `net/http-agent-connect-intent`.
+- The base connection validates synchronously and reports refusals as the request's `'error'`.
+  Direct `net.connect` refusals throw. An async agent can relay them as request errors.
+- npm 11.21.3's direct HTTP agent reaches an IP-literal local registry. Proxies, TLS and remote agent connects remain outside this route (`net/http-agent-connect-intent`).

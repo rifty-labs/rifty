@@ -20,7 +20,15 @@ of 300 at 16 in parallel per stdin kind, rifty's one outcome in 50 of 50 runs pe
   `isReadable`/`isWritable` null; construction prints `[rifty/net] net.Socket is a deprecated alias …`
   on stderr.
 
-Compat: no `node:net` row. Dedup: `net-framed-socket-sync-data-write-dropped` (a connection's reply,
+A live guest using `socks-proxy-agent` can see a second failure after
+`net.Socket.connect` refuses. The bundled `socks` client starts an unref'ed 30 s
+timer before connecting. On timeout `removeInternalSocketHandlers` calls the missing
+`socket.pause()` and throws an uncaught TypeError. Node reports only ECONNREFUSED
+for a closed loopback proxy. Reproduce with the Agent matrix's loopback SOCKS cell
+and a 31 s wait in the same guest. Isolating batches (#794) only prevents delivery
+to a subsequent guest.
+
+Compat: `http.md` row `net.Socket`. Dedup: `net-framed-socket-sync-data-write-dropped` (a connection's reply,
 chunk type, `destroy(err)`), `net/http-objects-stream-lifecycle` (http sockets).
 
 PR-1 browser stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts`,

@@ -1,0 +1,1 @@
+- Run each HTTP Agent parity batch in a disposable Worker so a guest's pending timers and process listeners cannot reach another batch (#794).

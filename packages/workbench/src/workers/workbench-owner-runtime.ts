@@ -12,7 +12,10 @@ import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
-import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import {
+  installInheritedNodeSpawn,
+  installOwnerSyncRuntimeHandlers,
+} from '../glue/owner-sync-runtime-handlers.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -426,6 +429,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
+  installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
+    packageState.reserveChildAdmission(root),
+  );
   installOwnerSyncRuntimeHandlers(
     getKernelDispatcher(),
     () => authority,

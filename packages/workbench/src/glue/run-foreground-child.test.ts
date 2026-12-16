@@ -1,4 +1,4 @@
-import type { CommandContext } from '@riftydev/shell';
+import { type CommandContext, Shell } from '@riftydev/shell';
 import { describe, expect, it, vi } from 'vitest';
 import { runForegroundChild } from './run-foreground-child.ts';
 
@@ -42,6 +42,9 @@ function foregroundHarness(
   const resize = vi.fn((_cols: number, _rows: number) => true);
   const writeCallbacks: Array<(error?: Error | null) => void> = [];
   const writer = {
+    get writable() {
+      return ended === 0;
+    },
     write(chunk: unknown, callback?: (error?: Error | null) => void) {
       if (!(chunk instanceof Uint8Array)) throw new Error('expected byte stdin chunk');
       writes.push(chunk.slice());
@@ -141,84 +144,83 @@ function context(
 const settledOr = <T>(promise: Promise<T>, pending: T): Promise<T> =>
   Promise.race([promise, new Promise<T>((resolve) => setTimeout(() => resolve(pending), 50))]);
 
-describe('foreground child stdin pump', () => {
-  it('decodes split UTF-8 independently per output stream and flushes tails at exit', async () => {
-    const h = foregroundHarness();
-    const stdout: string[] = [];
-    const stderr: string[] = [];
-    const run = runForegroundChild(
-      h.handle,
-      context(undefined, {
-        stdout: {
-          write: (text) => {
-            expect(typeof text).toBe('string');
-            if (typeof text === 'string') stdout.push(text);
-          },
-        },
-        stderr: {
-          write: (text) => {
-            expect(typeof text).toBe('string');
-            if (typeof text === 'string') stderr.push(text);
-          },
-        },
-      }),
-    );
+// ADR-0198: the driver delivers bytes to the writer. Observe decoded text at Shell.onChunk.
+function displayedChild() {
+  const h = foregroundHarness();
+  const shell = new Shell();
+  shell.registerCommand('child', (_args, ctx) => runForegroundChild(h.handle, ctx));
+  const output: string[] = [];
+  const bytes: [string, Uint8Array][] = [];
+  const run = shell.run('child', {
+    onChunk: (text, stream) => output.push(`${stream}:${text}`),
+    onOutput: (chunk, stream) => bytes.push([stream, chunk]),
+  });
+  return { ...h, output, bytes, run };
+}
 
+describe('foreground child output', () => {
+  it('keeps both streams byte-exact when the producer reuses a view', async () => {
+    const h = displayedChild();
+    const buffer = Buffer.from([0, 0xff, 0]);
+    h.emitStdout(buffer.subarray(1, 2));
+    buffer[1] = 0xfe;
+    h.emitStderr(new DataView(buffer.buffer, buffer.byteOffset + 1, 1));
+    buffer.fill(0);
+    h.emitExit(0);
+    await expect(h.run).resolves.toMatchObject({ stdout: '�', stderr: '�' });
+    expect(h.bytes).toEqual([
+      ['stdout', new Uint8Array([0xff])],
+      ['stderr', new Uint8Array([0xfe])],
+    ]);
+  });
+
+  it('decodes split UTF-8 independently per output stream and flushes tails at exit', async () => {
+    const h = displayedChild();
     h.emitStdout(new Uint8Array([0xe2, 0x82]));
     h.emitStderr(encoder.encode('middle'));
-    expect(stdout).toEqual([]);
-    expect(stderr).toEqual(['middle']);
-
+    expect(h.output).toEqual(['stderr:middle']);
     h.emitStdout(new Uint8Array([0xac]));
     h.emitStderr(new Uint8Array([0xe2]));
-    expect(stdout).toEqual(['€']);
-    expect(stderr).toEqual(['middle']);
-
+    expect(h.output).toEqual(['stderr:middle', 'stdout:€']);
     h.emitExit(0);
+    await expect(h.run).resolves.toMatchObject({
+      exit: { code: 0, signal: null },
+      stderr: 'middle�',
+    });
+    expect(h.output).toEqual(['stderr:middle', 'stdout:€', 'stderr:�']);
+  });
 
-    await expect(run).resolves.toEqual({ code: 0, signal: null });
-    expect(stdout).toEqual(['€']);
-    expect(stderr).toEqual(['middle', '�']);
+  it('flushes an incomplete stdout character before a later stderr character', async () => {
+    const h = displayedChild();
+    h.emitStdout(new Uint8Array([0x61, 0xf0]));
+    h.emitStderr(new Uint8Array([0xe2]));
+    h.emitStdout(new Uint8Array([0x9f, 0x92]));
+    h.emitExit(0);
+    await expect(h.run).resolves.toMatchObject({ stdout: 'a�', stderr: '�' });
+    expect(h.output).toEqual(['stdout:a', 'stdout:�', 'stderr:�']);
   });
 
   it('flushes reversed incomplete UTF-8 stream tails in admission order', async () => {
-    const h = foregroundHarness();
-    const output: string[] = [];
-    const run = runForegroundChild(
-      h.handle,
-      context(undefined, {
-        stdout: { write: (text) => output.push(`stdout:${text}`) },
-        stderr: { write: (text) => output.push(`stderr:${text}`) },
-      }),
-    );
-
+    const h = displayedChild();
     h.emitStderr(new Uint8Array([0xe2]));
     h.emitStdout(new Uint8Array([0xe2]));
+    h.emitStderr(new Uint8Array([0x82]));
     h.emitExit(0);
-
-    await expect(run).resolves.toEqual({ code: 0, signal: null });
-    expect(output).toEqual(['stderr:�', 'stdout:�']);
+    await expect(h.run).resolves.toMatchObject({ exit: { code: 0, signal: null } });
+    expect(h.output).toEqual(['stderr:�', 'stdout:�']);
   });
 
   it('flushes incomplete UTF-8 stream tails in admission order before peer failure', async () => {
-    const h = foregroundHarness();
-    const output: string[] = [];
-    const run = runForegroundChild(
-      h.handle,
-      context(undefined, {
-        stdout: { write: (text) => output.push(`stdout:${text}`) },
-        stderr: { write: (text) => output.push(`stderr:${text}`) },
-      }),
-    );
-
+    const h = displayedChild();
     h.emitStderr(new Uint8Array([0xe2]));
     h.emitStdout(new Uint8Array([0xf0]));
     h.emitPeerError(new Error('worker peer failed'));
-
-    await expect(run).rejects.toThrow('worker peer failed');
-    expect(output).toEqual(['stderr:�', 'stdout:�']);
+    await expect(h.run).rejects.toThrow('worker peer failed');
+    expect(h.output).toEqual(['stderr:�', 'stdout:�']);
   });
+});
 
+describe('foreground child stdin pump', () => {
   it('preserves the exact signal-only child exit instead of projecting it to success', async () => {
     const h = foregroundHarness();
     const run = runForegroundChild(h.handle, context(undefined));

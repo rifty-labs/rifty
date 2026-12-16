@@ -20,13 +20,72 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 
 | case | host | source | Node | rifty |
 |---|---|---|---|---|
-| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | `exit 3` | `exit 0`: the stdin listener does not hold the child |
-| `process.exit(3)` in that listener, the parent's `child.stdin.end()` in a `'data'` handler of `child.stdout` | in-process | probe | `end()` returns, then `exit 3` | `exit 3` fires inside the parent's `end()`, then `__process.exit` reaches the parent as an uncaught exception |
+| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | No reader, no `end`, exit 0. With a `data` listener, `end` and exit 3. | Both deliver `end`. PR #803 honors `exitCode` in both (exit 3). Main ignored it in both (exit 0). |
+| `process.exit(3)` in that listener, the parent's `child.stdin.end()` in a `'data'` handler of `child.stdout` | in-process | probe | `end()` returns, then `exit 3` | `exit 3` fires inside the parent's `end()`, the child exit no longer throws into the parent (#803) |
 | `exec` of a failing child | in-process | probe | `code=2 killed=false` | `code=null killed=null` |
 | `spawn('no-such-command')` | Workbench, SDK (`child_process.ts` same-realm route) | 8b | `error ENOENT`, stdout `'close'`, `close -2` | fixed by ADR-0595 (parity `child_process/missing-command-error`): Node's shape on every host |
 | `spawn('node', …)`: a reader of `child.stdout` finishing (`'end'`, the pipeline callback, a readline `'close'`) | SDK (no-COI child) | 8b | before `'close'` of the child | fixed by PR #729: `'close'` after each pipe's `'end'` and close on every route (parity `child_process/child-stdio-end`); 8b rows `setEncoding`, readline, missing cwd/command equal Node on both browser hosts (pins moved) |
 | `spawn('no-such-command')` called from a `setImmediate` callback; `'end'`/`'close'` of each pipe logged | in-process | probe (2 of 2 runs per side, 2026-12-10, PR sh-shared-stdin-order) | `error ENOENT stdin:close stdout:end stderr:end stderr:close close:-2 stdout:close` (called from main script, a timer or a tick: `stdin:close` last) | `stdin:close` last whatever the caller's phase |
 | `spawn('kill', ['-USR2', String(process.pid)])` | Workbench, SDK | 8b | `close 0`, `SIGUSR2` delivered | `close 1`, no signal |
+
+In-process, Node 24.16.0 vs main `650a7269c` and PR #803
+(`child_process-retirement.test.ts`). A self-sent SIGUSR2 bypasses the child's
+listener and terminates it. Node invokes the listener.
+
+On main and PR #803, a parent's `child.disconnect()` emits inside the call.
+A listener throw reaches the caller. Node queues the event. Revisit delivery
+when the browser stream-core switch (`stream-core-node-sources`) gives each
+child its own nextTick queue. Two sends then immediate exit, parent disconnects
+on the first message (`child_process-exit-hook.test.ts`, `returned false`
+records `connected` after the call).
+
+| Host | Events |
+|---|---|
+| Node 24.16.0 | `one, returned false, two, disconnect, exit` |
+| main `650a7269c` | `disconnect, exit, one, returned false, two` |
+| PR #803 | `one, disconnect, returned false, two, exit` |
+
+PR #803 checks whether Node would admit the tick. Call
+`disconnect()` in an exit listener, throw, catch the throw, clear `_exiting`
+and end the leaf's stdin. Node 24.16.0 logs `hook;connected false;after;cancel;ERR_IPC_DISCONNECTED;`.
+The tick refused during exit never emits `disconnect`. PR #803 stops after
+`cancel`. Main emits `disconnect` inside the hook and also misses the error.
+
+A fork can already have a kernel outcome when its parent aborts from
+`spawn` or `disconnect`. In the Node 24.16.0 probe the leaf runs
+`process.exit(0)` or `process.disconnect()`, respectively. Node, main and
+PR #803 emit `ABORT_ERR` and set `killed`. Node reported SIGTERM in both
+runs. The same-realm child kept exit 0 on main and PR #803.
+
+Other root listener differences on main `650a7269c` and PR #803, in-process.
+
+- Abort a fork with no error listener or a throwing one inside an exit hook.
+  The host can receive `ABORT_ERR` or the listener error, even if the hook
+  throws and the parent survives. Node refuses the error-reporting tick.
+- A fast non-fork spawn can report a listener throw late. Node reports a
+  `spawn` throw before `exit`. Main can swallow it. PR #803 can emit `exit`
+  before the host sees it.
+
+The browser stream-core switch (`stream-core-node-sources`) owns the stdin
+reader check. The same-realm stdin emitter delivers EOF even without a reader.
+A reentrant `end()` during child entry can also deliver EOF twice. Check the
+writing side at that switch too. A root's queued `child.stdin.write` callback
+can run after `process.exit()`, and `child.stdin` can emit `close` after
+`process.reallyExit()` (main `650a7269c` and PR #803).
+
+An in-process root exits on its fork's ready message and disconnects in its
+exit listener. A leaf waiting on `setImmediate` to finish can remain live
+(three refs on main `650a7269c` and PR #803). `runImmediateTurn` checks the
+exiting root before the child's callback can run.
+
+PR #803, in-process, Node 24.16.0 and main `650a7269c`. From a root
+`exec('echo ok', {timeout:60000})`, queue `process.exit(7)` in a microtask
+from the child's `exit` listener. Both rifty trees can keep the collector
+deadline until it fires, with or without an abort signal. The microtask also
+exposes the internal exit signal to the host. Node exits 7 and leaves no
+parent process. The nested collector cases in
+`tests/conformance/builtins/child-process-owner-retire.test.ts` cover retirement
+during exit and before close. Generic microtask ownership remains open.
 
 Rows on the browser hosts only where a command other than `node` takes this route. Fault:
 `provenance-lie` (a wrong exit code is success-shaped).

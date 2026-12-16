@@ -88,6 +88,7 @@ export {
   isWritable,
   isErrored,
   isDisturbed,
+  bindChildPipeCallback,
   type ReadableOptions,
   type ReadableFromWebOptions,
   type AsyncHelperOptions,
@@ -129,6 +130,11 @@ export {
   parsePreviewPath,
 } from './preview-protocol.ts';
 export { HOST_BROADCAST_CHANNEL, openHostBroadcastChannel } from './host-broadcast-channel.ts';
+export {
+  inheritPageHeapSizeLimit,
+  inheritedPageHeapSizeLimit,
+  pageHeapSizeLimitForWorker,
+} from './host-heap-limit.ts';
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,
