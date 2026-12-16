@@ -102,8 +102,8 @@ export function captureEventEmitterListenerScope(emitter: EventEmitterInstance):
         original.set(key, typeof entry === 'function' ? [entry] : entry.slice());
     }
   return () => {
-    const current = state._events;
-    if (current === undefined) return;
+    const current: Store | undefined = Reflect.getOwnPropertyDescriptor(state, '_events')?.value;
+    if (!current || typeof current !== 'object') return;
     for (const key of Reflect.ownKeys(current)) {
       const entry = current[key];
       if (entry === undefined) continue;
@@ -117,13 +117,21 @@ export function captureEventEmitterListenerScope(emitter: EventEmitterInstance):
       });
       if (survivors.length === listeners.length) continue;
       if (survivors.length === 0) {
-        delete current[key];
+        if (!Reflect.deleteProperty(current, key)) continue;
         // A frozen process retires after the command. Cleanup must not replace its status.
         const count = Reflect.getOwnPropertyDescriptor(state, '_eventsCount')?.value;
         if (typeof count === 'number')
-          Reflect.defineProperty(state, '_eventsCount', { value: count - 1 });
-      } else if (survivors.length === 1) current[key] = survivors[0];
-      else current[key] = listenerArray(listeners, survivors);
+          Reflect.defineProperty(
+            state,
+            '_eventsCount',
+            Object.setPrototypeOf({ value: count - 1 }, null),
+          );
+      } else
+        Reflect.set(
+          current,
+          key,
+          survivors.length === 1 ? survivors[0] : listenerArray(listeners, survivors),
+        );
     }
   };
 }

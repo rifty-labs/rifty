@@ -80,6 +80,8 @@ let installContext: ReturnType<typeof createNoCoiInstallContext>;
 let projectContext: ReturnType<typeof createNoCoiProjectFs>;
 let activationCwd: string | null = null;
 let activationBindings: ToolchainActivationState['bindings'] = [];
+// A failed run or flush keeps the live mirror until a command or runBin can hand it off.
+const retirement = { afterFlush: false };
 let activeCommand: { id: number; controller: AbortController } | null = null;
 setRuntimeWorkerFsComposition(() => {
   installContext = createNoCoiInstallContext();
@@ -199,14 +201,13 @@ async function runInstalledBin(
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   await prepareSavedToolchain(input.cwd);
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
-  openCommandStdio();
+  const detachInput = openCommandStdio('host');
   riftyProcess.env = { ...riftyProcess.env };
   riftyProcess.execArgv = [];
   riftyProcess.argv = ['node', input.binPath, ...input.args];
   // ADR-0445: a reused in-process process starts unset and not exiting.
   resetNodeProcessExit(riftyProcess);
   setProcessCwd(input.cwd);
-  let identityLost = false;
   const invocation = openNoCoiInvocationScope();
   let exitCode = 0;
   try {
@@ -234,19 +235,16 @@ async function runInstalledBin(
     try {
       invocation.end();
     } finally {
+      detachInput?.();
       const restored = restoreIdentity();
-      identityLost = restored.identityLost;
-      mustTerminate = restored.retire;
+      // Only a lost ADR-0601 identity discards a failed run's live mirror.
+      mustTerminate = restored.identityLost;
+      retirement.afterFlush ||= restored.retire;
     }
   }
-  try {
-    await flushMirror();
-  } catch (error) {
-    // Only the existing ADR-0601 terminal discards an unflushed mirror.
-    mustTerminate = identityLost;
-    throw error;
-  }
-  if (!mustTerminate) return { exitCode };
+  await flushMirror();
+  if (!retirement.afterFlush) return { exitCode };
+  mustTerminate = true;
   return {
     exitCode,
     retire: true,
@@ -376,6 +374,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       const { runNoCoiProjectCommand } = await import('./no-coi-project-command.ts');
       command = await runNoCoiProjectCommand(input, controller.signal, {
         fs: projectContext.fs,
+        retirement,
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },

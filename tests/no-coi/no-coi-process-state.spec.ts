@@ -40,6 +40,7 @@ interface Row {
   // still runs in that realm, or fails during stdio setup on a frozen process.
   residue?: string | 'frozen';
   seed?: string;
+  sharedIntrinsic?: true;
 }
 
 const rows: Row[] = [
@@ -47,6 +48,29 @@ const rows: Row[] = [
     name: 'graceful-fs cwd cache',
     change: graceful,
     read: "console.log(process.cwd().split('/').pop(), Object.getPrototypeOf(process.chdir) === Function.prototype)",
+  },
+  {
+    name: 'removeAllListeners replaces the event table',
+    change: "process.once('exit', () => process.exitCode = 42); process.removeAllListeners();",
+    read: "console.log(process.listenerCount('exit'))",
+  },
+  {
+    name: 'descriptor fields inherited at exit (declared CJS namespace failure)',
+    sharedIntrinsic: true,
+    change: "process.on('exit', () => { Object.prototype.value = 1; delete process._exiting });",
+    read: 'console.log(process._exiting)',
+  },
+  {
+    name: 'events getter installed at exit',
+    change:
+      "process.on('exit', () => Object.defineProperty(process, '_events', {get(){throw Error('read')}, configurable:true}));",
+    read: "console.log(process.listenerCount('exit'))",
+  },
+  {
+    name: 'frozen listener tables',
+    change:
+      "for(const emitter of [process,process.stdout]) {emitter.on('guest',()=>{}); Object.freeze(emitter._events)}",
+    read: "for(const emitter of [process,process.stdout]) console.log(emitter.listenerCount('guest'))",
   },
   {
     name: 'methods and deletion',
@@ -206,8 +230,10 @@ for (const row of rows) {
                 );
                 stdout = '';
                 resets = 0;
-                const { exitCode } = await sandbox.toolchain.runBin({ cwd, binPath, args: [] });
-                results.push({ exitCode, stdout, worker: resets ? 'replaced' : 'retained' });
+                const result = await sandbox.toolchain
+                  .runBin({ cwd, binPath, args: [] })
+                  .catch((error: Error) => ({ rejection: error.message }));
+                results.push({ ...result, stdout, worker: resets ? 'replaced' : 'retained' });
               }
             }
             return results;
@@ -227,7 +253,20 @@ for (const row of rows) {
       );
       const label = JSON.stringify({ node: process.version, native, observed });
       const worker = row.residue ? 'replaced' : 'retained';
-      if (mode === 'line') {
+      if (row.sharedIntrinsic) {
+        // As on main, Object.prototype.value breaks the CJS namespace getter after
+        // the next entry prints. Its _exiting value and the first exit must match Node.
+        expect(native[1]!.exitCode).toBe(0);
+        const message = expect.stringContaining('Invalid property descriptor');
+        const last = {
+          stdout: native[1]!.stdout,
+          worker,
+          ...(mode === 'runBin' ? { rejection: message } : { exitCode: 1, stderr: message }),
+        };
+        expect(observed, label).toMatchObject(
+          mode === 'line' ? [last] : [{ ...native[0], worker }, last],
+        );
+      } else if (mode === 'line') {
         if (row.residue === 'frozen') {
           expect(observed[0], label).toMatchObject({ exitCode: 1, stdout: '', worker });
           expect(observed[0].stderr).toContain('stdin');
@@ -274,4 +313,46 @@ test('COI control: graceful-fs ends with its kernel Worker', async ({ page }) =>
   } finally {
     await closeOwner(page);
   }
+});
+
+test('runBin receives runtime.writeStdin on its fresh stdin', async ({ page }) => {
+  const source = `
+    const hold = setInterval(() => {}, 1000);
+    process.stdin.once('data', chunk => { clearInterval(hold); console.log(String(chunk)) });
+    process.stdin.once('end', () => clearInterval(hold));
+    console.log('accept');
+  `;
+  const native = spawnSync(process.execPath, ['-e', source], { input: 'abc', encoding: 'utf8' });
+  expect(native.stdout).toBe('accept\nabc\n');
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, source }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        const binPath = '/ss/node_modules/.bin/input';
+        await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../entry.cjs');\n");
+        await sandbox.fs.writeFile('/ss/entry.cjs', source);
+        let stdout = '';
+        sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+          if (event.type !== 'stdout') return;
+          stdout += event.chunk;
+          if (event.chunk === 'accept\n') sandbox.runtime.writeStdin('abc');
+        });
+        const result = await sandbox.toolchain.runBin({ cwd: '/ss', binPath, args: [] });
+        return { ...result, stdout };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root: process.cwd(), source },
+  );
+  expect(result).toEqual({ exitCode: native.status, stdout: native.stdout });
 });

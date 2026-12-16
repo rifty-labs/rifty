@@ -17,7 +17,8 @@ function binding() {
       // Preserve a replacement for retained loaders without calling a guest getter on exit.
       const descriptor = Reflect.getOwnPropertyDescriptor(source, 'env');
       source = Object.create(null);
-      if (descriptor) Reflect.defineProperty(source, 'env', descriptor);
+      if (descriptor)
+        Reflect.defineProperty(source, 'env', Object.setPrototypeOf(descriptor, null));
     },
     resume: () => {
       source = riftyProcess;

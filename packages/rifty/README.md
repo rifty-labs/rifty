@@ -326,7 +326,11 @@ after a successful flush. For example, loading `graceful-fs` directly or via
 ExcelJS installs a non-configurable queue. Subscribers to `sandbox.runtime.on`
 see `exit` with reason `reset`, then `ready`, before `project.run` completes
 with `worker: 'replaced'`. The exit code, output and flushed files stand.
-Processes in one shell line still share the realm.
+Processes in one shell line still share the realm. If a flush fails or
+`runBin` throws before flushing, the live Worker keeps unsaved files and
+any locked changes until a command or `runBin` flushes successfully. The
+existing retirement rules for lost process identity and Error stack slots
+still apply (ADR-0601, ADR-0581).
 Configurable globals, builtin patches, intrinsics and nested state can persist
 across commands. Rifty's `__rifty` / `__riftyImport` globals are visible (compat process.md, "Shared realm across
 no-COI `node` invocations"). Relative file paths,

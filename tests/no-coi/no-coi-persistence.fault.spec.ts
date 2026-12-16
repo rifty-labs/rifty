@@ -73,8 +73,9 @@ for (const operation of ['install', 'build', 'locked build'] as const) {
   });
 }
 
-for (const mode of ['command', 'runBin'] as const) {
-  test(`${mode} keeps a locked global's realm on failed flush so unsaved files remain readable`, async ({
+for (const mode of ['command', 'runBin', 'arch', 'Error'] as const) {
+  const replace = mode === 'arch' || mode === 'Error';
+  test(`failed flush: ${mode} ${replace ? 'retires a lost realm' : 'keeps unsaved files after a locked global'}`, async ({
     page,
   }) => {
     await page.goto('/no-coi-harness.html');
@@ -93,32 +94,94 @@ for (const mode of ['command', 'runBin'] as const) {
           await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../save.cjs');\n");
           await sandbox.fs.writeFile(
             '/fault/save.cjs',
-            `Object.defineProperty(globalThis,'locked',{value:1});
+            `${
+              mode === 'arch'
+                ? "Object.defineProperty(process,'arch',{value:'lost',configurable:false})"
+                : mode === 'Error'
+                  ? 'Error.stackTraceLimit=234; Object.freeze(Error)'
+                  : "Object.defineProperty(globalThis,'locked',{value:1})"
+            };
           require('node:fs').writeFileSync('/fault/unsaved','kept');`,
           );
           const injected = await sandbox.runtime.eval(`
           ${nativeReplicaProbeSource}
-          observeNativeReplicaWrites(records => {
-            if (records.some(record => record.path === '/fault/unsaved' && record.kind === 'file')) throw new DOMException('quota probe','QuotaExceededError');
+          const detach = observeNativeReplicaWrites(records => {
+            if (records.some(record => record.path === '/fault/unsaved' && record.kind === 'file')) {
+              detach();
+              throw new DOMException('quota probe','QuotaExceededError');
+            }
           });
         `);
           if (!injected.ok) throw Error('fault setup failed');
           let error: unknown;
-          if (mode === 'command') {
+          if (mode !== 'runBin') {
             const done = await sandbox.project({ root: '/fault' }).run('node save.cjs').completion;
             error = done.error?.message;
+            if (mode !== 'command') {
+              const next = await sandbox
+                .project({ root: '/fault' })
+                .run('node -e "console.log(process.arch, Error.stackTraceLimit)"').completion;
+              return { error, worker: done.worker, next: next.stdout };
+            }
           } else {
             error = await sandbox.toolchain
               .runBin({ cwd: '/fault', binPath, args: [] })
               .catch((e: Error) => e.message);
           }
-          return { error, content: await sandbox.fs.readFile('/fault/unsaved', 'utf8') };
+          const content = await sandbox.fs.readFile('/fault/unsaved', 'utf8');
+          const project = sandbox.project({ root: '/fault' });
+          const retry = await project.run(
+            `node -e "require('fs').writeFileSync('unsaved','healed')"`,
+          ).completion;
+          const next = await project.run(
+            `node -e "console.log(typeof globalThis.locked, require('fs').readFileSync('unsaved','utf8'))"`,
+          ).completion;
+          return { error, content, worker: retry.worker, next: next.stdout };
         } finally {
           sandbox.dispose();
         }
       },
       { root, mode, nativeReplicaProbeSource },
     );
-    expect(result).toEqual({ error: expect.stringContaining('quota probe'), content: 'kept' });
+    expect(result).toEqual({
+      error: expect.stringContaining('quota probe'),
+      ...(replace
+        ? { worker: 'replaced', next: 'wasm32 10\n' }
+        : { content: 'kept', worker: 'replaced', next: 'undefined healed\n' }),
+    });
   });
 }
+
+test('runBin throw after locking a global preserves the memory workspace', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(async (root) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      skipServiceWorker: true,
+      storage: { persistence: 'ephemeral' },
+      toolchain: {
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+      },
+    });
+    try {
+      const binPath = '/fault/node_modules/.bin/save';
+      await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../save.cjs');\n");
+      await sandbox.fs.writeFile(
+        '/fault/save.cjs',
+        `
+        Object.defineProperty(globalThis,'locked',{value:1});
+        require('node:fs').writeFileSync('report','written');
+        throw Error('bad config');
+      `,
+      );
+      const error = await sandbox.toolchain
+        .runBin({ cwd: '/fault', binPath, args: [] })
+        .catch((e: Error) => e.message);
+      return { error, content: await sandbox.fs.readFile('/fault/report', 'utf8') };
+    } finally {
+      sandbox.dispose();
+    }
+  }, root);
+  expect(result).toEqual({ error: 'bad config', content: 'written' });
+});

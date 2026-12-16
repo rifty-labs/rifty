@@ -34,6 +34,7 @@ import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-in
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 
 interface CommandHooks {
+  readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
   flush(): Promise<'memory' | 'flushed'>;
@@ -85,6 +86,7 @@ export async function runNoCoiProjectCommand(
 ): Promise<ToolchainCommandResult> {
   let requiresTermination = false;
   let retireRealm = false;
+  const retirement = hooks.retirement ?? { afterFlush: false };
   let lostSlot: string | null = null;
   let failed = false;
   let failure: unknown;
@@ -221,6 +223,7 @@ export async function runNoCoiProjectCommand(
     // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;
+    if (restored?.retire === 'after-flush') retirement.afterFlush = true;
     lostSlot ??= restored?.lostValue ?? null;
     const unrestored = restored?.unrestored ?? null;
     if (unrestored !== null) {
@@ -387,7 +390,7 @@ export async function runNoCoiProjectCommand(
     exitCode,
     effects: { applied: hooks.effects(), persistence },
     ...(failed ? { error: serializeError(failure) } : {}),
-    ...(retireRealm && persistence !== 'failed'
+    ...(retireRealm || (retirement.afterFlush && persistence !== 'failed')
       ? { requiresTermination: true, retire: true as const }
       : {}),
   };

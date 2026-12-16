@@ -27,8 +27,13 @@ are per invocation. The `-e`/`-p`
 `process` descriptors, its prototype and `process.chdir`'s prototype. Stdio
 is fresh. Other nested objects can still carry state. A loss here or a changed
 or added non-configurable own global (string or symbol) replaces the Worker
-after a successful flush. Failed flush keeps the unsaved files and the realm.
+after a successful flush. A failed flush or a `runBin` throw before flush
+keeps the unsaved files and the realm for these new cases. The next command
+or `runBin` still sees the lock and retires the Worker on successful flush.
+ADR-0581 and ADR-0601 losses still retire.
 A file locking `__dirname` no longer breaks the next command's eval.
+A shared `Object.prototype.value` still breaks the next CommonJS namespace
+getter after the entry prints (`module-loader/interop.ts`, as on main).
 
 Within one command, a later `node` still sees locked properties and builtin
 patches. A frozen process blocks stdin setup. A locked `__dirname` can still
