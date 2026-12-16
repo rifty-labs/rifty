@@ -10,10 +10,11 @@ import {
   unpooledFromString,
 } from '@riftydev/io';
 import { invalidArgType } from './client-headers.ts';
+import { responseTick } from './client-socket.ts';
 import {
   type IncomingMessage,
   abortResponse,
-  deferUploadReset,
+  demand,
   dumpUnreadRequest,
   responseAbortedError,
 } from './request.ts';
@@ -55,7 +56,7 @@ export class ServerResponse extends EventEmitter {
   private resolveResp!: (res: Response | Error) => void;
   private readonly responsePromise: Promise<Response | Error>;
   private detach?: () => void;
-  #req: IncomingMessage | undefined;
+  #exchange: { req: IncomingMessage; signal: AbortSignal } | undefined;
   declare readonly [bindRequest]: (request: Request, req: IncomingMessage) => void;
 
   constructor() {
@@ -87,19 +88,20 @@ export class ServerResponse extends EventEmitter {
 
   #bindRequest(request: Request, req: IncomingMessage): void {
     this.noBody = request.method === 'HEAD';
-    this.#req = req;
     const signal = request.signal;
+    this.#exchange = { req, signal };
     req[abortResponse] = () => (signal.aborted ? this.#disconnect() : this.#reset('request'));
     const disconnect = (): void => {
-      if (!deferUploadReset(req)) this.#disconnect();
+      // A parked upload observes the reset at its next read or reply.
+      if (!req[demand] || this.headersSent) this.#disconnect();
     };
     const dump = (): void => dumpUnreadRequest(req);
-    if (request.body) this.once('finish', dump);
+    this.once('finish', dump);
     this.detach = () => {
       signal.removeEventListener('abort', disconnect);
       this.removeListener('finish', dump);
       delete req[abortResponse];
-      this.#req = undefined;
+      this.#exchange = undefined;
     };
     signal.addEventListener('abort', disconnect, { once: true });
     if (signal.aborted) disconnect();
@@ -247,7 +249,11 @@ export class ServerResponse extends EventEmitter {
    * throw. Called automatically on first `write` or on `end`.
    */
   flushHeaders(): void {
-    if (this._headersSent) return;
+    if (this._headersSent || this.destroyed) return;
+    if (this.#exchange?.signal.aborted) {
+      this.#disconnect();
+      return;
+    }
     this._headersSent = true;
     const headers = new Headers();
     for (const [k, v] of Object.entries(this._headers)) {
@@ -298,6 +304,10 @@ export class ServerResponse extends EventEmitter {
       return false;
     }
     this.flushHeaders();
+    if (this.destroyed) {
+      if (done) deferTick(() => done(connectionReset()));
+      return false;
+    }
     if (this.noBody) {
       if (done) deferTick(() => done());
       return true;
@@ -364,8 +374,9 @@ export class ServerResponse extends EventEmitter {
           : cb;
     const chunk = typeof chunkOrCb === 'function' ? undefined : chunkOrCb;
     if (this._ended) {
-      if (chunk && !this.destroyed) this.writeError(done);
-      else if (done && !this._finished) this.once('finish', done as () => void);
+      if (chunk) {
+        if (!this.destroyed) this.writeError(done);
+      } else if (done && !this._finished) this.once('finish', done as () => void);
       else if (done)
         done(
           Object.assign(new Error('Cannot call end after a stream was finished'), {
@@ -389,6 +400,7 @@ export class ServerResponse extends EventEmitter {
     }
     this.flushHeaders();
     this._ended = true;
+    if (this.destroyed) return this;
     if (done) this.once('finish', done as () => void);
     if (bytes && !this.noBody) this.enqueue(bytes);
     // Like an uncorked socket that accepted the complete body, finish the
@@ -416,8 +428,8 @@ export class ServerResponse extends EventEmitter {
     const callbacks = this.callbacks;
     this.callbacks = [];
     deferTick(() => {
-      const req = this.#req;
-      if (from === 'response' && req && !req.readableEnded) req.destroy(responseAbortedError());
+      const req = this.#exchange?.req;
+      if (from !== 'request' && req && !req.readableEnded) req.destroy(responseAbortedError());
       if (from === 'request') this.scheduleClose();
       for (const callback of callbacks) callback(error ?? writeDestroyed());
     });
@@ -425,7 +437,8 @@ export class ServerResponse extends EventEmitter {
   }
 
   private scheduleClose(): void {
-    deferTick(() => {
+    const schedule = this._finished ? responseTick : deferTick;
+    schedule(() => {
       if (this._closed) return;
       this.detach?.();
       this.detach = undefined;

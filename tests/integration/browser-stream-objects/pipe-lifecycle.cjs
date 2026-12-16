@@ -1,5 +1,4 @@
-// 8c-b removes the hand-written core column. Use real exchanges to bound
-// observation where that core never calls back.
+// Real HTTP exchanges bound the observation of callbacks after teardown.
 const { EventEmitter } = require('node:events');
 const http = require('node:http');
 const { Readable, Writable, PassThrough, pipeline, finished } = require('node:stream');

@@ -58,65 +58,6 @@ const listenZero = (s: ReturnType<typeof createServer>): Promise<void> =>
 const listenOn = (s: ReturnType<typeof createServer>, port: number): Promise<void> =>
   new Promise<void>((resolve) => s.listen({ port }, () => resolve()));
 
-describe('server teardown with a parked upload', () => {
-  it.each(['request', 'response', 'client'])(
-    'destroying the %s resets both sides and unlocks the reader',
-    async (side) => {
-      const events: string[] = [];
-      const ac = new AbortController();
-      let stop!: () => void;
-      const server = createServer((req, res) => {
-        if (side === 'client') req.pause();
-        req.on('aborted', () => events.push('aborted'));
-        req.on('error', (e) => events.push((e as NodeJS.ErrnoException).code!));
-        req.on('close', () => events.push('req-close'));
-        res.on('close', () => events.push('res-close'));
-        stop = () => {
-          expect(req.readableLength).toBe(65536);
-          if (side === 'request') {
-            req.destroy();
-            res.end('late');
-          } else if (side === 'client') req.resume();
-          else res.destroy();
-        };
-      });
-      await listenZero(server);
-      const body = new ReadableStream<Uint8Array>({
-        start(c) {
-          c.enqueue(new Uint8Array(65536));
-        },
-        cancel() {
-          events.push('cancel');
-        },
-      });
-      const request = new Request('http://localhost/', {
-        method: 'POST',
-        body,
-        signal: ac.signal,
-        duplex: 'half',
-      } as RequestInit);
-      const result = dispatchToPort(server.address()!.port, request).catch((e: unknown) => e);
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      if (side === 'client') {
-        ac.abort();
-        await new Promise<void>((resolve) => setImmediate(resolve));
-        expect(events).toEqual([]);
-      }
-      expect(body.locked).toBe(true);
-      stop();
-      await expect(result).resolves.toMatchObject({ code: 'ECONNRESET' });
-      await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(body.locked).toBe(false);
-      expect(events.filter((e) => e === 'cancel')).toHaveLength(1);
-      expect(events.filter((e) => e !== 'cancel')).toEqual(
-        side === 'request'
-          ? ['aborted', 'req-close', 'res-close']
-          : ['aborted', 'res-close', 'ECONNRESET', 'req-close'],
-      );
-    },
-  );
-});
-
 describe('http module static surface (backlog net/http-server-introspection)', () => {
   it('exposes http.METHODS as a sorted array including the common verbs', () => {
     expect(Array.isArray(httpDefault.METHODS)).toBe(true);

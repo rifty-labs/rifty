@@ -1,8 +1,6 @@
-// Same guest on live Node, the two browser hosts and the in-process core overlay.
+// Same guest on live Node, the two browser hosts and the installed in-process core.
 const http = require('node:http');
-const stream = process.argv.includes('--core')
-  ? require('./guest-node-core.cjs').createGuestStreamCore(process)
-  : require('node:stream');
+const stream = require('node:stream');
 const { Readable, finished, pipeline } = stream;
 const { createHash } = require('node:crypto');
 const tgz = Buffer.from('TARBALL_BASE64', 'base64');
@@ -280,6 +278,100 @@ async function upload(mode) {
   if (hash.digest('hex') !== expected.digest('hex')) throw Error('upload bytes');
   console.log('FLOW upload', mode);
 }
+// Let the generated reader's automatic read(0) run before the handler replies.
+async function delayedUpload() {
+  let reply;
+  const ended = new Promise((resolve) => {
+    serve = (res, req) => {
+      if (!(req instanceof Readable)) throw Error('incoming stream core');
+      req.on('end', resolve);
+      reply = () => res.end('ok');
+    };
+  });
+  let client;
+  const response = new Promise((resolve, reject) => {
+    client = http.request({ ...options('/'), method: 'POST' }, resolve).on('error', reject);
+    client.write(Buffer.alloc(16384));
+  });
+  const next = probe('/next');
+  await probe();
+  await probe();
+  reply();
+  let sent = 1;
+  const pump = () => {
+    while (sent < 32) {
+      sent++;
+      if (!client.write(Buffer.alloc(16384))) return client.once('drain', pump);
+    }
+    client.end();
+  };
+  pump();
+  await read(await response);
+  await Promise.all([ended, next]);
+  console.log(`FLOW delayed ${sent}`);
+}
+
+async function rejectUpload() {
+  const rejected = new Promise((resolve, reject) => {
+    serve = (res, req) => {
+      const sink = new stream.Writable({
+        write(c, enc, cb) {
+          cb(Error('denied'));
+        },
+      });
+      pipeline(req, sink, (err) => {
+        if (err?.message !== 'denied') return reject(Error('missing upload error'));
+        res.statusCode = 413;
+        res.end('rejected');
+      });
+    };
+    const client = http
+      .request({ ...options('/'), agent: false, method: 'POST' }, (res) => {
+        client.end();
+        resolve(res);
+      })
+      .on('error', reject);
+    client.write('x');
+  });
+  const res = await rejected;
+  console.log(`FLOW rejected ${res.statusCode} ${await read(res)}`);
+}
+
+async function completeUpload(consume) {
+  const events = [];
+  let req;
+  const closed = new Promise((resolve) => {
+    serve = (res, message) => {
+      req = message;
+      req.on('aborted', () => events.push('aborted'));
+      req.on('error', (err) => events.push(err.code));
+      req.on('close', () => {
+        events.push('close');
+        finished(req, (err) => {
+          events.push(`late ${err?.code} ${req.closed}`);
+          resolve();
+        });
+      });
+      if (consume) {
+        req.once('end', () => res.end('ok'));
+        req.resume();
+      } else req.pause();
+    };
+  });
+  const client = http.request({ ...options('/'), method: 'POST' }, (res) => res.resume());
+  client.on('error', (err) => {
+    if (consume || err.code !== 'ECONNRESET') throw err;
+  });
+  client.end('x');
+  await probe();
+  await probe();
+  if (!req.complete) throw Error('incomplete upload');
+  if (!consume) client.destroy();
+  await closed;
+  await probe('/next');
+  console.log(`FLOW complete ${consume} ${events.join()}`);
+}
+
 async function interrupt(side) {
   const incoming = [];
   const outgoing = [];
@@ -294,7 +386,7 @@ async function interrupt(side) {
       req.on('error', (err) => incoming.push(err.code));
       res.on('finish', () => outgoing.push('finish'));
       res.on('close', () => outgoing.push('close'));
-      if (side === 'client') req.pause();
+      if (side === 'client' || side === 'pipe') req.pause();
       resolve();
     };
   });
@@ -310,7 +402,7 @@ async function interrupt(side) {
       resolve();
     }),
   );
-  client.write(Buffer.alloc(262144));
+  client.write(Buffer.alloc(side === 'client' ? 65536 : 262144, 65));
   const next = probe('/next');
   await ready;
   await probe();
@@ -327,8 +419,22 @@ async function interrupt(side) {
   if (side === 'client') {
     if (req.aborted || req.destroyed || res.destroyed) throw Error('early abort');
     const done = new Promise((resolve) => req.once('close', resolve));
+    let bytes = 0;
+    req.on('data', (chunk) => {
+      if (req.aborted || !chunk.equals(Buffer.alloc(chunk.length, 65))) throw Error('lost upload');
+      bytes += chunk.length;
+    });
     req.resume();
     await done;
+    if (bytes !== 65536) throw Error('truncated buffered upload');
+  } else if (side === 'pipe') {
+    const source = Readable.from(Array(32).fill(Buffer.alloc(65536)));
+    await new Promise((resolve) =>
+      pipeline(source, res, (err) => {
+        outgoing.push(err?.code);
+        resolve();
+      }),
+    );
   }
   await probe();
   console.log(
@@ -341,13 +447,15 @@ server.listen(0, '127.0.0.1', async () => {
   try {
     await pressure(false);
     await pressure(true);
-    for (const side of ['response', 'request', 'client']) await interrupt(side);
-    if (!process.argv.includes('--http-only')) {
-      await disconnect();
-      await earlyEnd(false);
-      await earlyEnd(true);
-      await detach();
-    }
+    for (const side of ['response', 'request', 'client', 'pipe']) await interrupt(side);
+    await delayedUpload();
+    await rejectUpload();
+    await completeUpload(false);
+    await completeUpload(true);
+    await disconnect();
+    await earlyEnd(false);
+    await earlyEnd(true);
+    await detach();
     await head();
     for (const mode of [
       'active',

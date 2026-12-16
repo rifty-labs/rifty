@@ -137,17 +137,17 @@ export const httpMatrix = {
     [
       '`ServerResponse.write` and response flow',
       '⚠️',
-      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`.",
+      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket.",
     ],
     [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      "Hand-written `EventEmitter`s: a GET `req` nobody reads never ends, `addAbortSignal` on `req.socket` throws `NotImplementedError`, an upgrade socket delivers no raw bytes or `'end'`; not `instanceof Stream` — backlog `net/http-objects-stream-lifecycle`; rows `g-http*` (unit 8b). `pipeline(res, …)` whose next stage fails at once on a body the response already holds aborts the request (Node: the response ends first and the request stays); `pipeline(res, …)` calls back at the first error or at the end, Node once every stream closed (matrix `pipeline` axis; rifty's hand-written `pipeline`, backlog `runtime-js/stream-core-node-sources`)",
+      "Incoming messages use Node’s Readable. Server responses and client requests lack the Stream prototype chain. `finished` on either request socket and `addAbortSignal` on the server request socket throw `ERR_INVALID_ARG_TYPE`. Upgrade sockets deliver no raw bytes or `'end'`. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.",
     ],
     [
       'How far a sender runs ahead of a paused reader',
       '⚠️',
-      'A source piped into an unread response or request stops after 8 chunks of 16 KiB here; in Node after however much the kernel socket buffers take (168–350 of 1000 seen on Linux). Every byte still arrives in order — program `g-http` (unit 8b)',
+      'In `g-http`, a paused reader holds a piped producer after 12 chunks of 16 KiB on the response and 13 on the upload. Node’s count depends on kernel socket buffers. All 1000 chunks arrive in order.',
     ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],

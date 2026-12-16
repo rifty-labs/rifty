@@ -3,7 +3,7 @@ area: net
 status: draft
 title: HTTP stream lifecycle gaps on requests and sockets
 created: 2026-11-29
-why: Unread GET requests and request or upgrade sockets miss terminal events required by Express and proxies. HTTP objects still lack the Stream class chain.
+why: Request and upgrade sockets miss terminal events needed by Express and proxies. Outgoing HTTP objects lack the Stream class chain.
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, docs/backlog/epics/node-streams-as-in-node/map.md]
 code: [packages/net/src/http/response.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts]
 ---
@@ -47,16 +47,22 @@ in-process vs live Node v24.16.0):
 
 2026-12-16 — response subset for the 8c-b switch. Local disconnect, `res.destroy()`,
 `addAbortSignal(signal, res)`, `pipe(res)` close and `pairWrite` now covered by
-`g-http*` and the stream-object matrix. The missing `res.socket`, class
-chain and other objects remain here.
+`g-http*` and the stream-object matrix. The server now discards unread GET and POST
+bodies on finish. `finished(req.socket)`, `finished(clientRes.socket)` and
+`addAbortSignal(signal, req.socket)` throw `ERR_INVALID_ARG_TYPE` on the
+generated core. The missing `res.socket`, class chain and socket rows remain here.
 
 Post-header reset (`tests/integration/browser-stream-objects/pipe-lifecycle.cjs`).
 On a streaming POST with the reply already started, server `res.destroy()`
 aborts the reply and releases the socket. Node v24.16.0 also emits `ECONNRESET`
 on the client request. The fetch body failure takes the FIN path through
-`socketOnEnd` on both cores, so only the reply reports the error. A paused
+`socketOnEnd` so only the reply reports the error. A paused
 upload buffers a whole incoming chunk (262144 bytes in the probe, Node 130971
-on Linux). Exact kernel buffering varies. Abort and close wait for resume.
+on Linux). Exact kernel buffering varies. Abort and close wait for resume
+or a reply. A reply attempted after the fetch signal aborts fails at once.
+Node can accept an initial write into the kernel before discovering the reset
+(64 KiB succeeded on Linux). Both fail a longer pipeline with
+`ERR_STREAM_PREMATURE_CLOSE` (see `response.cjs`, parked upload).
 
 ## Next
 

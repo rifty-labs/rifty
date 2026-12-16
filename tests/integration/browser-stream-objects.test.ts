@@ -350,6 +350,72 @@ function parseTagJson<T>(stdout: string, tag: string): T {
   return JSON.parse(line.slice(prefix.length)) as T;
 }
 
+describe('server teardown with a parked upload', () => {
+  let net: typeof import('../../packages/net/src/index.ts');
+  beforeAll(async () => {
+    await import('../../packages/net/src/register-builtins.ts');
+    await import('../../packages/runtime-js/src/builtins/index.ts');
+    net = await import('../../packages/net/src/index.ts');
+  });
+  it.each(['request', 'response', 'client'])(
+    'destroying the %s resets both sides and unlocks the reader',
+    async (side) => {
+      const events: string[] = [];
+      const ac = new AbortController();
+      let stop!: () => void;
+      const server = net.createHttpServer((req, res) => {
+        if (side === 'client') req.pause();
+        req.on('aborted', () => events.push('aborted'));
+        req.on('error', (e) => events.push((e as NodeJS.ErrnoException).code!));
+        req.on('close', () => events.push('req-close'));
+        res.on('close', () => events.push('res-close'));
+        stop = () => {
+          expect(req.readableLength).toBe(65536);
+          if (side === 'request') {
+            req.destroy();
+            res.end('late');
+          } else if (side === 'client') req.resume();
+          else res.destroy();
+        };
+      });
+      await new Promise<void>((resolve) => server.listen(0, resolve));
+      const body = new ReadableStream<Uint8Array>({
+        start(c) {
+          c.enqueue(new Uint8Array(65536));
+        },
+        cancel() {
+          events.push('cancel');
+        },
+      });
+      const request = new Request('http://localhost/', {
+        method: 'POST',
+        body,
+        signal: ac.signal,
+        duplex: 'half',
+      } as RequestInit);
+      const result = net.dispatchToPort(server.address()!.port, request).catch((e: unknown) => e);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (side === 'client') {
+        ac.abort();
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(events).toEqual([]);
+      }
+      expect(body.locked).toBe(true);
+      stop();
+      await expect(result).resolves.toMatchObject({ code: 'ECONNRESET' });
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      server.close();
+      expect(body.locked).toBe(false);
+      expect(events.filter((e) => e === 'cancel')).toHaveLength(1);
+      expect(events.filter((e) => e !== 'cancel')).toEqual(
+        side === 'request'
+          ? ['aborted', 'req-close', 'res-close']
+          : ['aborted', 'res-close', 'ECONNRESET', 'req-close'],
+      );
+    },
+  );
+});
+
 describe('browser/in-process stream-object inventory & 2-column operation matrix', () => {
   afterAll(() => {
     if (bundledRunnerDir !== undefined) rmSync(bundledRunnerDir, { recursive: true, force: true });
@@ -360,21 +426,17 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     }).stdout,
   ) as [string[], string[]];
 
-  it('HTTP response pressure and premature close on both stream cores', async () => {
+  it('HTTP response pressure and premature close on the installed stream core', async () => {
     const program = responseProgram();
-    for (const mode of ['core', 'today'] as const) {
-      // 8c-b removes --http-only and the hand-written pipe pins below.
-      const args = mode === 'today' ? ['--http-only'] : [];
-      const oracle = responseRows(await runInNode(program, args));
-      expect(oracle.at(-1)).toBe('FLOW done');
-      const result = await runInRifty(mode, program, args);
-      expect(result.exitCode, result.stderr).toBe(0);
-      expect(heldWrites(result.stdout)).toEqual(['HELD 2', 'HELD 2']);
-      expect(responseRows(result.stdout), mode).toEqual(oracle);
-    }
+    const oracle = responseRows(await runInNode(program, []));
+    expect(oracle.at(-1)).toBe('FLOW done');
+    const result = await runInRifty('today', program, []);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(heldWrites(result.stdout)).toEqual(['HELD 2', 'HELD 2']);
+    expect(responseRows(result.stdout)).toEqual(oracle);
   }, 60_000);
 
-  it('pins pipe lifecycle differences against live Node until the 8c-b switch', async () => {
+  it('preserves pipe lifecycle and queued bytes across HTTP teardown', async () => {
     const program = readFileSync(join(FIXTURES, 'pipe-lifecycle.cjs'), 'utf8');
     const rows = (text: string) => text.trim().split('\n');
     const node = rows(await runInNode(program, []));
@@ -394,30 +456,9 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     ]);
     // net/http-objects-stream-lifecycle: a broken response body reaches socketOnEnd as FIN.
     const reset = 'reset aborted,req-close,res=ECONNRESET';
-    const core = await runInRifty('core', program, []);
-    expect(core.exitCode, core.stderr).toBe(0);
-    expect(rows(core.stdout)).toEqual([
-      ...node.slice(0, 4),
-      // runtime-js/next-tick-order-as-node: guest tick before the response close microtask.
-      'normal [["finish","pipeline=undefined","close","finished=undefined"],true,true]',
-      ...node.slice(5, -1),
-      reset,
-    ]);
-    // runtime-js/stream-core-node-sources: remove this column with the hand-written core (8c-b).
-    const today = await runInRifty('today', program, []);
-    expect(today.exitCode, today.stderr).toBe(0);
-    expect(rows(today.stdout)).toEqual([
-      'reattach tail tail',
-      'manual hello',
-      'legacy x finished=undefined',
-      'chain [[],true,false]',
-      'normal [["finish","finished=undefined","pipeline=undefined","close"],false,true]',
-      'disconnect [["close","finished=undefined"],false,true]',
-      'destroy [["close","finished=undefined"],false,true]',
-      'early [["finish","finished=undefined","pipeline=undefined","close"],false,true]',
-      'source [[],true,false]',
-      reset,
-    ]);
+    const result = await runInRifty('today', program, []);
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(rows(result.stdout)).toEqual([...node.slice(0, -1), reset]);
   }, 60_000);
 
   it('uses the exact 26 operations of isolate-host stream-object-ops.cjs', () => {

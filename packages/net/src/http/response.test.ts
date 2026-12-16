@@ -108,6 +108,18 @@ describe('ServerResponse — response body pressure', () => {
     expect(events).toEqual(['ERR_STREAM_ALREADY_FINISHED', 'end']);
   });
 
+  it('ignores a late end with data after close but rejects a second empty end', async () => {
+    const res = new ServerResponse();
+    const closed = new Promise<void>((resolve) => res.once('close', () => resolve()));
+    res.end('ok');
+    await closed;
+    const calls: string[] = [];
+    res.end('late', () => calls.push('late'));
+    res.end((err) => calls.push((err as NodeJS.ErrnoException).code!));
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(calls).toEqual(['ERR_STREAM_ALREADY_FINISHED']);
+  });
+
   it('destroy before dispatch resets the exchange and fails queued writes', async () => {
     const res = new ServerResponse();
     const events: unknown[] = [];

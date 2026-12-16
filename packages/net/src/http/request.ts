@@ -9,14 +9,7 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import {
-  EventEmitter,
-  NotImplementedError,
-  Readable,
-  deferTick,
-  isDisturbed,
-  unpooledCopy,
-} from '@riftydev/io';
+import { EventEmitter, NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
 import type { ClientSocket } from './client-socket.ts';
 
 /**
@@ -141,6 +134,7 @@ function isIncomingMessageInit(value: Request | IncomingMessageInit): value is I
  */
 interface BodyHooks {
   readonly complete: () => void;
+  readonly signal?: AbortSignal | undefined;
   /** Each chunk the transport delivered (the client's idle-timeout activity). */
   readonly chunk?: () => void;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
@@ -149,7 +143,7 @@ interface BodyHooks {
 
 // One pending transport read per message. Observing 'data' here would consume
 // bytes even when the application never started reading.
-const demand = Symbol('bodyDemand');
+export const demand = Symbol('bodyDemand');
 
 async function pipeBodyStream(
   body: ReadableStream<Uint8Array> | null,
@@ -166,7 +160,7 @@ async function pipeBodyStream(
       onComplete();
     };
     const pushEnd = (): void => {
-      if (pushedEnd) return;
+      if (pushedEnd || target.destroyed) return;
       pushedEnd = true;
       complete();
       target.push(null);
@@ -190,7 +184,10 @@ async function pipeBodyStream(
     return;
   }
   const reader = body.getReader();
+  let cancelled = false;
   const onClose = (): void => {
+    if (cancelled) return;
+    cancelled = true;
     target[demand]?.();
     // A failed transport may already have rejected the read. The message
     // has its terminal error and must not fail again during cancellation.
@@ -201,7 +198,12 @@ async function pipeBodyStream(
   // _destroy is pending. The request's _dump() is already draining it.
   void reader.closed.then(
     () => {
-      if (target.destroyed && target instanceof IncomingMessageFromFetch && target._dumped) {
+      if (
+        !cancelled &&
+        target.destroyed &&
+        target instanceof IncomingMessageFromFetch &&
+        target._dumped
+      ) {
         target.push(null);
       }
     },
@@ -216,11 +218,15 @@ async function pipeBodyStream(
       // body chunks as `Buffer`s, so the canonical `let b=''; res.on('data', c => b
       // += c)` client idiom decodes utf8 — a bare `Uint8Array` would stringify to
       // CSV byte values. `Buffer.from` over the chunk (a fresh per-read view) is safe.
-      if (value && value.byteLength > 0 && !target.push(unpooledCopy(value))) {
+      if (target instanceof IncomingMessage && target._dumped) continue;
+      if (value && value.byteLength > 0 && !target.push(unpooledCopy(value)) && !target.destroyed) {
         await new Promise<void>((resolve) => {
           target[demand] = resolve;
         });
         target[demand] = undefined;
+        // read(n) asks for more before delivering its buffered bytes. Observe
+        // a paused peer's reset here, after that read has returned.
+        if (hooks.signal?.aborted) target.destroy(responseAbortedError());
       }
     }
     // Either await (read or demand) can resume after destroy() but before
@@ -259,25 +265,28 @@ export class IncomingMessage extends Readable {
   httpVersion = '1.1';
   socket: IncomingMessageSocket = makeSocket();
   _consuming = false;
+  _dumped = false;
+  declare readonly _readableState: Readable['_readableState'] & {
+    readingMore: boolean;
+    resumeScheduled: boolean;
+  };
   declare [demand]: (() => void) | undefined;
+
   override _read(): void {
+    this._readableState.readingMore = false;
     this._consuming = true;
     this[demand]?.();
   }
 
-  override pause(): this {
-    // Node's scheduled resume still calls read(0) after pause. Our flow
-    // tick skips it, so remember that demand before pause clears flowing.
-    if (this._readableState.flowing) this._consuming = true;
-    return super.pause();
-  }
-
   _destroy(err: Error | null, done: (error?: Error | null) => void): void {
     destroyIncoming(this, err, null, done);
-    if (this.aborted) this[abortResponse]?.();
+    // pipeline's destroyer detaches the socket so its callback can still reply.
+    if (this.aborted && this.socket) this[abortResponse]?.();
   }
   constructor(request: Request | IncomingMessageInit) {
     super({ objectMode: false });
+    // _http_incoming: suppress speculative read(0) until actual demand.
+    this._readableState.readingMore = true;
     const init = isIncomingMessageInit(request)
       ? request
       : {
@@ -302,6 +311,7 @@ export class IncomingMessage extends Readable {
     }
     defineLazyHeaders(this, headers, u.host);
     void pipeBodyStream(init.body ?? null, this, {
+      signal: request instanceof Request ? request.signal : undefined,
       complete: () => {
         this.complete = true;
       },
@@ -312,27 +322,10 @@ export class IncomingMessage extends Readable {
   }
 }
 
-// Node cannot observe the peer's reset while the parser is paused. Preserve
-// the buffered bytes until the handler asks the existing pump for more.
-export function deferUploadReset(req: IncomingMessage): boolean {
-  const wake = req[demand];
-  if (!wake) return false;
-  req[demand] = () => {
-    wake();
-    req.destroy(responseAbortedError());
-  };
-  return true;
-}
-
-/** _http_server.js resOnFinish: pause alone never requested a byte. */
+/** _http_server.js resOnFinish and _http_incoming.js _dump. */
 export function dumpUnreadRequest(req: IncomingMessage): void {
-  if (
-    req._consuming ||
-    req._readableState.flowing ||
-    isDisturbed(req) ||
-    req.listenerCount('readable')
-  )
-    return;
+  if (req.destroyed || req._consuming || req._readableState.resumeScheduled || req._dumped) return;
+  req._dumped = true;
   req.removeAllListeners('data');
   req.resume();
 }

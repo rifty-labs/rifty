@@ -10,12 +10,6 @@ code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/ipc/
 
 ## Context
 
-PR #791 — `tests/integration/browser-stream-objects/pipe-lifecycle.cjs`, normal EOF.
-Node v24.16.0 orders `finish,close,finished,pipeline`. With generated streams the
-pipeline callback on the guest tick queue precedes the response close microtask
-(`finish,pipeline,close,finished`). Both callbacks succeed. Retire the normal row
-difference when the two queues agree.
-
 ### Node's rule (v24.16.0, `lib/internal/process/task_queues.js`, `src/api/callback.cc`)
 
 - R1 — a loop turn's callback (main CJS module, timer, immediate, I/O / fs callback, `beforeExit`)
