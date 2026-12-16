@@ -93,6 +93,15 @@ events, leaving dispatch pending. Retire with a server shutdown that
 waits for open exchanges. The listening-server control is
 `tests/integration/browser-stream-objects/request-lifetime.mjs`.
 
+Unfinished upload after a normal early reply (also main 650a7269c).
+Dispatch a streaming POST, reply without reading it and leave the body
+open. After response close, abort only the fetch Request's signal.
+The pending read keeps the body locked. Throwing synchronously from
+the handler also leaves the reader locked until a transport abort.
+Retire when transport cancellation unlocks the reader exactly once.
+Node v24.16.0 emitted no server request `aborted` after the early
+reply on loopback. Reader cleanup must preserve that event sequence.
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing

@@ -9,6 +9,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { isUint8Array } from '@riftydev/io/internal';
 import { invalidArgType } from './client-headers.ts';
 import { responseTick } from './client-socket.ts';
 import {
@@ -262,6 +263,15 @@ export class ServerResponse extends EventEmitter {
     this.#flushHeaders();
   }
 
+  private get nullBodyStatus(): boolean {
+    return (
+      this.statusCode === 204 ||
+      this.statusCode === 205 ||
+      this.statusCode === 304 ||
+      (this.statusCode >= 100 && this.statusCode < 200)
+    );
+  }
+
   #flushHeaders(writeCallback?: WriteCallback): void {
     if (this._headersSent || this.destroyed) return;
     if (this.#exchange?.request.signal.aborted) {
@@ -279,11 +289,7 @@ export class ServerResponse extends EventEmitter {
     // the Response constructor THROWS on any body, and Node sends none — drop
     // the stream, the chunked framing, AND any content-length `end(chunk)`
     // stamped for the now-dropped body (Node omits it entirely).
-    const nullBody =
-      this.statusCode === 204 ||
-      this.statusCode === 205 ||
-      this.statusCode === 304 ||
-      (this.statusCode >= 100 && this.statusCode < 200);
+    const nullBody = this.nullBodyStatus;
     this.noBody ||= nullBody;
     if (nullBody) {
       headers.delete('content-length');
@@ -312,15 +318,12 @@ export class ServerResponse extends EventEmitter {
   }
 
   write(chunk: Chunk, encodingOrCb?: string | null | WriteCallback, cb?: WriteCallback): boolean {
-    const done = typeof encodingOrCb === 'function' ? encodingOrCb : cb;
-    const bytes = normalise(chunk, encodingOrCb);
-    if (this._ended || this._destroyed) {
-      this.writeError(done);
-      return false;
-    }
+    const prepared = this.prepareWrite(false, chunk, encodingOrCb, cb);
+    if (!prepared) return false;
+    const { bytes, done } = prepared;
     this.#flushHeaders(done);
     if (this.destroyed) return false;
-    if (this.noBody) {
+    if (!bytes) {
       if (done) deferTick(() => done());
       return true;
     }
@@ -373,19 +376,24 @@ export class ServerResponse extends EventEmitter {
     });
   }
 
-  end(
-    chunkOrCb?: Chunk | null | WriteCallback,
-    encodingOrCb?: string | null | WriteCallback,
-    cb?: WriteCallback,
-  ): this {
-    const done =
-      typeof chunkOrCb === 'function'
-        ? chunkOrCb
-        : typeof encodingOrCb === 'function'
-          ? encodingOrCb
-          : cb;
-    const chunk = typeof chunkOrCb === 'function' ? undefined : chunkOrCb;
-    if (this._ended) {
+  // _http_outgoing.write_: reject invalid chunks before stream errors, and
+  // refuse terminal writes before touching the encoding or copying bytes.
+  private prepareWrite(
+    ending: boolean,
+    chunkOrCb: Chunk | null | WriteCallback | undefined,
+    encodingOrCb: string | null | WriteCallback | undefined,
+    cb: WriteCallback | undefined,
+  ) {
+    const endCallback = ending && typeof chunkOrCb === 'function';
+    const chunk = endCallback ? undefined : chunkOrCb;
+    const encoding = typeof encodingOrCb === 'function' ? undefined : encodingOrCb;
+    const callback = endCallback
+      ? chunkOrCb
+      : typeof encodingOrCb === 'function'
+        ? encodingOrCb
+        : cb;
+    const done = typeof callback === 'function' ? callback : undefined;
+    if (ending && this._ended) {
       if (chunk) {
         if (!this.destroyed) this.writeError(done);
       } else if (done && !this._finished) this.once('finish', done as () => void);
@@ -395,13 +403,43 @@ export class ServerResponse extends EventEmitter {
             code: 'ERR_STREAM_ALREADY_FINISHED',
           }),
         );
-      return this;
+      return;
     }
+    if (ending && !chunk) return { done, bytes: undefined };
+    if (chunk === null) {
+      throw Object.assign(new TypeError('May not write null values to stream'), {
+        code: 'ERR_STREAM_NULL_VALUES',
+      });
+    }
+    if (typeof chunk !== 'string' && !isUint8Array(chunk)) {
+      throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
+    }
+    if (this._ended || this.destroyed) {
+      if (!ending) this.writeError(done);
+      return;
+    }
+    if (this.noBody || (!this.headersSent && this.nullBodyStatus))
+      return { done, bytes: undefined };
+    // Writable passes the internal 'buffer' encoding for decoded byte chunks.
+    const enc = !encoding || encoding === 'buffer' ? 'utf8' : normalizeEncoding(encoding);
+    if (enc === undefined) throw unknownEncodingError(encoding);
+    // The guest may reuse its buffer at the callback, before the reader catches up.
+    const bytes = typeof chunk === 'string' ? unpooledFromString(chunk, enc) : unpooledCopy(chunk);
+    return { done, bytes };
+  }
+
+  end(
+    chunkOrCb?: Chunk | null | WriteCallback,
+    encodingOrCb?: string | null | WriteCallback,
+    cb?: WriteCallback,
+  ): this {
+    const prepared = this.prepareWrite(true, chunkOrCb, encodingOrCb, cb);
     if (this.destroyed) {
       this._ended = true;
       return this;
     }
-    const bytes = chunk ? normalise(chunk, encodingOrCb) : undefined;
+    if (!prepared) return this;
+    const { bytes, done } = prepared;
     if (
       !this.noBody &&
       !this.headersSent &&
@@ -439,12 +477,13 @@ export class ServerResponse extends EventEmitter {
     const callbacks = this.callbacks;
     this.callbacks = [];
     deferTick(() => {
+      // A refused write in the server's destroy turn still calls back before close.
+      if (from !== 'client') this.scheduleClose();
       const req = this.#exchange?.req;
       if (from !== 'request' && req && !req.readableEnded) req.destroy(responseAbortedError());
-      if (from === 'request') this.scheduleClose();
       for (const callback of callbacks) callback(error ?? writeDestroyed());
     });
-    if (from !== 'request') this.scheduleClose();
+    if (from === 'client') this.scheduleClose();
   }
 
   private scheduleClose(): void {
@@ -488,20 +527,4 @@ function writeDestroyed(): Error {
 
 function canceled(): Error {
   return Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED' });
-}
-
-function normalise(chunk: Chunk, encoding: string | null | WriteCallback | undefined): Uint8Array {
-  if (chunk === null) {
-    throw Object.assign(new TypeError('May not write null values to stream'), {
-      code: 'ERR_STREAM_NULL_VALUES',
-    });
-  }
-  if (typeof chunk === 'string') {
-    const enc = typeof encoding === 'string' ? normalizeEncoding(encoding) : 'utf8';
-    if (enc === undefined) throw unknownEncodingError(encoding);
-    return unpooledFromString(chunk, enc);
-  }
-  // The guest can reuse its buffer at the callback, even with an unread response.
-  if (chunk instanceof Uint8Array) return unpooledCopy(chunk);
-  throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
 }
