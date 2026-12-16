@@ -1,4 +1,5 @@
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
+import { undispatchedRethrowSlot } from '../builtins/process-lifecycle-events.ts';
 import { readRuntimeGlobal } from './worker-globals.ts';
 
 const realm = globalThis;
@@ -95,8 +96,9 @@ export function captureNodeProcessGlobals(
 
 /** runBin shares these slots but keeps its console require and Error lifetime. */
 export function captureNodeProcessIdentity(process: object) {
-  // Even an empty program first needs this locked realm slot on exit.
+  // Install the locked slots first needed on process exit or an uncaught error.
   inFlightIo();
+  undispatchedRethrowSlot();
   const restore = captureSlots(process, 'process');
   const prototype = getPrototype(process);
   const chdir = reflectGetOwnPropertyDescriptorPrimordial(process, 'chdir')?.value;
