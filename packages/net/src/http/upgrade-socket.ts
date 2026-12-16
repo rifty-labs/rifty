@@ -115,9 +115,22 @@ abstract class UpgradeSocket extends Duplex {
     if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
     this.sendBridgeClose(1006, err?.message ?? 'socket destroyed');
     this.fragmentedMessage = null;
-    this._readableState.buffer.length = this._readableState.length = 0;
     cb(err);
     responseTick(() => deferTask(() => this.emit('close', !!err)));
+  }
+
+  _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
+    if (this.destroyed || this._readableState.ended) return;
+    const encode = this.side === 'server' ? encodeClientFrame : encodeServerFrame;
+    this.push(encode(opcode ?? (typeof data === 'string' ? 0x1 : 0x2), normalisePayload(data)));
+  }
+
+  _receiveBridgeClose(code = 1000, reason = ''): void {
+    if (this.destroyed || this._readableState.ended) return;
+    // 1006 is EOF without a Close frame. Both paths drain bytes accepted before EOF.
+    if (this.side === 'client' || code === 1006) this.closeFrameSent = true;
+    if (code !== 1006) this._receiveBridgeMessage(closeFrameBody(code, reason), 0x8);
+    this.push(null);
   }
 
   protected sendBridgeClose(code: number, reason: string): void {
@@ -168,25 +181,6 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
     const key = this._requestKey;
     if (!key) return null;
     return acceptKey(key);
-  }
-
-  _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
-    if (this.destroyed) return;
-    const frameOpcode = opcode ?? (typeof data === 'string' ? 0x1 : 0x2);
-    this.push(encodeClientFrame(frameOpcode, normalisePayload(data)));
-  }
-
-  _receiveBridgeClose(code = 1000, reason = ''): void {
-    if (this.destroyed) return;
-    // 1006 (abnormal) has no on-wire close frame: tear the socket so the ws
-    // server concludes 1006 from socket 'close'. closeFrameSent suppresses the
-    // redundant close echo destroy() would otherwise post back to the peer.
-    if (code === 1006) {
-      this.closeFrameSent = true;
-      this.destroy();
-      return;
-    }
-    this.push(encodeClientFrame(0x8, closeFrameBody(code, reason)));
   }
 
   private _requestKey = '';
@@ -273,8 +267,7 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
       // Echo a Close back so the ws server finishes the handshake (RFC6455
       // §5.5.1) and its 'close' fires with the negotiated code, not 1006 from
       // socket EOF.
-      this.push(encodeClientFrame(0x8, closeFrameBody(code, reason)));
-      this.push(null);
+      this._receiveBridgeClose(code, reason);
       return;
     }
     if (opcode === 0x9 || opcode === 0xa) {
@@ -362,25 +355,6 @@ export class WebSocketClientSocket extends UpgradeSocket {
   override _write(bytes: Buffer, _encoding: string, cb: () => void): void {
     this.consumeClientFrameBytes(bytes);
     cb();
-  }
-
-  _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
-    if (this.destroyed) return;
-    const frameOpcode = opcode ?? (typeof data === 'string' ? 0x1 : 0x2);
-    this.push(encodeServerFrame(frameOpcode, normalisePayload(data)));
-  }
-
-  _receiveBridgeClose(code = 1000, reason = ''): void {
-    if (this.destroyed) return;
-    // 1006 (abnormal) has no on-wire close frame: skip the frame and tear down
-    // so the ws client concludes 1006 from socket 'close', never an invalid
-    // 1006 body. 1005/valid codes still flow through closeFrameBody.
-    this.closeFrameSent = true;
-    if (code === 1006) this.destroy();
-    else {
-      this.push(encodeServerFrame(0x8, closeFrameBody(code, reason)));
-      this.push(null);
-    }
   }
 
   private consumeClientFrameBytes(bytes: Buffer): void {

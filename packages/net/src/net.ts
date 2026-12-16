@@ -177,41 +177,14 @@ export class Server extends EventEmitter {
       const handler = async (request: Request): Promise<Response> => {
         const socket = new HttpFramedSocket();
         // Resolve from a 'response' event, else synthesise a Response from socket writes.
-        const response = new Promise<Response | Error>((resolve) => {
-          socket.once('close', () => {
-            // end(data) submitted its bytes even if destroy cancelled finish.
-            if (socket.writableEnded && !socket.writableFinished) reply();
-            else if (!socket.writableEnded)
-              resolve(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
-          });
-          const writeBufs: Uint8Array[] = [];
-          socket.on('write', (chunk) => writeBufs.push(chunk as Uint8Array));
-          socket.on('response', (res) => resolve(res as Response));
-          socket.once('finish', reply);
-          function reply() {
-            if (writeBufs.length === 0) {
-              resolve(new Response('', { status: 200 }));
-              return;
-            }
-            const all = unpooledConcat(writeBufs);
-            const text = UTF8_DECODER.decode(all);
-            const sep = text.indexOf('\r\n\r\n');
-            if (sep === -1) {
-              resolve(new Response(all as unknown as BodyInit, { status: 200 }));
-              return;
-            }
-            const headPart = text.slice(0, sep);
-            const bodyStr = text.slice(sep + 4);
-            const lines = headPart.split('\r\n');
-            const status = Number((lines[0] ?? '').split(' ')[1] ?? 200);
-            const headers = new Headers();
-            for (const line of lines.slice(1)) {
-              const colon = line.indexOf(':');
-              if (colon === -1) continue;
-              headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
-            }
-            resolve(new Response(bodyStr, { status, headers }));
-          }
+        const response = new Promise<Response | Uint8Array[]>((resolve) => {
+          const writes: Uint8Array[] = [];
+          socket.on('write', (chunk) => writes.push(chunk as Uint8Array));
+          socket.once('response', (res) => resolve(res as Response));
+          // end(data) submitted its bytes even if destroy cancelled finish.
+          const settle = () => resolve(socket.writableEnded ? writes : []);
+          socket.once('finish', settle);
+          socket.once('close', settle);
         });
         this.emit('connection', socket);
         this.connectionHandler?.(socket);
@@ -224,9 +197,8 @@ export class Server extends EventEmitter {
         socket.push(UTF8_ENCODER.encode(head));
         if (body.byteLength > 0) socket.push(body);
         const result = await response;
-        if (result instanceof Error) throw result;
         socket.push(null);
-        return result;
+        return Array.isArray(result) ? framedReply(result) : result;
       };
       registerPort(resolvedPort, handler, portRegistrationOwner(this));
     };
@@ -274,6 +246,25 @@ export class Server extends EventEmitter {
     });
     return this;
   }
+}
+
+/** Building a fetch response can throw. Keep it on the exchange's promise. */
+function framedReply(chunks: Uint8Array[]): Response {
+  const all = unpooledConcat(chunks);
+  if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+  const text = UTF8_DECODER.decode(all);
+  const sep = text.indexOf('\r\n\r\n');
+  if (sep === -1) return new Response(all as unknown as BodyInit, { status: 200 });
+  const lines = text.slice(0, sep).split('\r\n');
+  const status = Number((lines[0] ?? '').split(' ')[1] ?? 200);
+  const headers = new Headers();
+  for (const line of lines.slice(1)) {
+    const colon = line.indexOf(':');
+    if (colon === -1) continue;
+    headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
+  }
+  const body = status === 204 || status === 205 || status === 304 ? null : text.slice(sep + 4);
+  return new Response(body, { status, headers });
 }
 
 export function createServer(handler?: (socket: HttpFramedSocket) => void): Server {

@@ -12,7 +12,9 @@ code: [packages/net/src/http/upgrade-socket.ts, packages/net/src/ws/bridge.ts]
 
 BroadcastChannel has no delivery receipt. The bridge has no flow control.
 Pausing either upgrade socket queues frames on the reader. The peer keeps
-sending. Resume drains in order and destruction releases the queue.
+sending. Resume drains accepted data before peer EOF, including code 1006.
+Local destroy preserves unread bytes while the socket is retained, as in
+Node v24.16.0. See the local destroy rows in the same test.
 
 `pnpm exec vitest run tests/integration/socket-stream.fault.test.ts -t "long pause"`
 feeds 130 binary messages of 1024 bytes to the paused server. Measured on

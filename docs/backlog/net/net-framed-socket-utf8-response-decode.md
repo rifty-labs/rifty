@@ -45,8 +45,9 @@ Node v24.16.0 vs 650a7269c, with replies deferred until after the request:
 | complete Content-Length, no end | 6f6b | pending at 500 ms |
 | complete Content-Length, destroy instead of end | 6f6b | pending at 500 ms |
 
-The last case now gives ECONNRESET. The socket owns submitted bytes
-before calling back. Reuse now gives 6f6b (`socket-program.cjs`).
+The last case now gives ECONNRESET. Invalid headers reject the exchange.
+Reuse before end (`framed-reply.mjs`) and reuse in the write callback
+(`socket-program.cjs`) both give 6f6b.
 A complete response without end still waits for finish.
 
 ## Next

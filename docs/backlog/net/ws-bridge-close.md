@@ -28,6 +28,10 @@ injected script) dispose of it without replying. BroadcastChannel gives no
 delivery receipt. Even two live endpoints hit this (`provenance-lie`).
 `preview-ws-bridge-termination` tracks preview faults and worker death.
 
+On 650a7269c and the generated core, a raw server that synchronously
+writes a Close in its first `data` handler for a peer Close gets a second
+Close from the synthetic echo. Real ws emits one close event.
+
 The generated core's `composeIntoEnd WebSocketUpgradeSocket` calls back
 with `null` where Node stays pending. In `g-http-upgrade`, piping a frame
 and ending the server socket closes it without peer EOF. The generated

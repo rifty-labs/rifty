@@ -203,19 +203,65 @@ async function endDestroy() {
   return String(chunk);
 }
 
-async function clientFinish() {
-  const server = http.createServer((_, res) => res.end('ok'));
-  const [res] = await once(http.get(await listen(server)), 'response');
+async function framedStatus(status, deferred) {
+  const trace = [];
+  const server = net.createServer((s) => {
+    s.once('data', () => {
+      const send = () => {
+        const done = (err) => trace.push(err?.code ?? 'end callback');
+        if (status === null) s.end(done);
+        else if (status === '') s.end('', done);
+        else s.end(`HTTP/1.1 ${status} Probe\r\nConnection: close\r\n\r\n`, done);
+      };
+      if (deferred) setImmediate(send);
+      else send();
+    });
+  });
+  const req = http.get(await listen(server));
+  try {
+    const [res] = await once(req, 'response');
+    trace.push(res.statusCode);
+    res.on('data', (b) => trace.push(String(b)));
+    await once(res, 'end');
+    trace.push('end');
+  } catch (error) {
+    trace.push(error.code);
+  } finally {
+    server.close();
+  }
+  return trace;
+}
+
+async function framedStatuses() {
+  const replies = [];
+  for (const status of [204, 205, 304, null, '']) {
+    for (const deferred of [false, true]) replies.push(await framedStatus(status, deferred));
+  }
+  return replies;
+}
+
+async function clientFinish(method) {
+  const server = http.createServer((req, res) => {
+    req.on('end', () => res.end('ok'));
+    req.resume();
+  });
+  const req = http.request({ ...(await listen(server)), method });
+  const response = once(req, 'response');
+  req.end(method === 'POST' ? 'body' : undefined);
+  const [res] = await response;
   const s = res.socket;
   const rows = [];
   const note = (ev) =>
     rows.push([ev, s.writable, s.writableEnded, s.writableFinished, isWritable(s)]);
-  res.on('end', () => note('end'));
+  res.on('end', () => note('res end'));
+  res.on('close', () => note('res close'));
+  req.on('close', () => note('req close'));
   s.on('finish', () => note('finish'));
+  s.on('end', () => note('socket end'));
   const closed = once(s, 'close');
   res.resume();
   await closed;
-  note('close');
+  note('socket close');
   server.close();
   return rows;
 }
@@ -229,7 +275,9 @@ async function clientFinish() {
     await faults(),
     await callbackReply(),
     await endDestroy(),
-    await clientFinish(),
+    await clientFinish('GET'),
+    await clientFinish('POST'),
+    await framedStatuses(),
   ];
   console.log(`@@SOCKET ${JSON.stringify(result)}`);
 })().catch((e) => {

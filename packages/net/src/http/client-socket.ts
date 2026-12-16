@@ -171,6 +171,11 @@ export class ClientSocket extends HttpSocketStream {
     closePhase(() => responseTick(() => this.emit('close', !!err)));
   }
 
+  // The socket shutdown completes after the response's close tick.
+  override _final(cb: () => void): void {
+    deferTask(() => responseTick(cb));
+  }
+
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
   destroySoon(): void {
     if (this.destroyed) return;
@@ -178,7 +183,8 @@ export class ClientSocket extends HttpSocketStream {
       this.finishMessage();
       this.#onWritableEnd?.();
     }
-    deferTask(() => this.destroy());
+    if (this.writableFinished) this.destroy();
+    else this.once('finish', () => this.destroy());
   }
 
   /** The request body's end, which `destroySoon` performs. */

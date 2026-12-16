@@ -188,16 +188,10 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-http-upgrade': {
       outcome: {
         stdout:
-          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => (none)\nserver.close(): cb => args=0\ntail => done\n',
+          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, end bytes=81026869, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, end, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => end\nserver.close(): cb => args=0\ntail => done\n',
       },
       rows: {
-        'client socket.destroy(err) after the handshake: server':
-          'net/http-objects-stream-lifecycle',
-        'handshake + frame through Readable.pipe(socket): client':
-          'net/http-objects-stream-lifecycle',
         'handshake + frame through Readable.pipe(socket): server':
-          'net/http-objects-stream-lifecycle',
-        'server socket.destroy(err) after the handshake: client':
           'net/http-objects-stream-lifecycle',
       },
     },
@@ -993,18 +987,12 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => (none)\nserver.close(): cb => args=0\ntail => done\n',
+          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, end bytes=81026869, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, end, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => end\nserver.close(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
       },
       rows: {
-        'client socket.destroy(err) after the handshake: server':
-          'net/http-objects-stream-lifecycle',
-        'handshake + frame through Readable.pipe(socket): client':
-          'net/http-objects-stream-lifecycle',
         'handshake + frame through Readable.pipe(socket): server':
-          'net/http-objects-stream-lifecycle',
-        'server socket.destroy(err) after the handshake: client':
           'net/http-objects-stream-lifecycle',
       },
     },
@@ -1269,7 +1257,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => (none)\nserver.close(): cb => args=0\ntail => done\n',
+          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, end bytes=81026869, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, end, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => end\nserver.close(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
         status: 'exited',
@@ -1281,13 +1269,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         failure: null,
       },
       rows: {
-        'client socket.destroy(err) after the handshake: server':
-          'net/http-objects-stream-lifecycle',
-        'handshake + frame through Readable.pipe(socket): client':
-          'net/http-objects-stream-lifecycle',
         'handshake + frame through Readable.pipe(socket): server':
-          'net/http-objects-stream-lifecycle',
-        'server socket.destroy(err) after the handshake: client':
           'net/http-objects-stream-lifecycle',
       },
     },

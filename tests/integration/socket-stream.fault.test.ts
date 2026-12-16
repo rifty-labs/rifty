@@ -1,10 +1,12 @@
+import { Socket as NodeSocket } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { Duplex, PassThrough, finished } from '../../packages/io/src/index.ts';
 import {
   WebSocketClientSocket,
   WebSocketUpgradeSocket,
 } from '../../packages/net/src/http/upgrade-socket.ts';
-import { HttpFramedSocket, Socket } from '../../packages/net/src/net.ts';
+import { HttpFramedSocket, Socket, createServer } from '../../packages/net/src/net.ts';
+import { dispatchToPort } from '../../packages/net/src/registry.ts';
 
 const serverSocket = () =>
   new WebSocketUpgradeSocket({ cid: 'f', url: '/', protocols: [], sendBridgeFrame() {} });
@@ -107,21 +109,40 @@ describe.each([
   });
 });
 
-it('a paused client consumes queued frames and Close before socket close', async () => {
-  const socket = new WebSocketClientSocket({ cid: 'f', sendBridgeFrame() {} });
-  const seen: string[] = [];
-  socket.pause();
-  socket.on('data', (value) => seen.push(Buffer.from(value as Uint8Array).toString('hex')));
-  socket.on('close', () => seen.push('close'));
-  socket._receiveBridgeMessage('x');
-  socket._receiveBridgeClose(1000);
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  expect(seen).toEqual([]);
-  socket.resume();
-  await new Promise<void>((resolve) => setImmediate(resolve));
-  expect(seen).toEqual(['810178', '880203e8', 'close']);
+describe.each([
+  ['client', WebSocketClientSocket],
+  ['server', WebSocketUpgradeSocket],
+] as const)('%s peer EOF', (_, Socket) => {
+  it.each([1000, 1006])('delivers pending data before end and close for %i', async (code) => {
+    const socket = new Socket({
+      cid: 'peer',
+      url: '/',
+      protocols: [],
+      sendBridgeFrame() {},
+    }).pause();
+    const events: string[] = [];
+    socket.on('data', (d) => {
+      const frame = d as Buffer;
+      const payload =
+        frame[1]! & 0x80 ? [frame[6]! ^ frame[2]!, frame[7]! ^ frame[3]!] : frame.subarray(2);
+      events.push(Buffer.from([frame[0]!, ...payload]).toString('hex'));
+    });
+    socket.on('end', () => events.push('end'));
+    socket.on('close', () => events.push('close'));
+    socket._receiveBridgeMessage('hi');
+    socket._receiveBridgeClose(code);
+    socket._receiveBridgeMessage('late');
+    socket._receiveBridgeClose(code);
+    expect(Reflect.get(socket, 'errored')).toBeNull();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual([]);
+    socket.resume();
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual(
+      code === 1000 ? ['816869', '8803e8', 'end', 'close'] : ['816869', 'end', 'close'],
+    );
+  });
 });
-
 describe('WebSocket input retention faults', () => {
   const open = () =>
     new WebSocketUpgradeSocket({ cid: 'x', url: '/', protocols: [], sendBridgeFrame() {} });
@@ -142,25 +163,43 @@ describe('WebSocket input retention faults', () => {
     s.destroy();
   });
 
-  it('releases unread buffers on destroy, including during a drain', async () => {
-    const s = open().pause();
-    const seen: string[] = [];
-    s.on('data', () => {
-      seen.push('data');
-      s.destroy();
-    });
-    s.on('close', () => seen.push('close'));
-    s._receiveBridgeMessage('a');
-    s._receiveBridgeMessage('b');
-    s.resume();
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(s._readableState.length).toBe(0);
-    expect(s._readableState.buffer).toHaveLength(0);
-    expect(seen).toEqual(['data', 'close']);
+  it.each([false, true])('matches Node after local destroy (flowing %s)', async (flowing) => {
+    async function read(socket: import('node:stream').Duplex) {
+      const seen: string[] = [];
+      socket.pause();
+      socket.push(Buffer.from('a'));
+      socket.push(Buffer.from('b'));
+      socket.on('data', (value) => {
+        seen.push(String(value));
+        socket.destroy();
+      });
+      const closed = new Promise<void>((resolve) => socket.on('close', resolve));
+      if (flowing) socket.resume();
+      else socket.destroy();
+      await closed;
+      return { seen, buffered: socket.readableLength };
+    }
+    expect(await read(open() as unknown as import('node:stream').Duplex)).toEqual(
+      await read(new NodeSocket()),
+    );
   });
 });
 
 describe('framed socket faults', () => {
+  it('rejects the exchange when a framed status cannot become a Response', async () => {
+    const server = createServer((socket) => {
+      socket.once('data', () => socket.end('HTTP/1.1 999 Invalid\r\n\r\n'));
+    }).listen(0);
+    try {
+      const port = server.address()!.port;
+      await expect(
+        dispatchToPort(port, new Request(`http://localhost:${port}/`)),
+      ).rejects.toBeInstanceOf(RangeError);
+    } finally {
+      server.close();
+    }
+  });
+
   it('holds EOF while paused', async () => {
     const socket = new HttpFramedSocket().pause();
     socket.push(null);
