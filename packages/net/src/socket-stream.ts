@@ -1,4 +1,4 @@
-import { EventEmitter, NotImplementedError, Readable } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, Readable, deferTick } from '@riftydev/io';
 
 export type WriteCallback = (err?: Error) => void;
 
@@ -23,7 +23,7 @@ export class SocketStream extends EventEmitter {
     const err = this.destroyed
       ? Object.assign(new Error('write after destroy'), { code: 'ERR_STREAM_DESTROYED' })
       : Object.assign(new Error('write after end'), { code: 'ERR_STREAM_WRITE_AFTER_END' });
-    queueMicrotask(() => {
+    deferTick(() => {
       cb?.(err);
       this.emit('error', err);
     });
