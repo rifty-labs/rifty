@@ -1,2 +1,0 @@
-- `finished()` and `pipeline()` report `ERR_STREAM_PREMATURE_CLOSE` when a server response closes before finishing.
-- A piped source pauses when its last destination closes. `pipeline()` reports an early response end before source EOF.

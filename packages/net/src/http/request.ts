@@ -232,7 +232,18 @@ async function pipeBodyStream(
   }
 }
 
+export const abortResponse = Symbol('abortResponse');
+
 export class IncomingMessage extends Readable {
+  declare [abortResponse]?: () => void;
+
+  override destroy(err?: Error): this {
+    if (this.destroyed) return this;
+    destroyIncoming(this, err, null);
+    if (this.aborted) this[abortResponse]?.();
+    return this;
+  }
+
   method: string;
   url: string;
   complete = false;
@@ -289,12 +300,21 @@ export class IncomingMessage extends Readable {
       },
       // The client's connection is gone (`_http_server.js` `abortIncoming`): the
       // error is Node's `'aborted'` and reaches only a listener.
-      failure: () => {
-        destroyIncoming(this, responseAbortedError(), null);
-        return null;
-      },
+      failure: responseAbortedError,
     });
   }
+}
+
+// Node cannot observe the peer's reset while the parser is paused. Preserve
+// the buffered bytes until the handler asks the existing pump for more.
+export function deferUploadReset(req: IncomingMessage): boolean {
+  const wake = req[demand];
+  if (!wake) return false;
+  req[demand] = () => {
+    wake();
+    req.destroy(responseAbortedError());
+  };
+  return true;
 }
 
 /** _http_server.js resOnFinish: pause alone never requested a byte. */

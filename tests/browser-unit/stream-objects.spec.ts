@@ -339,17 +339,20 @@ function assertObjectCells(
 }
 
 test('ServerResponse backpressure and premature close vs Node', async ({ page }) => {
+  const { buildGuestCoreBundle } = await import(
+    '../integration/browser-stream-objects/guest-core-bundle.ts'
+  );
   const program = responseProgram();
   const oracle = responseRows((await runNodeOracle(program)).stdout);
   expect(oracle.at(-1)).toBe('FLOW done');
   await bootWithFiles(
     page,
     'bu-stream-objects-response',
-    { '/response.cjs': program },
+    { '/response.cjs': program, '/guest-node-core.cjs': buildGuestCoreBundle() },
     '/response.cjs',
   );
   try {
-    const run = await execLine(page, 'node response.cjs');
+    const run = await execLine(page, 'node response.cjs --core');
     expect(run.exit, run.out).toBe(0);
     expect(heldWrites(run.out)).toEqual(['HELD 2', 'HELD 2']);
     expect(responseRows(run.out)).toEqual(oracle);

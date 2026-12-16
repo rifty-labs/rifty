@@ -45,10 +45,18 @@ in-process vs live Node v24.16.0):
 - `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) at PR-1 (Node: `cb null`).
 - Under Node's generated stream core (`8a`) over unchanged `main` objects: `WebSocketUpgradeSocket` hits 6 `false success` cells and `WebSocketClientSocket` hits 1 `hang` + 5 `false success` cells (due to their partial `_readableState`/`_writableState` objects); `req.socket` (`PortRegistrySocket`) loses 3 cells (`finished`, `pipelineFrom`, `writableToWeb`) and `clientRes.socket` (`ClientSocket`) loses 4 cells (`finished`, `pipelineFrom`, `addAbortSignal`, `writableToWeb`) to `ERR_INVALID_ARG_TYPE`; `ServerResponse` and `ClientRequest` lose `pairWritable` (and `ClientRequest` loses `pairWrite`) for lacking `writable: true`.
 
-2026-12-13 — response subset closed. Local disconnect, `res.destroy()`,
+2026-12-16 — response subset for the 8c-b switch. Local disconnect, `res.destroy()`,
 `addAbortSignal(signal, res)`, `pipe(res)` close and `pairWrite` now covered by
 `g-http*` and the stream-object matrix. The missing `res.socket`, class
 chain and other objects remain here.
+
+Post-header reset (`tests/integration/browser-stream-objects/pipe-lifecycle.cjs`).
+On a streaming POST with the reply already started, server `res.destroy()`
+aborts the reply and releases the socket. Node v24.16.0 also emits `ECONNRESET`
+on the client request. The fetch body failure takes the FIN path through
+`socketOnEnd` on both cores, so only the reply reports the error. A paused
+upload buffers a whole incoming chunk (262144 bytes in the probe, Node 130971
+on Linux). Exact kernel buffering varies. Abort and close wait for resume.
 
 ## Next
 

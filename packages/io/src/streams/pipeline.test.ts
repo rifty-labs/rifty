@@ -1,44 +1,10 @@
-import { finished as nodeFinished } from 'node:stream';
 import { describe, expect, it } from 'vitest';
-import { EventEmitter } from '../event-emitter.ts';
 import { finished, pipeline, pipelinePromise } from './pipeline.ts';
 import { Readable } from './readable.ts';
 import { Transform } from './transform.ts';
 import { Writable } from './writable.ts';
 
 describe('pipeline()', () => {
-  it('refuses a closed destination or intermediate before piping, but admits a closed source', async () => {
-    const source = Readable.from(['payload']);
-    const middle = new Transform({
-      transform(chunk, _enc, cb) {
-        cb(null, chunk);
-      },
-    });
-    const sink = new Writable({
-      write(_c, _e, cb) {
-        cb();
-      },
-    });
-    const error = { code: 'ERR_STREAM_UNABLE_TO_PIPE' };
-    middle.destroy();
-    expect(() => pipeline(source, middle, sink, () => {})).toThrowError(
-      expect.objectContaining(error),
-    );
-    await expect(pipelinePromise(source, middle, sink)).rejects.toMatchObject(error);
-    sink.destroy();
-    expect(() => pipeline(source, sink, () => {})).toThrowError(expect.objectContaining(error));
-    await expect(pipelinePromise(source, sink)).rejects.toMatchObject(error);
-    expect(source.listenerCount('data')).toBe(0);
-    source.destroy();
-    const open = new Writable({
-      write(_c, _e, cb) {
-        cb();
-      },
-    });
-    expect(pipeline(source, open, () => {})).toBe(open);
-    open.destroy();
-  });
-
   it('chains Readable -> Transform -> Writable end-to-end', async () => {
     const src = Readable.from(['a', 'b', 'c']);
     const upper = new Transform({
@@ -164,44 +130,6 @@ describe('pipeline()', () => {
 });
 
 describe('finished()', () => {
-  it('settles a legacy sink at finish even when its resource stays open', () => {
-    class LogSink extends EventEmitter {
-      writable = true;
-      writableFinished = false;
-      closed = false;
-      data = '';
-      write(chunk: string) {
-        this.data += chunk;
-        return true;
-      }
-      end() {
-        this.writableFinished = true;
-        this.emit('finish');
-      }
-      close() {
-        this.closed = true;
-        this.emit('close');
-      }
-    }
-    const trace = (native: boolean) => {
-      const events: string[] = [];
-      for (const mode of ['finish', 'nonwritable', 'premature']) {
-        const sink = new LogSink();
-        const done = (e?: Error | null) =>
-          events.push((e as NodeJS.ErrnoException)?.code ?? sink.data);
-        if (native) nodeFinished(sink as unknown as NodeJS.WritableStream, done);
-        else finished(sink, done);
-        sink.write(mode);
-        if (mode === 'finish') sink.end();
-        if (mode === 'nonwritable') sink.writable = false;
-        events.push('closing');
-        sink.close();
-      }
-      return events;
-    };
-    expect(trace(false)).toEqual(trace(true));
-  });
-
   it('resolves when the stream emits `end`', async () => {
     const r = Readable.from([1, 2, 3]);
     const seen: unknown[] = [];

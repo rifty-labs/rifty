@@ -15,7 +15,6 @@
  */
 
 import { invalidArgType } from '../buffer-codec.ts';
-import { deferTick } from '../deferral.ts';
 import { NotImplementedError } from '../errors.ts';
 import type { EventEmitter } from '../event-emitter.ts';
 import type { Readable } from './readable.ts';
@@ -28,8 +27,6 @@ import type { Writable } from './writable.ts';
  * optional so a sink-only stage need not pretend to expose `pipe`.
  */
 interface PipelineStage extends EventEmitter {
-  closed?: boolean;
-  destroyed?: boolean;
   destroy?(err?: Error): unknown;
   pipe?(dest: PipelineStage): unknown;
   write?(chunk: unknown, ...rest: unknown[]): unknown;
@@ -47,39 +44,6 @@ function isPipelineStreamShape(v: unknown): v is PipelineStage {
   if (v === null || typeof v !== 'object') return false;
   const candidate = v as { on?: unknown };
   return typeof candidate.on === 'function';
-}
-
-// end-of-stream.js onclose: a legacy writable with no state bag has
-// only its public completion bit. A close before finish isn't success.
-function legacyWritable(stream: EventEmitter) {
-  const s = stream as PipelineStage & {
-    writable?: boolean;
-    writableFinished?: boolean;
-    _writableState?: unknown;
-  };
-  if (
-    !s._writableState &&
-    typeof s.write === 'function' &&
-    s.writable === true &&
-    typeof s.writableFinished === 'boolean'
-  )
-    return s;
-  return undefined;
-}
-
-// streams/utils.js willEmitClose: only ServerResponse promises close
-// without a state bag. A legacy sink may keep its resource open.
-function isServerResponse(stream: PipelineStage): boolean {
-  return (
-    typeof (stream as { writeHead?: unknown }).writeHead === 'function' &&
-    typeof stream.closed === 'boolean' &&
-    legacyWritable(stream) !== undefined
-  );
-}
-
-function writableCloseError(stream: EventEmitter, sourcePending = false): Error | undefined {
-  if (!sourcePending && legacyWritable(stream)?.writableFinished !== false) return;
-  return Object.assign(new Error('Premature close'), { code: 'ERR_STREAM_PREMATURE_CLOSE' });
 }
 
 interface Abortable {
@@ -162,35 +126,25 @@ function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
         `pipeline: argument must be a stream (index ${i} received a non-stream value)`,
       );
     }
-    // pipeline.js:263 checks the next stage, never the source. Refuse
-    // before installing listeners: a past close cannot wake the pipe.
-    const next = streams[i + 1] as PipelineStage | undefined;
-    if (next?.closed || next?.destroyed) {
-      throw Object.assign(new Error('Cannot pipe to a closed or destroyed stream'), {
-        code: 'ERR_STREAM_UNABLE_TO_PIPE',
-      });
-    }
   }
   const chain = streams as (Readable | Writable)[];
   const p = new Promise<void>((resolve, reject) => {
     let settled = false;
-    const last = chain.at(-1) as PipelineStage | undefined;
-    // pipeline.js pipe(): finishing a response is not proof that its
-    // producer ended. Close while still waiting for EOF breaks that pipe.
-    const response = last && isServerResponse(last);
-    let pendingSource = response ? chain.at(-2) : undefined;
     /**
      * Per-stage error absorbers — kept attached until the pipeline has settled
      * AND destroy()-triggered errors have drained on the microtask queue.
      * Without these, `destroy(err)`'s deferred `emit('error', err)` throws on a
      * stream with no listener.
      */
-    const listeners: Array<() => void> = [];
+    const absorbers: Array<{ stage: PipelineStage; handler: (err: unknown) => void }> = [];
     // `pipeline.js` `destroyer`: a stage that has closed is not destroyed again.
     const closed = new Set<PipelineStage>();
+    const onClose: Array<{ stage: PipelineStage; handler: () => void }> = [];
     const detachAbsorbers = (): void => {
-      for (const detach of listeners) detach();
-      listeners.length = 0;
+      for (const { stage, handler } of absorbers) stage.removeListener('error', handler);
+      absorbers.length = 0;
+      for (const { stage, handler } of onClose) stage.removeListener('close', handler);
+      onClose.length = 0;
     };
     const destroyAll = (err: Error, except?: PipelineStage): void => {
       for (const stage of chain as PipelineStage[]) {
@@ -207,21 +161,15 @@ function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
       settled = true;
       const error = err instanceof Error ? err : new Error(String(err));
       destroyAll(error, source);
-      const report = () => {
-        cb?.(error, undefined);
-        reject(error);
-      };
-      // Either peer closed first. Let destroy deliver the other peer's
-      // error and close before the pipeline callback.
-      if (pendingSource && closed.has(source)) deferTick(report);
-      else report();
+      cb?.(error, undefined);
+      reject(error);
       // Detach on the next tick: destroy() schedules error emits via microtask,
       // so we must still be the listener when they fire. Two passes suffice for
       // our `queueMicrotask`-based destroy() impl.
       queueMicrotask(() => queueMicrotask(detachAbsorbers));
     };
     const onTerminus = (): void => {
-      if (settled || pendingSource) return;
+      if (settled) return;
       settled = true;
       cb?.(undefined, undefined);
       resolve();
@@ -232,19 +180,12 @@ function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
       if (!stage) continue;
       const handler = (err: unknown): void => onError(err, stage);
       stage.on('error', handler);
+      absorbers.push({ stage, handler });
       const close = (): void => {
         closed.add(stage);
-        if (!settled && (stage === last || stage === pendingSource)) {
-          const error = writableCloseError(stage, !!pendingSource);
-          if (error) onError(error, stage);
-          else if (response) onTerminus();
-        }
       };
       stage.on('close', close);
-      listeners.push(() => {
-        stage.removeListener('error', handler);
-        stage.removeListener('close', close);
-      });
+      onClose.push({ stage, handler: close });
     }
     for (let i = 0; i < chain.length - 1; i++) {
       const src = chain[i];
@@ -252,22 +193,14 @@ function run(streams: unknown[], cb: PipelineCallback | undefined): unknown {
       if (src && 'pipe' in src && typeof (src as Readable).pipe === 'function') {
         // Node's pipeline pipes `{end: false}` and ends each stage itself — stdio included.
         (src as Readable).pipe(dst, { end: false });
-        const end = () => {
-          if (dst === last) pendingSource = undefined;
-          dst.end();
-        };
-        src.once('end', end);
-        listeners.push(() => src.removeListener('end', end));
+        src.once('end', () => dst.end());
       }
     }
     // Settle on the last stage's `finish`/`end`.
+    const last = chain[chain.length - 1] as PipelineStage | undefined;
     if (last) {
       last.on('finish', onTerminus);
       last.on('end', onTerminus);
-      listeners.push(() => {
-        last.removeListener('finish', onTerminus);
-        last.removeListener('end', onTerminus);
-      });
     }
   });
   if (cb === undefined) return p;
@@ -319,9 +252,9 @@ export function finished(stream: EventEmitter, ...rest: unknown[]): Promise<void
   // Node's callback form throws at the call; its promise rejects.
   if (invalid !== null && cb !== undefined) throw invalid;
   const listeners: [string, (err?: unknown) => void][] = [];
-  let done = false;
   const promise = new Promise<void>((resolve, reject) => {
     if (invalid !== null) throw invalid;
+    let done = false;
     const finish = (err?: Error): void => {
       if (done) return;
       done = true;
@@ -337,31 +270,16 @@ export function finished(stream: EventEmitter, ...rest: unknown[]): Promise<void
         resolve();
       }
     };
-    const response = stream as PipelineStage;
-    const waitsForClose = isServerResponse(response);
-    let sawFinish = false;
-    const onClose = () => finish(sawFinish ? undefined : writableCloseError(stream));
-    if (waitsForClose && response.closed) {
-      deferTick(onClose);
-      return;
-    }
     listeners.push(
       ['end', () => finish()],
-      [
-        'finish',
-        () => {
-          sawFinish = true;
-          if (!waitsForClose || isDestroyed(response)) finish();
-        },
-      ],
-      ['close', onClose],
+      ['finish', () => finish()],
+      ['close', () => finish()],
       ['error', (e) => finish(e as Error)],
     );
     for (const [event, listener] of listeners) stream.on(event, listener);
   });
   if (cb === undefined) return promise;
   return () => {
-    done = true;
     for (const [event, listener] of listeners) stream.removeListener(event, listener);
   };
 }

@@ -206,13 +206,6 @@ export const SITES = [
     unreachable: OTHER_HOSTS,
   },
   {
-    file: 'packages/io/src/streams/pipeline.ts',
-    site: 'finished after response close; pipeline callback after premature response close',
-    node: 'end-of-stream.js process.nextTick(onclose); pipeline.js process.nextTick(callback)',
-    gates: 2,
-    unreachable: 'the isolate replaces this module with Node streams and has no HTTP server',
-  },
-  {
     file: 'packages/io/src/streams/readable.ts',
     site: 'Readable steps',
     node: 'process.nextTick; a push, an end and read() act inside the call',

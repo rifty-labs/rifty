@@ -397,13 +397,16 @@ function collectPlanCells(
 }
 
 test('ServerResponse backpressure and premature close vs Node', async ({ page }) => {
+  const { buildGuestCoreBundle } = await import(
+    '../integration/browser-stream-objects/guest-core-bundle.ts'
+  );
   const program = responseProgram();
   const oracle = responseRows((await runNodeOracle(program)).stdout);
   expect(oracle.at(-1)).toBe('FLOW done');
   const [run] = await runInSdk(
     page,
-    { 'response.cjs': program },
-    [{ line: 'node response.cjs' }],
+    { 'response.cjs': program, 'guest-node-core.cjs': buildGuestCoreBundle() },
+    [{ line: 'node response.cjs --core' }],
     true,
   );
   expect(run?.exitCode, run?.stderr).toBe(0);

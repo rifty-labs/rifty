@@ -10,6 +10,13 @@ import {
   unpooledFromString,
 } from '@riftydev/io';
 import { invalidArgType } from './client-headers.ts';
+import {
+  type IncomingMessage,
+  abortResponse,
+  deferUploadReset,
+  dumpUnreadRequest,
+  responseAbortedError,
+} from './request.ts';
 
 type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
@@ -48,7 +55,8 @@ export class ServerResponse extends EventEmitter {
   private resolveResp!: (res: Response | Error) => void;
   private readonly responsePromise: Promise<Response | Error>;
   private detach?: () => void;
-  declare readonly [bindRequest]: (request: Request) => void;
+  #req: IncomingMessage | undefined;
+  declare readonly [bindRequest]: (request: Request, req: IncomingMessage) => void;
 
   constructor() {
     super();
@@ -63,9 +71,7 @@ export class ServerResponse extends EventEmitter {
           // A pull also runs on start and when only *some* space opened.
           if (this.needDrain && this.writableLength === 0) this.scheduleFlush();
         },
-        cancel: () => {
-          this.destroy(canceled());
-        },
+        cancel: this.#disconnect,
       },
       new ByteLengthQueuingStrategy({ highWaterMark: this.queueSize }),
     );
@@ -75,13 +81,26 @@ export class ServerResponse extends EventEmitter {
     this.once('finish', this.scheduleClose);
   }
 
-  #bindRequest(request: Request): void {
+  #disconnect = (): void => {
+    this.#reset('client', canceled());
+  };
+
+  #bindRequest(request: Request, req: IncomingMessage): void {
     this.noBody = request.method === 'HEAD';
+    this.#req = req;
     const signal = request.signal;
+    req[abortResponse] = () => (signal.aborted ? this.#disconnect() : this.#reset('request'));
     const disconnect = (): void => {
-      this.destroy(canceled());
+      if (!deferUploadReset(req)) this.#disconnect();
     };
-    this.detach = () => signal.removeEventListener('abort', disconnect);
+    const dump = (): void => dumpUnreadRequest(req);
+    if (request.body) this.once('finish', dump);
+    this.detach = () => {
+      signal.removeEventListener('abort', disconnect);
+      this.removeListener('finish', dump);
+      delete req[abortResponse];
+      this.#req = undefined;
+    };
     signal.addEventListener('abort', disconnect, { once: true });
     if (signal.aborted) disconnect();
   }
@@ -380,9 +399,16 @@ export class ServerResponse extends EventEmitter {
   }
 
   destroy(error?: Error): this {
-    if (this._destroyed) return this;
+    this.#reset('response', error);
+    return this;
+  }
+
+  // A server destroy resets the exchange. On client disconnect the upload
+  // observes its own transport error when the handler resumes reading.
+  #reset(from: 'request' | 'response' | 'client', error?: Error): void {
+    if (this._destroyed) return;
     this._destroyed = true;
-    if (this._finished) return this;
+    if (this._finished) return;
     this.removeListener('finish', this.scheduleClose);
     const reset = connectionReset();
     if (!this.headersSent) this.resolveResp(reset);
@@ -390,10 +416,12 @@ export class ServerResponse extends EventEmitter {
     const callbacks = this.callbacks;
     this.callbacks = [];
     deferTick(() => {
+      const req = this.#req;
+      if (from === 'response' && req && !req.readableEnded) req.destroy(responseAbortedError());
+      if (from === 'request') this.scheduleClose();
       for (const callback of callbacks) callback(error ?? writeDestroyed());
     });
-    this.scheduleClose();
-    return this;
+    if (from !== 'request') this.scheduleClose();
   }
 
   private scheduleClose(): void {

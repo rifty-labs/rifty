@@ -1,6 +1,9 @@
 // Same guest on live Node, the two browser hosts and the in-process core overlay.
 const http = require('node:http');
-const { Readable, finished, pipeline } = require('node:stream');
+const stream = process.argv.includes('--core')
+  ? require('./guest-node-core.cjs').createGuestStreamCore(process)
+  : require('node:stream');
+const { Readable, finished, pipeline } = stream;
 const { createHash } = require('node:crypto');
 const tgz = Buffer.from('TARBALL_BASE64', 'base64');
 const count = 32;
@@ -121,12 +124,10 @@ async function disconnect() {
   } catch (error) {
     events.push(error.code);
   }
-  await require('node:stream/promises')
-    .pipeline(Readable.from(['late']), response)
-    .then(
-      () => events.push('late success'),
-      (error) => events.push(error.code),
-    );
+  await stream.promises.pipeline(Readable.from(['late']), response).then(
+    () => events.push('late success'),
+    (error) => events.push(error.code),
+  );
   console.log(`DROP ${JSON.stringify(events)}`);
 }
 
@@ -279,14 +280,74 @@ async function upload(mode) {
   if (hash.digest('hex') !== expected.digest('hex')) throw Error('upload bytes');
   console.log('FLOW upload', mode);
 }
+async function interrupt(side) {
+  const incoming = [];
+  const outgoing = [];
+  const caller = [];
+  let req;
+  let res;
+  const ready = new Promise((resolve) => {
+    serve = (reply, request) => {
+      req = request;
+      res = reply;
+      for (const key of ['aborted', 'end', 'close']) req.on(key, () => incoming.push(key));
+      req.on('error', (err) => incoming.push(err.code));
+      res.on('finish', () => outgoing.push('finish'));
+      res.on('close', () => outgoing.push('close'));
+      if (side === 'client') req.pause();
+      resolve();
+    };
+  });
+  const client = http.request({ ...options('/'), method: 'POST' });
+  client.on('error', (err) => caller.push(err.code));
+  client.on('response', (msg) => {
+    caller.push('reply');
+    msg.resume();
+  });
+  const closed = new Promise((resolve) =>
+    client.on('close', () => {
+      caller.push('close');
+      resolve();
+    }),
+  );
+  client.write(Buffer.alloc(262144));
+  const next = probe('/next');
+  await ready;
+  await probe();
+  await probe();
+  if (req.readableLength < req.readableHighWaterMark || req.complete)
+    throw Error('upload not held');
+  if (side === 'request') {
+    req.destroy();
+    res.end('late');
+  } else if (side === 'response') res.destroy();
+  else client.destroy();
+  await closed;
+  await next;
+  if (side === 'client') {
+    if (req.aborted || req.destroyed || res.destroyed) throw Error('early abort');
+    const done = new Promise((resolve) => req.once('close', resolve));
+    req.resume();
+    await done;
+  }
+  await probe();
+  console.log(
+    'DROP upload',
+    side,
+    JSON.stringify([incoming, outgoing, caller, req.aborted, req.destroyed]),
+  );
+}
 server.listen(0, '127.0.0.1', async () => {
   try {
     await pressure(false);
     await pressure(true);
-    await disconnect();
-    await earlyEnd(false);
-    await earlyEnd(true);
-    await detach();
+    for (const side of ['response', 'request', 'client']) await interrupt(side);
+    if (!process.argv.includes('--http-only')) {
+      await disconnect();
+      await earlyEnd(false);
+      await earlyEnd(true);
+      await detach();
+    }
     await head();
     for (const mode of [
       'active',

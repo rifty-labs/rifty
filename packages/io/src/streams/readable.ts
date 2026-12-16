@@ -252,7 +252,6 @@ function takeAll(state: ReadableState, pooled: boolean): unknown {
  * readable.ts would invert the dep). The duck-type matches Node's pipe API.
  */
 interface PipeableWritable extends EventEmitter {
-  readonly writableNeedDrain?: boolean;
   write(chunk: unknown): boolean | Promise<boolean>;
   end(): unknown;
   emit: EventEmitter['emit'];
@@ -387,7 +386,7 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
    * when `pipe(dest)` was called multiple times — subsequent calls overwrite
    * the previous entry after running its cleanup.
    */
-  private pipeCleanups!: Map<PipeableWritable, (() => void) & { waiting: boolean }>;
+  private pipeCleanups!: Map<PipeableWritable, () => void>;
 
   constructor(opts: ReadableOptions = {}) {
     super();
@@ -754,8 +753,15 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   /**
    * Connect a source `Readable` to a destination `Writable`.
    *
-   * Pressure belongs to a destination until drain or detach. Finish and
-   * close both unpipe. Without a destination, stop flowing.
+   * Symmetric wiring (improves on the pre-fix shape that left dangling
+   * listeners on either side after an error):
+   *   - source `'data'` → `dest.write()` (pause on backpressure);
+   *   - source `'end'`  → `dest.end()`; unpipe instead when `opts.end === false` or
+   *     dest is the realm's `process.stdout|stderr` (Node's `doEnd`);
+   *   - source `'error'`→ propagate to dest then cleanup the wiring;
+   *   - dest   `'drain'`→ resume source;
+   *   - dest   `'error'`→ cleanup the wiring on both ends;
+   *   - dest   `'close'`→ cleanup the wiring on both ends.
    *
    * Multiple `pipe(dest, …)` calls to the same destination overwrite the
    * previous wiring (the old cleanup runs first). This keeps the Map-per-dest
@@ -769,39 +775,34 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
   pipe<W extends PipeableWritable>(dest: W, opts: { end?: boolean } = {}): W {
     // Already piping to this dest: clean up first so the listener count returns
     // to baseline; the new wiring replaces it.
-    const pipes = this.pipeCleanups;
-    pipes.get(dest)?.();
+    const existing = this.pipeCleanups.get(dest);
+    if (existing) existing();
 
     // Node compares its bootstrap process: ours = `require('node:process')`, not `globalThis.process`.
     // Uncached: a same-realm child's pipe must not pin its process in the registry (ADR-0458).
     const proc = readBuiltinUncached('process');
     const endOnFinish = opts.end !== false && dest !== proc?.stdout && dest !== proc?.stderr;
-    const blocked = (): boolean => {
-      for (const pipe of pipes.values()) if (pipe.waiting) return true;
-      return false;
-    };
-    const onDrain = (): void => {
-      if (!cleanup.waiting || pipes.get(dest) !== cleanup) return;
-      cleanup.waiting = false;
-      if (!blocked()) this.resume();
-    };
-    const pauseForDrain = (): void => {
-      if (pipes.get(dest) !== cleanup) return;
-      cleanup.waiting = true;
-      this.pause();
-    };
     const onData = (chunk: unknown): void => {
       const writeResult = dest.write(chunk);
-      if (writeResult !== false && !isPromiseLike(writeResult)) return;
-      pauseForDrain();
-      if (writeResult !== false) {
-        void writeResult.then(onDrain, (err) => {
-          // Surface to dest, then tear the source down — otherwise it stays
-          // paused-and-undestroyed and the producer leaks.
-          dest.emit('error', err);
-          this.destroy(err instanceof Error ? err : new Error(String(err)));
-        });
+      if (writeResult === false) {
+        this.pause();
+        return;
       }
+      if (isPromiseLike(writeResult)) {
+        this.pause();
+        void writeResult.then(
+          () => this.resume(),
+          (err) => {
+            // Surface to dest, then tear the source down — otherwise it stays
+            // paused-and-undestroyed and the producer leaks.
+            dest.emit('error', err);
+            this.destroy(err instanceof Error ? err : new Error(String(err)));
+          },
+        );
+      }
+    };
+    const onDrain = (): void => {
+      this.resume();
     };
     const onEnd = (): void => {
       if (endOnFinish) dest.end();
@@ -811,34 +812,30 @@ class ReadableImplementation extends EventEmitter implements AsyncIterable<unkno
       dest.emit('error', err);
       cleanup();
     };
-    const onDestinationDone = (): void => {
-      if (pipes.get(dest) !== cleanup) return;
+    const onDestError = (_err: unknown): void => {
       cleanup();
-      if (!pipes.size && !this.destroyed && !this.readableEnded) this.pause();
+    };
+    const onDestClose = (): void => {
+      cleanup();
     };
     const cleanup = (): void => {
-      if (pipes.get(dest) !== cleanup) return;
-      pipes.delete(dest);
+      // Idempotent: only run once per pipe instance.
+      if (this.pipeCleanups.get(dest) !== cleanup) return;
+      this.pipeCleanups.delete(dest);
       this.removeListener('data', onData);
       this.removeListener('end', onEnd);
       this.removeListener('error', onSourceError);
       dest.removeListener('drain', onDrain);
-      dest.removeListener('error', cleanup);
-      dest.removeListener('finish', onDestinationDone);
-      dest.removeListener('close', onDestinationDone);
-      if (cleanup.waiting && pipes.size && !blocked() && !this.destroyed) this.resume();
+      dest.removeListener('error', onDestError);
+      dest.removeListener('close', onDestClose);
     };
-    cleanup.waiting = false;
     this.on('data', onData);
     this.on('end', onEnd);
     this.on('error', onSourceError);
     dest.on('drain', onDrain);
-    dest.on('error', cleanup);
-    dest.on('finish', onDestinationDone);
-    dest.on('close', onDestinationDone);
-    pipes.set(dest, cleanup);
-    if (dest.writableNeedDrain === true) pauseForDrain();
-    else if (this._readableState.flowing === false && !blocked()) this.resume();
+    dest.on('error', onDestError);
+    dest.on('close', onDestClose);
+    this.pipeCleanups.set(dest, cleanup);
     return dest;
   }
 

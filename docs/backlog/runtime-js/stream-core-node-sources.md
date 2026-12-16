@@ -128,6 +128,16 @@ once ordered it after the response. Node's core accepts a plain `EventEmitter` w
 `write`/`pipe` (`PortRegistrySocket`); there a regression is a callback that never fires (`TIMEOUT`),
 fires early, or a warning (review probe: more than 10 `'close'` listeners, `MaxListenersExceededWarning`).
 
+PR #791, `tests/integration/browser-stream-objects/pipe-lifecycle.cjs` (live Node v24.16.0,
+in-process). Remove the hand-written column and `--http-only` at 8c-b. Explicit last
+`unpipe` on drain drops `gap` before reattachment to a Writable or HTTP response.
+A silent source close through a PassThrough leaves the response and callback pending.
+A legacy writable without `writableFinished` closing before finish gives false success
+from `finished` and no pipeline callback. Node and the generated overlay preserve
+`gaptail` and report `ERR_STREAM_PREMATURE_CLOSE` for both failures. A mixed manual
+listener still receives `hello` on all three. Ship #791 with 8c-b only. Its response
+`close` would otherwise make the old `finished` report success on disconnect.
+
 Failed `pipeline` order (PR #726, 2026-12-09; rifty in the Node host after #730): `pipeline(<Readable>, <Writable
 failing its first write>, cb)` logging both `'close'`s and the callback — Node v24.16.0 `w:close, src:close, cb W`,
 rifty `cb W, w:close, src:close` (Node calls back once every stream closed). Cells `*/mid-body/pipeline/*` of

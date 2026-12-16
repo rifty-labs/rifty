@@ -351,14 +351,62 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
 
   it('HTTP response pressure and premature close on both stream cores', async () => {
     const program = responseProgram();
-    const oracle = responseRows(await runInNode(program, []));
-    expect(oracle.at(-1)).toBe('FLOW done');
-    for (const mode of ['today', 'core'] as const) {
-      const result = await runInRifty(mode, program, []);
+    for (const mode of ['core', 'today'] as const) {
+      // 8c-b removes --http-only and the hand-written pipe pins below.
+      const args = mode === 'today' ? ['--http-only'] : [];
+      const oracle = responseRows(await runInNode(program, args));
+      expect(oracle.at(-1)).toBe('FLOW done');
+      const result = await runInRifty(mode, program, args);
       expect(result.exitCode, result.stderr).toBe(0);
       expect(heldWrites(result.stdout)).toEqual(['HELD 2', 'HELD 2']);
       expect(responseRows(result.stdout), mode).toEqual(oracle);
     }
+  }, 60_000);
+
+  it('pins pipe lifecycle differences against live Node until the 8c-b switch', async () => {
+    const program = readFileSync(join(FIXTURES, 'pipe-lifecycle.cjs'), 'utf8');
+    const rows = (text: string) => text.trim().split('\n');
+    const node = rows(await runInNode(program, []));
+    const premature =
+      '[["close","finished=ERR_STREAM_PREMATURE_CLOSE","pipeline=ERR_STREAM_PREMATURE_CLOSE"],true,true]';
+    expect(node).toEqual([
+      'reattach gaptail gaptail',
+      'manual hello',
+      'legacy x finished=ERR_STREAM_PREMATURE_CLOSE,pipeline=ERR_STREAM_PREMATURE_CLOSE',
+      `chain ${premature}`,
+      'normal [["finish","close","finished=undefined","pipeline=undefined"],true,true]',
+      `disconnect ${premature}`,
+      `destroy ${premature}`,
+      'early [["finish","close","finished=undefined","pipeline=ERR_STREAM_PREMATURE_CLOSE"],true,true]',
+      `source ${premature}`,
+      'reset req=ECONNRESET,aborted,req-close,res=ECONNRESET',
+    ]);
+    // net/http-objects-stream-lifecycle: a broken response body reaches socketOnEnd as FIN.
+    const reset = 'reset aborted,req-close,res=ECONNRESET';
+    const core = await runInRifty('core', program, []);
+    expect(core.exitCode, core.stderr).toBe(0);
+    expect(rows(core.stdout)).toEqual([
+      ...node.slice(0, 4),
+      // runtime-js/next-tick-order-as-node: guest tick before the response close microtask.
+      'normal [["finish","pipeline=undefined","close","finished=undefined"],true,true]',
+      ...node.slice(5, -1),
+      reset,
+    ]);
+    // runtime-js/stream-core-node-sources: remove this column with the hand-written core (8c-b).
+    const today = await runInRifty('today', program, []);
+    expect(today.exitCode, today.stderr).toBe(0);
+    expect(rows(today.stdout)).toEqual([
+      'reattach tail tail',
+      'manual hello',
+      'legacy x finished=undefined',
+      'chain [[],true,false]',
+      'normal [["finish","finished=undefined","pipeline=undefined","close"],false,true]',
+      'disconnect [["close","finished=undefined"],false,true]',
+      'destroy [["close","finished=undefined"],false,true]',
+      'early [["finish","finished=undefined","pipeline=undefined","close"],false,true]',
+      'source [[],true,false]',
+      reset,
+    ]);
   }, 60_000);
 
   it('uses the exact 26 operations of isolate-host stream-object-ops.cjs', () => {
