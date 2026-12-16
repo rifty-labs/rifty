@@ -18,6 +18,23 @@ function abortRelay(run: () => void) {
   };
 }
 
+// A retired parent never receives public exit or close. Cancel only this
+// child's deadline on its kernel exit, retaining the public cleanup path.
+export function childTimeout(child: object, ms: number, run: () => void): () => void {
+  const clear = clearTimeout;
+  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    timer = undefined;
+    run();
+  }, ms);
+  const cancel = () => {
+    if (timer === undefined) return;
+    clear(timer);
+    timer = undefined;
+  };
+  sameRealmChild(child)?.handle.once('exit', cancel);
+  return cancel;
+}
+
 export interface SpawnLifetimeOptions {
   readonly timeout?: unknown;
   readonly signal?: unknown;
@@ -69,22 +86,19 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
   }
   return (child) => {
     if (timed) {
-      let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-        timer = null;
+      const cancel = childTimeout(child, timeout, () => {
         try {
           child.kill('SIGTERM');
         } catch (error) {
           child.emit('error', error);
         }
-      }, timeout);
-      child.once('exit', () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
       });
+      child.once('exit', cancel);
     }
     if (abort === undefined) return;
     // Node's abortChildProcess: an AbortError only when the kill reached a live process.
-    const receiver = sameRealmChild(child)?.receiver;
+    const same = sameRealmChild(child);
+    const receiver = same?.receiver;
     const owner = receiver?.owner;
     const abortChild = (): void => {
       try {
@@ -109,7 +123,7 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
       deferTick(onAbort);
       return;
     }
-    if (!owner) {
+    if (!same) {
       abort.addEventListener('abort', onAbort, { once: true });
       child.once('exit', () => abort.removeEventListener('abort', onAbort));
       return;
@@ -117,6 +131,7 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     // EventTarget calls synchronously. Admission of the reporting tick also
     // belongs to the receiver, even when an exiting sibling called abort().
     const relay = abortRelay(() => {
+      if (!owner) return onAbort();
       if (owner.retired()) return;
       owner.run(() => {
         try {
@@ -130,19 +145,17 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
         }
       });
     });
-    const retire = () => {
+    same.handle.once('exit', () => {
       relay.clear();
       try {
         apply(removeListener, abort, ['abort', relay.listener]);
       } catch {
         // A forwarding object lacks EventTarget slots. Never call guest code here.
       }
-    };
-    owner.signal.addEventListener('abort', retire, { once: true });
+    });
     abort.addEventListener('abort', relay.listener, { once: true });
     child.once('exit', () => {
       relay.clear();
-      owner.signal.removeEventListener('abort', retire);
       abort.removeEventListener('abort', relay.listener);
     });
   };

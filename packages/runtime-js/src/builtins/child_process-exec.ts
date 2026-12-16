@@ -406,7 +406,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         submitted,
         retired,
         run: withChildProcess,
-        signal: a.io.signal,
       },
     );
     const childConsole = new Console(childProcess.stdout, childProcess.stderr) as Console & {

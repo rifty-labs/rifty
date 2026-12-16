@@ -136,14 +136,15 @@ export class ChildProcess extends EventEmitter {
       // A throw interrupts Node's exit listener before maybeClose.
       if (this.emitToOwner('exit', code, signal) || !this.#receiver) settle();
     };
-    // Recursive termination visits descendants before aborting their owner. Let
-    // that stack unwind before any nested exit listener or automatic pipe resume.
+    // Public fork events follow accepted messages. Nested events also wait
+    // for recursive termination to abort a dying ancestor.
+    const receiver = streams.receiver;
     const terminal = (run: () => void, deferKill = false): void => {
-      if (owner || deferKill) {
-        deferTask(owner ? () => owner.invoke(run) : run, this.ownerProcess);
-      } else if (!streams.receiver) run();
-      else if (readNodeProcessTerminal(this.ownerProcess) !== null) streams.receiver.run(run);
-      else streams.receiver.deliver(run);
+      if (deferKill || (receiver && (owner || ipc !== null))) {
+        deferTask(receiver ? () => receiver.deliver(run) : run, this.ownerProcess);
+      } else if (!receiver) run();
+      else if (receiver.retired()) receiver.run(run);
+      else receiver.deliver(run);
     };
     handle.on('exit', (code, signal) => {
       terminal(() => exit(code, signal), this.#killing);

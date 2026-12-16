@@ -20,13 +20,20 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 
 | case | host | source | Node | rifty |
 |---|---|---|---|---|
-| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | `exit 3` | `exit 0`: the stdin listener does not hold the child |
-| `process.exit(3)` in that listener, the parent's `child.stdin.end()` in a `'data'` handler of `child.stdout` | in-process | probe | `end()` returns, then `exit 3` | `exit 3` fires inside the parent's `end()`, then `__process.exit` reaches the parent as an uncaught exception |
+| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | `exit 3` | fixed by PR #803, `exit 3` |
+| `process.exit(3)` in that listener, the parent's `child.stdin.end()` in a `'data'` handler of `child.stdout` | in-process | probe | `end()` returns, then `exit 3` | `exit 3` fires inside the parent's `end()`, the child exit no longer throws into the parent (#803) |
 | `exec` of a failing child | in-process | probe | `code=2 killed=false` | `code=null killed=null` |
 | `spawn('no-such-command')` | Workbench, SDK (`child_process.ts` same-realm route) | 8b | `error ENOENT`, stdout `'close'`, `close -2` | fixed by ADR-0595 (parity `child_process/missing-command-error`): Node's shape on every host |
 | `spawn('node', …)`: a reader of `child.stdout` finishing (`'end'`, the pipeline callback, a readline `'close'`) | SDK (no-COI child) | 8b | before `'close'` of the child | fixed by PR #729: `'close'` after each pipe's `'end'` and close on every route (parity `child_process/child-stdio-end`); 8b rows `setEncoding`, readline, missing cwd/command equal Node on both browser hosts (pins moved) |
 | `spawn('no-such-command')` called from a `setImmediate` callback; `'end'`/`'close'` of each pipe logged | in-process | probe (2 of 2 runs per side, 2026-12-10, PR sh-shared-stdin-order) | `error ENOENT stdin:close stdout:end stderr:end stderr:close close:-2 stdout:close` (called from main script, a timer or a tick: `stdin:close` last) | `stdin:close` last whatever the caller's phase |
 | `spawn('kill', ['-USR2', String(process.pid)])` | Workbench, SDK | 8b | `close 0`, `SIGUSR2` delivered | `close 1`, no signal |
+
+In-process, Node 24.16.0 vs main `650a7269c` and PR #803
+(`child_process-retirement.test.ts`). A self-sent SIGUSR2 bypasses the child's
+listener and terminates it. Node invokes the listener. A parent's
+`child.disconnect()` emits synchronously, so a listener throw reaches the caller.
+Node returns first and dispatches the throw as uncaught. An `end()` re-entering
+the parent during child entry can deliver stdin EOF twice.
 
 Rows on the browser hosts only where a command other than `node` takes this route. Fault:
 `provenance-lie` (a wrong exit code is success-shaped).
