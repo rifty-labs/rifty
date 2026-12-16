@@ -83,7 +83,7 @@ export const BASELINE = [
   { file: 'packages/runtime-js/src/builtins/fs-streams.ts', max: 1016 },
   { file: 'packages/workbench/src/glue/pty-client.ts', max: 1012 },
   { file: 'packages/runtime-js/src/builtins/process.ts', max: 1003 },
-  { file: 'packages/net/src/http/upgrade-socket.ts', max: 976 },
+  { file: 'packages/net/src/http/upgrade-socket.ts', max: 822 },
   { file: 'apps/playground/src/templates/socket-lab.ts', max: 968 },
   { file: 'packages/runtime-js/src/module-loader/resolver.ts', max: 953 },
   { file: 'packages/workbench/src/glue/install-stamp-authority.ts', max: 904 },
