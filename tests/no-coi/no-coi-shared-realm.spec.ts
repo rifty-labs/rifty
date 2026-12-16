@@ -434,7 +434,6 @@ const SHARED: Readonly<Record<string, string>> = {
   builtinMethod: 'patchedReadFile',
   esmBuiltinMethod: 'patchedReadFile',
   intrinsic: 'number',
-  processProp: 'number',
   builtinState: '77',
   channelSubscriber: 'true',
   staleChannelSubscriber: 'ran',
