@@ -1,13 +1,23 @@
-import { deferPool, deferTask, unpooledCopy } from '@riftydev/io';
+import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
 import type { KernelStdioInputReader } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
 import { STDIN_FD, type StdinFdSource } from './stdio-fd-source.ts';
+import { queueIoCompletion } from './timers.ts';
+
+// The Worker bootstrap and the node entry can be different bundle copies.
+const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
+interface InputHandle {
+  reading: boolean;
+  sink?: (chunk: string | Uint8Array | null, error?: Error) => void;
+  readStart(): void;
+  readStop(): void;
+  close(): void;
+}
 
 export interface NodeStdin extends EventEmitter {
-  readonly readableFlowing: boolean;
   isTTY: boolean;
   fd: number;
   setEncoding(encoding?: string | null): NodeStdin;
@@ -21,6 +31,7 @@ export interface NodeStdin extends EventEmitter {
 
 type StdinListener = (...args: unknown[]) => void;
 const MAX_PULL = 64 * 1024;
+const fromStore = Buffer.from;
 
 function throwStdinGap(feature: string): never {
   throw new NotImplementedError(feature);
@@ -30,7 +41,6 @@ function throwStdinGap(feature: string): never {
 class NodeStdinEmitter extends EventEmitter implements NodeStdin {
   readonly #onDataListener: () => void;
 
-  declare readonly readableFlowing: boolean;
   declare isTTY: boolean;
   declare fd: number;
   declare setEncoding: NodeStdin['setEncoding'];
@@ -86,7 +96,6 @@ Object.defineProperty(NodeStdinEmitter.prototype, 'on', {
  * buffering + utf8 stream-decoding match Node's encoding semantics.
  */
 export function makeStdinReader(
-  tick: (run: () => void) => void,
   port?: MessagePort,
   isTTY = false,
   input?: KernelStdioInputReader,
@@ -100,7 +109,34 @@ export function makeStdinReader(
   const pending: Array<string | Uint8Array> = [];
   const utf8Decoder = () => new TextDecoder('utf-8', { ignoreBOM: true }); // Node keeps BOM
   let decoder = utf8Decoder();
-  let flowing = false;
+  let cancel: (() => void) | undefined;
+  const handle: InputHandle = {
+    reading: false,
+    readStart() {
+      this.reading = true;
+      syncKeepalive();
+      schedule();
+    },
+    readStop() {
+      this.reading = false;
+      cancel?.();
+      cancel = undefined;
+      syncKeepalive();
+      if (inheritors.size) deferTask(pump);
+    },
+    close() {
+      this.readStop();
+      this.sink = undefined;
+    },
+  };
+  function schedule() {
+    if (cancel || closed || !handle.reading) return;
+    cancel = queueIoCompletion(() => {
+      cancel = undefined;
+      pump(true);
+    });
+  }
+  // Only the bare emitter used before runtime installation owns pause state.
   let explicitlyPaused = false;
   let eofReceived = false;
   let endEmitted = false;
@@ -115,7 +151,7 @@ export function makeStdinReader(
   const inheritors = new Set<StdinInheritor>();
   const syncKeepalive = (): void => {
     const shouldHold =
-      port !== undefined && (flowing || reads.length > 0) && !eofReceived && !closed;
+      port !== undefined && (handle.reading || reads.length > 0) && !eofReceived && !closed;
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
@@ -123,11 +159,9 @@ export function makeStdinReader(
   };
   const stdin = new NodeStdinEmitter(() => {
     if (explicitlyPaused) return;
-    flowing = true;
+    handle.reading = true;
     syncKeepalive();
-    // A first read can already have bytes waiting. Deliver them behind
-    // the process ticks queued before this I/O turn, including readStop.
-    deferTask(() => tick(pump));
+    deferTask(pump);
   });
 
   const normalize = (data: string | Uint8Array): string | Uint8Array | null => {
@@ -147,32 +181,51 @@ export function makeStdinReader(
     if (count < bytes.length) pending.unshift(bytes.subarray(count));
     return new Uint8Array(bytes.subarray(0, count));
   }
-  function flush(): void {
+  function flush(turn = false): boolean {
     while (reads.length > 0 && (pending.length > 0 || eofReceived)) {
       const request = reads.shift()!;
       const bytes = take(request.length);
       deferPool(() => request.callback(null, bytes));
     }
     syncKeepalive();
-    while ((flowing || inheritors.size > 0) && pending.length > 0) {
+    while ((handle.reading || inheritors.size > 0) && pending.length > 0) {
+      if (handle.reading && handle.sink && !turn) {
+        schedule();
+        return true;
+      }
       const data = pending.shift();
       if (data === undefined) continue;
       for (const inheritor of inheritors) inheritor.data(data);
-      if (!flowing) continue;
+      if (!handle.reading) continue;
       const chunk = normalize(data);
+      if (handle.sink) {
+        handle.sink(chunk);
+        schedule();
+        return true;
+      }
       if (chunk !== null) stdin.emit('data', chunk);
     }
     if (eofReceived && pending.length === 0) {
       for (const inheritor of inheritors) inheritor.end();
       inheritors.clear();
     }
-    if (!flowing || pending.length > 0 || !eofReceived || endEmitted) return;
+    if (!handle.reading || pending.length > 0 || !eofReceived || endEmitted) return false;
+    if (handle.sink) {
+      if (!turn) schedule();
+      else {
+        handle.readStop();
+        endEmitted = true;
+        handle.sink(null);
+      }
+      return true;
+    }
     if (encoding && /^utf-?8$/iu.test(encoding)) {
       const tail = decoder.decode();
       if (tail.length > 0) stdin.emit('data', tail);
     }
     endEmitted = true;
     stdin.emit('end');
+    return true;
   }
   // The SDK shell has an async source. Descriptor and stream reads consume
   // the same pending bytes, including the suffix of a short descriptor read.
@@ -190,19 +243,28 @@ export function makeStdinReader(
       closed = true;
       const failure = error instanceof Error ? error : new Error(String(error));
       for (const request of reads.splice(0)) deferPool(() => request.callback(failure));
-      if (flowing) stdin.emit('error', failure);
+      if (handle.sink) queueIoCompletion(() => handle.sink?.(null, failure));
+      else if (handle.reading) stdin.emit('error', failure);
     } finally {
       pulling = false;
       unrefEventLoop();
     }
     pump();
   }
-  function pump(): void {
-    flush();
+  function pump(turn = false): void {
+    if (flush(turn)) return;
     if (closed || eofReceived || pulling) return;
-    if (command && (flowing || inheritors.size || reads.length)) void pullCommand(command);
-    if (!input) return;
-    while (flowing || inheritors.size > 0 || reads.length > 0) {
+    while (handle.reading || inheritors.size > 0 || reads.length > 0) {
+      // A sync child can borrow fd 0. Leave bytes there until the read turn.
+      if (!turn && handle.sink && handle.reading && !reads.length) {
+        schedule();
+        return;
+      }
+      if (command) {
+        void pullCommand(command);
+        return;
+      }
+      if (!input) return;
       // A descriptor read must leave its tail in the shared pipe for other processes.
       const bytes = input.read(Math.min(reads[0]?.length ?? MAX_PULL, MAX_PULL), false);
       if (bytes === null) break;
@@ -210,8 +272,14 @@ export function makeStdinReader(
         end();
         break;
       }
+      // decodeReply gives this read a fresh store containing only the payload.
+      if (turn && handle.sink && handle.reading && !reads.length && !inheritors.size) {
+        handle.sink(fromStore(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        schedule();
+        return;
+      }
       pending.push(bytes);
-      flush();
+      if (flush(turn)) return;
     }
   }
   const push = (data: string | Uint8Array): void => {
@@ -226,7 +294,7 @@ export function makeStdinReader(
     flush();
   };
 
-  Object.defineProperty(stdin, 'readableFlowing', { get: () => flowing });
+  Object.defineProperty(stdin, HANDLE, { value: handle });
   Object.assign(stdin, {
     isTTY,
     fd: 0,
@@ -242,14 +310,14 @@ export function makeStdinReader(
     },
     resume() {
       explicitlyPaused = false;
-      flowing = true;
+      handle.reading = true;
       syncKeepalive();
       pump();
       return stdin;
     },
     pause() {
       explicitlyPaused = true;
-      flowing = false;
+      handle.reading = false;
       syncKeepalive();
       return stdin;
     },
@@ -330,32 +398,30 @@ export function installInputStream(
 ): void {
   const target = process as { stdin?: NodeStdin; nextTick(fn: () => void): void };
   const source = target.stdin;
-  if (!source || !(STDIN_FD in source)) return;
-  let subscribed = false;
+  const handle = (source as { [HANDLE]?: InputHandle } | undefined)?.[HANDLE];
+  if (!source || !handle) return;
   const input = new Duplex({
+    // Terminal input can reach a Worker through inherited pipes without a TTY bit.
+    // As on Node terminals, do not refill after a prompt pauses inside data.
+    highWaterMark: 0,
     writable: false,
     read() {
-      if (subscribed) {
-        source.resume();
-        return;
-      }
-      subscribed = true;
-      source.on('data', (chunk) => {
-        if (!input.push(chunk)) source.pause();
-      });
-      source.once('end', () => input.push(null));
-      source.once('error', (error) => input.destroy(error as Error));
+      if (!handle.reading) handle.readStart();
     },
     destroy(error: Error | null, done: (err: Error | null) => void) {
-      source.pause();
+      handle.close();
       done(error);
     },
   } as ConstructorParameters<typeof Duplex>[0]);
+  handle.sink = (chunk, error) => {
+    if (error) input.destroy(error);
+    else if (!input.push(chunk)) handle.readStop();
+  };
   stopStdinOnPause(
     input,
     target.nextTick,
-    () => source.readableFlowing,
-    () => source.pause(),
+    () => handle.reading,
+    () => handle.readStop(),
   );
   for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
     Object.defineProperty(input, key, {

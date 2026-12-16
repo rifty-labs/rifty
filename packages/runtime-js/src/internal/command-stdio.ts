@@ -8,7 +8,7 @@ import { captureProcessStdio } from '../builtins/stdio-fd-source.ts';
 export function openCommandStdio(input?: { read(): Promise<Uint8Array | null> }): () => void {
   const proc = riftyProcess;
   const previous = { stdin: proc.stdin, stdout: proc.stdout, stderr: proc.stderr };
-  const reader = makeStdinReader(proc.nextTick, undefined, false, undefined, input);
+  const reader = makeStdinReader(undefined, false, undefined, input);
   if (!input) reader.end();
   proc.stdin = reader.stdin;
   installInputStream(proc, Duplex);

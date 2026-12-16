@@ -218,17 +218,33 @@ it('stops a refill when a data handler schedules pause on the next tick', async 
     const proc = installNodeProcessShim(spec(terminal.port1));
     installRootStreams(proc);
     const input = proc.stdin;
-    const paused = new Promise<void>((resolve) => {
-      input.once('data', () =>
-        proc.nextTick(() => {
-          input.pause();
-          proc.nextTick(() => resolve());
-        }),
-      );
+    const chunks: string[] = [];
+    const queued = new Promise<void>((resolve) => {
+      terminal.port1.addEventListener('message', (event) => {
+        if (event.data === 'def') resolve();
+      });
     });
     terminal.port2.postMessage('abc');
+    terminal.port2.postMessage('def');
+    await queued;
+    const paused = new Promise<void>((resolve) => {
+      input.on('data', (b) => {
+        chunks.push(String(b));
+        if (chunks.length === 1)
+          proc.nextTick(() => {
+            input.pause();
+            proc.nextTick(() => resolve());
+          });
+      });
+    });
     await paused;
+    await tick();
     expect(activeRefs()).toBe(0);
+    expect(chunks).toEqual(['abc']);
+    const next = new Promise((resolve) => input.once('data', resolve));
+    input.resume();
+    expect(String(await next)).toBe('def');
+    (input as unknown as import('node:stream').Readable).destroy();
   } finally {
     installRootStreams(riftyProcess);
     terminal.port1.close();
@@ -236,7 +252,7 @@ it('stops a refill when a data handler schedules pause on the next tick', async 
   }
 });
 
-it.each(['microtask', 'read2'])(
+it.each(['microtask', 'read2', 'nested', 'read-microtask', 'second'])(
   'stops before queued bytes can refill after %s pause',
   async (op) => {
     const terminal = new MessageChannel();
@@ -252,9 +268,19 @@ it.each(['microtask', 'read2'])(
       if (op === 'microtask') {
         input.on('data', () => {});
         queueMicrotask(() => input.pause());
+      } else if (op === 'nested') {
+        input.resume();
+        proc.nextTick(() => queueMicrotask(() => input.pause()));
+      } else if (op === 'second') {
+        input.resume();
+        input.pause();
+        await tick();
+        input.resume();
+        input.pause();
       } else {
         expect(input.read(2)).toBeNull();
-        input.pause();
+        if (op === 'read2') input.pause();
+        else queueMicrotask(() => input.pause());
       }
       await tick();
       expect(activeRefs()).toBe(0);
@@ -269,3 +295,32 @@ it.each(['microtask', 'read2'])(
     }
   },
 );
+
+it('keeps an open writer live when a readable listener actually drains stdin', async () => {
+  const terminal = new MessageChannel();
+  try {
+    const proc = installNodeProcessShim(spec(terminal.port1));
+    installRootStreams(proc);
+    const input = proc.stdin as unknown as import('node:stream').Readable;
+    const drained = new Promise<string>((resolve) => {
+      input.on('readable', () => {
+        let chunk = input.read();
+        while (chunk !== null) {
+          resolve(String(chunk));
+          chunk = input.read();
+        }
+      });
+    });
+    terminal.port2.postMessage('abc');
+    expect(await drained).toBe('abc');
+    await tick();
+    expect(activeRefs()).toBe(1);
+    input.destroy();
+    await tick();
+    expect(activeRefs()).toBe(0);
+  } finally {
+    installRootStreams(riftyProcess);
+    terminal.port1.close();
+    terminal.port2.close();
+  }
+});

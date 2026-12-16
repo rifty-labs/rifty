@@ -3,14 +3,14 @@ browser-unit	data	data	resume b=6162630a end close	b=6162630a end	resume b=61626
 browser-unit	data	readable	readable b=6162630a readable end close	error=process.stdin.readable	readable b=6162630a readable end close
 browser-unit	data	read	b=null	error=process.stdin.read	b=null
 browser-unit	data	read2	b=null	error=process.stdin.read	b=null
-browser-unit	data	iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	end close b=6162630a done
+browser-unit	data	iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
 browser-unit	data	pipe	resume b=6162630a end finish close	error=process.stdin.pipe	resume b=6162630a end finish close
 browser-unit	data	pipeline	resume b=6162630a end pause finish pipeline close	-	resume b=6162630a end pause finish close pipeline
 browser-unit	data	pause-data	-	-	-
 browser-unit	data	pause-readable	readable b=6162630a readable end close	error=process.stdin.readable	readable b=6162630a readable end close
 browser-unit	data	pause-read	b=null	error=process.stdin.read	b=null
 browser-unit	data	pause-read2	b=null	error=process.stdin.read	b=null
-browser-unit	data	pause-iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	end close b=6162630a done
+browser-unit	data	pause-iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
 browser-unit	data	pause-pipe	resume b=6162630a end finish close	error=process.stdin.pipe	resume b=6162630a end finish close
 browser-unit	data	pause-pipeline	resume b=6162630a end pause finish pipeline close	-	resume b=6162630a end pause finish close pipeline
 browser-unit	data	resume	resume end close	end	resume end close
@@ -45,14 +45,14 @@ browser-unit	file	data	resume b=6162630a end	b=6162630a end	resume b=6162630a en
 browser-unit	file	readable	readable b=6162630a readable end	error=process.stdin.readable	readable b=6162630a readable end close
 browser-unit	file	read	b=null	error=process.stdin.read	b=null
 browser-unit	file	read2	b=null	error=process.stdin.read	b=null
-browser-unit	file	iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	end close b=6162630a done
+browser-unit	file	iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
 browser-unit	file	pipe	resume b=6162630a end finish pause	error=process.stdin.pipe	resume b=6162630a end finish close
 browser-unit	file	pipeline	resume b=6162630a end pause finish pipeline	-	resume b=6162630a end pause finish close pipeline
 browser-unit	file	pause-data	-	-	-
 browser-unit	file	pause-readable	readable b=6162630a readable end	error=process.stdin.readable	readable b=6162630a readable end close
 browser-unit	file	pause-read	b=null	error=process.stdin.read	b=null
 browser-unit	file	pause-read2	b=null	error=process.stdin.read	b=null
-browser-unit	file	pause-iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	end close b=6162630a done
+browser-unit	file	pause-iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
 browser-unit	file	pause-pipe	resume b=6162630a end finish pause	error=process.stdin.pipe	resume b=6162630a end finish close
 browser-unit	file	pause-pipeline	resume b=6162630a end pause finish pipeline	-	resume b=6162630a end pause finish close pipeline
 browser-unit	file	resume	resume end	end	resume end close
@@ -87,14 +87,14 @@ browser-unit	inherit	data	resume b=6162630a end close exit=0,null	b=6162630a end
 browser-unit	inherit	readable	readable b=6162630a readable end close exit=0,null	error=process.stdin.readable exit=0,null	readable b=6162630a readable end close exit=0,null
 browser-unit	inherit	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
 browser-unit	inherit	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
-browser-unit	inherit	iterate	b=6162630a end done close exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	end close b=6162630a done exit=0,null
+browser-unit	inherit	iterate	b=6162630a end done close exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	b=6162630a end close done exit=0,null
 browser-unit	inherit	pipe	resume b=6162630a end finish close exit=0,null	error=process.stdin.pipe exit=0,null	resume b=6162630a end finish close exit=0,null
 browser-unit	inherit	pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
 browser-unit	inherit	pause-data	exit=0,null	exit=0,null	exit=0,null
 browser-unit	inherit	pause-readable	readable b=6162630a readable end close exit=0,null	error=process.stdin.readable exit=0,null	readable b=6162630a readable end close exit=0,null
 browser-unit	inherit	pause-read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
 browser-unit	inherit	pause-read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
-browser-unit	inherit	pause-iterate	b=6162630a end done close exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	end close b=6162630a done exit=0,null
+browser-unit	inherit	pause-iterate	b=6162630a end done close exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	b=6162630a end close done exit=0,null
 browser-unit	inherit	pause-pipe	resume b=6162630a end finish close exit=0,null	error=process.stdin.pipe exit=0,null	resume b=6162630a end finish close exit=0,null
 browser-unit	inherit	pause-pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
 browser-unit	inherit	resume	resume end close exit=0,null	end exit=0,null	resume end close exit=0,null
@@ -108,14 +108,14 @@ no-coi	data	data	resume b=6162630a end close	-	resume b=6162630a end close
 no-coi	data	readable	readable b=6162630a readable end close	error=process.stdin.readable	readable b=6162630a readable end close
 no-coi	data	read	b=null	error=process.stdin.read	b=null
 no-coi	data	read2	b=null	error=process.stdin.read	b=null
-no-coi	data	iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	end close b=6162630a done
+no-coi	data	iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
 no-coi	data	pipe	resume b=6162630a end finish close	error=process.stdin.pipe	resume b=6162630a end finish close
 no-coi	data	pipeline	resume b=6162630a end pause finish pipeline close	-	resume b=6162630a end pause finish close pipeline
 no-coi	data	pause-data	-	-	-
 no-coi	data	pause-readable	readable b=6162630a readable end close	error=process.stdin.readable	readable b=6162630a readable end close
 no-coi	data	pause-read	b=null	error=process.stdin.read	b=null
 no-coi	data	pause-read2	b=null	error=process.stdin.read	b=null
-no-coi	data	pause-iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	end close b=6162630a done
+no-coi	data	pause-iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
 no-coi	data	pause-pipe	resume b=6162630a end finish close	error=process.stdin.pipe	resume b=6162630a end finish close
 no-coi	data	pause-pipeline	resume b=6162630a end pause finish pipeline close	-	resume b=6162630a end pause finish close pipeline
 no-coi	data	resume	resume end close	-	resume end close
@@ -150,14 +150,14 @@ no-coi	file	data	resume b=6162630a end	-	resume b=6162630a end close
 no-coi	file	readable	readable b=6162630a readable end	error=process.stdin.readable	readable b=6162630a readable end close
 no-coi	file	read	b=null	error=process.stdin.read	b=null
 no-coi	file	read2	b=null	error=process.stdin.read	b=null
-no-coi	file	iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	end close b=6162630a done
+no-coi	file	iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
 no-coi	file	pipe	resume b=6162630a end finish pause	error=process.stdin.pipe	resume b=6162630a end finish close
 no-coi	file	pipeline	resume b=6162630a end pause finish pipeline	-	resume b=6162630a end pause finish close pipeline
 no-coi	file	pause-data	-	-	-
 no-coi	file	pause-readable	readable b=6162630a readable end	error=process.stdin.readable	readable b=6162630a readable end close
 no-coi	file	pause-read	b=null	error=process.stdin.read	b=null
 no-coi	file	pause-read2	b=null	error=process.stdin.read	b=null
-no-coi	file	pause-iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	end close b=6162630a done
+no-coi	file	pause-iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
 no-coi	file	pause-pipe	resume b=6162630a end finish pause	error=process.stdin.pipe	resume b=6162630a end finish close
 no-coi	file	pause-pipeline	resume b=6162630a end pause finish pipeline	-	resume b=6162630a end pause finish close pipeline
 no-coi	file	resume	resume end	-	resume end close

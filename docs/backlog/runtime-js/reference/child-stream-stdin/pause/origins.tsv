@@ -1,0 +1,43 @@
+writer	pause	next	check fd 0	Node 24.16.0	main 3c00337aa	#814
+open	io-immediate	none	no	exit=0 resume pause	exit=0	exit=0 resume pause
+open	io-immediate	resume	no	held resume pause resume	held	held resume pause resume
+open	io-immediate	read	no	exit=0 resume pause read=null	exit=0 error=NotImplementedError	exit=0 resume pause read=null
+open	io-immediate	iterate	no	exit=0 resume pause	exit=0 error=NotImplementedError	exit=0 resume pause
+open-data	io-immediate	none	no	exit=0 resume pause	exit=0 data=616263	exit=0 resume pause
+open-data	io-immediate	resume	no	held resume pause resume data=616263	held data=616263	held resume pause resume data=616263
+open-data	io-immediate	read	no	exit=0 resume pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause read=null
+open-data	io-immediate	iterate	no	exit=0 resume pause	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause
+closed	io-immediate	none	no	exit=0 resume pause	exit=0 data=616263 end	exit=0 resume pause
+closed	io-immediate	resume	no	exit=0 resume pause resume data=616263 end close	exit=0 data=616263 end	exit=0 resume pause resume data=616263 end close
+closed	io-immediate	read	no	exit=0 resume pause read=null	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause read=null
+closed	io-immediate	iterate	no	exit=0 resume pause	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause
+open	timer-immediate	none	no	exit=0 resume pause	exit=0	exit=0 resume pause
+open	timer-immediate	resume	no	held resume pause resume	held	held resume pause resume
+open	timer-immediate	read	no	exit=0 resume pause read=null	exit=0 error=NotImplementedError	exit=0 resume pause read=null
+open	timer-immediate	iterate	no	exit=0 resume pause	exit=0 error=NotImplementedError	exit=0 resume pause
+open-data	timer-immediate	none	no	exit=0 resume data=616263 pause	exit=0 data=616263	exit=0 resume pause
+open-data	timer-immediate	resume	no	held resume data=616263 pause resume	held data=616263	held resume pause resume data=616263
+open-data	timer-immediate	read	no	exit=0 resume data=616263 pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause read=null
+open-data	timer-immediate	iterate	no	exit=0 resume data=616263 pause	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause
+closed	timer-immediate	none	no	exit=0 resume data=616263 pause	exit=0 data=616263 end	exit=0 resume pause
+closed	timer-immediate	resume	no	exit=0 resume data=616263 pause resume end close	exit=0 data=616263 end	exit=0 resume pause resume data=616263 end close
+closed	timer-immediate	read	no	exit=0 resume data=616263 pause read=null	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause read=null
+closed	timer-immediate	iterate	no	exit=0 resume data=616263 pause	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause
+open-data	immediate	none	yes	exit=0 resume data=616263 pause	exit=0 data=616263	exit=0 resume pause fd=616263
+open-data	immediate	read	yes	exit=0 resume data=616263 pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause read=null fd=616263
+open-data	immediate	iterate	yes	exit=0 resume data=616263 pause	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause fd=616263
+closed	immediate	none	yes	exit=0 resume data=616263 pause	exit=0 data=616263 end	exit=0 resume pause fd=616263
+closed	immediate	read	yes	exit=0 resume data=616263 pause read=null	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause read=null fd=616263
+closed	immediate	iterate	yes	exit=0 resume data=616263 pause	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause fd=616263
+open-data	io-immediate	none	yes	exit=0 resume pause fd=616263	exit=0 data=616263	exit=0 resume pause fd=616263
+open-data	io-immediate	read	yes	exit=0 resume pause read=null fd=616263	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause read=null fd=616263
+open-data	io-immediate	iterate	yes	exit=0 resume pause fd=616263	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause fd=616263
+closed	io-immediate	none	yes	exit=0 resume pause fd=616263	exit=0 data=616263 end	exit=0 resume pause fd=616263
+closed	io-immediate	read	yes	exit=0 resume pause read=null fd=616263	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause read=null fd=616263
+closed	io-immediate	iterate	yes	exit=0 resume pause fd=616263	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause fd=616263
+open-data	timer-immediate	none	yes	exit=0 resume data=616263 pause	exit=0 data=616263	exit=0 resume pause fd=616263
+open-data	timer-immediate	read	yes	exit=0 resume data=616263 pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause read=null fd=616263
+open-data	timer-immediate	iterate	yes	exit=0 resume data=616263 pause	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause fd=616263
+closed	timer-immediate	none	yes	exit=0 resume data=616263 pause	exit=0 data=616263 end	exit=0 resume pause fd=616263
+closed	timer-immediate	read	yes	exit=0 resume data=616263 pause read=null	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause read=null fd=616263
+closed	timer-immediate	iterate	yes	exit=0 resume data=616263 pause	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause fd=616263

@@ -24,22 +24,54 @@ mark('start');
 for (const e of ['pause', 'resume', 'end', 'close']) p.on(e, () => mark(e));
 p.on('error', fail);
 try {
-  if (moment === 'readable') {
+  if (/^(resume|read2)-/.test(moment)) {
+    const [op, hops] = moment.split('-');
+    const schedule = (i) => {
+      try {
+        if (i === hops.length) pause();
+        else if (hops[i] === 't') process.nextTick(() => schedule(i + 1));
+        else queueMicrotask(() => schedule(i + 1));
+      } catch (e) {
+        fail(e);
+      }
+    };
+    if (op === 'resume') p.resume();
+    else bytes('read2', p.read(2));
+    schedule(0);
+  } else if (moment === 'readable') {
     p.on('readable', () => mark('readable'));
     pause();
   } else if (moment === 'read2') {
     bytes('read2', p.read(2));
     pause();
   } else {
-    p.on('data', (b) => {
-      bytes('data', b);
-      if (moment === 'data') pause();
-      if (moment === 'data-tick') process.nextTick(pause);
-    });
-    if (moment === 'now') pause();
-    if (moment === 'microtask') queueMicrotask(pause);
-    if (moment === 'tick') process.nextTick(pause);
-    if (moment === 'immediate') setImmediate(pause);
+    let received = false;
+    const start = () => {
+      p.on('data', (b) => {
+        received = true;
+        bytes('data', b);
+        if (moment === 'data') pause();
+        if (moment === 'data-tick') process.nextTick(pause);
+      });
+      if (moment === 'now') pause();
+      if (moment === 'microtask') queueMicrotask(pause);
+      if (moment === 'tick') process.nextTick(pause);
+      if (moment.endsWith('immediate'))
+        setImmediate(() => {
+          pause();
+          if (process.argv[4] === 'verify')
+            process.nextTick(() => {
+              if (!received) {
+                const b = Buffer.alloc(3);
+                const n = require('node:fs').readSync(0, b, 0, 3, null);
+                bytes('fd', b.subarray(0, n));
+              }
+            });
+        });
+    };
+    if (moment === 'io-immediate') require('node:fs').stat(__filename, start);
+    else if (moment === 'timer-immediate') setTimeout(start, 0);
+    else start();
   }
 } catch (e) {
   fail(e);

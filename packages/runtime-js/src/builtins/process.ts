@@ -483,12 +483,7 @@ export class NodeProcess extends EventEmitter {
       const size = { cols: terminal.cols, rows: terminal.rows };
       this.stdout = makeStdioWriter(spec.stdio.stdout, 1, terminal.stdoutIsTTY, size, nextTick);
       this.stderr = makeStdioWriter(spec.stdio.stderr, 2, terminal.stderrIsTTY, size, nextTick);
-      const reader = makeStdinReader(
-        nextTick,
-        spec.stdio.stdin,
-        terminal.stdinIsTTY,
-        spec.stdio.input,
-      );
+      const reader = makeStdinReader(spec.stdio.stdin, terminal.stdinIsTTY, spec.stdio.input);
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
       if (
@@ -518,7 +513,7 @@ export class NodeProcess extends EventEmitter {
       this.env = Object.create(null);
       this.stdout = makeDefaultStdioWriter(1, nextTick);
       this.stderr = makeDefaultStdioWriter(2, nextTick);
-      const reader = makeStdinReader(nextTick);
+      const reader = makeStdinReader();
       this.stdin = reader.stdin;
       this.#stdinPush = reader.push;
     }

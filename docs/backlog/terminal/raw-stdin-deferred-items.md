@@ -19,6 +19,13 @@ active run, but raw/cooked state and richer process-group/job ownership do not
 exist. Interactive Node TUIs therefore cannot enter raw mode or receive literal
 ETX.
 
+Workbench still sends `stdinIsTTY: false` even for terminal commands.
+`childTerminalBootstrap` describes the output terminal. Carry input provenance
+through shell stages, redirections and inherited launches before distinguishing
+the terminal's zero read threshold from a pipe's 65,536. Preserve the
+[one-answer cases](../runtime-js/reference/child-stream-stdin/pause/README.md#terminal-input)
+without enabling raw mode or watch shortcuts on a pipe.
+
 ## Options or Next
 
 Keep the three ADR-0122 residuals together: (1) `setRawMode`/`isRaw` with one

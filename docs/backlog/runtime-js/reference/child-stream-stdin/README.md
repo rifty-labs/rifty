@@ -14,17 +14,19 @@ the child's exit code and signal. `timeout` marks a child still waiting after
 
 Every exact row on main stayed exact. Against b2bafd7f0, refusing inherited
 reads costs 11 exact same-realm rows. Three `unref` rows now match Node
-(data, empty and inherit), taking the total from 34 to 26. Both browser
-columns are unchanged. A paused data listener alone requests no bytes.
+(data, empty and inherit), taking the total from 34 to 26. The installed
+handle delivers iterator bytes before EOF in ten more browser cases.
+The exact totals are unchanged. A paused data listener alone requests
+no bytes.
 See [shared input](../../same-realm-child-process-object-shape.md#shared-input-in-a-same-realm-child)
 for the competing readers that a single-reader comparison misses.
 
 Byte delivery and event order are separate observations.
-For example, async iteration can publish end and close before the loop body.
+For example, a stream can close before the iterator reports completion.
 The table includes file inputs where the host supplies bytes over a pipe,
 the unsupported numeric fd launch and fd 0 reads in the same-realm fallback.
 
-The [pause table](pause/README.md) also checks 192 cases with different
+The [pause table](pause/README.md) also checks 336 cases with different
 pause times and subsequent reads, including writers that stay open.
 
 ## Reproduction

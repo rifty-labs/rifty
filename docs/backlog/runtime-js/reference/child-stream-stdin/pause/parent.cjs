@@ -1,8 +1,25 @@
 const { spawn } = require('node:child_process');
-const moments = ['now', 'microtask', 'tick', 'immediate', 'data', 'data-tick', 'readable', 'read2'];
+const moments = [
+  'io-immediate',
+  'timer-immediate',
+  'now',
+  'microtask',
+  'tick',
+  'immediate',
+  'data',
+  'data-tick',
+  'readable',
+  'read2',
+  'resume-m',
+  'resume-tm',
+  'resume-mtm',
+  'read2-m',
+  'read2-tm',
+  'read2-mtm',
+];
 function run(mode, moment, then) {
   return new Promise((resolve) => {
-    const c = spawn('node', ['probe.cjs', moment, then]);
+    const c = spawn('node', ['probe.cjs', moment, then, process.argv[3] || '']);
     let out = '';
     let err = '';
     let stopped = false;
@@ -42,9 +59,13 @@ function run(mode, moment, then) {
 }
 (async () => {
   for (const moment of moments) {
+    if (!process.argv[2] && moment.endsWith('-immediate')) continue;
     if (process.argv[2] && moment !== process.argv[2]) continue;
     for (const mode of ['open', 'open-data', 'closed']) {
-      for (const then of ['none', 'resume', 'read', 'iterate']) await run(mode, moment, then);
+      for (const then of ['none', 'resume', 'read', 'iterate']) {
+        if (process.argv[3] && (mode === 'open' || then === 'resume')) continue;
+        await run(mode, moment, then);
+      }
     }
   }
 })();

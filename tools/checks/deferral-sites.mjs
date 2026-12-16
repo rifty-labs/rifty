@@ -169,9 +169,9 @@ export const SITES = [
   },
   {
     file: 'packages/runtime-js/src/builtins/process-stdin-reader.ts',
-    site: 'stdin reads and pump',
+    site: 'stdin reads, pump and inherited input after readStop',
     node: 'the pool; a handle’s read',
-    gates: 7,
+    gates: 8,
     cells: {
       stdinData: "process.stdin.on('data', cb)",
       stdinEnd: "process.stdin.on('end', cb).resume()",

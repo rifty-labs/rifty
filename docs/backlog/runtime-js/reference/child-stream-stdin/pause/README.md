@@ -1,23 +1,73 @@
 # Pausing stdin with a writer still open
 
-[192 observations](results.tsv) on Linux Node 24.16.0, main a6af0e88f and
-#814. Each cell gives the exit status or `held`, then events in order.
-Byte values are hex. `data` and `iter` can observe the same chunk.
-`null` is a read that returned no chunk. A parent kills a child still
-alive 650 ms after its first output. A held reader is often correct.
-Node itself stayed alive in 33 of 96 cases.
+[336 observations](results.tsv) on Linux Node 24.16.0, main 3c00337aa and
+#814. Each cell gives exit status or `held`, then events in order. The table
+omits the initial `start` marker that starts the parent's 650 ms deadline.
+Byte values are hex. A data event and a read or iterator can observe the same
+chunk. `null` is a read that returned no chunk. Node stayed alive in 45 of 168
+cases per route.
 
 | Route | Exit or hold matches Node | Bytes and exit match | Entire cell matches |
 | --- | ---: | ---: | ---: |
-| Workbench Worker | 96/96 | 96/96 | 83/96 |
-| Same-realm child | 90/96 | 68/96 | 47/96 |
+| Workbench Worker | 164/168 | 158/168 | 148/168 |
+| Same-realm child | 159/168 | 116/168 | 83/168 |
 
-Main had no exact cells. No case that worked on main lost Node's bytes
-or exit behavior. The 13 Worker differences involve when a closed pipe
-reports pause, resume, EOF, close or iteration. All six same-realm exit
-differences involve an open writer with data. Three keep the child alive
-and three let it exit early. All six encountered TypeError on main.
-In-process reads can return buffered bytes immediately.
+The four Worker exit differences have a writer left open after sending
+`abc`. Node waits on a pipe. The Worker exits after a pause inside data,
+or with unread buffered bytes after `readable` followed by none, resume or
+read. The latter read returned null before the bytes arrived. A listener
+that drains stdin keeps it live. The six byte differences are the immediate
+cases below.
+
+Same-realm children still read buffered bytes synchronously. All nine exit
+differences have an open writer with data. Main reported a TypeError on
+all nine. Six now hold where Node exits and three exit where Node holds.
+
+## Immediate pause
+
+With queued bytes, Node delivered data before the immediate from the
+main script and from a timer. Inside an fs callback Node paused first.
+The Worker always paused first. See [phase order](../../../loop-phase-of-current-turn.md#stdin-and-an-immediate-pause).
+The six main-script cases are `open-data` and `closed` with none, read or
+iteration. Main delivered bytes in all six but threw on read and iteration.
+
+[42 follow-ups](origins.tsv) include two more origins and 18 checks of
+fd 0 after pause across all three origins. In each check the Worker read
+`616263` once from fd 0 and exited 0. Use `node parent.cjs io-immediate`
+or `timer-immediate` for the additional origins. Append `verify` for the
+descriptor check, also available for `immediate`.
+
+## Inherited input
+
+[12 handoffs](inherit.tsv) run the [browser fixture](../../../../../../tests/browser-unit/fixtures/stdin-ownership.cjs)
+as a file program. A middle child pauses before the first turn or upon
+receiving `P`, either in the data handler or on its next tick. A leaf
+inherits fd 0 via spawnSync or spawn. Its writer sends `abc` and stays open
+or ends. `code` is the leaf exit, `buffered` the middle child's remaining
+bytes and `exit` the middle exit. A null exit means the driver killed it at
+seven seconds. Main had no readableLength.
+
+On main and #814 every leaf got `abc` once and both processes exited 0.
+On Node a pause inside data allows a refill. With an open writer the middle
+could stay alive. In the asynchronous EOF case the middle buffered all
+three bytes before the leaf could read. The test checks the Workbench
+order with no duplicate or leftover bytes. A parent actively consuming
+alongside an async inheritor can still receive the same input as its child.
+
+## Terminal input
+
+The tables use pipes and redirects. A terminal has no equivalent of a
+preclosed writer, and Workbench advertises non-TTY stdin even for terminal
+commands. Test it separately with one answer, no EOF, and no second key.
+
+Linux Node 24.16.0 on a PTY exited in all nine runs (three per direct
+program, 3–6 ms after the answer). Workbench exited in all five cases on
+main and #814. The installed Duplex with a pipe threshold of 65,536 held
+all five after printing the answer. It now starts at zero as on a Node
+terminal. [Browser tests](../../../../../../tests/browser-unit/fs-stdio-fds.spec.ts)
+cover pause on first data, readline close on line or question, and the
+question inside sh and an inherited Node child. They also check that
+destroy leaves fd 0 usable and retained chunks have independent stores.
 
 ## Reproduction
 
@@ -34,8 +84,6 @@ substituted for `process.argv[2]`.
   callback and `data-tick` schedules it from there via `process.nextTick`.
   With no data neither callback fires.
 - `readable` and `read2` pause after listener registration and `read(2)`.
+- The suffixes `-m`, `-tm` and `-mtm` schedule one to three hops after
+  resume or read(2). Each `m` queues a microtask and `t` uses nextTick.
 - Follow pause with no action, resume, read or async iteration.
-
-The blocking tests cover pending resume, pause scheduled from a data
-handler and bytes waiting before a microtask pause or `read(2)` in
-`child_process-inherit-stdin.test.ts` and `same-realm-stdin-pause.case.ts`.

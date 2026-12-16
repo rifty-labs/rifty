@@ -1,3 +1,4 @@
 - Use Node 24.16.0’s stream and fs stream implementations in guest processes. Isolate same-realm child stream state and preserve accepted stdin bytes on cancellation.
 - Restore input after pausing before a read, share command stdin with fd 0, and release paused pipes even with a queued resume or refill. Nested pipe close runs in the parent.
 - Give ignored stdin EOF in same-realm children. Reading inherited stdin there raises `NotImplementedError` and leaves the parent's bytes untouched.
+- Let terminal prompts exit after one answer. Worker and SDK stdin start with a zero read threshold even on pipes, so paused readers and unread buffered input can release an open pipe earlier than Node.
