@@ -131,6 +131,8 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     proxy.on('request', route);
     const local = await listen(proxy);
     const publicOrigin = new URL(registryUpstream({})).origin;
+    const leftPage:string[]=[]
+    page.context().on('request',req=>{if(/\/(credentials|proxy|tls|lookup)$/.test(req.url()))leftPage.push(req.url())})
     await page.context().route(publicOrigin + '/**', (r) => r.abort());
     await page.context().route('**/npm-registry/**', (r) => {
       const path = r.request().url().split('/npm-registry/')[1];
@@ -146,6 +148,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       );
       expect.soft(actual[key], key).toEqual(row);
     }
+    expect(leftPage).toEqual([]);
     expect(hits).not.toContain('/credentials');
     expect(hits).not.toContain('/proxy');
     expect(hits).not.toContain('/followed');

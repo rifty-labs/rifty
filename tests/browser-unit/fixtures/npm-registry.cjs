@@ -3,7 +3,7 @@ const { Agent } = require('@npmcli/agent');
 const https = require('node:https');
 const [base, proxy] = process.argv.slice(2);
 const rows = {};
-const error = (e) => (e.body ? [e.code, e.body] : e.feature || e.message);
+const error = (e) => (e.body ? [e.code, e.body] : e.feature || e.message.replaceAll(base,'<origin>'));
 const cell = async (name, run) => {
   try {
     rows[name] = await run();
@@ -79,6 +79,31 @@ async function main() {
     await cell(protocol, () => call('/proxy', owner));
     owner.destroy();
   }
+  await cell('auth', () => call('/credentials', agent,{auth:'fixture'}))
+  await cell('mixed', () => call('/credentials', agent,{headers:{'NpM-OtP':'fixture'}}))
+  await cell('userinfo', () => new Promise((resolve,reject)=>{
+    https.get(base.replace('//','//fixture@')+'/credentials',{agent},r=>{r.resume();resolve(r.statusCode)}).on('error',reject)
+  }))
+  await cell('raw',()=>new Promise((resolve,reject)=>{
+    require('node:tls').connect(Number(proxy.split(':')[1]), '127.0.0.1',resolve).on('error',reject)
+  }))
+  for(const [key,value] of Object.entries({rejectUnauthorized:false,ca:'fixture',cert:'fixture',key:'fixture',servername:'elsewhere.invalid'})){
+    const owner=new Agent({[key]:value})
+    await cell(key,()=>call('/tls',owner))
+    owner.destroy()
+  }
+  const custom=new Agent({dns:{lookup:(_host,opts,cb)=>cb(null,...(opts.all?[[{address:'127.0.0.1',family:4}]]:['127.0.0.1',4]))}})
+  await cell('lookup',()=>call('/lookup',custom))
+  custom.destroy()
+  await cell('facts',()=>new Promise((resolve,reject)=>{
+    const facts=[]
+    https.get(base+'/facts',{agent},r=>{r.resume();resolve(facts)}).on('error',reject).on('socket',s=>{
+      s.on('secureConnect',()=>facts.push('secureConnect'))
+      for(const member of ['authorized','getPeerCertificate','getCipher']){
+        try{facts.push(member==='authorized'?s.authorized:!!s[member]())} catch(e){facts.push(error(e))}
+      }
+    })
+  }))
   agent.destroy();
   console.log('@@REG' + JSON.stringify(rows) + 'REG@@');
 }
