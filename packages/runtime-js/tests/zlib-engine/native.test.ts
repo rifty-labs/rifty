@@ -6,6 +6,7 @@
  * `reset` between writes. Only sequences Node's native CHECKs accept (they abort the process).
  */
 import { createHash } from 'node:crypto';
+import { runInNewContext } from 'node:vm';
 import zlib from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { ZlibEngine } from '../../src/zlib-engine/engine';
@@ -115,6 +116,112 @@ describe('product handle = Node native handle, direct calls', () => {
       return outs;
     });
     expect(r.port).toEqual(r.node);
+  });
+
+  it('an out resized between write() and its completion keeps the call’s offset, as Node', async () => {
+    const run = async (b: Binding) => {
+      const rows: Record<string, unknown> = {};
+      // 160 bytes at 32 of a 256-byte buffer; zlib fills 25 of them.
+      for (const [name, size] of [
+        ['shrunk into the window', 191],
+        ['shrunk into the written bytes', 40],
+        ['shrunk to the offset', 32],
+        ['shrunk below the offset', 16],
+        ['grown', 512],
+      ] as const) {
+        const ab = new ArrayBuffer(256, { maxByteLength: 512 });
+        const h = new b.Zlib(C.GZIP);
+        const state = new Uint32Array(2);
+        const events: unknown[] = [];
+        await new Promise<void>((resolve) => {
+          h.onerror = (...a) => {
+            events.push(a);
+            resolve();
+          };
+          h.init(15, -1, 8, 0, state, () => resolve(), undefined);
+          const out = new Uint8Array(ab, 32, 160);
+          h.write(C.Z_FINISH, Buffer.from('hello'), 0, 5, out, 0, out.length);
+          ab.resize(size);
+        });
+        h.close();
+        rows[name] = { events, state: [...state], ab: Buffer.from(ab).toString('hex') };
+      }
+      return rows;
+    };
+    const node = await run(native);
+    expect(await run(port)).toEqual(node);
+    // Resized to 0 the pages are gone: Node segfaults, the port writes nothing.
+    const gone = new ArrayBuffer(256, { maxByteLength: 512 });
+    const { h, state, events } = open(port, C.GZIP);
+    h.write(C.Z_FINISH, TEXT, 0, TEXT.length, new Uint8Array(gone), 0, 256);
+    gone.resize(0);
+    for (let i = 0; i < 2; i++) await new Promise((k) => setImmediate(k));
+    h.close();
+    expect([events, state[1], gone.byteLength]).toEqual([[], 0, 0]);
+    expect(node['shrunk into the window']).toMatchObject({ events: [], state: [135, 0] });
+  });
+
+  it('params() after the last out was resized writes at the same offset, as Node', () => {
+    const r = both((b) =>
+      [300, 34, 16, 512].map((size) => {
+        const { h, state, events } = open(b, C.DEFLATE);
+        const ab = new ArrayBuffer(256, { maxByteLength: 512 });
+        const out = new Uint8Array(ab, 32, 160);
+        h.writeSync(C.Z_NO_FLUSH, TEXT, 0, TEXT.length, out, 0, out.length);
+        ab.resize(size);
+        h.params(1, 1);
+        h.close();
+        return { events, state: [...state], ab: Buffer.from(ab).toString('hex') };
+      }),
+    );
+    expect(r.port).toEqual(r.node);
+  });
+
+  it('reads a caller’s views by their slots, as Node', () => {
+    const TypedArray = Object.getPrototypeOf(Uint8Array.prototype);
+    const patched: [object, PropertyKey][] = [
+      [TypedArray, 'byteOffset'],
+      [TypedArray, 'buffer'],
+      [ArrayBuffer.prototype, 'resizable'],
+      [Uint32Array, Symbol.hasInstance],
+    ];
+    const foreign = runInNewContext('new Uint32Array(2)') as Uint32Array;
+    const r = both((b) =>
+      patched.map(([target, key]) => {
+        const input = Buffer.from('hello');
+        const out = new Uint8Array(64);
+        const empty = new Uint8Array(0);
+        const saved = Object.getOwnPropertyDescriptor(target, key);
+        const fail = () => {
+          throw new Error(`patched ${String(key)}`);
+        };
+        const h = new b.Zlib(C.DEFLATE);
+        const errors: unknown[] = [];
+        h.onerror = (...a) => errors.push(a);
+        let thrown = '';
+        Object.defineProperty(
+          target,
+          key,
+          key === Symbol.hasInstance
+            ? { value: fail, configurable: true }
+            : { get: fail, configurable: true },
+        );
+        try {
+          h.init(15, -1, 8, 0, foreign, () => {}, input);
+          h.writeSync(C.Z_NO_FLUSH, input, 0, 5, empty, 0, 0);
+          h.writeSync(C.Z_FINISH, input, 0, 5, out, 0, 64);
+        } catch (e) {
+          thrown = (e as Error).message;
+        } finally {
+          if (saved) Object.defineProperty(target, key, saved);
+          else Reflect.deleteProperty(target, key);
+        }
+        h.close();
+        return { thrown, errors, state: [...foreign], out: Buffer.from(out).toString('hex') };
+      }),
+    );
+    expect(r.port).toEqual(r.node);
+    expect(r.node.map((row) => row.thrown)).toEqual(['', '', '', '']);
   });
 
   it('a second init() continues the same zlib stream, as Node', () => {

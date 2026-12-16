@@ -15,7 +15,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | One-shot result `Buffer` (async) | ✅ | A single chunk views its `chunkSize` store (16 KiB default). Multiple chunks use `Buffer.concat` (parity `zlib/pool-spend`). |
 | `crc32`, `constants`, `codes` | ✅ | Seeded CRC-32, read-only constants, non-enumerable legacy aliases and frozen codes. |
 | Async work | ⚠️ | Work holds the event loop through completion. Each chunk runs on the guest thread and completes in the next I/O turn. Long chunks block the realm and concurrent calls can finish in a different order from Node’s thread pool. A racing `params()` follows queued work except for a buffered `end(data)`. Compressed bytes can vary with this order. |
-| Caller buffers (ADR-0573 §1) | ⚠️ | Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts. |
+| Caller buffers (ADR-0573 §1) | ⚠️ | Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized input, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts. |
 | Brotli and zstd | ❌ | All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-brotli-zstd`. |
 
 ## Test Sources

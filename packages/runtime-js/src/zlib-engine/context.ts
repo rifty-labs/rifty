@@ -4,13 +4,19 @@
  * handle (`handle.ts`), over zlib.wasm (ADR-0573). Node's `CHECK`s and `UNREACHABLE`s abort the
  * process; here they throw.
  */
-import { byteLengthOf, nativeViewBytes } from '@riftydev/io/internal';
+import {
+  bufferOf,
+  byteLengthOf,
+  byteOffsetOf,
+  isResizable,
+  nativeViewBytes,
+} from '@riftydev/io/internal';
 import { WasmMemoryError, ZS, Z_STREAM_SIZE, type ZlibEngine } from './engine';
 
 const { Error, TypeError, Uint8Array, WeakRef } = globalThis;
 const { apply } = Reflect;
 const deref = WeakRef.prototype.deref;
-const { max } = Math;
+const { max, min } = Math;
 const { set, fill } = Uint8Array.prototype;
 
 const Z_NO_FLUSH = 0;
@@ -98,9 +104,8 @@ export function nodeBytes(view: ArrayBufferView): { bytes: Uint8Array; detached:
 }
 
 /** Buffer::Data is NULL for an empty fixed-length (or detached) buffer, not a resizable/growable one. */
-export function isNullData(buffer: ArrayBufferLike): boolean {
-  const b = buffer as ArrayBufferLike & { resizable?: boolean; growable?: boolean };
-  return byteLengthOf(new Uint8Array(b)) === 0 && !b.resizable && !b.growable;
+function isNullData(buffer: ArrayBufferLike): boolean {
+  return byteLengthOf(new Uint8Array(buffer)) === 0 && !isResizable(buffer);
 }
 
 /**
@@ -112,7 +117,25 @@ export function windowOf(view: ArrayBufferView, off: number, len: number, what: 
   const { bytes, detached } = nodeBytes(view);
   if (detached && off + len > 0) return null;
   check(off + len <= byteLengthOf(bytes), `${what} out of bounds`);
-  return new Uint8Array(bytes.buffer, bytes.byteOffset + off, len);
+  return new Uint8Array(bufferOf(bytes), byteOffsetOf(bytes) + off, len);
+}
+
+/** What C holds of `out` from the call on. A view's own offset and length follow a later resize. */
+export interface OutputMemory {
+  buffer: ArrayBufferLike;
+  offset: number;
+  length: number;
+  isNull: boolean;
+}
+
+export function outputMemory(bytes: Uint8Array): OutputMemory {
+  const buffer = bufferOf(bytes);
+  return {
+    buffer,
+    offset: byteOffsetOf(bytes),
+    length: byteLengthOf(bytes),
+    isNull: isNullData(buffer),
+  };
 }
 
 // A finalizer holds only wasm state. No process closure or caller-owned buffer.
@@ -237,14 +260,15 @@ export class ZlibContext {
       return 0;
     }
     const c = this.input;
-    const start = bytes.byteOffset;
+    const buffer = bufferOf(bytes);
+    const start = byteOffsetOf(bytes);
     const end = start + byteLengthOf(bytes);
-    if (this.memory.input !== 0 && c.buffer === bytes.buffer && start === c.next && end === c.end)
+    if (this.memory.input !== 0 && c.buffer === buffer && start === c.next && end === c.end)
       return this.memory.input + (start - c.start);
     const ptr = this.engine.copyIn(bytes);
     this.dropInput();
     this.memory.input = ptr;
-    this.input = { buffer: bytes.buffer, start, end, next: -1 };
+    this.input = { buffer, start, end, next: -1 };
     return ptr;
   }
 
@@ -259,38 +283,35 @@ export class ZlibContext {
       if (e instanceof TypeError) return; // transferred
       throw e;
     }
-    if (byteLengthOf(view) >= this.cursor + to - from)
-      apply(set, view, [this.engine.heap().subarray(from, to), this.cursor]);
+    // Resized since: C writes on past the buffer's new end, where no view reads.
+    const visible = min(to - from, byteLengthOf(view) - this.cursor);
+    if (visible > 0)
+      apply(set, view, [this.engine.heap().subarray(from, from + visible), this.cursor]);
     this.cursor += to - from;
   }
 
   /** SetBuffers + SetFlush + DoThreadPoolWork. Free the temporary output before returning. */
-  work(
-    flush: number,
-    inPtr: number,
-    inLen: number,
-    out: { view: Uint8Array; length: number; isNull: boolean },
-  ): CompressionError | null {
+  work(flush: number, inPtr: number, inLen: number, out: OutputMemory): CompressionError | null {
     this.stream();
     const e = this.engine;
-    // `out`'s length and null-ness are the call's: a view moved away since gets no bytes (declared).
+    // A buffer transferred away since the call gets no bytes (declared).
     const outPtr = out.isNull ? 0 : e.malloc(max(out.length, 1));
     try {
-      this.cursor = out.view.byteOffset;
+      this.cursor = out.offset;
       e.setU32(this.memory.strm + ZS.nextIn, inPtr);
       e.setU32(this.memory.strm + ZS.availIn, inLen);
       e.setU32(this.memory.strm + ZS.nextOut, outPtr);
       e.setU32(this.memory.strm + ZS.availOut, out.length);
       this.flush = flush;
       this.doThreadPoolWork();
-      this.copyOut(outPtr, out.view.buffer);
+      this.copyOut(outPtr, out.buffer);
       // Only a future deflateParams can write here. WeakRef pins its target
       // through the turn, so never create one for a finished stream.
       this.out =
         !out.isNull &&
         this.err !== Z_STREAM_END &&
         (this.mode === DEFLATE || this.mode === DEFLATERAW)
-          ? new WeakRef(out.view.buffer)
+          ? new WeakRef(out.buffer)
           : undefined;
     } finally {
       if (outPtr !== 0) e.free(outPtr);

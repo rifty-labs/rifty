@@ -86,6 +86,22 @@ export function jsViewBytes(view: ArrayBufferView): Uint8Array {
 
 /** A `Uint8Array`'s byte length (a replaced prototype getter unseen). */
 export const byteLengthOf = (bytes: Uint8Array): number => read(taByteLength, bytes) as number;
+export const byteOffsetOf = (bytes: Uint8Array): number => read(taByteOffset, bytes) as number;
+export const bufferOf = (bytes: Uint8Array): ArrayBufferLike =>
+  read(taBuffer, bytes) as ArrayBufferLike;
+
+// Absent before Chromium 111.
+const abResizable = getter(ArrayBuffer.prototype, 'resizable') as typeof taTag | undefined;
+const sabGrowable = (
+  typeof SharedArrayBuffer === 'function'
+    ? getter(SharedArrayBuffer.prototype, 'growable')
+    : undefined
+) as typeof taTag | undefined;
+/** A resizable `ArrayBuffer` or a growable `SharedArrayBuffer`. */
+export const isResizable = (buffer: ArrayBufferLike): boolean => {
+  const get = brands(abByteLength, buffer) ? abResizable : sabGrowable;
+  return get !== undefined && read(get, buffer) === true;
+};
 
 /** A copy the caller owns (the constructor as at load: no species, no patched `slice`). */
 export function copyBytes(bytes: Uint8Array): Uint8Array {

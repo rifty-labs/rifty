@@ -1,4 +1,4 @@
-import { byteLengthOf } from '@riftydev/io/internal';
+import { bufferOf, byteLengthOf, isUint32Array } from '@riftydev/io/internal';
 import {
   type Allocation,
   type CompressionError,
@@ -12,8 +12,8 @@ import {
   guarded,
   i32,
   isError,
-  isNullData,
   nodeBytes,
+  outputMemory,
   u32,
   windowOf,
 } from './context';
@@ -137,7 +137,7 @@ export function createZlibBinding(
         const ml = u32(args[2]);
         const st = u32(args[3]);
         const { 4: writeResult, 5: writeCallback, 6: dictionary } = args;
-        check(writeResult instanceof Uint32Array, 'writeResult');
+        check(isUint32Array(writeResult), 'writeResult');
         const result = nodeBytes(writeResult).bytes;
         check(byteLengthOf(result) >= 8, 'writeResult'); // CHECK_GE(Length(), 2); detached: length 0
         check(typeof writeCallback === 'function', 'writeCallback');
@@ -145,7 +145,7 @@ export function createZlibBinding(
           ? new Uint8Array(nodeBytes(dictionary).bytes)
           : new Uint8Array(0);
         // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
-        this.#writeResult = new Uint32Array(result.buffer, 0, 2);
+        this.#writeResult = new Uint32Array(bufferOf(result), 0, 2);
         this.#writeCallback = writeCallback;
         // A second init() re-reads the options into the same context: the zlib stream continues.
         if (this.#ctx === null) {
@@ -192,7 +192,6 @@ export function createZlibBinding(
         check(isView(out), 'output is not a buffer');
         const outWindow = windowOf(out, u32(outOff), u32(outLen), 'output');
         detached ||= outWindow === null;
-        const outView = outWindow ?? new Uint8Array(0);
 
         check(this.#ctx !== null, 'write before init');
         check(!this.#closed, 'already finalized');
@@ -203,11 +202,7 @@ export function createZlibBinding(
         // Taken now, for both forms (memory model, ZlibContext): the input and `out`'s geometry.
         const inPtr = detached ? DETACHED_ERROR : guarded(() => ctx.snapshot(inView));
         const inBytes = inView === null ? 0 : byteLengthOf(inView);
-        const outAt = {
-          view: outView,
-          length: byteLengthOf(outView),
-          isNull: isNullData(outView.buffer),
-        };
+        const outAt = outputMemory(outWindow ?? new Uint8Array(0));
         let worked = false;
         // The binding reads offsets at completion. A concurrent params() can
         // have flushed another block into this write's output in the meantime.

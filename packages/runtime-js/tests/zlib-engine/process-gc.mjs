@@ -42,8 +42,11 @@ writeFileSync(
   }
 `,
 );
+// A parent may keep its ChildProcess handles: they must not keep the children's state.
+globalThis.handles = [];
 async function run(mode) {
   const child = spawn('node', ['/child.cjs', mode]);
+  globalThis.handles.push(child);
   let out = '';
   child.stdout.on('data', (b) => {
     out += b;

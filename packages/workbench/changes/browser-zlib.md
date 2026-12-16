@@ -1,1 +1,1 @@
-- Guest programs can extract npm tarballs with tar and minizlib on the Workbench and no-COI hosts. The SDK cancels outstanding zlib work at process exit.
+- Guest programs can extract npm tarballs with tar and minizlib on the Workbench. The SDK cancels outstanding zlib work at process exit.
