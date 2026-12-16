@@ -261,7 +261,7 @@ export function isSymbolDisposePolyfillInstall(
 function isStreamAbortAny(node, { file, origin, inputs, seen, parents, immutableBinding }) {
   const input = 'packages/io/src/streams/node/generated/node-streams.js';
   const mapped = origin
-    ? origin.source.endsWith('/' + input) ||
+    ? origin.source.endsWith(`/${input}`) ||
       origin.source === input ||
       (file.startsWith('packages/io/dist/') &&
         origin.source.endsWith('/src/streams/node/generated/node-streams.js'))

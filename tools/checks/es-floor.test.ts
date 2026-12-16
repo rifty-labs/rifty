@@ -900,8 +900,8 @@ it('distinguishes the stream operator’s private AbortSignal from an unguarded 
     source.replace('require2("', 'load("'),
     source.replace('internal/streams/operators', 'other'),
     source.replace('options?.signal', 'other'),
-    source.replace('const signal', 'const extra = ' + read + '; const signal'),
-    source + ';' + read,
+    source.replace('const signal', `const extra = ${read}; const signal`),
+    `${source};${read}`,
   ])
     expect(check(code).join('\n')).toContain('AbortSignal.any');
   expect(check(source, []).join('\n')).toContain('AbortSignal.any');
