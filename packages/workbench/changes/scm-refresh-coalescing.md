@@ -1,0 +1,1 @@
+- The Workbench Git panel groups automatic refreshes during bursts of file writes. An idle edit still triggers an immediate full refresh. Explicit operations and close drain pending updates.

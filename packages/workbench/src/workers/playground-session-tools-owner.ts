@@ -164,6 +164,8 @@ export async function createOwnerPlaygroundSessionTools(
   let scmDirty: string[] | 'all' | null = null;
   let publishedScmSignature = scmSnapshotSignature(initialScmSnapshot);
   let automaticRefreshQueued = false;
+  let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+  let nextRefreshAt = 0;
   let invariantFailure: Error | null = null;
 
   const revision = () =>
@@ -259,7 +261,8 @@ export async function createOwnerPlaygroundSessionTools(
 
   /** Refresh only when a dirty path can change the answer. */
   const refreshPublishedRevisions = async (): Promise<void> => {
-    if (!accepting || scmDirty === null) return;
+    if (scmDirty === null) return;
+    let started = 0;
     const failure = await readScmConsistent(async () => {
       const dirty = scmDirty;
       scmDirty = null;
@@ -269,18 +272,32 @@ export async function createOwnerPlaygroundSessionTools(
       } catch {
         // An unreadable prune fact proves nothing: the refresh reports the failure.
       }
+      started = performance.now();
       return refreshInRead();
     });
     if (failure === undefined) return;
-    if (failure !== null) {
-      publishDegradedScm(failure);
-      return;
-    }
-    settleSuccessfulRefresh(false);
+    if (failure !== null) publishDegradedScm(failure);
+    else settleSuccessfulRefresh(false);
+    // Include publication. Later writes join the same deadline, never extend it.
+    const finished = performance.now();
+    nextRefreshAt = finished + Math.min(500, 8 * (finished - started));
   };
 
-  const queueAutomaticRefresh = (): void => {
-    if (!accepting || automaticRefreshQueued) return;
+  const queueAutomaticRefresh = (immediate = false): void => {
+    if (!accepting || automaticRefreshQueued || scmDirty === null) return;
+    if (refreshTimer !== undefined) {
+      if (!immediate) return;
+      clearTimeout(refreshTimer);
+      refreshTimer = undefined;
+    }
+    const delay = nextRefreshAt - performance.now();
+    if (!immediate && delay > 0) {
+      refreshTimer = setTimeout(() => {
+        refreshTimer = undefined;
+        queueAutomaticRefresh(true);
+      }, Math.ceil(delay));
+      return;
+    }
     automaticRefreshQueued = true;
     const operation = tail.then(refreshPublishedRevisions);
     tail = operation.then(
@@ -299,8 +316,11 @@ export async function createOwnerPlaygroundSessionTools(
     if (!accepting || reach?.length === 0) return;
     const candidates = scmRefreshFailure !== null ? 'all' : scmReach.candidates(reach);
     if (candidates !== 'all' && candidates.length === 0) return;
-    scmDirty =
-      candidates === 'all' || scmDirty === 'all' ? 'all' : [...(scmDirty ?? []), ...candidates];
+    if (candidates === 'all') scmDirty = 'all';
+    else if (scmDirty !== 'all') {
+      scmDirty ??= [];
+      for (const path of candidates) scmDirty.push(path);
+    }
     queueAutomaticRefresh();
   };
 
@@ -413,9 +433,10 @@ export async function createOwnerPlaygroundSessionTools(
   const beginClose = (prior: Promise<void>): Promise<void> => {
     if (closePromise !== null) return closePromise;
     accepting = false;
+    clearTimeout(refreshTimer);
     closePromise = (async () => {
       const failures: unknown[] = [];
-      if (invariantFailure !== null) failures.push(invariantFailure);
+
       try {
         unsubscribeProjectPublications();
       } catch (error) {
@@ -423,6 +444,8 @@ export async function createOwnerPlaygroundSessionTools(
       }
       try {
         await prior;
+        if (invariantFailure !== null) failures.push(invariantFailure);
+        else await refreshPublishedRevisions();
       } catch (error) {
         failures.push(error);
       }
@@ -487,6 +510,8 @@ export async function createOwnerPlaygroundSessionTools(
       return response;
     }
 
+    // A pending publication keeps its place ahead of explicit requests.
+    queueAutomaticRefresh(true);
     const operation = tail.then(() => respond(frame.requestId, requestedOperation));
     tail = operation.catch(() => {});
     return operation;
