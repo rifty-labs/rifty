@@ -1,7 +1,16 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError, basename, joinPath } from '@riftydev/vfs';
+import { type FsSync, VfsError, isAbsolute } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
-import { commandFileSystem, guardOperands, operandPath, strerror } from './_shared.ts';
+import {
+  commandFileSystem,
+  guardOperands,
+  lstatOrNull,
+  operandVfsError,
+  runEachItem,
+  sameEntry,
+  strerror,
+  transferOperands,
+} from './_shared.ts';
 
 interface Opts {
   noClobber: boolean; // -n
@@ -105,7 +114,7 @@ function moveToNothing(
   return 1;
 }
 
-/** One src→dst move honoring -n/-v. Returns 0 on success/skip, 1 on VfsError. */
+/** One src→dst move honoring -v. Returns 0 on success, 1 on VfsError. */
 function move(
   srcAbs: string,
   dstAbs: string,
@@ -113,7 +122,6 @@ function move(
   ctx: Parameters<ShellCommand>[1],
 ): number {
   const fs = commandFileSystem(ctx);
-  if (opts.noClobber && fs.existsSync(dstAbs)) return 0; // skip silently (GNU -n)
   try {
     try {
       fs.renameSync(srcAbs, dstAbs);
@@ -155,43 +163,76 @@ export const mv: ShellCommand = async (args, ctx) => {
     return 1;
   }
   const fs = commandFileSystem(ctx);
-  // Guarded by `operands.length < 2` above; assert through noUncheckedIndexedAccess.
-  const dst = operands[operands.length - 1] as string;
-  const sources = operands.slice(0, -1);
-  const dstAbs = operandPath(ctx.cwd, dst);
-  const dstIsDir =
-    typeof dstAbs === 'string' && fs.existsSync(dstAbs) && fs.statSync(dstAbs).isDirectory;
-
-  if (sources.length > 1 && !dstIsDir) {
-    ctx.stderr.write(`mv: target '${dst}' is not a directory\n`);
+  const moves = transferOperands(fs, ctx.cwd, operands, 'mv');
+  if (!moves) {
+    ctx.stderr.write(`mv: target '${operands.at(-1)}' is not a directory\n`);
     return 1;
   }
-  const moves = sources.map((source) => {
-    const sourcePath = operandPath(ctx.cwd, source);
-    const targetPath =
-      dstIsDir && typeof dstAbs === 'string' && typeof sourcePath === 'string'
-        ? joinPath(dstAbs, basename(sourcePath))
-        : dstAbs;
-    return { source, sourcePath, targetPath };
-  });
-  return await guardOperands(
-    ctx.mutationGuard,
-    moves.flatMap(({ sourcePath, targetPath }) =>
-      typeof sourcePath === 'string' && typeof targetPath === 'string'
-        ? [{ kind: 'rename' as const, sourcePath, targetPath }]
-        : [],
-    ),
-    () => {
-      let exit = 0;
-      for (const { source, sourcePath, targetPath } of moves) {
+
+  const containsCwd = (dir: string) => moves.base === dir || moves.base.startsWith(`${dir}/`);
+  const planOne = (item: ReturnType<typeof moves.item>) => {
+    const { source, sourcePath, targetPath, targetDisplay } = item;
+    if (sourcePath instanceof VfsError || targetPath instanceof VfsError) {
+      return { kind: 'move' as const, intent: null };
+    }
+    const srcStat = lstatOrNull(fs, sourcePath);
+    if (srcStat === null) return { kind: 'move' as const, intent: null };
+    const dstStat = lstatOrNull(fs, targetPath);
+    if (opts.noClobber && dstStat !== null) {
+      return { kind: 'error' as const, message: `mv: not replacing '${targetDisplay}'\n` };
+    }
+    if (sameEntry(fs, sourcePath, targetPath, srcStat, dstStat, 'mv')) {
+      return {
+        kind: 'error' as const,
+        message: `mv: '${source}' and '${targetDisplay}' are the same file\n`,
+      };
+    }
+    if (item.name === '.' || item.name === '..') {
+      const message =
+        dstStat && !dstStat.isDirectory
+          ? `mv: cannot overwrite non-directory '${targetDisplay}' with directory '${source}'\n`
+          : `mv: cannot move '${source}' to '${targetDisplay}': Device or resource busy\n`;
+      return { kind: 'error' as const, message };
+    }
+    return {
+      kind: 'move' as const,
+      movesCwd:
+        srcStat.isDirectory &&
+        moves.sources.length > 1 &&
+        (containsCwd(targetPath) || containsCwd(fs.canonical(sourcePath, false))),
+      intent: { kind: 'rename' as const, sourcePath, targetPath },
+    };
+  };
+
+  // No directory handle survives a move. Never guess a new base for relative operands.
+  let movedCwd = false;
+  return runEachItem(
+    moves.sources,
+    (operand) => {
+      if (movedCwd && !isAbsolute(operand)) {
+        ctx.stderr.write(`mv: '${operand}': Not implemented: shell.mv.moved-cwd\n`);
+        return 1;
+      }
+      const item = moves.item(operand);
+      const pre = planOne(item);
+      const intents = pre.kind === 'move' && pre.intent ? [pre.intent] : [];
+      return guardOperands(ctx.mutationGuard, intents, () => {
+        const entry = intents.length && ctx.mutationGuard ? planOne(item) : pre;
+        if (entry.kind === 'error') {
+          ctx.stderr.write(entry.message);
+          return 1;
+        }
+        const { source, sourcePath, targetPath } = item;
         if (sourcePath instanceof VfsError) {
           ctx.stderr.write(`mv: cannot stat '': ${strerror(sourcePath)}\n`);
-          exit = 1;
-        } else if (targetPath instanceof VfsError) {
-          exit = moveToNothing(source, sourcePath, opts, ctx);
-        } else if (move(sourcePath, targetPath, opts, ctx) !== 0) exit = 1;
-      }
-      return exit;
+          return 1;
+        }
+        if (targetPath instanceof VfsError) return moveToNothing(source, sourcePath, opts, ctx);
+        const status = move(sourcePath, targetPath, opts, ctx);
+        if (status === 0 && entry.movesCwd) movedCwd = true;
+        return status;
+      });
     },
+    operandVfsError('mv', ctx.stderr),
   );
 };

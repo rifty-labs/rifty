@@ -4,6 +4,7 @@
  */
 
 import {
+  type FsStat,
   type FsSync,
   VfsError,
   type VfsMutationGuard,
@@ -12,7 +13,7 @@ import {
   isAbsolute,
   syncMirror,
 } from '@riftydev/vfs';
-import { type LinkResolvingFsSync, linkView, walkPath } from '@riftydev/vfs/internal';
+import { type LinkResolvingFsSync, askedPath, linkView, walkPath } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 
 /**
@@ -110,15 +111,110 @@ export async function readAllStdin(ctx: { stdin?: StdinReader }): Promise<Uint8A
 export const isWalkErrno = (e: unknown): e is VfsError =>
   e instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES'].includes(e.code);
 
-/** An entry at `path`, a final link not followed (lstat(2)); a failed walk is no entry. */
-export function present(fs: Pick<FsSync, 'lstatSync'>, path: string): boolean {
+/** `lstat(2)` without following a final link; a failed walk is `null`. */
+export function lstatOrNull(fs: Pick<FsSync, 'lstatSync'>, path: string): FsStat | null {
   try {
-    fs.lstatSync(path);
-    return true;
+    return fs.lstatSync(path);
   } catch (error) {
-    if (isWalkErrno(error)) return false;
+    if (isWalkErrno(error)) return null;
     throw error;
   }
+}
+
+/** An entry at `path`, a final link not followed (lstat(2)); a failed walk is no entry. */
+export const present = (fs: Pick<FsSync, 'lstatSync'>, path: string): boolean =>
+  lstatOrNull(fs, path) !== null;
+
+export function childName(parent: string, name: string): string {
+  return parent.endsWith('/') ? parent + name : `${parent}/${name}`;
+}
+
+function canonicalOrNull(fs: LinkResolvingFsSync, path: string, follow: boolean): string | null {
+  try {
+    return fs.canonical(path, follow);
+  } catch (error) {
+    if (isWalkErrno(error)) return null;
+    throw error;
+  }
+}
+
+/**
+ * Anchor the implicit cwd and directory target once. Earlier operands can replace links in
+ * either spelling. Explicit source components still walk the live tree on each operand.
+ */
+export function transferOperands(
+  fs: LinkResolvingFsSync,
+  cwd: string,
+  operands: string[],
+  command: 'cp' | 'mv',
+) {
+  const dest = operands[operands.length - 1] as string;
+  // A stale cwd must still allow absolute operands and per-source walk errors.
+  const base = operands.some((p) => p !== '' && !isAbsolute(p))
+    ? (canonicalOrNull(fs, cwd, true) ?? cwd)
+    : cwd;
+  const target = operandPath(base, dest);
+  const dir =
+    typeof target === 'string' && fs.statSyncOrNull(target)?.isDirectory
+      ? fs.realpathSync(target)
+      : null;
+  if (operands.length > 2 && dir === null) return null;
+  const item = (source: string) => {
+    // GNU cp copies the contents of . and .. into DIR. mv retains the final name.
+    const asked = source === '' ? null : askedPath(source, base);
+    const sourcePath = asked?.entry ?? new VfsError('ENOENT', source);
+    const name = asked?.name;
+    const leaf = command === 'cp' && name === '..' ? '.' : name;
+    const targetPath = dir !== null && leaf ? resolve(dir, leaf) : (dir ?? target);
+    const targetDisplay = dir !== null && leaf ? childName(dest, leaf) : dest;
+    return { source, sourcePath, targetPath, targetDisplay, name };
+  };
+  return { base, sources: operands.slice(0, -1), item };
+}
+
+/** Run each item in order; `onError` reports item-scoped errors (rethrows all else) and continues. */
+export async function runEachItem<T>(
+  items: readonly T[],
+  run: (item: T) => number | Promise<number>,
+  onError: (error: unknown) => void,
+): Promise<number> {
+  let exit = 0;
+  for (const item of items) {
+    try {
+      const result = run(item);
+      if ((typeof result === 'number' ? result : await result) !== 0) exit = 1;
+    } catch (error) {
+      onError(error);
+      exit = 1;
+    }
+  }
+  return exit;
+}
+
+/** Report a per-operand `VfsError` (including namespace mount-guard refusals); rethrow all else. */
+export const operandVfsError =
+  (cmd: string, stderr: { write(s: string): void }) =>
+  (error: unknown): void => {
+    if (!(error instanceof VfsError)) throw error;
+    stderr.write(`${cmd}: ${error.message}\n`);
+  };
+
+/** GNU compares entries for rename/link copies, referents for ordinary copies. */
+export function sameEntry(
+  fs: LinkResolvingFsSync,
+  src: string,
+  dst: string,
+  st: FsStat,
+  existing: FsStat | null,
+  command: 'cp' | 'mv',
+): boolean {
+  if (!existing) return false;
+  const follow = command === 'cp' && !st.isSymbolicLink;
+  const target = canonicalOrNull(fs, dst, follow);
+  if (target === null) return false;
+  if (canonicalOrNull(fs, src, follow) === target) return true;
+  // Replacing a link's own target with that link would lose the target.
+  return st.isSymbolicLink === true && canonicalOrNull(fs, src, true) === target;
 }
 
 /**

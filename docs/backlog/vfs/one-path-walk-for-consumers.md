@@ -3,7 +3,7 @@ area: vfs
 status: draft
 title: The shell's commands acting on a name on the vfs link view's syscall operations (`create`, `unlink`, `rmdir`, `rename`, `lookup`)
 created: 2026-12-09
-why: "vfs states each syscall's answers on an `AskedPath` once (PR vfs-syscall-operations: `node:fs` and the sandbox on them); the shell still cuts paths with `walkPath` and drops the demand a trailing `/` or final `.` makes — shell `rm f/` deletes `f`, `echo x > dangling/` creates the target (156 of 456 cells declared)"
+why: "vfs states each syscall's answers on an `AskedPath` once (PR vfs-syscall-operations: `node:fs` and the sandbox on them); the shell still cuts paths with `walkPath` and drops the demand a trailing `/` or final `.` makes — shell `rm f/` deletes `f`, `echo x > dangling/` creates the target (138 of 456 cells declared)"
 sources: [PR-733, PR-757, PR-vfs-syscall-operations, ADR-0596]
 code: [packages/vfs/src/links.ts, packages/vfs/src/path.ts, packages/shell/src/shell.ts, packages/shell/src/commands/_shared.ts, packages/shell/src/commands/rm.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/cp.ts, packages/shell/src/commands/touch.ts, packages/shell/src/commands/ls.ts, packages/shell/src/commands/realpath.ts, packages/shell/src/command-resolver.ts, packages/shell/src/commands/env.ts, packages/shell/src/executable-file.ts, packages/runtime-js/src/internal/node-entry-path.ts]
 ---
@@ -35,19 +35,19 @@ path for a missing name: 18 of its 24 declared cells turn with it.
 
 | Consumer | Cells | Row |
 |---|---|---|
-| shell commands acting on the name: `>` 24, `>>` 24, `touch` 12, `rm` 11, `rm -r` 14, `mv` from 21 / to 15, `cp` from 6 / to 15, `ls` 8, `realpath` 6 | 156 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) |
+| shell commands acting on the name: `>` 24, `>>` 24, `touch` 12, `rm` 11, `rm -r` 14, `mv` from 7 / to 15, `cp` from 2 / to 15, `ls` 8, `realpath` 6 | 138 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) |
 | Additional redirects through links to `f/` or `ghost/` (`>`, `>>`) | 8 / 12 | `LINK_BODY_REDIRECTS` in the same test. The four `L/.` rows already match bash. |
 | `cpSync(dir, '', {recursive})`: Node's native cp takes the empty dest as libstdc++ (`EINVAL`, `cp`); rifty the walk's `ENOENT` (`copyfile`) — cp's own algebra | 1 | `tools/node-parity-runner/cases/fs/cp-empty-dest-declared.test.ts` |
 
-Of the shell's 156: 117 succeed where bash refuses (the demand dropped), 34 refuse with another
+Of the shell's 138: 90 succeed where bash refuses (the demand dropped), 43 refuse with another
 error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpath dangling/`,
 `realpath nothere/`) fail where bash prints the path. Compat ⚠️: `docs/public/compat/shell.md`.
 
-### A final `.`/`..` operand (measured, not yet a test)
+### A final `.`/`..` operand (original measurements)
 
 `node:fs` answers as Node v24.16.0 for every operation × `. ./ .. ../ d/. d/./ d/.. d/../`
 (`tools/node-parity-runner/cases/fs/dot-operands.case.ts`, 72 cells; Node's on main too). The shell
-against bash 5.2.21/coreutils 9.4, cwd `c` holding `d/` and `f` (scratch, 104 cells: `mv`/`rmdir`/
+against bash 5.2.21/coreutils 9.4, cwd `c` holding `d/` and `f` (scratch before #773, 104 cells: `mv`/`rmdir`/
 `rm`/`rm -r`/`rm -rf`/`>`/`touch`/`mkdir`/`ln -s`/`ln`/`cp`): 54 differ —
 - `mv X x`, X a dot shape (8): bash `EBUSY`; rifty `EINVAL` (`.`, `./`), no strerror (`..` shapes),
   and `mv d/. x` / `mv d/./ x` move `d` to `x` — `rename`'s rule, the unit's;
@@ -93,6 +93,16 @@ Linux Node v24.16.0 and guest recursive `mkdirSync` create `new` in all three ca
 report `EEXIST` only for `file`. GNU behavior unmeasured. These callers bypass the sandbox
 parent walk. Cover them when moving shell directory creation onto the view's operations.
 
+### Workbench shell intent paths across mounts
+
+Also on main bc3d91f4a. In the project terminal namespace, link `/tmp/p` to
+`/home/project`. With a private `/tmp/f`, `cp /tmp/f /tmp/p/new` creates a project
+file but emits no project intent. Likewise `mv /tmp/p/new /tmp/out` and a plain
+copy through a file link under `/tmp` pointing into the project. `guestPhysical`
+takes `..` physically but `projectIntent` can still see the link's mount.
+Owner: Workbench namespace. Distinct from a linked child discovered inside
+a recursive copy (`shell/recursive-copy-linked-child`).
+
 ### Other consumers that still cut a path (none measured)
 
 - shell program lookups with a `/` in the name: `command-resolver.ts` (registered-program
@@ -135,18 +145,12 @@ parent walk. Cover them when moving shell directory creation onto the view's ope
 - A realm view's error through a link whose target ends in `/` names the store path with its `/.`
   (`realpath`/`readdir`/`writeFile` of `/p/lf`, `lf → /home/project/f/`: `ENOTDIR: /p/f/.`), owner
   side only (`node:fs` names the guest's path).
-- The view's `rename` refuses a final `.` or `..` with `EBUSY`. Shell `mv` still calls the
-  string-based `renameSync` after `walkPath`. Measured live (coreutils
-  9.4, `LC_ALL=C`, cwd `/t` holding `d/ d/g="g" f="f" l@f`):
-  - `mv . ../x`: GNU exit 1 `mv: cannot move '.' to '../x': Device or resource busy` (unchanged);
-    rifty exit 0, moves `/t` to `/x` (cwd `GONE`).
-  - `mv .. x`: GNU exit 1 `mv: cannot move '..' to 'x': Device or resource busy`; rifty exit 1
-    `mv: cannot move '/t/..' to '/t/x': EBUSY`.
-  - `mv d/. x`: GNU exit 1 `mv: cannot move 'd/.' to 'x': Device or resource busy` (unchanged);
-    rifty exit 0, moves `d` to `x`.
-  - `mv . x`: GNU exit 1 `mv: cannot move '.' to 'x': Device or resource busy`; rifty exit 1
-    `mv: cannot move '/t' to '/t/x': Invalid argument`.
-  Declared cells (`MV_DOT`): `packages/shell/tests/empty-operand-declared.test.ts`.
+- #773 preserves final `.` and `..` source names in `cp` and `mv`. Bare trailing slashes
+  still lose data (GNU coreutils 9.4, `LC_ALL=C`, same on main and #773).
+  - `cp -r ld/ f` (`ld@d`, `f="f"`): GNU exit 1 (`f` kept); rifty exit 0, replaces `f` with `f@d` (`"f"` lost).
+  - `mv ld/ f` (`ld@d`, `f="f"`): GNU exit 1 (`f` and `ld` kept); rifty exit 0, replaces `f` with `f@d` and removes `ld` (`"f"` lost).
+  - Nested-jail dir-symlink dimension (`pself/` `@.`, `pparent/` `@..`, `psib/` `@sibdir` × `f`, `q/pself`, `d` under `cp -r` / `mv`): 18 cells differ (14 data-losing where rifty overwrites `f`/`q/pself` or moves the symlink away while GNU refuses).
+  Declared `DATA-LOSS` rows: `packages/shell/tests/cp-mv-same-entry-declared.test.ts`.
 
 Direction: the unit, then each shell member on it, cutting nothing; `walkPath` then has no user
 left and goes.
