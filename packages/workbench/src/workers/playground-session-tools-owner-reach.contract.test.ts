@@ -29,7 +29,7 @@ const BURST = 100;
 
 type Session = Awaited<ReturnType<typeof session>>;
 
-async function session(backing: MemoryFsSync = new MemoryFsSync()) {
+async function session(backing: MemoryFsSync = new MemoryFsSync(), onSnapshot?: () => void) {
   const vfs = new SyncMirrorVfs();
   const owner = createOwnerVfsAuthorityComposition(backing, {
     ownerEpoch: 'session-tools-reach-owner',
@@ -112,6 +112,7 @@ async function session(backing: MemoryFsSync = new MemoryFsSync()) {
     },
     send(frame) {
       frames.push(structuredClone(frame));
+      if (frame.type === 'workbench:playground-session-tools-scm-snapshot') onSnapshot?.();
       return undefined;
     },
     fatal: (error) => failures.push(error),
@@ -192,6 +193,7 @@ async function session(backing: MemoryFsSync = new MemoryFsSync()) {
     ).toEqual(truth.type === 'scm:snapshot' ? truth.snapshot : truth);
   };
   return {
+    service,
     owner,
     links,
     git,
@@ -413,6 +415,82 @@ describe('owner-resident SCM reaction reach: a link inside the git dir', () => {
 });
 
 describe('owner-resident SCM reaction reach: concurrency', () => {
+  it('coalesces visible writes, makes progress mid-burst and catches up without a request', async () => {
+    const s = await session();
+    // Even if a slow first read earns the maximum pause, keep writing past it.
+    const deadline = performance.now() + 1_500;
+    do {
+      await s.burst(ROOT, 'visible');
+    } while (s.refreshes() < 2 && performance.now() < deadline);
+    expect(s.refreshes()).toBeGreaterThan(1);
+    await vi.waitFor(() => expect(s.lastAutomatic()?.snapshot.changes).toHaveLength(BURST));
+    expect(s.refreshes()).toBeLessThan(BURST / 2);
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: lost-update. A revision lands after the read took its dirty paths.
+  it('picks up a write during snapshot delivery without another request', async () => {
+    const s = await session(undefined, () => {
+      if (s.refreshes() !== 0) return;
+      s.write(`${ROOT}/second`, 'b');
+      s.projectVfs.publishSnapshot();
+    });
+    s.write(`${ROOT}/first`, 'a');
+    await vi.waitFor(() => expect(s.lastAutomatic()?.snapshot.changes).toHaveLength(2));
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: stale-derived-state. A failed batch keeps the previous answer until recovery.
+  it('degrades mid-burst and recovers the whole batch on the next write', async () => {
+    const backing = new IndexReadFault();
+    const s = await session(backing);
+    s.write(`${ROOT}/first`, 'a');
+    await s.quiesce();
+    const before = s.lastAutomatic();
+    backing.failing = true;
+    for (const name of ['second', 'third']) {
+      s.write(`${ROOT}/${name}`, name);
+      s.projectVfs.publishSnapshot();
+    }
+    await vi.waitFor(() =>
+      expect(s.frames.at(-1)).toMatchObject({
+        health: { status: 'degraded', error: { message: INDEX_FAULT } },
+      }),
+    );
+    expect(s.lastAutomatic()).toBe(before);
+    backing.failing = false;
+    s.write(`${PRIVATE}/retry`, 'outside');
+    await vi.waitFor(() =>
+      expect(s.frames.at(-1)).toMatchObject({ health: { status: 'healthy' } }),
+    );
+    expect(s.lastAutomatic()?.snapshot.changes).toHaveLength(3);
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
+  // Fault class: stale-derived-state. Revert the edit before opening its diff.
+  it('rejects a stale diff even while the automatic update is pending', async () => {
+    const s = await session();
+    s.write(`${ROOT}/src/main.ts`, 'edited');
+    await s.quiesce();
+    const change = s.lastAutomatic()?.snapshot.changes[0];
+    if (!change) throw new Error('missing edit');
+    s.write(`${ROOT}/src/main.ts`, 'export const value = 1;\n');
+    s.projectVfs.publishSnapshot();
+    await s.service.handle({
+      type: 'workbench:playground-session-tools-request',
+      requestId: 'diff',
+      operation: { type: 'scm:diff', change },
+    });
+    expect(s.frames.at(-1)).toMatchObject({
+      requestId: 'diff',
+      response: { ok: false, error: { message: 'SCM change is not from the current snapshot' } },
+    });
+    await s.close();
+  });
+
   // Fault class: stale-derived-state. Only a successful read restores permission to skip.
   it.each([PRIVATE, `${ROOT}/node_modules`])(
     'retries a failed refresh on the next write in %s, then skips again',
@@ -460,6 +538,20 @@ describe('owner-resident SCM reaction reach: concurrency', () => {
     await Promise.all(pending);
     await s.automaticIsTruth();
     await s.close();
+  });
+
+  // Fault class: lost-update. No timer or explicit request needed to drain on close.
+  it('delivers the pending burst before close returns', async () => {
+    const s = await session();
+    s.write(`${ROOT}/first`, 'a');
+    await s.quiesce();
+    s.write(`${ROOT}/last`, 'b');
+    s.projectVfs.publishSnapshot();
+    await s.close();
+    expect(s.lastAutomatic()?.snapshot.changes.map((change) => change.path)).toEqual([
+      '/first',
+      '/last',
+    ]);
   });
 
   // Fault class: torn-state. Close with skip-class and refreshing revisions queued: the

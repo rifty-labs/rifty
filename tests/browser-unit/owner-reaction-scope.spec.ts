@@ -143,6 +143,10 @@ async function burst(page: Page, target: string, mode: Mode): Promise<Burst> {
   const scmBefore = await op<number>(page, 'scm-changes');
   const run = await execLine(page, `node rs.cjs ${target} ${N} ${mode}`);
   expect(run.exit, run.out).toBe(0);
+  if (target === 'node_modules/rs-b') {
+    // No durability or SCM request to bring a pending automatic refresh forward.
+    await expect.poll(() => op<number>(page, 'scm-changes')).toBe(scmBefore + N);
+  }
   await settleReactions(page);
   const seen = await page.evaluate(() => {
     const tap = window.__ownerFrames as NonNullable<typeof window.__ownerFrames>;
@@ -221,6 +225,9 @@ test('guest writes reach only the owner reactions that read them', async ({ page
   await settleReactions(page);
   await measure('node_modules-no-gitignore', 'node_modules/rs-b');
 
+  const visible = rows['node_modules-no-gitignore'];
+  expect(visible?.scmRefreshes).toBeLessThan(N);
+  expect(visible?.scmSnapshots).toBeLessThan(N);
   // Every row: the page and SCM end at the truth after the burst.
   for (const [name, row] of Object.entries(rows)) {
     expect.soft(row.scmFinalIsTruth, `${name}: SCM final answer`).toBe(true);
