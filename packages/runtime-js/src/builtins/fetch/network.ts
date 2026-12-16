@@ -195,19 +195,28 @@ export function createGuestFetch(classes: FetchClasses, nativeFetch: typeof fetc
         referrerPolicy: request.referrerPolicy,
       });
       return responseFromHost(response, url, signal, classes, release);
-    });
+    }, requestObject);
   };
   Object.defineProperty(guestFetch, 'name', { value: 'fetch', configurable: true });
   return guestFetch;
 }
 
+// Only the Request owns Undici's controller strongly. Even the upload producer can
+// disappear during a stalled read, leaving no other root for the abort listener.
+const activeRequests = new Set<Request>();
+
 /** The same lifetime owner serves Fetch and the existing native HTTP egress. */
-function holdNetwork(run: (release: () => void) => Promise<Response>): Promise<Response> {
+function holdNetwork(
+  run: (release: () => void) => Promise<Response>,
+  request?: Request,
+): Promise<Response> {
   ref();
+  if (request) activeRequests.add(request);
   let released = false;
   const release = (): void => {
     if (!released) {
       released = true;
+      if (request) activeRequests.delete(request);
       unref();
     }
   };
