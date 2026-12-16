@@ -19,7 +19,7 @@ function buildLightningcssMatrix(verified) {
       [
         'Overlapping bundleAsync calls',
         '⚠️',
-        'The installer (`^1.32.0`, no-COI 1.32.0) and load-time twin (`^1.23.0`) isolate overlapping calls. Verified on 1.33.0 against native Node 24, including nested and failed resolvers. Each call uses a private WASM instance. Returned CSS and source maps are copied out of linear memory. Remove the shim when upstream isolates Asyncify state (#824).',
+        'The installer (`^1.32.0`, no-COI 1.32.0) and load-time twin (`^1.23.0`) isolate overlapping calls. Verified on 1.33.0 against native Node 24, including nested and failed resolvers. Each call uses a private WASM instance. Returned CSS and source maps are copied out of linear memory. Keeping a parse error with an unread stack can retain its instance on V8. Remove the shim when upstream isolates Asyncify state (#824).',
       ],
       [
         'CSS-module class names with `projectRoot` (Vite lightningcss transformer)',

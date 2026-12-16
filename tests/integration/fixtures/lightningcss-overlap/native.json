@@ -254,5 +254,33 @@
       "code": ".sync{height:5px}",
       "exports": []
     }
+  ],
+  "saved options": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    [
+      {
+        "code": ".sync{height:5px}",
+        "exports": []
+      },
+      ["filename", "minify"],
+      {
+        "code": ".sync{height:5px}",
+        "exports": []
+      }
+    ]
+  ],
+  "visitor factory throws": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "returned": false,
+      "name": "RangeError",
+      "message": "visitor failed"
+    }
   ]
 }

@@ -57,6 +57,30 @@ module.exports = async function overlap(css, row, file) {
   const second = (read = async () => card) => capture(bundle('card', read, modules));
   let other;
   switch (row) {
+    case 'visitor factory throws': {
+      let returned = false;
+      try {
+        const result = bundle('visitor', async () => card, {
+          visitor() {
+            throw new RangeError('visitor failed');
+          },
+        });
+        returned = true;
+        await result;
+      } catch (error) {
+        other = { returned, name: error.name, message: error.message };
+      }
+      break;
+    }
+    case 'saved options': {
+      const options = { filename: file, minify: true };
+      const saved = await capture(css.bundleAsync(options));
+      const frozen = await capture(
+        css.bundleAsync(Object.freeze({ filename: file, minify: true })),
+      );
+      other = [saved, Object.keys(options).sort(), frozen];
+      break;
+    }
     case 'retained result': {
       const { code, map } = await bundle('mapped', async () => card, { sourceMap: true });
       other = [code, map].map((bytes) => [

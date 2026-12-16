@@ -55,11 +55,19 @@ function binding() {
 }
 // napi-wasm returns views into the instance's linear memory.
 const copy = bytes => Buffer.from(new Uint8Array(bytes).buffer);
-async function bundleAsync(options) {
-  const result = await binding().bundleAsync(options);
-  result.code = copy(result.code);
-  if (result.map) result.map = copy(result.map);
-  return result;
+// Upstream writes a default reader and the visitor factory result into options.
+// Keep its instance closures out of caller-owned options and visitor callbacks.
+function bundleAsync(options) {
+  const deps = [];
+  if (typeof options.visitor === 'function') {
+    options.visitor = options.visitor({ addDependency(dep) { deps.push(dep); } });
+  }
+  return binding().bundleAsync({ ...options }).then(result => {
+    if (deps.length) (result.dependencies ??= []).push(...deps);
+    result.code = copy(result.code);
+    if (result.map) result.map = copy(result.map);
+    return result;
+  });
 }
 module.exports = { ...binding(), bundleAsync };
 `;
