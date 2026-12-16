@@ -741,3 +741,32 @@ test('simultaneous callers get only their own stream readiness, bytes and EOF', 
   ]);
   await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
 });
+
+// The page observes the relaunch's physical end via a Web Lock it never releases.
+// Its creator is the outer process, not the launcher waiting in spawnSync (#825).
+test('the inherited relaunch after shell-kill releases its lock at exit', async ({ page }) => {
+  const expected = oracle('shell-kill').stdout.replace('relaunched\n', 'relaunched\nlocked\n');
+  await writeOwnerFile(
+    page,
+    '/scratch/main.cjs',
+    `${source}
+if(role==='outer'){
+ const c=spawn(node,[__filename,'shell-kill'],{stdio:'inherit'});
+ c.once('close',(code,signal)=>setTimeout(()=>process.exit(signal?1:code),200));
+}else if(role==='relaunched'){
+ const hold=setInterval(()=>{},1000);
+ navigator.locks.request('sync-relaunch',()=>{
+   put(1,'locked');
+   clearInterval(hold);
+   return new Promise(()=>{});
+ });
+}`,
+  );
+  const run = await execLine(page, 'node main.cjs outer');
+  expect(run.exit, run.out).toBe(0);
+  expect(run.out).toBe(expected);
+  const held = await page.evaluate(async () =>
+    (await navigator.locks.query()).held?.some((lock) => lock.name === 'sync-relaunch'),
+  );
+  expect(held).toBe(false);
+});

@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type Page, type Worker, expect, test } from '@playwright/test';
 import {
   bootOwner,
@@ -179,6 +183,142 @@ test('an exit called off still ends the Workers its listeners ended, while the p
     const outcome = await run;
     expect(outcome.exitCode, outcome.out).toBe(3);
     await expect.poll(() => added(page, baseline), { timeout: 10_000 }).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// #825: the child's termination notice can land while its caller is busy in 'close'.
+// End the caller in that task. The child has already flushed its last write.
+test('a caller exiting in child close retires both Workers', async ({ page }) => {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-natural-leaf-close',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    await writeOwnerFile(
+      page,
+      '/scratch/leaf.cjs',
+      `
+      require('fs').writeFileSync('written', 'done');
+      process.stdout.write('child\\n');
+      process.on('exit', () => Promise.resolve().then(() => {
+        const end = Date.now() + 30;
+        while (Date.now() < end) {}
+      }));
+    `,
+    );
+    await writeOwnerFile(
+      page,
+      '/scratch/parent.cjs',
+      `
+      const child = require('child_process').spawn(process.execPath, ['leaf.cjs'], { stdio: 'inherit' });
+      child.once('close', (code, signal) => {
+        const end = Date.now() + 100;
+        while (Date.now() < end) {}
+        process.exit(signal ? 1 : code);
+      });
+    `,
+    );
+    const baseline = page.workers();
+    for (let round = 0; round < ROUNDS; round++) {
+      const run = await execLineOutcome(page, 'node parent.cjs');
+      expect(run.exitCode, run.out).toBe(0);
+      expect(run.out).toBe('child\n');
+      expect((await readOwnerFile(page, '/scratch/written')).text).toBe('done');
+      await expect.poll(() => added(page, baseline)).toBe(0);
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('a closed child cannot broadcast a later task to a live caller', async ({ page }) => {
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-natural-leaf-broadcast',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    await writeOwnerFile(
+      page,
+      '/scratch/leaf.cjs',
+      `
+      const channel = new BroadcastChannel('after-exit');
+      channel.unref();
+      process.on('exit', () => {
+        const cell = new Int32Array(new SharedArrayBuffer(4));
+        channel.postMessage('exiting');
+        Atomics.waitAsync(cell, 0, 0, 20).value.then(() => channel.postMessage('later'));
+      });
+    `,
+    );
+    await writeOwnerFile(
+      page,
+      '/scratch/parent.cjs',
+      `
+      const channel = new BroadcastChannel('after-exit');
+      channel.onmessage = ({data}) => console.log(data);
+      const child = require('child_process').spawn(process.execPath, ['leaf.cjs'], { stdio: 'inherit' });
+      child.once('close', (code, signal) => {
+        process.exitCode = signal ? 1 : code;
+        setTimeout(() => channel.close(), 160);
+      });
+    `,
+    );
+    const baseline = page.workers();
+    const run = await execLineOutcome(page, 'node parent.cjs');
+    expect(run.exitCode, run.out).toBe(0);
+    expect(run.out).toBe('exiting\n');
+    await expect.poll(() => added(page, baseline)).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// A parked thread's waitAsync still consumes notifications until Chromium retires it.
+test('a naturally exited thread leaves the next wake for the live waiter', async ({ page }) => {
+  const source = `
+    const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
+    if (isMainThread) {
+      const cell = new Int32Array(new SharedArrayBuffer(4));
+      const thread = new Worker(__filename, { workerData: cell });
+      thread.on('message', ready => console.log('waiting ' + ready));
+      thread.on('exit', code => {
+        console.log('exit ' + code);
+        setTimeout(() => {
+          Atomics.waitAsync(cell, 0, 0);
+          console.log('woken ' + Atomics.notify(cell, 0, 1) + ' remaining ' + Atomics.notify(cell, 0));
+        }, 200);
+      });
+    } else {
+      parentPort.postMessage(Atomics.waitAsync(workerData, 0, 0).async);
+    }
+  `;
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-thread-wake-'));
+  let expected: string;
+  try {
+    const file = join(dir, 'wake.cjs');
+    writeFileSync(file, source);
+    expected = execFileSync(process.execPath, [file], { encoding: 'utf8', timeout: 10_000 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  expect(expected).toBe('waiting true\nexit 0\nwoken 1 remaining 0\n');
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-thread-wake',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    await writeOwnerFile(page, '/scratch/wake.cjs', source);
+    const run = await execLineOutcome(page, 'node wake.cjs');
+    expect(run.exitCode, run.out).toBe(0);
+    expect(run.out).toBe(expected);
   } finally {
     await closeOwner(page);
   }

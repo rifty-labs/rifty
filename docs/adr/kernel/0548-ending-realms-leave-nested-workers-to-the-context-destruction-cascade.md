@@ -97,3 +97,47 @@ ended ~60–110 ms later. Vite 8.4.1, local: 15 of 52 builds kept the `vite` rea
   `worker-end-at-process-exit.fault` called-off row (parked threads and a parked `fork` child killed
   with `kill()` end while the process lives on), node-file
   `worker-threads-terminate-in-exit-listener-*` (the released Worker writes, prints and posts nothing).
+
+## Correction — 2026-12-16 (a leaf's own end, #825)
+
+A child can finish before its caller begins exiting. Its native `close()` then races the
+caller's shutdown even if the parent defers `terminate()`. Reproduced with plain
+`spawn` → `'close'` → `exit()`, and with the empty stderr then stdout callbacks npm
+11.21.3 uses before exit. A pending stdin write is unnecessary.
+
+- Park in `awaitWorkerTermination` only for a finished `serve` leaf process whose
+  guest caller created its Worker. The caller can exit on the child's close and
+  drop the notice. Require the exit mark, no kernel Worker ever created, the
+  output cut, exit handoff and closed ports. A failed handoff still self-closes.
+  The parent already calls `terminate()` or has committed to the cascade. No timer,
+  later guest task or extra acknowledgement. ADR-0144's pre-entry failures still close.
+- The Workbench outlives its commands. A synchronous inherited spawn belongs to
+  the caller's creator, so the waiting caller cannot drop its notice. Both paths
+  still self-close. Parking the sync relaunch in `shell-kill` retained its sibling,
+  the launcher, in 7/12 runs (main 0/12). Why parking a sibling changes the rate
+  is unknown. Separating the two forced retirements by 80 ms still left 7/10.
+  Ordinary async siblings (one exits, the other kills a live child and exits)
+  retained 0/12 on both main and the direct-child rule.
+- `worker_threads` retains the previous self-close path and notice race. A parked
+  thread's pending `Atomics.waitAsync` can consume another thread's wake after
+  `'exit'`. The natural-exit row in `worker-end-at-process-exit.fault` compares
+  with Node. Explicit `process.exit()` already parks before this finalizer
+  (`backlog/runtime-js/worker-thread-explicit-exit-waiter`).
+- The Workbench owns persistence and its lock. Node children use synchronous RPC.
+  A local fd holds a path and offset. Input disposal, child settlement and the output
+  drain stay in the parent. Physical shutdown is outside `'close'` and `run.close()`.
+  A guest's unreleased Web Lock (`navigator.locks`) or OPFS sync access handle
+  can stay held until physical shutdown, about 2 s after `run.close()`.
+  A guest's raw `globalThis.Worker` bypasses the kernel spawn latch and can keep
+  running in that interval (450 ms broadcast before narrowing, 20/20, main 0/20).
+- Chromium 148 forcibly ends a parked thread about 2 s later. In a production burst
+  of 50 sequential children, peak new Workers 2 → 10, renderer RSS 572 → 658 MiB.
+  Waiting 50 ms to terminate a released child instead let it broadcast after close
+  (3/3), despite cut stdio.
+- Never park a former parent. The end of its last child proves nothing about the
+  queued notice. A parent ending as Chromium forcibly retires a leaf can still
+  meet the drop. See `backlog/kernel/nested-worker-notice-drop-residuals`.
+- Proof: `worker-end-at-process-exit.fault` (busy close, late broadcast, thread
+  waiter), `spawn-sync-inherit` (sync relaunch releases its Web Lock, unchanged
+  `shell-pump` 0/20 retained). Against `f1f0aeaf7` in Chromium 148, npm's flush
+  then exit 6/20 → 0/20, plain spawn then exit 3/20 → 0/20.
