@@ -389,6 +389,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         invoke: invokeGuest,
         wake: lifecycleWake,
         submitted,
+        timers,
         retired,
         run: withChildProcess,
       },

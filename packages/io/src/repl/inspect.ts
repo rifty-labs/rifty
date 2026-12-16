@@ -482,12 +482,20 @@ function propertyValue(
   );
 }
 
+// Timeout owns its shallow view. All inspector callers, including console, use it.
+let inspectTimeout: ((value: object) => string | undefined) | undefined;
+export function installTimeoutInspector(inspector: (value: object) => string | undefined): void {
+  inspectTimeout = inspector;
+}
+
 function formatObject(
   obj: object,
   depth: number,
   context: InspectContext,
   maxDepth: number,
 ): string {
+  const timer = context.customInspect ? inspectTimeout?.(obj) : undefined;
+  if (timer !== undefined) return timer;
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
   if (depth > maxDepth) return '[Object]';

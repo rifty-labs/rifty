@@ -18,13 +18,10 @@ import { inspect as inspectImpl } from '../repl/inspect.ts';
 import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
-import { inspectTimeout } from './timers.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
-export const inspect: typeof inspectImpl = (value, options) =>
-  (options?.customInspect !== false ? inspectTimeout(value) : undefined) ??
-  inspectImpl(value, options);
+export const inspect = inspectImpl;
 
 // Read the ACTIVE realm process (the spec-seeded one in a kernel child, ADR-0157)
 // so `debuglog` honours NODE_DEBUG / pid / stderr of THIS process — not the

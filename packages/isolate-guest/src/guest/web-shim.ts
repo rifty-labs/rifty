@@ -25,6 +25,7 @@ const TypeErrorCtorPrimordial = TypeError;
 const PromisePrimordial = Promise;
 const promiseResolvePrimordial = Promise.resolve;
 const promiseThenPrimordial = Promise.prototype.then;
+const numberPrimordial = Number;
 const mapGetPrimordial = Map.prototype.get;
 const mapSetPrimordial = Map.prototype.set;
 const mapDeletePrimordial = Map.prototype.delete;
@@ -445,7 +446,7 @@ function startTimer(repeat: boolean, fn: unknown, ms: unknown, args: unknown[]):
   return id;
 }
 function clearTimer(id: unknown): void {
-  const key = Number(id);
+  const key = numberPrimordial(id);
   if (reflectApplyPrimordial(mapDeletePrimordial, timers, [key])) bridge.timerClear(key);
 }
 define('setTimeout', (fn: unknown, ms?: unknown, ...args: unknown[]) =>
