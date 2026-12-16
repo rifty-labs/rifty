@@ -25,7 +25,12 @@ it('fetch survives GC until abort and lets go at completion like Node', { timeou
     upload: 'AbortError',
     stall: 'AbortError',
     finished: { collected: true, bodyUsed: true, aborted: false },
+    failed: { error: 'TypeError', collected: true, aborted: false },
+    cancel: true,
     dropped: { collected: true, closedByGC: true, aborted: false },
+    headerFalsy: 'same reason',
+    bodyFalsy: 'AbortError',
+    bodyObject: 'same reason',
   });
   expect(rows(true)).toEqual(node);
 });

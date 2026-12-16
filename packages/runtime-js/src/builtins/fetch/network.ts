@@ -100,7 +100,10 @@ function networkBody(
         const weakController = new WeakRef(controller);
         const weakReader = new WeakRef(reader);
         abort = () => {
-          weakController.deref()?.error(signal.reason);
+          // Undici substitutes AbortError for falsy reasons only on the response body.
+          weakController
+            .deref()
+            ?.error(signal.reason || new DOMException('The operation was aborted.', 'AbortError'));
           void weakReader
             .deref()
             ?.cancel(signal.reason)
@@ -120,6 +123,8 @@ function networkBody(
             release();
           } else controller.enqueue(value);
         } catch (error) {
+          // A failed body has no buffered bytes left to abort. Drop the listener's Request.
+          signal.removeEventListener('abort', abort);
           controller.error(error);
           release();
         }
