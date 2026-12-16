@@ -1,3 +1,4 @@
+import { AsyncResource as NodeAsyncResource } from 'node:async_hooks';
 import { Buffer as NodeBuffer, transcode as nodeTranscode } from 'node:buffer';
 /**
  * `Buffer`'s names are live Node's whatever a bundler does to identifiers: io's `buffer.ts` bundled by
@@ -15,8 +16,10 @@ import { build } from 'esbuild';
 import { afterAll, expect, it } from 'vitest';
 
 type AnyBuffer = typeof NodeBuffer;
+type Internal = typeof import('../src/util/index.ts');
 const ENTRY = fileURLToPath(new URL('../src/buffer.ts', import.meta.url));
 const TRANSCODE_ENTRY = fileURLToPath(new URL('../src/buffer-transcode.ts', import.meta.url));
+const INTERNAL_ENTRY = fileURLToPath(new URL('../src/util/index.ts', import.meta.url));
 const dir = mkdtempSync(join(tmpdir(), 'io-buffer-names-'));
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -72,7 +75,33 @@ const fnShape = (fn: { name: string; length: number }) => ({
   keys: Object.getOwnPropertyNames(fn),
 });
 
+function callWithoutNew(ctor: new (type: string) => object): string {
+  try {
+    Reflect.apply(ctor, undefined, ['test']);
+  } catch (error) {
+    if (error instanceof TypeError) return error.message;
+    throw error;
+  }
+  throw new Error('Expected a class constructor');
+}
+
 for (const [label, options] of BUILDS) {
+  it(`AsyncResource keeps Node's name in inspection, formatting and errors: ${label}`, async () => {
+    const io = (await bundled(INTERNAL_ENTRY, `internal-${label}`, options)) as Internal;
+    const observed = (Ctor: new (type: string) => object) => {
+      const instance = new Ctor('test');
+      return {
+        name: Object.getOwnPropertyDescriptor(Ctor, 'name'),
+        instance: instance.constructor.name,
+        inspect: io.inspect(Ctor),
+        format: io.format('%O', instance),
+        error: io.invalidArgTypeMessage('value', 'string', instance),
+        withoutNew: callWithoutNew(Ctor),
+      };
+    };
+    expect(observed(io.AsyncResource)).toEqual(observed(NodeAsyncResource));
+  });
+
   it(`transcode's name = Node's: ${label}`, async () => {
     const { transcode } = (await bundled(TRANSCODE_ENTRY, `transcode-${label}`, options)) as {
       transcode: typeof nodeTranscode;
