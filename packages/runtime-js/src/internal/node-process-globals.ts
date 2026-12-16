@@ -1,3 +1,4 @@
+import { isMarkedAsUntransferable } from '@riftydev/io';
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
 import { undispatchedRethrowSlot } from '../builtins/process-lifecycle-events.ts';
 import { readRuntimeGlobal } from './worker-globals.ts';
@@ -106,6 +107,8 @@ export function captureNodeProcessIdentity(process: object) {
   // Install the locked slots first needed on process exit or an uncaught error.
   inFlightIo();
   undispatchedRethrowSlot();
+  // Without Worker clone admission the first mark lookup creates the Buffer pool's realm WeakSet.
+  isMarkedAsUntransferable(process);
   const restore = captureSlots(process, 'process');
   // removeAllListeners swaps the table. Keep the captured table out of the guest's reach.
   const table = descriptorOf(process, '_events');

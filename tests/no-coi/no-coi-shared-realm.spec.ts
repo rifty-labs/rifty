@@ -926,3 +926,23 @@ test('loading the builtin registry, fs I/O and a handled error retain the Worker
   expect(runs[0]!.stdout, label).toBe(node!.stdout);
   expectSameRealm(runs, label);
 });
+
+for (const [name, source] of [
+  [
+    'zlib',
+    "require('node:zlib').gzip('hello', (err, bytes) => { if (err) throw err; console.log(bytes.length) })",
+  ],
+  ['fetch', "fetch('data:text/plain,hello').then(r => r.text()).then(console.log)"],
+] as const) {
+  test(`first ${name} command retains the Worker`, async ({ page }) => {
+    const step = evalStep('-e', source);
+    const [node] = await nativeOracle([step]);
+    const runs = await runRifty(page, [step]);
+    const label = JSON.stringify({ node, runs });
+    expect(node!.code, label).toBe(0);
+    expect(node!.stdout, label).not.toBe('');
+    expectSameStatus(runs[0]!, node!, step, label);
+    expect(runs[0]!.stdout, label).toBe(node!.stdout);
+    expectSameRealm(runs, label);
+  });
+}
