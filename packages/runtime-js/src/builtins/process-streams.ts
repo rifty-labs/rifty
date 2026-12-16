@@ -1,6 +1,7 @@
 import { bindRootStreams, createHostStreams, primordials, registerBuiltin } from '@riftydev/io';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
-import fsModule, { FileHandle, kRef, kUnref } from './fs.ts';
+import { openForStreams } from './fs-filehandle.ts';
+import fsModule, { FileHandle, kRef, kUnref, promises } from './fs.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 
@@ -80,7 +81,22 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
     },
   };
   const descriptors = Object.getOwnPropertyDescriptors(accessors);
-  if (invoke) Object.defineProperties(fs, descriptors);
+  if (invoke) {
+    Object.defineProperties(fs, descriptors);
+    const childPromises = Object.defineProperties(
+      {},
+      {
+        ...Object.getOwnPropertyDescriptors(promises),
+        open: {
+          value: openForStreams(fs as { ReadStream: Class; WriteStream: Class }),
+          enumerable: true,
+          writable: true,
+          configurable: true,
+        },
+      },
+    );
+    Object.defineProperty(fs, 'promises', { get: () => childPromises });
+  }
   const core = {
     child: !!invoke,
     stream,

@@ -525,6 +525,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ['node:stream', stream],
         ['node:stream/promises', stream.promises],
         ['node:fs', fs],
+        ['node:fs/promises', fs.promises as Record<string, unknown>],
         ['node:process', childProcess as unknown as Record<string, unknown>],
         ['node:console', childConsole as unknown as Record<string, unknown>],
         ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
