@@ -243,6 +243,26 @@ async function inSdk(
   return { ...pin, status: r.status, worker: r.worker, effects: r.effects, failure };
 }
 
+// Only the carrier has installed packages. Probe it separately so the Node
+// comparison still runs the uninstrumented program. graceful-fs locks a global
+// queue even when loaded transitively by ExcelJS or unzipper.
+async function expectedWorker(p: Program, args: string[]) {
+  if (!CARRIER.includes(p)) return 'retained';
+  const program = new TextDecoder().decode(workspace(p).get(programFile(p)));
+  const source = `{
+    const before = new Set(Reflect.ownKeys(globalThis));
+    process.once('exit', () => {
+      const locked = Reflect.ownKeys(globalThis).some(key =>
+        !before.has(key) && !Object.getOwnPropertyDescriptor(globalThis,key).configurable);
+      console.error('new locked global:', locked);
+    });
+  }
+  ${program}`;
+  const probe = await inNode({ ...p, source }, args);
+  expect(probe.stderr).toMatch(/new locked global: (true|false)\n$/u);
+  return probe.stderr.endsWith('new locked global: true\n') ? 'replaced' : 'retained';
+}
+
 test.describe('node-streams goal scenario vs Node (no-COI SDK)', () => {
   for (const p of [...CARRIER, ...MATRICES]) {
     const rows = BROWSER_SKIPPED_ROWS[p.id] ?? [];
@@ -254,7 +274,7 @@ test.describe('node-streams goal scenario vs Node (no-COI SDK)', () => {
       const node = {
         ...pinOf(await inNode(p, args)),
         status: 'exited',
-        worker: 'retained',
+        worker: await expectedWorker(p, args),
         effects: rifty.effects,
         failure: null,
       };
@@ -302,3 +322,78 @@ test.describe('unit 8b consumer rows vs Node (no-COI SDK)', () => {
     });
   }
 });
+
+for (const persistence of ['ephemeral', 'required'] as const) {
+  test(`graceful-fs replacement preserves command status and files (${persistence})`, async ({
+    page,
+  }) => {
+    const program = {
+      id: 'c-retire',
+      title: 'graceful-fs retirement',
+      owners: [],
+      source: `const fs = require('graceful-fs');
+        fs.writeFileSync('out.txt', 'saved');
+        console.log(fs.readFileSync('out.txt','utf8'));
+        process.exitCode = 7;`,
+    };
+    const node = await inNode(program);
+    expect(node.exitCode).toBe(7);
+    const files = [...workspace(program)]
+      .filter(
+        ([path]) => path === programFile(program) || path.startsWith('node_modules/graceful-fs/'),
+      )
+      .map(([path, data]) => [path, new TextDecoder().decode(data)] as const);
+    await page.goto('/no-coi-harness.html');
+    const observed = await page.evaluate(
+      async ({ root, files, persistence, entry }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          storage: { persistence },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          for (const [path, data] of files) await sandbox.fs.writeFile(`/app/${path}`, data);
+          const events: string[] = [];
+          sandbox.runtime.on((event: { type: string; reason?: string }) => {
+            if (event.type === 'exit') events.push(`exit ${event.reason}`);
+            if (event.type === 'ready') events.push('ready');
+          });
+          const project = sandbox.project({ root: '/app' });
+          const first = await project.run(`node ${entry}`).completion;
+          events.push('complete');
+          const second = await project.run(
+            `node -e "console.log(require('fs').readFileSync('out.txt','utf8'))"`,
+          ).completion;
+          return { events, first, second, backend: sandbox.vfs.backend };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, files, persistence, entry: programFile(program) },
+    );
+    const memory = persistence === 'ephemeral';
+    expect(observed).toMatchObject({
+      backend: memory ? 'memory' : 'opfs',
+      events: ['exit reset', 'ready', 'complete'],
+      first: {
+        exitCode: node.exitCode,
+        status: 'exited',
+        stdout: node.stdout,
+        stderr: node.stderr,
+        worker: 'replaced',
+        effects: { applied: 'yes', persistence: memory ? 'memory' : 'flushed' },
+      },
+      second: {
+        exitCode: 0,
+        status: 'exited',
+        stdout: node.stdout,
+        stderr: '',
+        worker: 'retained',
+      },
+    });
+  });
+}

@@ -314,7 +314,11 @@ given `env` exactly, or without one the login env (`HOME=/home/rifty`,
 changes subsequent segments of that call. Files persist. Each `node` and `runBin` gets fresh
 stdio and restores own `process` properties on exit. A property that cannot
 be restored or a new or changed non-configurable global replaces the Worker
-after a successful flush. Processes in one shell line still share the realm.
+after a successful flush. For example, loading `graceful-fs` directly or via
+ExcelJS installs a non-configurable queue. Subscribers to `sandbox.runtime.on`
+see `exit` with reason `reset`, then `ready`, before `project.run` completes
+with `worker: 'replaced'`. The exit code, output and flushed files stand.
+Processes in one shell line still share the realm.
 Configurable globals, builtin patches, intrinsics and nested state can persist
 across commands. Rifty's `__rifty` / `__riftyImport` globals are visible (compat process.md, "Shared realm across
 no-COI `node` invocations"). Relative file paths,
