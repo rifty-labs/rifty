@@ -85,6 +85,7 @@ the terminal handoff. Unmodified `spawn-sync-inherit` shell-pump, alternate 20 e
 against 3c00337aa: main retained 10, parked 0. Chromium 148, production, 20 parent
 exits 1.9–2.1 s after child close: 0 retained. Work starting at 1.9 s and blocking
 260 ms before exit: 0/20. The physical end remains asynchronous. A parent shutting
-down across that notice, a child killed before its own exit, or a child which has
-itself created a Worker can still hit the drop. A former parent must process its own
-notices even with an empty process table. No-COI uses its own constructor and cleanup.
+down across that notice, a child killed before its own exit, a `worker_threads`
+thread or a child that created a kernel Worker can still hit the drop. A former
+parent must process its own notices even with an empty process table. No-COI
+uses its own constructor and cleanup.

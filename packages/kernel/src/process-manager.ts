@@ -617,7 +617,7 @@ export class ProcessManager {
     try {
       spawnResult = spawnWithWorkerInput(
         { ...spec, cwd: initialCwd },
-        { pid, ppid: processPpid },
+        { pid, ppid: processPpid, thread: options.threadIdentity !== undefined },
         inherited?.context,
         () => !record.terminationRequested,
       );

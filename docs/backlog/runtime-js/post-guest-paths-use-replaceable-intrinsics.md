@@ -10,6 +10,8 @@ code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, pa
 
 ## Context
 
+COI (#825, Chromium 148): a guest wrapper of `Atomics.wait` installed in `'exit'` can broadcast from `awaitWorkerTermination` on natural leaf process exit, as on explicit exit before #825.
+
 **A silently lost run** (PR #471 review round 2, S3; 2026-11-29, Node v24.16.0, in-process, the
 stream-core differential's `p1`): `globalThis.queueMicrotask = () => {}` after load → rifty's
 `process.nextTick` schedules its drain with the live global (`builtins/process.ts`

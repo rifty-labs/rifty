@@ -1,1 +1,1 @@
-- A finished leaf process now parks after closing its ports, so Chromium can retire it without stranding a caller that exits in the child's `close` handler (#825). Logical close does not wait for thread retirement (ADR-0548).
+- A finished leaf process (excluding `worker_threads`) now parks after closing its ports, so Chromium can retire it without stranding a caller that exits in the child's `close` handler (#825). Logical close does not wait for thread retirement (ADR-0548).

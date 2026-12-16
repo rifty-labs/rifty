@@ -127,6 +127,8 @@ export interface WorkerSpawnSpec {
   readonly payloadCapacity?: number;
   readonly pid: number;
   readonly ppid: number;
+  /** A thread sharing its process's memory. Its waiters must retire with it (ADR-0548). */
+  readonly thread?: boolean;
   /**
    * Server-process flag (ADR-0144). When `true`, a worker whose entry finishes
    * setup WITHOUT throwing is NOT reaped: the kernel skips the exit message,
@@ -474,7 +476,9 @@ export function finalizeWorkerEntry(
   // ADR-0548: self-close can queue a termination notice just as the parent
   // exits. Park only after the terminal cut and handoff. A former parent
   // must keep processing its own nested Workers' notices.
-  if (firstError === undefined && spec.serve && isExitingLeaf()) awaitWorkerTermination();
+  if (firstError === undefined && spec.serve && !spec.thread && isExitingLeaf()) {
+    awaitWorkerTermination();
+  }
   try {
     target.close();
   } catch (error) {

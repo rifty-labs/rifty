@@ -105,14 +105,23 @@ caller's shutdown even if the parent defers `terminate()`. Reproduced with plain
 `spawn` → `'close'` → `exit()`, and with the empty stderr then stdout callbacks npm
 11.21.3 uses before exit. A pending stdin write is unnecessary.
 
-- At the end of a `serve` entry with the process exit mark, a realm that never created
-  a Worker parks in `awaitWorkerTermination` instead of self-closing. Only after the
+- At the end of a `serve` entry with the process exit mark, a process that never created
+  a kernel Worker parks in `awaitWorkerTermination` instead of self-closing. Only after the
   output cut, exit handoff and port closes. A failed handoff still self-closes.
   The parent already calls `terminate()` or has committed to the cascade. No timer,
   later guest task or extra acknowledgement. ADR-0144's pre-entry failures still close.
+- `worker_threads` retains the previous self-close path and notice race. A parked
+  thread's pending `Atomics.waitAsync` can consume another thread's wake after
+  `'exit'`. The natural-exit row in `worker-end-at-process-exit.fault` compares
+  with Node. Explicit `process.exit()` already parks before this finalizer
+  (`backlog/runtime-js/worker-thread-explicit-exit-waiter`).
 - The Workbench owns persistence and its lock. Node children use synchronous RPC.
   A local fd holds a path and offset. Input disposal, child settlement and the output
   drain stay in the parent. Physical shutdown is outside `'close'` and `run.close()`.
+  A guest's unreleased Web Lock (`navigator.locks`) or OPFS sync access handle
+  can stay held until physical shutdown, about 2 s after `run.close()`.
+  A guest's raw `globalThis.Worker` bypasses the kernel spawn latch and can keep
+  running in that interval (450 ms broadcast, natural exit 20/20, main 0/20).
 - Chromium 148 forcibly ends a parked thread about 2 s later. In a production burst
   of 50 sequential children, peak new Workers 2 → 10, renderer RSS 572 → 658 MiB.
   Waiting 50 ms to terminate a released child instead let it broadcast after close

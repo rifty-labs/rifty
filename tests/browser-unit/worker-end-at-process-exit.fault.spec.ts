@@ -1,3 +1,7 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type Page, type Worker, expect, test } from '@playwright/test';
 import {
   bootOwner,
@@ -270,6 +274,51 @@ test('a closed child cannot broadcast a later task to a live caller', async ({ p
     expect(run.exitCode, run.out).toBe(0);
     expect(run.out).toBe('exiting\n');
     await expect.poll(() => added(page, baseline)).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// A parked thread's waitAsync still consumes notifications until Chromium retires it.
+test('a naturally exited thread leaves the next wake for the live waiter', async ({ page }) => {
+  const source = `
+    const { Worker, isMainThread, workerData, parentPort } = require('node:worker_threads');
+    if (isMainThread) {
+      const cell = new Int32Array(new SharedArrayBuffer(4));
+      const thread = new Worker(__filename, { workerData: cell });
+      thread.on('message', ready => console.log('waiting ' + ready));
+      thread.on('exit', code => {
+        console.log('exit ' + code);
+        setTimeout(() => {
+          Atomics.waitAsync(cell, 0, 0);
+          console.log('woken ' + Atomics.notify(cell, 0, 1) + ' remaining ' + Atomics.notify(cell, 0));
+        }, 200);
+      });
+    } else {
+      parentPort.postMessage(Atomics.waitAsync(workerData, 0, 0).async);
+    }
+  `;
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-thread-wake-'));
+  let expected: string;
+  try {
+    const file = join(dir, 'wake.cjs');
+    writeFileSync(file, source);
+    expected = execFileSync(process.execPath, [file], { encoding: 'utf8', timeout: 10_000 });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  expect(expected).toBe('waiting true\nexit 0\nwoken 1 remaining 0\n');
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'bu-thread-wake',
+    template: 'hidden-empty',
+    persistence: 'ephemeral',
+  });
+  try {
+    await writeOwnerFile(page, '/scratch/wake.cjs', source);
+    const run = await execLineOutcome(page, 'node wake.cjs');
+    expect(run.exitCode, run.out).toBe(0);
+    expect(run.out).toBe(expected);
   } finally {
     await closeOwner(page);
   }
