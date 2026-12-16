@@ -1,0 +1,1 @@
+- CI: a process-only diff (skills, process docs, AGENTS.md, backlog items, ADRs, changelog fragments) runs only the lanes that read those files (`pr:check --process`: internal-hosts, refs, docs-contract, backlog); build and every heavy lane skip, on the PR and in the merge queue (ADR-0323 correction 2026-12-16).

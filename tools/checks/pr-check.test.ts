@@ -8,6 +8,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
 import {
   PARALLEL,
+  PROCESS_BLIND,
   SOURCE_LANES,
   STAGES,
   TASKS,
@@ -148,6 +149,23 @@ describe('pr:check picks its stage (default: static)', () => {
     expect(planTasks({ full: true }, null, null).tasks).toEqual(TASKS);
   });
 
+  it('--process runs the static + build lanes that read process files, every other lane not proven blind', () => {
+    const { tasks, scope } = planTasks({ process: true });
+    // strace probe 2026-12-16: the lanes that open a process file
+    expect(names(tasks)).toEqual([
+      'check:internal-hosts',
+      'test:docs-contract',
+      'refs:check',
+      'backlog:check',
+    ]);
+    expect(scope).toMatch(/process-only/u);
+    // blind lanes are named one by one: a new static/build lane runs on a process diff until probed
+    const lanes = [...STAGES.static, ...STAGES.build];
+    for (const lane of PROCESS_BLIND) expect(lanes, lane).toContain(lane);
+    expect(names(tasks)).toEqual(lanes.filter((l: string) => !PROCESS_BLIND.has(l)));
+    expect(() => planTasks({ process: true, stage: 'static' })).toThrow(/pick one/u);
+  });
+
   it('refuses two modes at once', () => {
     expect(() => planTasks({ full: true, stage: 'static' })).toThrow(/pick one/u);
     expect(() => planTasks({ all: true, 'pre-push': true })).toThrow(/pick one/u);
@@ -169,9 +187,10 @@ describe('CI runs the same stages', () => {
     ].map((m) => m[1]);
 
   it('lint-and-typecheck runs the static stage and build the build stage through pr:check, no lane listed twice', () => {
-    expect(runs('lint-and-typecheck', 'build')).toEqual([
+    expect(runs('lint-and-typecheck', 'static-queue')).toEqual([
       'pnpm install --frozen-lockfile',
-      'pnpm pr:check --stage static',
+      // a process-only diff: the lanes that read process files (ci-change-scope.mjs processOnly)
+      "pnpm pr:check ${{ steps.scope.outputs.process == 'true' && '--process' || '--stage static' }}",
     ]);
     expect(runs('build', 'unit-and-conformance')).toEqual([
       'pnpm install --frozen-lockfile',

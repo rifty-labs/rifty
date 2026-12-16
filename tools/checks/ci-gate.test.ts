@@ -507,6 +507,78 @@ describe('CI gate reducer', () => {
     expect(gate({ ...pr, build: 'failure' })).toHaveLength(1);
   });
 
+  // Process-only diff (ci-change-scope.mjs `processOnly`): the static job runs `pr:check
+  // --process` by its own classification, build skips; both classes must agree.
+  const processRun = { code: 'false', process: 'true', staticProcess: 'true', build: 'skipped' };
+  it('passes a process-only PR or candidate: static job green, build and every lane skipped', () => {
+    for (const event of ['pull_request', 'merge_group'])
+      expect(gate({ event, ...processRun, ...heavySkipped, testIds: [] }), event).toEqual([]);
+  });
+
+  it('fails a process-only run whose build ran, failed or whose static job is not green', () => {
+    for (const build of ['success', 'failure', 'cancelled'])
+      expect(gate({ ...pr, ...processRun, ...heavySkipped, build, testIds: [] })).toEqual([
+        `build concluded '${build}'; expected 'skipped'`,
+      ]);
+    expect(gate({ ...pr, ...processRun, ...heavySkipped, lint: 'failure', testIds: [] })).toContain(
+      "lint-and-typecheck concluded 'failure'; expected 'success'",
+    );
+    expect(gate({ ...processRun, ...heavySkipped, staticQueue: 'failure', testIds: [] })).toContain(
+      "static-queue concluded 'failure'; expected 'success'",
+    );
+  });
+
+  it('fails a run whose build skipped without a process-only scope (docs, code, dead scope)', () => {
+    expect(gate({ code: 'false', build: 'skipped', ...heavySkipped, testIds: [] })).toEqual([
+      "build concluded 'skipped'; expected 'success'",
+    ]);
+    expect(gate({ ...pr, build: 'skipped' })).toContain(
+      "build concluded 'skipped'; expected 'success'",
+    );
+    // change-scope died: no class, build runs (its `if` fails open)
+    expect(
+      gate({ ...pr, code: '', changeScope: 'failure', process: '', build: 'skipped' }),
+    ).toContain("build concluded 'skipped'; expected 'success'");
+  });
+
+  it('fails when the static job ran for another scope than change-scope classified', () => {
+    // the static job ran the 4 process lanes, change-scope says docs or code or died
+    expect(gate({ ...pr, staticProcess: 'true' })).toContain(
+      "static job classified process='true', change-scope process='' (success): the static stage ran for another scope",
+    );
+    expect(
+      gate({
+        code: 'false',
+        staticProcess: 'true',
+        process: 'false',
+        ...heavySkipped,
+        testIds: [],
+      }),
+    ).toHaveLength(1);
+    expect(
+      gate({ ...pr, code: '', changeScope: 'failure', process: 'true', staticProcess: 'true' }),
+    ).toContain(
+      "static job classified process='true', change-scope process='true' (failure): the static stage ran for another scope",
+    );
+    // change-scope says process, the static job ran the full stage (its classifier failed open)
+    expect(
+      gate({ ...pr, ...processRun, staticProcess: '', ...heavySkipped, testIds: [] }),
+    ).toHaveLength(1);
+    // a process class on a code diff is a broken classifier
+    expect(
+      gate({ ...pr, code: 'true', process: 'true', staticProcess: 'true', build: 'skipped' }),
+    ).toContain(
+      "change-scope emitted process='true' with code='true': process-only is documentation-only",
+    );
+  });
+
+  it('says a process-only scope runs the process lanes only', () => {
+    for (const event of ['pull_request', 'merge_group'])
+      expect(expectation(event, '', 'false', 'true')).toContain('process-only');
+    expect(expectation('pull_request', '', 'false', 'false')).toContain('documentation-only');
+    expect(expectation('pull_request', '', 'true', 'true')).not.toContain('process-only');
+  });
+
   // Completeness (tools/ci/run-shard.mjs reports): a lost or doubled test reds the gate.
   it('fails a green run whose shards dropped a listed test', () => {
     const reports = complete();
