@@ -1,7 +1,8 @@
-import { Buffer, NotImplementedError } from '@riftydev/io';
+import { Buffer, Duplex, NotImplementedError, deferTask } from '@riftydev/io';
 import { unpooledConcat, unpooledCopy } from '@riftydev/io';
 import { SocketStream, type WriteCallback } from '../socket-stream.ts';
 import { type WsMessage, ownChunk } from '../ws/in-process.ts';
+import { responseTick } from './client-socket.ts';
 
 export interface WebSocketBridgeFrame {
   type: 'open' | 'open-ack' | 'msg' | 'close';
@@ -48,7 +49,7 @@ type FragmentedMessage = {
   size: number;
 };
 
-export class WebSocketUpgradeSocket extends SocketStream {
+export class WebSocketUpgradeSocket extends Duplex {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
@@ -63,13 +64,15 @@ export class WebSocketUpgradeSocket extends SocketStream {
   private serverFrameBuffer = Buffer.alloc(0);
   private handshakeState: 'pending' | 'accepted' | 'failed' = 'pending';
   private selectedProtocol = '';
-  private closeEmitted = false;
   private closeFrameSent = false;
   private fragmentedMessage: FragmentedMessage | null = null;
   private timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(opts: WebSocketUpgradeSocketOptions) {
-    super();
+    const options = { allowHalfOpen: false, emitClose: false };
+    super(options);
+    // Prime the readable side. A flowing ws receiver needs synchronous push.
+    this.read(0);
     this.cid = opts.cid;
     this.protocols = opts.protocols;
     this.encrypted = opts.encrypted ?? false;
@@ -98,10 +101,6 @@ export class WebSocketUpgradeSocket extends SocketStream {
     return this;
   }
 
-  cork(): void {}
-
-  uncork(): void {}
-
   ref(): this {
     return this;
   }
@@ -110,41 +109,26 @@ export class WebSocketUpgradeSocket extends SocketStream {
     return this;
   }
 
-  write(
-    chunk: string | Uint8Array,
-    encoding?: string | WriteCallback,
-    callback?: WriteCallback,
-  ): boolean {
-    const cb = typeof encoding === 'function' ? encoding : callback;
-    if (!this.writable) return this.rejectWrite(cb);
-    const bytes = ownChunk(chunk);
-    if (this.handshakeState === 'pending') {
-      this.consumeHandshakeBytes(bytes);
-    } else if (this.handshakeState === 'accepted') {
-      this.consumeServerFrameBytes(bytes);
-    }
-    queueMicrotask(() => cb?.());
-    return true;
+  override _read(): void {}
+
+  override _write(bytes: Buffer, _encoding: string, cb: WriteCallback): void {
+    if (this.handshakeState === 'pending') this.consumeHandshakeBytes(bytes);
+    else if (this.handshakeState === 'accepted') this.consumeServerFrameBytes(bytes);
+    cb();
   }
 
-  end(chunk?: string | Uint8Array, cb?: () => void): this {
-    if (chunk !== undefined) this.write(chunk);
-    this.finishWriting();
-    this.destroy();
-    cb?.();
-    return this;
+  override _final(cb: WriteCallback): void {
+    this.once('finish', () => this.destroy());
+    responseTick(cb);
   }
 
-  destroy(err?: Error): this {
-    if (this.destroyed) return this;
+  _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
-    if (this.handshakeState === 'accepted' && !this.closeFrameSent) {
+    if (this.handshakeState === 'accepted')
       this.sendBridgeClose(1006, err?.message ?? 'socket destroyed');
-    }
-    this.markDestroyed(err);
-    if (err) this.emit('error', err);
-    this.emitClose();
-    return this;
+    this._readableState.buffer.length = this._readableState.length = 0;
+    cb(err);
+    responseTick(() => deferTask(() => this.emit('close', !!err)));
   }
 
   destroySoon(): void {
@@ -168,7 +152,7 @@ export class WebSocketUpgradeSocket extends SocketStream {
   _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
     if (this.destroyed) return;
     const frameOpcode = opcode ?? (typeof data === 'string' ? 0x1 : 0x2);
-    this.receive(encodeClientFrame(frameOpcode, normalisePayload(data)));
+    this.push(encodeClientFrame(frameOpcode, normalisePayload(data)));
   }
 
   _receiveBridgeClose(code = 1000, reason = ''): void {
@@ -181,7 +165,7 @@ export class WebSocketUpgradeSocket extends SocketStream {
       this.destroy();
       return;
     }
-    this.receive(encodeClientFrame(0x8, closeFrameBody(code, reason)));
+    this.push(encodeClientFrame(0x8, closeFrameBody(code, reason)));
   }
 
   private _requestKey = '';
@@ -268,8 +252,8 @@ export class WebSocketUpgradeSocket extends SocketStream {
       // Echo a Close back so the ws server finishes the handshake (RFC6455
       // §5.5.1) and its 'close' fires with the negotiated code, not 1006 from
       // socket EOF.
-      this.receive(encodeClientFrame(0x8, closeFrameBody(code, reason)));
-      this.destroy();
+      this.push(encodeClientFrame(0x8, closeFrameBody(code, reason)));
+      this.push(null);
       return;
     }
     if (opcode === 0x9 || opcode === 0xa) {
@@ -348,12 +332,6 @@ export class WebSocketUpgradeSocket extends SocketStream {
     if (this.closeFrameSent) return;
     this.closeFrameSent = true;
     this.sendBridgeFrame({ type: 'close', cid: this.cid, code, reason, from: 'server' });
-  }
-
-  private emitClose(): void {
-    if (this.closeEmitted) return;
-    this.closeEmitted = true;
-    queueMicrotask(() => this.emit('close'));
   }
 }
 

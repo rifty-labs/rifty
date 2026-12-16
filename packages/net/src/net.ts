@@ -14,7 +14,7 @@
  * feature this package can faithfully emulate.
  */
 
-import { EventEmitter, NotImplementedError, deferTick } from '@riftydev/io';
+import { Duplex, EventEmitter, NotImplementedError, deferTick } from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import {
@@ -111,25 +111,20 @@ export class HttpFramedSocket extends SocketStream {
  *   for client traffic.
  */
 let socketDeprecationWarned = false;
-export class Socket extends HttpFramedSocket {
-  override write(
-    _chunk: Uint8Array | string,
-    encoding?: string | WriteCallback,
-    callback?: WriteCallback,
-  ): boolean {
-    const cb = typeof encoding === 'function' ? encoding : callback;
-    const err = Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' });
-    this.writable = false;
-    this._writableState.errored = err;
-    deferTick(() => {
-      cb?.(err);
-      this.destroy(err);
-    });
-    return false;
+export class Socket extends Duplex {
+  override _final(cb: WriteCallback): void { cb(); }
+  override _read(): void {}
+
+  override _write(_chunk: unknown, _encoding: string, cb: WriteCallback): void {
+    cb(Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' }));
+  }
+
+  connect(...args: unknown[]): never {
+    return connect(...args);
   }
 
   constructor() {
-    super();
+    super({ allowHalfOpen: false });
     if (!socketDeprecationWarned) {
       socketDeprecationWarned = true;
       console.warn(

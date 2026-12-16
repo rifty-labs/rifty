@@ -15,6 +15,7 @@ import {
   type ServerOptions,
   assertSupportedServerOptions,
 } from './http/server.ts';
+import { WebSocketUpgradeSocket } from './http/upgrade-socket.ts';
 import https from './https.ts';
 import net, { type HttpFramedSocket, Server as BaseNetServer } from './net.ts';
 import { type PortRegistrationOwner, bindPortRegistrationOwner } from './registry.ts';
@@ -32,6 +33,8 @@ export function registerNetBuiltins(): void {
   // Keep registration off the SDK document's import path, as for Server above.
   streamSubclass(IncomingMessage, 'Readable');
   streamSubclass(IncomingMessageFromFetch, 'Readable');
+  streamSubclass(net.Socket, 'Duplex');
+  streamSubclass(WebSocketUpgradeSocket, 'Duplex');
   registerBuiltin('net', () => net);
   registerHttpBuiltinFactory(guestHttpBuiltins);
   registerBuiltin('http', () => http);
