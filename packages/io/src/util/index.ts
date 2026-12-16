@@ -1,0 +1,19 @@
+// Internal to rifty. One published entry shares these bindings with runtime-js
+// without loading the inspector and decoder for consumers of io's root.
+export { AsyncResource } from './async-resource.ts';
+export * from './debuglog.ts';
+export { format, formatWithOptions, invalidArgType as utilInvalidArgType } from './format.ts';
+export * from '../repl/inspect.ts';
+export * from './node-received.ts';
+export * from './primordial-error.ts';
+export * from './proxy-identity.ts';
+export { StringDecoder, default as stringDecoderModule } from './string_decoder.ts';
+export * from './util-types.ts';
+export {
+  byteLengthOf,
+  bytesOf,
+  copyBytes,
+  isAnyArrayBuffer as viewIsAnyArrayBuffer,
+  isView,
+  jsViewBytes,
+} from './view-bytes.ts';
