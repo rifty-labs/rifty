@@ -101,18 +101,22 @@ slot cannot identify its request. Matching by address mixes concurrent requests.
 Options can also be copied or reused for another waiter. Leave the request undecided
 until `ClientRequest.onSocket`, as Node does.
 
-`net.connect(options)` and its alias classify the supplied options and proxy settings.
+`net.connect(options)` and its alias read the original options, including inherited and
+non-enumerable values.
 A local HTTP server proves readiness. A preview bridge cannot. Bind the socket to that
 registration through connect and dispatch. A rebind fails with `ECONNRESET`. No
 broker or fetch fallback. IP literals skip lookup. A hostname with custom lookup
-refuses. Raw writes refuse even before assignment. The non-writable `net.Socket`
-used to reserve an agent slot connects nowhere.
+refuses. Before connect, `read()` finds no bytes. Raw writes and reads after
+connect refuse by name. The non-writable `net.Socket` used to reserve an agent
+slot connects nowhere.
 
 The request accepts its base exchange or adopts an unused direct socket once.
 The same check runs before agent accounting. The request supplies method, headers
-and body. The socket selects the registered server. An unreturned socket stays
-with its creator. An unsupported socket fails through the request error path.
-A delegator's callback error after assignment gives error and close, then response
+and body. The socket selects the server, including the upgrade channel. The open
+frame keeps the original Host. An unreturned socket stays with its creator.
+A socket handed over with an error is destroyed by `onSocketNT`. If its current
+request heard the error, `_hadError` suppresses a second delivery.
+A delegator's error without a socket after assignment gives error and close, then response
 and close. Before assignment the connection returns unused (matrix `direct/handoff`).
 
 A synchronous local connection refusal after dequeue reaches the waiting request.

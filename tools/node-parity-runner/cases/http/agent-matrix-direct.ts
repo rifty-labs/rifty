@@ -224,6 +224,23 @@ export function directCells(): Cell[] {
     `,
     ],
     [
+      'live-proxy',
+      `
+      const {HttpsProxyAgent} = require('https-proxy-agent');
+      const agent = new HttpsProxyAgent('http://127.0.0.1:' + ctx.other, {maxSockets:1});
+      const log = [];
+      try {
+        await new Promise(resolve => {
+          const req = ctx.http.get(ctx.url('/via'), {agent}, r => { log.push(r.statusCode); r.resume(); });
+          req.on('error', e => log.push(e.feature || e.message));
+          req.on('close', () => { log.push('close'); resolve(); });
+        });
+        await new Promise(resolve => setImmediate(resolve));
+        return [log.join(','), agent.totalSocketCount, Object.values(agent.requests).flat().length].join(' ');
+      } finally { agent.destroy(); }
+    `,
+    ],
+    [
       'encoding',
       `
       const {Agent} = require('@npmcli/agent');

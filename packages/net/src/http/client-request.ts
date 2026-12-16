@@ -329,7 +329,7 @@ export class ClientRequest extends EventEmitter {
       if (socket instanceof DirectSocket) this.#mint(undefined, undefined, false, socket);
       return void onSocket(this, socket as ClientSocket);
     }
-    // `onSocketNT`'s error branch (`:981`): the agent could not create one.
+    if (socket instanceof ClientSocket) return void onSocket(this, socket, err as Error);
     deferTick(() => {
       this.destroyed = true;
       const close = (reason?: Error): void => {
@@ -337,7 +337,7 @@ export class ClientRequest extends EventEmitter {
         this._closed = true;
         this.emit('close');
       };
-      if (socket && !(socket instanceof DirectSocket)) {
+      if (socket) {
         const stream = socket as EventEmitter & { destroy(error: unknown): EventEmitter };
         finished(stream.destroy(err), close);
       } else close();

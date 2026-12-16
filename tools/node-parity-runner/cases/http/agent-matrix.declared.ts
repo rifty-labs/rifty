@@ -210,6 +210,12 @@ const RULES: readonly Rule[] = [
     feature: () => 'http.Agent.proxyEnv',
   },
   {
+    match: /^request\/loopback\/direct\/live-proxy$/,
+    verdict: 'declared',
+    why: 'The registered proxy accepts a local connection, but its raw CONNECT write fails on the request.',
+    rifty: () => 'net.Socket.write,close 0 0',
+  },
+  {
     match: /^request\/loopback\/direct\/lookup$/,
     verdict: 'refused',
     why: WHERE_NODE_CONNECTS,

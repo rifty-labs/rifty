@@ -26,6 +26,7 @@ import {
 
 const NODE_RUNS = 2;
 const BATCH = 40;
+const BATCH_TIMEOUT_MS = 180_000;
 const AGENTS = new URL('../../fixtures/npm/npm-agents/', import.meta.url);
 
 function hostAddress(): string {
@@ -87,13 +88,14 @@ describe('Agent matrix: rifty against Node 24', () => {
     const rifty = new Map<string, string>();
     for (const batch of batches(cells)) {
       const runs = await Promise.all(
-        node.map(() => runInNode(program(batch), { timeoutMs: 180_000 })),
+        node.map(() => runInNode(program(batch), { timeoutMs: BATCH_TIMEOUT_MS })),
       );
       runs.forEach((out, i) => {
         for (const [id, log] of parseCells(out)) node[i]?.set(id, log);
       });
       try {
-        for (const [id, log] of parseCells(await runInRifty(program(batch)))) rifty.set(id, log);
+        const output = await runInRifty(program(batch), { caseTimeoutMs: BATCH_TIMEOUT_MS });
+        for (const [id, log] of parseCells(output)) rifty.set(id, log);
       } catch (err) {
         for (const c of batch)
           if (!rifty.has(c.id)) rifty.set(c.id, `(rifty run failed: ${(err as Error).message})`);

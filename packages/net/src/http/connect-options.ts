@@ -346,7 +346,7 @@ export const CONNECT_OPTIONS: readonly ConnectOption[] = /* @__PURE__ */ (() => 
     );
   }),
   // net.js:475 Boolean(); _http_agent.js:102 defaults it true; the transport sets TCP_NODELAY
-  row('noDelay', 'both', (v) => !v),
+  row('noDelay', 'both', (v, o) => 'noDelay' in o && !v),
   // net.js:476: TCP keep-alive is the transport's own (compat `http.md`)
   row('keepAlive', 'both'),
   // net.js:478

@@ -332,7 +332,7 @@ export function connect(...args: unknown[]): DirectSocket {
       'http.Agent.proxyEnv',
       'the agent connects to its proxy; rifty has no socket to it',
     );
-  const refusal = connectRefusal({ noDelay: true, ...options }, { host, port }, false, options);
+  const refusal = connectRefusal(options, { host, port }, false, options);
   if (refusal) throw refusal;
   const registration = localServer(port);
   if (!registration)

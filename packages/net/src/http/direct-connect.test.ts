@@ -428,7 +428,7 @@ it('queued local refusals return the released slot to the next origin', async ()
   }
 });
 
-it('an error completion does not destroy another request’s direct socket', async () => {
+it('a handed-over socket reports the error to its assigned request only', async () => {
   listen('first');
   const agent = new http.Agent({ keepAlive: true });
   const base = agent.createSocket;
@@ -442,8 +442,9 @@ it('an error completion does not destroy another request’s direct socket', asy
       cb(err, socket);
     });
   };
-  expect(await Promise.all([request(agent), request(agent)])).toEqual([undefined, fault]);
-  expect(hits).toEqual(['first']);
+  // Node 24.16.0 destroys the supplied socket. Its _hadError suppresses the second error.
+  expect(await Promise.all([request(agent), request(agent)])).toEqual([fault, undefined]);
+  expect(hits).toEqual([]);
   expect(agent.totalSocketCount).toBe(0);
 });
 
@@ -541,8 +542,10 @@ it('a plain local connect reaches readiness without dispatch and refuses raw byt
   listen('unused');
   const socket = net.connect(target);
   expect(socket.connecting).toBe(true);
+  expect(socket.read()).toBeNull();
   await new Promise<void>((resolve) => socket.once('ready', () => resolve()));
   expect(socket.connecting).toBe(false);
+  expect(() => socket.read()).toThrow(/net.Socket.read/);
   expect(() => socket.write('test')).toThrow(/net.Socket.write/);
   expect(() => socket.end('test')).toThrow(/net.Socket.end/);
   expect(hits).toEqual([]);
@@ -627,4 +630,64 @@ it('a queued direct option refusal releases its slot to the next request', async
   expect(hits).toEqual(['/', '/']);
   expect(agent.totalSocketCount).toBe(0);
   expect(agent.requests).toEqual({});
+});
+
+it.each(['inherited', 'hidden'])('classifies %s direct connect options', (kind) => {
+  listen('unused');
+  function options(key: string, value: unknown) {
+    const o =
+      kind === 'inherited'
+        ? Object.create({ [key]: value })
+        : Object.defineProperty({}, key, { value });
+    return Object.freeze(Object.assign(o, { ...target, host: 'localhost' }));
+  }
+  expect(() =>
+    net.connect(
+      options('lookup', () => {
+        throw Error('unexpected lookup');
+      }),
+    ),
+  ).toThrow(/http.Agent.lookup/);
+  expect(() => net.connect(options('localAddress', 'bad'))).toThrow(
+    expect.objectContaining({ code: 'ERR_INVALID_IP_ADDRESS' }),
+  );
+  expect(() => net.connect(options('noDelay', false))).toThrow(/http.Agent.noDelay/);
+  expect(hits).toEqual([]);
+});
+
+it('an error handed over with a socket returns its slot to the queue', async () => {
+  listen('next');
+  const agent = new http.Agent({ maxSockets: 1 });
+  const fault = Error('veto');
+  const base = agent.createSocket;
+  const opened: ClientSocket[] = [];
+  const closed: Promise<void>[] = [];
+  agent.createConnection = (o) => {
+    const s = net.connect(o);
+    opened.push(s);
+    closed.push(new Promise<void>((resolve) => s.once('close', () => resolve())));
+    return s;
+  };
+  agent.createSocket = (req, o, cb) =>
+    base.call(agent, req, o, (err, s) => cb(opened.length === 1 ? fault : err, s));
+  expect(await Promise.all([request(agent), request(agent)])).toEqual([fault, undefined]);
+  // A successful request can close before the socket leaves the agent's books.
+  await Promise.all(closed);
+  expect(opened[0]?.destroyed).toBe(true);
+  expect(hits).toEqual(['next']);
+  expect(agent.totalSocketCount).toBe(0);
+  expect(agent.requests).toEqual({});
+});
+
+it('an error handed over with an already closed socket still reaches the request', async () => {
+  listen('unused');
+  const agent = new http.Agent();
+  const socket = net.connect(target);
+  const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+  socket.destroy();
+  await closed;
+  const fault = Error('veto');
+  agent.createSocket = (_req, _o, cb) => Reflect.apply(cb, undefined, [fault, socket]);
+  expect(await request(agent)).toBe(fault);
+  expect(hits).toEqual([]);
 });

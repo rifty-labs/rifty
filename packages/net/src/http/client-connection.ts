@@ -235,19 +235,22 @@ export function listenSocketTimeout(req: ClientRequest): void {
 }
 
 /** `_http_client.js:968` (`onSocket`): the socket is the request's from construction. */
-export function onSocket(req: ClientRequest, socket: ClientSocket): void {
-  socket._httpMessage = req;
-  socket.on('error', socketErrorListener);
-  deferTick(() => onSocketNT(req, socket));
+export function onSocket(req: ClientRequest, socket: ClientSocket, err?: Error): void {
+  if (!err) {
+    socket._httpMessage = req;
+    socket.on('error', socketErrorListener);
+  }
+  deferTick(() => onSocketNT(req, socket, err));
 }
 
 /** `_http_client.js:981` */
-function onSocketNT(req: ClientRequest, socket: ClientSocket): void {
-  if (!req.destroyed) {
+function onSocketNT(req: ClientRequest, socket: ClientSocket, failure?: Error): void {
+  if (!req.destroyed && !failure) {
     tickOnSocket(req, socket);
     req._flush();
     return;
   }
+  req.destroyed = true;
   const destroy = (error: Error | null | undefined): void => {
     let err = error;
     if (!req.aborted && !err) err = connResetException('socket hang up');
@@ -255,6 +258,12 @@ function onSocketNT(req: ClientRequest, socket: ClientSocket): void {
     req._closed = true;
     req.emit('close');
   };
+  if (failure && !socket.destroyed) {
+    // finished(socket.destroy(err)): the socket's existing listener gets first delivery.
+    socket.once('error', () => destroy(failure));
+    socket.destroy(failure);
+    return;
+  }
   if (!socket.destroyed) {
     // `req.agent` is always set in rifty: the agent takes the unused socket back.
     socket.emit('free');
@@ -270,6 +279,6 @@ function onSocketNT(req: ClientRequest, socket: ClientSocket): void {
     destroy(req[kError]);
     return;
   }
-  socket.destroy(req[kError]);
-  socket.finished((er) => destroy(er ?? req[kError]));
+  socket.destroy(failure ?? req[kError]);
+  socket.finished((er) => destroy(er ?? failure ?? req[kError]));
 }

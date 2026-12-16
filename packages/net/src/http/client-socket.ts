@@ -228,6 +228,12 @@ export class DirectSocket extends ClientSocket {
     return { kind: 'local' as const, port: this.#port };
   }
 
+  read(_size?: number): null {
+    // Node has no buffered input before the connection opens.
+    if (this.connecting) return null;
+    throw new NotImplementedError('net.Socket.read', 'an HTTP exchange cannot carry raw bytes');
+  }
+
   write(..._args: unknown[]): never {
     throw new NotImplementedError('net.Socket.write', 'an HTTP exchange cannot carry raw bytes');
   }
