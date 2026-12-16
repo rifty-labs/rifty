@@ -168,8 +168,8 @@ class Timeout {
     repeat: boolean,
   ) {
     if (typeof callback !== 'function') throw invalidCallback(callback);
-    let after = delay === undefined ? 1 : delay * 1;
-    if (!(after >= 1 && after <= 0x7fffffff)) after = 1;
+    const requested = delay === undefined ? 0 : delay * 1;
+    const after = requested >= 1 && requested <= 0x7fffffff ? requested : 1;
     this._idleTimeout = after;
     this._onTimeout = callback;
     this._timerArgs = args.length ? args : undefined;
@@ -177,7 +177,9 @@ class Timeout {
     this.#scope = scope;
     this[asyncId] = scope.nextId++;
     this[triggerId] = scope.currentId;
-    this.#insert();
+    // Keep Chromium's initial zero-delay task ahead of its rejection report
+    // (ADR-0445). The handle and every rearm use Node's clamped delay.
+    this.#insert(undefined, requested < 1 ? 0 : undefined);
     reflectApply(addTimer, scope.active, [this]);
     this.#count(1);
     if (scope.child?.retired()) unenroll(this);
@@ -199,7 +201,7 @@ class Timeout {
 
   // The host schedules each turn. As in insert(), list membership distinguishes
   // a refresh during the callback from a one-shot that's done.
-  #insert(start?: number) {
+  #insert(start?: number, delay = trunc(this._idleTimeout)) {
     if (this.#raw !== undefined) {
       hostClearTimeout(this.#raw);
       this.#unlink();
@@ -209,7 +211,7 @@ class Timeout {
     this._idleStart = start ?? time;
     this.#raw = hostSetTimeout(
       this.#scope.dispatch,
-      start === undefined ? ms : max(1, ms + start - time),
+      start === undefined ? delay : max(1, ms + start - time),
       this,
     );
     if (!this[refed]) (this.#raw as HostTimerRefHooks).unref?.();
