@@ -16,6 +16,7 @@ import {
   setSyncMirror,
 } from '../../packages/vfs/src/internal/index.ts';
 import { TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
+import overlapOracle from './fixtures/lightningcss-overlap/native.json';
 import { twinHost } from './fixtures/twin-host.ts';
 import oracleFixture from './fixtures/twin-substitution-node-oracle.json';
 
@@ -514,6 +515,46 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         );
       });
     });
+  }
+
+  for (const entry of ['require', 'import']) {
+    it.each(Object.entries(overlapOracle))(
+      `lightningcss@1.33.0 ${entry} overlap: %s`,
+      async (row, expected) => {
+        const vfs = new MemoryFsSync();
+        installPackageLayout(vfs, 'pnpm', 'lightningcss', '1.33.0', 'lightningcss@1.33.0');
+        const ensureTwin = createTwinEnsurer(vfs, [
+          ['lightningcss-wasm', '1.33.0', 'lightningcss-wasm@1.33.0'],
+        ]);
+        for (const file of ['overlap.cjs', 'sync.css']) {
+          writeText(
+            vfs,
+            `/project/${file}`,
+            readFileSync(
+              new URL(`./fixtures/lightningcss-overlap/${file}`, import.meta.url),
+              'utf8',
+            ),
+          );
+        }
+        setSyncMirror(vfs);
+        const loader = createModuleLoader(vfs, {
+          cwd: '/project',
+          twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin },
+        });
+        const probe = loader.require('/project/overlap.cjs') as (
+          css: unknown,
+          row: string,
+          file: string,
+        ) => Promise<unknown>;
+        const css =
+          entry === 'require'
+            ? loader.require('lightningcss')
+            : await loader.import('lightningcss');
+        expect(JSON.parse(JSON.stringify(await probe(css, row, '/project/sync.css')))).toEqual(
+          expected,
+        );
+      },
+    );
   }
 
   it('supports another in-range version (rollup@4.42.0 and lightningcss@1.32.0) automatically', async () => {
