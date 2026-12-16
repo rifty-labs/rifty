@@ -24,6 +24,9 @@ For example, async iteration can publish end and close before the loop body.
 The table includes file inputs where the host supplies bytes over a pipe,
 the unsupported numeric fd launch and fd 0 reads in the same-realm fallback.
 
+The [pause table](pause/README.md) also checks 192 cases with different
+pause times and subsequent reads, including writers that stay open.
+
 ## Reproduction
 
 Use [probe.cjs](probe.cjs) and [parent.cjs](parent.cjs) with `body` containing

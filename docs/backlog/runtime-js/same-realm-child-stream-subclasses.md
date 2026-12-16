@@ -24,8 +24,10 @@ and the readable high water mark after `setDefaultHighWaterMark(false, 23456)`.
 Without the override, all four marks on #814 equal Node's 65536.
 The child's pipeline, finished, pipe, async iteration and addAbortSignal
 match Node on all four objects, including decompressed bytes and ABORT_ERR.
-In `child_process/same-realm-pipe-stdio`, HTTP and gzip piped to either
-child output leave it open for a final write, as on Node and main.
+In `child_process/same-realm-pipe-stdio`, piping HTTP and gzip in a child
+`setImmediate` leaves both outputs open for a final write, as on Node and
+main. [Direct HTTP callbacks](same-realm-child-async-throw-ownership.md#http-response-callbacks-and-child-output)
+still lose that write.
 The subclass case declares only identity and overridden defaults. Worker children
 on Workbench and the SDK agree with Node on IncomingMessage.prototype
 instanceof Readable (both stream-objects specs).

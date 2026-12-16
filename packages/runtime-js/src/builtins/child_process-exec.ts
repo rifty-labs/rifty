@@ -171,9 +171,14 @@ export class SameRealmStdinPipe {
     } as ConstructorParameters<typeof Duplex>[0]);
     const input = Object.assign(this.#child, { fd: 0 });
     if (this.#mode === 'ignore') return input;
-    stopStdinOnPause(input, tick, () => {
-      this.#reading = false;
-    });
+    stopStdinOnPause(
+      input,
+      tick,
+      () => this.#reading,
+      () => {
+        this.#reading = false;
+      },
+    );
     return Object.assign(input, {
       ref: () => {
         this.#referenced = true;

@@ -34,3 +34,23 @@ const c = require('child_process').spawn('/bin/sh', ['-c', 'echo ok']);
 c.stdout.once('data', () => require('fs').writeSync(1, 'sh-data'));
 c.stdout.once('close', () => require('fs').writeSync(1, 'sh-close'));
 ```
+
+### HTTP response callbacks and child output
+
+In a same-realm file child, a direct HTTP response callback runs outside
+the child's process. Run `child_process/same-realm-pipe-stdio` with the
+`setImmediate` around the pipe removed. The server returns `body`.
+
+```js
+http.get({ host: '127.0.0.1', port }, res => {
+  res.pipe(process.stdout);
+  res.on('end', () => process.stdout.write('TAIL'));
+});
+```
+
+Linux Node 24.16.0 prints `bodyTAIL`. Main a6af0e88f throws
+`dest.end is not a function`. On #814 the pipe closes stdout, so the
+last write fails with `ERR_STREAM_WRITE_AFTER_END` and only `body`
+arrives. Stderr behaves the same way. Scheduling the pipe through the
+child’s `setImmediate` preserves both writes. Cover direct piping when
+binding net callbacks to their process.

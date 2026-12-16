@@ -1,0 +1,193 @@
+host	writer	pause	next	Node 24.16.0	main a6af0e88f	#814
+child	open	now	none	exit=0 pause resume	held error=TypeError	exit=0 pause resume
+child	open	now	resume	held pause resume	held error=TypeError	held pause resume
+child	open	now	read	exit=0 pause read=null resume	held error=TypeError	exit=0 pause read=null resume
+child	open	now	iterate	held pause resume	held error=TypeError	held pause resume
+child	open-data	now	none	exit=0 pause resume	held error=TypeError data=616263	held pause resume
+child	open-data	now	resume	held pause resume data=616263	held error=TypeError data=616263	held pause resume data=616263
+child	open-data	now	read	exit=0 pause read=null resume	held error=TypeError data=616263	held pause data=616263 read=616263 resume
+child	open-data	now	iterate	held pause resume data=616263 iter=616263	held error=TypeError data=616263	held pause data=616263 resume iter=616263
+child	closed	now	none	exit=0 pause resume	exit=0 error=TypeError data=616263 end	exit=0 pause resume
+child	closed	now	resume	exit=0 pause resume data=616263 end close	exit=0 error=TypeError data=616263 end	exit=0 pause resume data=616263 end close
+child	closed	now	read	exit=0 pause read=null resume	exit=0 error=TypeError data=616263 end	exit=0 pause data=616263 read=616263 resume end close
+child	closed	now	iterate	exit=0 pause resume data=616263 iter=616263 end done close	exit=0 error=TypeError data=616263 end	exit=0 pause data=616263 resume end close iter=616263 done
+child	open	microtask	none	exit=0 resume pause	held error=TypeError	exit=0 resume pause
+child	open	microtask	resume	held resume pause resume	held error=TypeError	held resume pause resume
+child	open	microtask	read	exit=0 resume pause read=null	held error=TypeError	exit=0 resume pause read=null
+child	open	microtask	iterate	exit=0 resume pause	held error=TypeError	exit=0 resume pause
+child	open-data	microtask	none	exit=0 resume pause	held data=616263 error=TypeError	exit=0 resume data=616263 pause
+child	open-data	microtask	resume	held resume pause resume data=616263	held data=616263 error=TypeError	held resume data=616263 pause resume
+child	open-data	microtask	read	exit=0 resume pause read=null	held data=616263 error=TypeError	exit=0 resume data=616263 pause read=null
+child	open-data	microtask	iterate	exit=0 resume pause	held data=616263 error=TypeError	exit=0 resume data=616263 pause
+child	closed	microtask	none	exit=0 resume pause	exit=0 data=616263 end error=TypeError	exit=0 resume data=616263 end close
+child	closed	microtask	resume	exit=0 resume pause resume data=616263 end close	exit=0 data=616263 end error=TypeError	exit=0 resume data=616263 end close
+child	closed	microtask	read	exit=0 resume pause read=null	exit=0 data=616263 end error=TypeError	exit=0 resume data=616263 end close read=null
+child	closed	microtask	iterate	exit=0 resume pause	exit=0 data=616263 end error=TypeError	exit=0 resume data=616263 end close done
+child	open	tick	none	exit=0 resume pause	held error=TypeError	exit=0 resume pause
+child	open	tick	resume	held resume pause resume	held error=TypeError	held resume pause resume
+child	open	tick	read	exit=0 resume pause read=null	held error=TypeError	exit=0 resume pause read=null
+child	open	tick	iterate	exit=0 resume pause	held error=TypeError	exit=0 resume pause
+child	open-data	tick	none	exit=0 resume pause	held error=TypeError data=616263	exit=0 resume data=616263 pause
+child	open-data	tick	resume	held resume pause resume data=616263	held error=TypeError data=616263	held resume data=616263 pause resume
+child	open-data	tick	read	exit=0 resume pause read=null	held error=TypeError data=616263	exit=0 resume data=616263 pause read=null
+child	open-data	tick	iterate	exit=0 resume pause	held error=TypeError data=616263	exit=0 resume data=616263 pause
+child	closed	tick	none	exit=0 resume pause	exit=0 error=TypeError data=616263 end	exit=0 resume data=616263 pause end close
+child	closed	tick	resume	exit=0 resume pause resume data=616263 end close	exit=0 error=TypeError data=616263 end	exit=0 resume data=616263 pause end resume close
+child	closed	tick	read	exit=0 resume pause read=null	exit=0 error=TypeError data=616263 end	exit=0 resume data=616263 pause read=null end close
+child	closed	tick	iterate	exit=0 resume pause	exit=0 error=TypeError data=616263 end	exit=0 resume data=616263 pause end close done
+child	open	immediate	none	exit=0 resume pause	held error=TypeError	exit=0 resume pause
+child	open	immediate	resume	held resume pause resume	held error=TypeError	held resume pause resume
+child	open	immediate	read	exit=0 resume pause read=null	held error=TypeError	exit=0 resume pause read=null
+child	open	immediate	iterate	exit=0 resume pause	held error=TypeError	exit=0 resume pause
+child	open-data	immediate	none	exit=0 resume data=616263 pause	held data=616263 error=TypeError	exit=0 resume data=616263 pause
+child	open-data	immediate	resume	held resume data=616263 pause resume	held data=616263 error=TypeError	held resume data=616263 pause resume
+child	open-data	immediate	read	exit=0 resume data=616263 pause read=null	held data=616263 error=TypeError	exit=0 resume data=616263 pause read=null
+child	open-data	immediate	iterate	exit=0 resume data=616263 pause	held data=616263 error=TypeError	exit=0 resume data=616263 pause
+child	closed	immediate	none	exit=0 resume data=616263 pause	exit=0 data=616263 end error=TypeError	exit=0 resume data=616263 end close
+child	closed	immediate	resume	exit=0 resume data=616263 pause resume end close	exit=0 data=616263 end error=TypeError	exit=0 resume data=616263 end close
+child	closed	immediate	read	exit=0 resume data=616263 pause read=null	exit=0 data=616263 end error=TypeError	exit=0 resume data=616263 end close read=null
+child	closed	immediate	iterate	exit=0 resume data=616263 pause	exit=0 data=616263 end error=TypeError	exit=0 resume data=616263 end close done
+child	open	data	none	held resume	held	held resume
+child	open	data	resume	held resume	held	held resume
+child	open	data	read	held resume	held	held resume
+child	open	data	iterate	held resume	held	held resume
+child	open-data	data	none	held resume data=616263 pause	held data=616263 error=TypeError	exit=0 resume data=616263 pause
+child	open-data	data	resume	held resume data=616263 pause resume	held data=616263 error=TypeError	held resume data=616263 pause resume
+child	open-data	data	read	exit=0 resume data=616263 pause read=null	held data=616263 error=TypeError	exit=0 resume data=616263 pause read=null
+child	open-data	data	iterate	held resume data=616263 pause	held data=616263 error=TypeError	exit=0 resume data=616263 pause
+child	closed	data	none	exit=0 resume data=616263 pause end close	exit=0 data=616263 error=TypeError end	exit=0 resume data=616263 pause end close
+child	closed	data	resume	exit=0 resume data=616263 pause resume end close	exit=0 data=616263 error=TypeError end	exit=0 resume data=616263 pause end resume close
+child	closed	data	read	exit=0 resume data=616263 pause read=null	exit=0 data=616263 error=TypeError end	exit=0 resume data=616263 pause read=null end close
+child	closed	data	iterate	exit=0 resume data=616263 pause end done close	exit=0 data=616263 error=TypeError end	exit=0 resume data=616263 pause end close done
+child	open	data-tick	none	held resume	held	held resume
+child	open	data-tick	resume	held resume	held	held resume
+child	open	data-tick	read	held resume	held	held resume
+child	open	data-tick	iterate	held resume	held	held resume
+child	open-data	data-tick	none	exit=0 resume data=616263 pause	exit=1 data=616263 stderr=TypeError: process.nextTick is not a function	exit=0 resume data=616263 pause
+child	open-data	data-tick	resume	held resume data=616263 pause resume	exit=1 data=616263 stderr=TypeError: process.nextTick is not a function	held resume data=616263 pause resume
+child	open-data	data-tick	read	exit=0 resume data=616263 pause read=null	exit=1 data=616263 stderr=TypeError: process.nextTick is not a function	exit=0 resume data=616263 pause read=null
+child	open-data	data-tick	iterate	held resume data=616263 pause	exit=1 data=616263 stderr=TypeError: process.nextTick is not a function	exit=0 resume data=616263 pause
+child	closed	data-tick	none	exit=0 resume data=616263 pause	exit=1 data=616263 stderr=TypeError: process.nextTick is not a function	exit=0 resume data=616263 end close
+child	closed	data-tick	resume	exit=0 resume data=616263 pause resume end close	exit=1 data=616263 stderr=TypeError: process.nextTick is not a function	exit=0 resume data=616263 end close
+child	closed	data-tick	read	exit=0 resume data=616263 pause read=null	exit=1 data=616263 stderr=TypeError: process.nextTick is not a function	exit=0 resume data=616263 end read=null close
+child	closed	data-tick	iterate	exit=0 resume data=616263 pause end done close	exit=1 data=616263 stderr=TypeError: process.nextTick is not a function	exit=0 resume data=616263 end close done
+child	open	readable	none	held	held error=TypeError	held
+child	open	readable	resume	held resume	held error=TypeError	held resume
+child	open	readable	read	held read=null	held error=TypeError	held read=null
+child	open	readable	iterate	held	held error=TypeError	held
+child	open-data	readable	none	held readable	held error=TypeError	held readable
+child	open-data	readable	resume	held resume readable	held error=TypeError	held resume readable
+child	open-data	readable	read	held read=null readable	held error=TypeError	held read=616263
+child	open-data	readable	iterate	held readable iter=616263	held error=TypeError	held iter=616263
+child	closed	readable	none	exit=0 readable readable	exit=0 error=TypeError end	exit=0 readable
+child	closed	readable	resume	exit=0 resume readable readable	exit=0 error=TypeError end	exit=0 resume readable
+child	closed	readable	read	exit=0 read=null readable readable	exit=0 error=TypeError end	exit=0 read=616263 readable end close
+child	closed	readable	iterate	exit=0 readable iter=616263 readable end done close	exit=0 error=TypeError end	exit=0 readable end close iter=616263 done
+child	open	read2	none	exit=0 read2=null pause	held error=TypeError	exit=0 read2=null pause
+child	open	read2	resume	held read2=null pause resume	held error=TypeError	held read2=null pause resume
+child	open	read2	read	exit=0 read2=null pause read=null	held error=TypeError	exit=0 read2=null pause read=null
+child	open	read2	iterate	exit=0 read2=null pause	held error=TypeError	exit=0 read2=null pause
+child	open-data	read2	none	exit=0 read2=null pause	held error=TypeError	exit=0 read2=6162 pause
+child	open-data	read2	resume	held read2=null pause resume	held error=TypeError	held read2=6162 pause resume
+child	open-data	read2	read	exit=0 read2=null pause read=null	held error=TypeError	exit=0 read2=6162 pause read=63
+child	open-data	read2	iterate	exit=0 read2=null pause	held error=TypeError	held read2=6162 pause iter=63
+child	closed	read2	none	exit=0 read2=null pause	exit=0 error=TypeError end	exit=0 read2=6162 pause
+child	closed	read2	resume	exit=0 read2=null pause resume end close	exit=0 error=TypeError end	exit=0 read2=6162 pause resume end close
+child	closed	read2	read	exit=0 read2=null pause read=null	exit=0 error=TypeError end	exit=0 read2=6162 pause read=63 end close
+child	closed	read2	iterate	exit=0 read2=null pause	exit=0 error=TypeError end	exit=0 read2=6162 pause end close iter=63 done
+worker	open	now	none	exit=0 pause resume	exit=0	exit=0 pause resume
+worker	open	now	resume	held pause resume	held	held pause resume
+worker	open	now	read	exit=0 pause read=null resume	exit=0 error=NotImplementedError	exit=0 pause read=null resume
+worker	open	now	iterate	held pause resume	exit=0 error=NotImplementedError	held pause resume
+worker	open-data	now	none	exit=0 pause resume	exit=0	exit=0 pause resume
+worker	open-data	now	resume	held pause resume data=616263	held data=616263	held pause resume data=616263
+worker	open-data	now	read	exit=0 pause read=null resume	exit=0 error=NotImplementedError	exit=0 pause read=null resume
+worker	open-data	now	iterate	held pause resume data=616263 iter=616263	exit=0 error=NotImplementedError	held pause resume data=616263 iter=616263
+worker	closed	now	none	exit=0 pause resume	exit=0	exit=0 pause resume
+worker	closed	now	resume	exit=0 pause resume data=616263 end close	exit=0 data=616263 end	exit=0 pause resume data=616263 end close
+worker	closed	now	read	exit=0 pause read=null resume	exit=0 error=NotImplementedError	exit=0 pause read=null resume
+worker	closed	now	iterate	exit=0 pause resume data=616263 iter=616263 end done close	exit=0 error=NotImplementedError	exit=0 pause resume data=616263 end close iter=616263 done
+worker	open	microtask	none	exit=0 resume pause	exit=0	exit=0 resume pause
+worker	open	microtask	resume	held resume pause resume	held	held resume pause resume
+worker	open	microtask	read	exit=0 resume pause read=null	exit=0 error=NotImplementedError	exit=0 resume pause read=null
+worker	open	microtask	iterate	exit=0 resume pause	exit=0 error=NotImplementedError	exit=0 resume pause
+worker	open-data	microtask	none	exit=0 resume pause	exit=0 data=616263	exit=0 resume pause
+worker	open-data	microtask	resume	held resume pause resume data=616263	held data=616263	held resume pause resume data=616263
+worker	open-data	microtask	read	exit=0 resume pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause read=null
+worker	open-data	microtask	iterate	exit=0 resume pause	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause
+worker	closed	microtask	none	exit=0 resume pause	exit=0 data=616263 end	exit=0 resume pause
+worker	closed	microtask	resume	exit=0 resume pause resume data=616263 end close	exit=0 data=616263 end	exit=0 resume pause resume data=616263 end close
+worker	closed	microtask	read	exit=0 resume pause read=null	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause read=null
+worker	closed	microtask	iterate	exit=0 resume pause	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause
+worker	open	tick	none	exit=0 resume pause	exit=0	exit=0 resume pause
+worker	open	tick	resume	held resume pause resume	held	held resume pause resume
+worker	open	tick	read	exit=0 resume pause read=null	exit=0 error=NotImplementedError	exit=0 resume pause read=null
+worker	open	tick	iterate	exit=0 resume pause	exit=0 error=NotImplementedError	exit=0 resume pause
+worker	open-data	tick	none	exit=0 resume pause	exit=0 data=616263	exit=0 resume pause
+worker	open-data	tick	resume	held resume pause resume data=616263	held data=616263	held resume pause resume data=616263
+worker	open-data	tick	read	exit=0 resume pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause read=null
+worker	open-data	tick	iterate	exit=0 resume pause	exit=0 data=616263 error=NotImplementedError	exit=0 resume pause
+worker	closed	tick	none	exit=0 resume pause	exit=0 data=616263 end	exit=0 resume pause
+worker	closed	tick	resume	exit=0 resume pause resume data=616263 end close	exit=0 data=616263 end	exit=0 resume pause resume data=616263 end close
+worker	closed	tick	read	exit=0 resume pause read=null	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause read=null
+worker	closed	tick	iterate	exit=0 resume pause	exit=0 data=616263 end error=NotImplementedError	exit=0 resume pause
+worker	open	immediate	none	exit=0 resume pause	exit=0	exit=0 resume pause
+worker	open	immediate	resume	held resume pause resume	held	held resume pause resume
+worker	open	immediate	read	exit=0 resume pause read=null	exit=0 error=NotImplementedError	exit=0 resume pause read=null
+worker	open	immediate	iterate	exit=0 resume pause	exit=0 error=NotImplementedError	exit=0 resume pause
+worker	open-data	immediate	none	exit=0 resume data=616263 pause	exit=0 data=616263	exit=0 resume data=616263 pause
+worker	open-data	immediate	resume	held resume data=616263 pause resume	held data=616263	held resume data=616263 pause resume
+worker	open-data	immediate	read	exit=0 resume data=616263 pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume data=616263 pause read=null
+worker	open-data	immediate	iterate	exit=0 resume data=616263 pause	exit=0 data=616263 error=NotImplementedError	exit=0 resume data=616263 pause
+worker	closed	immediate	none	exit=0 resume data=616263 pause	exit=0 data=616263 end	exit=0 resume data=616263 end close
+worker	closed	immediate	resume	exit=0 resume data=616263 pause resume end close	exit=0 data=616263 end	exit=0 resume data=616263 end close
+worker	closed	immediate	read	exit=0 resume data=616263 pause read=null	exit=0 data=616263 end error=NotImplementedError	exit=0 resume data=616263 end close read=null
+worker	closed	immediate	iterate	exit=0 resume data=616263 pause	exit=0 data=616263 end error=NotImplementedError	exit=0 resume data=616263 end close done
+worker	open	data	none	held resume	held	held resume
+worker	open	data	resume	held resume	held	held resume
+worker	open	data	read	held resume	held	held resume
+worker	open	data	iterate	held resume	held	held resume
+worker	open-data	data	none	held resume data=616263 pause	exit=0 data=616263	held resume data=616263 pause
+worker	open-data	data	resume	held resume data=616263 pause resume	held data=616263	held resume data=616263 pause resume
+worker	open-data	data	read	exit=0 resume data=616263 pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume data=616263 pause read=null
+worker	open-data	data	iterate	held resume data=616263 pause	exit=0 data=616263 error=NotImplementedError	held resume data=616263 pause
+worker	closed	data	none	exit=0 resume data=616263 pause end close	exit=0 data=616263	exit=0 resume data=616263 pause
+worker	closed	data	resume	exit=0 resume data=616263 pause resume end close	exit=0 data=616263 end	exit=0 resume data=616263 pause resume end close
+worker	closed	data	read	exit=0 resume data=616263 pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume data=616263 pause read=null end close
+worker	closed	data	iterate	exit=0 resume data=616263 pause end done close	exit=0 data=616263 error=NotImplementedError	exit=0 resume data=616263 pause end close done
+worker	open	data-tick	none	held resume	held	held resume
+worker	open	data-tick	resume	held resume	held	held resume
+worker	open	data-tick	read	held resume	held	held resume
+worker	open	data-tick	iterate	held resume	held	held resume
+worker	open-data	data-tick	none	exit=0 resume data=616263 pause	exit=0 data=616263	exit=0 resume data=616263 pause
+worker	open-data	data-tick	resume	held resume data=616263 pause resume	held data=616263	held resume data=616263 pause resume
+worker	open-data	data-tick	read	exit=0 resume data=616263 pause read=null	exit=0 data=616263 error=NotImplementedError	exit=0 resume data=616263 pause read=null
+worker	open-data	data-tick	iterate	held resume data=616263 pause	exit=0 data=616263 error=NotImplementedError	held resume data=616263 pause
+worker	closed	data-tick	none	exit=0 resume data=616263 pause	exit=0 data=616263 end	exit=0 resume data=616263 pause end close
+worker	closed	data-tick	resume	exit=0 resume data=616263 pause resume end close	exit=0 data=616263 end	exit=0 resume data=616263 pause end resume close
+worker	closed	data-tick	read	exit=0 resume data=616263 pause read=null	exit=0 data=616263 end error=NotImplementedError	exit=0 resume data=616263 pause read=null end close
+worker	closed	data-tick	iterate	exit=0 resume data=616263 pause end done close	exit=0 data=616263 end error=NotImplementedError	exit=0 resume data=616263 pause end close done
+worker	open	readable	none	held	exit=0 error=NotImplementedError	held
+worker	open	readable	resume	held resume	exit=0 error=NotImplementedError	held resume
+worker	open	readable	read	held read=null	exit=0 error=NotImplementedError	held read=null
+worker	open	readable	iterate	held	exit=0 error=NotImplementedError	held
+worker	open-data	readable	none	held readable	exit=0 error=NotImplementedError	held readable
+worker	open-data	readable	resume	held resume readable	exit=0 error=NotImplementedError	held resume readable
+worker	open-data	readable	read	held read=null readable	exit=0 error=NotImplementedError	held read=null readable
+worker	open-data	readable	iterate	held readable iter=616263	exit=0 error=NotImplementedError	held readable iter=616263
+worker	closed	readable	none	exit=0 readable readable	exit=0 error=NotImplementedError	exit=0 readable readable
+worker	closed	readable	resume	exit=0 resume readable readable	exit=0 error=NotImplementedError	exit=0 resume readable readable
+worker	closed	readable	read	exit=0 read=null readable readable	exit=0 error=NotImplementedError	exit=0 read=null readable readable
+worker	closed	readable	iterate	exit=0 readable iter=616263 readable end done close	exit=0 error=NotImplementedError	exit=0 readable readable end close iter=616263 done
+worker	open	read2	none	exit=0 read2=null pause	exit=0 error=NotImplementedError	exit=0 read2=null pause
+worker	open	read2	resume	held read2=null pause resume	exit=0 error=NotImplementedError	held read2=null pause resume
+worker	open	read2	read	exit=0 read2=null pause read=null	exit=0 error=NotImplementedError	exit=0 read2=null pause read=null
+worker	open	read2	iterate	exit=0 read2=null pause	exit=0 error=NotImplementedError	exit=0 read2=null pause
+worker	open-data	read2	none	exit=0 read2=null pause	exit=0 error=NotImplementedError	exit=0 read2=null pause
+worker	open-data	read2	resume	held read2=null pause resume	exit=0 error=NotImplementedError	held read2=null pause resume
+worker	open-data	read2	read	exit=0 read2=null pause read=null	exit=0 error=NotImplementedError	exit=0 read2=null pause read=null
+worker	open-data	read2	iterate	exit=0 read2=null pause	exit=0 error=NotImplementedError	exit=0 read2=null pause
+worker	closed	read2	none	exit=0 read2=null pause	exit=0 error=NotImplementedError	exit=0 read2=null pause
+worker	closed	read2	resume	exit=0 read2=null pause resume end close	exit=0 error=NotImplementedError	exit=0 read2=null pause resume end close
+worker	closed	read2	read	exit=0 read2=null pause read=null	exit=0 error=NotImplementedError	exit=0 read2=null pause read=null
+worker	closed	read2	iterate	exit=0 read2=null pause	exit=0 error=NotImplementedError	exit=0 read2=null pause

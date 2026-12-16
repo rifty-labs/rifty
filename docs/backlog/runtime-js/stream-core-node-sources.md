@@ -22,6 +22,9 @@ First removal step for runtime-js. Turn `NodeStdinEmitter` in
 track flow and pause. The source also owns a keepalive. In #814 a pause
 before iteration stranded the first pull, listener cleanup followed by
 destroy leaked a reference, and an immediate pause missed a queued resume.
+A stop chosen before a queued refill also missed a pause scheduled by a
+data handler, and bytes arriving before the stop could restart the read.
+See the [pause table](reference/child-stream-stdin/pause/README.md).
 Keep `process/stdin-paused-iteration`, `child_process-inherit-stdin.test.ts`
 and `child_process/same-realm-stdin-pause` green through removal.
 The SDK shell's `bufferStdin` only resolves bytes or EOF. If it gains a

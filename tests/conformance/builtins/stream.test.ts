@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { loadBuiltin } from '../../../packages/runtime-js/src/builtins/index.ts';
 import {
   PassThrough,
   Readable,
@@ -120,23 +119,13 @@ describe('stream.pipeline / finished', () => {
         cb();
       },
     });
-    expect(() => pipeline(src, doubled, sink)).toThrow(
-      expect.objectContaining({ code: 'ERR_INVALID_ARG_TYPE' }),
-    );
-    const promises = loadBuiltin('stream/promises') as unknown as {
-      pipeline(...streams: unknown[]): Promise<void>;
-    };
-    await promises.pipeline(src, doubled, sink);
+    await pipeline(src, doubled, sink);
     expect(out).toEqual([2, 4, 6]);
   });
 
   it('finished resolves when readable ends', async () => {
     const r = Readable.from([1, 2]);
     r.on('data', () => {});
-    expect(() => finished(r)).toThrow(expect.objectContaining({ code: 'ERR_INVALID_ARG_TYPE' }));
-    const promises = loadBuiltin('stream/promises') as unknown as {
-      finished(stream: unknown): Promise<void>;
-    };
-    await promises.finished(r);
+    await finished(r);
   });
 });

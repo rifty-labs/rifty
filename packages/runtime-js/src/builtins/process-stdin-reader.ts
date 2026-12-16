@@ -7,6 +7,7 @@ import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process
 import { STDIN_FD, type StdinFdSource } from './stdio-fd-source.ts';
 
 export interface NodeStdin extends EventEmitter {
+  readonly readableFlowing: boolean;
   isTTY: boolean;
   fd: number;
   setEncoding(encoding?: string | null): NodeStdin;
@@ -29,6 +30,7 @@ function throwStdinGap(feature: string): never {
 class NodeStdinEmitter extends EventEmitter implements NodeStdin {
   readonly #onDataListener: () => void;
 
+  declare readonly readableFlowing: boolean;
   declare isTTY: boolean;
   declare fd: number;
   declare setEncoding: NodeStdin['setEncoding'];
@@ -84,6 +86,7 @@ Object.defineProperty(NodeStdinEmitter.prototype, 'on', {
  * buffering + utf8 stream-decoding match Node's encoding semantics.
  */
 export function makeStdinReader(
+  tick: (run: () => void) => void,
   port?: MessagePort,
   isTTY = false,
   input?: KernelStdioInputReader,
@@ -122,7 +125,9 @@ export function makeStdinReader(
     if (explicitlyPaused) return;
     flowing = true;
     syncKeepalive();
-    deferTask(pump);
+    // A first read can already have bytes waiting. Deliver them behind
+    // the process ticks queued before this I/O turn, including readStop.
+    deferTask(() => tick(pump));
   });
 
   const normalize = (data: string | Uint8Array): string | Uint8Array | null => {
@@ -221,6 +226,7 @@ export function makeStdinReader(
     flush();
   };
 
+  Object.defineProperty(stdin, 'readableFlowing', { get: () => flowing });
   Object.assign(stdin, {
     isTTY,
     fd: 0,
@@ -325,15 +331,15 @@ export function installInputStream(
   const target = process as { stdin?: NodeStdin; nextTick(fn: () => void): void };
   const source = target.stdin;
   if (!source || !(STDIN_FD in source)) return;
-  let reading = false;
+  let subscribed = false;
   const input = new Duplex({
     writable: false,
     read() {
-      if (reading) {
+      if (subscribed) {
         source.resume();
         return;
       }
-      reading = true;
+      subscribed = true;
       source.on('data', (chunk) => {
         if (!input.push(chunk)) source.pause();
       });
@@ -345,7 +351,12 @@ export function installInputStream(
       done(error);
     },
   } as ConstructorParameters<typeof Duplex>[0]);
-  stopStdinOnPause(input, target.nextTick, () => source.pause());
+  stopStdinOnPause(
+    input,
+    target.nextTick,
+    () => source.readableFlowing,
+    () => source.pause(),
+  );
   for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
     Object.defineProperty(input, key, {
       configurable: true,
@@ -356,22 +367,20 @@ export function installInputStream(
   target.stdin = input as unknown as NodeStdin;
 }
 
-// A queued resume can start the handle after pause. A pause before any
-// demand must still allow a subsequent explicit read to start it.
+// Node checks the handle on the next tick. A queued resume or refill
+// can start the transport between pause() and this check.
 export function stopStdinOnPause(
   input: import('@riftydev/io').Duplex,
   tick: (run: () => void) => void,
+  isReading: () => boolean,
   stop: () => void,
 ): void {
   input.on('pause', () => {
-    const state = input._readableState as typeof input._readableState & {
-      resumeScheduled: boolean;
-    };
-    if (!state.reading && !state.resumeScheduled) return;
     tick(() => {
-      if (!state.flowing) {
-        stop();
+      const state = input._readableState;
+      if (isReading() && !state.flowing) {
         state.reading = false;
+        stop();
       }
     });
   });

@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import '../../../packages/runtime-js/src/builtins/index.ts';
 import stream, {
   Duplex,
   PassThrough,

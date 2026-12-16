@@ -1,4 +1,4 @@
-import { Buffer, NotImplementedError, Readable, pipelinePromise } from '@riftydev/io';
+import { Buffer, NotImplementedError, Readable, pipeline } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import { IncomingMessageFromFetch } from './request.ts';
 import { ServerResponse } from './response.ts';
@@ -137,7 +137,7 @@ describe('ServerResponse — response body pressure', () => {
         this.destroy(boom);
       },
     });
-    const result = pipelinePromise(src, res);
+    const result = pipeline(src, res);
     await expect(result).rejects.toBe(boom);
     await expect(res.toResponse()).rejects.toMatchObject({ code: 'ECONNRESET' });
   });

@@ -211,3 +211,61 @@ it.each(['data', 'resume'])('releases a queued %s followed immediately by pause'
     terminal.port2.close();
   }
 });
+
+it('stops a refill when a data handler schedules pause on the next tick', async () => {
+  const terminal = new MessageChannel();
+  try {
+    const proc = installNodeProcessShim(spec(terminal.port1));
+    installRootStreams(proc);
+    const input = proc.stdin;
+    const paused = new Promise<void>((resolve) => {
+      input.once('data', () =>
+        proc.nextTick(() => {
+          input.pause();
+          proc.nextTick(() => resolve());
+        }),
+      );
+    });
+    terminal.port2.postMessage('abc');
+    await paused;
+    expect(activeRefs()).toBe(0);
+  } finally {
+    installRootStreams(riftyProcess);
+    terminal.port1.close();
+    terminal.port2.close();
+  }
+});
+
+it.each(['microtask', 'read2'])(
+  'stops before queued bytes can refill after %s pause',
+  async (op) => {
+    const terminal = new MessageChannel();
+    try {
+      const proc = installNodeProcessShim(spec(terminal.port1));
+      installRootStreams(proc);
+      const input = proc.stdin;
+      const queued = new Promise<void>((resolve) => {
+        terminal.port1.addEventListener('message', () => resolve(), { once: true });
+      });
+      terminal.port2.postMessage('abc');
+      await queued;
+      if (op === 'microtask') {
+        input.on('data', () => {});
+        queueMicrotask(() => input.pause());
+      } else {
+        expect(input.read(2)).toBeNull();
+        input.pause();
+      }
+      await tick();
+      expect(activeRefs()).toBe(0);
+      const data = new Promise((resolve) => input.once('data', resolve));
+      input.resume();
+      expect(String(await data)).toBe('abc');
+      (input as unknown as import('node:stream').Readable).destroy();
+    } finally {
+      installRootStreams(riftyProcess);
+      terminal.port1.close();
+      terminal.port2.close();
+    }
+  },
+);
