@@ -767,48 +767,37 @@ export class Shell {
     // shell never pipes/redirects stderr (bash parity), it has no data plane.
     const stdoutChunks: Uint8Array[] = [];
     let stderr = '';
-    // Streaming decoders for the display plane: byte chunks split mid-multibyte
-    // must not mint U+FFFD in onChunk output.
-    const stdoutTap = new TextDecoder('utf-8', { ignoreBOM: true });
-    const stderrTap = new TextDecoder('utf-8', { ignoreBOM: true });
+    const taps = {
+      stdout: new TextDecoder('utf-8', { ignoreBOM: true }),
+      stderr: new TextDecoder('utf-8', { ignoreBOM: true }),
+    };
+    let lastStart: ChunkStream = 'stderr';
+    const display = (text: string, stream: ChunkStream): void => {
+      if (text) options.onChunk?.(text, stream);
+      if (stream === 'stderr') stderr += text;
+    };
     const emit = (chunk: string | Uint8Array, stream: ChunkStream): void => {
-      // onChunk first so the terminal sees the chunk before it lands in the blob.
-      // Redirected stdout and non-final pipe stages capture stdout SILENTLY —
-      // they feed a file or the next stage, not the terminal. stderr always
-      // streams (bash never pipes stderr).
-      // new Uint8Array(view) is a guaranteed COPY — `.slice()` is not: Node
-      // Buffer (a Uint8Array subclass real programs write) overrides slice()
-      // with an ALIASING view, letting post-write mutation corrupt the
-      // captured bytes (review 2026-07-05 handoff r3).
+      // Buffer.slice() aliases the producer's memory. Snapshot before it can be reused.
       const bytes = typeof chunk === 'string' ? encoder.encode(chunk) : new Uint8Array(chunk);
-      if (stream === 'stdout') {
-        const text = stdoutTap.decode(bytes, { stream: true });
-        if (streamDisplayStdout) {
-          options.onChunk?.(text, 'stdout');
-          options.onOutput?.(bytes, 'stdout');
-        }
-        stdoutChunks.push(bytes);
-      } else {
-        const text = stderrTap.decode(bytes, { stream: true });
-        options.onChunk?.(text, 'stderr');
-        options.onOutput?.(bytes, 'stderr');
-        stderr += text;
+      if (stream === 'stderr' || streamDisplayStdout) {
+        // If both decoders hold a partial character, flush the earlier lead byte first.
+        // A continuation-only write can't change which character started last.
+        if (bytes.some((byte) => (byte & 0xc0) !== 0x80)) lastStart = stream;
+        display(taps[stream].decode(bytes, { stream: true }), stream);
+        options.onOutput?.(bytes, stream);
       }
+      if (stream === 'stdout') stdoutChunks.push(bytes);
+    };
+    const flushDisplay = (): void => {
+      const first = lastStart === 'stdout' ? 'stderr' : 'stdout';
+      display(taps[first].decode(), first);
+      display(taps[lastStart].decode(), lastStart);
     };
     const result = (
       commandResult: ShellCommandResult,
       exitCodeOverride?: number,
     ): SegmentResult => {
-      // Flush the streaming display decoders: a trailing incomplete UTF-8
-      // sequence held by a tap must land (as U+FFFD) in onChunk / stderr
-      // instead of silently vanishing (review 2026-07-05).
-      const stdoutTail = stdoutTap.decode();
-      if (stdoutTail && streamDisplayStdout) options.onChunk?.(stdoutTail, 'stdout');
-      const stderrTail = stderrTap.decode();
-      if (stderrTail) {
-        options.onChunk?.(stderrTail, 'stderr');
-        stderr += stderrTail;
-      }
+      flushDisplay();
       const stdoutBytes = concatBytes(stdoutChunks);
       return {
         exitCode: exitCodeOverride ?? shellCommandExitCode(commandResult),
@@ -937,6 +926,7 @@ export class Shell {
         commandResult = raced;
       }
     } catch (err) {
+      flushDisplay();
       if (isShellCommandLifecycleFailure(err)) throw err;
       // Clean shell diagnostic — never dump a JS stack trace to the terminal.
       // Commands throw NotImplementedError for unsupported flags/features; its
