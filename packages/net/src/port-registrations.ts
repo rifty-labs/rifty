@@ -1,0 +1,17 @@
+// The registry subpath exposes handlers. HTTP also needs the identity of each bind.
+export type PortHandler = (request: Request) => Promise<Response> | Response;
+export type PortRegistrationOwner = symbol;
+
+export interface PortRegistration {
+  readonly handler: PortHandler;
+  readonly owner?: PortRegistrationOwner;
+}
+
+export const registrations = new Map<number, PortRegistration>();
+
+// Preview bridges dispatch HTTP but cannot establish same-realm readiness.
+export const kPreviewBridge = Symbol('previewBridge');
+
+export function portRegistration(port: number): PortRegistration | undefined {
+  return registrations.get(port);
+}

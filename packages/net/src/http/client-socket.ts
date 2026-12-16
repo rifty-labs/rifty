@@ -9,7 +9,7 @@
  * are not known to rifty: `undefined` (compat `http.md`).
  */
 import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
-import { type PortRegistration, portRegistration } from '../registry.ts';
+import { type PortRegistration, portRegistration } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {

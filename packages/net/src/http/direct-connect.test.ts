@@ -267,25 +267,33 @@ it('a custom completion cannot assign a foreign socket or abandon its own', asyn
   expect(hits).toEqual([]);
 });
 
-it('a late callback cannot close a delegated request or assign its socket twice', async () => {
+it('a superseded or duplicate success cannot reassign the live socket', async () => {
   listen('inner');
   const outer = new http.Agent();
   const inner = new http.Agent();
   const base = inner.createSocket;
-  outer.createSocket = (req, o, cb) => {
-    inner.addRequest(req, o);
-    cb(Error('late'));
-  };
-  inner.createSocket = (req, o, cb) => {
-    queueMicrotask(() => {
-      base.call(inner, req, o, (err, socket) => {
-        cb(err, socket);
-        cb(Error('duplicate'));
-      });
-    });
-  };
   inner.createConnection = (o) => net.connect(o);
-  expect(await request(outer)).toBeUndefined();
+  outer.createSocket = (req, o, late) => {
+    inner.createSocket = (next, options, cb) => {
+      base.call(inner, next, options, (err, socket) => {
+        cb(err, socket);
+        late(err, socket);
+        cb(err, socket);
+      });
+    };
+    inner.addRequest(req, o);
+  };
+  const events: string[] = [];
+  await new Promise<void>((resolve, reject) => {
+    const req = http.get({ ...target, agent: outer }, (res) => {
+      res.on('end', () => events.push('end'));
+      res.resume();
+    });
+    req.on('socket', () => events.push('socket'));
+    req.on('error', reject);
+    req.on('close', () => resolve());
+  });
+  expect(events).toEqual(['socket', 'end']);
   expect(hits).toEqual(['inner']);
   expect(inner.totalSocketCount).toBe(0);
 });
@@ -366,4 +374,113 @@ it('queued local refusals return the released slot to the next origin', async ()
     unregisterPort(other);
     agent.destroy();
   }
+});
+
+it('an error completion does not destroy another request’s direct socket', async () => {
+  listen('first');
+  const agent = new http.Agent({ keepAlive: true });
+  const base = agent.createSocket;
+  let first: Parameters<Parameters<typeof base>[2]>[1];
+  const fault = Error('second');
+  agent.createConnection = (o) => net.connect(o);
+  agent.createSocket = (req, o, cb) => {
+    if (first) return cb(fault, first);
+    base.call(agent, req, o, (err, socket) => {
+      first = socket;
+      cb(err, socket);
+    });
+  };
+  expect(await Promise.all([request(agent), request(agent)])).toEqual([undefined, fault]);
+  expect(hits).toEqual(['first']);
+  expect(agent.totalSocketCount).toBe(0);
+});
+
+it.each(['same', 'other'])(
+  'a retry on the %s origin can take the slot before a deferred drain',
+  async (origin) => {
+    const agent = new http.Agent(origin === 'same' ? { maxSockets: 1 } : { maxTotalSockets: 1 });
+    agent.createConnection = (o) => net.connect(o);
+    const observed: number[] = [];
+    const live = (req: Request) => {
+      hits.push(new URL(req.url).pathname);
+      observed.push(agent.totalSocketCount);
+      return new Response('ok', { headers: { Connection: 'close' } });
+    };
+    registerPort(port, (req) => {
+      unregisterPort(port);
+      return live(req);
+    });
+    const other = allocateEphemeralPort();
+    let retry: Promise<void> | undefined;
+    function send(path: string, dest = port) {
+      return new Promise<void>((resolve, reject) => {
+        const req = http.get({ ...target, port: dest, path, agent }, (res) => res.resume());
+        req.on('error', (err) => {
+          if (path !== '/refused') return reject(err);
+          registerPort(port, live);
+          registerPort(other, live);
+          retry = send('/retry', origin === 'same' ? port : other);
+        });
+        req.on('close', () => resolve());
+      });
+    }
+    try {
+      await Promise.all([send('/first'), send('/refused'), send('/queued')]);
+      await retry;
+      expect(hits).toEqual(['/first', '/retry', '/queued']);
+      expect(observed).toEqual([1, 1, 1]);
+      expect(agent.totalSocketCount).toBe(0);
+      expect(Object.keys(agent.requests)).toEqual([]);
+    } finally {
+      unregisterPort(other);
+      agent.destroy();
+    }
+  },
+);
+
+it('queued delegation expires the key and delivers the error before assignment', async () => {
+  registerPort(port, () => {
+    hits.push('local');
+    return new Response('ok', { headers: { Connection: 'close' } });
+  });
+  const inner = new http.Agent({ maxSockets: 1 });
+  const released: Promise<void>[] = [];
+  inner.createConnection = (o) => {
+    const socket = net.connect(o);
+    released.push(new Promise<void>((resolve) => socket.once('close', () => resolve())));
+    return socket;
+  };
+  const outer = new http.Agent();
+  const holder = request(inner);
+  const fault = Error('late');
+  let saved: unknown;
+  outer.createSocket = (req, o, cb) => {
+    saved = o;
+    inner.addRequest(req, o);
+    cb(fault);
+  };
+  const events: unknown[] = [];
+  const next = new Promise<void>((resolve) => {
+    const req = http.get({ ...target, agent: outer }, (res) => res.resume());
+    let closes = 0;
+    req.on('error', (err) => events.push(err));
+    req.on('close', () => {
+      events.push('close');
+      if (++closes === 2) resolve();
+    });
+  });
+  expect(Object.values(inner.requests).flat()).toHaveLength(1);
+  expect(() => net.connect(saved)).toThrow(/net.connect/);
+  await Promise.all([holder, next]);
+  expect(released).toHaveLength(2);
+  await Promise.all(released);
+  expect(events).toEqual([
+    fault,
+    'close',
+    expect.objectContaining({ code: 'ECONNRESET' }),
+    'close',
+  ]);
+  expect(hits).toEqual(['local']);
+  expect(inner.totalSocketCount).toBe(0);
+  expect(Object.keys(inner.requests)).toEqual([]);
 });

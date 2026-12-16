@@ -101,10 +101,14 @@ The synchronous slot cannot identify that call. Address matching would mix concu
 On each claim, including queue replacement, an enumerable symbol on the options carries a
 fresh opaque key into the existing `transportExchange` weak map. The key expires on callback,
 throw or delegation. Delegating creation rotates the key and keeps the callback chain.
-A new `addRequest` supersedes the claim. Only the live claim can complete, once.
+A new `addRequest` supersedes the claim. Only the live claim can assign a socket, once.
+A delegator's callback error still reaches the request. After synchronous assignment,
+Node delivers error and close, then the response and close. Before assignment, the
+connection is returned unused (matrix `direct/handoff`).
 Check ownership before accounting and completion. Failed creation destroys only its
 unassigned direct socket. A synchronous transport refusal after dequeue reaches that
-request and passes the unused slot on. Guest throws propagate.
+request. Recheck both limits before passing on the slot. An error listener can take it.
+Guest throws propagate.
 
 An override can dequeue and start another request itself before reporting failure, reusing
 the failed options. An inherited callable data override gets a non-enumerable own

@@ -71,6 +71,8 @@ function program(batch: readonly Cell[]) {
   files ??= npmTreeFiles(AGENTS, 'tree');
   return {
     kind: 'http' as const,
+    // A guest's unref'ed timeout (socks) and process listeners must die with its batch (#794).
+    patchesSharedRealm: true as const,
     setup: batch.some((c) => c.packages) ? { files } : undefined,
     code: matrixProgram(batch, batch[0]?.route === 'egress' ? egress : null, dead),
     drainCapMs: 60_000,

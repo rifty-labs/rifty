@@ -14,15 +14,14 @@
  * upstream form import from there, not from this file.
  */
 
-export type PortHandler = (request: Request) => Promise<Response> | Response;
-export type PortRegistrationOwner = symbol;
+import {
+  type PortHandler,
+  type PortRegistrationOwner,
+  registrations,
+} from './port-registrations.ts';
 
-export interface PortRegistration {
-  readonly handler: PortHandler;
-  readonly owner?: PortRegistrationOwner;
-}
+export type { PortHandler, PortRegistrationOwner } from './port-registrations.ts';
 
-const registrations = new Map<number, PortRegistration>();
 const boundOwners = new WeakMap<object, PortRegistrationOwner>();
 const events = new EventTarget();
 
@@ -48,13 +47,6 @@ export function unregisterPort(port: number): void {
   const owner = registrations.get(port)?.owner;
   registrations.delete(port);
   events.dispatchEvent(new CustomEvent('unregister', { detail: { port, owner } }));
-}
-
-// Preview bridges dispatch HTTP but cannot establish same-realm readiness.
-export const kPreviewBridge = Symbol('previewBridge');
-
-export function portRegistration(port: number): PortRegistration | undefined {
-  return registrations.get(port);
 }
 
 export function getHandler(port: number): PortHandler | null {

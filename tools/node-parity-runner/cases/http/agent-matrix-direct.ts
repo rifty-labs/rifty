@@ -146,6 +146,65 @@ export function directCells(): Cell[] {
     `,
     ],
     [
+      'handoff',
+      `
+      const { Agent } = require('agent-base');
+      class Forward extends Agent {
+        constructor(next) { super({maxSockets:1}); this.next = next; }
+        connect() { return this.next; }
+      }
+      const rows = [];
+      for (const mode of ['getName','before','invalid','cancel','after','outer','inner','micro','live']) {
+        const log = [];
+        const failure = Error('original');
+        const tag = ctx.tag();
+        class Inner extends ctx.http.Agent {
+          getName(opts) {
+            if (mode === 'getName') throw failure;
+            return super.getName(opts);
+          }
+          createSocket(q, opts, cb) {
+            if (mode === 'before') throw failure;
+            const assign = () => super.createSocket(q, opts, (err, socket) => {
+              cb(err, socket);
+              if (mode === 'inner') cb(failure);
+            });
+            if (mode === 'micro') return queueMicrotask(assign);
+            assign();
+            if (mode === 'after') throw failure;
+          }
+          createConnection(o) { return ctx.net.connect(o); }
+        }
+        const inner = new Inner(mode === 'invalid' ? {localAddress:'bad'} : {});
+        const middle = new Forward(inner);
+        const outer = new Forward(middle);
+        if (mode === 'outer' || mode === 'micro') outer.createSocket = (q,o,cb) => {
+          inner.addRequest(q,o);
+          cb(failure);
+        };
+        const ac = new AbortController();
+        const expectedCloses = ['after','outer','inner','micro'].includes(mode) ? 2 : 1;
+        let closes = 0;
+        let timer;
+        try {
+          await new Promise(resolve => {
+            timer = setTimeout(() => { log.push('stalled'); resolve(); }, 3000);
+            const q = ctx.http.get(ctx.url('/order?cell='+tag+'&t='+mode), {agent:outer, signal:ac.signal}, r => {
+              log.push(r.statusCode);
+              r.on('end', () => log.push('end'));
+              r.resume();
+            });
+            q.on('error', e => log.push(e === failure ? 'original' : e.code || e.message));
+            q.on('close', () => { log.push('close'); if (++closes === expectedCloses) resolve(); });
+            if (mode === 'cancel') ac.abort();
+          });
+          rows.push([mode, log.join(','), await ctx.order(tag)].join(' '));
+        } finally { clearTimeout(timer); outer.destroy(); middle.destroy(); inner.destroy(); }
+      }
+      return rows.join(' || ');
+    `,
+    ],
+    [
       'lookup',
       `
       const {Agent} = require('@npmcli/agent');

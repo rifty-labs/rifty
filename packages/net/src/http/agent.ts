@@ -6,7 +6,7 @@
  */
 import { EventEmitter, NotImplementedError, deferTick, loadBuiltin } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
-import { type PortRegistration, kPreviewBridge, portRegistration } from '../registry.ts';
+import { type PortRegistration, kPreviewBridge, portRegistration } from '../port-registrations.ts';
 import {
   type TransportExchange,
   connResetException,
@@ -174,9 +174,17 @@ function createForRequest(
   transportExchange.set(claim.key, exchange);
   args[1] = { __proto__: null, ...options, [kConnect]: claim.key };
   args[2] = function (this: unknown, ...result: Parameters<Callback>) {
-    if (exchange.claim !== claim) return;
-    const mismatch = !result[0] && ownershipError(exchange, result[1]);
-    retire(exchange, !!result[0] || !!mismatch);
+    // A delegating agent can report an error after another agent took the
+    // request. Deliver that error without assigning or destroying a socket.
+    const current = exchange.claim === claim;
+    if (result[0]) {
+      if (current) retire(exchange, true);
+      if (result[1]) result[1] = undefined;
+      return apply(cb, this, result);
+    }
+    if (!current) return;
+    const mismatch = ownershipError(exchange, result[1]);
+    retire(exchange, !!mismatch);
     return apply(cb, this, mismatch ? [mismatch] : result);
   };
   try {
@@ -220,14 +228,21 @@ function forwardQueuedCreation(agent: AgentInstance, base: AgentInstance): void 
   }
 }
 
+function hasCapacity(agent: AgentInstance, name: string): boolean {
+  return (
+    (agent.sockets[name]?.length ?? 0) < agent.maxSockets &&
+    agent.totalSocketCount < agent.maxTotalSockets
+  );
+}
+
 /**
  * A replacement exchange belongs to one request. Claim it before createSocket
  * can yield; a second release must get the next waiter, even on the same origin.
  */
 function startNext(agent: AgentInstance, name: string, options: Options): void {
-  if (agent.totalSocketCount >= agent.maxTotalSockets) return;
   const key = agent.requests[name]?.length ? name : Object.keys(agent.requests)[0];
-  if (key === undefined || (key !== name && agent.sockets[key]?.length)) return;
+  if (key === undefined || !hasCapacity(agent, key) || (key !== name && agent.sockets[key]?.length))
+    return;
   const queue = agent.requests[key];
   if (!queue) return;
   const req = queue.shift();
@@ -569,8 +584,7 @@ function defineAgent(): AgentConstructor {
     normalizeServerName(options, req);
     const name = this.getName(options);
     this.sockets[name] ||= [];
-    const sockLen = this.sockets[name].length;
-    if (sockLen < this.maxSockets && this.totalSocketCount < this.maxTotalSockets) {
+    if (hasCapacity(this, name)) {
       createForRequest(this, [
         req,
         options,

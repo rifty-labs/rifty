@@ -149,6 +149,11 @@ export const httpMatrix = {
       '⚠️',
       'A source piped into an unread response or request stops after 8 chunks of 16 KiB here; in Node after however much the kernel socket buffers take (168–350 of 1000 seen on Linux). Every byte still arrives in order — program `g-http` (unit 8b)',
     ],
+    [
+      '`net.Socket`',
+      '⚠️',
+      "HTTP-framed EventEmitter with no Duplex stream or `pause()`. After `net.Socket.connect` refuses, a long-lived guest using `socks-proxy-agent` can get an uncaught `TypeError: this.socket.pause is not a function` from the SOCKS client's 30 s timeout (backlog `net/net-socket-not-a-duplex`).",
+    ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
   ],

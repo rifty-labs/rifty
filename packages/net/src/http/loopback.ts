@@ -1,4 +1,4 @@
-import { type PortRegistration, portRegistration } from '../registry.ts';
+import { type PortRegistration, portRegistration } from '../port-registrations.ts';
 
 /** Loopback hosts: the realm's port registry is their whole network (ADR-0180). */
 const LOOPBACK_HOSTS = new Set(['localhost', '0.0.0.0', '::1', '[::1]']);
