@@ -225,6 +225,14 @@ Existing `{ registryUrl, eddy? }` configuration keeps registry acquisition;
 `mode: 'registry'` is optional. This policy does not block guest application
 network access. The producer still uses the CI environment's registry.
 
+Set `packageAcquisition.registryOrigin` beside `registryUrl` to route guest
+HTTP(S) requests for one public origin through that base, resolved on the page.
+Use an absolute HTTP(S) origin without credentials, path, query or fragment.
+Omit the option for direct fetch under CORS. Guest URLs stay unchanged.
+The route accepts GET, HEAD and audit POST under `/-/npm/v1/security/`.
+It buffers audit uploads, omits browser credentials and referrer, and refuses
+credential headers and redirects.
+
 ## Dependency snapshot production
 
 Node22+; only installed packages are needed. Supply a registry accessible to the

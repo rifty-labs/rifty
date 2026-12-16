@@ -33,10 +33,9 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    (`node:https` passes its current `globalAgent`, `https.js:626`), else the current `http.globalAgent`
    (accessor, assignable); `false` → `new defaultAgent.constructor()`. The global agents are real
    instances (`{keepAlive: true, scheduling: 'lifo', timeout: 5000}`), mutated in place as in Node. The
-   protocol check (`ERR_INVALID_PROTOCOL`), `defaultPort` and the port/host defaults are Node's. One
-   exception, declared: no agent and an `options.createConnection` function — Node calls the function
-   (`:220,420`); rifty takes the default agent and does not call it (rows `create-connection/*`; a
-   function connecting elsewhere is a silent wrong destination owned by `net/http-agent-connect-intent`).
+   protocol check (`ERR_INVALID_PROTOCOL`), `defaultPort` and the port/host defaults are Node's.
+   A standalone `options.createConnection` runs without an agent. Its callback or
+   return value assigns once. Another port refuses before dispatch.
 3. **The decision is where Node takes it.** The base `createSocket` calls `this.createConnection(options,
    oncreate)` by dispatch, with the request in a synchronous slot. The base `createConnection`
    (`http/agent.ts` `connectExchange`; https: `tls.connect`):
@@ -53,9 +52,8 @@ the fix. Whole matrix vs Node: generated parity `http/agent-matrix` (declared ce
    - the exchange's scheme is the connection's (`tls.connect` → `https:`), not the URL's; a TLS
      connection to a loopback host → `node:https.loopback` (the port registry serves plaintext).
    The base `createConnection` with no request (direct call, fake request) →
-   `http.Agent.createConnection`/`https.Agent.createConnection`. Outside direct local HTTP (below),
-   an agent's own connect meets rifty's `net.connect`/`net.Socket`/`req._implicitHeader`, each a
-   named refusal. Headers freeze the rewritten `req.path` (origin-form; an absolute form → `http.request.path`). A
+   `http.Agent.createConnection`/`https.Agent.createConnection`. An agent can also carry the request options to
+   `net.connect` or `tls.connect` (below). Headers freeze the rewritten `req.path` (origin-form; an absolute form → `http.request.path`). A
    foreign or already used socket handed in via `req.onSocket` → `http.ClientRequest.onSocket`; an error handed in is the
    request's `'error'`, as `onSocketNT`.
 4. **No pool.** A finished exchange leaves the agent's books (`agentRemove`): `freeSockets` stays empty,
@@ -128,6 +126,25 @@ Recheck both limits before handing on the slot. An error listener may have taken
 Guest throws propagate. A replacement callback error leaves live waiters queued
 until another release, as in Node.
 
+## Agent-owned fetch
+
+A symbol on the options preserves the target across spreads and promise jobs.
+Positional or freshly built options have no external target. A local HTTP
+registration can still accept them. npm can pass failed options to a new waiter.
+Validate at connect, then assign the unused socket once at `onSocket` after
+checking scheme, host and port. Fetch resolves names. Invoke a lookup once.
+It must call the built-in resolver synchronously for that name, as npm does.
+Ignore callback results. Propagate a thrown error. Otherwise refuse a custom
+resolver with `http.Agent.lookup` before creating a socket.
+The HTTPS frame covers agent resolution and socket creation (agent-base).
+No handshake event or TLS peer facts. No raw writes.
+
+A host may bind one public origin to its registry base. npm’s custom headers
+need a preflight the public registry rejects. Preserve them on a same-origin
+route. Never send credentials there or follow a redirect. Allow reads and audit POSTs only.
+Buffer audit uploads for Chromium HTTP/1.1. Carry the mapping with worker startup outside guest env.
+The library has no default. See the Chromium npm registry table on both hosts.
+
 ## Consequences
 
 - Plain agents in got/axios/node-fetch work over real tarballs (acceptance `http/agent-clients`); real TLS
@@ -138,4 +155,4 @@ until another release, as in Node.
   (rifty's git plugin does).
 - The base connection validates synchronously and reports refusals as the request's `'error'`.
   Direct `net.connect` refusals throw. An async agent can relay them as request errors.
-- npm 11.21.3's direct HTTP agent reaches an IP-literal local registry. Proxies, TLS and remote agent connects remain outside this route (`net/http-agent-connect-intent`).
+- npm 11.21.3's direct HTTP agent reaches an IP-literal local registry. Proxy sockets and raw connections remain outside this route (`net/http-agent-connect-intent`).

@@ -60,6 +60,7 @@ export function playgroundWorkbenchOptions() {
     }),
     packageAcquisition: Object.freeze({
       registryUrl: getRegistryProxyPrefix(),
+      registryOrigin: import.meta.env.VITE_RIFTY_REGISTRY_ORIGIN,
       ...(resolverUrl === undefined
         ? {}
         : {
