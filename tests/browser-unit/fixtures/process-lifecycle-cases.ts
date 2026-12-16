@@ -3,6 +3,10 @@ import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import {
+  exitProgram,
+  exitRoutes,
+} from '../../../tools/node-parity-runner/cases/process/called-off-program.ts';
 
 // ADR-0445: Node process lifecycle programs. Each case runs verbatim in real
 // Node (live oracle) and as the same rifty shell line; `L|` rows + status compare.
@@ -110,7 +114,11 @@ export const roundFourCases: readonly ProcessLifecycleCase[] = [
   ),
 ];
 
+export const poolExitCases = exitRoutes.map((route) =>
+  program(`pool-exit-${route}`, exitProgram(route)),
+);
 export const processLifecycleCases: readonly ProcessLifecycleCase[] = [
+  ...poolExitCases,
   ...exitingFlagCases,
   ...fatalStatusCases,
   ...roundFourCases,

@@ -105,7 +105,8 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
    runs; the port: always the original); `out` changed or moved between an async `write()` and its
    completion (the port: its state and callback as Node's, the bytes lost); `params()`/`init()` during
    an async write (Node races); a `SharedArrayBuffer` input written by another thread, a resizable
-   `ArrayBuffer` resized mid-operation; `in` and `out` overlapping in one `ArrayBuffer`; `params()`
+   input `ArrayBuffer` resized mid-operation (a resized `out` keeps the call's
+   offset and length as Node's, but bytes past a shrunk end are lost if it grows again); `in` and `out` overlapping in one `ArrayBuffer`; `params()`
    after the last `out` was transferred; a buffer transferred away before the call with
    `off + len > 0` — Node aborts the process (`CHECK(Buffer::IsWithinBounds)`), the port reports
    `Z_STREAM_ERROR` through `onerror` (with `off + len` 0 both read it as a null pointer of length 0:
@@ -123,7 +124,7 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
    and proves them unbundled, and its merge is held until unit 3 can follow. Inline
    bytes (base64), compiled synchronously on the first `node:zlib` call that needs the engine, never at
    module load (the SDK page imports the builtins on the main thread, where Chromium 108 refuses sync
-   compile and sync instantiation > 4 KB); one instance per realm; no preload gate. Every pointer the
+   compile and sync instantiation > 4 KB); one compiled module per realm, one instance per process. No preload gate. Every pointer the
    engine returns is checked: a null `malloc` is a loud failure, not a write at address 0.
 3. Above it, Node's shape: a port of `node_zlib.cc` ZlibContext as a handle (`init`/`write`/
    `writeSync`/`params`/`reset`/`close`, `_writeState`, `onerror`; unit 2, proven against Node without
@@ -141,7 +142,7 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
 6. Each handle frees its zlib state on `close` (`_destroy` → `_close`, Node's path), and — as Node's
    `MakeWeak` does — through a `FinalizationRegistry` when an object is dropped without closing.
    Proof: a GC-lane test (`--expose-gc`) that drops open streams and sees the allocator reuse their
-   blocks — unit 3. Linear memory itself never shrinks: a realm keeps its peak until it ends.
+   blocks — unit 3. Linear memory itself never shrinks: each process retains its peak.
 7. Boundary: brotli and zstd stay `NotImplementedError` on every host (deferred by the manager's
    decision, the user delegated it; draft `runtime-js/zlib-brotli-zstd`).
 8. Bundle budget: engine only, inline costs +36950 B gzip in the client generic bundle (279754 →
@@ -202,3 +203,13 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
   bundles byte-identical to before. §6's `FinalizationRegistry` is the handle's
   (`tests/zlib-engine/dropped-handles.test.ts`). Unit 2's decision log: the git history of its
   backlog item `runtime-js/zlib-engine` (deleted on delivery).
+- 2026-12-16 — browser processes share only the compiled module. On first require each process binds
+  `lib/zlib.js` to its stream core and captures Buffer values. Undici forwards codec calls lazily.
+  The first operation creates the instance (ten same-realm children on Node v24.16.0, 0.054–0.078 ms,
+  131072 B initial linear memory). A child that never used zlib created none. The finalizer holds only
+  engine and allocation data. A weak reference lets `params()` write to a still-live output buffer.
+  Work runs in an immediate and completes in the process's I/O turn (ADR-0594). Committed exit
+  cancels pending turns. A raced `params()` follows submitted work except for a buffered `end(data)`,
+  which must accept the change before finishing. Completion reads offsets after any extra block.
+  A separate engine chunk measured 97024 B min / 40243 B gzip. Loading it on demand would make the
+  first sync operation wait on an import promise. Inline bytes preserve synchronous calls.

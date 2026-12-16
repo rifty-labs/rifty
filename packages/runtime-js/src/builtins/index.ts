@@ -57,7 +57,6 @@ import utilModule, { format as utilFormat } from './util.ts';
 import vmModule from './vm/index.ts';
 import wasiModule from './wasi.ts';
 import workerThreadsModule from './worker_threads.ts';
-import zlibModule from './zlib.ts';
 
 // Re-export the registry surface so existing consumers
 // (`@riftydev/runtime-js` public index, the module loader/resolver,
@@ -139,7 +138,6 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('tls', () => tls);
   registerBuiltin('dgram', () => dgram);
   registerBuiltin('http2', () => http2);
-  registerBuiltin('zlib', () => zlibModule);
   registerBuiltin('readline', () => readline);
   registerBuiltin('readline/promises', () => readlinePromises);
   registerBuiltin('v8', () => v8);

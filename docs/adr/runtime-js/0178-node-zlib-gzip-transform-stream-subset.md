@@ -1,6 +1,6 @@
 # ADR 0178: node:zlib gzip Transform stream subset
 
-Status: Accepted
+Status: Superseded by ADR-0573
 Date: 2026-06
 
 > TL;DR: Implement only `zlib.createGzip()` / `new zlib.Gzip()` as a real
@@ -18,7 +18,7 @@ built static assets through Vite/sirv's compression path, which expects
 The browser still has no native zlib engine and no sync compression primitive.
 The implementation path already in use is the WHATWG `CompressionStream` from
 ADR-0159 (correction 2026-11-18: not the only honest path — a JS/WASM engine is
-one too; engine choice tracked in `docs/backlog/runtime-js/zlib-web-compression-subset.md`). That primitive is async and streaming, and can faithfully
+one too; engine choice tracked in `zlib-web-compression-subset (closed by ADR-0573)`). That primitive is async and streaming, and can faithfully
 emit gzip wire bytes, but it does not expose Node's flush opcodes, zlib params,
 `bytesWritten` timing, or the rest of the zlib stream family.
 
@@ -60,5 +60,5 @@ Do not implement or fake the rest of the stream surface in this PR:
   subset.
 
 Update `docs/public/compat/zlib.md` and
-`docs/backlog/runtime-js/zlib-web-compression-subset.md` to mark only
+`zlib-web-compression-subset (closed by ADR-0573)` to mark only
 `createGzip`/`Gzip` as implemented.

@@ -174,7 +174,6 @@ export class NodeProcessExit {
     const wasExiting = this.#exiting;
     this.#setExiting(true);
     if (this.#claimNodeExiting()) {
-      completeSubmittedIo(this.#host.process); // Node's pool has finished what was submitted before 'exit' listeners.
       try {
         this.#host.process.emit('exit', this.#host.readExitCode() ?? 0);
       } catch (error) {

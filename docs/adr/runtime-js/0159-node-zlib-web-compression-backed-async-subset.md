@@ -1,6 +1,6 @@
 # ADR 0159: node:zlib web-compression-backed async subset
 
-Status: Accepted
+Status: Superseded by ADR-0573
 Date: 2026-06
 
 > TL;DR: `node:zlib` async one-shot `gzip`/`gunzip`/`deflate`/`inflate`/`deflateRaw`/`inflateRaw` are
@@ -25,7 +25,7 @@ exists in-browser" was false: a sync JS/WASM DEFLATE engine computes the result
 (sync engines already ship: sql.js ADR-0065, QuickJS WASM ADR-0142; `pako` is in
 the lockfile via isomorphic-git). Same premise behind "error codes out of parity
 reach". Reason now: not implemented yet; engine choice tracked in
-`docs/backlog/runtime-js/zlib-web-compression-subset.md`.
+`zlib-web-compression-subset (closed by ADR-0573)`.
 
 ## Context
 
@@ -79,7 +79,7 @@ The web API is async-only and exposes no compression-level / dictionary / window
   `createInflateRaw`/`createUnzip` + `Gzip`/`Deflate`/… classes) — bridging `CompressionStream` to a
   Node `Transform` (flush opcodes, backpressure, chunk-boundary + error-code parity) is a broad,
   IRREVERSIBLE contract; deferred to its own ADR. Tracked in
-  `docs/backlog/runtime-js/zlib-web-compression-subset.md`.
+  `zlib-web-compression-subset (closed by ADR-0573)`.
 - `unzip`/`unzipSync` (auto-detect gzip vs zlib) — header-sniff has its own parity surface; deferred to
   the same backlog item.
 
@@ -113,10 +113,10 @@ Why the option handling is exactly this, verified against Node 24 — so a later
    it drives Node's global stream, not Chromium's; the Chromium gunzip path is additionally covered by
    the npm-install e2e (`npm-client/unpacker.ts` already uses `DecompressionStream('gzip')`). A
    dedicated in-runtime e2e for the compress + deflate/raw directions is a low-risk residual gap —
-   tracked in `docs/backlog/runtime-js/zlib-web-compression-subset.md`.
+   tracked in `zlib-web-compression-subset (closed by ADR-0573)`.
    Correction 2026-11-18: same primitive, not same behaviour — Node's `DecompressionStream`
    concatenates gzip members, Chromium 148 throws; the harness cannot pin that, and inflate/inflateRaw
-   tails and gunzip zero padding diverge from Node on both hosts (`docs/backlog/runtime-js/zlib-trailing-bytes-after-stream-end.md`).
+   tails and gunzip zero padding diverge from Node on both hosts (`zlib-trailing-bytes-after-stream-end (closed by ADR-0573)`).
 
 ## Consequences
 

@@ -149,6 +149,9 @@ export const DESCENDANT_SETTLEMENT_DEADLINE_MS = 1_000;
 /** Encoder for forwarded worker-error text pushed onto a child's stderr stream. */
 const STDERR_ENCODER = new TextEncoder();
 const HOST_SET_TIMEOUT = globalThis.setTimeout.bind(globalThis);
+// One reason for every same-realm end. The default one is made on the child's own exit stack, and
+// its stack keeps that child's process for as long as the parent holds the handle.
+const ENDED = Object.assign(new Error('This operation was aborted'), { name: 'AbortError' });
 const PROCESS_RESERVE_RPC = 'process.reserve';
 const PROCESS_COMMIT_RPC = 'process.commit';
 const PROCESS_ABORT_RPC = 'process.abort';
@@ -352,7 +355,7 @@ export class ProcessManager {
         errors.push(error);
       }
       try {
-        abortController.abort();
+        abortController.abort(ENDED);
       } catch (error) {
         errors.push(error);
       }
@@ -396,7 +399,7 @@ export class ProcessManager {
         errors.push(failure);
       }
       try {
-        abortController.abort();
+        abortController.abort(ENDED);
       } catch (failure) {
         errors.push(failure);
       }

@@ -8,10 +8,8 @@ the statements of `internal/{errors,validators,util,fs/utils,url}` the others re
 `internalBinding`, the `require` ids it does not carry — each as Node's binding does; its primordials are
 its own import of io's one object. A host creates a core per process:
 `createNodeStreamCore(b.internalBinding, b.bind, process)`, `b = coreBindings()`.
-`zlib-constants.ts`: `internalBinding('constants').zlib`, Node's object (null prototype, read-only keys);
-runtime-js's browser `zlib` keeps its own copy until 8c-b or zlib unit 3's browser half takes one.
-`internalBinding('zlib')` (the engine) is a host's: io's table names the gap, the isolate guest binds
-runtime-js `zlib-engine` (`isolate-guest/src/guest/node-streams.ts`).
+`zlib-constants.ts` supplies Node's read-only constants to every core. Browser and isolate hosts bind
+`internalBinding('zlib')` to runtime-js's lazy wasm engine (ADR-0573).
 
 Belongs: the generated core and its bindings. Not: wiring into `@riftydev/io`/`node:stream`/`fs`
 (the hosts': the isolate guest by 8c-i, the others by 8c-b, `runtime-js/stream-core-node-sources`), fixes

@@ -5,7 +5,7 @@
  * read-only and non-configurable (`NODE_DEFINE_CONSTANT`). Equal to live Node's binding:
  * `node-stream-bindings.test.ts`.
  */
-export const ZLIB_CONSTANTS: Readonly<Record<string, number>> = /* @__PURE__ */ (() => {
+export const zlibConstants = /* @__PURE__ */ (() => {
   const TABLE: Readonly<Record<string, number>> = {
     Z_NO_FLUSH: 0,
     Z_PARTIAL_FLUSH: 1,
@@ -179,9 +179,12 @@ export const ZLIB_CONSTANTS: Readonly<Record<string, number>> = /* @__PURE__ */ 
     ZSTD_error_noForwardProgress_inputEmpty: 82,
   };
 
-  const constants = Object.create(null);
+  const { create } = Object;
+  const descriptors = create(null);
   for (const [key, value] of Object.entries(TABLE)) {
-    Object.defineProperty(constants, key, { value, enumerable: true });
+    descriptors[key] = { __proto__: null, value, enumerable: true };
   }
-  return constants;
+  return (): Readonly<Record<string, number>> => create(null, descriptors);
 })();
+
+export const ZLIB_CONSTANTS = /* @__PURE__ */ zlibConstants();

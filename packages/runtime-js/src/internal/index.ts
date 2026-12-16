@@ -10,7 +10,6 @@ export { describeReceived, invalidArgTypeMessage } from './node-received.ts';
 // Node's default `Error.prepareStackTrace` in a realm the host creates (ADR-0581).
 export { installRealmStackHook } from './error-stack-hook.ts';
 export { inspect } from '../repl/inspect.ts';
-export { ZLIB_CODES, ZLIB_CONSTANTS } from '../builtins/zlib-constants.ts';
 export { format } from '../builtins/util.ts';
 export { openCommandStdio } from './command-stdio.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';

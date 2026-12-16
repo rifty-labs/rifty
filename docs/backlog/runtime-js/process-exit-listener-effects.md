@@ -68,6 +68,7 @@ no `io` line (the callback never runs). The io half, as read (not probed): `exit
 before the listeners (`fs-io-submitted.ts`: every submitted request completes, no callback runs) and a called-off
 exit does not undo it; Node joins its pool only at the real exit. The tick/microtask order is not placed.
 Pinned: node-file COI `exit-output-seal-called-off-{worker,plain}`.
+2026-12-16 (#828): joining only at termination restores both `io` lines with and without a Worker. The tick still follows the microtask.
 
 ## Next
 

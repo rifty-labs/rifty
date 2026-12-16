@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 // TODO(backlog: runtime-js/same-realm-child-stream-subclasses)
-// The loader's stream is per child. HTTP, net and zlib still construct on the root.
+// The loader's stream is per child. HTTP and net still construct on the root.
 // Keep the identity pin separate from delivery, completion and cancellation.
 const program = String.raw`
   const s = require('node:stream');
@@ -94,7 +94,7 @@ const identities = [
   ['request', 'local 23456', 'local 23456', 'foreign 65536'],
   ['response', 'local 23456', 'local 23456', 'foreign 65536'],
   ['socket', 'local 23456', 'foreign undefined', 'foreign 65536'],
-  ['gzip', 'local 23456', 'local 23456', 'foreign 65536'],
+  ['gzip', 'local 23456', 'local 23456', 'local 23456'],
 ] as const;
 
 export default {
@@ -123,6 +123,7 @@ export default {
   nodeDeclared(oracle) {
     let stdout = oracle;
     for (const [kind, node, , fallback] of identities) {
+      if (kind === 'gzip') continue;
       for (const op of ['identity', 'override']) {
         const row = `${kind} ${op} `;
         const local = op === 'identity' ? 'local 65536' : node;

@@ -23,7 +23,7 @@ export const streamsMatrix = {
     [
       '`pipeline`, `finished`, `compose` and `addAbortSignal`',
       '⚠️',
-      'Node streams use Node’s implementations. The callback APIs require a callback. Use `node:stream/promises` for promises. [HTTP](./http.md), [process pipes](./process.md), browser gzip and crypto have their own lifecycle limits. See the consumer and stream-object matrices.',
+      'Node streams use Node’s implementations. The callback APIs require a callback. Use `node:stream/promises` for promises. [HTTP](./http.md), [process pipes](./process.md) and crypto have their own lifecycle limits. See the consumer and stream-object matrices.',
     ],
     [
       'Operator cancellation on Chromium 108',

@@ -1,8 +1,10 @@
 import { type Page, expect, test } from '@playwright/test';
+import { callbackOracle, callbackThrow } from '../../packages/isolate-host/tests/zlib-scenario.ts';
 import {
   type ProcessLifecycleCase,
   exitingFlagCases,
   lifecycleRows,
+  poolExitCases,
   processLifecycleCases,
   roundFourCases,
   runLifecycleOracle,
@@ -148,6 +150,20 @@ const DELETED_TICK = 'exiting-deleted-tick';
 const commandCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
   ...roundFourCases,
+  ...poolExitCases,
+  program(
+    'zlib-immediate-exit',
+    "require('zlib').gzip('hello', () => console.log('L|late')); setImmediate(() => process.exit(0));",
+  ),
+  program(
+    'zlib-data-exit',
+    "require('zlib').createGzip().on('data', () => process.exit(4)).end('ok')",
+  ),
+  program('zlib-callback-exit', "require('zlib').gzip('hello', () => process.exit(2))"),
+  program(
+    'zlib-in-flight',
+    "require('zlib').gzip('hello', () => console.log('L|late')); process.exit(3);",
+  ),
   exitListenerTickStat,
   exitListenerTickAppend,
   listenerThrowRejection,
@@ -539,5 +555,64 @@ test('project command replaces the realm when an exited process leaves a listeni
   expect(observed).toEqual({
     exited: { status: 'failed', exitCode: null, worker: 'replaced', error: 'process.exit(2)' },
     next: { status: 'exited', exitCode: 0, stdout: 'next\n' },
+  });
+});
+
+// distribution/no-coi-command-unhandled-rejection-exit: a no-listener callback
+// throw crashes the worker. A handled throw must drain and retain it.
+test('zlib callback throws with and without an uncaughtException listener', async ({ page }) => {
+  const oracle = callbackOracle();
+  const handled = program(
+    'handled',
+    `
+    const z = require('node:zlib');
+    process.on('uncaughtException', err => console.log('caught', err.message));
+    z.gzip('hello', () => {
+      z.deflate('next', (err, result) => console.log(z.inflateSync(result).toString()));
+      throw Error('cb-boom');
+    });
+  `,
+  );
+  const node = await runLifecycleOracle(handled);
+  expect(node.code).toBe(0);
+  expect(node.stdout).toBe('caught cb-boom\nnext\n');
+  await page.goto('/no-coi-harness.html');
+  const runs = await page.evaluate(
+    async ({ root, fatal, handled }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile('/exit-status/fatal.cjs', fatal);
+        await sandbox.fs.writeFile('/exit-status/handled.cjs', handled);
+        const project = sandbox.project({ root: '/exit-status' });
+        const crashed = await project.run('node fatal.cjs').completion;
+        const next = await project.run('node handled.cjs').completion;
+        return { crashed, next };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, fatal: callbackThrow, handled: handled.files['handled.cjs'] },
+  );
+  expect(runs.crashed).toMatchObject({
+    status: 'failed',
+    exitCode: null,
+    worker: 'replaced',
+    stderr: '',
+    stdout: oracle.stdout,
+    error: { code: 'WORKER_CRASHED', message: expect.stringContaining(oracle.diagnostic) },
+  });
+  expect(runs.next).toMatchObject({
+    status: 'exited',
+    exitCode: node.code,
+    worker: 'retained',
+    stdout: node.stdout,
+    stderr: node.stderr,
   });
 });

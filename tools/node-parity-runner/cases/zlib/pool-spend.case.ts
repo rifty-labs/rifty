@@ -44,10 +44,8 @@ const c: ParityCase = {
       ['inflate chunkSize 64', (cb) => zlib.inflate(deflated, { chunkSize: 64 }, cb)],
       ['deflate chunkSize 1024', (cb) => zlib.deflate(Buffer.from('hello'), { chunkSize: 1024 }, cb)],
     ];
-    // A timer holds the loop between the calls (rifty's in-process zlib work does not).
-    const hold = setInterval(() => {}, 1000);
     const run = (i) => {
-      if (i === steps.length) return clearInterval(hold);
+      if (i === steps.length) return;
       steps[i][1]((error, r) => {
         const at = Buffer.allocUnsafe(1).byteOffset;
         console.log(steps[i][0], error ? error.message : [r.length, r.byteOffset, r.buffer.byteLength].join(' '), 'spends', at - last - 8);

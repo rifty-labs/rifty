@@ -34,7 +34,10 @@ import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import osModule, { childOsModule } from './os.ts';
-import { attachNodeProcessBootstrapIdentity } from './process-bootstrap-identity.ts';
+import {
+  attachNodeProcessBootstrapIdentity,
+  sameRealmCallbacks,
+} from './process-bootstrap-identity.ts';
 import { coerceExitCode } from './process-exit-code.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import {
@@ -56,6 +59,7 @@ import timersModule, {
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
 import workerThreadsModule, { Worker, createWorkerThreadsModule } from './worker_threads.ts';
+import zlibModule from './zlib.ts';
 
 export interface ExecScriptArgs {
   parent: SameRealmParent;
@@ -495,7 +499,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessIdentity(childProcess);
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
-    const { stream, fs } = withChildProcess(() => processStreams(childProcess, invokeGuest));
+    const { stream, fs, loadZlib } = withChildProcess(() =>
+      processStreams(childProcess, invokeGuest),
+    );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);
     const release = (identity: object) => {
@@ -582,15 +588,23 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         });
         overrides.set('node:worker_threads', createWorkerThreadsModule(ctor));
       }
+      let zlib: Record<string, unknown> | undefined;
+      const builtins = {
+        get(id: string) {
+          if (id !== 'node:zlib') return overrides.get(id);
+          zlib ??= zlibModule(loadZlib, sameRealmCallbacks(childProcess));
+          return zlib;
+        },
+      };
       // Construct before entry, while the child's process and environment are active.
       const loader = a.loaderOwner
-        ? a.loaderOwner(childCwd, overrides, childGlobal)
-        : sameRealmLoader?.(store, childCwd, overrides, childGlobal);
+        ? a.loaderOwner(childCwd, builtins, childGlobal)
+        : sameRealmLoader?.(store, childCwd, builtins, childGlobal);
       return (specifier: unknown): unknown => {
         if (typeof specifier !== 'string')
           throw new TypeError('require specifier must be a string');
         const id = specifier.startsWith('node:') ? specifier : `node:${specifier}`;
-        const local = overrides.get(id);
+        const local = builtins.get(id);
         if (local) return local;
         if (isBuiltinSpecifier(specifier))
           return loader ? loader.require(specifier) : loadBuiltin(specifier);
