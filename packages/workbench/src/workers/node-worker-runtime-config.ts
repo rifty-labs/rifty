@@ -1,10 +1,12 @@
 import { setKernelWorkerUrl } from '@riftydev/kernel';
+import { installHttpRegistry } from '@riftydev/net';
 import { configureNodeEntryWorker } from '@riftydev/runtime-js/builtins/node-entry-url';
 
 export interface NodeWorkerRuntimeConfig {
   readonly kernelWorkerUrl: string;
   readonly nodeEntryWorkerUrl: string;
   readonly sqliteWasmUrl?: string;
+  readonly httpRegistry?: string;
 }
 
 function objectRecord(value: unknown, owner: string): Record<string, unknown> {
@@ -46,6 +48,7 @@ export function snapshotNodeWorkerRuntimeConfig(
     [
       'kernelWorkerUrl',
       'nodeEntryWorkerUrl',
+      ...(Object.hasOwn(record, 'httpRegistry') ? ['httpRegistry'] : []),
       ...(Object.prototype.hasOwnProperty.call(record, 'sqliteWasmUrl') ? ['sqliteWasmUrl'] : []),
     ],
     owner,
@@ -53,6 +56,9 @@ export function snapshotNodeWorkerRuntimeConfig(
   return Object.freeze({
     kernelWorkerUrl: nonEmptyString(record.kernelWorkerUrl, `${owner}.kernelWorkerUrl`),
     nodeEntryWorkerUrl: nonEmptyString(record.nodeEntryWorkerUrl, `${owner}.nodeEntryWorkerUrl`),
+    ...(record.httpRegistry === undefined
+      ? {}
+      : { httpRegistry: nonEmptyString(record.httpRegistry, `${owner}.httpRegistry`) }),
     ...(record.sqliteWasmUrl === undefined
       ? {}
       : { sqliteWasmUrl: nonEmptyString(record.sqliteWasmUrl, `${owner}.sqliteWasmUrl`) }),
@@ -79,6 +85,7 @@ export function buildNodeWorkerRuntimeEnv(
   const env = {
     RIFTY_KERNEL_WORKER_URL: snapshot.kernelWorkerUrl,
     RIFTY_NODE_ENTRY_WORKER_URL: snapshot.nodeEntryWorkerUrl,
+    ...(snapshot.httpRegistry === undefined ? {} : { RIFTY_HTTP_REGISTRY: snapshot.httpRegistry }),
     ...(snapshot.sqliteWasmUrl === undefined
       ? {}
       : { RIFTY_SQLITE_WASM_URL: snapshot.sqliteWasmUrl }),
@@ -95,6 +102,9 @@ export function readNodeWorkerRuntimeConfig(
   return {
     kernelWorkerUrl: required(env, 'RIFTY_KERNEL_WORKER_URL', owner),
     nodeEntryWorkerUrl: required(env, 'RIFTY_NODE_ENTRY_WORKER_URL', owner),
+    ...(env.RIFTY_HTTP_REGISTRY === undefined
+      ? {}
+      : { httpRegistry: required(env, 'RIFTY_HTTP_REGISTRY', owner) }),
     ...(env.RIFTY_SQLITE_WASM_URL === undefined
       ? {}
       : { sqliteWasmUrl: required(env, 'RIFTY_SQLITE_WASM_URL', owner) }),
@@ -115,6 +125,7 @@ export function installNodeWorkerRuntimeConfig(
 ): Readonly<Record<string, string>> {
   const snapshot = snapshotNodeWorkerRuntimeConfig(config, 'node-worker-runtime-config');
   const runtimeEnv = buildNodeWorkerRuntimeEnv(snapshot);
+  installHttpRegistry(snapshot.httpRegistry);
   setKernelWorkerUrl(snapshot.kernelWorkerUrl);
   configureNodeEntryWorker(snapshot.nodeEntryWorkerUrl, runtimeEnv);
   return runtimeEnv;

@@ -7,7 +7,15 @@
  * over the page fetch; TLS server/socket surface still throws — ADR-0010);
  * `node:zlib` is a real web-compression-backed subset in `./zlib.ts` (ADR-0159).
  */
-import { NotImplementedError, admitPool, admitTick, bytesToString, deferTick } from '@riftydev/io';
+import {
+  LookupUnavailable,
+  NotImplementedError,
+  admitPool,
+  admitTick,
+  bytesToString,
+  connectHttpTls,
+  deferTick,
+} from '@riftydev/io';
 import { invalidCallback } from '../internal/node-received.ts';
 import { EventEmitter } from './events.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
@@ -213,7 +221,7 @@ function lookupLocal(hostname: string): { address: string; family: number } {
   if (hostname === '::1') {
     return { address: '::1', family: 6 };
   }
-  throw new NotImplementedError(`dns.lookup('${hostname}')`);
+  throw new LookupUnavailable(hostname);
 }
 
 /** Node asks nobody: an address, or no name (here a gap, called back as ever). */
@@ -267,7 +275,10 @@ class TlsThrow {
 
 export const tls = {
   createServer: notImpl('tls.createServer'),
-  connect: notImpl('tls.connect'),
+  connect(...args: unknown[]) {
+    if (!connectHttpTls) throw new NotImplementedError('tls.connect');
+    return connectHttpTls(...args);
+  },
   Server: TlsThrow,
   TLSSocket: TlsThrow,
 };

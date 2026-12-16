@@ -11,8 +11,10 @@ test('original npm registry client over HTTPS in the SDK worker', async ({ page,
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const sandbox = await createSandbox({
           requireCrossOriginIsolation: false,
-          skipServiceWorker: true,
+          serviceWorkerUrl: '/sw.js',
           toolchain: {
+            registryOrigin: args.split(' ')[0],
+            registryUrl: '/npm-registry',
             workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
           },
         });
@@ -23,14 +25,14 @@ test('original npm registry client over HTTPS in the SDK worker', async ({ page,
           const ready = await sandbox.project({ root: '/ss' }).run('node unpack.cjs npm.bin npm')
             .completion;
           if (ready.exitCode !== 0) throw Error(ready.stderr);
-          const result = await sandbox.project({ root: '/ss/npm' }).run('node probe.cjs ' + args)
+          const result = await sandbox.project({ root: '/ss/npm' }).run(`node probe.cjs ${args}`)
             .completion;
           return result.stdout + result.stderr;
         } finally {
           sandbox.dispose();
         }
       },
-      { root: process.cwd(), args, unpack: UNPACK, url: STEP_URL + 'npm' },
+      { root: process.cwd(), args, unpack: UNPACK, url: `${STEP_URL}npm` },
     );
   });
 });

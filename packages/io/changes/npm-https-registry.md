@@ -1,0 +1,1 @@
+- Expose the HTTP TLS connection hook and identify an unavailable browser DNS lookup.

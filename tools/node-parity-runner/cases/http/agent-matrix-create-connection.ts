@@ -1,9 +1,4 @@
-/**
- * `http.request({ createConnection })` without an agent (`_http_client.js:220,420`):
- * Node calls the function for the socket; rifty takes the default agent and does
- * not call it (declared, backlog net/http-client-socket-options; a function that
- * connects elsewhere: net/http-agent-connect-intent).
- */
+/** _http_client.js:220,420. The socket factory runs only without an agent. */
 import type { Cell } from './agent-matrix.ts';
 
 /** A request with `createConnection` `fn` (and `extra` options); its log, then `calls=`. */

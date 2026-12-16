@@ -50,7 +50,9 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
-export function installNoCoiChildWorker(): void {
+export function installNoCoiChildWorker(
+  installRegistry: (config: string | undefined) => void,
+): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
@@ -62,6 +64,7 @@ export function installNoCoiChildWorker(): void {
     const write = (stream: 'stdout' | 'stderr', bytes: Uint8Array): void =>
       control.postMessage({ kind: stream, bytes });
     void (async () => {
+      installRegistry(init.transport.httpRegistry);
       setNoCoiChildTransport(init.transport);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,

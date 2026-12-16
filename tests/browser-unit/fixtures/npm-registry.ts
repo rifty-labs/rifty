@@ -4,19 +4,19 @@ import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'n
 import { createServer as http } from 'node:http';
 import { createServer as https } from 'node:https';
 import type { Server } from 'node:net';
-import { tmpdir } from 'node:os';
+import { networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { promisify } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { type Page, expect } from '@playwright/test';
 import { makeCa } from '../../../tools/node-parity-runner/cases/http/test-tls-ca.ts';
-import { registryUpstream } from '../../../tools/registry/src/registry-mode.ts';
+
 import { createRegistryRoute } from '../../../tools/registry/src/registry-route.ts';
 import { serveSteps } from './zlib-scenario.ts';
 
-async function listen(server: Server) {
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+async function listen(server: Server, host = '127.0.0.1') {
+  await new Promise<void>((resolve) => server.listen(0, host, resolve));
   return (server.address() as { port: number }).port;
 }
 
@@ -34,11 +34,16 @@ function workspace(dir: string) {
     join(dir, 'probe.cjs'),
     readFileSync('tests/browser-unit/fixtures/npm-registry.cjs'),
   );
+  writeFileSync(
+    join(dir, 'nested.cjs'),
+    readFileSync('tests/browser-unit/fixtures/npm-nested.cjs'),
+  );
   writeFileSync(join(dir, 'audit.gz'), gzipSync('{"ms":["2.1.3"]}'));
   const files = new Map<string, Buffer>();
   for (const path of readdirSync(dir, { recursive: true, encoding: 'utf8' })) {
     if (
       path === 'probe.cjs' ||
+      path === 'nested.cjs' ||
       path === 'audit.gz' ||
       (path.startsWith('node_modules/') && /\.(?:js|cjs|mjs|json)$/.test(path))
     ) {
@@ -70,6 +75,8 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       return res.end(
         JSON.stringify([
           req.headers['npm-command'],
+          req.headers['npm-session'],
+          req.headers['npm-auth-type'],
           req.headers['pacote-req-type'],
           JSON.parse(index),
         ]),
@@ -81,7 +88,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       return res.end(bytes);
     }
     if (url.endsWith('.tgz')) return res.end(archive);
-    if (url.startsWith('/parallel/')) return res.end(url + ':' + req.headers['x-id']);
+    if (url.startsWith('/parallel/')) return res.end(`${url}:${req.headers['x-id']}`);
     if (url === '/redirect') res.writeHead(302, { location: '/followed' });
     if (url === '/404' || url === '/401') {
       res.writeHead(Number(url.slice(1)), { 'content-type': 'application/json' });
@@ -106,55 +113,137 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     }
     res.end(url);
   });
+  const custom = http((req, res) => {
+    if (req.url === '/direct') {
+      res.setHeader('access-control-allow-origin', '*');
+      res.setHeader(
+        'access-control-allow-headers',
+        req.headers['access-control-request-headers'] || '*',
+      );
+    }
+    res.end(req.url);
+  });
   const proxy = http();
   try {
+    const host = Object.values(networkInterfaces())
+      .flat()
+      .find((i) => i?.family === 'IPv4' && !i.internal)?.address;
+    if (!host) throw Error('need non-loopback IPv4 for direct fetch');
+    const direct = `http://${host}:${await listen(custom, host)}`;
     const files = workspace(dir);
     const port = await listen(origin);
-    const base = 'https://localhost:' + port;
-    const upstream = 'https://127.0.0.1:' + port + '/';
+    const base = `https://localhost:${port}`;
+    const upstream = `https://127.0.0.1:${port}/`;
     const closed = http();
-    const dead = '127.0.0.1:' + (await listen(closed));
+    const dead = `127.0.0.1:${await listen(closed)}`;
     closed.close();
     const pem = join(dir, 'ca.pem');
     writeFileSync(pem, ca.certPem);
-    const { stdout } = await promisify(execFile)(process.execPath, ['probe.cjs', base, dead], {
-      cwd: dir,
-      env: { NODE_EXTRA_CA_CERTS: pem },
-      timeout: 15000,
-    });
+    const { stdout } = await promisify(execFile)(
+      process.execPath,
+      ['probe.cjs', base, dead, direct],
+      {
+        cwd: dir,
+        env: { NODE_EXTRA_CA_CERTS: pem },
+        timeout: 15000,
+      },
+    );
     const expected = read(stdout);
     expect(expected.tarball).toBe(archive.toString('base64'));
     expect(expected.conditional).toEqual([304, '"ms"', '']);
     hits.length = 0;
     setDefaultCACertificates([...original, ca.certPem]);
     const route = createRegistryRoute({ mode: 'live', upstream });
-    proxy.on('request', route);
+    const sent: string[] = [];
+    proxy.on('request', (req, res) => {
+      if (req.headers.cookie || req.headers.referer) sent.push(req.url!);
+      route(req, res);
+    });
     const local = await listen(proxy);
-    const publicOrigin = new URL(registryUpstream({})).origin;
-    const leftPage:string[]=[]
-    page.context().on('request',req=>{if(/\/(credentials|proxy|tls|lookup)$/.test(req.url()))leftPage.push(req.url())})
-    await page.context().route(publicOrigin + '/**', (r) => r.abort());
+    const publicOrigin = 'https://registry.test';
+    const leftPage: string[] = [];
+    page.context().on('request', (req) => {
+      if (/\/(credentials|proxy|tls|lookup|moved)$/.test(req.url())) leftPage.push(req.url());
+    });
+    await page.context().route(
+      (url) => url.hostname === new URL(publicOrigin).hostname,
+      (r) => r.abort(),
+    );
     await page.context().route('**/npm-registry/**', (r) => {
       const path = r.request().url().split('/npm-registry/')[1];
-      return r.continue({ url: 'http://127.0.0.1:' + local + '/' + path });
+      return r.continue({ url: `http://127.0.0.1:${local}/${path}` });
     });
     await serveSteps(page, () => new Map([['npm', { files }]]));
-    const actual = read(await run(publicOrigin + ' ' + dead));
-    for (const [key, row] of Object.entries(expected)) {
-      console.log(
-        key,
-        key === 'tarball' ? String(row).length : row,
-        key === 'tarball' ? String(actual[key]).length : actual[key],
-      );
-      expect.soft(actual[key], key).toEqual(row);
-    }
+    const actual = read(await run(`${publicOrigin} ${dead} ${direct}`));
+    expect(expected.reuse).toEqual([
+      [200, false],
+      [200, true],
+    ]);
+    expect(expected.direct).toBe('/direct');
+    expect(expected.cors).toBe('/cors');
+    expect(expected.facts).toEqual([true, true, true]);
+    expect(expected.redirect).toBe('/followed');
+    const declared: Record<string, unknown> = {
+      reuse: [
+        [200, false],
+        [200, false],
+      ],
+      redirect:
+        'request to <origin>/redirect failed, reason: Not implemented: http.registry.redirect (<origin>/redirect)',
+      ...((await page.evaluate(() => crossOriginIsolated))
+        ? {}
+        : { worker: 'worker_threads.Worker' }),
+      http: 'net.connect',
+      https: 'tls.connect',
+      socks5h: 'net.Socket.connect',
+      raw: 'tls.connect',
+      host: 'http.Agent.host',
+      port: 'http.Agent.port',
+      write: 'http.socket.write',
+      cors: `request to ${direct}/cors failed, reason: ${direct}: Failed to fetch`,
+      lookup: 'http.Agent.lookup',
+      facts: [
+        'tls.TLSSocket.authorized',
+        'tls.TLSSocket.getPeerCertificate',
+        'tls.TLSSocket.getCipher',
+      ],
+    };
+    for (const key of [
+      'authorization',
+      'proxy-authorization',
+      'cookie',
+      'npm-otp',
+      'auth',
+      'mixed',
+      'userinfo',
+    ])
+      declared[key] = 'http.registry.credentials';
+    for (const key of ['ca', 'cert', 'key', 'rejectUnauthorized', 'servername'])
+      declared[key] = `node:https.Agent.${key}`;
+    expect(expected.metadata).toEqual([
+      200,
+      '"ms"',
+      ['install', 'test-session', 'web', 'packument', JSON.parse(index)],
+    ]);
+    expect(expected.child).toBe('/nested');
+    expect(expected.worker).toBe('/nested');
+    console.log(
+      'npm registry rows',
+      Object.keys(expected).length,
+      'declared',
+      Object.keys(declared).length,
+    );
+    expect(Object.keys(actual).sort()).toEqual(Object.keys(expected).sort());
+    for (const [key, row] of Object.entries(expected))
+      expect.soft(actual[key], key).toEqual(declared[key] ?? row);
     expect(leftPage).toEqual([]);
+    expect(sent).toEqual([]);
     expect(hits).not.toContain('/credentials');
     expect(hits).not.toContain('/proxy');
     expect(hits).not.toContain('/followed');
   } finally {
     setDefaultCACertificates(original);
-    for (const s of [proxy, origin]) {
+    for (const s of [proxy, origin, custom]) {
       s.closeAllConnections();
       s.close();
     }

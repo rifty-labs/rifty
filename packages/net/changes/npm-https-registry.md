@@ -1,0 +1,1 @@
+- Carry agent-owned connections to the HTTP request target over fetch. Honor standalone createConnection and refuse a different port.

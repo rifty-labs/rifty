@@ -311,6 +311,14 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     kernelWorkerUrl: config.deployment.workers.kernel,
     nodeEntryWorkerUrl: config.deployment.workers.node,
     sqliteWasmUrl: config.deployment.wasm.sqlite,
+    ...(config.packageAcquisition.mode === 'registry' && config.packageAcquisition.registryOrigin
+      ? {
+          httpRegistry: JSON.stringify({
+            origin: config.packageAcquisition.registryOrigin,
+            base: config.packageAcquisition.registryUrl,
+          }),
+        }
+      : {}),
   });
   installSqliteWasmSyncProvider(config.deployment.wasm.sqlite);
 

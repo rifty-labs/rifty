@@ -276,6 +276,13 @@ old requests; their late frames cannot update the replacement operation.
 
 ### Registry connection for shell installs
 
+Set `toolchain.registryOrigin` beside `registryUrl` to route guest
+HTTP(S) requests for one public origin through that base, resolved on the page.
+Use an absolute HTTP(S) origin without credentials, path, query or fragment.
+Omit the option for direct fetch under CORS. Guest URLs stay unchanged.
+The mapped route omits browser credentials and referrer, refuses credential
+headers and redirects, and buffers uploads until end.
+
 Set `toolchain: { workerUrl, registryUrl }` when creating the sandbox to allow
 project/agent `npm install [<pkg>…]`. The captured endpoint survives restart;
 `toolchain.registryConnected` is a readonly configuration fact, not a probe.

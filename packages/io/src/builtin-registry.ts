@@ -98,6 +98,11 @@ type HttpBuiltinFactory = (
   readEnv: () => Record<string, string | undefined>,
 ) => (id: string, source: Record<string, unknown>) => Record<string, unknown>;
 
+export let connectHttpTls: ((...args: unknown[]) => object) | undefined;
+export function registerHttpTls(connect: NonNullable<typeof connectHttpTls>): void {
+  connectHttpTls = connect;
+}
+
 export let createHttpBuiltins: HttpBuiltinFactory | undefined;
 export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
   createHttpBuiltins = factory;
