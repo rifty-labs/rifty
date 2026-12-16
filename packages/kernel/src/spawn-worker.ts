@@ -160,6 +160,15 @@ export function spawnKernelWorker(
   spec: SpawnWorkerSpec,
   identity: SpawnWorkerIdentity,
 ): SpawnWorkerResult {
+  return spawnWithWorkerInput(spec, identity);
+}
+
+export function spawnWithWorkerInput(
+  spec: SpawnWorkerSpec,
+  identity: SpawnWorkerIdentity,
+  from?: SyncRpcCallerContext,
+  canResume?: () => boolean,
+): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
   const url = kernelWorkerUrl;
   if (url === null) {
     throw new NotImplementedError(
@@ -429,10 +438,13 @@ export function spawnKernelWorker(
     markWorkerSpawned();
     worker = makeKernelWorker(url);
     dispatcher = getKernelDispatcher();
-    callerContext = dispatcher.attach(ring, { callerPid: pid });
+    callerContext = dispatcher.attach(ring, { callerPid: pid, canResume });
     if (spec.stdinMode === 'pull') {
-      inputBinding = registerWorkerInput(dispatcher, callerContext, () =>
-        stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+      inputBinding = registerWorkerInput(
+        dispatcher,
+        callerContext,
+        () => stdinCh.port1.postMessage({ kind: 'stdin:ready' }),
+        from,
       );
     }
 
@@ -470,7 +482,11 @@ export function spawnKernelWorker(
     worker,
     ports,
     spec: fullSpec,
-    ...(inputBinding === undefined ? {} : { stdinWriter: inputBinding.input }),
+    ...(from
+      ? { revokeInheritedInput: inputBinding?.dispose }
+      : inputBinding === undefined
+        ? {}
+        : { stdinWriter: inputBinding.input }),
     dispatcher,
     callerContext,
     ring,

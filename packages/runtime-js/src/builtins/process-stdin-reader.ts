@@ -19,6 +19,7 @@ export interface NodeStdin extends EventEmitter {
 }
 
 type StdinListener = (...args: unknown[]) => void;
+const MAX_PULL = 64 * 1024;
 
 function throwStdinGap(feature: string): never {
   throw new NotImplementedError(feature);
@@ -170,7 +171,8 @@ export function makeStdinReader(
     flush();
     if (!input || closed || eofReceived) return;
     while (flowing || inheritors.size > 0 || reads.length > 0) {
-      const bytes = input.read(64 * 1024, false);
+      // A descriptor read must leave its tail in the shared pipe for other processes.
+      const bytes = input.read(Math.min(reads[0]?.length ?? MAX_PULL, MAX_PULL), false);
       if (bytes === null) break;
       if (bytes.length === 0) {
         end();
@@ -239,7 +241,7 @@ export function makeStdinReader(
           'fs.readSync.stdin',
           'synchronous input requires kernel pull stdin',
         );
-      const bytes = input.read(Math.min(length, 64 * 1024), true);
+      const bytes = input.read(Math.min(length, MAX_PULL), true);
       if (bytes === null) throw new Error('blocking stdin read returned no result');
       if (bytes.length === 0) end();
       return bytes;

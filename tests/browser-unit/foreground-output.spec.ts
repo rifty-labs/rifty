@@ -13,6 +13,10 @@ import {
 
 const leaf = `require('node:fs').writeSync(1, Buffer.from(process.argv[2] ?? 'ff', 'hex'));`;
 
+const parent = `
+const r = require('node:child_process').spawnSync(process.execPath, ['leaf.js'], {stdio: 'inherit'});
+process.exitCode = r.status ?? 1;`;
+
 test('Workbench foreground redirects and pipes preserve Node stdout bytes', async ({ page }) => {
   await gotoHarness(page);
   await bootOwner(page, {
@@ -23,7 +27,11 @@ test('Workbench foreground redirects and pipes preserve Node stdout bytes', asyn
       id: 'scratch',
       starterId: 'foreground-output',
       templateId: 'browser-unit:foreground-output',
-      files: { '/package.json': '{"name":"foreground-output","private":true}', '/leaf.js': leaf },
+      files: {
+        '/package.json': '{"name":"foreground-output","private":true}',
+        '/leaf.js': leaf,
+        '/parent.js': parent,
+      },
       firstMaterialization: { kind: 'install' },
       entryPath: '/leaf.js',
     },
@@ -31,9 +39,14 @@ test('Workbench foreground redirects and pipes preserve Node stdout bytes', asyn
   const cwd = mkdtempSync(join(tmpdir(), 'rifty-foreground-output-'));
   try {
     writeFileSync(join(cwd, 'leaf.js'), leaf);
-    for (const hex of ['ff', 'efbbbf68690a']) {
+    writeFileSync(join(cwd, 'parent.js'), parent);
+    for (const [entry, hex] of [
+      ['leaf.js', 'ff'],
+      ['leaf.js', 'efbbbf68690a'],
+      ['parent.js', 'ff'],
+    ] as const) {
       for (const [path, sink] of Object.entries({ result: '>', piped: '| cat >' })) {
-        const args = `leaf.js${hex === 'ff' ? '' : ` ${hex}`} ${sink} ${path}`;
+        const args = `${entry}${hex === 'ff' ? '' : ` ${hex}`} ${sink} ${path}`;
         execFileSync('sh', ['-c', `"$0" ${args}`, process.execPath], { cwd });
         const expected = readFileSync(join(cwd, path));
         expect(expected.toString('hex')).toBe(hex);

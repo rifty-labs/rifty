@@ -1025,7 +1025,8 @@ describe('pty-server', () => {
       stdout: () => ({ on: () => undefined }),
       stderr: () => ({ on: () => undefined }),
       stdin: () => ({
-        write: (_chunk, callback) => callback(),
+        writable: true,
+        write: (_chunk, callback) => callback?.(),
         end: () => undefined,
         once: () => undefined,
         removeListener: () => undefined,
@@ -1155,7 +1156,8 @@ describe('pty-server', () => {
             stdout: () => ({ on: () => undefined }),
             stderr: () => ({ on: () => undefined }),
             stdin: () => ({
-              write: (_chunk, callback) => callback(),
+              writable: true,
+              write: (_chunk, callback) => callback?.(),
               end: () => undefined,
               once: () => undefined,
               removeListener: () => undefined,

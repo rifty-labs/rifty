@@ -1,5 +1,11 @@
+/**
+ * Node-compatible `node:child_process` (subset).
+ *
+ * Kernel ProcessHandles own identity, cwd and termination (ADR-0012).
+ * The host supplies command lookup and sh (ADR-0595). A shell's nested
+ * commands re-enter here through spawnUnder with private stdio pipes.
+ */
 import { createChildOutput } from '@riftydev/kernel/internal';
-/** Browser node:child_process. The kernel owns process identity and exit (ADR-0012). */
 
 import { NotImplementedError } from '@riftydev/io';
 import {
@@ -70,6 +76,7 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { getNodeEntryWorkerUrl } from './node-entry-url.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { ownForwardedStdin } from './process-stdin-inherit.ts';
 import { processStreams } from './process-streams.ts';
 
 // ADR-0011 phase 3 / ADR-0039: the runtime-js `'execSync'` handler. Kernel ships
@@ -327,7 +334,13 @@ function spawnUnder(
   );
   releaseOwnerLoop(child);
   return new Promise((resolve) => {
-    let closed = false;
+    let inputStopped = false;
+    const stopInput = (): void => {
+      inputStopped = true;
+    };
+    // This pipe belongs to the shell, distinct from the launcher’s public stdin.
+    const input = ownForwardedStdin(child.stdin, stopInput);
+    child.once('exit', stopInput);
     const kill = (): void => {
       child.kill('SIGTERM');
     };
@@ -337,16 +350,12 @@ function spawnUnder(
     child.stderr.on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
     void (async () => {
       const reader = stdio.stdin;
-      if (reader !== undefined) {
-        for (
-          let chunk = await reader.read();
-          chunk !== null && !closed;
-          chunk = await reader.read()
-        ) {
-          child.stdin.write(chunk);
-        }
+      while (reader && !inputStopped) {
+        const chunk = await reader.read();
+        if (inputStopped || chunk === null) break;
+        input.write(chunk);
       }
-      if (!closed) child.stdin.end();
+      if (!inputStopped) input.end();
     })();
     let failed = false;
     child.once('error', (error) => {
@@ -354,7 +363,7 @@ function spawnUnder(
       stdio.stderr.write(`${file}: ${(error as Error).message}\n`);
     });
     child.once('close', (...[code, signal]: unknown[]) => {
-      closed = true;
+      stopInput();
       stdio.signal?.removeEventListener('abort', kill);
       resolve(
         typeof signal === 'string'

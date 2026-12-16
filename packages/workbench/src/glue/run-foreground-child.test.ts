@@ -42,6 +42,9 @@ function foregroundHarness(
   const resize = vi.fn((_cols: number, _rows: number) => true);
   const writeCallbacks: Array<(error?: Error | null) => void> = [];
   const writer = {
+    get writable() {
+      return ended === 0;
+    },
     write(chunk: unknown, callback?: (error?: Error | null) => void) {
       if (!(chunk instanceof Uint8Array)) throw new Error('expected byte stdin chunk');
       writes.push(chunk.slice());
