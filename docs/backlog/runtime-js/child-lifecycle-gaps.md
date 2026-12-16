@@ -20,7 +20,7 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 
 | case | host | source | Node | rifty |
 |---|---|---|---|---|
-| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | No reader, no `end`, exit 0. With a `data` listener, `end` and exit 3. | Both deliver `end`. PR #803 honors `exitCode` in both (exit 3). Main ignored it in both (exit 0). |
+| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | No reader, no `end`, exit 0. With a `data` listener, `end` and exit 3. | Now matches Node (`child_process/same-realm-child-stream-owner`). |
 | `process.exit(3)` in that listener, the parent's `child.stdin.end()` in a `'data'` handler of `child.stdout` | in-process | probe | `end()` returns, then `exit 3` | `exit 3` fires inside the parent's `end()`, the child exit no longer throws into the parent (#803) |
 | `exec` of a failing child | in-process | probe | `code=2 killed=false` | `code=null killed=null` |
 | `spawn('no-such-command')` | Workbench, SDK (`child_process.ts` same-realm route) | 8b | `error ENOENT`, stdout `'close'`, `close -2` | fixed by ADR-0595 (parity `child_process/missing-command-error`): Node's shape on every host |
@@ -56,6 +56,8 @@ A fork can already have a kernel outcome when its parent aborts from
 `process.exit(0)` or `process.disconnect()`, respectively. Node, main and
 PR #803 emit `ABORT_ERR` and set `killed`. Node reported SIGTERM in both
 runs. The same-realm child kept exit 0 on main and PR #803.
+
+PR #803 `cdccde0d3`, in-process `spawn('/bin/sh', ['-c', 'echo hello'], {signal})` with unread stdout: unlike Node 24.16.0 and main `650a7269c`, the child retained the signal and its 1 MiB abort reason until drain and close (12/12 with `--expose-gc`, none retained after each close).
 
 Other root listener differences on main `650a7269c` and PR #803, in-process.
 
@@ -105,6 +107,25 @@ A CJS dependency loaded through `module.createRequire` schedules
 Both builds close the child with exit 0 and empty stdout. The free timer bypasses
 the child's tracked timers. On `121a39b6d` both `globalThis.setTimeout` and
 `require('timers').setTimeout` keep the child alive and print `wasm32`.
+
+### Sequential file reads after await
+
+2026-12-16, Node v24.16.0. In-process parity runner with `stdin: []`, spawn
+`node child.cjs` with a file `f` containing `x`. Collect stdout until close.
+
+```js
+(async () => {
+  const { readFile } = require('fs/promises')
+  for (let i = 0; i < 3; i++) process.stdout.write(await readFile('f', 'utf8'))
+  process.stdout.write('done')
+})()
+```
+
+Node printed `xxxdone`. Main `650a7269c` printed nothing in five runs.
+On `23edf2d7d` four runs printed `x` and one printed `xx`. All returned 0
+with empty stderr. The child can close successfully before printing all three results.
+Putting `return` before the async call kept both rifty builds alive for
+`xxxdone` in five runs each. Node printed the same output with either form.
 
 ## Next
 

@@ -73,6 +73,42 @@ PR-1 stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects
   `pipelineInto`), 2 `lost` (`pairWritable`, `pairWrite`), 2 `gained` (`composeFinished`,
   `composeOutOf`).
 
+### First access to stdio
+
+Linux Node 24.16.0, `node -` with the following program prints `1234 1234 1234`.
+The same program in a file child (in-process, all three pipes) gives
+`undefined undefined undefined` on main fe5552979 and `65536 65536 65536`
+on #814. The child constructs its streams before entry.
+
+```js
+const child = require('node:child_process').spawn(process.execPath, ['-e', `
+  require('node:stream').setDefaultHighWaterMark(false, 1234);
+  console.log(process.stdin.readableHighWaterMark, process.stdout.writableHighWaterMark, process.stderr.writableHighWaterMark);
+`]);
+child.stdout.pipe(process.stdout);
+```
+
+The [stdin table](reference/child-stream-stdin/README.md) also records the
+same-realm fd 0 and file-descriptor launch limits.
+
+### Shared input in a same-realm child
+
+In `child_process/same-realm-inherit-demand`, write `abc` to the middle
+process and let a nested child inherit stdin. Linux Node 24.16.0 delivers
+three bytes once. On main a6af0e88f the inherited reader hangs and a later
+reader in the middle loses all three bytes. Forwarding through data
+listeners can give both readers all three bytes and hold the middle open
+past child exit. #814 refuses the first stream pull with
+`NotImplementedError('child_process.same-realm.stdin.inherit')`.
+Descriptor reads report `fs.stdin`. The middle keeps all three bytes.
+`same-realm-inherit-idle` covers inspection and teardown without a read.
+Ignored input gives EOF.
+
+Runtime-js must share consumption when wiring inherited fd 0. Check two
+siblings and a competing parent too. In Workbench and SDK Workers on main
+and #814, one reader gets three bytes, competing readers get six in total.
+Keep release on exit with an open writer.
+
 ## Next
 
 Owner runtime-js. Trigger: reading a `NodeProcess` member in a same-realm

@@ -66,6 +66,8 @@ const SPEC = {
     sideEffects: false,
     // Node's stream core, for the guest bundle's build (ADR-0575 §7).
     dropExports: ['./streams/node'],
+    // Private split point. Preview-only consumers can discard the stream core.
+    privateEntries: { 'stream-host': 'src/streams/host.ts' },
     keywords: ['stream', 'buffer', 'eventemitter'],
   },
   '@riftydev/vfs': {
@@ -75,6 +77,7 @@ const SPEC = {
   },
   '@riftydev/kernel': {
     dir: 'packages/kernel',
+    addExports: { './internal': './src/internal/index.ts' },
     sideEffects: ['./dist/worker-entry.js'],
     keywords: ['kernel', 'worker', 'ipc', 'sharedarraybuffer'],
   },
@@ -367,7 +370,7 @@ for (const [name, spec] of Object.entries(SPEC)) {
   const { entries } = buildExportsAndEntries(orig, spec);
   const next = rebuildPkg(orig, name, spec);
   const tsupPath = join(ROOT, spec.dir, 'tsup.config.ts');
-  const nextTsup = tsupConfig(entries, spec);
+  const nextTsup = tsupConfig({ ...entries, ...spec.privateEntries }, spec);
   if (checkOnly) {
     if (JSON.stringify(orig) !== JSON.stringify(next)) drift.push(pkgPath);
     if ((await readFile(tsupPath, 'utf8')) !== nextTsup) drift.push(tsupPath);

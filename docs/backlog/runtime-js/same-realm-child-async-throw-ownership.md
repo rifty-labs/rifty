@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: Proxied child pipes and indirect callbacks lose their process
+title: Indirect child callbacks can lose their process
 created: 2026-07-28
-why: A listener on a proxied child pipe can fail the root while its own process reports success.
+why: An exception during nested spawn timeout handling can reach the root instead of the child.
 sources: [ADR-0326, Node-v24.16.0-probe, docs/backlog/runtime-js/stream-core-node-sources.md]
 code: [packages/runtime-js/src/builtins/child_process-exec.ts, packages/io/src/streams/child-pipe-callback.ts]
 ---
@@ -13,15 +13,44 @@ code: [packages/runtime-js/src/builtins/child_process-exec.ts, packages/io/src/s
 PR #803 covers timer, IPC, parent-delivered SIGUSR2, stdio and `fs.stat` throws
 on the direct file-child route. See parity `child_process/same-realm-callback-owner`.
 
-Node 24.16.0 against main `650a7269c` and `6602f4418`, in-process.
-In a middle child, throw from `new Proxy(c.stdout, {}).on('data', fail)` or
-`new Proxy(c.stdin, {}).write('hi', fail)`. Node calls the middle child's
-exception handler and closes the leaf. Here the root catches both throws and
-the read can lose close. The pipe binding uses object identity. Recheck both
-when the browser stream-core switch gives each child its own core
-(`stream-core-node-sources`). Pin in `child_process-retirement.test.ts`.
+The proxied stdin and stdout cases now match Node 24.16.0 in
+`child_process/same-realm-child-stream-owner`. The immediate parent catches
+the throw and observes close.
 
 A nested spawn deadline invoking a guest override of `child.kill` that throws
-can also report to the root. Other fs callback adapters, promise jobs and
+can report to the root. Other fs callback adapters, promise jobs and
 native await are outside the direct callback boundary. See `child-lifecycle-gaps`
 for stdin and disconnect ordering.
+
+### Shell output in a same-realm child
+
+In a file child with captured stdout, run the following (`node child.cjs` on
+Linux Node 24.16.0). Node routes `sh-datash-close` to the child pipe. On main
+fe5552979 and #814 both strings go to the root descriptor and the child's
+captured output is empty. The command runs through the host executor.
+
+```js
+const c = require('child_process').spawn('/bin/sh', ['-c', 'echo ok']);
+c.stdout.once('data', () => require('fs').writeSync(1, 'sh-data'));
+c.stdout.once('close', () => require('fs').writeSync(1, 'sh-close'));
+```
+
+### HTTP response callbacks and child output
+
+In a same-realm file child, a direct HTTP response callback runs outside
+the child's process. Run `child_process/same-realm-pipe-stdio` with the
+`setImmediate` around the pipe removed. The server returns `body`.
+
+```js
+http.get({ host: '127.0.0.1', port }, res => {
+  res.pipe(process.stdout);
+  res.on('end', () => process.stdout.write('TAIL'));
+});
+```
+
+Linux Node 24.16.0 prints `bodyTAIL`. Main a6af0e88f throws
+`dest.end is not a function`. On #814 the pipe closes stdout, so the
+last write fails with `ERR_STREAM_WRITE_AFTER_END` and only `body`
+arrives. Stderr behaves the same way. Scheduling the pipe through the
+child’s `setImmediate` preserves both writes. Cover direct piping when
+binding net callbacks to their process.

@@ -5,8 +5,9 @@
  * The host supplies command lookup and sh (ADR-0595). A shell's nested
  * commands re-enter here through spawnUnder with private stdio pipes.
  */
+import { createChildOutput } from '@riftydev/kernel/internal';
 
-import { NotImplementedError, Readable } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io';
 import {
   type ProcessHandle,
   type ProcessIO,
@@ -76,6 +77,7 @@ import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { getNodeEntryWorkerUrl } from './node-entry-url.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { ownForwardedStdin } from './process-stdin-inherit.ts';
+import { processStreams } from './process-streams.ts';
 
 // ADR-0011 phase 3 / ADR-0039: the runtime-js `'execSync'` handler. Kernel ships
 // no default handlers after ADR-0039 — execSync is Node-API knowledge and lives
@@ -524,12 +526,13 @@ function spawnViaSameRealm(
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {
-  // Kernel invokes the handler on the next microtask, after wiring both handles.
   const receiver = captureParent();
   const wiring: { handle?: ProcessHandle; child?: ChildProcess } = {};
-  const stdout = new Readable({ objectMode: false, read() {} });
-  const stderr = new Readable({ objectMode: false, read() {} });
-  const stdinPipe = new SameRealmStdinPipe();
+  const { Duplex, Writable } = processStreams(receiver.process);
+  const stdout = createChildOutput(Duplex);
+  const stderr = createChildOutput(Duplex);
+  const input = stdio.expose[0] ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore';
+  const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
   const execution = buildChildExecutionPlan(
@@ -581,12 +584,8 @@ function spawnViaSameRealm(
     slots: stdio.slots,
   });
   wiring.child = child;
-  if (stdio.stdout) {
-    stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
-  }
-  if (stdio.stderr) {
-    stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
-  }
+  if (stdio.stdout) stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
+  if (stdio.stderr) stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
   return child;
 }
 

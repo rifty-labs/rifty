@@ -1,10 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { EventEmitter } from '../event-emitter.ts';
-import { compose } from './compose.ts';
-import { Duplex } from './duplex.ts';
-import { Readable } from './readable.ts';
-import { Transform } from './transform.ts';
-import { Writable } from './writable.ts';
+import { Duplex, Readable, Transform, Writable, compose } from './host.ts';
 
 const tick = (ms = 30): Promise<void> => new Promise((res) => setTimeout(res, ms));
 
@@ -91,8 +87,11 @@ describe('stream.compose', () => {
     s1.on('error', (err) => errors.push(err));
     const composed = compose(s0, s1);
 
+    const terminal: unknown[] = [];
+    composed.on('error', (err) => terminal.push(err));
     composed.destroy();
     await tick();
+    expect(terminal).toEqual([expect.objectContaining({ name: 'AbortError', code: 'ABORT_ERR' })]);
 
     expect(s0.destroyed).toBe(true);
     expect(s1.destroyed).toBe(true);

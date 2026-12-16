@@ -29,7 +29,7 @@ import { type AddressInfo, createVirtualAddressInfo } from '../server-address.ts
 import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { IncomingMessage } from './request.ts';
-import { ServerResponse } from './response.ts';
+import { ServerResponse, bindRequest } from './response.ts';
 import {
   type WebSocketBridgeFrame,
   WebSocketClientSocket,
@@ -70,6 +70,8 @@ export class HttpServer extends EventEmitter {
   private boundAddress: AddressInfo | null = null;
   private pendingPort: number | null = null;
   private readonly handler: RequestListener;
+  // An open socket keeps even a listener-only handler's exchange alive in Node.
+  private readonly liveReplies = new Set<ServerResponse>();
   private readonly upgradeChannels: BroadcastChannel[] = [];
   private readonly upgradeSockets: Map<string, WebSocketUpgradeSocket> = new Map();
 
@@ -128,8 +130,14 @@ export class HttpServer extends EventEmitter {
         }
         const req = new IncomingMessage(request);
         const res = new ServerResponse();
-        this.handler(req, res);
-        this.emit('request', req, res);
+        res[bindRequest](request, req, this.liveReplies);
+        try {
+          this.handler(req, res);
+          this.emit('request', req, res);
+        } catch (err) {
+          this.liveReplies.delete(res);
+          throw err;
+        }
         return res.toResponse();
       };
       registerPort(port, handler, portRegistrationOwner(this));

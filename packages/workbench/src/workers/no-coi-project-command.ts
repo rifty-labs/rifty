@@ -19,6 +19,7 @@ import {
   exitNodeProcessNaturally,
   installConsole,
   isNodeProcessExiting,
+  openCommandStdio,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
   terminateFatal,
@@ -100,6 +101,7 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
+    const restoreStdio = openCommandStdio(ctx.stdin);
     const invocation = openNoCoiInvocationScope();
     const previous = {
       cwd: riftyProcess.cwd(),
@@ -107,22 +109,12 @@ export async function runNoCoiProjectCommand(
       argv: riftyProcess.argv,
       execArgv: riftyProcess.execArgv,
       exitCode: riftyProcess.exitCode,
-      stdout: riftyProcess.stdout.write,
       stderr: riftyProcess.stderr.write,
     };
     const restoreConsole = installConsole({
       stdout: (chunk) => ctx.stdout.write(chunk),
       stderr: (chunk) => ctx.stderr.write(chunk),
     });
-    riftyProcess.stdout.write = (chunk) => {
-      ctx.stdout.write(chunk);
-      return true;
-    };
-    const writeStderr = (chunk: string | Uint8Array): boolean => {
-      ctx.stderr.write(chunk);
-      return true;
-    };
-    riftyProcess.stderr.write = writeStderr;
     // fd 1/2 themselves (`fs.writeSync`, an inheriting child): the exact bytes, as Node's.
     const previousSink = setDefaultProcessOutputSink((fd, bytes) =>
       (fd === 1 ? ctx.stdout : ctx.stderr).write(bytes),
@@ -156,7 +148,7 @@ export async function runNoCoiProjectCommand(
         // prints it now, to the invocation's stderr as Node writes fd 2 (not a
         // guest-patched `process.stderr.write`); none of its timers runs after.
         const fatal = processExitCode(error) === null && isNodeProcessExiting(riftyProcess);
-        if (fatal) Reflect.set(riftyProcess.stderr, 'write', writeStderr);
+        if (fatal) Reflect.set(riftyProcess.stderr, 'write', previous.stderr);
         executionError = fatal ? (terminateFatal(error) ?? error) : error;
         if (processExitCode(executionError) !== null) invocation.clearTimers();
       }
@@ -200,8 +192,7 @@ export async function runNoCoiProjectCommand(
         invocation.end();
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
-        riftyProcess.stdout.write = previous.stdout;
-        riftyProcess.stderr.write = previous.stderr;
+        restoreStdio();
         riftyProcess.env = previous.env;
         riftyProcess.argv = previous.argv;
         riftyProcess.execArgv = previous.execArgv;

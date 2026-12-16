@@ -76,7 +76,8 @@ exemptions distinguish Monaco/TypeScript own methods, the load-time primordial s
   (Node 20.19, all descriptor flags false). They preserve native keys and preloaded symbols.
   On Chromium 108, lowered TypeScript 5.9 / esbuild 0.28 `using` disposes
   `fs.mkdtempDisposableSync()` and `events.addAbortListener()`, and `await using` disposes
-  `fs.promises.mkdtempDisposable()` and `FileHandle`. QuickJS shares the keys
+  `fs.promises.mkdtempDisposable()`, `FileHandle` and guest `node:stream` Readable and
+  Writable instances. Both streams are destroyed and closed. QuickJS shares the keys
   [within the membrane's limits](modules.md#nodevm--engines--es2023-vs-v8-divergences).
   Rifty leaves page globals untouched. Direct page calls need the missing symbols supplied
   before loading rifty (native from Chromium 125 / 127 respectively).
@@ -88,15 +89,13 @@ exemptions distinguish Monaco/TypeScript own methods, the load-time primordial s
   | API | 108 | 148 | Node 24.16 | Owner |
   |---|---|---|---|---|
   | `DisposableStack`, `AsyncDisposableStack`, `SuppressedError`, sync and async iterator disposers | absent | native | native | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
-  | Async disposer on `events.on()`, `Dir` iterator, `timers/promises.setInterval()`, Web `ReadableStream` iterator | absent | present | present | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
+  | Async disposer on `events.on()`, `Dir` iterator, `timers/promises.setInterval()`, Node `Readable` iterator and Web `ReadableStream` iterator | absent | present | present | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
   | Both disposers on `fs.Dir` itself | absent | absent | present | [Dir](../../backlog/runtime-js/fs-dir-disposal.md) |
-  | Async disposer on guest `node:stream` Readable, Writable and Readable iterator | absent | absent | present | [stream wiring](../../backlog/runtime-js/stream-core-node-sources.md) |
   | `readline.Interface` async iterator | absent | absent | disposable | [readline](../../backlog/runtime-js/readline-interface-async-iterator.md) |
   | `fs.promises.watch()` | throws | throws | disposable iterator | [watch](../../backlog/runtime-js/fs-filehandle-named-gaps.md) |
 
-  Missing methods read as `undefined`. Lowered `await using` on guest streams or on
-  `events.on()` without iterator disposal throws `TypeError: Object not disposable`.
-  The separate `@riftydev/io` Node stream core has async disposers. `fs.promises.watch`
+  Missing methods read as `undefined`. Lowered `await using` on `events.on()`
+  without iterator disposal throws `TypeError: Object not disposable`. `fs.promises.watch`
   throws `NotImplementedError`.
 - **Playground AI panel `@earendil-works/pi-ai@1.6.0` (⚠️, Chromium < 116):** `Models.refresh()`
   rejects with `TypeError: AbortSignal.any is not a function` (`AbortSignal.any` landed in

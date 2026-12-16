@@ -24,8 +24,10 @@ import { createHostBridge } from '../dist/index.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const ivm = createRequire(join(root, '../isolate-host/package.json'))('isolated-vm');
-// As the README embedder: no wasm code GC (it can deadlock isolated-vm 7.0.2's teardown).
+// As the README embedder: no background posts that can deadlock isolated-vm 7.0.2's teardown.
 setFlagsFromString('--no-wasm-code-gc');
+setFlagsFromString('--no-concurrent-sparkplug');
+setFlagsFromString('--wasm-num-compilation-tasks=0');
 const bundle = readFileSync(join(root, 'dist/guest.js'), 'utf8');
 
 // The Node-realm codec and rifty MemoryFs, from source.

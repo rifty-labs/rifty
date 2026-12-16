@@ -135,6 +135,7 @@ export function executeFileHandleDefaultTransfer(
 
 export class FileHandle extends EventEmitter {
   #fd: number;
+  readonly #streams: StreamClasses | undefined;
   [kRefs] = 1;
   #closePromise: Promise<void> | null | undefined = null;
   #closeResolve: (() => void) | undefined;
@@ -165,8 +166,9 @@ export class FileHandle extends EventEmitter {
     };
   }
 
-  constructor(fd: number) {
+  constructor(fd: number, streams: StreamClasses | undefined = undefined) {
     super();
+    this.#streams = streams;
     this.#fd = fd;
     unclosed.register(this, fd, this);
     // Node's `FileHandle` is transferable, not cloneable (read by the isolate guest's structuredClone).
@@ -266,11 +268,11 @@ export class FileHandle extends EventEmitter {
     throw new NotImplementedError('fs.FileHandle.readableWebStream');
   }
   createReadStream(options?: object): unknown {
-    const { ReadStream } = loadBuiltin('fs') as unknown as { ReadStream: StreamClass };
+    const { ReadStream } = this.#streams ?? (loadBuiltin('fs') as unknown as StreamClasses);
     return new ReadStream(undefined, { ...options, fd: this });
   }
   createWriteStream(options?: object): unknown {
-    const { WriteStream } = loadBuiltin('fs') as unknown as { WriteStream: StreamClass };
+    const { WriteStream } = this.#streams ?? (loadBuiltin('fs') as unknown as StreamClasses);
     return new WriteStream(undefined, { ...options, fd: this });
   }
 
@@ -289,12 +291,22 @@ export class FileHandle extends EventEmitter {
 }
 type StreamClass = new (path: undefined, options: object) => unknown;
 
-/** `fs.promises.open`: the open in its I/O turn, as the sync form decides it. */
-export async function open(path: unknown, flags?: unknown, mode?: unknown): Promise<FileHandle> {
-  const p = validatedPath(path);
-  const fd = await ioTurn(() => openSync(p, (flags ?? 'r') as string, mode as number));
-  return new FileHandle(fd);
+interface StreamClasses {
+  ReadStream: StreamClass;
+  WriteStream: StreamClass;
 }
+
+/** Child handles keep their own fs namespace across awaits. Look up its live
+ * constructors when creating the stream, as Node does. */
+export function openForStreams(streams?: StreamClasses) {
+  return async function open(path: unknown, flags?: unknown, mode?: unknown): Promise<FileHandle> {
+    const p = validatedPath(path);
+    const fd = await ioTurn(() => openSync(p, (flags ?? 'r') as string, mode as number));
+    return new FileHandle(fd, streams);
+  };
+}
+
+export const open = openForStreams();
 
 /**
  * Every member below takes its arguments at the call, as Node's: the fd, a view's memory (`heldAtCall`), a

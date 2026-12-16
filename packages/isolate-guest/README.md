@@ -41,9 +41,11 @@ const ivmVersion = JSON.parse(
   readFileSync(new URL(import.meta.resolve('isolated-vm/package.json')), 'utf8'),
 ).version;
 if (Number(ivmVersion.split('.')[0]) < 7) throw new Error(`isolated-vm ${ivmVersion}: need >= 7`);
-// Before the first isolate: V8's wasm code GC can deadlock an isolated-vm 7.0.2 process
+// Before the first isolate: these V8 background jobs can deadlock an isolated-vm 7.0.2 process
 // (§isolated-vm versions and other embedders).
 setFlagsFromString('--no-wasm-code-gc');
+setFlagsFromString('--no-concurrent-sparkplug');
+setFlagsFromString('--wasm-num-compilation-tasks=0');
 
 const bundle = readFileSync(
   new URL(import.meta.resolve('@riftydev/isolate-guest/guest.js')),
@@ -363,13 +365,16 @@ its first isolate, which removes the GC V8 posts itself (a rejection made in V8'
 WebAssembly task was lost in up to 29 % of runs without it; an allocation's GC still may); guest code avoids it by handling every promise
 (`docs/public/compat/isolate-host.md`).
 
-Every guest compiles WebAssembly. With V8's wasm code GC on, a background compile thread
-posts a task to every isolate of the process while holding the wasm engine's lock;
-isolated-vm 7.0.2's task runner can make that thread the last owner of a disposed isolate,
-whose teardown takes the same lock: the process deadlocks, its isolates never answer again.
-Hence `setFlagsFromString('--no-wasm-code-gc')` in the example, before any isolate
-(rifty's host does the same). Cost: Liftoff code replaced by optimized code stays until its
-module is freed; how much memory that is has not been measured yet
+A V8 background thread that posts a task to an isolate you dispose at that moment can
+become its last owner through isolated-vm 7.0.2's task runner, and tears it down inside its
+own job. That teardown waits for the job: the process deadlocks, its isolates never answer
+again (https://github.com/laverdet/isolated-vm/issues/595; 7.0.3 has the same code). Captured
+from three jobs: wasm code GC, an async `WebAssembly.compile`/`instantiate` still decoding,
+concurrent Sparkplug. Hence the three flags in the example, before any isolate (rifty's host
+sets the same). Other background jobs that allocate (Maglev, TurboFan) could do it by V8's
+source; none was captured. Cost: Liftoff code replaced by optimized code stays until its
+module is freed (not measured yet); a module compiled asynchronously is decoded on its
+isolate's own thread
 (`backlog/distribution/isolate-host-worker-deadlock-isolate-teardown`).
 
 isolated-vm 6.2.0 has neither `onUnhandledRejection` nor

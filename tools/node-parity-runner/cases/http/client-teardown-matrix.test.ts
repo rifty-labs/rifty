@@ -80,10 +80,13 @@ function batches(cells: readonly Cell[]): Cell[][] {
 function program(
   batch: readonly Cell[],
   host: Host,
-): { kind: 'http'; code: string; drainCapMs: number } {
+): { kind: 'http'; stdin: []; code: string; drainCapMs: number } {
   const route = batch[0]?.route;
   return {
     kind: 'http',
+    // Install the guest process. Its tick queue and uncaughtException listener
+    // must belong to the same process even in the in-process runner.
+    stdin: [],
     code: matrixProgram(batch, route === 'egress' ? host.egress : null),
     drainCapMs: batch.length * 600 + 2_000,
   };

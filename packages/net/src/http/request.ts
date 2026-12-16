@@ -9,8 +9,14 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { EventEmitter, NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
-import type { ClientSocket } from './client-socket.ts';
+import {
+  type EventEmitter,
+  NotImplementedError,
+  Readable,
+  deferTick,
+  unpooledCopy,
+} from '@riftydev/io';
+import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
 
 /**
  * Install `headers` as a lazy, WRITABLE data property (#9, gate G2).
@@ -93,16 +99,13 @@ export interface IncomingMessageSocket extends EventEmitter {
   destroy(err?: Error): this;
 }
 
-class PortRegistrySocket extends EventEmitter implements IncomingMessageSocket {
+class PortRegistrySocket extends HttpSocketStream implements IncomingMessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
   readonly localPort = 0;
-  readable = true;
-  writable = true;
-  destroyed = false;
 
-  destroy(_err?: Error): this {
+  override destroy(_err?: Error): this {
     throw new NotImplementedError(
       'http.IncomingMessage.socket.destroy',
       'the per-request port-registry view cannot tear down its shared fetch/preview transport',
@@ -134,15 +137,21 @@ function isIncomingMessageInit(value: Request | IncomingMessageInit): value is I
  */
 interface BodyHooks {
   readonly complete: () => void;
+  // Undici's Request owns its abort controller, even after a detached upload's reply.
+  readonly request?: Request | undefined;
   /** Each chunk the transport delivered (the client's idle-timeout activity). */
   readonly chunk?: () => void;
   /** The error `target` is destroyed with when the body fails mid-stream; `null`: not destroyed here. */
   readonly failure?: (err: unknown) => Error | null;
 }
 
+// One pending transport read per message. Observing 'data' here would consume
+// bytes even when the application never started reading.
+export const demand = Symbol('bodyDemand');
+
 async function pipeBodyStream(
   body: ReadableStream<Uint8Array> | null,
-  target: Readable,
+  target: IncomingMessage | IncomingMessageFromFetch,
   hooks: BodyHooks,
 ): Promise<void> {
   const onComplete = hooks.complete;
@@ -155,7 +164,7 @@ async function pipeBodyStream(
       onComplete();
     };
     const pushEnd = (): void => {
-      if (pushedEnd) return;
+      if (pushedEnd || target.destroyed) return;
       pushedEnd = true;
       complete();
       target.push(null);
@@ -179,75 +188,87 @@ async function pipeBodyStream(
     return;
   }
   const reader = body.getReader();
+  // A failed server pipeline detaches its socket so the handler can reply.
+  // Its message is closed, but the exchange still owns the rest of the upload.
+  const detached = (): boolean => target instanceof IncomingMessage && !target.socket;
+  let terminal: 'eof' | 'cancelled' | undefined;
+  const onClose = (): void => {
+    target[demand]?.();
+    if (terminal) return;
+    if (detached() && !hooks.request?.signal.aborted) {
+      hooks.request?.signal.addEventListener('abort', onClose, { once: true });
+      return;
+    }
+    terminal = 'cancelled';
+    void reader.cancel().catch(() => {});
+  };
+  target.once('close', onClose);
+  // closed can precede delivery of the final read. Wake a parked push, but
+  // leave publication of EOF to the pump after it has processed those bytes.
+  void reader.closed.then(
+    () => {
+      if (terminal) return;
+      terminal = 'eof';
+      target[demand]?.();
+      // The client can already be destroying a dumped response when EOF wins.
+      if (target.destroyed && target instanceof IncomingMessageFromFetch && target._dumped)
+        target.push(null);
+    },
+    () => {
+      // A paused upload sees a peer reset on its next read or reply. Other
+      // transport failures reach the pump through the rejected read.
+      if (!hooks.request?.signal.aborted) target[demand]?.();
+    },
+  );
   try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
+    while (!terminal && (!target.destroyed || detached())) {
+      // After reset a read can still deliver queued bytes or EOF. Never
+      // await new network input from a peer that has already left.
+      const read = reader.read();
+      const result = hooks.request?.signal.aborted
+        ? await Promise.race([read, undefined])
+        : await read;
+      if (!result) {
+        onClose();
+        throw responseAbortedError();
+      }
+      if (result.done) break;
+      const { value } = result;
       hooks.chunk?.();
-      // Push a `Buffer`, not the raw `Uint8Array`: Node delivers `IncomingMessage`
-      // body chunks as `Buffer`s, so the canonical `let b=''; res.on('data', c => b
-      // += c)` client idiom decodes utf8 — a bare `Uint8Array` would stringify to
-      // CSV byte values. `Buffer.from` over the chunk (a fresh per-read view) is safe.
-      if (value && value.byteLength > 0 && !target.push(unpooledCopy(value))) {
-        await waitForReadableDemand(target);
+      if (target.destroyed || target._dumped || !value?.byteLength) continue;
+      // A pending read can finish after destroy. Never start a second read
+      // just to discover whether a full buffer is the last one.
+      if (!target.push(unpooledCopy(value)) && !terminal && !target.destroyed) {
+        await new Promise<void>((resolve) => {
+          target[demand] = resolve;
+        });
+        target[demand] = undefined;
       }
     }
-    // Destroyed before EOF: the body never completed.
-    if (target.destroyed) return;
+    if (terminal === 'cancelled') return;
+    if (target.destroyed && !detached()) {
+      onClose();
+      return;
+    }
     onComplete();
-    target.push(null);
+    if (!target.destroyed) target.push(null);
   } catch (err) {
     if (!target.destroyed) {
       const failure = hooks.failure ? hooks.failure(err) : (err as Error);
       if (failure !== null) target.destroy(failure);
     }
   } finally {
+    hooks.request?.signal.removeEventListener('abort', onClose);
+    target.off('close', onClose);
     reader.releaseLock();
   }
 }
 
-function waitForReadableDemand(target: Readable): Promise<void> {
-  if (target.destroyed || target.readableLength < target.readableHighWaterMark) {
-    return Promise.resolve();
-  }
-  return new Promise((resolve, reject) => {
-    const cleanup = (): void => {
-      target.off('data', onProgress);
-      target.off('readable', onProgress);
-      target.off('end', onProgress);
-      target.off('close', onClose);
-      target.off('error', onError);
-    };
-    const done = (): void => {
-      cleanup();
-      resolve();
-    };
-    const onProgress = (): void => {
-      if (
-        target.destroyed ||
-        target.readableLength < target.readableHighWaterMark ||
-        target.readableEnded
-      ) {
-        done();
-      }
-    };
-    const onClose = (): void => {
-      done();
-    };
-    const onError = (err: unknown): void => {
-      cleanup();
-      reject(err);
-    };
-    target.on('data', onProgress);
-    target.on('readable', onProgress);
-    target.on('end', onProgress);
-    target.on('close', onClose);
-    target.on('error', onError);
-    queueMicrotask(onProgress);
-  });
-}
+export const abortResponse = Symbol('abortResponse');
 
 export class IncomingMessage extends Readable {
+  declare [abortResponse]?: (err: Error | null) => void;
+
   method: string;
   url: string;
   complete = false;
@@ -259,10 +280,29 @@ export class IncomingMessage extends Readable {
   declare rawHeaders: string[];
   httpVersion = '1.1';
   socket: IncomingMessageSocket = makeSocket();
-  /** `pipeBodyStream` pushes independently of pull demand. */
-  override _read(): void {}
+  _consuming = false;
+  _dumped = false;
+  declare readonly _readableState: Readable['_readableState'] & {
+    readingMore: boolean;
+    resumeScheduled: boolean;
+  };
+  declare [demand]: (() => void) | undefined;
+
+  override _read(): void {
+    this._readableState.readingMore = false;
+    this._consuming = true;
+    this[demand]?.();
+  }
+
+  _destroy(err: Error | null, done: (error?: Error | null) => void): void {
+    destroyIncoming(this, err, null, done);
+    // pipeline's destroyer detaches the socket so its callback can still reply.
+    if (this.aborted && this.socket) this[abortResponse]?.(err);
+  }
   constructor(request: Request | IncomingMessageInit) {
     super({ objectMode: false });
+    // _http_incoming: suppress speculative read(0) until actual demand.
+    this._readableState.readingMore = true;
     const init = isIncomingMessageInit(request)
       ? request
       : {
@@ -287,17 +327,23 @@ export class IncomingMessage extends Readable {
     }
     defineLazyHeaders(this, headers, u.host);
     void pipeBodyStream(init.body ?? null, this, {
+      request: request instanceof Request ? request : undefined,
       complete: () => {
         this.complete = true;
       },
       // The client's connection is gone (`_http_server.js` `abortIncoming`): the
       // error is Node's `'aborted'` and reaches only a listener.
-      failure: () => {
-        destroyIncoming(this, responseAbortedError(), null);
-        return null;
-      },
+      failure: responseAbortedError,
     });
   }
+}
+
+/** _http_server.js resOnFinish and _http_incoming.js _dump. */
+export function dumpUnreadRequest(req: IncomingMessage): void {
+  if (req.destroyed || req._consuming || req._readableState.resumeScheduled || req._dumped) return;
+  req._dumped = true;
+  req.removeAllListeners('data');
+  req.resume();
 }
 
 /** What a client response shares with its `ClientRequest` (`client-request.ts`). */
@@ -327,27 +373,19 @@ export function responseAbortedError(): Error {
  */
 function destroyIncoming(
   msg: Readable & { aborted: boolean; complete: boolean },
-  err: Error | undefined,
+  err: Error | null,
   socket: ClientSocket | null,
+  done: (error?: Error | null) => void,
 ): void {
-  const state = msg._readableState;
-  state.destroyed = true;
-  state.disturbed = true;
-  if (err) state.errored = err;
   if (!msg.readableEnded || !msg.complete) {
     msg.aborted = true;
     msg.emit('aborted');
   }
   const onError = (error: Error | null | undefined): void => {
-    const emitted = msg.listenerCount('error') === 0 ? undefined : (error ?? undefined);
-    // Readable `emitErrorCloseNT`.
-    deferTick(() => {
-      if (emitted) msg.emit('error', emitted);
-      msg.emit('close');
-    });
+    done(msg.listenerCount('error') === 0 ? undefined : error);
   };
   if (socket && !socket.destroyed && msg.aborted) {
-    socket.destroy(err);
+    socket.destroy(err ?? undefined);
     socket.finished((e) => deferTick(() => onError(e ?? err)));
   } else {
     deferTick(() => onError(err));
@@ -384,14 +422,17 @@ export class IncomingMessageFromFetch extends Readable {
   _dumped = false;
   readonly #link: ClientResponseLink | undefined;
   #trailers: Record<string, string> | undefined;
-  /** `pipeBodyStream` pushes independently of pull demand. */
-  override _read(): void {}
+  declare [demand]: (() => void) | undefined;
+  override _read(): void {
+    this[demand]?.();
+  }
   constructor(response: Response, link?: ClientResponseLink) {
     super({ objectMode: false });
     this.statusCode = response.status;
     this.statusMessage = response.statusText;
     this.#link = link;
     this.socket = link?.socket ?? makeSocket();
+    if (link) Object.assign(link.socket._readableState, { dataEmitted: true }); // Response head read.
     this.req = link?.req ?? null;
     defineLazyHeaders(this, link?.headers ?? response.headers);
     void pipeBodyStream(response.body, this, {
@@ -459,18 +500,9 @@ export class IncomingMessageFromFetch extends Readable {
     this.resume();
   }
 
-  override destroy(err?: Error): this {
-    if (this.destroyed) return this;
+  _destroy(err: Error | null, done: (error?: Error | null) => void): void {
     const socket = this.#link && this.socket === this.#link.socket ? this.#link.socket : null;
-    destroyIncoming(this, err, socket);
-    return this;
-  }
-
-  /** Readable `autoDestroy`: destroyed once `'end'` was emitted. */
-  override emit(event: string | symbol, ...args: unknown[]): boolean {
-    const result = super.emit(event, ...args);
-    if (event === 'end') this.destroy();
-    return result;
+    destroyIncoming(this, err, socket, done);
   }
 }
 

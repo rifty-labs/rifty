@@ -18,7 +18,6 @@ import {
   withLostFile,
   withOpenedFile,
   withStreamCore,
-  withoutAssembly,
 } from '../scripts/node-stream-core.mjs';
 
 const ts = createRequire(new URL('../../../package.json', import.meta.url))(
@@ -111,9 +110,12 @@ describe('the bundle', () => {
 
   it('keeps the child pipe binding private and refuses it at use in the guest', async () => {
     const text = await guestBuild([
-      entryWith(`import { bindChildPipeCallback } from '@riftydev/io';
+      entryWith(`import { bindChildPipeCallback, pipeTask, rootStreamTick } from '@riftydev/io';
 globalThis.probe = () => {
+  rootStreamTick(() => { globalThis.ticked = true; });
   const exposed = ['stream', 'child_process'].map(id => 'bindChildPipeCallback' in loadBuiltin(id));
+  try { pipeTask({}, () => {}); }
+  catch (error) { globalThis.pipeError = error.feature; }
   try { bindChildPipeCallback({}, undefined); }
   catch (error) { return [...exposed, error instanceof NotImplementedError, error.feature]; }
 };`),
@@ -136,6 +138,8 @@ globalThis.probe = () => {
     expect(status).toBe(0);
     expect(realm).toMatchObject({
       result: [false, false, true, 'isolate-host.child_process.ChildProcess'],
+      ticked: true,
+      pipeError: 'isolate-host.child_process.ChildProcess',
     });
   });
 
@@ -215,15 +219,6 @@ globalThis.probe = () => {
 });
 
 describe('a replacement that is not met fails the build', () => {
-  const stream = read('runtime-js/src/builtins/stream.ts');
-  it('stream.ts’s assembly: none, or two', () => {
-    expect(() =>
-      withoutAssembly(stream.replace('Object.assign(Stream', 'assemble(Stream')),
-    ).toThrow(/found 0 times/);
-    expect(() => withoutAssembly(stream + stream)).toThrow(/found 2 times/);
-    expect(withoutAssembly(stream)).toContain('streamConsumers');
-    expect(withoutAssembly(stream)).not.toContain('Object.assign(Stream');
-  });
   it('the generated core’s import of io’s primordials: none, or another', () => {
     for (const changed of [
       GENERATED.replace('import { primordials as', 'import { other as'),
@@ -313,7 +308,7 @@ describe('a replacement that is not met fails the build', () => {
           stdin: { contents: "import '@riftydev/vfs';", resolveDir: PACKAGE },
         }),
       ),
-    ).toMatch(/stream core selection did not meet .*io\/src\/streams\/index\.ts/);
+    ).toMatch(/stream core selection did not meet .*io\/src\/streams\/host\.ts/);
     expect(
       await fails(
         guestBuild([
@@ -347,7 +342,7 @@ const NAMES = [
 it('the replacement exports every value io takes from its streams', () => {
   // esbuild drops a re-export it finds nowhere from a TypeScript file: it could be a type.
   const [, block = ''] =
-    /export \{([^}]*)\} from '\.\/streams\/index\.ts';/.exec(read('io/src/index.ts')) ?? [];
+    /export \{([^}]*)\} from '\.\/streams\/host\.ts';/.exec(read('io/src/index.ts')) ?? [];
   const taken = block.split(',').flatMap((n) => (/^\s*(?:type\s|$)/.test(n) ? [] : [n.trim()]));
   expect(taken).toEqual([
     'Readable',
@@ -368,8 +363,13 @@ it('the replacement exports every value io takes from its streams', () => {
     'isErrored',
     'isDisturbed',
     'bindChildPipeCallback',
+    'pipeTask',
+    'rootStreamTick',
+    'createHostStreams',
+    'bindRootStreams',
   ]);
-  expect([...NAMES].sort()).toEqual(taken.sort());
+  // The two host hooks are specific to the browser selection.
+  expect([...NAMES].sort()).toEqual(taken.slice(0, -2).sort());
 });
 
 it('the replacement exports every value fs.ts takes from its streams', () => {

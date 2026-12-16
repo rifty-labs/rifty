@@ -1,0 +1,1 @@
+- Check that isolate guests require callbacks for `node:stream` pipeline and finished, including when the host package accepts promise overloads.
