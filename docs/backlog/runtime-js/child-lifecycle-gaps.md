@@ -51,13 +51,17 @@ and end the leaf's stdin. Node 24.16.0 logs `hook;connected false;after;cancel;E
 The tick refused during exit never emits `disconnect`. PR #803 stops after
 `cancel`. Main emits `disconnect` inside the hook and also misses the error.
 
-Other root exit-hook differences on main `650a7269c` and PR #803, in-process.
+A fork can already have a kernel outcome when its parent aborts from
+`spawn` or `disconnect`. In the Node 24.16.0 probe the leaf runs
+`process.exit(0)` or `process.disconnect()`, respectively. Node, main and
+PR #803 emit `ABORT_ERR` and set `killed`. Node reported SIGTERM in both
+runs. The same-realm child kept exit 0 on main and PR #803.
+
+Other root listener differences on main `650a7269c` and PR #803, in-process.
 
 - Abort a fork with no error listener or a throwing one inside an exit hook.
   The host can receive `ABORT_ERR` or the listener error, even if the hook
   throws and the parent survives. Node refuses the error-reporting tick.
-- Fork inside an exit hook that throws. Node emits `disconnect, exit, close`.
-  Main adds `spawn` before disconnect and PR #803 adds it after disconnect.
 - A fast non-fork spawn can report a listener throw late. Node reports a
   `spawn` throw before `exit`. Main can swallow it. PR #803 can emit `exit`
   before the host sees it.

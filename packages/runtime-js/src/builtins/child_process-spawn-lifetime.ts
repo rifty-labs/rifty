@@ -18,8 +18,7 @@ function abortRelay(run: () => void) {
   };
 }
 
-// A retired parent never receives public exit or close. Cancel only this
-// child's deadline on its kernel exit, retaining the public cleanup path.
+// The same-realm exit transition also runs when the parent cannot receive events.
 export function childTimeout(child: object, ms: number, run: () => void): () => void {
   const clear = clearTimeout;
   let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
@@ -31,7 +30,7 @@ export function childTimeout(child: object, ms: number, run: () => void): () => 
     clear(timer);
     timer = undefined;
   };
-  sameRealmChild(child)?.handle.once('exit', cancel);
+  sameRealmChild(child)?.onExit(cancel);
   return cancel;
 }
 
@@ -85,6 +84,7 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     );
   }
   return (child) => {
+    const same = sameRealmChild(child);
     if (timed) {
       const cancel = childTimeout(child, timeout, () => {
         try {
@@ -93,11 +93,10 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
           child.emit('error', error);
         }
       });
-      child.once('exit', cancel);
+      if (!same) child.once('exit', cancel);
     }
     if (abort === undefined) return;
     // Node's abortChildProcess: an AbortError only when the kill reached a live process.
-    const same = sameRealmChild(child);
     const receiver = same?.receiver;
     const owner = receiver?.owner;
     const abortChild = (): void => {
@@ -148,7 +147,7 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
         }
       });
     });
-    same.handle.once('exit', () => {
+    same.onExit(() => {
       relay.clear();
       try {
         apply(removeListener, abort, ['abort', relay.listener]);
@@ -157,9 +156,5 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
       }
     });
     abort.addEventListener('abort', relay.listener, { once: true });
-    child.once('exit', () => {
-      relay.clear();
-      abort.removeEventListener('abort', relay.listener);
-    });
   };
 }

@@ -38,7 +38,9 @@ export let releaseOwnerLoop: (child: ChildProcess) => void;
 /** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
 export let sameRealmChild: (
   child: object,
-) => { receiver: SameRealmParent; handle: ProcessHandle } | undefined;
+) =>
+  | { receiver: SameRealmParent; handle: ProcessHandle; onExit: (release: () => void) => void }
+  | undefined;
 
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
@@ -58,6 +60,7 @@ export class ChildProcess extends EventEmitter {
   private readonly ownerBootstrap: ReturnType<typeof readActiveNodeProcessBootstrap>;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
+  #releaseLifetime?: () => void;
   #ipcClosedByParent = false;
   #spawned = false;
   #killing = false;
@@ -139,11 +142,23 @@ export class ChildProcess extends EventEmitter {
       pipe.once('end', () => pipe.destroy());
       pipe.once('close', settle);
     }
+    const destroyStdin = streams.stdin.destroy;
     const exit = (code: unknown, signal: unknown): void => {
-      if (!this.#spawned) inline(() => this.#announceSpawn());
-      if (!receiver) this.finishIpc();
-      streams.stdin.destroy();
+      // A same-realm fork already queued exit behind its spawn tick. A refused
+      // tick must not synthesize spawn after disconnect.
+      if (!this.#spawned && (!receiver || ipc === null)) inline(() => this.#announceSpawn());
+      if (!receiver) {
+        this.finishIpc();
+        streams.stdin.destroy();
+      }
       this.#status = { code: code as number | null, signal: signal as string | null };
+      if (receiver) {
+        // kill() stops succeeding here. Earlier queued events can still abort.
+        this.#releaseLifetime?.();
+        this.#releaseLifetime = undefined;
+        if (receiver.retired()) destroyStdin.call(streams.stdin);
+        else streams.stdin.destroy();
+      }
       // A throw interrupts Node's exit listener before maybeClose.
       if (this.emitToOwner('exit', code, signal) || !this.#receiver) settle();
     };
@@ -270,7 +285,19 @@ export class ChildProcess extends EventEmitter {
   static {
     sameRealmChild = (child) => {
       if (!(#receiver in child) || !child.#receiver) return undefined;
-      return { receiver: child.#receiver, handle: child.handle };
+      return {
+        receiver: child.#receiver,
+        handle: child.handle,
+        onExit(release) {
+          const previous = child.#releaseLifetime;
+          child.#releaseLifetime = previous
+            ? () => {
+                previous();
+                release();
+              }
+            : release;
+        },
+      };
     };
     // A failed spawn's stand-in holds nothing.
     releaseOwnerLoop = (child) => {

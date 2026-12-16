@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { getEventListeners } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
 import { globalProcessManager } from '@riftydev/kernel';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import './index.ts';
 import { activeRefs } from '../internal/event-loop-keepalive.ts';
 import { sameRealmChild } from './child_process-child.ts';
@@ -323,3 +323,132 @@ it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
     ['closed', 0, null],
   ]);
 }, 30000);
+
+const abortBeforeExit = `
+  const ctl=new AbortController();
+  const c=fork('/leaf.js',[],{silent:true,execArgv:[],signal:ctl.signal});
+  c.on('error',e=>say(e.code));
+  for(const event of ['spawn','disconnect','exit','close'])c.on(event,()=>{
+    say(event);
+    if(event===when){ctl.abort();say('killed '+c.killed)}
+  });
+`;
+
+it.each(['disconnect', 'spawn'])(
+  'abort at fork %s reaches a live parent before exit',
+  async (when) => {
+    const refs = activeRefs();
+    writeFileSync('/leaf.js', when === 'disconnect' ? 'process.disconnect()' : 'process.exit(0)');
+    writeFileSync(
+      '/middle.js',
+      `
+    const {fork}=require('child_process'),when=process.argv[2];
+    const say=s=>process.stdout.write(s+';');
+    ${abortBeforeExit}
+  `,
+    );
+    const expected =
+      when === 'disconnect'
+        ? 'spawn;disconnect;ABORT_ERR;killed true;exit;close;'
+        : 'spawn;ABORT_ERR;killed true;disconnect;exit;close;';
+    const root = new NodeProcess();
+    root.pid = 1;
+    setActiveNodeProcessBootstrap(root);
+    let direct = '';
+    const start = new Function('fork', 'when', 'say', `${abortBeforeExit}return c`);
+    const child = start(fork, when, (s: string) => {
+      direct += `${s};`;
+    }) as ReturnType<typeof fork>;
+    await new Promise((resolve) => child.once('close', resolve));
+    let nested = '';
+    const middle = spawn('node', ['/middle.js', when]);
+    middle.stdout.on('data', (b) => {
+      nested += b;
+    });
+    const code = await new Promise((resolve) => middle.once('close', resolve));
+    expect([direct, nested, code, activeRefs()]).toEqual([expected, expected, 0, refs]);
+  },
+);
+
+it('the real deadline and signal remain live through disconnect and retire before exit', async () => {
+  installTimerGlobals();
+  const refs = activeRefs();
+  const ctl = new AbortController();
+  writeFileSync('/leaf.js', 'process.exit(0)');
+  const c = fork('/leaf.js', [], {
+    silent: true,
+    execArgv: [],
+    timeout: 60000,
+    signal: ctl.signal,
+  });
+  const seen: unknown[] = [];
+  for (const event of ['disconnect', 'exit'])
+    c.once(event, () => {
+      seen.push([event, activeRefs() - refs, getEventListeners(ctl.signal, 'abort').length]);
+    });
+  await new Promise((resolve) => c.once('close', resolve));
+  expect(seen).toEqual([
+    ['disconnect', 1, 1],
+    ['exit', 0, 0],
+  ]);
+});
+
+it('a deadline expiring during disconnect reaches the child before exit', async () => {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  try {
+    writeFileSync('/leaf.js', 'process.exit(0)');
+    const c = fork('/leaf.js', [], { silent: true, execArgv: [], timeout: 25 });
+    const seen: boolean[] = [];
+    c.once('disconnect', () => {
+      seen.push(c.killed);
+      vi.advanceTimersByTime(25);
+      seen.push(c.killed);
+    });
+    await new Promise((resolve) => c.once('close', resolve));
+    expect(seen).toEqual([false, true]);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it('a retired root cannot re-enter an overridden stdin destroy during private cleanup', async () => {
+  installTimerGlobals();
+  const refs = activeRefs();
+  const ctl = new AbortController();
+  const root = new NodeProcess();
+  root.pid = 1;
+  setActiveNodeProcessBootstrap(root);
+  writeFileSync('/leaf.js', 'process.exit(0)');
+  const c = fork('/leaf.js', [], {
+    silent: true,
+    execArgv: [],
+    timeout: 60000,
+    signal: ctl.signal,
+  });
+  c.stdin.destroy = () => {
+    throw Error('retired parent');
+  };
+  c.once('spawn', () => root.exit(6));
+  await turn();
+  expectRetired(c);
+  expect([activeRefs(), getEventListeners(ctl.signal, 'abort')]).toEqual([refs, []]);
+});
+
+it('fork cannot synthesize a refused spawn after disconnect when an exit hook throws', async () => {
+  const root = new NodeProcess();
+  root.pid = 1;
+  setActiveNodeProcessBootstrap(root);
+  writeFileSync('/leaf.js', 'process.exit(0)');
+  const events: string[] = [];
+  root.once('exit', () => {
+    const c = fork('/leaf.js', [], { silent: true, execArgv: [] });
+    for (const event of ['spawn', 'disconnect', 'exit', 'close'])
+      c.on(event, () => events.push(event));
+    throw Error('cancel');
+  });
+  expect(() => root.exit(4)).toThrow('cancel');
+  Reflect.set(root, '_exiting', false);
+  root.exitCode = 0;
+  await turn();
+  expect(events).toEqual(['disconnect', 'exit', 'close']);
+});
