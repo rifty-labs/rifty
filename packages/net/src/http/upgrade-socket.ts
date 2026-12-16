@@ -1,7 +1,7 @@
 import { Buffer, Duplex, NotImplementedError, deferTask } from '@riftydev/io';
 import { unpooledConcat, unpooledCopy } from '@riftydev/io';
 import type { WsMessage } from '../ws/in-process.ts';
-import { loopTask, peerEOF, responseTick } from './client-socket.ts';
+import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
 
 export interface WebSocketBridgeFrame {
   type: 'open' | 'open-ack' | 'msg' | 'close';
@@ -77,7 +77,6 @@ abstract class UpgradeSocket extends Duplex {
   setTimeout(timeout: number, cb?: () => void): this {
     if (cb) this.once('timeout', cb);
     if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
-    // One-shot timeout. Zero disables it.
     this.timeoutTimer = timeout > 0 ? setTimeout(() => this.emit('timeout'), timeout) : null;
     return this;
   }
@@ -101,11 +100,14 @@ abstract class UpgradeSocket extends Duplex {
   override _read(): void {}
 
   override _final(cb: () => void): void {
-    this.once('finish', () => {
-      if (this.closeFrameReceived) peerEOF(this);
-      else if (this.side === 'server' && !this._readableState.ended) this.destroy();
+    handleCompletion(() => {
+      cb();
+      handleCompletion(() => {
+        if (this.destroyed || this._readableState.ended) return;
+        if (this.closeFrameReceived) peerEOF(this);
+        else if (this.side === 'server') this.destroy();
+      });
     });
-    loopTask(cb);
   }
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
@@ -192,7 +194,6 @@ export class WebSocketUpgradeSocket extends UpgradeSocket {
   }
 
   _acceptKey(): string | null {
-    // HttpServer sets the key before any handshake bytes to enforce Sec-WebSocket-Accept.
     return this._requestKey ? acceptKey(this._requestKey) : null;
   }
 

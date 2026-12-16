@@ -59,6 +59,15 @@ The `socket-edges.cjs` table (Node v24.16.0) covers three additional gaps:
   draining the request with a `data` or `readable` listener, Node emits `end`
   and rifty waits indefinitely. Same on 650a7269c.
 
+The timing rows in `socket-edges.cjs` call end or destroy synchronously,
+from a tick, microtask, immediate or timer. Two differing live Node traces
+are counted and excluded. `socket-edges.ts` records the remaining differences:
+the bridge can end before a following immediate, and framed or upgrade
+close can precede a timer or immediate that on Node ran first. The client
+can start shutdown after an immediate queued by its own `end` listener.
+A zero-delay timer queued after `end(frame, cb)` in an immediate can
+beat shutdown on both hosts when the submitting turn runs long.
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing

@@ -23,7 +23,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
-import { loopTask, peerEOF, responseTick } from './http/client-socket.ts';
+import { handleCompletion, peerEOF, responseTick } from './http/client-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import {
   addrInUseError,
@@ -68,7 +68,7 @@ export class HttpFramedSocket extends Duplex {
   }
 
   override _final(cb: () => void): void {
-    loopTask(cb);
+    handleCompletion(cb);
   }
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {

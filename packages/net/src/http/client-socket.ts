@@ -87,12 +87,9 @@ export function loopTask(run: () => void): void {
   setTimeout(() => deferTask(run), 0);
 }
 
-/**
- * A handle's close callback: Node's close phase — after this turn's immediates, before
- * any timer. The guest's `setImmediate` where a runtime is loaded; else a loop task.
- */
-function closePhase(run: () => void): void {
-  const setImmediate = loadBuiltin('timers')?.setImmediate as
+/** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
+export function handleCompletion(run: () => void): void {
+  const setImmediate = (loadBuiltin('timers')?.setImmediate ?? globalThis.setImmediate) as
     | ((fn: () => void) => unknown)
     | undefined;
   if (setImmediate) setImmediate(() => deferTask(run));
@@ -174,12 +171,12 @@ export class ClientSocket extends HttpSocketStream {
     this.#exchange.abort();
     this.#error = err;
     cb(err);
-    closePhase(() => responseTick(() => this.emit('close', !!err)));
+    handleCompletion(() => responseTick(() => this.emit('close', !!err)));
   }
 
   // The socket shutdown completes after the response's close tick.
   override _final(cb: () => void): void {
-    loopTask(cb);
+    handleCompletion(cb);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */

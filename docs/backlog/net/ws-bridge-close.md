@@ -49,6 +49,17 @@ and ending the server socket closes it without peer EOF. The generated
 `finished` reports `ERR_STREAM_PREMATURE_CLOSE`. Node observes peer EOF
 and succeeds. See the socket matrix and compat HTTP ⚠️.
 
+When a client sends Close and later calls `destroy(err)` on an
+unanswered connection, the silent server gets no EOF (also on
+650a7269c). A normal ws timeout calls `destroy()` and delivers 1006.
+
+With ws 8.23.0, `allowSynchronousEvents: false`, pause the initiator,
+queue two peer messages, call `close(1000, 'bye')`, then resume.
+The initiator can finish before resume. Node finishes after resume.
+Both deliver both messages and code 1000. With queued messages and
+peer termination (1006), the first deferred message can precede socket
+`finish` here. Node emits `finish` first.
+
 ## Next
 
 Owner net. Distinguish a peer's RFC 6455 Close reply, directional FIN and

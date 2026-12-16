@@ -15,20 +15,33 @@ function* cells() {
   for (const kind of ['GET', 'POST', 'client', 'server', 'framed']) {
     const edges = kind === 'framed' ? ['bytes', 'abort'] : ['empty', 'bytes', 'abort'];
     if (kind === 'client' || kind === 'server') edges.push('close', 'deferred');
+    if (kind === 'server') edges.push('send');
     for (const edge of edges)
       for (const reader of readers) {
         const actions = ['none'];
         const triggers = ['end', 'finish'];
         if ((kind === 'GET' || kind === 'POST') && edge !== 'abort') triggers.push('res.close');
+        if (edge === 'close' || edge === 'deferred') triggers.push('reply');
+        if (
+          edge === 'close' ||
+          edge === 'deferred' ||
+          edge === 'send' ||
+          (kind === 'framed' && edge === 'bytes') ||
+          ((kind === 'GET' || kind === 'POST') && edge !== 'abort')
+        )
+          triggers.push('late');
         for (const trigger of triggers)
-          for (const action of ['destroy', 'error', 'end']) actions.push(`${trigger}:${action}`);
+          for (const action of ['destroy', 'error', 'end'])
+            for (const when of ['sync', 'tick', 'microtask', 'immediate', 'timer'])
+              actions.push(`${trigger}:${action}:${when}`);
         for (const action of actions) yield { kind, edge, reader, action };
       }
   }
 }
 
 async function run({ kind, edge, reader, action }) {
-  const [trigger, op] = action.split(':');
+  const [trigger, op, when] = action.split(':');
+  let scheduled;
   const events = [];
   let target;
   let peer;
@@ -44,16 +57,37 @@ async function run({ kind, edge, reader, action }) {
     [target.destroyed, target.writableFinished, target.readableEnded]
       .map((b) => (b === undefined ? '?' : Number(b)))
       .join('');
+  function lateFinish() {
+    if (trigger === 'late')
+      target.on('finish', () => {
+        note('finish');
+        schedule('late');
+      });
+  }
   function note(name) {
     events.push(`${name}@${flags()}`);
+    schedule(name);
+  }
+  function schedule(name) {
     if (name !== trigger || reached) return;
     reached = true;
-    try {
-      if (op === 'end') target.end();
-      else target.destroy(op === 'error' ? new Error('local') : undefined);
-    } catch (e) {
-      events.push(`throw:${e.feature ?? e.code ?? e.name}`);
-    }
+    scheduled = new Promise((resolve) => {
+      function perform() {
+        events.push(`act@${flags()}`);
+        try {
+          if (op === 'end') target.end();
+          else target.destroy(op === 'error' ? new Error('local') : undefined);
+        } catch (e) {
+          events.push(`throw:${e.feature ?? e.code ?? e.name}`);
+        }
+        resolve();
+      }
+      if (when === 'tick') process.nextTick(perform);
+      else if (when === 'microtask') queueMicrotask(perform);
+      else if (when === 'immediate') setImmediate(perform);
+      else if (when === 'timer') setTimeout(perform, 0);
+      else perform();
+    });
   }
   const ws = kind === 'server' || kind === 'client';
   const frame = (server, close) =>
@@ -74,8 +108,11 @@ async function run({ kind, edge, reader, action }) {
     note(`close:${code}`);
     if (responded) return;
     responded = true;
-    const reply = () =>
+    const reply = () => {
       target.end(frame(kind === 'server', true), (e) => note(`reply:${e?.code ?? 'ok'}`));
+      lateFinish();
+      schedule('reply');
+    };
     if (edge === 'deferred') setImmediate(reply);
     else reply();
   }
@@ -83,7 +120,7 @@ async function run({ kind, edge, reader, action }) {
     target = s;
     s.on('error', (e) => note(`error:${e.code ?? e.message}`));
     s.on('end', () => note('end'));
-    s.on('finish', () => note('finish'));
+    if (trigger !== 'late') s.on('finish', () => note('finish'));
     s.on('close', () => {
       note('close');
       closed = true;
@@ -107,7 +144,10 @@ async function run({ kind, edge, reader, action }) {
         observe(s);
         setImmediate(() => {
           if (edge === 'abort') req.destroy();
-          else s.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok');
+          else {
+            s.end('HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok');
+            lateFinish();
+          }
         });
       });
     }
@@ -142,7 +182,10 @@ async function run({ kind, edge, reader, action }) {
   req.on('response', (res) => {
     if (kind !== 'framed') {
       observe(res.socket);
-      res.on('end', () => note('res.end'));
+      res.on('end', () => {
+        note('res.end');
+        lateFinish();
+      });
       res.on('close', () => note('res.close'));
     }
     res.resume();
@@ -161,7 +204,10 @@ async function run({ kind, edge, reader, action }) {
     if (edge === 'abort') peer.destroy();
     else if (edge === 'empty') peer.end();
     else if (edge === 'bytes') peer.end(frame(kind === 'client', false));
-    else peer.write(frame(kind === 'client', true));
+    else if (edge === 'send') {
+      target.end(frame(true, false));
+      lateFinish();
+    } else peer.write(frame(kind === 'client', true));
   }
   let timer;
   await Promise.race([
@@ -171,6 +217,7 @@ async function run({ kind, edge, reader, action }) {
     }),
   ]);
   clearTimeout(timer);
+  await scheduled;
   await new Promise((resolve) => setImmediate(resolve));
   const result = { events: [...events], state: target ? flags() : 'no socket', closed, reached };
   target?.destroy();
@@ -189,7 +236,7 @@ async function run({ kind, edge, reader, action }) {
       table[Object.values(cell).join('/')] = await run(cell);
     }
   }
-  await Promise.all(Array.from({ length: 8 }, worker));
+  await Promise.all(Array.from({ length: 20 }, worker));
   console.log(`@@EDGES ${JSON.stringify(table)}`);
 })().catch((error) => {
   console.error(error);

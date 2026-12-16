@@ -254,7 +254,13 @@ async function clientFinish(method) {
   const note = (ev) =>
     rows.push([ev, s.writable, s.writableEnded, s.writableFinished, isWritable(s)]);
   res.on('end', () => note('res end'));
-  res.on('close', () => note('res close'));
+  res.on('close', () => {
+    note('res close');
+    setImmediate(() => {
+      note('immediate');
+      s.destroy(new Error('late'));
+    });
+  });
   req.on('close', () => note('req close'));
   s.on('finish', () => note('finish'));
   s.on('end', () => note('socket end'));

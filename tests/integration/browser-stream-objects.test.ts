@@ -28,6 +28,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Stream } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import esbuild from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -42,6 +43,7 @@ import {
 } from './browser-stream-objects/analysis.ts';
 import recordedClasses from './browser-stream-objects/inproc-objects.json' with { type: 'json' };
 import recordedOps from './browser-stream-objects/inproc-ops.json' with { type: 'json' };
+import { type EdgeRow, declaredEdge } from './browser-stream-objects/socket-edges.ts';
 import { socketObjects } from './browser-stream-objects/socket-ops.ts';
 import memberAudit from './browser-stream-objects/stream-member-audit.json' with { type: 'json' };
 
@@ -356,67 +358,52 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
     if (bundledRunnerDir !== undefined) rmSync(bundledRunnerDir, { recursive: true, force: true });
   });
   it('socket edges match live Node or the exact declared transport difference', async () => {
-    type Row = { events: string[]; state: string; closed: boolean; reached: boolean };
-    type Table = Record<string, Row>;
     const program = readFileSync(join(FIXTURES, 'socket-edges.cjs'), 'utf8');
-    const [oracle, guest] = await Promise.all([
-      runInNode(program, []),
-      runInRifty('today', program, []),
+    const [first, second, guest] = await Promise.all([
+      runInNode(program, [], undefined, 120_000),
+      runInNode(program, [], undefined, 120_000),
+      runInRifty('today', program, [], undefined, 120_000),
     ]);
     expect(guest.exitCode, guest.stderr).toBe(0);
-    const node = parseTagJson<Table>(oracle, 'EDGES');
+    type Table = Record<string, EdgeRow>;
+    const node = parseTagJson<Table>(first, 'EDGES');
+    const repeat = parseTagJson<Table>(second, 'EDGES');
     const actual = parseTagJson<Table>(guest.stdout, 'EDGES');
-    expect(Object.keys(actual).sort()).toEqual(Object.keys(node).sort());
-    expect(Object.keys(node)).toHaveLength(552);
-    let reachable = 0;
+    const ids = Object.keys(node).sort();
+    expect(ids).toHaveLength(3436);
+    expect(Object.keys(repeat).sort()).toEqual(ids);
+    expect(Object.keys(actual).sort()).toEqual(ids);
+    let exact = 0;
     let declared = 0;
-    for (const [id, row] of Object.entries(node)) {
-      const [kind, edge, reader, action] = id.split('/');
-      if (action !== 'none' && !row.reached) continue;
-      reachable++;
-      let difference: Row | undefined;
-      if (kind === 'GET' || kind === 'POST') {
-        // net/http-objects-stream-lifecycle: only the HTTP message owns the wire.
-        if (edge === 'abort') {
-          difference = {
-            events: ['error:ECONNRESET@100', 'close@100'],
-            state: '100',
-            closed: true,
-            reached: false,
-          };
-        } else if (action === 'res.close:end' || action === 'finish:end') {
-          const events = ['res.end@000', 'res.close@000', 'finish@010', 'close@110'];
-          events.splice(action === 'res.close:end' ? 2 : 3, 0, 'throw:http.socket.end');
-          difference = { events, state: '110', closed: true, reached: true };
-        }
-      } else if (
-        kind === 'server' &&
-        (edge === 'empty' || edge === 'bytes') &&
-        (edge === 'empty' || reader === 'flowing' || reader === 'readable')
-      ) {
-        // net/ws-bridge-close: a raw client end sends no FIN.
-        difference = {
-          events: edge === 'bytes' ? ['data@000'] : [],
-          state: '000',
-          closed: false,
-          reached: false,
-        };
-      } else if (
-        kind === 'framed' &&
-        edge === 'abort' &&
-        (reader === 'flowing' || reader === 'readable')
-      ) {
-        // net/http-objects-stream-lifecycle: no client abort signal.
-        difference = { events: [], state: '000', closed: false, reached: false };
+    let unstable = 0;
+    let original = 0;
+    for (const id of ids) {
+      const row = node[id]!;
+      if (!isDeepStrictEqual(row, repeat[id])) {
+        unstable++;
+        continue;
       }
-      if (difference) {
+      if (!row.reached && !id.endsWith('/none')) continue;
+      const match = isDeepStrictEqual(row, actual[id]);
+      if (match) {
+        exact++;
+        // The original table had no locally initiated server frame, post-end listener or reply action.
+        if (
+          !id.includes('/send/') &&
+          !id.includes('/late:') &&
+          !id.includes('/reply:') &&
+          (id.endsWith('/none') || id.endsWith(':sync'))
+        )
+          original++;
+      } else {
+        if (!declaredEdge(id, actual[id]!)) expect(actual[id], id).toEqual(row);
         declared++;
-        expect(difference, id).not.toEqual(row);
       }
-      expect(actual[id], id).toEqual(difference ?? row);
     }
-    expect({ reachable, declared }).toEqual({ reachable: 360, declared: 102 });
-  }, 65_000);
+    console.log('socket edges', { exact, declared, unstable });
+    expect(original).toBe(258);
+    expect(exact + declared + unstable).toBe(2236);
+  }, 130_000);
 
   it('socket fault parity: POST, response teardown, framed reply, upgrade echo and closed writes', async () => {
     const program = readFileSync(join(FIXTURES, 'socket-program.cjs'), 'utf8');
