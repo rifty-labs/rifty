@@ -276,7 +276,7 @@ it.each(['end-only', 'flowing'])('pins same-realm stdin EOF (%s)', async (mode) 
 
 // Main's observable gaps against Node 24.16. The browser stream-core switch
 // can bind each child's core independently of a proxy's receiver identity.
-it('checks disconnect timing and pins self SIGUSR2 and proxied pipe delivery', () => {
+it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
   const source = `
     const {loadBuiltin}=await import(${JSON.stringify(new URL('./index.ts', import.meta.url).href)});
     const fs=loadBuiltin('fs'),cp=loadBuiltin('child_process'),events=[];
@@ -316,7 +316,7 @@ it('checks disconnect timing and pins self SIGUSR2 and proxied pipe delivery', (
   );
   expect(JSON.parse(output)).toEqual([
     ['', null, 'SIGUSR2'],
-    ['returnedmiddle disconnect', 0, null],
+    ['sync disconnect', 0, null],
     'root read',
     ['', 0, null],
     'root write',

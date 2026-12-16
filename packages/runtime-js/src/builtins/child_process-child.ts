@@ -59,7 +59,6 @@ export class ChildProcess extends EventEmitter {
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
   #ipcClosedByParent = false;
-  #disconnectPending = false;
   #spawned = false;
   #killing = false;
   /** Node's `exitCode`/`signalCode`: set as 'exit' is reported, not when the handle dies. */
@@ -223,24 +222,14 @@ export class ChildProcess extends EventEmitter {
   }
 
   private finishIpc(byParent = false): void {
-    if (this.connected) {
-      this.connected = false;
-      this.channel = null;
-      const receiver = this.#receiver;
-      if (byParent && receiver) {
-        // Only an admitted tick owes an event. An already queued kernel
-        // disconnect can deliver it first, ahead of exit.
-        receiver.run(() =>
-          admitTick(() => {
-            this.#disconnectPending = true;
-            deferTask(() => receiver.deliverQueued(() => this.finishIpc()), this.ownerProcess);
-          }),
-        );
-        return;
-      }
-    } else if (!this.#disconnectPending) return;
-    this.#disconnectPending = false;
-    this.emitToOwner('disconnect');
+    if (!this.connected) return;
+    this.connected = false;
+    this.channel = null;
+    const receiver = this.#receiver;
+    if (byParent && receiver) {
+      // Preserve the synchronous listener until each owner has its own tick queue.
+      if (!receiver.ended()) receiver.run(() => admitTick(() => super.emit('disconnect')));
+    } else this.emitToOwner('disconnect');
   }
 
   private emitToOwner(event: string, ...args: unknown[]): boolean {

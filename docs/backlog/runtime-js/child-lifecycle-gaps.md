@@ -32,13 +32,35 @@ In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`). A self-sent SIGUSR2 bypasses the child's
 listener and terminates it. Node invokes the listener.
 
-On main, a parent's `child.disconnect()` emits synchronously. PR #803 matches
-Node's return before the event and the order on two sends followed by exit
-(`child_process-exit-hook.test.ts`). One channel EOF gap remains. Call
+On main and PR #803, a parent's `child.disconnect()` emits inside the call.
+A listener throw reaches the caller. Node queues the event. Revisit delivery
+when the browser stream-core switch (`stream-core-node-sources`) gives each
+child its own nextTick queue. Two sends then immediate exit, parent disconnects
+on the first message (`child_process-exit-hook.test.ts`, `returned false`
+records `connected` after the call).
+
+| Host | Events |
+|---|---|
+| Node 24.16.0 | `one, returned false, two, disconnect, exit` |
+| main `650a7269c` | `disconnect, exit, one, returned false, two` |
+| PR #803 | `one, disconnect, returned false, two, exit` |
+
+PR #803 checks whether Node would admit the tick. Call
 `disconnect()` in an exit listener, throw, catch the throw, clear `_exiting`
 and end the leaf's stdin. Node 24.16.0 logs `hook;connected false;after;cancel;ERR_IPC_DISCONNECTED;`.
 The tick refused during exit never emits `disconnect`. PR #803 stops after
 `cancel`. Main emits `disconnect` inside the hook and also misses the error.
+
+Other root exit-hook differences on main `650a7269c` and PR #803, in-process.
+
+- Abort a fork with no error listener or a throwing one inside an exit hook.
+  The host can receive `ABORT_ERR` or the listener error, even if the hook
+  throws and the parent survives. Node refuses the error-reporting tick.
+- Fork inside an exit hook that throws. Node emits `disconnect, exit, close`.
+  Main adds `spawn` before disconnect and PR #803 adds it after disconnect.
+- A fast non-fork spawn can report a listener throw late. Node reports a
+  `spawn` throw before `exit`. Main can swallow it. PR #803 can emit `exit`
+  before the host sees it.
 
 The browser stream-core switch (`stream-core-node-sources`) owns the stdin
 reader check. The same-realm stdin emitter delivers EOF even without a reader.
