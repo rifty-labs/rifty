@@ -44,6 +44,11 @@ export const ALLOWED = [
     3,
     'Node’s `task_queues.queueMicrotask`, the host’s captured for the stream core’s generated source (a list entry, the capture, the binding); no call',
   ],
+  [
+    'packages/io/src/streams/host.ts',
+    5,
+    'Captured host queue for standalone io, Node task_queues and owner-bound child pipe callbacks',
+  ],
   ['packages/io/src/streams/node-flowing.ts', 1, 'clears rifty’s own flag; runs no guest code'],
   [
     'packages/isolate-guest/src/guest/node-blob/bindings.ts',
@@ -117,10 +122,8 @@ export const ALLOWED = [
 
 /** Hosts whose process ends at once: counted, not classified (burn-down). */
 export const UNCLASSIFIED = {
-  'packages/net/src/http/request.ts': 3,
-  'packages/net/src/http/response.ts': 1,
+  'packages/net/src/http/request.ts': 2,
   'packages/net/src/http/server.ts': 5,
-  'packages/net/src/http/upgrade-socket.ts': 6,
   'packages/net/src/net.ts': 3,
   'packages/net/src/ws/bridge.ts': 3,
   'packages/net/src/ws/in-process.ts': 10,

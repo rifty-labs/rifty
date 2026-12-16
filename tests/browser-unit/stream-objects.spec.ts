@@ -35,6 +35,13 @@ import {
   mergeMonotonicPins,
   outcome,
 } from '../integration/browser-stream-objects/analysis.ts';
+import inprocOps from '../integration/browser-stream-objects/inproc-ops.json' with { type: 'json' };
+import {
+  heldWrites,
+  responseProgram,
+  responseRows,
+} from '../integration/browser-stream-objects/response.ts';
+import { socketObjects } from '../integration/browser-stream-objects/socket-ops.ts';
 import {
   bootOwner,
   closeOwner,
@@ -43,6 +50,7 @@ import {
   readOwnerFile,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
+import { runNodeOracle } from './fixtures/message-port-ref-cases.ts';
 import recordedOps from './stream-object-ops.json' with { type: 'json' };
 import recordedClasses from './stream-objects.json' with { type: 'json' };
 
@@ -58,8 +66,8 @@ const WB_CORE_PLAN_COMMAND =
   'GENERATE_CORE_PLAN=1 pnpm exec playwright test --config playwright.browser-unit.config.ts tests/browser-unit/stream-objects.spec.ts';
 
 const WB_EXCLUDED_CORE_OBJECTS = [
-  'process.stdout (file) (`process-file-stdout.ts` — classified `core`, `new Writable`)',
-  'child.stdin (worker-stdin-writer) (`worker-stdin-writer.ts` — classified `core`, `new Writable`)',
+  'process.stdout (file) (`process-file-stdout.ts` — classified `core`, `Writable`)',
+  'child.stdin (worker-stdin-writer) (`worker-stdin-writer.ts` — classified `core`, `Duplex`)',
   'http.IncomingMessage / IncomingMessageFromFetch / zlib.Gzip (classified `core`)',
 ] as const;
 
@@ -77,9 +85,8 @@ const WORKBENCH_OP_OWNERS: Readonly<Record<string, string>> = {
   'stream/web.TransformStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.CompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.DecompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'process.stdout (file)': 'PR-6 (8c-b / process-file-stdout.ts on Node Writable)',
-  'child.stdin (worker-stdin-writer)':
-    'PR-6 (8c-b / kernel worker-stdin-writer.ts on Node Writable)',
+  'process.stdout (file)': 'runtime-js/stream-core-node-sources',
+  'child.stdin (worker-stdin-writer)': 'runtime-js/stream-core-node-sources',
 };
 
 /**
@@ -104,39 +111,14 @@ const WORKBENCH_OTHER_COVERAGE: Readonly<Record<string, string>> = {
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web CompressionStream': 'measured here (Chromium WHATWG CompressionStream)',
   'stream/web DecompressionStream': 'measured here (Chromium WHATWG DecompressionStream)',
-  'process stdout': 'shared factory `makeStdioWriter` — measured in-process (`process.stdout`)',
-  'process stderr': 'shared factory `makeStdioWriter` — measured in-process (`process.stderr`)',
-  'process stdin': 'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
-  'readline.createInterface({ input }).input':
-    'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
-  "child_process.spawn('node', …) child process.stdin":
-    'Worker route `NodeStdinEmitter` — same factory as `process.stdin` (measured in-process)',
-  "child_process.spawn('node', …) child process.stdout":
-    'Worker route `makeStdioWriter` — same factory as `process.stdout` (measured in-process)',
-  "child_process.spawn('node', …) child process.stderr":
-    'Worker route `makeStdioWriter` — same factory as `process.stderr` (measured in-process)',
   'crypto Hash': 'shared factory — measured in-process (`crypto.Hash`)',
   "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
   'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
   "crypto.createHmac('sha256', 'k')": 'shared factory — measured in-process (`crypto.Hmac`)',
-  'fs ReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs FileReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs.createReadStream()': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs WriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
-  'fs FileWriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
-  'fs.createWriteStream()': 'shared factory — measured in-process (`fs.WriteStream`)',
   'http ServerResponse': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.createServer() res': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
   'https.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
-  'http.createServer() req.socket': 'shared factory — measured in-process (`req.socket`)',
-  'http.request() req.socket': 'shared factory — measured in-process (`clientRes.socket`)',
-  'http.request() res.socket': 'shared factory — measured in-process (`clientRes.socket`)',
-  'http upgrade server socket': 'shared factory — measured in-process (`WebSocketUpgradeSocket`)',
-  'http upgrade client socket': 'shared factory — measured in-process (`WebSocketClientSocket`)',
-  'net.createServer() socket': 'shared factory — measured in-process (`net.Server socket`)',
-  'net Socket': 'shared factory — measured in-process (`net.Socket`)',
-  'new net.Socket()': 'shared factory — measured in-process (`net.Socket`)',
 };
 
 const [OPS_LIST] = JSON.parse(
@@ -332,6 +314,40 @@ function assertObjectCells(
   expect(diffs).toEqual({});
 }
 
+test('a worker child uses its own HTTP stream core', async ({ page }) => {
+  const program = readFileSync(join(SHARED, 'child-identity.cjs'), 'utf8');
+  const oracle = await runNodeOracle(program);
+  expect(oracle.stdout.trim()).toBe('CHILD HTTP true');
+  await bootWithFiles(page, 'bu-child-stream', { '/main.cjs': program }, '/main.cjs');
+  try {
+    const run = await execLine(page, 'node main.cjs');
+    expect(run.exit, run.out).toBe(0);
+    expect(run.out.trim()).toContain(oracle.stdout.trim());
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('ServerResponse backpressure and premature close vs Node', async ({ page }) => {
+  const program = responseProgram();
+  const oracle = responseRows((await runNodeOracle(program)).stdout);
+  expect(oracle.at(-1)).toBe('FLOW done');
+  await bootWithFiles(
+    page,
+    'bu-stream-objects-response',
+    { '/response.cjs': program },
+    '/response.cjs',
+  );
+  try {
+    const run = await execLine(page, 'node response.cjs');
+    expect(run.exit, run.out).toBe(0);
+    expect(heldWrites(run.out)).toEqual(['HELD 2', 'HELD 2']);
+    expect(responseRows(run.out)).toEqual(oracle);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('COI Workbench: classifies all live-Node stream entries + runtime objects + file stdout', async ({
   page,
 }) => {
@@ -358,7 +374,7 @@ test('COI Workbench: classifies all live-Node stream entries + runtime objects +
     const r = await execLine(page, 'node run-classify.cjs');
     expect(r.exit, r.out).toBe(0);
     const meta = parseTagJson<{ legacyStreamChain: boolean }>(r.out, 'META');
-    expect(meta.legacyStreamChain).toBe(false);
+    expect(meta.legacyStreamChain).toBe(true);
     const classified = parseTagJson<Record<string, string>>(r.out, 'CLASSIFY');
 
     const rFile = await execLine(page, 'node file-stdout-classify.cjs > out.txt');
@@ -516,4 +532,42 @@ test('COI Workbench: worker-stdin-writer (child.stdin) × 26 ops (Node | today)'
   }
 
   assertObjectCells('child.stdin (worker-stdin-writer)', await nodePromise, todayMap);
+});
+
+test('COI Workbench: socket operations and programs on the installed stream core', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const program = readFileSync(join(SHARED, 'socket-program.cjs'), 'utf8');
+  const oracle = parseTagJson(
+    execFileSync(process.execPath, [join(SHARED, 'socket-program.cjs')], {
+      encoding: 'utf8',
+      timeout: 15000,
+    }),
+    'SOCKET',
+  );
+  await bootWithFiles(page, 'bu-stream-objects-socket', {
+    '/ops.cjs': OPS_TEXT,
+    '/program.cjs': program,
+  });
+  try {
+    const result = await execLine(page, 'node program.cjs');
+    expect(result.exit, result.out).toBe(0);
+    expect(parseTagJson(result.out, 'SOCKET')).toEqual(oracle);
+    for (const name of socketObjects) {
+      const path = `socket-${socketObjects.indexOf(name)}.txt`;
+      const r = await execLine(page, `node ops.cjs batch "${name}" --out=${path}`);
+      expect(r.exit, r.out).toBe(0);
+      const file = await readOwnerFile(page, `/scratch/${path}`);
+      expect(file.ok, file.error).toBe(true);
+      const rows = parseTagJson<Record<string, string>>(file.text, 'BATCH');
+      for (const op of OPS_LIST) {
+        const cell = `${op} ${name}`;
+        const pin = (inprocOps as Record<string, OpCellPin>)[cell]!;
+        expect.soft(rows[op], cell).toBe(pin.today);
+      }
+    }
+  } finally {
+    await closeOwner(page);
+  }
 });

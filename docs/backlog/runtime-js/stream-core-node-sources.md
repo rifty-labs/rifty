@@ -10,6 +10,23 @@ sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-
 
 ## Context
 
+2026-12-16 split (8c-b). The browser and in-process switch includes both
+`internal/fs/streams` classes, stdio and per-process child cores. Removal remains a
+separate change. Standalone io still supplies the old classes before runtime
+registration. Retire those files, their standalone tests and the old fs factories
+only when their remaining package consumers have moved. Browser zlib and web stream
+completion retain their own items. Original measurements and acceptance follow.
+
+The installed stdin Duplex now reads a cancellable handle in #814.
+Keep the bare `NodeStdinEmitter` only until embedders and their bridge tests
+use that Duplex. Two layers tracking pause stranded a first pull, leaked a
+reference after listener cleanup and missed queued resumes and refills.
+Preserve the [pause table](reference/child-stream-stdin/pause/README.md),
+`process/stdin-paused-iteration`, `child_process-inherit-stdin.test.ts`
+and `child_process/same-realm-stdin-pause` through removal.
+The SDK shell's `bufferStdin` only resolves bytes or EOF. The handle forwards
+a rejected pull to the installed sink even if it paused in flight.
+
 Unit 8c-b «Core wiring, browser hosts and removal» of goal node-streams-as-in-node (map item 8c-b, ADR-0575 §7). Stands on 8c-i, 8a, 8b, the
 bindings 1–2, AL (`runtime-js/stream-core-abort-listeners-host-event-target`) and `toolchain-build/worker-bundle-shared-runtime-dedup`.
 
@@ -52,24 +69,14 @@ Acceptance:
   text names Node's `signal` inside `abort_listener` (variant A). The Workbench consumer bundle renames,
   so 8c either keeps identifiers in the module there or declares the row; a guard row runs
   `from-web-options` on that bundle. AL's variant can change this.
-- the core is created after the host installed its globals and before guest code runs (PR #471 reviews
-  N10, round 4 S3), on the browser hosts: the bindings capture JS intrinsics and Node's primordials at
-  module evaluation and, at core creation, the host-provided globals (`HOST_GLOBALS`: `Blob`,
-  `AbortController`/`AbortSignal`, web streams, `TextEncoder`, `queueMicrotask`, …) and the rifty members
-  re-bound as Node internals. Kernel Workers (Workbench, SDK) have the browser's classes before module
-  code, and the pre-entry hook (`installNodeRuntime`) then replaces `fetch`, `global` and (COI)
-  `TextDecoder` — none captured. So creation goes after the pre-entry hook and before the guest entry
-  (the isolate guest's `setUp()`: 8c-i, PR #516);
-- which core a same-realm `node` child gets, and what caches it (PR #471 review round 5, S1, at its
-  `8846056be`; 8a's registry, `nodeStreamModule` keyed by the active process, is gone with it).
-  `child_process-exec.ts`'s child process object (no `nextTick`, `emitWarning`, `platform`) is the active
-  bootstrap while it runs (`child_process.ts`, `setActiveNodeProcessBootstrap`): a core created over it
-  (at `8846056be`) threw where a call site reached a missing member (`Writable.end`) and was silent
-  elsewhere (`destroy(new Error('boom'))` emitted nothing); when the child read `stream` first, a cached
-  registry read (io's `loadBuiltin`) kept its core, and the parent's `Readable.from` failed
-  afterwards. Now creation over it throws by name (`node-streams: the process has no emitWarning`). Hosts switch the active process by `setActiveNodeProcessBootstrap`, not by
-  `registerBuiltin`, which also drops the cache: the test switches as they do. Node: one process, one core
-  per child;
+- The root core is created at io import over captured web classes and late-bound process
+  and fs access. Worker setup replaces fetch classes and TextDecoder, outside HOST_GLOBALS.
+  The isolate creates its core after setUp (8c-i, PR #516).
+- Same-realm children have their own stream classes and defaults. Each child supplies its
+  own `nextTick`, `emitWarning` and process identity, including rifty's platform. Earlier
+  cores lacked these members and could leak across the parent registry (PR #471, S1).
+  Live Node parity covers detached ticks, stdin without a reader and proxied read/write
+  callback ownership in `child_process/same-realm-child-stream-owner`.
 - a host's globals are captured once per realm, at the first `coreBindings()` (N10): a second core in the
   realm does not capture again. A host that replaces one between two cores is this unit's to rule on;
 - the primordials' key set in the browser realms: compared with a fresh run of Node's file there (the

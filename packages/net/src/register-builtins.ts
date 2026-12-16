@@ -29,6 +29,8 @@ export function registerNetBuiltins(): void {
   // it — in every bundle that imports net (the SDK document entry's io budget).
   Object.defineProperty(BaseHttpServer, 'name', { value: 'Server', configurable: true });
 
+  // Keep registration off the SDK document's import path, as for Server above.
+
   registerBuiltin('net', () => net);
   registerHttpBuiltinFactory(guestHttpBuiltins);
   registerBuiltin('http', () => http);

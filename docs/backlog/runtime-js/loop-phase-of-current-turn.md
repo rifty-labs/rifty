@@ -106,6 +106,22 @@ Isolate: no `MessageChannel`, Worker or `http` server in the guest. No browser r
 timer runs first (no check phase); `cb` before `I` (A–C) is a one-turn completion in a foreign
 turn; D's HTTP-from-timer `I,cb,T` (Node never) not analysed.
 
+### Stdin and an immediate pause
+
+Work on #814, 2026-12-16. Start a data listener with `abc` ready and
+schedule `setImmediate(() => process.stdin.pause())`. Linux Node 24.16.0
+delivered data first from the main script and from a timer. In an
+`fs.stat` callback it paused first. The Workbench Worker always paused
+first. Its I/O completions and immediates share a FIFO. The Duplex starts
+reading on the resume tick, after the immediate has entered that queue.
+Giving every stdin completion priority would break the fs callback case.
+
+Keep all three origins in the phase model. The [six entry cases](reference/child-stream-stdin/pause/results.tsv)
+are open-data and closed × none, read and iterate. Main delivered data
+first, with errors on read and iteration. [Follow-up reads on fd 0](reference/child-stream-stdin/pause/origins.tsv)
+recovered all three bytes once in all 18 Worker cases. Keep pause from
+nested ticks and microtasks ahead of delivery.
+
 ## Question
 
 Which turn order can each host give, at what cost? A loop-phase model (poll → check → timers) in

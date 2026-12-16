@@ -19,8 +19,9 @@ node -e "console.log(require('./tests/browser-floor/fixtures/disposal-family.cjs
 All 16 fields read `function`. Through the worker CJS loader on Chromium 108.0.5359.29
 (`pnpm test:browser-floor guest-symbol-dispose-global.spec.ts --workers=1`),
 `stack`, `asyncStack`, `suppressed`, `iterator`, `asyncIterator`, `events`, `dirIterator`,
-`interval` and `webIterator` read `undefined`. The same probe on Chromium
-148.0.7778.96 returns `function` for these nine. Intermediate releases unmeasured.
+`interval`, `webIterator` and `streamIterator` read `undefined`. The same probe on Chromium
+148.0.7778.96 returns `function` for these ten. Intermediate releases unmeasured.
+The guest Readable and Writable themselves support async disposal on both engines.
 
 `events.on()` inherits its disposer from `AsyncIteratorPrototype`. On 108,
 TypeScript 5.9.3 and esbuild 0.28.0 lowered `await using` throw
@@ -28,6 +29,6 @@ TypeScript 5.9.3 and esbuild 0.28.0 lowered `await using` throw
 The two symbols alone do not provide the constructors or iterator behavior.
 
 [Browser matrix](../../public/compat/browsers.md) separates the all-version
-`Dir`, guest stream, readline and watch gaps. Dedup search of backlog items,
+`Dir`, readline and watch gaps. Dedup search of backlog items,
 epic maps, traps and declined concepts found only the narrower `events.on()`
 report, expanded here. No browser-floor policy change decided.

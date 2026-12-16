@@ -4,9 +4,8 @@
  * The socket is `client-socket.ts` (a transport exchange); what differs from
  * Node's parser is named where it happens.
  */
-import { deferTick } from '@riftydev/io';
 import type { ClientRequest } from './client-request.ts';
-import { type ClientSocket, loopTask } from './client-socket.ts';
+import { type ClientSocket, loopTask, responseTick } from './client-socket.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 
 /** Node's `kError`: the error the request was destroyed with. */
@@ -165,7 +164,7 @@ function responseKeepAlive(req: ClientRequest): void {
   socket.removeListener('error', socketErrorListener);
   socket.removeListener('end', socketOnEnd);
   // Free the socket after the user's 'end' handlers ran.
-  deferTick(() => emitFreeNT(req));
+  responseTick(() => emitFreeNT(req));
   req.destroyed = true;
   // Detach the socket: destroying the response must not destroy a freed socket.
   if (req.res) req.res.socket = null;
@@ -240,7 +239,7 @@ export function onSocket(req: ClientRequest, socket: ClientSocket, err?: Error):
     socket._httpMessage = req;
     socket.on('error', socketErrorListener);
   }
-  deferTick(() => onSocketNT(req, socket, err));
+  responseTick(() => onSocketNT(req, socket, err));
 }
 
 /** `_http_client.js:981` */

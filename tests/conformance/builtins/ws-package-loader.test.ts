@@ -236,6 +236,63 @@ describe('real ws package under the rifty module loader', () => {
     cleanupPorts();
   });
 
+  it.each([
+    ['client', false],
+    ['client', true],
+    ['server', false],
+    ['server', true],
+  ] as const)(
+    'lets the %s reply to Close after deferred messages (paused %s)',
+    async (side, paused) => {
+      await import('@riftydev/net/register-builtins');
+      const vfs = new MemoryFsSync();
+      seedInstalledWsPackage(vfs);
+      vfs.loadFixture({
+        '/workspace/guest.js': `
+        const server = require('node:http').createServer();
+        const WebSocket = require('ws');
+        const options = { allowSynchronousEvents: false, perMessageDeflate: false, closeTimeout: 1000 };
+        const wss = new WebSocket.Server({ ...options, server });
+        let peer;
+        wss.on('connection', ws => { peer = ws; });
+        module.exports = new Promise((resolve, reject) => {
+          server.listen(0, '127.0.0.1', () => {
+            const client = new WebSocket('ws://127.0.0.1:' + server.address().port, options);
+            client.on('error', reject);
+            client.once('open', () => {
+              peer.on('error', reject);
+              const [source, target] = ${side === 'client'} ? [peer, client] : [client, peer];
+              const events = [];
+              target.on('message', m => events.push(String(m)));
+              target._socket.on('finish', () => events.push('finish'));
+              target._socket.on('end', () => events.push('end'));
+              const closed = ws => new Promise(done => ws.once('close', (code, reason) => done([code, String(reason)])));
+              Promise.all([closed(source), closed(target)]).then(codes => resolve({events, codes}));
+              if (${paused}) target.pause();
+              source.send('one');
+              source.send('two');
+              source.close(1000, 'bye');
+              if (${paused}) setTimeout(() => { events.push('resume'); target.resume(); }, 20);
+            });
+          });
+        }).finally(() => { wss.close(); server.close(); });
+      `,
+      });
+      try {
+        const loader = createModuleLoader(vfs, { cwd: '/workspace' });
+        await expect(loader.require('./guest.js', '/workspace/__entry.js')).resolves.toEqual({
+          events: [...(paused ? ['resume'] : []), 'one', 'two', 'finish', 'end'],
+          codes: [
+            [1000, 'bye'],
+            [1000, 'bye'],
+          ],
+        });
+      } finally {
+        cleanupPorts();
+      }
+    },
+  );
+
   it('server.ping() to a real ws client yields exactly one server pong and one client ping', async () => {
     await import('@riftydev/net/register-builtins');
     const vfs = new MemoryFsSync();

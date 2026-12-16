@@ -1,0 +1,316 @@
+host	stdin	operation	Node 24.16.0	main fe5552979	#814
+browser-unit	data	data	resume b=6162630a end close	b=6162630a end	resume b=6162630a end close
+browser-unit	data	readable	readable b=6162630a readable end close	error=process.stdin.readable	readable b=6162630a readable end close
+browser-unit	data	read	b=null	error=process.stdin.read	b=null
+browser-unit	data	read2	b=null	error=process.stdin.read	b=null
+browser-unit	data	iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
+browser-unit	data	pipe	resume b=6162630a end finish close	error=process.stdin.pipe	resume b=6162630a end finish close
+browser-unit	data	pipeline	resume b=6162630a end pause finish pipeline close	-	resume b=6162630a end pause finish close pipeline
+browser-unit	data	pause-data	-	-	-
+browser-unit	data	pause-readable	readable b=6162630a readable end close	error=process.stdin.readable	readable b=6162630a readable end close
+browser-unit	data	pause-read	b=null	error=process.stdin.read	b=null
+browser-unit	data	pause-read2	b=null	error=process.stdin.read	b=null
+browser-unit	data	pause-iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
+browser-unit	data	pause-pipe	resume b=6162630a end finish close	error=process.stdin.pipe	resume b=6162630a end finish close
+browser-unit	data	pause-pipeline	resume b=6162630a end pause finish pipeline close	-	resume b=6162630a end pause finish close pipeline
+browser-unit	data	resume	resume end close	end	resume end close
+browser-unit	data	encoding	resume string b=6162630a end close	string b=6162630a end	resume string b=6162630a end close
+browser-unit	data	destroy	close	error=TypeError	close
+browser-unit	data	unref	unref	error=TypeError	error=TypeError
+browser-unit	data	stat	fifo	fifo	fifo
+browser-unit	data	sync	b=6162630a	b=6162630a	b=6162630a
+browser-unit	data	fs	resume b=6162630a end close	error=fs.createReadStream.fd	resume b=6162630a end close
+browser-unit	empty	data	resume end close	end	resume end close
+browser-unit	empty	readable	readable end close	error=process.stdin.readable	readable end close
+browser-unit	empty	read	b=null end close	error=process.stdin.read	b=null end close
+browser-unit	empty	read2	b=null end close	error=process.stdin.read	b=null end close
+browser-unit	empty	iterate	end done close	error=process.stdin[Symbol.asyncIterator]	end close done
+browser-unit	empty	pipe	resume end finish close	error=process.stdin.pipe	resume end finish close
+browser-unit	empty	pipeline	resume end pause finish pipeline close	-	resume end pause finish close pipeline
+browser-unit	empty	pause-data	-	-	-
+browser-unit	empty	pause-readable	readable end close	error=process.stdin.readable	readable end close
+browser-unit	empty	pause-read	b=null	error=process.stdin.read	b=null
+browser-unit	empty	pause-read2	b=null	error=process.stdin.read	b=null
+browser-unit	empty	pause-iterate	end done close	error=process.stdin[Symbol.asyncIterator]	end close done
+browser-unit	empty	pause-pipe	resume end finish close	error=process.stdin.pipe	resume end finish close
+browser-unit	empty	pause-pipeline	resume end pause finish pipeline close	-	resume end pause finish close pipeline
+browser-unit	empty	resume	resume end close	end	resume end close
+browser-unit	empty	encoding	resume end close	end	resume end close
+browser-unit	empty	destroy	close	error=TypeError	close
+browser-unit	empty	unref	unref	error=TypeError	error=TypeError
+browser-unit	empty	stat	fifo	fifo	fifo
+browser-unit	empty	sync	b=	b=	b=
+browser-unit	empty	fs	resume end close	error=fs.createReadStream.fd	resume end close
+browser-unit	file	data	resume b=6162630a end	b=6162630a end	resume b=6162630a end close
+browser-unit	file	readable	readable b=6162630a readable end	error=process.stdin.readable	readable b=6162630a readable end close
+browser-unit	file	read	b=null	error=process.stdin.read	b=null
+browser-unit	file	read2	b=null	error=process.stdin.read	b=null
+browser-unit	file	iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
+browser-unit	file	pipe	resume b=6162630a end finish pause	error=process.stdin.pipe	resume b=6162630a end finish close
+browser-unit	file	pipeline	resume b=6162630a end pause finish pipeline	-	resume b=6162630a end pause finish close pipeline
+browser-unit	file	pause-data	-	-	-
+browser-unit	file	pause-readable	readable b=6162630a readable end	error=process.stdin.readable	readable b=6162630a readable end close
+browser-unit	file	pause-read	b=null	error=process.stdin.read	b=null
+browser-unit	file	pause-read2	b=null	error=process.stdin.read	b=null
+browser-unit	file	pause-iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
+browser-unit	file	pause-pipe	resume b=6162630a end finish pause	error=process.stdin.pipe	resume b=6162630a end finish close
+browser-unit	file	pause-pipeline	resume b=6162630a end pause finish pipeline	-	resume b=6162630a end pause finish close pipeline
+browser-unit	file	resume	resume end	end	resume end close
+browser-unit	file	encoding	resume string b=6162630a end	string b=6162630a end	resume string b=6162630a end close
+browser-unit	file	destroy	close	error=TypeError	close
+browser-unit	file	unref	error=TypeError	error=TypeError	error=TypeError
+browser-unit	file	stat	file	fifo	fifo
+browser-unit	file	sync	b=6162630a	b=6162630a	b=6162630a
+browser-unit	file	fs	resume b=6162630a end close	error=fs.createReadStream.fd	resume b=6162630a end close
+browser-unit	ignore	data	resume end exit=0,null	end exit=0,null	resume end close exit=0,null
+browser-unit	ignore	readable	readable end exit=0,null	error=process.stdin.readable exit=0,null	readable end close exit=0,null
+browser-unit	ignore	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null end close exit=0,null
+browser-unit	ignore	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null end close exit=0,null
+browser-unit	ignore	iterate	end done exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	end close done exit=0,null
+browser-unit	ignore	pipe	resume end finish pause exit=0,null	error=process.stdin.pipe exit=0,null	resume end finish close exit=0,null
+browser-unit	ignore	pipeline	resume end pause finish pipeline exit=0,null	exit=0,null	resume end pause finish close pipeline exit=0,null
+browser-unit	ignore	pause-data	exit=0,null	exit=0,null	exit=0,null
+browser-unit	ignore	pause-readable	readable end exit=0,null	error=process.stdin.readable exit=0,null	readable end close exit=0,null
+browser-unit	ignore	pause-read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+browser-unit	ignore	pause-read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+browser-unit	ignore	pause-iterate	end done exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	end close done exit=0,null
+browser-unit	ignore	pause-pipe	resume end finish pause exit=0,null	error=process.stdin.pipe exit=0,null	resume end finish close exit=0,null
+browser-unit	ignore	pause-pipeline	resume end pause finish pipeline exit=0,null	exit=0,null	resume end pause finish close pipeline exit=0,null
+browser-unit	ignore	resume	resume end exit=0,null	end exit=0,null	resume end close exit=0,null
+browser-unit	ignore	encoding	resume end exit=0,null	end exit=0,null	resume end close exit=0,null
+browser-unit	ignore	destroy	close exit=0,null	error=TypeError exit=0,null	close exit=0,null
+browser-unit	ignore	unref	error=TypeError exit=0,null	error=TypeError exit=0,null	error=TypeError exit=0,null
+browser-unit	ignore	stat	char exit=0,null	fifo exit=0,null	fifo exit=0,null
+browser-unit	ignore	sync	b= exit=0,null	b= exit=0,null	b= exit=0,null
+browser-unit	ignore	fs	resume end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume end close exit=0,null
+browser-unit	inherit	data	resume b=6162630a end close exit=0,null	b=6162630a end exit=0,null	resume b=6162630a end close exit=0,null
+browser-unit	inherit	readable	readable b=6162630a readable end close exit=0,null	error=process.stdin.readable exit=0,null	readable b=6162630a readable end close exit=0,null
+browser-unit	inherit	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+browser-unit	inherit	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+browser-unit	inherit	iterate	b=6162630a end done close exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	b=6162630a end close done exit=0,null
+browser-unit	inherit	pipe	resume b=6162630a end finish close exit=0,null	error=process.stdin.pipe exit=0,null	resume b=6162630a end finish close exit=0,null
+browser-unit	inherit	pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
+browser-unit	inherit	pause-data	exit=0,null	exit=0,null	exit=0,null
+browser-unit	inherit	pause-readable	readable b=6162630a readable end close exit=0,null	error=process.stdin.readable exit=0,null	readable b=6162630a readable end close exit=0,null
+browser-unit	inherit	pause-read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+browser-unit	inherit	pause-read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+browser-unit	inherit	pause-iterate	b=6162630a end done close exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	b=6162630a end close done exit=0,null
+browser-unit	inherit	pause-pipe	resume b=6162630a end finish close exit=0,null	error=process.stdin.pipe exit=0,null	resume b=6162630a end finish close exit=0,null
+browser-unit	inherit	pause-pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
+browser-unit	inherit	resume	resume end close exit=0,null	end exit=0,null	resume end close exit=0,null
+browser-unit	inherit	encoding	resume string b=6162630a end close exit=0,null	string b=6162630a end exit=0,null	resume string b=6162630a end close exit=0,null
+browser-unit	inherit	destroy	close exit=0,null	error=TypeError exit=0,null	close exit=0,null
+browser-unit	inherit	unref	unref exit=0,null	error=TypeError exit=0,null	error=TypeError exit=0,null
+browser-unit	inherit	stat	fifo exit=0,null	fifo exit=0,null	fifo exit=0,null
+browser-unit	inherit	sync	b=6162630a exit=0,null	b=6162630a exit=0,null	b=6162630a exit=0,null
+browser-unit	inherit	fs	resume b=6162630a end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume b=6162630a end close exit=0,null
+no-coi	data	data	resume b=6162630a end close	-	resume b=6162630a end close
+no-coi	data	readable	readable b=6162630a readable end close	error=process.stdin.readable	readable b=6162630a readable end close
+no-coi	data	read	b=null	error=process.stdin.read	b=null
+no-coi	data	read2	b=null	error=process.stdin.read	b=null
+no-coi	data	iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
+no-coi	data	pipe	resume b=6162630a end finish close	error=process.stdin.pipe	resume b=6162630a end finish close
+no-coi	data	pipeline	resume b=6162630a end pause finish pipeline close	-	resume b=6162630a end pause finish close pipeline
+no-coi	data	pause-data	-	-	-
+no-coi	data	pause-readable	readable b=6162630a readable end close	error=process.stdin.readable	readable b=6162630a readable end close
+no-coi	data	pause-read	b=null	error=process.stdin.read	b=null
+no-coi	data	pause-read2	b=null	error=process.stdin.read	b=null
+no-coi	data	pause-iterate	b=6162630a end done close	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
+no-coi	data	pause-pipe	resume b=6162630a end finish close	error=process.stdin.pipe	resume b=6162630a end finish close
+no-coi	data	pause-pipeline	resume b=6162630a end pause finish pipeline close	-	resume b=6162630a end pause finish close pipeline
+no-coi	data	resume	resume end close	-	resume end close
+no-coi	data	encoding	resume string b=6162630a end close	-	resume string b=6162630a end close
+no-coi	data	destroy	close	error=TypeError	close
+no-coi	data	unref	unref	error=TypeError	error=TypeError
+no-coi	data	stat	fifo	fifo	fifo
+no-coi	data	sync	b=6162630a	error=fs.readSync.stdin	error=fs.readSync.stdin
+no-coi	data	fs	resume b=6162630a end close	error=fs.createReadStream.fd	resume b=6162630a end close
+no-coi	empty	data	resume end close	-	resume end close
+no-coi	empty	readable	readable end close	error=process.stdin.readable	readable end close
+no-coi	empty	read	b=null end close	error=process.stdin.read	b=null end close
+no-coi	empty	read2	b=null end close	error=process.stdin.read	b=null end close
+no-coi	empty	iterate	end done close	error=process.stdin[Symbol.asyncIterator]	end close done
+no-coi	empty	pipe	resume end finish close	error=process.stdin.pipe	resume end finish close
+no-coi	empty	pipeline	resume end pause finish pipeline close	-	resume end pause finish close pipeline
+no-coi	empty	pause-data	-	-	-
+no-coi	empty	pause-readable	readable end close	error=process.stdin.readable	readable end close
+no-coi	empty	pause-read	b=null	error=process.stdin.read	b=null
+no-coi	empty	pause-read2	b=null	error=process.stdin.read	b=null
+no-coi	empty	pause-iterate	end done close	error=process.stdin[Symbol.asyncIterator]	end close done
+no-coi	empty	pause-pipe	resume end finish close	error=process.stdin.pipe	resume end finish close
+no-coi	empty	pause-pipeline	resume end pause finish pipeline close	-	resume end pause finish close pipeline
+no-coi	empty	resume	resume end close	-	resume end close
+no-coi	empty	encoding	resume end close	-	resume end close
+no-coi	empty	destroy	close	error=TypeError	close
+no-coi	empty	unref	unref	error=TypeError	error=TypeError
+no-coi	empty	stat	fifo	fifo	fifo
+no-coi	empty	sync	b=	error=fs.readSync.stdin	error=fs.readSync.stdin
+no-coi	empty	fs	resume end close	error=fs.createReadStream.fd	resume end close
+no-coi	file	data	resume b=6162630a end	-	resume b=6162630a end close
+no-coi	file	readable	readable b=6162630a readable end	error=process.stdin.readable	readable b=6162630a readable end close
+no-coi	file	read	b=null	error=process.stdin.read	b=null
+no-coi	file	read2	b=null	error=process.stdin.read	b=null
+no-coi	file	iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
+no-coi	file	pipe	resume b=6162630a end finish pause	error=process.stdin.pipe	resume b=6162630a end finish close
+no-coi	file	pipeline	resume b=6162630a end pause finish pipeline	-	resume b=6162630a end pause finish close pipeline
+no-coi	file	pause-data	-	-	-
+no-coi	file	pause-readable	readable b=6162630a readable end	error=process.stdin.readable	readable b=6162630a readable end close
+no-coi	file	pause-read	b=null	error=process.stdin.read	b=null
+no-coi	file	pause-read2	b=null	error=process.stdin.read	b=null
+no-coi	file	pause-iterate	b=6162630a end done	error=process.stdin[Symbol.asyncIterator]	b=6162630a end close done
+no-coi	file	pause-pipe	resume b=6162630a end finish pause	error=process.stdin.pipe	resume b=6162630a end finish close
+no-coi	file	pause-pipeline	resume b=6162630a end pause finish pipeline	-	resume b=6162630a end pause finish close pipeline
+no-coi	file	resume	resume end	-	resume end close
+no-coi	file	encoding	resume string b=6162630a end	-	resume string b=6162630a end close
+no-coi	file	destroy	close	error=TypeError	close
+no-coi	file	unref	error=TypeError	error=TypeError	error=TypeError
+no-coi	file	stat	file	fifo	fifo
+no-coi	file	sync	b=6162630a	error=fs.readSync.stdin	error=fs.readSync.stdin
+no-coi	file	fs	resume b=6162630a end close	error=fs.createReadStream.fd	resume b=6162630a end close
+no-coi	ignore	data	resume end exit=0,null	end exit=0,null	resume end close exit=0,null
+no-coi	ignore	readable	readable end exit=0,null	error=process.stdin.readable exit=0,null	readable end close exit=0,null
+no-coi	ignore	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null end close exit=0,null
+no-coi	ignore	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null end close exit=0,null
+no-coi	ignore	iterate	end done exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	end close done exit=0,null
+no-coi	ignore	pipe	resume end finish pause exit=0,null	error=process.stdin.pipe exit=0,null	resume end finish close exit=0,null
+no-coi	ignore	pipeline	resume end pause finish pipeline exit=0,null	exit=0,null	resume end pause finish close pipeline exit=0,null
+no-coi	ignore	pause-data	exit=0,null	exit=0,null	exit=0,null
+no-coi	ignore	pause-readable	readable end exit=0,null	error=process.stdin.readable exit=0,null	readable end close exit=0,null
+no-coi	ignore	pause-read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+no-coi	ignore	pause-read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+no-coi	ignore	pause-iterate	end done exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	end close done exit=0,null
+no-coi	ignore	pause-pipe	resume end finish pause exit=0,null	error=process.stdin.pipe exit=0,null	resume end finish close exit=0,null
+no-coi	ignore	pause-pipeline	resume end pause finish pipeline exit=0,null	exit=0,null	resume end pause finish close pipeline exit=0,null
+no-coi	ignore	resume	resume end exit=0,null	end exit=0,null	resume end close exit=0,null
+no-coi	ignore	encoding	resume end exit=0,null	end exit=0,null	resume end close exit=0,null
+no-coi	ignore	destroy	close exit=0,null	error=TypeError exit=0,null	close exit=0,null
+no-coi	ignore	unref	error=TypeError exit=0,null	error=TypeError exit=0,null	error=TypeError exit=0,null
+no-coi	ignore	stat	char exit=0,null	fifo exit=0,null	fifo exit=0,null
+no-coi	ignore	sync	b= exit=0,null	error=fs.readSync.stdin exit=0,null	error=fs.readSync.stdin exit=0,null
+no-coi	ignore	fs	resume end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume end close exit=0,null
+no-coi	inherit	data	resume b=6162630a end close exit=0,null	timeout exit=null,SIGTERM	resume b=6162630a end close exit=0,null
+no-coi	inherit	readable	readable b=6162630a readable end close exit=0,null	error=process.stdin.readable exit=0,null	readable b=6162630a readable end close exit=0,null
+no-coi	inherit	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+no-coi	inherit	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+no-coi	inherit	iterate	b=6162630a end done close exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	b=6162630a end close done exit=0,null
+no-coi	inherit	pipe	resume b=6162630a end finish close exit=0,null	error=process.stdin.pipe exit=0,null	resume b=6162630a end finish close exit=0,null
+no-coi	inherit	pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
+no-coi	inherit	pause-data	exit=0,null	exit=0,null	exit=0,null
+no-coi	inherit	pause-readable	readable b=6162630a readable end close exit=0,null	error=process.stdin.readable exit=0,null	readable b=6162630a readable end close exit=0,null
+no-coi	inherit	pause-read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+no-coi	inherit	pause-read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+no-coi	inherit	pause-iterate	b=6162630a end done close exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	b=6162630a end close done exit=0,null
+no-coi	inherit	pause-pipe	resume b=6162630a end finish close exit=0,null	error=process.stdin.pipe exit=0,null	resume b=6162630a end finish close exit=0,null
+no-coi	inherit	pause-pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
+no-coi	inherit	resume	resume end close exit=0,null	timeout exit=null,SIGTERM	resume end close exit=0,null
+no-coi	inherit	encoding	resume string b=6162630a end close exit=0,null	timeout exit=null,SIGTERM	resume string b=6162630a end close exit=0,null
+no-coi	inherit	destroy	close exit=0,null	error=TypeError exit=0,null	close exit=0,null
+no-coi	inherit	unref	unref exit=0,null	error=TypeError exit=0,null	error=TypeError exit=0,null
+no-coi	inherit	stat	fifo exit=0,null	fifo exit=0,null	fifo exit=0,null
+no-coi	inherit	sync	b=6162630a exit=0,null	error=fs.readSync.stdin exit=0,null	error=fs.readSync.stdin exit=0,null
+no-coi	inherit	fs	resume b=6162630a end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume b=6162630a end close exit=0,null
+child	data	data	resume b=6162630a end close exit=0,null	b=6162630a end exit=0,null	resume b=6162630a end close exit=0,null
+child	data	readable	readable b=6162630a readable end close exit=0,null	end exit=0,null	readable b=6162630a end close exit=0,null
+child	data	read	b=null exit=0,null	error=TypeError end exit=0,null	b=6162630a end close exit=0,null
+child	data	read2	b=null exit=0,null	error=TypeError end exit=0,null	b=6162 exit=0,null
+child	data	iterate	b=6162630a end done close exit=0,null	end error=TypeError exit=0,null	end close b=6162630a done exit=0,null
+child	data	pipe	resume b=6162630a end finish close exit=0,null	error=TypeError end exit=0,null	resume b=6162630a end finish close exit=0,null
+child	data	pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	end exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
+child	data	pause-data	exit=0,null	error=TypeError exit=0,null	exit=0,null
+child	data	pause-readable	readable b=6162630a readable end close exit=0,null	error=TypeError exit=0,null	readable b=6162630a end close exit=0,null
+child	data	pause-read	b=null exit=0,null	error=TypeError exit=0,null	b=6162630a end close exit=0,null
+child	data	pause-read2	b=null exit=0,null	error=TypeError exit=0,null	b=6162 exit=0,null
+child	data	pause-iterate	b=6162630a end done close exit=0,null	error=TypeError exit=0,null	end close b=6162630a done exit=0,null
+child	data	pause-pipe	resume b=6162630a end finish close exit=0,null	error=TypeError exit=0,null	resume b=6162630a end finish close exit=0,null
+child	data	pause-pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	error=TypeError exit=0,null	resume b=6162630a end pause finish close pipeline exit=0,null
+child	data	resume	resume end close exit=0,null	error=TypeError end exit=0,null	resume end close exit=0,null
+child	data	encoding	resume string b=6162630a end close exit=0,null	error=TypeError end exit=0,null	resume string b=6162630a end close exit=0,null
+child	data	destroy	close exit=0,null	error=TypeError end exit=0,null	close exit=0,null
+child	data	unref	unref exit=0,null	error=TypeError end exit=0,null	unref exit=0,null
+child	data	stat	socket exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
+child	data	sync	b=6162630a exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
+child	data	fs	resume b=6162630a end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume error=fs.stdin close exit=0,null
+child	empty	data	resume end close exit=0,null	b= end exit=0,null	resume end close exit=0,null
+child	empty	readable	readable end close exit=0,null	end exit=0,null	readable end close exit=0,null
+child	empty	read	b=null end close exit=0,null	error=TypeError end exit=0,null	b=null end close exit=0,null
+child	empty	read2	b=null end close exit=0,null	error=TypeError end exit=0,null	b=null end close exit=0,null
+child	empty	iterate	end done close exit=0,null	end error=TypeError exit=0,null	end close done exit=0,null
+child	empty	pipe	resume end finish close exit=0,null	error=TypeError end exit=0,null	resume end finish close exit=0,null
+child	empty	pipeline	resume end pause finish pipeline close exit=0,null	end exit=0,null	resume end pause finish close pipeline exit=0,null
+child	empty	pause-data	exit=0,null	error=TypeError exit=0,null	exit=0,null
+child	empty	pause-readable	readable end close exit=0,null	error=TypeError exit=0,null	readable end close exit=0,null
+child	empty	pause-read	b=null exit=0,null	error=TypeError exit=0,null	b=null end close exit=0,null
+child	empty	pause-read2	b=null exit=0,null	error=TypeError exit=0,null	b=null end close exit=0,null
+child	empty	pause-iterate	end done close exit=0,null	error=TypeError exit=0,null	end close done exit=0,null
+child	empty	pause-pipe	resume end finish close exit=0,null	error=TypeError exit=0,null	resume end finish close exit=0,null
+child	empty	pause-pipeline	resume end pause finish pipeline close exit=0,null	error=TypeError exit=0,null	resume end pause finish close pipeline exit=0,null
+child	empty	resume	resume end close exit=0,null	error=TypeError end exit=0,null	resume end close exit=0,null
+child	empty	encoding	resume end close exit=0,null	error=TypeError end exit=0,null	resume end close exit=0,null
+child	empty	destroy	close exit=0,null	error=TypeError end exit=0,null	close exit=0,null
+child	empty	unref	unref exit=0,null	error=TypeError end exit=0,null	unref exit=0,null
+child	empty	stat	socket exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
+child	empty	sync	b= exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
+child	empty	fs	resume end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume error=fs.stdin close exit=0,null
+child	file	data	resume b=6162630a end exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	readable	readable b=6162630a readable end exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	read	b=null exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	read2	b=null exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	iterate	b=6162630a end done exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pipe	resume b=6162630a end finish pause exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pipeline	resume b=6162630a end pause finish pipeline exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pause-data	exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pause-readable	readable b=6162630a readable end exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pause-read	b=null exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pause-read2	b=null exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pause-iterate	b=6162630a end done exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pause-pipe	resume b=6162630a end finish pause exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	pause-pipeline	resume b=6162630a end pause finish pipeline exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	resume	resume end exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	encoding	resume string b=6162630a end exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	destroy	close exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	unref	error=TypeError exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	stat	file exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	sync	b=6162630a exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	file	fs	resume b=6162630a end close exit=0,null	launch=child_process.spawn.stdio	launch=child_process.spawn.stdio
+child	ignore	data	resume end exit=0,null	timeout exit=null,SIGTERM	resume end close exit=0,null
+child	ignore	readable	readable end exit=0,null	timeout exit=null,SIGTERM	readable end close exit=0,null
+child	ignore	read	b=null exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=null end close exit=0,null
+child	ignore	read2	b=null exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=null end close exit=0,null
+child	ignore	iterate	end done exit=0,null	timeout error=TypeError exit=null,SIGTERM	end close done exit=0,null
+child	ignore	pipe	resume end finish pause exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume end finish close exit=0,null
+child	ignore	pipeline	resume end pause finish pipeline exit=0,null	timeout exit=null,SIGTERM	resume end pause finish close pipeline exit=0,null
+child	ignore	pause-data	exit=0,null	error=TypeError exit=0,null	exit=0,null
+child	ignore	pause-readable	readable end exit=0,null	error=TypeError exit=0,null	readable end close exit=0,null
+child	ignore	pause-read	b=null exit=0,null	error=TypeError exit=0,null	b=null end close exit=0,null
+child	ignore	pause-read2	b=null exit=0,null	error=TypeError exit=0,null	b=null end close exit=0,null
+child	ignore	pause-iterate	end done exit=0,null	error=TypeError exit=0,null	end close done exit=0,null
+child	ignore	pause-pipe	resume end finish pause exit=0,null	error=TypeError exit=0,null	resume end finish close exit=0,null
+child	ignore	pause-pipeline	resume end pause finish pipeline exit=0,null	error=TypeError exit=0,null	resume end pause finish close pipeline exit=0,null
+child	ignore	resume	resume end exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume end close exit=0,null
+child	ignore	encoding	resume end exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume end close exit=0,null
+child	ignore	destroy	close exit=0,null	timeout error=TypeError exit=null,SIGTERM	close exit=0,null
+child	ignore	unref	error=TypeError exit=0,null	timeout error=TypeError exit=null,SIGTERM	error=TypeError exit=0,null
+child	ignore	stat	char exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
+child	ignore	sync	b= exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
+child	ignore	fs	resume end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume error=fs.stdin close exit=0,null
+child	inherit	data	resume b=6162630a end close exit=0,null	timeout exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	readable	readable b=6162630a readable end close exit=0,null	timeout exit=null,SIGTERM	error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	read	b=null exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=null error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	read2	b=null exit=0,null	timeout error=TypeError exit=null,SIGTERM	b=null error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	iterate	b=6162630a end done close exit=0,null	timeout error=TypeError exit=null,SIGTERM	error=child_process.same-realm.stdin.inherit close error=child_process.same-realm.stdin.inherit exit=0,null
+child	inherit	pipe	resume b=6162630a end finish close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	timeout exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close error=child_process.same-realm.stdin.inherit error=child_process.same-realm.stdin.inherit exit=0,null
+child	inherit	pause-data	exit=0,null	error=TypeError exit=0,null	exit=0,null
+child	inherit	pause-readable	readable b=6162630a readable end close exit=0,null	error=TypeError exit=0,null	error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pause-read	b=null exit=0,null	error=TypeError exit=0,null	b=null error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pause-read2	b=null exit=0,null	error=TypeError exit=0,null	b=null error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pause-iterate	b=6162630a end done close exit=0,null	error=TypeError exit=0,null	error=child_process.same-realm.stdin.inherit close error=child_process.same-realm.stdin.inherit exit=0,null
+child	inherit	pause-pipe	resume b=6162630a end finish close exit=0,null	error=TypeError exit=0,null	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	pause-pipeline	resume b=6162630a end pause finish pipeline close exit=0,null	error=TypeError exit=0,null	resume error=child_process.same-realm.stdin.inherit close error=child_process.same-realm.stdin.inherit error=child_process.same-realm.stdin.inherit exit=0,null
+child	inherit	resume	resume end close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	encoding	resume string b=6162630a end close exit=0,null	timeout error=TypeError exit=null,SIGTERM	resume error=child_process.same-realm.stdin.inherit close exit=0,null
+child	inherit	destroy	close exit=0,null	timeout error=TypeError exit=null,SIGTERM	close exit=0,null
+child	inherit	unref	unref exit=0,null	timeout error=TypeError exit=null,SIGTERM	unref exit=0,null
+child	inherit	stat	fifo exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
+child	inherit	sync	b=6162630a exit=0,null	error=fs.stdin exit=0,null	error=fs.stdin exit=0,null
+child	inherit	fs	resume b=6162630a end close exit=0,null	error=fs.createReadStream.fd exit=0,null	resume error=fs.stdin close exit=0,null

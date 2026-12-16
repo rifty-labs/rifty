@@ -25,6 +25,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runNodeOracle } from '../browser-unit/fixtures/message-port-ref-cases.ts';
 import {
   type CorePlanCell,
   type OpCellPin,
@@ -33,6 +34,11 @@ import {
   mergeMonotonicPins,
   outcome,
 } from '../integration/browser-stream-objects/analysis.ts';
+import {
+  heldWrites,
+  responseProgram,
+  responseRows,
+} from '../integration/browser-stream-objects/response.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 import recordedOps from './stream-object-ops.json' with { type: 'json' };
 import recordedClasses from './stream-objects.json' with { type: 'json' };
@@ -50,22 +56,19 @@ const SDK_CORE_PLAN_COMMAND =
   'GENERATE_CORE_PLAN=1 pnpm exec playwright test --config playwright.no-coi.config.ts --project=chromium tests/no-coi/stream-objects.spec.ts';
 
 const SDK_EXCLUDED_CORE_OBJECTS = [
-  'child.stdin (no-coi-child-process) (`no-coi-child-process.ts` — classified `core`, `new Writable`)',
+  'child.stdin (no-coi-child-process) (`no-coi-child-process.ts` — classified `core`, `Duplex`)',
   'http.IncomingMessage / IncomingMessageFromFetch / zlib.Gzip (classified `core`)',
 ] as const;
 
 const SDK_OP_OWNERS: Readonly<Record<string, string>> = {
-  'process.stdout (SDK)':
-    'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)',
-  'process.stderr (SDK)':
-    'PR-6 (8c-b stream-members / runtime-js/process-stdio-writable-end-surface + no-coi-project-command.ts write callback drop)',
+  'process.stdout (SDK)': 'runtime-js/stream-core-node-sources',
+  'process.stderr (SDK)': 'runtime-js/stream-core-node-sources',
   'stream/web.ReadableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.WritableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.TransformStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.CompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
   'stream/web.DecompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'child.stdin (no-coi-child-process)':
-    'PR-6 (8c-b / no-coi-child-process.ts Writable on Node core)',
+  'child.stdin (no-coi-child-process)': 'runtime-js/stream-core-node-sources',
 };
 
 /**
@@ -90,39 +93,14 @@ const SDK_OTHER_COVERAGE: Readonly<Record<string, string>> = {
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web CompressionStream': 'measured here (Chromium WHATWG CompressionStream)',
   'stream/web DecompressionStream': 'measured here (Chromium WHATWG DecompressionStream)',
-  'process stdout': 'measured here (`process.stdout (SDK)`)',
-  'process stderr': 'measured here (`process.stderr (SDK)`)',
-  'process stdin': 'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
-  'readline.createInterface({ input }).input':
-    'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
-  "child_process.spawn('node', …) child process.stdin":
-    'no-COI Worker route `NodeStdinEmitter` — same factory as `process.stdin` (measured in-process)',
-  "child_process.spawn('node', …) child process.stdout":
-    'no-COI Worker route `makeStdioWriter` — same factory as in-process `process.stdout`',
-  "child_process.spawn('node', …) child process.stderr":
-    'no-COI Worker route `makeStdioWriter` — same factory as in-process `process.stderr`',
   'crypto Hash': 'shared factory — measured in-process (`crypto.Hash`)',
   "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
   'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
   "crypto.createHmac('sha256', 'k')": 'shared factory — measured in-process (`crypto.Hmac`)',
-  'fs ReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs FileReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs.createReadStream()': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs WriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
-  'fs FileWriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
-  'fs.createWriteStream()': 'shared factory — measured in-process (`fs.WriteStream`)',
   'http ServerResponse': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.createServer() res': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
   'https.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
-  'http.createServer() req.socket': 'shared factory — measured in-process (`req.socket`)',
-  'http.request() req.socket': 'shared factory — measured in-process (`clientRes.socket`)',
-  'http.request() res.socket': 'shared factory — measured in-process (`clientRes.socket`)',
-  'http upgrade server socket': 'shared factory — measured in-process (`WebSocketUpgradeSocket`)',
-  'http upgrade client socket': 'shared factory — measured in-process (`WebSocketClientSocket`)',
-  'net.createServer() socket': 'shared factory — measured in-process (`net.Server socket`)',
-  'net Socket': 'shared factory — measured in-process (`net.Socket`)',
-  'new net.Socket()': 'shared factory — measured in-process (`net.Socket`)',
 };
 
 const [OPS_LIST] = JSON.parse(
@@ -390,6 +368,30 @@ function collectPlanCells(
   }
 }
 
+test('a worker child uses its own HTTP stream core', async ({ page }) => {
+  const program = readFileSync(join(SHARED, 'child-identity.cjs'), 'utf8');
+  const oracle = await runNodeOracle(program);
+  expect(oracle.stdout.trim()).toBe('CHILD HTTP true');
+  const [run] = await runInSdk(page, { 'main.cjs': program }, [{ line: 'node main.cjs' }], true);
+  expect(run?.exitCode, run?.stderr).toBe(0);
+  expect(run?.stdout.trim()).toBe(oracle.stdout.trim());
+});
+
+test('ServerResponse backpressure and premature close vs Node', async ({ page }) => {
+  const program = responseProgram();
+  const oracle = responseRows((await runNodeOracle(program)).stdout);
+  expect(oracle.at(-1)).toBe('FLOW done');
+  const [run] = await runInSdk(
+    page,
+    { 'response.cjs': program },
+    [{ line: 'node response.cjs' }],
+    true,
+  );
+  expect(run?.exitCode, run?.stderr).toBe(0);
+  expect(heldWrites(run!.stdout)).toEqual(['HELD 2', 'HELD 2']);
+  expect(responseRows(run!.stdout)).toEqual(oracle);
+});
+
 test('No-COI SDK: classifies all live-Node stream entries + runtime objects', async ({ page }) => {
   test.setTimeout(180_000);
   if (GENERATE_CORE_PLAN) return;
@@ -411,7 +413,7 @@ test('No-COI SDK: classifies all live-Node stream entries + runtime objects', as
   );
   expect(r?.exitCode, r?.stderr).toBe(0);
   const meta = parseTagJson<{ legacyStreamChain: boolean }>(r!.stdout, 'META');
-  expect(meta.legacyStreamChain).toBe(false);
+  expect(meta.legacyStreamChain).toBe(true);
   const classified = parseTagJson<Record<string, string>>(r!.stdout, 'CLASSIFY');
 
   const sorted = Object.fromEntries(
@@ -545,4 +547,31 @@ test('No-COI SDK: no-coi-child-process (child.stdin) × 26 ops (Node | today)', 
   expect(todayOut?.exitCode, todayOut?.stderr).toBe(0);
   const todayMap = parseTagJson<Record<string, string>>(todayOut!.fileText ?? '', 'BATCH');
   assertObjectCells('child.stdin (no-coi-child-process)', await nodePromise, todayMap);
+});
+
+test('a shell pipe shares fd 0 with paused stdin iteration', async ({ page }) => {
+  const program = `
+    const fs = require('node:fs');
+    console.log('pipe=' + fs.fstatSync(0).isFIFO());
+    const head = Buffer.alloc(2);
+    fs.read(0, head, 0, 2, null, async (err, count) => {
+      if (err) throw err;
+      process.stdin.pause();
+      let tail = '';
+      for await (const chunk of process.stdin) tail += chunk;
+      console.log(JSON.stringify([head.toString('utf8', 0, count), tail]));
+    });
+  `;
+  const expected = execFileSync(
+    'sh',
+    ['-c', 'echo abcd | "$1" -e "$2"', 'sh', process.execPath, program],
+    {
+      encoding: 'utf8',
+    },
+  );
+  const [run] = await runInSdk(page, { 'read.cjs': program }, [
+    { line: 'echo abcd | node read.cjs' },
+  ]);
+  expect(run?.exitCode, run?.stderr).toBe(0);
+  expect(run?.stdout).toBe(expected);
 });

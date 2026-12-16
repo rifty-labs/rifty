@@ -254,8 +254,7 @@ it.each(['exit', 'kill'])(
   },
 );
 
-// The stream-core switch owns stdin's missing flowing-state check.
-// Node 24.16 sees neither 'end' nor status 3 in the end-only row.
+// Live Node oracle for these cases and the proxies below: same-realm-child-stream-owner.
 it.each(['end-only', 'flowing'])('pins same-realm stdin EOF (%s)', async (mode) => {
   writeFileSync(
     '/stdin.js',
@@ -271,11 +270,10 @@ it.each(['end-only', 'flowing'])('pins same-realm stdin EOF (%s)', async (mode) 
   });
   child.stdin.end();
   const status = await new Promise((resolve) => child.once('close', (...args) => resolve(args)));
-  expect([out, status]).toEqual(['end', [3, null]]);
+  expect([out, status]).toEqual(mode === 'flowing' ? ['end', [3, null]] : ['', [0, null]]);
 });
 
-// Main's observable gaps against Node 24.16. The browser stream-core switch
-// can bind each child's core independently of a proxy's receiver identity.
+// Self SIGUSR2 and synchronous disconnect still differ from Node 24.16.
 it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
   const source = `
     const {loadBuiltin}=await import(${JSON.stringify(new URL('./index.ts', import.meta.url).href)});
@@ -317,10 +315,8 @@ it('pins self SIGUSR2, disconnect timing and proxied pipe delivery', () => {
   expect(JSON.parse(output)).toEqual([
     ['', null, 'SIGUSR2'],
     ['sync disconnect', 0, null],
-    'root read',
-    ['', 0, null],
-    'root write',
-    ['closed', 0, null],
+    ['middle readclosed', 0, null],
+    ['middle writeclosed', 0, null],
   ]);
 }, 30000);
 

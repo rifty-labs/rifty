@@ -1,3 +1,4 @@
+// Legacy core until deletion. The test targets the private writableSide object. Node implements cork on the stream itself.
 import { describe, expect, it } from 'vitest';
 import { Duplex } from './duplex.ts';
 import { Transform } from './transform.ts';

@@ -3,8 +3,8 @@
 import {
   EventEmitter,
   NotImplementedError,
-  Readable,
-  Writable,
+  type Readable,
+  type Writable,
   admitTick,
   bindChildPipeCallback,
   deferTask,
@@ -27,6 +27,8 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { publicNodeProcess } from './process-public.ts';
+import { processStreams } from './process-streams.ts';
 
 /**
  * A process a host program started (`sh -c` running `node`) is that program's
@@ -157,7 +159,6 @@ export class ChildProcess extends EventEmitter {
       maybeClose();
     };
     for (const pipe of pipes) {
-      pipe.once('end', () => pipe.destroy());
       pipe.once('close', settle);
     }
     const destroyStdin = streams.stdin.destroy;
@@ -203,7 +204,10 @@ export class ChildProcess extends EventEmitter {
       closed = { code, signal, silent: ended || this.#ipcClosedByParent };
       for (const pipe of pipes) {
         if (!pipe._readableState.ended) pipe.push(null);
-        if (!ended && pipe.listenerCount('readable') === 0) pipe.resume();
+        if (!ended)
+          deferTick(() => {
+            if (pipe.listenerCount('readable') === 0) pipe.resume();
+          });
       }
       if (ended) for (const pipe of pipes) pipe.destroy();
       maybeClose();
@@ -379,10 +383,14 @@ export function failedSpawn(
   errno: number,
   stdio: ReturnType<typeof resolveWorkerStdio> | null = null,
 ): ChildProcess {
+  const owner = publicNodeProcess();
+  const { Readable, Writable } = processStreams(owner);
   const expose = stdio?.expose ?? [false, true, true];
   const ended = (): Readable => {
-    const stream = new Readable({ read() {} });
-    stream.push(null);
+    // Close both failed pipes together, in handle order, after both EOFs.
+    const stream = new Readable({ read() {}, autoDestroy: false } as ConstructorParameters<
+      typeof Readable
+    >[0]);
     return stream;
   };
   // A pipe no process reads: a write stays pending (`false`) until stdin is destroyed.
@@ -433,14 +441,23 @@ export function failedSpawn(
       if (--open === 0) close();
     });
     stream.once('end', () => {
-      if (--flowing === 0) for (const pipe of pipes) pipe.destroy();
+      // The failed process has reported its error. The handles close later.
+      if (--flowing === 0)
+        deferTask(() => {
+          for (const pipe of pipes) pipe.destroy();
+        });
     });
   }
-  deferTick(() => {
+  // The failed launch precedes the first readable tick on its pipes.
+  (owner as { nextTick(run: () => void): void }).nextTick(() => {
     child.exitCode = errno;
     child.emit('error', error);
     if (pipes.length === 0) close();
-    else for (const stream of [stdout, stderr]) stream?.resume();
+    else
+      for (const stream of [stdout, stderr]) {
+        stream?.push(null);
+        stream?.resume();
+      }
   });
   return child as unknown as ChildProcess;
 }

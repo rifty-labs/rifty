@@ -10,14 +10,15 @@ import { runtimeProxy } from '../internal/proxy-identity.ts';
  */
 
 import {
+  type Duplex,
   EventEmitter,
   NotImplementedError,
-  Writable,
+  type Writable,
   bytesToString,
-  deferTask,
   isBuiltinSpecifier,
   loadBuiltin,
   primordials,
+  unpooledCopy,
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
@@ -40,13 +41,15 @@ import {
   NodeProcessExit,
   attachNodeProcessExit,
   dispatchUncaughtException,
-  isActiveProcessExiting,
   terminateFatal,
 } from './process-lifecycle-events.ts';
-import { defineNodeProcessIdentity } from './process-own-identity.ts';
+import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
+import { stopStdinOnPause } from './process-stdin-reader.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
-import { patchPromiseForNextTick, riftyProcess } from './process.ts';
+import { processStreams } from './process-streams.ts';
+import { installProcessWarnings } from './process-warnings.ts';
+import { enqueueTick, patchPromiseForNextTick } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
 import timersModule, {
   clearImmediate as runtimeClearImmediate,
@@ -81,62 +84,148 @@ export interface ExecScriptArgs {
 
 type Listener = (...args: unknown[]) => void;
 
-/** Real in-realm pipe used only when a physical Worker route is unavailable. */
+/** Fresh child_process socket pair on Linux Node 24.16.0. Measured by
+ * same-realm-stdin-cancel.case.ts on either side of the first short write.
+ * Admission is independent of the JS streams' high water marks. */
+const PIPE_CAPACITY = 146_176;
+type WriteDone = (error?: Error | null) => void;
+const pipeError = (code: 'EPIPE' | 'ECANCELED') =>
+  Object.assign(new Error(`write ${code}`), {
+    code,
+    errno: code === 'EPIPE' ? -32 : -125,
+    syscall: 'write',
+  });
+
+/** Writable serializes requests. Only the current suffix still belongs to its writer. */
 export class SameRealmStdinPipe {
   readonly writable: Writable;
-  readonly #pending: unknown[] = [];
-  #receiver?: { process: object; child: EventEmitter; invoke: (run: () => void) => void };
+  readonly #pending: Uint8Array[] = [];
+  #remaining = PIPE_CAPACITY;
+  #blocked?: { bytes: Uint8Array; done: WriteDone };
+  #child?: Duplex;
+  #schedule?: () => void;
+  readonly #mode: 'pipe' | 'inherit' | 'ignore';
+  #referenced = true;
+  #reading = false;
   #ended = false;
+  #detached = false;
+  readonly #parent: SameRealmParent;
 
-  constructor() {
+  constructor(
+    Writable: typeof import('@riftydev/io').Writable,
+    parent: SameRealmParent,
+    mode: 'pipe' | 'inherit' | 'ignore',
+  ) {
+    this.#mode = mode;
+    this.#ended = mode === 'ignore';
+    this.#parent = parent;
+    const tick = (parent.process as { nextTick(fn: () => void): void }).nextTick;
     this.writable = new Writable({
-      write: (chunk, _encoding, callback) => {
-        const receiver = this.#inlineReceiver();
-        if (receiver) receiver.invoke(() => receiver.child.emit('data', chunk));
-        else this.#pending.push(chunk);
-        callback();
+      emitClose: false,
+      write: (chunk: Uint8Array, _encoding: string, done: WriteDone) => {
+        if (this.#detached) return done(pipeError('EPIPE'));
+        this.#admit(chunk, done);
+        this.#schedule?.();
       },
-      final: (callback) => {
+      final: (done: WriteDone) => {
         this.#ended = true;
-        if (this.#inlineReceiver()) this.flush();
-        callback();
+        this.#schedule?.();
+        done();
+      },
+      destroy: (err: Error | null, done: WriteDone) => {
+        this.#ended = true;
+        const request = this.#blocked;
+        this.#blocked = undefined;
+        this.#schedule?.();
+        done(err);
+        tick(() => {
+          request?.done(pipeError('ECANCELED'));
+          tick(() => this.writable.emit('close'));
+        });
+      },
+    } as unknown as ConstructorParameters<typeof Writable>[0]);
+  }
+
+  #admit(bytes: Uint8Array, done: WriteDone): void {
+    const accepted = Math.min(bytes.byteLength, this.#remaining);
+    if (accepted > 0) {
+      this.#pending.push(unpooledCopy(bytes.subarray(0, accepted)));
+      this.#remaining -= accepted;
+    }
+    if (accepted === bytes.byteLength) done();
+    else this.#blocked = { bytes: bytes.subarray(accepted), done };
+  }
+
+  attach(tick: (run: () => void) => void, Duplex: typeof import('@riftydev/io').Duplex): Duplex {
+    this.#schedule = () => {
+      if (this.#reading) tick(() => this.#pump());
+    };
+    this.#child = new Duplex({
+      writable: false,
+      read: () => {
+        if (this.#mode === 'inherit')
+          throw new NotImplementedError('child_process.same-realm.stdin.inherit');
+        this.#reading = true;
+        this.#pump();
+      },
+    } as ConstructorParameters<typeof Duplex>[0]);
+    const input = Object.assign(this.#child, { fd: 0 });
+    if (this.#mode === 'ignore') return input;
+    stopStdinOnPause(
+      input,
+      tick,
+      () => this.#reading,
+      () => {
+        this.#reading = false;
+      },
+    );
+    return Object.assign(input, {
+      ref: () => {
+        this.#referenced = true;
+        return input;
+      },
+      unref: () => {
+        this.#referenced = false;
+        return input;
       },
     });
   }
 
-  #inlineReceiver() {
-    const receiver = this.#receiver;
-    if (!receiver || this.#pending.length) return;
-    if (!isActiveProcessExiting()) return receiver;
-    // An exit hook can throw. Let the child read on its own loop after the
-    // hook unwinds, keeping subsequent writes and EOF behind the first byte.
-    deferTask(() => this.flush(), receiver.process);
-  }
-
-  attach(process: object, invoke: (run: () => void) => void): EventEmitter {
-    this.#receiver = { process, child: new EventEmitter(), invoke };
-    return this.#receiver.child;
+  #pump(): void {
+    const child = this.#child;
+    if (!child || child.destroyed) return;
+    while (this.#reading && this.#pending.length) {
+      const head = this.#pending[0]!;
+      const bytes = head.subarray(0, 65536);
+      if (bytes.length === head.length) this.#pending.shift();
+      else this.#pending[0] = head.subarray(bytes.length);
+      this.#remaining += bytes.length;
+      if (!child.push(bytes)) this.#reading = false;
+      if (this.#detached || child.destroyed) return;
+      const request = this.#blocked;
+      if (request) {
+        this.#blocked = undefined;
+        this.#parent.deliverInline(() => this.#admit(request.bytes, request.done));
+      }
+    }
+    if (this.#ended && this.#pending.length === 0) {
+      this.#reading = false;
+      child.push(null);
+    }
   }
 
   detach(): void {
-    this.#receiver = undefined;
+    this.#detached = true;
+    this.#child = undefined;
     this.#pending.length = 0;
+    this.#schedule = undefined;
+    const request = this.#blocked;
+    this.#blocked = undefined;
+    if (request) this.#parent.deliverInline(() => request.done(pipeError('EPIPE')));
   }
 
   isActive(): boolean {
-    const child = this.#receiver?.child;
-    return (
-      child !== undefined &&
-      !this.#ended &&
-      (child.listenerCount('data') > 0 || child.listenerCount('end') > 0)
-    );
-  }
-
-  flush(): void {
-    if (!this.#receiver) return;
-    const { child, invoke } = this.#receiver;
-    for (const chunk of this.#pending.splice(0)) invoke(() => child.emit('data', chunk));
-    if (this.#ended) invoke(() => child.emit('end'));
+    return this.#referenced && this.#reading && !this.#ended && !this.#child?.destroyed;
   }
 }
 
@@ -151,7 +240,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   // Only an observed cancellation yields to the pre-abort tick and its queued
   // kill. A live fork must install its IPC listener before an immediate send.
   if (a.parent.abortPending) await new primordials.Promise<void>(hostQueueMicrotask);
-  if (a.io.signal.aborted) return;
+  if (a.io.signal.aborted) return a.stdinPipe.detach();
   let streamsClosed = false;
   const writeStdout = (chunk: string | Uint8Array): void => {
     if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stdout', chunk));
@@ -169,6 +258,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   const finish = (exitCode: number): void => {
     if (finished || a.ownHandle.exitCode !== null || a.ownHandle.signalCode !== null) return;
     finished = true;
+    a.stdinPipe.detach();
     closeStreams();
     a.parent.run(() => a.io.complete(exitCode));
   };
@@ -206,7 +296,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       versions: Record<string, string>;
       pid: number;
       ppid: number;
-      stdin: EventEmitter;
+      stdin?: EventEmitter;
+      nextTick: (fn: Listener, ...args: unknown[]) => void;
+      _exiting?: boolean;
       stdout: { write(c: string): void };
       stderr: { write(c: string): void };
       cwd(): string;
@@ -235,8 +327,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         }
       });
     };
-    const events = new EventEmitter();
-    const stdin = a.stdinPipe.attach(events, invokeGuest);
     const cleanupTimers = (): void => {
       for (const handle of timeouts) hostClearTimeout(handle);
       for (const handle of intervals) hostClearInterval(handle);
@@ -319,8 +409,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       { once: true },
     );
     const childCwd = a.opts.cwd;
-    const deferStdio = (callback: () => void) => riftyProcess.nextTick(() => invokeGuest(callback));
-    childProcess = Object.assign(events, {
+    const deferStdio = (callback: Listener, ...args: unknown[]) =>
+      enqueueTick(callback, args, childProcess, invokeGuest);
+    childProcess = Object.assign(new EventEmitter(), {
       argv: ['rifty', scriptPath, ...a.args.slice(1)],
       env: a.opts.env ?? {},
       platform: NODE_PROCESS_IDENTITY.platform,
@@ -329,7 +420,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,
-      stdin,
+      nextTick: deferStdio,
+      argv0: NODE_PROCESS_IDENTITY.argv0,
       stdout: makeStdioWriter(
         { write: (bytes) => writeStdout(bytes) },
         1,
@@ -400,8 +492,12 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         lifecycleWake();
       };
     }
-    captureProcessStdio(childProcess);
     defineNodeProcessIdentity(childProcess);
+    defineNodeProcessRelease(childProcess);
+    installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
+    const { stream, fs } = withChildProcess(() => processStreams(childProcess, invokeGuest));
+    childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
+    captureProcessStdio(childProcess);
     const release = (identity: object) => {
       ownedChildren.delete(identity);
       lifecycleWake();
@@ -455,6 +551,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     };
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
+        ['node:stream', stream],
+        ['node:stream/promises', stream.promises],
+        ['node:fs', fs],
+        ['node:fs/promises', fs.promises as Record<string, unknown>],
         ['node:process', childProcess as unknown as Record<string, unknown>],
         ['node:console', childConsole as unknown as Record<string, unknown>],
         ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],
@@ -560,7 +660,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         entryRequire(),
       );
     });
-    a.stdinPipe.flush();
     try {
       await Promise.race([result, stopped]);
     } catch (error) {

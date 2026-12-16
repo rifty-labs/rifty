@@ -23,7 +23,7 @@ interface WarningHost {
   on(event: string, listener: (...args: unknown[]) => void): unknown;
 }
 type Warning = Error & { code?: unknown; detail?: unknown };
-const ErrorCtor = Error;
+const WarningErrorConstructor = Error;
 const captureStack = Error.captureStackTrace;
 const errorToString = Error.prototype.toString;
 const string = String;
@@ -95,12 +95,12 @@ export function installProcessWarnings(host: WarningHost): void {
       invalid('code', 'of type string', code);
     let value: Warning;
     if (typeof warning === 'string') {
-      value = new ErrorCtor(warning);
+      value = new WarningErrorConstructor(warning);
       value.name = string(type || 'Warning');
       if (code !== undefined) value.code = code;
       if (detail !== undefined) value.detail = detail;
       captureStack?.(value, (ctor || host.emitWarning) as (...args: unknown[]) => unknown);
-    } else if (warning instanceof ErrorCtor) value = warning;
+    } else if (warning instanceof WarningErrorConstructor) value = warning;
     else invalid('warning', 'of type string or an instance of Error', warning);
     if (value.name === 'DeprecationWarning') {
       if (host.noDeprecation) return;
@@ -125,7 +125,7 @@ export function installProcessWarnings(host: WarningHost): void {
 
   let hintShown = false;
   function onWarning(input: unknown): void {
-    if (!(input instanceof ErrorCtor)) return;
+    if (!(input instanceof WarningErrorConstructor)) return;
     const warning = input as Warning;
     const deprecation = warning.name === 'DeprecationWarning';
     if (deprecation && host.noDeprecation) return;

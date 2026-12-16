@@ -10,6 +10,26 @@ export const httpMatrix = {
       '⚠️',
       'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`).',
     ],
+    [
+      'WebSocket bridge flow control',
+      '⚠️',
+      'A paused reader buffers frames until resume. It cannot slow the sender. Unread bytes can exceed the high-water mark. See `net/ws-bridge-flow-control`.',
+    ],
+    [
+      'WebSocket closing handshake and half-close',
+      '⚠️',
+      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). A raw client that reads Close and never replies stays open until the client ends it. Node closes it when the server’s timeout expires. Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
+    ],
+    [
+      'Framed net.Server disconnection',
+      '⚠️',
+      'Destroying the request does not notify the framed server. If the server destroys the socket before sending a response, the client socket reports ECONNRESET where Node signals end. See `net/http-objects-stream-lifecycle`.',
+    ],
+    [
+      'Raw HTTP request and response socket writes',
+      '❌',
+      '`http.socket.write` and `http.socket.end` throw `NotImplementedError`. Write to the message instead. See `net/http-objects-stream-lifecycle`.',
+    ],
     ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
     [
       'POST request body',
@@ -44,7 +64,7 @@ export const httpMatrix = {
     [
       'Client socket (`req.socket` / `res.socket`)',
       '⚠️',
-      "One per request, playing `net.Socket`'s part in Node's `_http_client.js`: `'error'` with a destroy's error, `'close'` a loop turn after its destroy, `'end'` then `'close'` when the body breaks off or the server closes a not-kept-alive exchange after its response, `'free'` when the keep-alive agent takes it (it leaves `res`: `null`); idle `setTimeout` (`'timeout'`, re-armed by body activity). Kept alive or not is read from the `Connection` headers only: a response delimited by the connection's close (no length, not chunked) counts as kept alive, `agent: false` with `Connection: keep-alive` as not (Node: the reverse of each). Differs: a socket freed to the keep-alive pool never closes (rifty keeps no pool: the port registry has no connection, the host fetch pools it out of sight; Node: its `'close'` when the server ends it, or when the agent's idle timeout — the server's `Keep-Alive` hint less 1 s, else 5000 ms — destroys it); a response nobody reads is all in the host fetch, which pools its connection: the server closing it is not seen; a connection lost after the response ended while the request body is still being written is not seen (the request finishes and is freed; Node: the socket closes, no `'finish'`); the server closing the connection before a response is `ECONNRESET` `socket hang up` on the Node host (undici names it), the transport's `TypeError` in Chromium (it names no cause); a refused or failed connection to the outside is the socket's system error (`ECONNREFUSED`…, `code`/`syscall`) on the Node host (parity `http/client-egress-connect-error`), the transport's `TypeError` with no `code` in Chromium (backlog `net/http-client-egress-error-code`); only direct local `net.connect` reports `connecting` until connected, only registered same-realm HTTP ports emit `'connect'`; `finished(socket)` calls back with `null` (Node `ERR_STREAM_PREMATURE_CLOSE`). No addresses: `remoteAddress`/`remotePort`/`localAddress`/`localPort` are `undefined`; not a `net.Socket` stream (backlog `net/net-socket-not-a-duplex`)",
+      "One per request, playing `net.Socket`'s part in Node's `_http_client.js`: `'error'` with a destroy's error, `'close'` a loop turn after its destroy, `'end'` then `'close'` when the body breaks off or the server closes a not-kept-alive exchange after its response, `'free'` when the keep-alive agent takes it (it leaves `res`: `null`); idle `setTimeout` (`'timeout'`, re-armed by body activity). Kept alive or not is read from the `Connection` headers only: a response delimited by the connection's close (no length, not chunked) counts as kept alive, `agent: false` with `Connection: keep-alive` as not (Node: the reverse of each). Differs: a socket freed to the keep-alive pool never closes (rifty keeps no pool: the port registry has no connection, the host fetch pools it out of sight; Node: its `'close'` when the server ends it, or when the agent's idle timeout — the server's `Keep-Alive` hint less 1 s, else 5000 ms — destroys it); a response nobody reads is all in the host fetch, which pools its connection: the server closing it is not seen; a connection lost after the response ended while the request body is still being written is not seen (the request finishes and is freed; Node: the socket closes, no `'finish'`); the server closing the connection before a response is `ECONNRESET` `socket hang up` on the Node host (undici names it), the transport's `TypeError` in Chromium (it names no cause); a refused or failed connection to the outside is the socket's system error (`ECONNREFUSED`…, `code`/`syscall`) on the Node host (parity `http/client-egress-connect-error`), the transport's `TypeError` with no `code` in Chromium (backlog `net/http-client-egress-error-code`); only direct local `net.connect` reports `connecting` until connected, only registered same-realm HTTP ports emit `'connect'`. No addresses: `remoteAddress`/`remotePort`/`localAddress`/`localPort` are `undefined`",
     ],
     [
       'Client `IncomingMessage`',
@@ -96,7 +116,7 @@ export const httpMatrix = {
     [
       '`IncomingMessage.socket` attachment surface',
       '⚠️',
-      'EventEmitter listeners plus active `readable`/`writable`/`destroyed` shape (parity-pinned); addresses are virtual loopback values and `destroy()` is a loud gap because no per-request TCP transport exists',
+      'Duplex stream with virtual loopback addresses. `destroy()` is a loud gap because no per-request TCP transport exists',
     ],
     [
       'Response header introspection',
@@ -140,14 +160,19 @@ export const httpMatrix = {
       "Node calls the function for the request's socket (`_http_client.js:420`); rifty takes the default agent and does not call it: the request goes to the URL's target. The same request when the function connects there (real `ws`: `net.connect`/`tls.connect` to its own host:port); the function's throw or a non-socket return is not seen (Node: the request's error / no answer); a function connecting elsewhere reaches the URL's target instead (silent wrong destination, backlog `net/http-agent-connect-intent`). With an agent Node ignores the option: equal. Declared cells `request/loopback/create-connection/*` of parity `http/agent-matrix` (backlog `net/http-client-socket-options`)",
     ],
     [
+      '`ServerResponse.write` and response flow',
+      '⚠️',
+      "Boolean return, write callbacks and `'drain'` after `false`. Counts queued body bytes (default 64 KiB). Node also counts headers and framing. A paused local reader holds back the producer. A bridge that reads ahead can drain the queue before the remote application reads. Local disconnect and reader cancellation close an unfinished response without `'finish'`. A reply to an already disconnected uploader can fail sooner than on a kernel socket. If a paused upload fills the buffer with a final byte still queued, `req.complete` stays false. The server can miss `'aborted'` and `'close'` during the pause when Node has already read that byte. If a closed server is garbage collected before it replies, a later disconnect can go unreported. See `net/http-objects-stream-lifecycle`.",
+    ],
+    [
       'HTTP objects as Node streams (`ServerResponse`, `ClientRequest`, request and upgrade sockets)',
       '⚠️',
-      "Hand-written `EventEmitter`s: a server `res` gets no `'close'` when the client aborts and has no `destroy()` (`TypeError`), a GET `req` nobody reads never ends, `addAbortSignal` on `res` throws `TypeError` and on `req.socket` `NotImplementedError`, an upgrade socket delivers no raw bytes or `'end'`; not `instanceof Stream` — backlog `net/http-objects-stream-lifecycle`; rows `g-http*` (unit 8b). `pipeline(res, …)` whose next stage fails at once on a body the response already holds aborts the request (Node: the response ends first and the request stays); `pipeline(res, …)` calls back at the first error or at the end, Node once every stream closed (matrix `pipeline` axis; rifty's hand-written `pipeline`, backlog `runtime-js/stream-core-node-sources`)",
+      'Incoming messages use Node’s Readable. Request and upgrade sockets extend Duplex. Server responses and client requests support writable stream consumers but lack the Stream prototype chain. A server request socket cannot tear down its shared transport. An upgrade socket can close before peer EOF. A mid-upload reset after headers errors the reply but can omit the additional request `ECONNRESET`. See `net/http-objects-stream-lifecycle` and `g-http*`.',
     ],
     [
       'How far a sender runs ahead of a paused reader',
       '⚠️',
-      'A source piped into an unread response or request stops after 8 chunks of 16 KiB here; in Node after however much the kernel socket buffers take (168–350 of 1000 seen on Linux). Every byte still arrives in order — program `g-http` (unit 8b)',
+      'In `g-http`, a paused reader holds a piped producer after 12 chunks of 16 KiB on the response and 13 on the upload. Node’s count depends on kernel socket buffers. All 1000 chunks arrive in order.',
     ],
     [
       '`net.Socket`',

@@ -1,29 +1,26 @@
-/**
- * Streaming `ServerResponse` for `@riftydev/net`.
- *
- * Per ADR-0017 phase 1, the response body is a `ReadableStream<Uint8Array>`
- * that the SW bridge can transfer across realms. The class still satisfies
- * the parts of Node's `http.ServerResponse` surface that user code depends on
- * — `setHeader`, `getHeader`, `writeHead`, `write`, `end`, `'finish'` event —
- * but the body is no longer buffered into a single string before delivery.
- *
- * Mode of operation:
- *   - `res.write(chunk)` enqueues into an internal `ReadableStream` controller.
- *     The first `write` flushes the headers (they become locked) and adds
- *     `Transfer-Encoding: chunked` unless `Content-Length` is set.
- *   - `res.end(chunk?)` writes the final chunk (if any) and closes the stream.
- *   - If neither `write` nor `end(body)` was called, the stream stays empty
- *     and the response is a zero-body response (still streamed for shape
- *     consistency with downstream consumers).
- *
- * `toResponse()` returns a Promise<Response> that resolves once headers are
- * flushed — the body of that Response is the streaming `ReadableStream`.
- * `bodyText()` is a convenience for tests that want the whole buffer; it
- * waits for `end()`.
- */
+/** Streaming ServerResponse over the port registry's fetch Response (ADR-0154, ADR-0575). */
+import {
+  EventEmitter,
+  NotImplementedError,
+  deferTick,
+  getDefaultHighWaterMark,
+  normalizeEncoding,
+  unknownEncodingError,
+  unpooledCopy,
+  unpooledFromString,
+} from '@riftydev/io';
+import { isUint8Array } from '@riftydev/io/internal';
+import { invalidArgType } from './client-headers.ts';
+import { responseTick } from './client-socket.ts';
+import {
+  type IncomingMessage,
+  abortResponse,
+  demand,
+  dumpUnreadRequest,
+  responseAbortedError,
+} from './request.ts';
 
-import { EventEmitter, NotImplementedError, unpooledFromString } from '@riftydev/io';
-
+type WriteCallback = (err?: Error | null) => void;
 type Chunk = Uint8Array | string;
 
 // Header values are stored with their ORIGINAL type (numbers stay numbers for
@@ -37,59 +34,114 @@ function headersSentError(): Error {
   });
 }
 
+export const bindRequest = Symbol('bindRequest');
+
 export class ServerResponse extends EventEmitter {
   statusCode = 200;
   statusMessage = 'OK';
 
   private readonly _headers: Record<string, HeaderValue> = {};
   private _headersSent = false;
+  readonly writable = true;
+  readonly writableHighWaterMark = getDefaultHighWaterMark(false);
+  private _ended = false;
   private _finished = false;
-
-  private controller: ReadableStreamDefaultController<Uint8Array> | null = null;
+  private _destroyed = false;
+  private _closed = false;
+  private noBody = false;
+  private needDrain = false;
+  private scheduled = false;
+  private callbacks: WriteCallback[] = [];
+  private controller!: ReadableStreamDefaultController<Uint8Array>;
   private readonly body: ReadableStream<Uint8Array>;
-  private resolveResp!: (res: Response) => void;
-  private readonly responsePromise: Promise<Response>;
-  /**
-   * FIFO of waiters parked because `controller.desiredSize <= 0` at write time.
-   * Each entry resolves on the next `pull()` invocation, in order. See `write`.
-   */
-  private readonly pendingPulls: Array<() => void> = [];
-  /**
-   * Set true only when a `write()` returned the backpressure Promise (i.e. the
-   * queue was full). Gates the Node-style `'drain'` emission in `pull()` so we
-   * never fire a spurious `'drain'` before any backpressure occurred. See
-   * `write` and the `ReadableStream` `pull` callback.
-   */
-  private _needDrain = false;
+  private resolveResp!: (res: Response | Error) => void;
+  private readonly responsePromise: Promise<Response | Error>;
+  private detach?: () => void;
+  // The Request owns the controller that forwards a disconnect after upload EOF.
+  #exchange: { req: IncomingMessage; request: Request } | undefined;
+  declare readonly [bindRequest]: (
+    request: Request,
+    req: IncomingMessage,
+    live: Set<ServerResponse>,
+  ) => void;
 
   constructor() {
     super();
-    this.body = new ReadableStream<Uint8Array>({
-      start: (controller) => {
-        this.controller = controller;
+    // As in ClientRequest, computed class keys would retain io in the SDK entry.
+    this[bindRequest] = this.#bindRequest;
+    this.body = new ReadableStream<Uint8Array>(
+      {
+        start: (controller) => {
+          this.controller = controller;
+        },
+        pull: () => {
+          // A pull also runs on start and when only *some* space opened.
+          if (this.needDrain && this.writableLength === 0) this.scheduleFlush();
+        },
+        cancel: this.#disconnect,
       },
-      pull: () => {
-        // Parked writes already enqueued their chunks; just unblock their
-        // awaits. Drain the whole FIFO on a single pull, else back-to-back
-        // backpressured writes deadlock — `pull` only fires once per "queue
-        // empty" when no further enqueues happen inside the handler.
-        while (this.pendingPulls.length > 0) {
-          const next = this.pendingPulls.shift();
-          next?.();
-        }
-        // Node `Writable` parity: emit `'drain'` so consumers that park on
-        // `res.on('drain')` and ignore `write()`'s return (e.g.
-        // @effect/platform-node's write loop) resume. Gated by `_needDrain`
-        // so we never emit a spurious `'drain'` before backpressure.
-        if (this._needDrain) {
-          this._needDrain = false;
-          this.emit('drain');
-        }
-      },
+      new ByteLengthQueuingStrategy({ highWaterMark: this.queueSize }),
+    );
+    this.responsePromise = new Promise((resolve) => {
+      this.resolveResp = resolve;
     });
-    this.responsePromise = new Promise<Response>((r) => {
-      this.resolveResp = r;
-    });
+    this.once('finish', this.scheduleClose);
+  }
+
+  #disconnect = (): void => {
+    this.#reset('client', canceled());
+  };
+
+  #bindRequest(request: Request, req: IncomingMessage, live: Set<ServerResponse>): void {
+    this.noBody = request.method === 'HEAD';
+    const signal = request.signal;
+    this.#exchange = { req, request };
+    live.add(this);
+    req[abortResponse] = (err) =>
+      signal.aborted ? this.#disconnect() : this.#reset('request', err ?? undefined);
+    const disconnect = (): void => {
+      // A parked upload observes the reset at its next read or reply.
+      if (req[demand] && !this.headersSent) req.once('close', this.#disconnect);
+      else this.#disconnect();
+    };
+    const dump = (): void => dumpUnreadRequest(req);
+    this.once('finish', dump);
+    this.detach = () => {
+      live.delete(this);
+      signal.removeEventListener('abort', disconnect);
+      req.removeListener('close', this.#disconnect);
+      this.removeListener('finish', dump);
+      delete req[abortResponse];
+      this.#exchange = undefined;
+    };
+    signal.addEventListener('abort', disconnect, { once: true });
+    if (signal.aborted) disconnect();
+  }
+
+  // A zero Node HWM still needs the empty-queue notification from the web stream.
+  private get queueSize(): number {
+    return Math.max(1, this.writableHighWaterMark);
+  }
+
+  get writableLength(): number {
+    if (this._finished || this._destroyed) return 0;
+    return this.queueSize - (this.controller.desiredSize ?? 0);
+  }
+
+  get writableNeedDrain(): boolean {
+    return !this._ended && !this._destroyed && this.needDrain;
+  }
+
+  get destroyed(): boolean {
+    return this._destroyed;
+  }
+
+  get closed(): boolean {
+    return this._closed;
+  }
+
+  get writableFinished(): boolean {
+    return this._finished;
   }
 
   get headersSent(): boolean {
@@ -97,7 +149,7 @@ export class ServerResponse extends EventEmitter {
   }
 
   get writableEnded(): boolean {
-    return this._finished;
+    return this._ended;
   }
 
   setHeader(name: string, value: string | string[] | number): this {
@@ -208,7 +260,25 @@ export class ServerResponse extends EventEmitter {
    * throw. Called automatically on first `write` or on `end`.
    */
   flushHeaders(): void {
-    if (this._headersSent) return;
+    this.#flushHeaders();
+  }
+
+  private get nullBodyStatus(): boolean {
+    return (
+      this.statusCode === 204 ||
+      this.statusCode === 205 ||
+      this.statusCode === 304 ||
+      (this.statusCode >= 100 && this.statusCode < 200)
+    );
+  }
+
+  #flushHeaders(writeCallback?: WriteCallback): void {
+    if (this._headersSent || this.destroyed) return;
+    if (this.#exchange?.request.signal.aborted) {
+      if (writeCallback) deferTick(() => writeCallback(connectionReset()));
+      this.#disconnect();
+      return;
+    }
     this._headersSent = true;
     const headers = new Headers();
     for (const [k, v] of Object.entries(this._headers)) {
@@ -219,22 +289,19 @@ export class ServerResponse extends EventEmitter {
     // the Response constructor THROWS on any body, and Node sends none — drop
     // the stream, the chunked framing, AND any content-length `end(chunk)`
     // stamped for the now-dropped body (Node omits it entirely).
-    const nullBody =
-      this.statusCode === 204 ||
-      this.statusCode === 205 ||
-      this.statusCode === 304 ||
-      (this.statusCode >= 100 && this.statusCode < 200);
+    const nullBody = this.nullBodyStatus;
+    this.noBody ||= nullBody;
     if (nullBody) {
       headers.delete('content-length');
     }
     // Per RFC 7230 §3.3.1, Content-Length wins; otherwise streaming responses
     // must be chunked. We never know the length up front in streaming mode,
     // so default to chunked when neither is set.
-    if (!nullBody && !headers.has('content-length') && !headers.has('transfer-encoding')) {
+    if (!this.noBody && !headers.has('content-length') && !headers.has('transfer-encoding')) {
       headers.set('transfer-encoding', 'chunked');
     }
     this.resolveResp(
-      new Response(nullBody ? null : this.body, {
+      new Response(this.noBody ? null : this.body, {
         status: this.statusCode,
         statusText: this.statusMessage,
         headers,
@@ -242,88 +309,200 @@ export class ServerResponse extends EventEmitter {
     );
   }
 
-  /**
-   * Enqueue a chunk into the streaming body.
-   *
-   * Returns `true` synchronously when the controller's `desiredSize` indicates
-   * there is still room in the queue (or when `desiredSize` is `null`, meaning
-   * the stream gives no backpressure signal). When `desiredSize <= 0`, the
-   * chunk is enqueued but a `Promise<true>` is returned, resolving only after
-   * the next `pull()` is invoked by the consumer. Waiters are drained in FIFO
-   * order so multiple back-to-back writes preserve their delivery order.
-   *
-   * This widening of the Node `Writable.write()` return type to
-   * `boolean | Promise<boolean>` is intentional — callers that ignore the
-   * return continue to work, callers that `await` it get true backpressure.
-   */
-  write(chunk: Chunk): boolean | Promise<boolean> {
-    if (this._finished) {
-      this.emit('error', new Error('write after end'));
-      return false;
-    }
-    if (!this._headersSent) this.flushHeaders();
-    const buf = normalise(chunk);
-    if (buf.byteLength === 0) return true;
-    // controller is set in the ReadableStream start callback (synchronous per
-    // spec) before flushHeaders can run, so it is non-null here.
-    const ctrl = this.controller;
-    if (ctrl === null) return true;
-    // Snapshot desiredSize BEFORE the enqueue so the very first write (when
-    // the queue is empty at HWM=1 and ds=1) returns true synchronously. The
-    // post-enqueue state would falsely flag that case as backpressured.
-    const dsBefore = ctrl.desiredSize;
-    ctrl.enqueue(buf);
-    if (dsBefore !== null && dsBefore <= 0) {
-      // Backpressured: arm the Node-style `'drain'` that fires on next `pull()`.
-      this._needDrain = true;
-      return new Promise<boolean>((resolve) => {
-        this.pendingPulls.push(() => resolve(true));
-      });
-    }
-    return true;
+  /** OutgoingMessage is write-only (`_http_outgoing.js` ServerResponse.pipe). */
+  pipe(_dest: unknown): void {
+    this.emit(
+      'error',
+      Object.assign(new Error('Cannot pipe, not readable'), { code: 'ERR_STREAM_CANNOT_PIPE' }),
+    );
   }
 
-  end(chunk?: Chunk): this {
-    if (this._finished) return this;
-    if (chunk !== undefined) {
-      // Not yet flushed and this is the only chunk: set Content-Length so
-      // downstream caches and the SW can skip chunked transfer encoding.
-      if (!this._headersSent) {
-        const buf = normalise(chunk);
-        if (!('content-length' in this._headers) && !('transfer-encoding' in this._headers)) {
-          this._headers['content-length'] = String(buf.byteLength);
-        }
-        this.flushHeaders();
-        if (buf.byteLength > 0) this.controller?.enqueue(buf);
-      } else {
-        const buf = normalise(chunk);
-        if (buf.byteLength > 0) this.controller?.enqueue(buf);
-      }
-    } else if (!this._headersSent) {
-      // Zero-body response: declare it explicitly so chunked encoding doesn't
-      // get applied by `flushHeaders`.
-      if (!('content-length' in this._headers) && !('transfer-encoding' in this._headers)) {
-        this._headers['content-length'] = '0';
-      }
-      this.flushHeaders();
+  write(chunk: Chunk, encodingOrCb?: string | null | WriteCallback, cb?: WriteCallback): boolean {
+    const prepared = this.prepareWrite(false, chunk, encodingOrCb, cb);
+    if (!prepared) return false;
+    const { bytes, done } = prepared;
+    this.#flushHeaders(done);
+    if (this.destroyed) return false;
+    if (!bytes) {
+      if (done) deferTick(() => done());
+      return true;
     }
+    if (done) this.callbacks.push(done);
+    this.enqueue(bytes);
+    if (done && !this.needDrain) this.scheduleFlush();
+    return !this.needDrain;
+  }
+
+  private enqueue(bytes: Uint8Array): void {
+    // A pending read takes a chunk directly, bypassing the web queue. Node still
+    // counts that write before reporting success, then drains asynchronously.
+    if (this.writableLength + bytes.byteLength >= this.writableHighWaterMark) this.needDrain = true;
+    if (bytes.byteLength) this.controller.enqueue(bytes);
+    if (this.needDrain && this.writableLength === 0) this.scheduleFlush();
+  }
+
+  private scheduleFlush(): void {
+    if (this.scheduled) return;
+    this.scheduled = true;
+    deferTick(() => {
+      this.scheduled = false;
+      if (this._destroyed && !this._finished) return;
+      if (this.needDrain && this.writableLength !== 0) return;
+      const callbacks = this.callbacks;
+      this.callbacks = [];
+      const drain = this.writableNeedDrain;
+      this.needDrain = false;
+      const finish = this._ended;
+      if (finish && !this._finished) this.finishBody();
+      // A drain listener may write the next batch or end the response.
+      if (drain) this.emit('drain');
+      for (const callback of callbacks) callback(null);
+      if (finish) this.emit('finish');
+    });
+  }
+
+  private finishBody(): void {
     this._finished = true;
-    this.controller?.close();
-    // Stream is closing, no more `pull()` will fire: resolve parked waiters so
-    // awaited `write()` promises don't hang. No `'drain'` here — Node doesn't
-    // emit it after `end()` — and clear the gate to avoid a stale flag.
-    this._needDrain = false;
-    while (this.pendingPulls.length > 0) {
-      const next = this.pendingPulls.shift();
-      next?.();
+    this.controller.close();
+  }
+
+  private writeError(done?: WriteCallback): void {
+    const error = this._ended
+      ? Object.assign(new Error('write after end'), { code: 'ERR_STREAM_WRITE_AFTER_END' })
+      : writeDestroyed();
+    deferTick(() => {
+      done?.(error);
+      if (!this.destroyed) this.emit('error', error);
+    });
+  }
+
+  // _http_outgoing.write_: reject invalid chunks before stream errors, and
+  // refuse terminal writes before touching the encoding or copying bytes.
+  private prepareWrite(
+    ending: boolean,
+    chunkOrCb: Chunk | null | WriteCallback | undefined,
+    encodingOrCb: string | null | WriteCallback | undefined,
+    cb: WriteCallback | undefined,
+  ) {
+    const endCallback = ending && typeof chunkOrCb === 'function';
+    const chunk = endCallback ? undefined : chunkOrCb;
+    const encoding = typeof encodingOrCb === 'function' ? undefined : encodingOrCb;
+    const callback = endCallback
+      ? chunkOrCb
+      : typeof encodingOrCb === 'function'
+        ? encodingOrCb
+        : cb;
+    const done = typeof callback === 'function' ? callback : undefined;
+    if (ending && this._ended) {
+      if (chunk) {
+        if (!this.destroyed) this.writeError(done);
+      } else if (done && !this._finished) this.once('finish', done as () => void);
+      else if (done)
+        done(
+          Object.assign(new Error('Cannot call end after a stream was finished'), {
+            code: 'ERR_STREAM_ALREADY_FINISHED',
+          }),
+        );
+      return;
     }
-    queueMicrotask(() => this.emit('finish'));
+    if (ending && !chunk) return { done, bytes: undefined };
+    if (chunk === null) {
+      throw Object.assign(new TypeError('May not write null values to stream'), {
+        code: 'ERR_STREAM_NULL_VALUES',
+      });
+    }
+    if (typeof chunk !== 'string' && !isUint8Array(chunk)) {
+      throw invalidArgType('chunk', 'of type string or an instance of Buffer or Uint8Array', chunk);
+    }
+    if (this._ended || this.destroyed) {
+      if (!ending) this.writeError(done);
+      return;
+    }
+    if (this.noBody || (!this.headersSent && this.nullBodyStatus))
+      return { done, bytes: undefined };
+    // Writable passes the internal 'buffer' encoding for decoded byte chunks.
+    const enc = !encoding || encoding === 'buffer' ? 'utf8' : normalizeEncoding(encoding);
+    if (enc === undefined) throw unknownEncodingError(encoding);
+    // The guest may reuse its buffer at the callback, before the reader catches up.
+    const bytes = typeof chunk === 'string' ? unpooledFromString(chunk, enc) : unpooledCopy(chunk);
+    return { done, bytes };
+  }
+
+  end(
+    chunkOrCb?: Chunk | null | WriteCallback,
+    encodingOrCb?: string | null | WriteCallback,
+    cb?: WriteCallback,
+  ): this {
+    const prepared = this.prepareWrite(true, chunkOrCb, encodingOrCb, cb);
+    if (this.destroyed) {
+      this._ended = true;
+      return this;
+    }
+    if (!prepared) return this;
+    const { bytes, done } = prepared;
+    if (
+      !this.noBody &&
+      !this.headersSent &&
+      !this.hasHeader('content-length') &&
+      !this.hasHeader('transfer-encoding')
+    ) {
+      this.setHeader('content-length', String(bytes?.byteLength ?? 0));
+    }
+    this.flushHeaders();
+    this._ended = true;
+    if (this.destroyed) return this;
+    if (done) this.once('finish', done as () => void);
+    if (bytes && !this.noBody) this.enqueue(bytes);
+    // Like an uncorked socket that accepted the complete body, finish the
+    // writable side now. Its callbacks and events still run on the next tick.
+    if (!this.needDrain) this.finishBody();
+    this.scheduleFlush();
     return this;
   }
 
+  destroy(error?: Error): this {
+    this.#reset('response', error);
+    return this;
+  }
+
+  // On explicit server destroy, close the initiating side first.
+  #reset(from: 'request' | 'response' | 'client', error?: Error): void {
+    if (this._destroyed) return;
+    this._destroyed = true;
+    if (this._finished) return;
+    this.removeListener('finish', this.scheduleClose);
+    const reset = connectionReset();
+    if (!this.headersSent) this.resolveResp(reset);
+    this.controller.error(reset);
+    const callbacks = this.callbacks;
+    this.callbacks = [];
+    deferTick(() => {
+      // A refused write in the server's destroy turn still calls back before close.
+      if (from !== 'client') this.scheduleClose();
+      const req = this.#exchange?.req;
+      if (from !== 'request' && req && !req.readableEnded) req.destroy(responseAbortedError());
+      for (const callback of callbacks) callback(error ?? writeDestroyed());
+    });
+    if (from === 'client') this.scheduleClose();
+  }
+
+  private scheduleClose(): void {
+    const schedule = this._finished ? responseTick : deferTick;
+    schedule(() => {
+      if (this._closed) return;
+      this.detach?.();
+      this.detach = undefined;
+      this._destroyed = this._closed = true;
+      this.emit('close');
+    });
+  }
+
   /** Internal: get the eventual fetch-Response. */
-  toResponse(): Promise<Response> {
-    return this.responsePromise;
+  async toResponse(): Promise<Response> {
+    if (this._destroyed && !this._finished) throw connectionReset();
+    const response = await this.responsePromise;
+    if (response instanceof Error) throw response;
+    return response;
   }
 
   /**
@@ -331,13 +510,21 @@ export class ServerResponse extends EventEmitter {
    * `end()` has been called and the stream drained.
    */
   async bodyText(): Promise<string> {
-    const resp = await this.responsePromise;
+    const resp = await this.toResponse();
     return resp.clone().text();
   }
 }
 
-function normalise(chunk: Chunk): Uint8Array {
-  // Node's response writes a string natively: never the pool.
-  if (typeof chunk === 'string') return unpooledFromString(chunk, 'utf8');
-  return chunk;
+function connectionReset(): Error {
+  return Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+}
+
+function writeDestroyed(): Error {
+  return Object.assign(new Error('Cannot call write after a stream was destroyed'), {
+    code: 'ERR_STREAM_DESTROYED',
+  });
+}
+
+function canceled(): Error {
+  return Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED' });
 }

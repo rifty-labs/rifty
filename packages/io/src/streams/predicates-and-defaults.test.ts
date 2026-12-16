@@ -9,7 +9,7 @@ import {
   isReadable,
   isWritable,
   setDefaultHighWaterMark,
-} from './index.ts';
+} from './host.ts';
 
 const settle = (ms = 5): Promise<void> => new Promise((res) => setTimeout(res, ms));
 
