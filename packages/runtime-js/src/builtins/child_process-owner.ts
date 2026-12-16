@@ -5,7 +5,11 @@ import {
   sameRealmCallbacks,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
-import { readNodeProcessTerminal, runNodeCallback } from './process-lifecycle-events.ts';
+import {
+  isNodeProcessExiting,
+  readNodeProcessTerminal,
+  runNodeCallback,
+} from './process-lifecycle-events.ts';
 import { publicNodeProcess } from './process-public.ts';
 
 const realm = globalThis as { process?: unknown };
@@ -35,7 +39,10 @@ export function captureParent() {
   const process = publicNodeProcess();
   const owner = sameRealmCallbacks(bootstrap?.process ?? null);
   const current = () => readActiveNodeProcess() === (bootstrap?.process ?? null);
-  const retired = owner?.retired ?? (() => readNodeProcessTerminal(process) !== null);
+  // Natural exit stops tasks before a terminal exists. reallyExit can set only the terminal.
+  const retired =
+    owner?.retired ??
+    (() => isNodeProcessExiting(process) || readNodeProcessTerminal(process) !== null);
   const run = <T>(fn: () => T) => inProcess(value, bootstrap, fn);
   const deliver = (fn: () => void) => {
     if (owner) return owner.invoke(fn);

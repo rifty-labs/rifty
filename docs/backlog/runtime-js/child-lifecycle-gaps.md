@@ -20,7 +20,7 @@ same program, stdin `/dev/null`, rifty in-process (parity runner, seeded process
 
 | case | host | source | Node | rifty |
 |---|---|---|---|---|
-| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | `exit 3` | fixed by PR #803, `exit 3` |
+| `process.stdin.on('end', () => { process.exitCode = 3 })`, parent's `child.stdin.end()` at once | in-process | probe | No reader, no `end`, exit 0. With a `data` listener, `end` and exit 3. | Both deliver `end`. PR #803 honors `exitCode` in both (exit 3). Main ignored it in both (exit 0). |
 | `process.exit(3)` in that listener, the parent's `child.stdin.end()` in a `'data'` handler of `child.stdout` | in-process | probe | `end()` returns, then `exit 3` | `exit 3` fires inside the parent's `end()`, the child exit no longer throws into the parent (#803) |
 | `exec` of a failing child | in-process | probe | `code=2 killed=false` | `code=null killed=null` |
 | `spawn('no-such-command')` | Workbench, SDK (`child_process.ts` same-realm route) | 8b | `error ENOENT`, stdout `'close'`, `close -2` | fixed by ADR-0595 (parity `child_process/missing-command-error`): Node's shape on every host |
@@ -32,8 +32,17 @@ In-process, Node 24.16.0 vs main `650a7269c` and PR #803
 (`child_process-retirement.test.ts`). A self-sent SIGUSR2 bypasses the child's
 listener and terminates it. Node invokes the listener. A parent's
 `child.disconnect()` emits synchronously, so a listener throw reaches the caller.
-Node returns first and dispatches the throw as uncaught. An `end()` re-entering
-the parent during child entry can deliver stdin EOF twice.
+Node returns first and dispatches the throw as uncaught. If the parent disconnects
+on the first message, a second queued message can arrive after disconnect.
+
+The browser stream-core switch (`stream-core-node-sources`) owns the stdin
+reader check. The same-realm stdin emitter delivers EOF even without a reader.
+A reentrant `end()` during child entry can also deliver EOF twice.
+
+An in-process root exits on its fork's ready message and disconnects in its
+exit listener. A leaf waiting on `setImmediate` to finish can remain live
+(three refs on main `650a7269c` and PR #803). `runImmediateTurn` checks the
+exiting root before the child's callback can run.
 
 Rows on the browser hosts only where a command other than `node` takes this route. Fault:
 `provenance-lie` (a wrong exit code is success-shaped).

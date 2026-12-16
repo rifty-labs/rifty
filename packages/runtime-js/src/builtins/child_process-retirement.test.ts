@@ -1,9 +1,11 @@
 import { execFileSync } from 'node:child_process';
 import { getEventListeners } from 'node:events';
 import { setImmediate as turn } from 'node:timers/promises';
+import { globalProcessManager } from '@riftydev/kernel';
 import { afterEach, expect, it } from 'vitest';
 import './index.ts';
 import { activeRefs } from '../internal/event-loop-keepalive.ts';
+import { sameRealmChild } from './child_process-child.ts';
 import { fork, spawn } from './child_process.ts';
 import { resetSyncMirror } from './fs-sync-mirror.ts';
 import { existsSync, writeFileSync } from './fs.ts';
@@ -11,6 +13,7 @@ import {
   readActiveNodeProcessBootstrap,
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
+import { beginNodeProcessNaturalExit } from './process-lifecycle-events.ts';
 import { NodeProcess } from './process.ts';
 import { installTimerGlobals } from './timers.ts';
 
@@ -26,6 +29,7 @@ const previous = readActiveNodeProcessBootstrap();
 afterEach(() => {
   Object.assign(globalThis, original);
   setActiveNodeProcessBootstrap(previous?.process ?? null, previous?.federated);
+  Reflect.deleteProperty(globalThis, 'inspectLeaf');
   resetSyncMirror();
 });
 
@@ -91,22 +95,183 @@ it('a retired root releases a timed child and its abort registration without del
   expect([events, activeRefs(), c.killed]).toEqual([[], refs, false]);
 });
 
-it('a message can retire a parent before a deferred terminal without late events', async () => {
+function expectRetired(child: ReturnType<typeof fork>) {
+  expect([child.exitCode, child.signalCode, child.connected, child.channel]).toEqual([
+    0,
+    null,
+    false,
+    null,
+  ]);
+  expect([child.stdin.destroyed, child.stdout.destroyed, child.stderr.destroyed]).toEqual([
+    true,
+    true,
+    true,
+  ]);
+  for (const pipe of [child.stdout, child.stderr]) expect(pipe.listenerCount('data')).toBe(0);
+}
+
+it('root exit during spawn silences queued output and still tears down the fork', async () => {
   const refs = activeRefs();
-  writeFileSync('/send.js', "process.send('done'); process.exit(0)");
+  const root = new NodeProcess();
+  root.pid = 1;
+  const events: string[] = [];
+  const host = globalThis.process;
+  const ctl = new AbortController();
   writeFileSync(
-    '/receive.js',
-    `
+    '/quick.js',
+    "process.stdout.write('hello');process.stderr.write('err');process.exit(0)",
+  );
+  setActiveNodeProcessBootstrap(root);
+  Reflect.set(globalThis, 'process', root);
+  let child: ReturnType<typeof fork>;
+  try {
+    child = fork('/quick.js', [], {
+      silent: true,
+      execArgv: [],
+      signal: ctl.signal,
+      timeout: 60000,
+    });
+    child.once('spawn', () => {
+      events.push('spawn');
+      root.exit(6);
+    });
+    root.once('exit', (code) => events.push(`root ${code}`));
+    for (const pipe of [child.stdout, child.stderr]) pipe.on('data', () => events.push('data'));
+    for (const event of ['disconnect', 'exit', 'close']) child.on(event, () => events.push(event));
+    await turn();
+  } finally {
+    Reflect.set(globalThis, 'process', host);
+  }
+  expect(events).toEqual(['spawn', 'root 6']);
+  expectRetired(child);
+  expect([activeRefs(), getEventListeners(ctl.signal, 'abort')]).toEqual([refs, []]);
+});
+
+it('an unreferenced fork still cleans up after the root begins natural exit', async () => {
+  const refs = activeRefs();
+  const root = new NodeProcess();
+  root.pid = 1;
+  setActiveNodeProcessBootstrap(root);
+  writeFileSync(
+    '/later.js',
+    "process.once('message',()=>{process.stdout.write('late');process.exit(0)})",
+  );
+  const c = fork('/later.js', [], { silent: true, execArgv: [] });
+  c.unref();
+  for (const pipe of [c.stdout, c.stderr]) (pipe as typeof pipe & { unref(): void }).unref();
+  const events: string[] = [];
+  root.on('exit', () => events.push('root'));
+  c.on('spawn', () => {
+    c.send?.('go');
+    beginNodeProcessNaturalExit(root);
+  });
+  c.stdout.on('data', () => events.push('data'));
+  for (const name of ['disconnect', 'exit', 'close']) c.on(name, () => events.push(name));
+  expect(activeRefs()).toBe(refs);
+  await turn();
+  expect(events).toEqual(['root']);
+  expectRetired(c);
+  expect(activeRefs()).toBe(refs);
+});
+
+it.each(['kill', 'disconnect'] as const)(
+  'root exit can call %s without running a guest listener',
+  async (method) => {
+    const root = new NodeProcess();
+    root.pid = 1;
+    setActiveNodeProcessBootstrap(root);
+    writeFileSync('/quick.js', "process.send('ready')");
+    const c = fork('/quick.js', [], { silent: true, execArgv: [] });
+    const calls: unknown[] = [];
+    root.once('exit', () => {
+      if (method === 'kill') calls.push(c.kill());
+      else calls.push(c.disconnect?.());
+    });
+    c.on('disconnect', () => {
+      throw Error('late disconnect');
+    });
+    c.on('message', () => root.exit(6));
+    await new Promise((resolve) => sameRealmChild(c)?.handle.once('close', resolve));
+    await turn();
+    expect(calls).toEqual([method === 'kill' ? true : undefined]);
+  },
+);
+
+it('beforeExit can still start a fork and receive its output, exit and close', async () => {
+  const root = new NodeProcess();
+  root.pid = 1;
+  setActiveNodeProcessBootstrap(root);
+  writeFileSync('/hello.js', "process.stdout.write('hello');process.exit(0)");
+  const events: unknown[] = [];
+  const closed = new Promise<void>((resolve) => {
+    root.once('beforeExit', () => {
+      const c = fork('/hello.js', [], { silent: true, execArgv: [] });
+      c.stdout.on('data', (chunk) => events.push(String(chunk)));
+      c.on('exit', (code) => events.push(['exit', code]));
+      c.on('close', (code) => {
+        events.push(['close', code]);
+        resolve();
+      });
+    });
+  });
+  root.emit('beforeExit', 0);
+  await closed;
+  expect(events).toEqual(['hello', ['exit', 0], ['close', 0]]);
+});
+
+it.each(['exit', 'kill'])(
+  'a message can retire a parent before deferred fork delivery (%s)',
+  async (mode) => {
+    const refs = activeRefs();
+    let leaf!: ReturnType<typeof fork>;
+    let statusBefore: unknown;
+    Reflect.set(globalThis, 'inspectLeaf', (c: typeof leaf) => {
+      leaf = c;
+      statusBefore = [sameRealmChild(c)?.handle.exitCode, c.exitCode, c.connected];
+      if (mode === 'kill') globalProcessManager.kill(child.pid, 'SIGKILL');
+    });
+    writeFileSync('/send.js', "process.send('done');process.stdout.write('tail');process.exit(0)");
+    writeFileSync(
+      '/receive.js',
+      `
     const c=require('child_process').fork('/send.js',[],{silent:true,execArgv:[]});
-    c.on('message',()=>process.exit(4));
-    for (const event of ['disconnect','exit','close'])
-      c.on(event,()=>require('fs').writeFileSync('/late',event));
+    const late=()=>require('fs').writeFileSync('/late','late');
+    c.on('message',()=>{
+      c.stdout.on('data',late);
+      globalThis.inspectLeaf(c);
+      if(process.argv[2]==='exit')process.exit(4);
+    });
+    for(const event of ['disconnect','exit','close'])c.on(event,late);
+  `,
+    );
+    const child = spawn('node', ['/receive.js', mode]);
+    const status = await new Promise((resolve) => child.once('close', (...args) => resolve(args)));
+    await turn();
+    expect(status).toEqual(mode === 'kill' ? [null, 'SIGKILL'] : [4, null]);
+    expect(statusBefore).toEqual([0, null, true]);
+    expect([existsSync('/late'), activeRefs()]).toEqual([false, refs]);
+    expectRetired(leaf);
+  },
+);
+
+// The stream-core switch owns stdin's missing flowing-state check.
+// Node 24.16 sees neither 'end' nor status 3 in the end-only row.
+it.each(['end-only', 'flowing'])('pins same-realm stdin EOF (%s)', async (mode) => {
+  writeFileSync(
+    '/stdin.js',
+    `
+    if(process.argv[2]==='flowing')process.stdin.on('data',()=>{});
+    process.stdin.on('end',()=>{process.stdout.write('end');process.exitCode=3});
   `,
   );
-  const child = spawn('node', ['/receive.js']);
-  expect(await new Promise((resolve) => child.once('close', resolve))).toBe(4);
-  await turn();
-  expect([existsSync('/late'), activeRefs()]).toEqual([false, refs]);
+  const child = spawn('node', ['/stdin.js', mode]);
+  let out = '';
+  child.stdout.on('data', (chunk) => {
+    out += chunk;
+  });
+  child.stdin.end();
+  const status = await new Promise((resolve) => child.once('close', (...args) => resolve(args)));
+  expect([out, status]).toEqual(['end', [3, null]]);
 });
 
 // Main's observable gaps against Node 24.16. The browser stream-core switch

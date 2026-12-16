@@ -84,8 +84,14 @@ export class ChildProcess extends EventEmitter {
     this.#receiver = streams.receiver;
     const owner = streams.receiver?.owner;
     if (streams.receiver) {
-      bindChildPipeCallback(streams.stdout, owner?.invoke);
-      bindChildPipeCallback(streams.stderr, owner?.invoke);
+      const { retired } = streams.receiver;
+      const output =
+        owner?.invoke ??
+        ((run: () => void): void => {
+          if (!retired()) run();
+        });
+      bindChildPipeCallback(streams.stdout, output);
+      bindChildPipeCallback(streams.stderr, output);
       if (owner) bindChildPipeCallback(streams.stdin, owner.invoke);
     }
     this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
@@ -139,18 +145,23 @@ export class ChildProcess extends EventEmitter {
     // Public fork events follow accepted messages. Nested events also wait
     // for recursive termination to abort a dying ancestor.
     const receiver = streams.receiver;
-    const terminal = (run: () => void, deferKill = false): void => {
-      if (deferKill || (receiver && (owner || ipc !== null))) {
-        deferTask(receiver ? () => receiver.deliver(run) : run, this.ownerProcess);
-      } else if (!receiver) run();
+    // Cleanup always runs. Only the public events inside it are dropped for a dead parent.
+    const admit = (run: () => void): void => {
+      if (!receiver) run();
       else if (receiver.retired()) receiver.run(run);
       else receiver.deliver(run);
+    };
+    const terminal = (run: () => void, deferKill = false): void => {
+      if (!receiver?.retired() && (deferKill || (receiver && (owner || ipc !== null)))) {
+        deferTask(() => admit(run), this.ownerProcess);
+      } else admit(run);
     };
     handle.on('exit', (code, signal) => {
       terminal(() => exit(code, signal), this.#killing);
     });
     const close = (code: unknown, signal: unknown) => {
-      const parentEnded = readNodeProcessTerminal(this.ownerProcess) !== null;
+      const parentEnded =
+        receiver?.retired() ?? readNodeProcessTerminal(this.ownerProcess) !== null;
       if (parentEnded) {
         retireEventEmitterListeners(streams.stdout);
         retireEventEmitterListeners(streams.stderr);
@@ -209,8 +220,9 @@ export class ChildProcess extends EventEmitter {
     if (!this.connected) return;
     this.connected = false;
     this.channel = null;
-    if (synchronous && this.#receiver) super.emit('disconnect');
-    else this.emitToOwner('disconnect');
+    if (synchronous && this.#receiver) {
+      if (!this.#receiver.retired()) this.#receiver.run(() => super.emit('disconnect'));
+    } else this.emitToOwner('disconnect');
   }
 
   private emitToOwner(event: string, ...args: unknown[]): boolean {
