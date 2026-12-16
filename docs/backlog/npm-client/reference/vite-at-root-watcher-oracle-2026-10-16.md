@@ -83,9 +83,12 @@ root-file changes — 132 × `index.html`, `package.json`, `package-lock.json`):
 2026-10-16T11:35:19.867Z vite:hmr [file change] package-lock.json
 ```
 
-Reading: with the watcher limited to the project tree, chokidar at root `/`
+In this container, with the watcher limited to the project tree, Chokidar at root `/`
 still re-emits the root's own files and Vite restarts on `vite.config.js`
 with no edit — upstream behavior at `/`, independent of system-file churn.
 Restart count, timing and the eventual OOM of runs 2-3 are not part of the
 oracle. The browser-unit row uses the same config with the ignore function
 taken relative to the server cwd (identical at `/`).
+
+The [layout control](vite-at-root-watcher-layout-2026-12-16.md) shows when the scan
+also reports other root files.

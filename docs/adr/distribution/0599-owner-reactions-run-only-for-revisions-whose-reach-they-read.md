@@ -37,13 +37,17 @@ revision.
    `.git` is not a plain directory tree (a link, a file, or a link inside), nothing is skipped
    (probed once per memo lifetime). A `.gitignore` link is not followed by Git ≥ 2.32;
    isomorphic-git follows it (backlog `shell/git-gitignore-link-followed`).
+4. **Automatic SCM cadence (2026-12-16).** Refresh immediately when idle. After each full
+   automatic read and publication, wait eight times its elapsed time (target ≈11% of
+   time refreshing). Cap the wait at 500 ms for catch-up. Writes share that deadline.
+   Explicit requests bring pending work forward on the same queue. Close cancels the timer
+   and drains. No partial status.
 
 ## Consequences
 
 - `/tmp`, `$HOME`, private owner area, ignored `node_modules`: 0 frames, 0 refreshes.
   `dist`/`.git`/unignored `node_modules`: 0 frames; SCM still refreshes (its answer changes,
   or `.git` reads aren't modelled).
-- Writes that do change the frame or SCM still pay one reaction per revision: coalescing them
-  is a separate decision (backlog `perf/child-fs-write-publication-coalescing`).
+- Files publication still runs per visible revision (backlog `perf/child-fs-write-publication-coalescing`).
 - Removes/renames under excluded dirs still publish (structural facts reach Documents).
 - New `Git.statusSkips` facade method; its oracle is `status()` itself.
