@@ -19,13 +19,13 @@ that thread is in, or takes a lock it holds. It keeps isolated-vm's static `isol
 thread blocks in its next `new Isolate` or `dispose`. Upstream: laverdet/isolated-vm#595 (open; repro and patch by its
 reporter, poster = concurrent Sparkplug).
 
-**Captured** (all threads; in each the main thread waits in `IsolateCtor` → `pthread_mutex_lock`):
+**Captured** (all threads; in each the main thread waits in `pthread_mutex_lock` — `IsolateCtor`, or `IsolateHolder::Dispose` in one capture):
 
 | V8 job on the posting thread | Where | Waits in | Off by |
 |---|---|---|---|
 | wasm code GC: `WasmEngine::TriggerGC` | pool worker, 2026-12-06 ×2 (#597) | `DeleteCompileJobsOnIsolate`, the engine's mutex it holds | `--no-wasm-code-gc` |
 | async wasm compile: `AsyncCompileJob::DecodeModule` → `StartForegroundTask` | pool worker and bare isolated-vm, default flags, 2026-12-16 (#740) | `~AsyncCompileJob` → `CancelAndWait`, its own task | `--wasm-num-compilation-tasks=0` |
-| concurrent Sparkplug: `IncrementalMarkingJob::ScheduleTask` | pool worker, only under #595's stress flags, 2026-12-16 | `~ConcurrentBaselineCompiler` → `JobHandle::Cancel` | `--no-concurrent-sparkplug` |
+| concurrent Sparkplug: `IncrementalMarkingJob::ScheduleTask` | pool worker, only under #595's stress flags, 2026-12-16 | `~BaselineBatchCompiler` → `DefaultJobHandle::Cancel` | `--no-concurrent-sparkplug` |
 
 Rates, async wasm row: soak of the exit-differential's wasm cells, 1 worker and 4 of 10 080 calls, the same on `main`
 `339e55efb` and on PR #814's head. A guest that starts 256 invalid `WebAssembly.instantiate` in `'exit'`, 8 calls at

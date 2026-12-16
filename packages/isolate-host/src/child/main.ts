@@ -48,7 +48,7 @@ setFlagsFromString('--no-minor-gc-task');
 // Off: the three posters captured doing so. Set before the first guest isolate reads them.
 setFlagsFromString('--no-wasm-code-gc');
 setFlagsFromString('--no-concurrent-sparkplug');
-// 0: an async wasm compile decodes and validates on its isolate's own thread.
+// 0: an async wasm compile decodes on its isolate's own thread (function validation still joins worker jobs).
 setFlagsFromString('--wasm-num-compilation-tasks=0');
 
 const channel = new Socket({ fd: FRAME_CHANNEL_FD, readable: false, writable: true });

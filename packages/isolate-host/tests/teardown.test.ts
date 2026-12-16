@@ -47,11 +47,16 @@ beforeAll(async () => {
 }, 30_000);
 
 it('creates a concurrent Sparkplug job for the root only', () => {
+  // Positive witness: stderr carried platform job logs from both the root and the guest isolate.
+  expect(bare.match(/MaglevConcurrentDispatcher@/g)).toHaveLength(2);
+  expect(worker.match(/MaglevConcurrentDispatcher@/g)).toHaveLength(2);
   expect(bare.match(/ConcurrentBaselineCompiler@/g)).toHaveLength(2);
   expect(worker.match(/ConcurrentBaselineCompiler@/g)).toHaveLength(1);
 });
 
 it('keeps the async wasm decode off the platform worker threads', () => {
   expect(bare).toContain('StartBackgroundTask@');
+  // Positive witness: stderr carried the guest's wasm compilation logs before the worker exited.
+  expect(worker).toContain('InitCompileJob@');
   expect(worker).not.toContain('StartBackgroundTask@');
 });
