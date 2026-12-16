@@ -222,8 +222,6 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       tlsFresh: 'tls.connect',
       tcpPort: 'net.connect',
       tcpFresh: 'net.connect',
-      idleLookup: 'EIDLETIMEOUT',
-      pendingLookup: 'request timeout',
       legacy: ['http.registry.credentials', refusal('PUT /-/user/org.couchdb.user:fixture')],
       web: ['http.registry.credentials', refusal('POST /-/v1/login')],
       publish: ['http.registry.credentials', refusal('PUT /ms')],
