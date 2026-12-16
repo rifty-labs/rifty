@@ -323,6 +323,8 @@ export const STAGES = {
     'check:file-size',
     'check:install-stamp-writers',
     'check:runtime-adapter-boundary', // ADR-0308
+    // manifest rules, no build: an `unshipped` mark names a docs/backlog unit (a process file)
+    'check:third-party-manifest',
     'refs:check',
   ],
   build: [
@@ -344,8 +346,11 @@ export const STAGES = {
  * Static + build lanes that read no process file (ci-change-scope.mjs `isProcessPath`): strace
  * probe 2026-12-16 of every lane (open/stat/getdents/execve) — these open none, or only list
  * their dirs and judge `.ts`/`.js` names (lint: biome 1.9 has no md/yaml; test-oracles,
- * dir-owner, file-size, arch, sync-sha256-cores, third-party-notices, build:libs). `--process`
- * runs every other lane: one this list does not name runs on a process diff too.
+ * dir-owner, file-size, arch, sync-sha256-cores, third-party-notices, build:libs). A probe sees
+ * today's data only: a read behind a data condition (third-party-notices opens the backlog unit
+ * an `unshipped` mark names, 0 marks that day) is found by reading the lane, and its rule moved
+ * to a lane `--process` runs (check:third-party-manifest). `--process` runs every other lane:
+ * one this list does not name runs on a process diff too.
  */
 export const PROCESS_BLIND = new Set([
   'typecheck',

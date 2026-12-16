@@ -155,6 +155,7 @@ describe('pr:check picks its stage (default: static)', () => {
     expect(names(tasks)).toEqual([
       'check:internal-hosts',
       'test:docs-contract',
+      'check:third-party-manifest',
       'refs:check',
       'backlog:check',
     ]);
@@ -166,6 +167,16 @@ describe('pr:check picks its stage (default: static)', () => {
     for (const lane of PROCESS_BLIND) expect(lanes, lane).toContain(lane);
     expect(names(tasks)).toEqual(lanes.filter((l: string) => !PROCESS_BLIND.has(l)));
     expect(() => planTasks({ process: true, stage: 'static' })).toThrow(/pick one/u);
+  });
+
+  it('the manifest rules run without a build: an `unshipped` mark names a backlog unit, a process file', () => {
+    // a process diff deleting or renaming that unit, or dropping its `status:`, reds them
+    const lane = 'check:third-party-manifest';
+    expect(STAGES.static).toContain(lane);
+    expect(SOURCE_LANES.has(lane)).toBe(false);
+    expect(PROCESS_BLIND.has(lane)).toBe(false);
+    const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'));
+    expect(pkg.scripts[lane]).toBe('node tools/checks/third-party-notices.mjs --manifest');
   });
 
   it('refuses two modes at once', () => {
