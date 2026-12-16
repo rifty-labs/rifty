@@ -1223,7 +1223,7 @@ export async function runNodeFileOracle(
  * rifty counterpart — its frames are deleted, a report header naming it
  * (`node:…:N`, source, caret, blank) is deleted, the `... N lines matching
  * cause stack trace ...` line the frames feed is deleted, and an inspect props
- * opener ` {` on a deleted frame moves to the previous line; nothing else is
+ * opener ` {` or comma on a deleted frame moves to the previous line; nothing else is
  * rewritten (a frameless result keeps its unbracketed header); (2) the trailer
  * names the runtime's own `process.version`.
  */
@@ -1237,7 +1237,7 @@ export function nodeFileExpected(
   if (/^node:\S+:\d+$/u.test(lines[0] ?? '')) lines.splice(0, 4);
   for (const line of lines) {
     if (/^\s+\.\.\. \d+ lines? matching cause stack trace \.\.\.$/u.test(line)) continue;
-    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*\)?( \{|,)?$/u.exec(line);
+    const internal = /^\s+at (?:async )?(?:.* \()?node:[^)\s]*?\)?( \{|,)?$/u.exec(line);
     if (internal === null) kept.push(line);
     // inspect's props opener or list comma on the last frame line moves up a line.
     else if (internal[1] !== undefined) kept.push(`${kept.pop() ?? ''}${internal[1]}`);
