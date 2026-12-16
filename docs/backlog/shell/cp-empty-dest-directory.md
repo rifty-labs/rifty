@@ -25,9 +25,9 @@ holding `d/g="g"`, pre-existing `g="old\n"`, `f="f"`, `l@f`):
 | `cp -rv d ""` | exit 0, stdout `'d/g' -> 'g'\n`, `g="g"` | exit 1 `into itself`, unchanged | exit 1 `NotImplementedError('shell.cp.empty-dest-directory')`, `intents: []`, unchanged |
 | `cp -r . ""` | exit 1 `cp: '.' and '' are the same file`, unchanged | exit 1 `into itself`, unchanged | exit 1 `NotImplementedError('shell.cp.empty-dest-directory')`, `intents: []`, unchanged |
 
-Why a naive `copyNode(fs, src, cwd, st, opts)` fails:
+Original failures of a direct copy into cwd (#765):
 1. Declaring `{ kind: 'copy', sourcePath: src, targetPath: cwd }` hits `EPERM: <mount> is a mount point and cannot be replaced` in `createProjectTerminalNamespace` when cwd is `/home/project` or `/`.
-2. `copyNode` does not enforce `opts.noClobber` per child (`cp -rn d ""` clobbers existing `g`).
+2. The original traversal lacked per-child `-n`. #773 now checks each entry.
 3. `copyNode` with `opts.preserve` calls `chmodSync(cwd, st.mode)`, changing the cwd's mode to `d`'s mode instead of GNU's `preserving permissions for ''` error.
 
 Acceptance target when implemented: per-child intent plan (`joinPath(src, child)` → `joinPath(cwd, child)`), per-child `-n` and `-p` semantics, verified under both bare `Shell` and `createProjectTerminalNamespace` (`/home/project` and `/` mounts); flip the five declared `cp -r … ""` rows in `packages/shell/tests/empty-operand-declared.test.ts` and `packages/workbench/src/workers/empty-operand-namespace.test.ts`.

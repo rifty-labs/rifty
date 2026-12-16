@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, VfsError, joinPath } from '@riftydev/vfs';
+import { type FsStat, VfsError, type VfsMutationIntent, joinPath } from '@riftydev/vfs';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 import {
@@ -9,6 +9,7 @@ import {
   guardOperands,
   lstatOrNull,
   operandVfsError,
+  resolve,
   runEachItem,
   sameEntry,
   strerror,
@@ -86,12 +87,43 @@ interface CopyNode {
   existing: FsStat | null;
 }
 
+function shouldCopy(fs: LinkResolvingFsSync, node: CopyNode, opts: Opts): boolean {
+  const { src, dst, source, targetDisplay, st, existing } = node;
+  if (!existing) return true;
+  if (st.isDirectory && !existing.isDirectory) {
+    throw new CpRefusal(
+      `cannot overwrite non-directory '${targetDisplay}' with directory '${source}'`,
+    );
+  }
+  if (opts.noClobber && !st.isDirectory) {
+    // A dangling destination still diagnoses a write through it.
+    return !st.isSymbolicLink && !!existing.isSymbolicLink && !fs.statSyncOrNull(dst);
+  }
+  if (!sameEntry(fs, src, dst, st, existing, 'cp')) return true;
+  if (opts.noClobber) return false;
+  if (
+    st.isSymbolicLink &&
+    existing.isSymbolicLink &&
+    parentEntry(fs, src, source) !== parentEntry(fs, dst, targetDisplay)
+  )
+    return false;
+  throw new CpRefusal(`'${source}' and '${targetDisplay}' are the same file`);
+}
+
+function childNames(fs: LinkResolvingFsSync, src: string): string[] {
+  return fs
+    .readdirSync(src)
+    .map((d) => d.name)
+    .sort();
+}
+
 /** Keep traversal synchronous inside the guard. A child refusal leaves siblings eligible. */
 function copyNode(
   fs: LinkResolvingFsSync,
   node: CopyNode,
   opts: Opts,
   stderr: { write(s: string): void },
+  names?: string[],
 ): number {
   const { src, dst, st, existing, source, targetDisplay } = node;
   const times = (set: (atime: number, mtime: number) => void): void => {
@@ -107,11 +139,6 @@ function copyNode(
     return 0;
   }
   if (st.isDirectory) {
-    if (existing && !existing.isDirectory) {
-      throw new CpRefusal(
-        `cannot overwrite non-directory '${targetDisplay}' with directory '${source}'`,
-      );
-    }
     const real = fs.realpathSync(src);
     const into = fs.canonical(dst, true);
     if (real === '/' || into === real || into.startsWith(`${real}/`)) {
@@ -119,14 +146,10 @@ function copyNode(
     }
     if (!existing) {
       const mode = st.mode === undefined || opts.preserve ? st.mode : st.mode & ~SHELL_UMASK;
-      fs.mkdirSync(dst, { mode });
+      fs.mkdirSync(into, { mode });
     }
-    const names = fs
-      .readdirSync(src)
-      .map((d) => d.name)
-      .sort();
     let exit = 0;
-    for (const name of names) {
+    for (const name of names ?? childNames(fs, real)) {
       try {
         // Join only onto walked directories. Lexical collapse of link/.. can leave the tree.
         const childPath = joinPath(real, name);
@@ -139,17 +162,15 @@ function copyNode(
           st: fs.lstatSync(childPath),
           existing: lstatOrNull(fs, targetPath),
         };
-        if (sameEntry(fs, child.src, child.dst, child.st, child.existing, 'cp')) {
-          throw new CpRefusal(`'${child.source}' and '${child.targetDisplay}' are the same file`);
-        }
+        if (!shouldCopy(fs, child, opts)) continue;
         if (copyNode(fs, child, opts, stderr) !== 0) exit = 1;
       } catch (error) {
         reportCopyError(error, stderr);
         exit = 1;
       }
     }
-    if (opts.preserve && st.mode !== undefined) fs.chmodSync(dst, st.mode);
-    times((a, m) => fs.utimes(dst, a, m));
+    if (opts.preserve && st.mode !== undefined) fs.chmodSync(into, st.mode);
+    times((a, m) => fs.utimes(into, a, m));
     return exit;
   }
   if (existing?.isDirectory) {
@@ -176,7 +197,7 @@ function copyNode(
  * Exit 0 on success; 1 on any VfsError or usage error (GNU-faithful: `&&`/`||`
  * branch on this). Multi-source form requires DIR to be an existing directory;
  * each source lands at DIR/basename(src). Unsupported flags throw
- * NotImplementedError (no silent no-op). `-n` skips an existing dst (exit 0).
+ * NotImplementedError (no silent no-op). `-n` skips existing files, merging directories.
  */
 export const cp: ShellCommand = async (args, ctx) => {
   const { opts, operands } = parse(args);
@@ -196,7 +217,7 @@ export const cp: ShellCommand = async (args, ctx) => {
     return 1;
   }
 
-  const planOne = (item: (typeof copies)[number]): CopyNode | null => {
+  const planOne = (item: ReturnType<typeof copies.item>): CopyNode | null => {
     const { source, sourcePath: src, targetPath: dst, targetDisplay } = item;
     if (src instanceof VfsError) throw new CpRefusal(`cannot stat '': ${strerror(src)}`);
     let st: FsStat;
@@ -222,35 +243,38 @@ export const cp: ShellCommand = async (args, ctx) => {
       }
       throw new CpRefusal(`cannot create regular file '': ${strerror(dst)}`);
     }
-    const existing = lstatOrNull(fs, dst);
-    if (opts.noClobber && existing) {
-      const dangling = !st.isSymbolicLink && existing.isSymbolicLink && !fs.statSyncOrNull(dst);
-      if (!dangling) return null;
-    }
-    if (sameEntry(fs, src, dst, st, existing, 'cp')) {
-      if (
-        st.isSymbolicLink &&
-        existing?.isSymbolicLink &&
-        parentEntry(fs, src, source) !== parentEntry(fs, dst, targetDisplay)
-      )
-        return null;
-      throw new CpRefusal(`'${source}' and '${targetDisplay}' are the same file`);
-    }
-    return { src, dst, source, targetDisplay, st, existing };
+    const node = { src, dst, source, targetDisplay, st, existing: lstatOrNull(fs, dst) };
+    return shouldCopy(fs, node, opts) ? node : null;
   };
 
   const guardError = operandVfsError('cp', ctx.stderr);
   return runEachItem(
-    copies,
-    (item) => {
+    copies.sources,
+    (source) => {
+      const item = copies.item(source);
       const pre = planOne(item);
       if (!pre) return 0;
-      const intent = { kind: 'copy' as const, sourcePath: pre.src, targetPath: pre.dst };
-      return guardOperands(ctx.mutationGuard, [intent], () => {
-        const entry = ctx.mutationGuard ? planOne(item) : pre;
-        if (!entry) return 0;
+      // A contents merge keeps the target directory (possibly a Workbench mount).
+      // Use the same top-level names for this batch and traversal, even across a guard wait.
+      const contents = (item.name === '.' || item.name === '..') && pre.existing?.isDirectory;
+      const names = contents && ctx.mutationGuard ? childNames(fs, pre.src) : undefined;
+      const intents: VfsMutationIntent[] = names
+        ? names.map((name) => ({
+            kind: 'copy',
+            sourcePath: resolve(pre.src, name),
+            targetPath: resolve(pre.dst, name),
+          }))
+        : [{ kind: 'copy', sourcePath: pre.src, targetPath: pre.dst }];
+      if (names && opts.preserve) {
+        if (pre.st.mode !== undefined) intents.push({ kind: 'chmod', path: pre.dst });
+        if (pre.st.mtime !== undefined) intents.push({ kind: 'utimes', path: pre.dst });
+      }
+      return guardOperands(ctx.mutationGuard, intents, () => {
         try {
-          const exit = copyNode(fs, entry, opts, ctx.stderr);
+          const entry = intents.length && ctx.mutationGuard ? planOne(item) : pre;
+          if (!entry) return 0;
+          if (names && !entry.existing) throw new VfsError('ENOENT', entry.dst);
+          const exit = copyNode(fs, entry, opts, ctx.stderr, names);
           if (exit === 0 && opts.verbose) ctx.stdout.write(`'${entry.src}' -> '${entry.dst}'\n`);
           return exit;
         } catch (error) {

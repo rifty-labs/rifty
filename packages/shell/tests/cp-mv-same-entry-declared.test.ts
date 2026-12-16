@@ -1076,6 +1076,47 @@ async function runWithIntentCoverage(
   };
 }
 
+describe('mv keeps its working directory across directory replacements and renames', () => {
+  const spec: CustomTreeSpec = {
+    p: ['l', 'e/a'],
+    e: ['d', 0o755],
+    'e/a': ['d', 0o755],
+    'e/f': ['f', 'keep', 0o644],
+    a: ['d', 0o755],
+    'a/f': ['f', 'new', 0o644],
+    h: ['f', 'H', 0o644],
+    dest: ['d', 0o755],
+  };
+  for (const command of [
+    'cd p && mv ../../a f ..',
+    'cd p && mv ../../a ./f ../../h ..',
+    'cd p && mv ../../a ../f ..',
+    'cd e/a && mv ../../a f ..',
+  ]) {
+    it(command, async () => {
+      const { row, batches, undeclaredMutations } = await runWithIntentCoverage(
+        command,
+        seedCustom(spec),
+      );
+      expect(row).toEqual(runLinuxCustom(command, spec));
+      expect(batches.flat()).toHaveLength(command.includes('../../h') ? 2 : 1);
+      expect(undeclaredMutations).toEqual([]);
+    });
+  }
+  for (const command of ['cd p && mv ../a f ../../dest', 'cd p && mv ../../e f ../../dest']) {
+    it(command, async () => {
+      const tree: CustomTreeSpec = { ...spec, 'e/a/f': ['f', 'F', 0o644] };
+      const { row, batches, undeclaredMutations } = await runWithIntentCoverage(
+        command,
+        seedCustom(tree),
+      );
+      expect(row).toEqual(runLinuxCustom(command, tree));
+      expect(batches.flat()).toHaveLength(2);
+      expect(undeclaredMutations).toEqual([]);
+    });
+  }
+});
+
 describe('a final dot keeps its meaning after cd through a link', () => {
   const spec: CustomTreeSpec = {
     a: ['d', 0o755],
@@ -1357,6 +1398,27 @@ describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned ag
     ld: ['l', 'd'],
   };
 
+  for (const command of ['cp -rn d D', 'cp -rn d/. D/d/', 'cp -rn d f']) {
+    it(`${command} merges only missing entries and checks directory conflicts`, async () => {
+      const spec: CustomTreeSpec = {
+        ...PLAN_GAP_SPEC,
+        'd/sub': ['d', 0o755],
+        'd/sub/g': ['f', 'new', 0o644],
+        'd/sub/h': ['f', 'H', 0o644],
+        'D/d/sub': ['d', 0o755],
+        'D/d/sub/g': ['l', '../../../g'],
+      };
+      const gnu = runLinuxCustom(command, spec);
+      const { row, undeclaredMutations } = await runWithIntentCoverage(command, seedCustom(spec));
+      // GNU 9.4's -n portability warning is declared in shell/cp-mv-diagnostics-name-operand.
+      const warning =
+        'cp: warning: behavior of -n is non-portable and may change in future; use --update=none instead\n';
+      expect(gnu.stderr.startsWith(warning)).toBe(true);
+      expect(row).toEqual({ ...gnu, stderr: gnu.stderr.slice(warning.length) });
+      expect(undeclaredMutations).toEqual([]);
+    });
+  }
+
   const PLAN_DECLARED: ReadonlyArray<{
     readonly command: string;
     readonly dataLoss: boolean;
@@ -1410,30 +1472,6 @@ describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned ag
         stdout: '',
         stderr: '',
         tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/f[600]="old" D/l@../g d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ e/a[644]="da" f[640]="f" g[644]="g" l@f ld@d',
-      },
-    },
-    {
-      command: 'cp -rn d D',
-      dataLoss: false,
-      owner: 'shell/cp-mv-per-operand-plan',
-      why: 'GNU merges missing children into existing destination directory D/d under -rn; rifty skips the directory operand whole',
-      row: {
-        exit: 0,
-        stdout: '',
-        stderr: '',
-        tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/f[600]="old" D/l@../g d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ f[640]="f" g[644]="g" l@f ld@d',
-      },
-    },
-    {
-      command: 'cp -rn d f',
-      dataLoss: false,
-      owner: 'shell/cp-mv-per-operand-plan',
-      why: 'GNU refuses directory-over-non-directory even under -rn (exit 1); rifty skips with exit 0',
-      row: {
-        exit: 0,
-        stdout: '',
-        stderr: '',
-        tree: 'D[755]/ D/d[755]/ D/d/a[644]="old-a" D/f[600]="old" D/l@../g d[750]/ d/a[644]="da" d/b[644]="db" e[755]/ f[640]="f" g[644]="g" l@f ld@d',
       },
     },
   ];
@@ -1517,6 +1555,29 @@ describe('multi-operand continuation on refusal: first, middle, and last (live G
 });
 
 describe('fault: -n re-evaluates inside apply after async mutationGuard wait', () => {
+  it('cp -rn merges missing children but keeps a link created during the guard wait', async () => {
+    const fs = seedCustom({
+      d: ['d', 0o755],
+      'd/a': ['f', 'A', 0o644],
+      'd/z': ['f', 'Z', 0o644],
+      e: ['d', 0o755],
+      keep: ['f', 'K', 0o644],
+    });
+    const result = await new Shell({
+      cwd: '/t',
+      fileSystem: fs,
+      mutationGuard: async (_intents, apply) => {
+        await Promise.resolve();
+        fs.symlinkSync('../keep', '/t/e/a');
+        return apply();
+      },
+    }).run('cp -rn d/. e');
+    expect(result.exitCode).toBe(0);
+    expect(fs.readlinkSync('/t/e/a')).toBe('../keep');
+    expect(dec.decode(fs.readFileBytesSync('/t/keep'))).toBe('K');
+    expect(dec.decode(fs.readFileBytesSync('/t/e/z'))).toBe('Z');
+  });
+
   for (const [command, expectedExit, targetPath] of [
     ['cp -n f g', 0, '/t/g'],
     ['cp -rn f g', 0, '/t/g'],

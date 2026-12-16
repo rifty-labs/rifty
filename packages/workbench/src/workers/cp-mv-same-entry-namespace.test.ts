@@ -221,6 +221,74 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
       });
     }
 
+    for (const flags of ['-r', '-rp']) {
+      it(`[${mount}] cp ${flags} src/. . merges children without replacing the mount`, async () => {
+        const fs = new MemoryFsSync();
+        fs.mkdirSync(`${OWNER_ROOT}/src/sub`, { recursive: true });
+        fs.writeFileSync(`${OWNER_ROOT}/src/f`, enc.encode('F'));
+        fs.writeFileSync(`${OWNER_ROOT}/src/sub/g`, enc.encode('G'));
+        fs.utimes(`${OWNER_ROOT}/src`, 1000, 1000);
+        const batches: VfsMutationIntent[][] = [];
+        const ns = createProjectTerminalNamespace({
+          layout: createGuestLayout(mount, OWNER_ROOT),
+          fileSystem: fs,
+          mutationGuard: (intents, apply) => {
+            batches.push([...intents]);
+            return apply();
+          },
+        });
+        const result = await new Shell({
+          cwd: mount,
+          fileSystem: ns.fileSystem,
+          mutationGuard: ns.mutationGuard,
+        }).run(`cp ${flags} src/. .`);
+        // The virtual ancestor of /tmp and /home/rifty rejects metadata changes.
+        const virtualMetadata = mount === '/' && flags === '-rp';
+        expect([result.exitCode, result.stderr]).toEqual(
+          virtualMetadata ? [1, 'cp: Permission denied\n'] : [0, ''],
+        );
+        expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/f`))).toBe('F');
+        expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/sub/g`))).toBe('G');
+        const intents: VfsMutationIntent[] = ['f', 'sub'].map((name) => ({
+          kind: 'copy',
+          sourcePath: `${OWNER_ROOT}/src/${name}`,
+          targetPath: `${OWNER_ROOT}/${name}`,
+        }));
+        if (flags === '-rp' && !virtualMetadata) {
+          intents.push({ kind: 'chmod', path: OWNER_ROOT }, { kind: 'utimes', path: OWNER_ROOT });
+          expect(fs.statSync(OWNER_ROOT).mtime).toBe(1000);
+        }
+        expect(batches).toEqual([intents]);
+      });
+    }
+
+    it(`[${mount}] cp continues after the first destination becomes the source during admission`, async () => {
+      const fs = new MemoryFsSync();
+      fs.mkdirSync(`${OWNER_ROOT}/e`, { recursive: true });
+      fs.writeFileSync(`${OWNER_ROOT}/f`, enc.encode('F'));
+      fs.writeFileSync(`${OWNER_ROOT}/g`, enc.encode('G'));
+      let calls = 0;
+      const ns = createProjectTerminalNamespace({
+        layout: createGuestLayout(mount, OWNER_ROOT),
+        fileSystem: fs,
+        mutationGuard: async (_intents, apply) => {
+          await Promise.resolve();
+          if (++calls === 1) fs.symlinkSync('../f', `${OWNER_ROOT}/e/f`);
+          return apply();
+        },
+      });
+      const result = await new Shell({
+        cwd: mount,
+        fileSystem: ns.fileSystem,
+        mutationGuard: ns.mutationGuard,
+      }).run('cp f g e');
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toBe("cp: 'f' and 'e/f' are the same file\n");
+      expect(fs.readlinkSync(`${OWNER_ROOT}/e/f`)).toBe('../f');
+      expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/e/g`))).toBe('G');
+      expect(calls).toBe(2);
+    });
+
     it(`[${mount}] sequential cp -r symlink retarget declares both owner intents`, async () => {
       const fs = new MemoryFsSync();
       for (const d of ['src1', 'dest', 'a', 'b'])

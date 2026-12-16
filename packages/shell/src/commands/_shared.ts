@@ -159,16 +159,17 @@ export function transferOperands(
       ? fs.realpathSync(target)
       : null;
   if (operands.length > 2 && dir === null) return null;
-  return operands.slice(0, -1).map((source) => {
+  const item = (source: string, cwd = base) => {
     // GNU cp copies the contents of . and .. into DIR. mv retains the final name.
-    const asked = source === '' ? null : askedPath(source, base);
+    const asked = source === '' ? null : askedPath(source, cwd);
     const sourcePath = asked?.entry ?? new VfsError('ENOENT', source);
     const name = asked?.name;
     const leaf = command === 'cp' && name === '..' ? '.' : name;
     const targetPath = dir !== null && leaf ? resolve(dir, leaf) : (dir ?? target);
     const targetDisplay = dir !== null && leaf ? childName(dest, leaf) : dest;
     return { source, sourcePath, targetPath, targetDisplay, name };
-  });
+  };
+  return { base, sources: operands.slice(0, -1), item };
 }
 
 /** Run each item in order; `onError` reports item-scoped errors (rethrows all else) and continues. */

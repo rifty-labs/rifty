@@ -3,7 +3,7 @@ area: shell
 status: draft
 title: Extend cp/mv per-operand planOne to cover all refusal reasons so refused operands declare zero mutation intents
 created: 2026-12-11
-why: "121 of 188 original probe cells declared mutation intents without changing the tree. After #773, into-subtree, kind-mismatch, dangling-destination and Workbench mount-point refusals still declare intents."
+why: "121 of 188 original probe cells declared mutation intents without changing the tree. After #773, into-subtree, kind-mismatch and dangling-destination refusals still declare intents."
 sources: [packages/shell/tests/cp-mv-same-entry-declared.test.ts, packages/workbench/src/workers/cp-mv-same-entry-namespace.test.ts, docs/public/compat/shell.md]
 code: [packages/shell/src/commands/cp.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/rm.ts]
 ---
@@ -33,18 +33,6 @@ multi-source `mv` loses the earlier source's bytes or symlink target:
   - GNU: exit `1`, stderr `cp: will not overwrite just-created 'e/a' with 'ld/a'`, `e/a[644]="da"`.
   - Rifty (`main` and head): exit `0`, stderr `""`, `e/a[644]="da"`.
 
-### `cp -rn` directory merge and kind-mismatch gaps (pre-existing on `main`)
-
-`cp.ts` checks `-n` on the top-level operand before recursing or checking directory-vs-non-directory
-kind mismatch:
-
-- **`cp -rn d D`** (where `D/d` already exists with `D/d/a="old-a"` and `d` has `a="da"`, `b="db"`):
-  - GNU: exit `0` (plus `-n` deprecation warning), `D/d/a[644]="old-a"` kept, **`D/d/b[644]="db"` copied**.
-  - Rifty (`main` and head): exit `0`, stderr `""`, skips `d` whole (`D/d/b` absent).
-- **`cp -rn d f`** (directory onto existing regular file):
-  - GNU: exit `1`, stderr `cp: cannot overwrite non-directory 'f' with directory 'd'` (plus `-n` warning), tree unchanged.
-  - Rifty (`main` and head): exit `0`, stderr `""`, tree unchanged.
-
 ## Context
 
 Observed live during `t3/shell-cp-mv-same-entry` against `main` (`a1adfb9df`, bash 5.2.21,
@@ -73,12 +61,13 @@ directory-without-`-r` decisions into it (closing those cells plus `[/] cp -r . 
    - `mv`: `mv d d`, `mv d d/`, `mv d ./d`, `mv d ../t/d`, `mv d p/d`, `mv -n d d`, `mv -v d d`,
      `mv d ld`, `mv d d/sub`, `mv d d/sub/new`, `mv -n d d/sub`, `mv -v d d/sub`, `mv d lsub`,
      `mv d lsub/new`, `mv d f d/sub` (multi-source: declares intent for refused `d` alongside `f`).
-2. **Kind mismatch, `ELOOP`, & dangling destination**: `cp -n f dangling`, `cp -rn f dangling`,
-   `cp f dangling`, `cp -r d loop` (`ELOOP`), `cp` overwriting a directory with a non-directory or
-   non-directory with a directory, `mv` onto a non-empty directory or kind mismatch.
-3. **Workbench mount points**: a copy aimed at the project mount itself can be refused
-   by `projectIntent` before apply. Check `cp -r src/. .` with cwd at the mount, including
-   per-child admission and metadata. Final dot moves now refuse before the guard.
+2. **Kind mismatch and dangling destination**. Examples include `cp -n f dangling`,
+   `cp -rn f dangling`, `cp f dangling`, a file overwriting a directory and `mv` onto
+   a non-empty directory.
+3. **Workbench metadata**. `cp -rp src/. .` at the virtual root copies the children
+   then exits 1. The namespace forbids changing metadata on a mount ancestor.
+   Pinned for both project layouts in `cp-mv-same-entry-namespace.test.ts`.
+   For contents merges, a child intent can name a subsequently skipped or refused entry.
 
 ### Declared `cp -r` into-subtree cells owned here (25 cells) & open fork
 
