@@ -57,6 +57,8 @@ A fork can already have a kernel outcome when its parent aborts from
 PR #803 emit `ABORT_ERR` and set `killed`. Node reported SIGTERM in both
 runs. The same-realm child kept exit 0 on main and PR #803.
 
+PR #803 `cdccde0d3`, in-process `spawn('/bin/sh', ['-c', 'echo hello'], {signal})` with unread stdout: unlike Node 24.16.0 and main `650a7269c`, the child retained the signal and its 1 MiB abort reason until drain and close (12/12 with `--expose-gc`, none retained after each close).
+
 Other root listener differences on main `650a7269c` and PR #803, in-process.
 
 - Abort a fork with no error listener or a throwing one inside an exit hook.
