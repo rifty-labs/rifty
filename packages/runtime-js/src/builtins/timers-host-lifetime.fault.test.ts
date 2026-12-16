@@ -51,3 +51,26 @@ it.each(programs)(
   },
   30_000,
 );
+
+it('retirement cancels scheduled turns despite a changed destroyed flag and array intrinsics', () => {
+  const source = `
+    import { setTimeout, captureTimerBoundary, clearTimersSince, onTimerScopeDispose } from ${JSON.stringify(implementation)};
+    const boundary = captureTimerBoundary();
+    const h = setTimeout(() => console.log('stale'), 15);
+    onTimerScopeDispose(h, () => console.log('disposed'));
+    h._destroyed = true;
+    const { filter, [Symbol.iterator]: iterator } = Array.prototype;
+    try {
+      Array.prototype.filter = Array.prototype[Symbol.iterator] = () => { throw Error('array'); };
+      clearTimersSince(boundary);
+    } finally {
+      Array.prototype.filter = filter;
+      Array.prototype[Symbol.iterator] = iterator;
+    }`;
+  const result = execFileSync(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '--eval', source],
+    { encoding: 'utf8', timeout: 10_000 },
+  );
+  expect(result).toBe('disposed\n');
+}, 30_000);

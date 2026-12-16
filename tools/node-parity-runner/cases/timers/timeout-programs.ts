@@ -68,6 +68,108 @@ const cases: Record<string, string> = {
     Number(h);
     clearTimeout(h);
     show();`,
+  'throwing-accessor': `
+    process.on('uncaughtException', e => out(e.message, h._destroyed, h.hasRef()));
+    const h = setTimeout(() => {}, 1);
+    Object.defineProperty(h, '_onTimeout', { get() { throw Error('getter'); } });`,
+  'failed-rearm': `
+    process.on('uncaughtException', e => out(e.name, h._destroyed, h.hasRef()));
+    const h = setInterval(() => { h._repeat = Symbol(); }, 1);`,
+  'refresh-coercion': `
+    let n = 0;
+    const h = setTimeout(() => out('fired'), 10);
+    h._idleTimeout = { valueOf() { if (++n > 2) throw Error('third'); return 5; } };
+    h.refresh();
+    out(n);`,
+  'same-delay': `
+    let n = 0;
+    const h = setInterval(() => {
+      out(++n);
+      if (n === 1) {
+        const until = Date.now() + 35;
+        while (Date.now() < until) {}
+        setTimeout(() => clearInterval(h), 20);
+      }
+    }, 20);`,
+  'clamped-order': `
+    setTimeout(() => out('one'), 1);
+    setTimeout(() => out('zero'), 0);
+    setTimeout(() => out('refresh'), 0).refresh();
+    setTimeout(() => out('omitted'));`,
+  proxy: `
+    const h = setTimeout(() => out('unexpected'), 15);
+    const p = new Proxy(h, {});
+    out(p.unref() === p, p.ref() === p, p.refresh() === p, +p === +h);
+    clearTimeout(p);
+    out(h._destroyed, h._idleTimeout);
+    const i = setInterval(() => out('unexpected'), 15);
+    new Proxy(i, {})[Symbol.dispose]();
+    out(i._destroyed);`,
+  'inspect-console': `
+    const { inspect, format } = require('node:util');
+    const a = setTimeout(async function work() {}, 1000);
+    const b = setTimeout(() => {}, 1000, 'other-arg');
+    const text = inspect(a);
+    out(format(a) === text, !inspect({ a }).includes('other-arg'));
+    for (const key of Reflect.ownKeys(a)) {
+      if (key === '_idleStart' || /^Symbol\\((asyncId|triggerId)\\)$/.test(String(key)))
+        Object.defineProperty(a, key, { enumerable: false });
+    }
+    console.log(a);
+    clearTimeout(a);
+    clearTimeout(b);`,
+  'inspect-primordials': `
+    const { inspect } = require('node:util');
+    const h = setTimeout(() => {}, 1000);
+    const expected = inspect(h);
+    const ownKeys = Reflect.ownKeys, iterator = Array.prototype[Symbol.iterator];
+    let actual;
+    try {
+      Reflect.ownKeys = () => [];
+      Array.prototype[Symbol.iterator] = function* () {};
+      actual = inspect(h);
+    } finally {
+      Reflect.ownKeys = ownKeys;
+      Array.prototype[Symbol.iterator] = iterator;
+    }
+    out(actual === expected);
+    clearTimeout(h);`,
+  shape: `
+    const h = setTimeout(() => {}, 1000);
+    const proto = Object.getPrototypeOf(h);
+    out(h.constructor.name, h instanceof h.constructor, Reflect.ownKeys(h).map(String));
+    out(Reflect.ownKeys(proto).map(String), Object.keys(proto), Reflect.ownKeys(h.constructor).map(String));
+    const other = { _onTimeout() {} };
+    out(h.close.call(other) === other, other);
+    clearTimeout(h);`,
+  validate: `
+    for (const f of [setTimeout, setInterval]) {
+      for (const args of [[5, 1n], [5, 1], [undefined]]) {
+        try { f(...args); } catch (e) { out(e.name, e.code, e.message); }
+      }
+    }`,
+  'refresh-number': `
+    const original = Number;
+    const h = setTimeout(() => out('fired'), 5);
+    try { globalThis.Number = () => 0; h.refresh(); } finally { globalThis.Number = original; }
+    setTimeout(() => out('end'), 20);`,
+  constructor: `
+    const h = setTimeout(() => {}, 1000);
+    const t = new h.constructor(() => out('fired'), 5, undefined, false, false);
+    out(h.constructor.length, t.hasRef(), t._idleTimeout, t._idleStart, t._idleNext === t);
+    t.ref().refresh();
+    clearTimeout(h);`,
+  'destroyed-flag': `
+    const a = setTimeout(() => out('fired'), 5);
+    a._destroyed = true;
+    const b = setTimeout(() => out('refreshed'), 10);
+    b._destroyed = true;
+    b.refresh();
+    const c = setTimeout(() => out('unexpected'), 15);
+    clearTimeout(c);
+    c.unref();
+    c._destroyed = false;
+    out(c.ref().hasRef());`,
   pending: `
     let stamp;
     setTimeout(() => {
