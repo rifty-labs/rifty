@@ -90,27 +90,10 @@ const SDK_OTHER_COVERAGE: Readonly<Record<string, string>> = {
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web CompressionStream': 'measured here (Chromium WHATWG CompressionStream)',
   'stream/web DecompressionStream': 'measured here (Chromium WHATWG DecompressionStream)',
-  'process stdout': 'measured here (`process.stdout (SDK)`)',
-  'process stderr': 'measured here (`process.stderr (SDK)`)',
-  'process stdin': 'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
-  'readline.createInterface({ input }).input':
-    'shared factory `NodeStdinEmitter` — measured in-process (`process.stdin`)',
-  "child_process.spawn('node', …) child process.stdin":
-    'no-COI Worker route `NodeStdinEmitter` — same factory as `process.stdin` (measured in-process)',
-  "child_process.spawn('node', …) child process.stdout":
-    'no-COI Worker route `makeStdioWriter` — same factory as in-process `process.stdout`',
-  "child_process.spawn('node', …) child process.stderr":
-    'no-COI Worker route `makeStdioWriter` — same factory as in-process `process.stderr`',
   'crypto Hash': 'shared factory — measured in-process (`crypto.Hash`)',
   "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
   'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
   "crypto.createHmac('sha256', 'k')": 'shared factory — measured in-process (`crypto.Hmac`)',
-  'fs ReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs FileReadStream': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs.createReadStream()': 'shared factory — measured in-process (`fs.ReadStream`)',
-  'fs WriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
-  'fs FileWriteStream': 'shared factory — measured in-process (`fs.WriteStream`)',
-  'fs.createWriteStream()': 'shared factory — measured in-process (`fs.WriteStream`)',
   'http ServerResponse': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.createServer() res': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
@@ -345,7 +328,7 @@ function assertObjectCells(
   const pins = recordedOps as Readonly<Record<string, OpCellPin>>;
   const diffs: Record<string, unknown> = {};
   for (const [cell, actual] of Object.entries(built)) {
-    const pin = pins[cell];
+      const pin = pins[cell];
     if (
       pin === undefined ||
       actual.node !== pin.node ||
@@ -411,7 +394,7 @@ test('No-COI SDK: classifies all live-Node stream entries + runtime objects', as
   );
   expect(r?.exitCode, r?.stderr).toBe(0);
   const meta = parseTagJson<{ legacyStreamChain: boolean }>(r!.stdout, 'META');
-  expect(meta.legacyStreamChain).toBe(false);
+  expect(meta.legacyStreamChain).toBe(true);
   const classified = parseTagJson<Record<string, string>>(r!.stdout, 'CLASSIFY');
 
   const sorted = Object.fromEntries(

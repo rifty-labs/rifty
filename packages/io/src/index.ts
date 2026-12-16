@@ -98,7 +98,8 @@ export {
   type DuplexOptions,
   type DuplexFromWebOptions,
   type TransformOptions,
-} from './streams/index.ts';
+  createHostStreams, selectRootStreams, streamSubclass,
+} from './streams/host.ts';
 export {
   admitPool,
   admitTask,

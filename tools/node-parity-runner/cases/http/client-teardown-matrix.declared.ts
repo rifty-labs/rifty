@@ -26,19 +26,6 @@ function cells(
   );
 }
 
-/** Node's log with `pipeline-cb` moved to just before `at(rest, cb)`: `rest` without it, `cb` its index in Node's. */
-function cbBefore(
-  at: (rest: string[], cb: number) => number,
-): (node: string, id: string) => string {
-  return events((list) => {
-    const cb = list.findIndex((e) => e.startsWith('pipeline-cb'));
-    const rest = list.filter((_, i) => i !== cb);
-    rest.splice(at(rest, cb), 0, list[cb] as string);
-    return rest;
-  });
-}
-const CLOSES = ['w:close', 'res:close'];
-
 /** A log `<events> | <state>` (a late row: events only): `edit` changes the events; `state`, if given, replaces the state. */
 function events(
   edit: (list: string[], id: string) => string[],
@@ -51,29 +38,6 @@ function events(
   };
 }
 
-const PIPELINE_WHY =
-  '`stream.pipeline` calls back at the first error or at the end; Node after every stream closed (backlog runtime-js/stream-core-node-sources)';
-/** `w` fails its first write: the callback at once. */
-const PIPELINE_ORDER: Declared = {
-  why: PIPELINE_WHY,
-  rifty: cbBefore((list) => list.indexOf('ACT') + 1),
-};
-/** `w` fails 30 ms in: the callback at its error, before `w` closes. */
-const PIPELINE_LATE_FAIL: Declared = {
-  why: PIPELINE_WHY,
-  rifty: cbBefore((list) => list.indexOf('w:close')),
-};
-/** `w` takes every chunk: the callback at the end or at the response's error (inside its emit), before the closes. */
-const PIPELINE_OK: Declared = {
-  why: PIPELINE_WHY,
-  rifty: cbBefore((rest, cb) => {
-    let i = cb;
-    while (i > 0 && CLOSES.includes(rest[i - 1] as string)) i--;
-    // The response's error reaches the pipeline before a listener added after it (the cell's END one).
-    if (rest[i - 1]?.startsWith('UNCAUGHT res:error')) i--;
-    return i;
-  }),
-};
 const POOLED_SOCKET: Declared = {
   why: "a socket freed to the keep-alive pool never closes: the host fetch pools the connection out of sight (Node: the pooled socket's 'close' when the server ends it, or when the agent's idle timeout — the server's Keep-Alive hint less 1 s, else 5 s — destroys it)",
   rifty: events((list) => list.filter((e) => e !== 'socket:close')),
@@ -126,30 +90,12 @@ const BODY_IN_HEADER_READ: Declared = {
     ];
   }),
 };
-const END_AFTER_DESTROY: Declared = {
-  why: "a destroyed response whose body is buffered: Node's Readable still emits 'end' while its `_destroy` is pending (the request's destroy resumed it); rifty's hand-written Readable does not (backlog runtime-js/stream-core-node-sources)",
-  rifty: events((list) => list.filter((e) => e !== 'res:end')),
-};
-
 function declare(ids: string[], declared: Declared): [string, Declared][] {
   return ids.map((id) => [id, declared]);
 }
 
 export const DECLARED: ReadonlyMap<string, Declared> = new Map<string, Declared>([
-  ...declare(cells('egress', 'mid-body', 'pipeline', ['keep-alive', 'close']), PIPELINE_ORDER),
-  ...declare(cells('loopback', 'mid-body', 'pipeline', ['keep-alive', 'close']), PIPELINE_ORDER),
   ...(['egress', 'loopback'] as const).flatMap((route) => [
-    ...(['at-response', 'mid-body'] as const).flatMap((stage) =>
-      declare(
-        cells(route, stage, 'pipeline→late-fail', ['keep-alive', 'close']),
-        PIPELINE_LATE_FAIL,
-      ),
-    ),
-    ...declare(cells(route, 'at-response', 'pipeline→ok', ['keep-alive', 'close']), PIPELINE_OK),
-    ...declare(
-      cells(route, 'mid-body', 'pipeline→ok', ['keep-alive', 'close']).map((id) => id + LATE),
-      PIPELINE_OK,
-    ),
     // The cells right after a keep-alive cell: in Node they take its freed socket.
     ...declare(cells(route, 'socket-tick', 'req.end(cb)', ['keep-alive'], ['/body']), FRESH_SOCKET),
     ...declare(cells(route, 'socket-tick', 'req.end(cb)', ['close']), FRESH_SOCKET),
@@ -169,14 +115,4 @@ export const DECLARED: ReadonlyMap<string, Declared> = new Map<string, Declared>
   ...['req.destroy()', 'req.destroy(err)', 'req.abort()', 'signal', 'req.destroy()+res.destroy()']
     .flatMap((action) => cells('egress', 'at-response', action, ['keep-alive', 'close']))
     .map((id): [string, Declared] => [id, BODY_IN_HEADER_READ]),
-  ...declare(
-    cells('loopback', 'at-response', 'req.destroy()+res.destroy()', ['keep-alive', 'close']),
-    END_AFTER_DESTROY,
-  ),
-  ...(['egress', 'loopback'] as const).flatMap((route) =>
-    declare(
-      cells(route, 'unread', 'req.destroy()+res.destroy()', ['keep-alive']),
-      END_AFTER_DESTROY,
-    ),
-  ),
 ]);

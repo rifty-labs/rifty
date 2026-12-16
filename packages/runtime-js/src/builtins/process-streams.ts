@@ -1,0 +1,57 @@
+import { createHostStreams, installAbortSignalPatch, registerBuiltin, selectRootStreams } from '@riftydev/io';
+import fsModule, { FileHandle, kRef, kUnref } from './fs.ts';
+import { installOutputStreams } from './process-stdio-writer.ts';
+import { installInputStream } from './process-stdin-reader.ts';
+
+type Namespace = Record<string, unknown>;
+type ProcessStreams = ReturnType<typeof createHostStreams>['stream'];
+type Class = new (path: unknown, options?: unknown) => object;
+const cores = new WeakMap<object, { stream: ProcessStreams; fs: Namespace }>();
+
+/** The live fs receiver must survive a detached method read by internal/fs/streams. */
+function streamsFs(fs: Namespace) {
+  return new Proxy({}, {
+    get(_, key: string) {
+      const member = fs[key];
+      return typeof member === 'function'
+        ? (...args: unknown[]) => Reflect.apply(member, fs, args) : member;
+    },
+  });
+}
+
+export function processStreams(process: object, invoke?: (run: () => void) => void) {
+  const previous = cores.get(process);
+  if (previous) return previous;
+  installAbortSignalPatch();
+  const fs: Namespace = invoke
+    ? Object.defineProperties({}, Object.getOwnPropertyDescriptors(fsModule)) : fsModule;
+  const {stream, classes} = createHostStreams(process, streamsFs(fs), {FileHandle,kRef,kUnref}, invoke);
+  let ReadStream = classes.ReadStream as Class;
+  let WriteStream = classes.WriteStream as Class;
+  const accessors = {
+    get ReadStream() { return ReadStream; },
+    set ReadStream(value) { ReadStream = value; },
+    get WriteStream() { return WriteStream; },
+    set WriteStream(value) { WriteStream = value; },
+    FileReadStream: ReadStream,
+    FileWriteStream: WriteStream,
+    createReadStream(path: unknown, options?: unknown) { return new ReadStream(path, options); },
+    createWriteStream(path: unknown, options?: unknown) { return new WriteStream(path, options); },
+  };
+  Object.defineProperties(fs, Object.getOwnPropertyDescriptors(accessors));
+  const core = { stream, fs };
+  cores.set(process,core);
+  installOutputStreams(process,stream.Duplex);
+  installInputStream(process,stream.Duplex);
+  return core;
+}
+
+let selected: object | undefined;
+export function installRootStreams(process: object) {
+  if (selected === process) return;
+  const {stream} = processStreams(process);
+  selectRootStreams(stream);
+  registerBuiltin('stream', () => stream);
+  registerBuiltin('stream/promises', () => stream.promises);
+  selected = process;
+}

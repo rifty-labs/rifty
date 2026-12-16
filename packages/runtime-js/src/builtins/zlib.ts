@@ -26,7 +26,7 @@
  */
 import {
   NotImplementedError,
-  Transform,
+  Transform, streamSubclass,
   admitPool,
   unpooledConcat,
   unpooledCopy,
@@ -411,6 +411,7 @@ class Gzip extends Transform {
   }
 }
 
+streamSubclass(Gzip, 'Transform');
 function createGzip(options?: ZlibOptions): Gzip {
   return new Gzip(options);
 }

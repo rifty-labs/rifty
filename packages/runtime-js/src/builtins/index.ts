@@ -1,6 +1,5 @@
 import {
   bindNodeEventsUtil,
-  pipelinePromise,
   registerBuiltin,
   setEncodingNameFormat,
   setReceivedInspect,
@@ -44,10 +43,11 @@ import osModule from './os.ts';
 import pathModule from './path.ts';
 import perfHooksModule from './perf_hooks.ts';
 import { bindFileStdoutFactory } from './process-file-stdout.ts';
+import { installRootStreams } from './process-streams.ts';
 import { publicNodeProcess } from './process-public.ts';
 import querystringModule from './querystring.ts';
 import streamWebModule from './stream-web.ts';
-import streamModule, { streamConsumers } from './stream.ts';
+import { streamConsumers } from './stream.ts';
 import stringDecoderModule from './string_decoder.ts';
 import timersModule, { timersPromises } from './timers.ts';
 import ttyModule from './tty.ts';
@@ -76,11 +76,12 @@ let runtimeJsBuiltinsRegistered = false;
 export function refreshRuntimeJsProcessBuiltin(): void {
   registerBuiltin('process', publicNodeProcess);
   bindFileStdoutFactory(publicNodeProcess(), fsModule);
+  if (runtimeJsBuiltinsRegistered) installRootStreams(publicNodeProcess());
 }
 
 export function ensureRuntimeJsBuiltinsRegistered(): void {
   if (runtimeJsBuiltinsRegistered) return;
-  runtimeJsBuiltinsRegistered = true;
+
 
   registerBuiltin('path', () => pathModule);
   // Node: `require('path/posix') === require('path').posix`, `path/win32` likewise.
@@ -116,11 +117,6 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('timers/promises', () => timersPromises);
   registerBuiltin('fs', () => fsModule);
   registerBuiltin('fs/promises', () => fsPromises);
-  registerBuiltin('stream', () => streamModule);
-  registerBuiltin('stream/promises', () => ({
-    pipeline: pipelinePromise,
-    finished: streamModule.finished,
-  }));
   registerBuiltin('stream/consumers', () => streamConsumers);
   // `node:stream/web` re-exports the host WHATWG globals (Node's impl IS the
   // WHATWG API). Registered beside `stream`/`stream/promises`/`stream/consumers`.
@@ -158,6 +154,8 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('punycode', () => punycode);
   registerBuiltin('sys', () => sys);
   registerBuiltin('cluster', () => cluster);
+  runtimeJsBuiltinsRegistered = true;
+  installRootStreams(publicNodeProcess());
 }
 
 ensureRuntimeJsBuiltinsRegistered();

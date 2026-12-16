@@ -15,7 +15,7 @@
  * no shell. `spawn('node', [script])` runs `script` through our loader.
  */
 
-import { NotImplementedError, Readable } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io';
 import {
   type ProcessHandle,
   type ProcessIO,
@@ -64,6 +64,7 @@ import {
   collectChildProcessOutput,
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
+import { processStreams } from './process-streams.ts';
 import { captureParent } from './child_process-owner.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
@@ -530,12 +531,12 @@ function spawnViaSameRealm(
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {
-  // Kernel invokes the handler on the next microtask, after wiring both handles.
   const receiver = captureParent();
   const wiring: { handle?: ProcessHandle; child?: ChildProcess } = {};
+  const {stream: {Readable,Writable}} = processStreams(receiver.process);
   const stdout = new Readable({ objectMode: false, read() {} });
   const stderr = new Readable({ objectMode: false, read() {} });
-  const stdinPipe = new SameRealmStdinPipe();
+  const stdinPipe = new SameRealmStdinPipe(Writable);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
   const execution = buildChildExecutionPlan(

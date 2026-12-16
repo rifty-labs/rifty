@@ -9,7 +9,7 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { EventEmitter, NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
+import { EventEmitter, NotImplementedError, Readable, streamSubclass, deferTick, unpooledCopy } from '@riftydev/io';
 import type { ClientSocket } from './client-socket.ts';
 
 /**
@@ -261,6 +261,9 @@ export class IncomingMessage extends Readable {
   socket: IncomingMessageSocket = makeSocket();
   /** `pipeBodyStream` pushes independently of pull demand. */
   override _read(): void {}
+  _destroy(err: Error | null, done: (error?: Error | null) => void): void {
+    destroyIncoming(this, err, null, done);
+  }
   constructor(request: Request | IncomingMessageInit) {
     super({ objectMode: false });
     const init = isIncomingMessageInit(request)
@@ -292,10 +295,7 @@ export class IncomingMessage extends Readable {
       },
       // The client's connection is gone (`_http_server.js` `abortIncoming`): the
       // error is Node's `'aborted'` and reaches only a listener.
-      failure: () => {
-        destroyIncoming(this, responseAbortedError(), null);
-        return null;
-      },
+      failure: responseAbortedError,
     });
   }
 }
@@ -327,27 +327,19 @@ export function responseAbortedError(): Error {
  */
 function destroyIncoming(
   msg: Readable & { aborted: boolean; complete: boolean },
-  err: Error | undefined,
+  err: Error | null,
   socket: ClientSocket | null,
+  done: (error?: Error | null) => void,
 ): void {
-  const state = msg._readableState;
-  state.destroyed = true;
-  state.disturbed = true;
-  if (err) state.errored = err;
   if (!msg.readableEnded || !msg.complete) {
     msg.aborted = true;
     msg.emit('aborted');
   }
   const onError = (error: Error | null | undefined): void => {
-    const emitted = msg.listenerCount('error') === 0 ? undefined : (error ?? undefined);
-    // Readable `emitErrorCloseNT`.
-    deferTick(() => {
-      if (emitted) msg.emit('error', emitted);
-      msg.emit('close');
-    });
+    done(msg.listenerCount('error') === 0 ? undefined : error);
   };
   if (socket && !socket.destroyed && msg.aborted) {
-    socket.destroy(err);
+    socket.destroy(err ?? undefined);
     socket.finished((e) => deferTick(() => onError(e ?? err)));
   } else {
     deferTick(() => onError(err));
@@ -459,18 +451,9 @@ export class IncomingMessageFromFetch extends Readable {
     this.resume();
   }
 
-  override destroy(err?: Error): this {
-    if (this.destroyed) return this;
+  _destroy(err: Error | null, done: (error?: Error | null) => void): void {
     const socket = this.#link && this.socket === this.#link.socket ? this.#link.socket : null;
-    destroyIncoming(this, err, socket);
-    return this;
-  }
-
-  /** Readable `autoDestroy`: destroyed once `'end'` was emitted. */
-  override emit(event: string | symbol, ...args: unknown[]): boolean {
-    const result = super.emit(event, ...args);
-    if (event === 'end') this.destroy();
-    return result;
+    destroyIncoming(this, err, socket, done);
   }
 }
 
@@ -484,3 +467,6 @@ function distinct(raw: readonly string[]): Record<string, string[]> {
   }
   return out;
 }
+
+streamSubclass(IncomingMessage, 'Readable');
+streamSubclass(IncomingMessageFromFetch, 'Readable');

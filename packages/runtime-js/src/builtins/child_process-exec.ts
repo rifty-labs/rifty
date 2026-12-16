@@ -12,7 +12,8 @@ import { runtimeProxy } from '../internal/proxy-identity.ts';
 import {
   EventEmitter,
   NotImplementedError,
-  Writable,
+  type Readable,
+  type Writable,
   bytesToString,
   isBuiltinSpecifier,
   loadBuiltin,
@@ -41,8 +42,10 @@ import {
   dispatchUncaughtException,
   terminateFatal,
 } from './process-lifecycle-events.ts';
-import { defineNodeProcessIdentity } from './process-own-identity.ts';
+import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
+import { processStreams } from './process-streams.ts';
+import { installProcessWarnings } from './process-warnings.ts';
 import { makeStdioWriter } from './process-stdio-writer.ts';
 import { patchPromiseForNextTick, riftyProcess } from './process.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
@@ -83,14 +86,14 @@ type Listener = (...args: unknown[]) => void;
 export class SameRealmStdinPipe {
   readonly writable: Writable;
   readonly #pending: unknown[] = [];
-  #receiver?: { child: EventEmitter; invoke: (run: () => void) => void };
+  #receiver?: { child: Readable; invoke: (run: () => void) => void };
   #ended = false;
 
-  constructor() {
+  constructor(Writable: typeof import('@riftydev/io').Writable) {
     this.writable = new Writable({
       write: (chunk, _encoding, callback) => {
         const receiver = this.#receiver;
-        if (receiver) receiver.invoke(() => receiver.child.emit('data', chunk));
+        if (receiver) receiver.invoke(() => receiver.child.push(chunk));
         else this.#pending.push(chunk);
         callback();
       },
@@ -102,8 +105,8 @@ export class SameRealmStdinPipe {
     });
   }
 
-  attach(invoke: (run: () => void) => void): EventEmitter {
-    this.#receiver = { child: new EventEmitter(), invoke };
+  attach(invoke: (run: () => void) => void, Duplex: typeof import('@riftydev/io').Duplex): Readable {
+    this.#receiver = { child: new Duplex({writable:false,read() {}} as ConstructorParameters<typeof Duplex>[0]) as unknown as Readable, invoke };
     return this.#receiver.child;
   }
 
@@ -124,8 +127,8 @@ export class SameRealmStdinPipe {
   flush(): void {
     if (!this.#receiver) return;
     const { child, invoke } = this.#receiver;
-    for (const chunk of this.#pending.splice(0)) invoke(() => child.emit('data', chunk));
-    if (this.#ended) invoke(() => child.emit('end'));
+    for (const chunk of this.#pending.splice(0)) invoke(() => child.push(chunk));
+    if (this.#ended) invoke(() => child.push(null));
   }
 }
 
@@ -195,7 +198,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       versions: Record<string, string>;
       pid: number;
       ppid: number;
-      stdin: EventEmitter;
+      stdin?: EventEmitter;
+      nextTick: typeof riftyProcess.nextTick;
       stdout: { write(c: string): void };
       stderr: { write(c: string): void };
       cwd(): string;
@@ -224,7 +228,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         }
       });
     };
-    const stdin = a.stdinPipe.attach(invokeGuest);
     const cleanupTimers = (): void => {
       for (const handle of timeouts) hostClearTimeout(handle);
       for (const handle of intervals) hostClearInterval(handle);
@@ -307,7 +310,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       { once: true },
     );
     const childCwd = a.opts.cwd;
-    const deferStdio = (callback: () => void) => riftyProcess.nextTick(() => invokeGuest(callback));
+    const deferStdio = (callback: Listener, ...args: unknown[]) =>
+      withChildProcess(() => riftyProcess.nextTick(() => invokeGuest(() => Reflect.apply(callback, undefined, args))));
     childProcess = Object.assign(new EventEmitter(), {
       argv: ['rifty', scriptPath, ...a.args.slice(1)],
       env: a.opts.env ?? {},
@@ -317,7 +321,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,
-      stdin,
+      nextTick: deferStdio,
+      argv0: NODE_PROCESS_IDENTITY.argv0,
       stdout: makeStdioWriter(
         { write: (bytes) => writeStdout(bytes) },
         1,
@@ -388,8 +393,12 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         lifecycleWake();
       };
     }
-    captureProcessStdio(childProcess);
     defineNodeProcessIdentity(childProcess);
+    defineNodeProcessRelease(childProcess);
+    installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
+    const {stream, fs} = withChildProcess(() => processStreams(childProcess, invokeGuest));
+    childProcess.stdin = a.stdinPipe.attach(invokeGuest, stream.Duplex);
+    captureProcessStdio(childProcess);
     const release = (identity: object) => {
       ownedChildren.delete(identity);
       lifecycleWake();
@@ -444,6 +453,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     };
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
+        ['node:stream', stream],
+        ['node:stream/promises', stream.promises],
+        ['node:fs', fs],
         ['node:process', childProcess as unknown as Record<string, unknown>],
         ['node:console', childConsole as unknown as Record<string, unknown>],
         ['node:child_process', bindChildProcessBuiltin(a.childProcessBuiltin)],

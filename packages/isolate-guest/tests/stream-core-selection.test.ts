@@ -18,7 +18,6 @@ import {
   withLostFile,
   withOpenedFile,
   withStreamCore,
-  withoutAssembly,
 } from '../scripts/node-stream-core.mjs';
 
 const ts = createRequire(new URL('../../../package.json', import.meta.url))(
@@ -215,15 +214,6 @@ globalThis.probe = () => {
 });
 
 describe('a replacement that is not met fails the build', () => {
-  const stream = read('runtime-js/src/builtins/stream.ts');
-  it('stream.ts’s assembly: none, or two', () => {
-    expect(() =>
-      withoutAssembly(stream.replace('Object.assign(Stream', 'assemble(Stream')),
-    ).toThrow(/found 0 times/);
-    expect(() => withoutAssembly(stream + stream)).toThrow(/found 2 times/);
-    expect(withoutAssembly(stream)).toContain('streamConsumers');
-    expect(withoutAssembly(stream)).not.toContain('Object.assign(Stream');
-  });
   it('the generated core’s import of io’s primordials: none, or another', () => {
     for (const changed of [
       GENERATED.replace('import { primordials as', 'import { other as'),
@@ -313,7 +303,7 @@ describe('a replacement that is not met fails the build', () => {
           stdin: { contents: "import '@riftydev/vfs';", resolveDir: PACKAGE },
         }),
       ),
-    ).toMatch(/stream core selection did not meet .*io\/src\/streams\/index\.ts/);
+    ).toMatch(/stream core selection did not meet .*io\/src\/streams\/host\.ts/);
     expect(
       await fails(
         guestBuild([
@@ -347,7 +337,7 @@ const NAMES = [
 it('the replacement exports every value io takes from its streams', () => {
   // esbuild drops a re-export it finds nowhere from a TypeScript file: it could be a type.
   const [, block = ''] =
-    /export \{([^}]*)\} from '\.\/streams\/index\.ts';/.exec(read('io/src/index.ts')) ?? [];
+    /export \{([^}]*)\} from '\.\/streams\/host\.ts';/.exec(read('io/src/index.ts')) ?? [];
   const taken = block.split(',').flatMap((n) => (/^\s*(?:type\s|$)/.test(n) ? [] : [n.trim()]));
   expect(taken).toEqual([
     'Readable',
@@ -368,8 +358,12 @@ it('the replacement exports every value io takes from its streams', () => {
     'isErrored',
     'isDisturbed',
     'bindChildPipeCallback',
+    'createHostStreams',
+    'selectRootStreams',
+    'streamSubclass',
   ]);
-  expect([...NAMES].sort()).toEqual(taken.sort());
+  // The three host hooks are used only in the browser selection, gzip and net.
+  expect([...NAMES].sort()).toEqual(taken.slice(0,-3).sort());
 });
 
 it('the replacement exports every value fs.ts takes from its streams', () => {

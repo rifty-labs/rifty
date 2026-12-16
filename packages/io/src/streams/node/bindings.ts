@@ -39,7 +39,7 @@
  */
 import { loadBuiltin } from '../../builtin-registry.ts';
 import { NotImplementedError, kIsNodeError } from '../../errors.ts';
-import { boundEventTargetSymbols } from '../../node-event-target-symbols.ts';
+import { boundEventTargetSymbols, resistingOnceOptions } from '../../node-event-target-symbols.ts';
 import { primordials } from '../../primordials/node-primordials.ts';
 import { ZLIB_CONSTANTS } from './zlib-constants.ts';
 
@@ -113,9 +113,25 @@ function captureHost() {
   const global = (name: (typeof HOST_GLOBALS)[number]) => present(g[name], name);
   // No such getter (the isolate's ceiling classes, ADR-0557): nothing is one of theirs.
   const getter = (name: (typeof HOST_GLOBALS)[number], key: string) => getterOf(global(name), key);
+  const Controller = global('AbortController') as typeof AbortController;
+  const Signal = global('AbortSignal') as typeof AbortSignal;
+  // operators.js map() composes zero or one signal. Chromium 108 can drop a
+  // weakly held result even with a live Request observing its cancellation.
+  const relay = {
+    any(sources: readonly AbortSignal[]) {
+      const controller = new Controller();
+      const source = sources[0];
+      if (source) {
+        const forward = () => controller.abort(source.reason);
+        if (source.aborted) forward();
+        else source.addEventListener('abort', forward, resistingOnceOptions());
+      }
+      return controller.signal;
+    },
+  };
   return {
-    AbortController: global('AbortController'),
-    AbortSignal: global('AbortSignal'),
+    AbortController: Controller,
+    AbortSignal: typeof Signal.any === 'function' ? Signal : relay,
     TextEncoder: global('TextEncoder'),
     ReadableStream: global('ReadableStream'),
     WritableStream: global('WritableStream'),
