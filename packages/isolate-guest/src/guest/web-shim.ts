@@ -423,8 +423,7 @@ class HostTimer {
     readonly repeat: boolean,
   ) {}
   _onTimeout(): void {
-    const fn = this.fn;
-    fn(...this.args);
+    reflectApplyPrimordial(this.fn, undefined, this.args);
   }
 }
 const timers = new Map<number, HostTimer>();
