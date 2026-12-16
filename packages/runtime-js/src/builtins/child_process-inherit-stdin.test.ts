@@ -4,7 +4,7 @@
  * does not hold the parent, before or after the child closes. Node v24.16.0
  * oracle: evidence §Inherited stdin.
  */
-import { EventEmitter, Readable } from '@riftydev/io';
+import { EventEmitter, Readable, Writable } from '@riftydev/io';
 import type { KernelProcessSpec } from '@riftydev/kernel';
 import { afterEach, describe, expect, it } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
@@ -15,7 +15,7 @@ import {
   resolveWorkerStdio,
 } from './child_process-worker.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
-import { stdinInheritHook } from './process-stdin-inherit.ts';
+import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
 
 const originalProcess = (globalThis as { process?: unknown }).process;
 
@@ -100,4 +100,19 @@ describe('fork child inheriting stdin', () => {
     });
     expect(stdinInheritHook(otherCopyStdin)).toBeTypeOf('function');
   });
+});
+
+it('a hidden stdin reports errors other than a broken pipe to its owner', async () => {
+  const target = new Writable();
+  const failure = Object.assign(new Error('write failed'), { code: 'EIO' });
+  const events: unknown[] = [];
+  ownForwardedStdin(
+    target,
+    () => events.push('stop'),
+    (error) => events.push(error),
+  );
+  const closed = new Promise<void>((resolve) => target.once('close', () => resolve()));
+  target.destroy(failure);
+  await closed;
+  expect(events).toEqual(['stop', failure]);
 });

@@ -1,2 +1,1 @@
 - Allow a blocked physical Worker to lend its ordered outputs and bounded input to a child through `ProcessManager.spawnInheritedWorker`.
-- Handle broken pipes on internally forwarded Worker stdin without intercepting public writes.

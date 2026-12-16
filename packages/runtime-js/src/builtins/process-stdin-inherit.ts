@@ -25,3 +25,20 @@ export function stdinInheritHook(source: unknown): InheritStdin | undefined {
   const hook = (source as { [INHERIT_STDIN]?: unknown })[INHERIT_STDIN];
   return typeof hook === 'function' ? (hook.bind(source) as InheritStdin) : undefined;
 }
+
+/** Hidden stdin has no guest error listener. The Writable can report a failed write
+ * again after its callback and even after process close. Keep ownership until then. */
+export function ownForwardedStdin(
+  target: { once(event: 'error', listener: (error: unknown) => void): unknown },
+  stop: () => void,
+  fail: (error: unknown) => void = (error) => {
+    throw error;
+  },
+): (error: unknown) => void {
+  const onError = (error: unknown): void => {
+    stop();
+    if ((error as NodeJS.ErrnoException | null)?.code !== 'EPIPE') fail(error);
+  };
+  target.once('error', onError);
+  return onError;
+}

@@ -69,7 +69,6 @@ export type {
   SpawnWorkerSpec,
 } from './spawn-worker.ts';
 export { clearKernelDispatcher, getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
-export { ownForwardedStdin } from './worker-stdin-writer.ts';
 
 // ADR-0011 phase 3 — sync RPC framing, dispatcher, in-Worker client.
 // ADR-0032 — protocol-version constant + typed mismatch error.

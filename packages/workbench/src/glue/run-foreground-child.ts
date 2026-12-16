@@ -11,7 +11,7 @@
  * dev-server child (it resolves on a `rifty:dev-ready` MESSAGE, not exit, and
  * returns a handle, not a number) — that keeps its own driver.
  */
-import { ownForwardedStdin } from '@riftydev/kernel';
+import { ownForwardedStdin } from '@riftydev/runtime-js/internal';
 import {
   type CommandContext,
   type ProcessExit,

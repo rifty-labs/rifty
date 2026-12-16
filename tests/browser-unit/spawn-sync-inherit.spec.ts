@@ -130,6 +130,44 @@ if(role==='leaf'){
  setTimeout(()=>process.exit(2),15000).unref();
 }else if(role==='bridge'){
  run('nonreader');
+}else if(role==='shell-leaf'){
+ put(1,'ready');
+ let acknowledged=false;
+ const hold=setInterval(()=>{
+   if(!acknowledged&&fs.existsSync('sent')){
+     acknowledged=true;
+     put(1,'sent');
+   }
+   if(fs.existsSync('finish')){clearInterval(hold);process.exitCode=7}
+ },10);
+ setTimeout(()=>process.exit(2),15000).unref();
+}else if(role==='shell-bridge'){
+ const r=spawnSync(node,[__filename,'shell-leaf'],{stdio:'inherit'});
+ process.exitCode=r.status??1;
+}else if(role==='shell-kill'||role==='shell-exit'){
+ const c=spawn('sh',['-c','node main.cjs shell-bridge'],{stdio:['pipe','pipe','inherit']});
+ let out='',sent=false,finished=false;
+ c.stdin.on('error',e=>put(1,'public-'+e.code));
+ c.stdout.on('data',b=>{
+   out+=b.toString();
+   if(!sent&&out.includes('ready')){
+     sent=true;
+     c.stdin.write(Buffer.alloc(131072),err=>{
+       if(err)throw err;
+       fs.writeFileSync('sent','yes');
+     });
+   }
+   if(!finished&&out.includes('sent')){
+     finished=true;
+     if(role==='shell-kill'&&!c.kill('SIGTERM'))throw Error('kill failed');
+     fs.writeFileSync('finish','yes');
+   }
+ });
+ c.once('close',(code,signal)=>{
+   put(1,JSON.stringify([finished,code,signal]));
+   const r=spawnSync(node,[__filename,'relaunched'],{stdio:'inherit'});
+   put(1,'status-'+r.status);
+ });
 }else if(role==='forward'||role==='fallback'){
  const fallback=role==='fallback';
  const src=fallback?new (require('stream').PassThrough)():process.stdin;
@@ -511,6 +549,20 @@ for (const role of ['forward', 'fallback']) {
     expect(result.closed).toEqual(result.exit);
     expect(result.out).toBe(expected.out);
     expect(result.err).toBe(expected.err);
+    await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
+  });
+}
+
+for (const role of ['shell-kill', 'shell-exit']) {
+  test(`a pending shell stdin write preserves the child outcome on ${role}`, async ({ page }) => {
+    const expected = oracle(role);
+    const first = role === 'shell-kill' ? '[true,null,"SIGTERM"]' : '[true,7,null]';
+    expect(expected.stdout).toBe(`${first}\nrelaunched\nstatus-0\n`);
+    expect(expected.stderr).toBe('');
+    const initial = new Set(page.workers());
+    const run = await execLine(page, `node main.cjs ${role}`);
+    expect(run.exit, run.out).toBe(0);
+    expect(run.out).toBe(expected.stdout);
     await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
   });
 }

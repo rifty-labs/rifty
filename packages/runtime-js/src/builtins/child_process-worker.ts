@@ -6,7 +6,6 @@ import {
   type SpawnWorkerSpec,
   type WorkerProcessHandle,
   globalProcessManager,
-  ownForwardedStdin,
 } from '@riftydev/kernel';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
@@ -22,7 +21,7 @@ import {
 } from './process-bootstrap-identity.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
-import { stdinInheritHook } from './process-stdin-inherit.ts';
+import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
 import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
 
 type Listener = (...args: unknown[]) => void;
@@ -379,9 +378,7 @@ function forwardStdin(source: ReadableSource, handle: StdioHandle): void {
     remove?.();
   };
   if (handle.kind === 'worker') {
-    ownForwardedStdin(handle.stdin(), stop, (error) => {
-      throw error;
-    });
+    ownForwardedStdin(handle.stdin(), stop);
   }
   const inherit = stdinInheritHook(source);
   unsubscribe =
