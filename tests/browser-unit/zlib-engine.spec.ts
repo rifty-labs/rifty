@@ -1,3 +1,4 @@
+import { crc32, gzipSync } from 'node:zlib';
 import { expect, test } from '@playwright/test';
 
 // A fresh realm, before the builtins (including undici's early require) capture WebAssembly.
@@ -23,7 +24,18 @@ onmessage = async ({ data: root }) => {
     const { loadBuiltin } = await import(root + '/runtime-js/src/builtins/index.ts');
     const z = loadBuiltin('zlib');
     const before = calls.slice();
-    z.crc32('hello');
+    const observed = [];
+    for (const key of ['WebAssembly', 'TextEncoder', 'Uint32Array', 'DataView', 'ArrayBuffer', 'Uint8Array', 'Buffer']) {
+      const original = globalThis[key];
+      try {
+        globalThis[key] = undefined;
+        const crc = z.crc32('hello');
+        const packed = z.gzipSync('hello');
+        observed.push([key, crc, packed[9], z.unzipSync(packed).toString()]);
+      } finally {
+        globalThis[key] = original;
+      }
+    }
     const first = calls.slice();
     const { Transform } = loadBuiltin('stream');
     for (const name of ['Deflate','Inflate','Gzip','Gunzip','DeflateRaw','InflateRaw','Unzip']) {
@@ -47,7 +59,7 @@ onmessage = async ({ data: root }) => {
       });
       if (i === 9 || i === 999) sizes.push(memory.buffer.byteLength);
     }
-    postMessage({ before, first, calls, sizes, freed: streams.every(s => s._handle === null) });
+    postMessage({ before, first, calls, sizes, observed, freed: streams.every(s => s._handle === null) });
   } catch (e) { postMessage({ error: e.stack }); }
 };
 `;
@@ -73,6 +85,20 @@ test('one lazy zlib instance reuses memory after close, destroy and end', async 
     { source: probe, root: new URL(`/@fs${process.cwd()}/packages`, page.url()).href },
   );
   expect(result).toMatchObject({
+    observed: [
+      'WebAssembly',
+      'TextEncoder',
+      'Uint32Array',
+      'DataView',
+      'ArrayBuffer',
+      'Uint8Array',
+      'Buffer',
+    ].map((key) => [
+      key,
+      crc32('hello'),
+      process.platform === 'linux' ? gzipSync('hello')[9] : 3,
+      'hello',
+    ]),
     before: [],
     first: ['Module', 'Instance'],
     calls: ['Module', 'Instance'],

@@ -33,5 +33,5 @@ export function compareDiff(run: { exitCode: number | null; stderr: string; stdo
       expect(guest[name]?.value, name).toEqual(declared[name]);
     } else expect.soft(guest[name], name).toEqual(row);
   }
-  expect(counts).toEqual({ state: 45, load: 1, memory: 8, declared: 2 });
+  expect(counts).toEqual({ state: 46, load: 1, memory: 8, declared: 2 });
 }

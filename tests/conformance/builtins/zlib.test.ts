@@ -357,3 +357,22 @@ describe('node:zlib — constants (full real Node table + legacy aliases)', () =
     expect(Object.isFrozen(zlib.constants)).toBe(Object.isFrozen(nodeZlib.constants));
   });
 });
+
+// Node's thread pool can finish Z_FINISH before params runs. Never race native
+// deflateParams against deflate in CI. Pin that observed Node v24.16.0 order.
+it('params from finish cannot overwrite an in-flight deflate block', async () => {
+  const d = zlib.createDeflate();
+  const events: unknown[] = [];
+  d.on('data', (chunk) => events.push(chunk.toString('hex')));
+  d.on('finish', () => {
+    events.push('finish');
+    d.params(1, 0, () => events.push('params'));
+  });
+  d.on('error', (e: NodeJS.ErrnoException) => events.push([e.code, e.errno, e.message]));
+  d.on('end', () => events.push('end'));
+  await new Promise<void>((resolve) => {
+    d.once('close', resolve);
+    d.end('hello');
+  });
+  expect(events).toEqual(['789c', 'finish', ['Z_STREAM_ERROR', -2, 'stream error']]);
+});

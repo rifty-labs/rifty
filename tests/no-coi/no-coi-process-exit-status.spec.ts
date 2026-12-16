@@ -148,6 +148,20 @@ const DELETED_TICK = 'exiting-deleted-tick';
 const commandCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
   ...roundFourCases,
+  program(
+    'zlib-callback-throw',
+    "require('zlib').gzip('hello', () => { throw Error('cb-boom'); })",
+    'cb-boom',
+  ),
+  program(
+    'zlib-data-exit',
+    "require('zlib').createGzip().on('data', () => process.exit(4)).end('ok')",
+  ),
+  program('zlib-callback-exit', "require('zlib').gzip('hello', () => process.exit(2))"),
+  program(
+    'zlib-in-flight',
+    "require('zlib').gzip('hello', () => console.log('L|late')); process.exit(3);",
+  ),
   exitListenerTickStat,
   exitListenerTickAppend,
   listenerThrowRejection,

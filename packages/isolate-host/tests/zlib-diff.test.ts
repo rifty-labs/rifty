@@ -1,6 +1,6 @@
 /**
  * The node:zlib goal's differential (map: unit 3's entry and exit) in the isolate host: the scenarios
- * of runtime-js/tests/zlib-engine/lib-zlib-diff.mjs (fixtures/zlib-diff/zlib-diff.js, unchanged) over
+ * of runtime-js/tests/zlib-engine/lib-zlib-diff.mjs (fixtures/zlib-diff/zlib-diff.js, plus handle shape) over
  * the guest's product `node:zlib` — Node's lib/zlib.js on the guest's Node stream core and the wasm
  * engine — against live Node over the same program. Values whole: bytes by length + hash, errors by
  * class, code, errno and message, stream state and event traces.
@@ -18,7 +18,7 @@ const stream = {
 
 describe('zlib-diff scenarios: the guest node:zlib vs Node (isolate host)', () => {
   it(
-    'state 45/45, load 1/1 and memory 8/8 = Node; declared and Node-aborting rows pinned',
+    'state 46/46, load 1/1 and memory 8/8 = Node; declared and Node-aborting rows pinned',
     { timeout: 180_000 },
     async () => {
       const files = new Map([
@@ -38,7 +38,7 @@ describe('zlib-diff scenarios: the guest node:zlib vs Node (isolate host)', () =
         if (JSON.stringify(n) !== JSON.stringify(rifty[name]))
           diffs[name] = { node: n.value, rifty: rifty[name]?.value };
       }
-      expect(groups).toEqual({ state: 45, load: 1, declared: 2, memory: 8 });
+      expect(groups).toEqual({ state: 46, load: 1, declared: 2, memory: 8 });
       expect(diffs).toEqual({
         // ADR-0573 §1's declared memory model (unit 2): input taken when write() is called.
         'declared: inflate input changed in the first data event': {

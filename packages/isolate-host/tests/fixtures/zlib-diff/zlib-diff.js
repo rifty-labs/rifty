@@ -1,5 +1,5 @@
 // ADR-0573 unit 3 (isolate half): the scenarios of runtime-js/tests/zlib-engine/lib-zlib-diff.mjs
-// (the goal's zlib-diff.mjs: state, load, declared, memory, aborts), unchanged, over this runtime's own
+// (the goal's zlib-diff.mjs: state, load, declared, memory, aborts) plus handle shape, over this runtime's own
 // `node:zlib` and `node:stream` — run by real Node and by the isolate guest, compared whole by
 // packages/isolate-host/tests/zlib-diff.test.ts. Prints { scenario: { group, value } } as JSON.
 // argv[2] `aborts`: also the group where Node aborts the process (run on rifty only).
@@ -107,6 +107,25 @@ const collect = (s) =>
   });
 
 const STATE = {
+  'handle: own keys, prototype and jsref': ({ z }) => {
+    const stream = z.createGzip();
+    const h = stream._handle;
+    const proto = Object.getPrototypeOf(h);
+    const owner = h.jsref === stream;
+    const symbol = Object.getOwnPropertySymbols(h)[0];
+    h.jsref = 42;
+    const writesOwner = h[symbol] === 42;
+    h.jsref = stream;
+    const row = {
+      keys: Reflect.ownKeys(h).map(String),
+      prototype: Reflect.ownKeys(proto).map(String),
+      enumerable: Object.keys(proto),
+      owner,
+      writesOwner,
+    };
+    stream.destroy();
+    return row;
+  },
   'surface: members and class shape': async ({ z }) => {
     const d = new z.Deflate();
     const r = {

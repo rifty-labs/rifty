@@ -189,3 +189,24 @@ throw e;`,
     expect(result.stderr).toMatch(/\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\)\n/u);
   });
 });
+
+describe('no-COI zlib termination faults', () => {
+  it.each([
+    ["z.gzip('hello', () => process.exit(0))", 0],
+    ["z.gunzip('bad', () => process.exit(2))", 2],
+    ["z.gzip('hello', () => console.log('late')); process.exit(3)", 3],
+    [
+      "z.gzip('hello', () => console.log('late')); require('timers').setImmediate(() => process.exit(0))",
+      0,
+    ],
+  ] as const)('settles and releases the worker on %s', async (code, exitCode) => {
+    const { run } = fixture({
+      '/project/stop.cjs': `const z = require('node:zlib'); ${code}`,
+      '/project/next.cjs': "require('node:zlib').gzip('ok', () => console.log('next'));",
+    });
+    const stopped = await run('node stop.cjs');
+    expect(stopped).toMatchObject({ status: 'exited', exitCode, stdout: '' });
+    expect(stopped.requiresTermination).toBeUndefined();
+    expect(await run('node next.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
+  });
+});
