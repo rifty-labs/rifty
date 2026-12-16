@@ -1,9 +1,12 @@
+import { byteLengthOf } from '@riftydev/io/internal';
 import {
+  type Allocation,
   type CompressionError,
   DETACHED_ERROR,
-  FLUSHES,
   NONE,
   UNZIP,
+  Z_BLOCK,
+  Z_FINISH,
   ZlibContext,
   check,
   guarded,
@@ -31,21 +34,16 @@ const { isInteger } = Number;
 const { isView } = ArrayBuffer;
 const { apply, deleteProperty } = Reflect;
 const { defineProperty } = Object;
-const { has } = Set.prototype;
 
-// The realm outlives each child binding. Its dropped handles must still be collected.
-const dropped = new FinalizationRegistry<ZlibContext>((ctx) => ctx.close());
-const register = dropped.register.bind(dropped);
-const unregister = dropped.unregister.bind(dropped);
+const { FinalizationRegistry } = globalThis;
+const { register, unregister } = FinalizationRegistry.prototype;
+const release = (memory: Allocation) => memory.release();
 
 /** Queues `run` in a later turn of the host's loop. */
 export type ScheduleWork = (run: () => void) => void;
 
 export interface ZlibBinding {
-  /** Node's `binding.Zlib`: `new Zlib(mode)`, then lib/zlib.js drives it. */
-  Zlib: new (
-    mode: number,
-  ) => ZlibHandle;
+  Zlib: new (mode: number) => ZlibHandle;
   crc32(data: ArrayBufferView | string, value: number): number;
 }
 
@@ -88,245 +86,188 @@ export function createZlibBinding(
   complete: ScheduleWork,
   enqueue: ScheduleWork = queueMicrotask,
 ): ZlibBinding {
-  let engine: ZlibEngine | null = null;
-  let failure: unknown = null;
-  const getEngine = (): ZlibEngine => {
-    if (failure !== null) throw failure;
-    if (engine === null) {
-      try {
-        engine = loadEngine();
-      } catch (e) {
-        failure = e;
-        throw e;
-      }
-    }
-    return engine;
+  const dropped = new FinalizationRegistry(release);
+  let engine: ZlibEngine | undefined;
+  const { getEngine } = {
+    getEngine() {
+      engine ??= loadEngine();
+      return engine;
+    },
   };
+  const Zlib = nativeHandle(
+    class implements ZlibHandle {
+      declare onerror?: (message: string, errno: number, code: string) => void;
+      readonly #mode: number;
+      #ctx: ZlibContext | null = null;
+      #writeResult: Uint32Array | null = null;
+      #writeCallback: (() => void) | null = null;
+      #queued: ((params?: boolean) => void) | undefined;
+      #pendingClose = false;
+      #closed = false;
 
-  class Zlib implements ZlibHandle {
-    onerror?: (message: string, errno: number, code: string) => void;
-    readonly #mode: number;
-    #ctx: ZlibContext | null = null;
-    #writeResult: Uint32Array | null = null;
-    #writeCallback: (() => void) | null = null;
-    #initDone = false;
-    #writeInProgress = false;
-    #queuedWork: (() => void) | undefined;
-    #pendingClose = false;
-    #closed = false;
-
-    constructor(mode: number) {
-      check(isInteger(mode) && mode >= NONE && mode <= UNZIP, 'invalid mode');
-      this.#mode = mode;
-    }
-
-    write(...args: WriteArgs): void {
-      this.#startWrite(true, args);
-    }
-
-    writeSync(...args: WriteArgs): void {
-      this.#startWrite(false, args);
-    }
-
-    close(): void {
-      if (this.#writeInProgress) {
-        this.#pendingClose = true;
-        return;
+      constructor(...args: [number]) {
+        const mode = args[0];
+        check(isInteger(mode) && mode >= NONE && mode <= UNZIP, 'invalid mode');
+        this.#mode = mode;
       }
-      this.#pendingClose = false;
-      this.#closed = true;
-      check(this.#initDone, 'close before init');
-      unregister(this);
-      this.#context().close();
-    }
 
-    init(
-      windowBits: number,
-      level: number,
-      memLevel: number,
-      strategy: number,
-      writeResult: Uint32Array,
-      writeCallback: () => void,
-      dictionary: unknown,
-    ): void {
-      const [wb, lv, ml, st] = [u32(windowBits), i32(level), u32(memLevel), u32(strategy)];
-      check(writeResult instanceof Uint32Array, 'writeResult');
-      const result = nodeBytes(writeResult).bytes;
-      check(result.byteLength >= 8, 'writeResult'); // CHECK_GE(Length(), 2); detached: length 0
-      check(typeof writeCallback === 'function', 'writeCallback');
-      const dict = isView(dictionary)
-        ? new Uint8Array(nodeBytes(dictionary).bytes)
-        : new Uint8Array(0);
-      // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
-      this.#writeResult = new Uint32Array(result.buffer, 0, 2);
-      this.#writeCallback = writeCallback;
-      this.#initDone = true;
-      // A second init() re-reads the options into the same context: the zlib stream continues.
-      if (this.#ctx === null) {
-        this.#ctx = new ZlibContext(getEngine, this.#mode);
-        register(this, this.#ctx, this);
+      write(...args: WriteArgs): void {
+        this.#startWrite(true, args);
       }
-      this.#ctx.init(lv, wb, ml, st, dict);
-    }
 
-    params(level: number, strategy: number): void {
-      const [lv, st] = [i32(level), i32(strategy)];
-      // A finish listener can change params after Z_FINISH was submitted. Take
-      // Node's completed-work order so deflateParams cannot overwrite its output.
-      this.#queuedWork?.();
-      const err = guarded(() => this.#context().setParams(lv, st));
-      if (err) this.#emitError(err);
-    }
-
-    reset(): void {
-      if (this.#writeInProgress)
-        throw new Error('Cannot reset zlib stream while a write is in progress');
-      const err = guarded(() => this.#context().resetStream());
-      if (err) this.#emitError(err);
-    }
-
-    #context(): ZlibContext {
-      check(this.#ctx !== null, 'handle used before init');
-      return this.#ctx;
-    }
-
-    #startWrite(async: boolean, args: WriteArgs): void {
-      check(args.length === 7, 'write(flush, in, in_off, in_len, out, out_off, out_len)');
-      const [flushArg, input, inOff, inLen, out, outOff, outLen] = args;
-      check(flushArg !== undefined, 'must provide flush value');
-      const flush = u32(flushArg);
-      check(apply(has, FLUSHES, [flush]), 'Invalid flush value');
-      let inView: Uint8Array | null = null;
-      let detached = false;
-      if (input !== null) {
-        check(isView(input), 'input is not a buffer');
-        const [off, len] = [u32(inOff), u32(inLen)];
-        inView = windowOf(input, off, len, 'input');
-        detached = inView === null;
+      writeSync(...args: WriteArgs): void {
+        this.#startWrite(false, args);
       }
-      check(isView(out), 'output is not a buffer');
-      const [oOff, oLen] = [u32(outOff), u32(outLen)];
-      const outWindow = windowOf(out, oOff, oLen, 'output');
-      detached ||= outWindow === null;
-      const outView = outWindow ?? new Uint8Array(0);
 
-      check(this.#initDone, 'write before init');
-      check(!this.#closed, 'already finalized');
-      check(!this.#writeInProgress, 'write in progress');
-      check(!this.#pendingClose, 'pending close');
-      const ctx = this.#context();
-      ctx.loadEngine();
-      // Taken now, for both forms (memory model, ZlibContext): the input and `out`'s geometry.
-      const inPtr = detached ? DETACHED_ERROR : guarded(() => ctx.snapshot(inView));
-      const inBytes = inView === null ? 0 : inView.byteLength;
-      const outAt = {
-        view: outView,
-        length: outView.byteLength,
-        isNull: isNullData(outView.buffer),
-      };
-      this.#writeInProgress = true;
-      const work = () =>
-        isError(inPtr) ? inPtr : guarded(() => ctx.work(flush, inPtr, inBytes, outAt));
-      /**
-       * An internal failure (a broken check, a wasm trap — where Node's process would abort) is a
-       * loud exception, never `onerror`: the write ends and a pending close runs; the original
-       * exception still propagates, joined by the close's own if that throws too.
-       */
-      const settle = () => {
-        let ended = false;
-        try {
-          const after = work();
-          ended = true;
-          return after;
-        } finally {
-          if (!ended) {
-            this.#writeInProgress = false;
-            if (this.#pendingClose) this.#closeAfterFailure();
-          }
+      close(): void {
+        if (this.#queued) {
+          this.#pendingClose = true;
+          return;
         }
-      };
-      if (!async) {
-        const after = settle();
-        if (isError(after)) this.#emitError(after);
-        else if (this.#checkError()) {
-          this.#updateWriteResult(after);
-          this.#writeInProgress = false;
-        }
-        return;
+        this.#pendingClose = false;
+        this.#closed = true;
+        check(this.#ctx !== null, 'close before init');
+        apply(unregister, dropped, [this]);
+        this.#ctx.close();
       }
-      // Node's pool round trip, as async fs (`fs-io-turn.ts`): the work in one turn, its completion —
-      // write in progress until then — in the next I/O completion turn.
-      const run = () => {
-        if (this.#queuedWork !== run) return;
-        this.#queuedWork = undefined;
-        const after = settle();
-        const error = !isError(after) && ctx.getErrorInfo();
-        complete(() => {
-          if (this.#closed) return;
-          this.#writeInProgress = false;
-          if (isError(after)) return this.#emitError(after);
-          if (error) return this.#emitError(error);
-          this.#updateWriteResult(after);
+
+      init(...args: Parameters<ZlibHandle['init']>): void {
+        const wb = u32(args[0]);
+        const lv = i32(args[1]);
+        const ml = u32(args[2]);
+        const st = u32(args[3]);
+        const { 4: writeResult, 5: writeCallback, 6: dictionary } = args;
+        check(writeResult instanceof Uint32Array, 'writeResult');
+        const result = nodeBytes(writeResult).bytes;
+        check(byteLengthOf(result) >= 8, 'writeResult'); // CHECK_GE(Length(), 2); detached: length 0
+        check(typeof writeCallback === 'function', 'writeCallback');
+        const dict = isView(dictionary)
+          ? new Uint8Array(nodeBytes(dictionary).bytes)
+          : new Uint8Array(0);
+        // Node writes the result at the start of the array's ArrayBuffer (`ab->Data()`).
+        this.#writeResult = new Uint32Array(result.buffer, 0, 2);
+        this.#writeCallback = writeCallback;
+        // A second init() re-reads the options into the same context: the zlib stream continues.
+        if (this.#ctx === null) {
+          this.#ctx = new ZlibContext(getEngine, this.#mode);
+          apply(register, dropped, [this, this.#ctx.memory, this]);
+        }
+        this.#ctx.init(lv, wb, ml, st, dict);
+      }
+
+      params(...args: [number, number]): void {
+        const lv = i32(args[0]);
+        const st = i32(args[1]);
+        // A finish listener can change params after Z_FINISH was submitted. Take
+        // Node's completed-work order so deflateParams cannot overwrite its output.
+        this.#queued?.(true);
+        const err = guarded(() => this.#context().setParams(lv, st));
+        if (err) this.#emitError(err);
+      }
+
+      reset(): void {
+        if (this.#queued) throw new Error('Cannot reset zlib stream while a write is in progress');
+        const err = guarded(() => this.#context().resetStream());
+        if (err) this.#emitError(err);
+      }
+
+      #context(): ZlibContext {
+        check(this.#ctx !== null, 'handle used before init');
+        return this.#ctx;
+      }
+
+      #startWrite(async: boolean, args: WriteArgs): void {
+        check(args.length === 7, 'write(flush, in, in_off, in_len, out, out_off, out_len)');
+        const { 0: flushArg, 1: input, 2: inOff, 3: inLen, 4: out, 5: outOff, 6: outLen } = args;
+        check(flushArg !== undefined, 'must provide flush value');
+        const flush = u32(flushArg);
+        check(flush <= Z_BLOCK, 'Invalid flush value');
+        let inView: Uint8Array | null = null;
+        let detached = false;
+        if (input !== null) {
+          check(isView(input), 'input is not a buffer');
+          inView = windowOf(input, u32(inOff), u32(inLen), 'input');
+          detached = inView === null;
+        }
+        check(isView(out), 'output is not a buffer');
+        const outWindow = windowOf(out, u32(outOff), u32(outLen), 'output');
+        detached ||= outWindow === null;
+        const outView = outWindow ?? new Uint8Array(0);
+
+        check(this.#ctx !== null, 'write before init');
+        check(!this.#closed, 'already finalized');
+        check(!this.#queued, 'write in progress');
+        check(!this.#pendingClose, 'pending close');
+        const ctx = this.#ctx;
+        void ctx.engine; // fail before marking a write in progress
+        // Taken now, for both forms (memory model, ZlibContext): the input and `out`'s geometry.
+        const inPtr = detached ? DETACHED_ERROR : guarded(() => ctx.snapshot(inView));
+        const inBytes = inView === null ? 0 : byteLengthOf(inView);
+        const outAt = {
+          view: outView,
+          length: byteLengthOf(outView),
+          isNull: isNullData(outView.buffer),
+        };
+        let worked = false;
+        // The binding reads offsets at completion. A concurrent params() can
+        // have flushed another block into this write's output in the meantime.
+        const run = (params = false) => {
+          // A buffered end(data) follows the params flush. Apply the change
+          // before that write would put the compressor into FINISH_STATE.
+          if (params && flush === Z_FINISH && inBytes) return;
+          if (worked || this.#queued !== run) return;
+          worked = true;
+          let error: CompressionError | null;
           try {
-            apply(this.#writeCallback as () => void, this, []);
-          } finally {
-            if (this.#pendingClose) this.close();
+            error = isError(inPtr) ? inPtr : guarded(() => ctx.work(flush, inPtr, inBytes, outAt));
+          } catch (e) {
+            this.#queued = undefined;
+            if (this.#pendingClose) this.#closeAfterFailure();
+            throw e;
           }
-        });
-      };
-      this.#queuedWork = run;
-      schedule(run);
-    }
-
-    /** Runs inside a `finally` that rethrows the write's exception: a close failure is not dropped. */
-    #closeAfterFailure(): void {
-      try {
-        this.close();
-      } catch (e) {
-        enqueue(() => {
-          throw e;
-        });
+          const finish = () => {
+            if (this.#queued !== run) return;
+            if (error) return this.#emitError(error);
+            this.#queued = undefined;
+            ctx.writeResult(this.#writeResult as Uint32Array);
+            if (!async) return;
+            try {
+              apply(this.#writeCallback as () => void, this, []);
+            } finally {
+              if (this.#pendingClose) this.close();
+            }
+          };
+          if (async) complete(finish);
+          else finish();
+        };
+        this.#queued = run;
+        if (async) schedule(run);
+        else run();
       }
-    }
 
-    #updateWriteResult(after: { availIn: number; availOut: number }): void {
-      const r = this.#writeResult as Uint32Array;
-      r[1] = after.availIn;
-      r[0] = after.availOut;
-    }
-
-    #checkError(): boolean {
-      const err = this.#context().getErrorInfo();
-      if (!err) return true;
-      this.#emitError(err);
-      return false;
-    }
-
-    /** MakeCallback(onerror): Node runs the rest even when onerror throws. */
-    #emitError(err: CompressionError): void {
-      try {
-        const onerror = this.onerror;
-        if (onerror) apply(onerror, this, [err.message, err.err, err.code]);
-      } finally {
-        this.#writeInProgress = false; // no hope of rescue
-        if (this.#pendingClose) this.close();
+      /** Runs inside a `finally` that rethrows the write's exception: a close failure is not dropped. */
+      #closeAfterFailure(): void {
+        try {
+          this.close();
+        } catch (e) {
+          enqueue(() => {
+            throw e;
+          });
+        }
       }
-    }
-  }
 
-  // Native methods are enumerable and precede constructor. lib/zlib adds jsref last.
-  const proto = Zlib.prototype;
-  deleteProperty(proto, 'constructor');
-  for (const key of ['write', 'writeSync', 'close', 'init', 'params', 'reset']) {
-    defineProperty(proto, key, { __proto__: null, enumerable: true } as PropertyDescriptor);
-  }
-  defineProperty(proto, 'constructor', {
-    __proto__: null,
-    value: Zlib,
-    writable: true,
-    configurable: true,
-  } as PropertyDescriptor);
-  defineProperty(Zlib, 'name', { __proto__: null, value: 'Zlib' } as PropertyDescriptor);
+      /** MakeCallback(onerror): Node runs the rest even when onerror throws. */
+      #emitError(err: CompressionError): void {
+        try {
+          const onerror = this.onerror;
+          if (onerror) apply(onerror, this, [err.message, err.err, err.code]);
+        } finally {
+          this.#queued = undefined; // no hope of rescue
+          if (this.#pendingClose) this.close();
+        }
+      }
+    },
+  );
 
   return {
     Zlib,
@@ -338,4 +279,24 @@ export function createZlibBinding(
       return getEngine().crc32(bytes, value);
     },
   };
+}
+
+function nativeHandle<T extends ZlibBinding['Zlib']>(Zlib: T): T {
+  // Native methods are enumerable and precede constructor. lib/zlib adds jsref last.
+  const proto = Zlib.prototype;
+  deleteProperty(proto, 'constructor');
+  const keys = ['write', 'writeSync', 'close', 'init', 'params', 'reset'];
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i]!;
+    defineProperty(proto, key, { __proto__: null, enumerable: true } as PropertyDescriptor);
+  }
+  defineProperty(proto, 'constructor', {
+    __proto__: null,
+    value: Zlib,
+    writable: true,
+    configurable: true,
+  } as PropertyDescriptor);
+  defineProperty(Zlib, 'name', { __proto__: null, value: 'Zlib' } as PropertyDescriptor);
+
+  return Zlib;
 }

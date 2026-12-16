@@ -1,6 +1,6 @@
 import type { FsSync } from '@riftydev/vfs';
 
-export type BuiltinOverrides = ReadonlyMap<string, Record<string, unknown>>;
+export type BuiltinOverrides = Pick<ReadonlyMap<string, Record<string, unknown>>, 'get'>;
 interface SameRealmLoader {
   require(id: string): unknown;
   import(id: string, from: string): Promise<unknown>;

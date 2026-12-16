@@ -5,6 +5,7 @@ import { primordials } from '../primordials/node-primordials.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
 import { coreBindings, createNodeStreamCore } from './node/index.ts';
+import { zlibConstants } from './node/zlib-constants.ts';
 
 export type {
   ReadableOptions,
@@ -110,7 +111,11 @@ export function createHostStreams(
   };
   let zlibBinding: object | undefined;
   const load = createNodeStreamCore(
-    (id) => (id === 'zlib' && zlibBinding ? zlibBinding : bindings.internalBinding(id)),
+    (id) => {
+      if (id === 'zlib' && zlibBinding) return zlibBinding;
+      if (id === 'constants' && zlibBinding) return { zlib: zlibConstants() };
+      return bindings.internalBinding(id);
+    },
     bind,
     streamProcess(process as HostProcess | undefined),
   );
@@ -129,7 +134,19 @@ export function createHostStreams(
     stream,
     loadZlib(binding: object) {
       zlibBinding = binding;
-      return load('zlib') as Namespace;
+      // The SDK reuses the root stream core across commands. Only the process
+      // registry may cache its zlib module, never the core's module record.
+      try {
+        const record = (
+          load as unknown as { moduleOf(id: string): { exports: Namespace; loaded: boolean } }
+        ).moduleOf('zlib');
+        const zlib = record.exports;
+        record.loaded = false;
+        record.exports = {};
+        return zlib;
+      } finally {
+        zlibBinding = undefined;
+      }
     },
     get classes() {
       if (!classes) {

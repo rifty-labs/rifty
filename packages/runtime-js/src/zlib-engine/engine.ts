@@ -4,13 +4,20 @@
  * grow memory and detach views, so every access builds a fresh view.
  */
 
+import { byteLengthOf } from '@riftydev/io/internal';
+
 const { DataView, Error, RangeError, String, Uint8Array } = globalThis;
 const { Module, Instance, Memory } = WebAssembly;
 const { apply } = Reflect;
 const { max } = Math;
 const { fromCharCode } = String;
 const { getUint32, setUint32 } = DataView.prototype;
-const { set } = Uint8Array.prototype;
+// Private heap views use the realm's original typed-array methods.
+class Heap extends Uint8Array {}
+Object.defineProperty(Heap, Symbol.species, { value: Uint8Array });
+for (const key of ['set', 'subarray'] as const) {
+  Object.defineProperty(Heap.prototype, key, { value: Uint8Array.prototype[key], writable: true });
+}
 const exportsOf = Object.getOwnPropertyDescriptor(Instance.prototype, 'exports')?.get as (
   this: WebAssembly.Instance,
 ) => WebAssembly.Exports;
@@ -107,13 +114,13 @@ export class ZlibEngine {
 
   /** Copy bytes into a fresh allocation (≥ 1 byte, so an empty input still has an address). */
   copyIn(bytes: Uint8Array): number {
-    const ptr = this.malloc(max(bytes.byteLength, 1));
-    apply(set, this.heap(), [bytes, ptr]);
+    const ptr = this.malloc(max(byteLengthOf(bytes), 1));
+    this.heap().set(bytes, ptr);
     return ptr;
   }
 
-  heap(start = 0, length?: number): Uint8Array {
-    return new Uint8Array(apply(bufferOf, this.x.memory, []), start, length);
+  heap(): Uint8Array {
+    return new Heap(apply(bufferOf, this.x.memory, []));
   }
 
   u32(ptr: number): number {
@@ -130,13 +137,13 @@ export class ZlibEngine {
     const heap = this.heap();
     let end = ptr;
     while (heap[end] !== 0) end++;
-    return apply(fromCharCode, undefined, this.heap(ptr, end - ptr));
+    return apply(fromCharCode, undefined, heap.subarray(ptr, end));
   }
 
   crc32(bytes: Uint8Array, value: number): number {
     const ptr = this.copyIn(bytes);
     try {
-      return this.x.crc32(value, ptr, bytes.byteLength) >>> 0;
+      return this.x.crc32(value, ptr, byteLengthOf(bytes)) >>> 0;
     } finally {
       this.free(ptr);
     }

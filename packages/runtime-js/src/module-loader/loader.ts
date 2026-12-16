@@ -15,7 +15,7 @@ import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
-import { setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -146,10 +146,7 @@ setSameRealmLoader(
  * and async paths; deliberately returns raw CJS-shaped exports — the async path
  * materialises the record-owned namespace at the call site.
  */
-function loadBuiltinOrThrow(
-  id: string,
-  overrides?: ReadonlyMap<string, Record<string, unknown>>,
-): Record<string, unknown> {
+function loadBuiltinOrThrow(id: string, overrides?: BuiltinOverrides): Record<string, unknown> {
   const builtin = overrides?.get(id) ?? loadBuiltin(id);
   if (!builtin) throw new ModuleLoadError('MODULE_NOT_FOUND', id, `Built-in '${id}' not found`);
   return builtin;
@@ -399,7 +396,7 @@ function installNodeEvalCjsBindings(moduleObject: CjsModule, require: CjsRequire
 function createModuleLoaderCore(
   store: FsSync,
   opts: ModuleLoaderOptions = {},
-  builtinOverrides?: ReadonlyMap<string, Record<string, unknown>>,
+  builtinOverrides?: BuiltinOverrides,
   childGlobal?: object,
 ): ModuleLoaderCore {
   // Resolution follows links; a module is its real path (Node without `--preserve-symlinks`).
@@ -430,7 +427,7 @@ function createModuleLoaderCore(
           createModuleLoaderCore(
             store,
             { ...opts, cwd },
-            new Map([...(builtinOverrides ?? []), ...overrides]),
+            { get: (id) => overrides.get(id) ?? builtinOverrides?.get(id) },
             globals,
           ).loader,
       );

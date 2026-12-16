@@ -228,7 +228,7 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. One shared wasm instance of Node's `deps/zlib` compiles on first use (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
+      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation compiles Node's `deps/zlib` once per realm. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
     rows: [
       [
         '`gzip` / `gunzip`, `deflate` / `inflate`, `deflateRaw` / `inflateRaw`, `unzip`',
@@ -259,7 +259,7 @@ const matrices = [
       [
         'Async work',
         '⚠️',
-        'Work holds the event loop through completion. Each chunk runs on the guest thread and completes in the next I/O turn. Long chunks block the realm and concurrent calls can finish in a different order from Node’s thread pool. If `params()` races a queued write, the write runs first.',
+        'Work holds the event loop through completion. Each chunk runs on the guest thread and completes in the next I/O turn. Long chunks block the realm and concurrent calls can finish in a different order from Node’s thread pool. A racing `params()` follows queued work except for a buffered `end(data)`. Compressed bytes can vary with this order.',
       ],
       [
         'Caller buffers (ADR-0573 §1)',
@@ -281,7 +281,7 @@ const matrices = [
       '`tools/node-parity-runner/cases/zlib/*.case.ts`',
     ],
     limitations: [
-      'Closing or destroying a stream frees its handle. The wasm allocator reuses the memory and retains its peak until the realm ends.',
+      'Closing or destroying a stream frees its handle. The wasm allocator reuses the memory and retains its peak for the lifetime of the process.',
     ],
   },
   {

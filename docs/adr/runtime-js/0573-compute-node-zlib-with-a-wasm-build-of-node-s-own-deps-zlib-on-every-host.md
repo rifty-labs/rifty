@@ -123,7 +123,7 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
    and proves them unbundled, and its merge is held until unit 3 can follow. Inline
    bytes (base64), compiled synchronously on the first `node:zlib` call that needs the engine, never at
    module load (the SDK page imports the builtins on the main thread, where Chromium 108 refuses sync
-   compile and sync instantiation > 4 KB); one instance per realm; no preload gate. Every pointer the
+   compile and sync instantiation > 4 KB); one compiled module per realm, one instance per process. No preload gate. Every pointer the
    engine returns is checked: a null `malloc` is a loud failure, not a write at address 0.
 3. Above it, Node's shape: a port of `node_zlib.cc` ZlibContext as a handle (`init`/`write`/
    `writeSync`/`params`/`reset`/`close`, `_writeState`, `onerror`; unit 2, proven against Node without
@@ -141,7 +141,7 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
 6. Each handle frees its zlib state on `close` (`_destroy` → `_close`, Node's path), and — as Node's
    `MakeWeak` does — through a `FinalizationRegistry` when an object is dropped without closing.
    Proof: a GC-lane test (`--expose-gc`) that drops open streams and sees the allocator reuse their
-   blocks — unit 3. Linear memory itself never shrinks: a realm keeps its peak until it ends.
+   blocks — unit 3. Linear memory itself never shrinks: each process retains its peak.
 7. Boundary: brotli and zstd stay `NotImplementedError` on every host (deferred by the manager's
    decision, the user delegated it; draft `runtime-js/zlib-brotli-zstd`).
 8. Bundle budget: engine only, inline costs +36950 B gzip in the client generic bundle (279754 →
@@ -202,11 +202,13 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
   bundles byte-identical to before. §6's `FinalizationRegistry` is the handle's
   (`tests/zlib-engine/dropped-handles.test.ts`). Unit 2's decision log: the git history of its
   backlog item `runtime-js/zlib-engine` (deleted on delivery).
-- 2026-12-16 — browser hosts bind `lib/zlib.js` per process on one lazy wasm heap per realm. Root work
-  runs in an immediate, completion in the I/O queue, held through the stream tick (ADR-0594).
-  Same-realm children own both turns on their immediate queue. Exit cancels pending turns.
-  If `params()` races a write (including from `finish`), run the submitted work first. Otherwise
-  a parameter change can write a block that the queued write overwrites.
+- 2026-12-16 — browser processes share only the compiled module. On first require each process binds
+  `lib/zlib.js` to its stream core and captures Buffer values. Undici forwards codec calls lazily.
+  The first operation creates the instance (ten same-realm children on Node v24.16.0, 0.054–0.078 ms,
+  131072 B initial linear memory). A child that never used zlib created none. The finalizer holds only
+  engine and allocation data. A weak reference lets `params()` write to a still-live output buffer.
+  Work runs in an immediate and completes in the process's I/O turn (ADR-0594). Committed exit
+  cancels pending turns. A raced `params()` follows submitted work except for a buffered `end(data)`,
+  which must accept the change before finishing. Completion reads offsets after any extra block.
   A separate engine chunk measured 97024 B min / 40243 B gzip. Loading it on demand would make the
-  first sync operation wait on an import promise. Inline bytes preserve synchronous calls. Undici's
-  boot-time require does no wasm work. Chromium 148 used 393216 B at 10 and 1000 sequential deflates.
+  first sync operation wait on an import promise. Inline bytes preserve synchronous calls.

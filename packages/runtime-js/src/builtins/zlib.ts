@@ -2,46 +2,59 @@ import { NotImplementedError, admitPool, primordials } from '@riftydev/io';
 import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { type ScheduleWork, createNodeZlibBinding } from '../zlib-engine/index.ts';
 import { inFlightIo } from './fs-io-submitted.ts';
+import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
 const enqueueMicrotask = queueMicrotask;
 const { add, delete: remove } = Set.prototype;
 const { apply } = Reflect;
 
-// Exit joins the pool. Neither queued turn can run in the next SDK command.
-function turn(queue: (run: () => void) => () => void): ScheduleWork {
+const classes = ['Deflate', 'Inflate', 'DeflateRaw', 'InflateRaw', 'Gzip', 'Gunzip', 'Unzip'];
+const gaps: [string, string][] = [];
+for (const codec of ['brotli', 'zstd']) {
+  for (const direction of ['Compress', 'Decompress']) {
+    const method = codec + direction;
+    const stream = method[0]!.toUpperCase() + method.slice(1);
+    for (const name of [method, `${method}Sync`, stream, `create${stream}`])
+      gaps.push([name, codec]);
+  }
+}
+
+function work(run: () => void) {
+  const id = setImmediate(run);
+  return () => clearImmediate(id);
+}
+
+// Both turns belong to this process's pool, including when scheduled from a promise.
+function turn(
+  owner: SameRealmCallbacks | undefined,
+  queue: typeof queueIoCompletion,
+): ScheduleWork {
   return (run) => {
-    const pending = inFlightIo();
+    if (owner?.retired()) return;
+    const pending = inFlightIo(owner);
     const cancel = () => {
       apply(remove, pending, [cancel]);
       clear();
     };
     const clear = queue(() => {
       apply(remove, pending, [cancel]);
-      run();
+      if (owner) owner.invoke(run);
+      else run();
     });
     apply(add, pending, [cancel]);
   };
 }
 
-const work = turn((run) => {
-  const id = setImmediate(run);
-  return () => clearImmediate(id);
-});
-const completion = turn(queueIoCompletion);
-
-// The queues hold the loop until dispatch. Node delivers the final callback
-// on the stream's end/error tick, after the binding's completion returns.
-const binding = createNodeZlibBinding(work, (complete) => {
-  completion(() => {
-    ref();
-    try {
-      admitPool(complete);
-    } finally {
-      enqueueMicrotask(unref);
-    }
-  });
-});
+function deliver(complete: () => void) {
+  ref();
+  try {
+    admitPool(complete);
+  } finally {
+    // Hold through end/error ticks even if guest nextTick is intercepted.
+    enqueueMicrotask(unref);
+  }
+}
 
 function ceiling(name: string, codec: string) {
   // biome-ignore lint/complexity/useArrowFunction: constructed classes must throw the named gap too.
@@ -55,38 +68,25 @@ function ceiling(name: string, codec: string) {
 
 export default function zlibModule(
   load: (binding: object) => Record<string, unknown>,
-  childTurn?: ScheduleWork,
+  owner?: SameRealmCallbacks,
 ) {
-  // Child immediates already hold that process, dispatch errors there and cancel on exit.
-  const zlib = load(childTurn ? createNodeZlibBinding(childTurn, childTurn) : binding);
-  for (const name of [
-    'Deflate',
-    'Inflate',
-    'DeflateRaw',
-    'InflateRaw',
-    'Gzip',
-    'Gunzip',
-    'Unzip',
-  ]) {
+  const completion = turn(owner, queueIoCompletion);
+  const zlib = load(
+    createNodeZlibBinding(turn(owner, work), (cb) => completion(() => deliver(cb))),
+  );
+  for (let i = 0; i < classes.length; i++) {
+    const name = classes[i]!;
     primordials.ObjectDefineProperty(zlib[name] as object, 'name', {
       __proto__: null,
       value: name,
     } as PropertyDescriptor);
   }
-
-  // Keep the browser's named ceilings on each export, including the factories.
-  for (const codec of ['brotli', 'zstd']) {
-    for (const direction of ['Compress', 'Decompress']) {
-      const method = codec + direction;
-      const stream = method[0]!.toUpperCase() + method.slice(1);
-      for (const name of [method, `${method}Sync`, stream, `create${stream}`]) {
-        primordials.ObjectDefineProperty(zlib, name, {
-          __proto__: null,
-          value: ceiling(name, codec),
-        } as PropertyDescriptor);
-      }
-    }
+  for (let i = 0; i < gaps.length; i++) {
+    const gap = gaps[i]!;
+    primordials.ObjectDefineProperty(zlib, gap[0], {
+      __proto__: null,
+      value: ceiling(gap[0], gap[1]),
+    } as PropertyDescriptor);
   }
-
   return zlib;
 }

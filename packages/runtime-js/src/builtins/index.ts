@@ -57,7 +57,6 @@ import utilModule, { format as utilFormat } from './util.ts';
 import vmModule from './vm/index.ts';
 import wasiModule from './wasi.ts';
 import workerThreadsModule from './worker_threads.ts';
-import zlibModule from './zlib.ts';
 
 // Re-export the registry surface so existing consumers
 // (`@riftydev/runtime-js` public index, the module loader/resolver,
@@ -153,8 +152,7 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('sys', () => sys);
   registerBuiltin('cluster', () => cluster);
   runtimeJsBuiltinsRegistered = true;
-  const root = installRootStreams(publicNodeProcess());
-  registerBuiltin('zlib', () => zlibModule(root.loadZlib));
+  installRootStreams(publicNodeProcess());
 }
 
 ensureRuntimeJsBuiltinsRegistered();
