@@ -62,10 +62,10 @@ directory-without-`-r` decisions into it (closing those cells plus `[/] cp -r . 
 
 ### Remaining refusal classes still declaring intents (from the 121-cell probe)
 
-1. **Directory into itself / its own subtree** (43 cells, including multi-source where the refused
+1. **Directory into itself / its own subtree** (40 cells, including multi-source where the refused
    operand leaks an intent alongside the accepted one):
    - `cp -r`: `cp -r d d`, `cp -R d d`, `cp -r d d/`, `cp -r d ./d`, `cp -r d ../t/d`, `cp -r d p/d`,
-     `cp -r . .`, `cp -r d/. d`, `cp -r d/. d/.`, `cp -rn d d`, `cp -rp d d`, `cp -rv d d`,
+     `cp -rn d d`, `cp -rp d d`, `cp -rv d d`,
      `cp -r -- d d`, `cp -r d ld`, `cp -r d/ d`, `cp -r d d/sub`, `cp -R d d/sub`,
      `cp -r d d/sub/new`, `cp -rn d d/sub`, `cp -rp d d/sub`, `cp -rv d d/sub`, `cp -r d lsub`,
      `cp -r d lsub/new`, `cp -r d/ d/sub`, `cp -r . d`, `cp -r . d/new`, `cp -r d/sub/.. d/sub`,
@@ -76,13 +76,9 @@ directory-without-`-r` decisions into it (closing those cells plus `[/] cp -r . 
 2. **Kind mismatch, `ELOOP`, & dangling destination**: `cp -n f dangling`, `cp -rn f dangling`,
    `cp f dangling`, `cp -r d loop` (`ELOOP`), `cp` overwriting a directory with a non-directory or
    non-directory with a directory, `mv` onto a non-empty directory or kind mismatch.
-3. **Workbench mount-point `EPERM` abort**: on `/home/project`, `mv . .` and `mv . d` declare
-   `{ kind: 'rename', sourcePath: '/home/project', targetPath: '/home/project/...' }`; on `/`,
-   `mv . d`, `cp -r . d`, and `cp -r . d/new` declare a rename/copy from `/`; `projectIntent` in
-   `createProjectTerminalNamespace` throws `EPERM: <mount> is a mount point` (PR #773 now catches
-   per-operand `VfsError` in `cp`/`mv` so remaining operands continue, matching GNU's tree).
-   Note: `rm.ts`, `mkdir.ts`, and `touch.ts` still use a single-batch `guardOperands` (untouched by
-   PR #773) and carry the same «one item's guard refusal aborts the rest» question.
+3. **Workbench mount points**: a copy aimed at the project mount itself can be refused
+   by `projectIntent` before apply. Check `cp -r src/. .` with cwd at the mount, including
+   per-child admission and metadata. Final dot moves now refuse before the guard.
 
 ### Declared `cp -r` into-subtree cells owned here (25 cells) & open fork
 

@@ -131,6 +131,11 @@ const CELLS = [
   'cp -r d/lf p/ld/lf',
   'cp -r ld/lf p/d/lf',
   'cp -r p/l p/p/l',
+  'cp -r p/./l l',
+  'cp -r p/l p/./l',
+  'cp -r ./l p/./l',
+  'cp -r p//l l',
+  'cp -r ld/./lf d/',
   'cp -r l p/p/l',
   'cp -r p/l p/p',
 
@@ -308,10 +313,8 @@ const CP_DIAG =
   'cp/mv diagnostic names absolute paths, -n deprecation warning, or wording differs (backlog shell/cp-mv-diagnostics-name-operand)';
 const CP_INTO_SUBTREE =
   'GNU partially copies in nondeterministic readdir order before its cycle error; rifty refuses up front leaving the tree unchanged (backlog shell/cp-mv-per-operand-plan)';
-const CP_DOT_SOURCE =
-  'trailing `/.` / `.` basename normalization differs (backlog shell/cp-recursive-dot-source, shell/cp-mv-diagnostics-name-operand)';
 const VFS_PATH_WALK =
-  'trailing slash on a file (`f/`) and `mv .` are path-walk / kernel EBUSY rules (backlog vfs/one-path-walk-for-consumers)';
+  'trailing slash on a file (`f/`) is a path-walk rule (backlog vfs/one-path-walk-for-consumers)';
 const UNIMPLEMENTED_FLAG = 'unimplemented flag throws loud NotImplementedError (compat ceiling)';
 const NO_LN = 'shell has no `ln` builtin and VFS has no hard links (exit 127)';
 
@@ -510,15 +513,15 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   },
   'cp -r . d': {
     why: CP_INTO_SUBTREE,
-    row: failed("cp: cannot copy a directory, '/t', into itself, '/t/d/t'\n"),
+    row: failed("cp: cannot copy a directory, '/t/.', into itself, '/t/d'\n"),
   },
   'cp -r . d/new': {
     why: CP_INTO_SUBTREE,
-    row: failed("cp: cannot copy a directory, '/t', into itself, '/t/d/new'\n"),
+    row: failed("cp: cannot copy a directory, '/t/.', into itself, '/t/d/new'\n"),
   },
   'cp -r d/sub/.. d/sub': {
     why: CP_INTO_SUBTREE,
-    row: failed("cp: cannot copy a directory, '/t/d/sub/..', into itself, '/t/d/sub/d'\n"),
+    row: failed("cp: cannot copy a directory, '/t/d/sub/..', into itself, '/t/d/sub'\n"),
   },
   'cp -r d f d/sub': {
     why: CP_INTO_SUBTREE,
@@ -529,30 +532,10 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
     ),
   },
 
-  // Trailing `/.` / `.` basename normalization
-  'cp -r . .': {
-    why: CP_DOT_SOURCE,
-    row: failed("cp: cannot copy a directory, '/t', into itself, '/t/t'\n"),
-  },
-  'cp -r d/. d': {
-    why: CP_DOT_SOURCE,
-    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
-  },
-  'cp -r d/. d/.': {
-    why: CP_DOT_SOURCE,
-    row: failed("cp: cannot copy a directory, '/t/d', into itself, '/t/d/d'\n"),
-  },
-
-  // Path-walk trailing slash on a file and `mv .` (owned by vfs/one-path-walk-for-consumers)
   'cp f f/': { why: VFS_PATH_WALK, row: failed("cp: 'f' and 'f/' are the same file\n") },
   'cp f/ f': { why: VFS_PATH_WALK, row: failed("cp: 'f/' and 'f' are the same file\n") },
   'mv f f/': { why: VFS_PATH_WALK, row: failed("mv: 'f' and 'f/' are the same file\n") },
   'mv f/ f': { why: VFS_PATH_WALK, row: failed("mv: 'f/' and 'f' are the same file\n") },
-  'mv . .': {
-    why: VFS_PATH_WALK,
-    row: failed("mv: cannot move '/t' to '/t/t': Invalid argument\n"),
-  },
-
   // Loud unimplemented flags
   'cp -f f f': {
     why: UNIMPLEMENTED_FLAG,
@@ -1093,7 +1076,87 @@ async function runWithIntentCoverage(
   };
 }
 
+describe('a final dot keeps its meaning after cd through a link', () => {
+  const spec: CustomTreeSpec = {
+    a: ['d', 0o755],
+    'a/b': ['d', 0o755],
+    'a/b/f': ['f', 'F', 0o644],
+    'a/q': ['d', 0o755],
+    'a/q/b': ['d', 0o755],
+    'a/q/b/f': ['f', 'keep', 0o644],
+    'a/e': ['d', 0o755],
+    p: ['l', 'a/b'],
+  };
+  for (const command of [
+    'cd p && cp -r . ../q',
+    'cd p && cp -r . .',
+    'cp -r p/. a/q/',
+    'cd p && mv . ../e',
+    'cd p && mv . ..',
+    'cd p && mv -n . ../e',
+    'mv p/. a/e',
+    'mv a/b/.. a/e',
+  ]) {
+    it(command, async () => {
+      const { row, batches, undeclaredMutations } = await runWithIntentCoverage(
+        command,
+        seedCustom(spec),
+      );
+      expect(row).toEqual(runLinuxCustom(command, spec));
+      expect(undeclaredMutations).toEqual([]);
+      if (row.exit === 1) expect(batches).toEqual([]);
+    });
+  }
+});
+
 describe('recursive copyNode: child same-entry and kind-mismatch errors do not abort sibling traversal', () => {
+  it('keeps recursive apply synchronous across siblings so a later writer keeps its bytes', async () => {
+    const fs = seedCustom({
+      d: ['d', 0o755],
+      'd/a': ['f', 'A', 0o644],
+      'd/z': ['f', 'Z', 0o644],
+      e: ['d', 0o755],
+      'e/d': ['d', 0o755],
+    });
+    const got = await new Shell({
+      cwd: '/t',
+      fileSystem: fs,
+      mutationGuard: (_intents, apply) => {
+        queueMicrotask(() => fs.writeFileSync('/t/e/d/z', enc.encode('later')));
+        return apply();
+      },
+    }).run('cp -r d e');
+    expect(got.exitCode).toBe(0);
+    expect(dec.decode(fs.readFileBytesSync('/t/e/d/a'))).toBe('A');
+    expect(dec.decode(fs.readFileBytesSync('/t/e/d/z'))).toBe('later');
+  });
+
+  const PARENT_SPEC: CustomTreeSpec = {
+    a: ['d', 0o755],
+    'a/b': ['d', 0o755],
+    x: ['l', 'a/b'],
+    'a/d': ['d', 0o755],
+    'a/d/z': ['f', 'physical', 0o644],
+    d: ['d', 0o755],
+    'd/a': ['f', 'A', 0o644],
+    'd/z': ['f', 'lexical', 0o644],
+    new: ['d', 0o755],
+    'new/a': ['d', 0o755],
+    'new/z': ['f', 'keep', 0o644],
+    e: ['d', 0o755],
+  };
+  for (const command of ['cp -r d x/../new', 'cp -r x/../d e/']) {
+    it(command, async () => {
+      const gnu = runLinuxCustom(command, PARENT_SPEC);
+      const { row, undeclaredMutations } = await runWithIntentCoverage(
+        command,
+        seedCustom(PARENT_SPEC),
+      );
+      expect(row).toEqual(gnu);
+      expect(undeclaredMutations).toEqual([]);
+    });
+  }
+
   const SAME_CHILD_SPEC: CustomTreeSpec = {
     d: ['d', 0o750],
     'd/a': ['f', 'A', 0o644],
@@ -1101,9 +1164,10 @@ describe('recursive copyNode: child same-entry and kind-mismatch errors do not a
     e: ['d', 0o755],
     'e/d': ['d', 0o755],
     'e/d/a': ['l', '../../d/a'],
+    alias: ['l', 'e'],
   };
 
-  for (const command of ['cp -r d e', 'cp -rp d e']) {
+  for (const command of ['cp -r d e', 'cp -rp d e', 'cp -r d alias/']) {
     it(`${command} refuses same-file child, preserves d/a mtime, and still copies sibling e/d/z as GNU`, async () => {
       const gnu = runLinuxCustom(command, SAME_CHILD_SPEC);
       const fs = seedCustom(SAME_CHILD_SPEC);
@@ -1112,7 +1176,7 @@ describe('recursive copyNode: child same-entry and kind-mismatch errors do not a
       expect(row.exit).toBe(gnu.exit);
       expect(row.stdout).toBe(gnu.stdout);
       expect(row.tree).toBe(gnu.tree);
-      expect(row.stderr).toBe("cp: '/t/d/a' and '/t/e/d/a' are the same file\n");
+      expect(row.stderr).toBe(gnu.stderr);
       expect(fs.statSync('/t/d/a').mtime).toBe(1000);
       expect(undeclaredMutations).toEqual([]);
     });
@@ -1133,7 +1197,7 @@ describe('recursive copyNode: child same-entry and kind-mismatch errors do not a
     expect(row.exit).toBe(gnu.exit);
     expect(row.stdout).toBe(gnu.stdout);
     expect(row.tree).toBe(gnu.tree);
-    expect(row.stderr).toBe("cp: '/t/d/l' and '/t/e/d/l' are the same file\n");
+    expect(row.stderr).toBe(gnu.stderr);
     expect(undeclaredMutations).toEqual([]);
   });
 
@@ -1152,6 +1216,7 @@ describe('recursive copyNode: child same-entry and kind-mismatch errors do not a
     expect(row.exit).toBe(gnu.exit);
     expect(row.stdout).toBe(gnu.stdout);
     expect(row.tree).toBe(gnu.tree);
+    expect(row.stderr).toBe(gnu.stderr);
     expect(undeclaredMutations).toEqual([]);
   });
 });
@@ -1386,6 +1451,24 @@ describe('declared gaps owned by backlog shell/cp-mv-per-operand-plan (pinned ag
 });
 
 describe('multi-operand continuation on refusal: first, middle, and last (live GNU tree + exit)', () => {
+  for (const command of ['cp a z e', 'mv a z e']) {
+    it(`${command} does not yield between synchronous operands`, async () => {
+      const fs = seedCustom({ a: ['f', 'A', 0o644], z: ['f', 'Z', 0o644], e: ['d', 0o755] });
+      const got = await new Shell({
+        cwd: '/t',
+        fileSystem: fs,
+        mutationGuard: (intents, apply) => {
+          if (intents.some((i) => 'sourcePath' in i && i.sourcePath === '/t/a')) {
+            queueMicrotask(() => fs.writeFileSync('/t/e/z', enc.encode('later')));
+          }
+          return apply();
+        },
+      }).run(command);
+      expect(got.exitCode).toBe(0);
+      expect(dec.decode(fs.readFileBytesSync('/t/e/z'))).toBe('later');
+    });
+  }
+
   const CONTINUE_SPEC: CustomTreeSpec = {
     d: ['d', 0o750],
     'd/a': ['f', 'da', 0o644],
@@ -1476,6 +1559,9 @@ describe('symlink-to-self replacement and destination directory target_dirfd pin
     'cp -rp q/p p',
     'cp -r q/p f p',
     'mv q/p f p',
+    'cd p && mv q/p f .',
+    'cd p && mv q/p f p/',
+    'cd p && cp -r q/p f p/',
   ]) {
     it(command, async () => {
       const gnu = runLinuxCustom(command, SELF_LINK_SPEC);
@@ -1495,24 +1581,19 @@ describe('declared DATA-LOSS rows owned by backlog vfs/one-path-walk-for-consume
     p: ['l', '.'],
   };
 
+  for (const command of ['cp -r p/. f', 'mv p/. f']) {
+    it(command, async () => {
+      const { row } = await runWithIntentCoverage(command, seedCustom(TRAILING_SPEC));
+      expect(row).toEqual(runLinuxCustom(command, TRAILING_SPEC));
+    });
+  }
+
   const VFS_WALK_DATA_LOSS: ReadonlyArray<{
     readonly command: string;
     readonly dataLoss: true;
     readonly owner: 'vfs/one-path-walk-for-consumers';
     readonly row: Row;
   }> = [
-    {
-      command: 'cp -r p/. f',
-      dataLoss: true,
-      owner: 'vfs/one-path-walk-for-consumers',
-      row: { exit: 0, stdout: '', stderr: '', tree: 'd[750]/ f@. ld@d p@.' },
-    },
-    {
-      command: 'mv p/. f',
-      dataLoss: true,
-      owner: 'vfs/one-path-walk-for-consumers',
-      row: { exit: 0, stdout: '', stderr: '', tree: 'd[750]/ f@. ld@d' },
-    },
     {
       command: 'cp -r ld/ f',
       dataLoss: true,

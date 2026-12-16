@@ -517,31 +517,7 @@
       "errno": "",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" f=\"top\\n\" loop@loop moved@deep/sub tofile@f"
     },
-    "mv from | mv dir/. moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" f=\"top\\n\" loop@loop moved@deep/sub tofile@f"
-    },
-    "mv from | mv /t/dir/./ moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" f=\"top\\n\" loop@loop moved@deep/sub tofile@f"
-    },
     "mv from | mv chain/ moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@dir tofile@f"
-    },
-    "mv from | mv chain/. moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@dir tofile@f"
-    },
-    "mv from | mv /t/chain/./ moved": {
       "ok": true,
       "stdout": "",
       "errno": "",
@@ -553,31 +529,7 @@
       "errno": "",
       "tree": "chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@/t/deep/sub tofile@f"
     },
-    "mv from | mv abs/. moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@/t/deep/sub tofile@f"
-    },
-    "mv from | mv /t/abs/./ moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@/t/deep/sub tofile@f"
-    },
     "mv from | mv dangling/ moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@nope tofile@f"
-    },
-    "mv from | mv dangling/. moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@nope tofile@f"
-    },
-    "mv from | mv /t/dangling/./ moved": {
       "ok": true,
       "stdout": "",
       "errno": "",
@@ -589,49 +541,13 @@
       "errno": "",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" moved@loop tofile@f"
     },
-    "mv from | mv loop/. moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" moved@loop tofile@f"
-    },
-    "mv from | mv /t/loop/./ moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" moved@loop tofile@f"
-    },
     "mv from | mv tofile/ moved": {
       "ok": true,
       "stdout": "",
       "errno": "",
       "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@f"
     },
-    "mv from | mv tofile/. moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@f"
-    },
-    "mv from | mv /t/tofile/./ moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop moved@f"
-    },
     "mv from | mv f/ moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub loop@loop moved=\"top\\n\" tofile@f"
-    },
-    "mv from | mv f/. moved": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub loop@loop moved=\"top\\n\" tofile@f"
-    },
-    "mv from | mv /t/f/./ moved": {
       "ok": true,
       "stdout": "",
       "errno": "",
@@ -733,31 +649,7 @@
       "errno": "",
       "tree": "abs@/t/deep/sub chain@dir copied=\"top\\n\" dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
     },
-    "cp from | cp tofile/. copied": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir copied=\"top\\n\" dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "cp from | cp /t/tofile/./ copied": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir copied=\"top\\n\" dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
     "cp from | cp f/ copied": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir copied=\"top\\n\" dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "cp from | cp f/. copied": {
-      "ok": true,
-      "stdout": "",
-      "errno": "",
-      "tree": "abs@/t/deep/sub chain@dir copied=\"top\\n\" dangling@nope deep/ deep/sub/ deep/sub/s=\"s\\n\" dir@deep/sub f=\"top\\n\" loop@loop tofile@f"
-    },
-    "cp from | cp /t/f/./ copied": {
       "ok": true,
       "stdout": "",
       "errno": "",

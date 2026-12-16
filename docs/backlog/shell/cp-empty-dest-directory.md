@@ -34,4 +34,4 @@ Acceptance target when implemented: per-child intent plan (`joinPath(src, child)
 
 Owner: shell. Trigger: recursive `cp` with an empty destination operand `""`. Compat: ⚠️ `docs/public/compat/shell.md`.
 
-Dedup (2026-12-11): `shell/cp-recursive-dot-source` owns `cp -r src/. dist` (trailing `/.` basename), not empty dest `""` or workbench mount-point copy intents; `shell/cp-mv-diagnostics-name-operand` owns diagnostic wording only; traps: none.
+Dedup (2026-12-11): #773 covers `cp -r src/. dist` (trailing `/.` basename), not empty dest `""` or workbench mount-point copy intents; `shell/cp-mv-diagnostics-name-operand` owns diagnostic wording only; traps: none.

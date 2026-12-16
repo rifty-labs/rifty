@@ -13,7 +13,7 @@ import {
   isAbsolute,
   syncMirror,
 } from '@riftydev/vfs';
-import { type LinkResolvingFsSync, linkView, walkPath } from '@riftydev/vfs/internal';
+import { type LinkResolvingFsSync, askedPath, linkView, walkPath } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 
 /**
@@ -125,21 +125,11 @@ export function lstatOrNull(fs: Pick<FsSync, 'lstatSync'>, path: string): FsStat
 export const present = (fs: Pick<FsSync, 'lstatSync'>, path: string): boolean =>
   lstatOrNull(fs, path) !== null;
 
-/** Operand-shaped target name GNU cp/mv print in diagnostics (`'l' and './l'`). */
-export function displayTarget(source: string, dest: string, destIsDir: boolean): string {
-  if (!destIsDir) return dest;
-  let end = source.length;
-  while (end > 1 && source[end - 1] === '/') end--;
-  const cut = source.lastIndexOf('/', end - 1);
-  const base = cut === -1 ? source.slice(0, end) : source.slice(cut + 1, end);
-  return dest.endsWith('/') ? `${dest}${base}` : `${dest}/${base}`;
+export function childName(parent: string, name: string): string {
+  return parent.endsWith('/') ? parent + name : `${parent}/${name}`;
 }
 
-export function canonicalOrNull(
-  fs: LinkResolvingFsSync,
-  path: string,
-  follow: boolean,
-): string | null {
+function canonicalOrNull(fs: LinkResolvingFsSync, path: string, follow: boolean): string | null {
   try {
     return fs.canonical(path, follow);
   } catch (error) {
@@ -148,10 +138,38 @@ export function canonicalOrNull(
   }
 }
 
-const parentSlice = (path: string): string => {
-  const cut = path.lastIndexOf('/');
-  return cut <= 0 ? '/' : path.slice(0, cut);
-};
+/**
+ * Anchor the implicit cwd and directory target once. Earlier operands can replace links in
+ * either spelling. Explicit source components still walk the live tree on each operand.
+ */
+export function transferOperands(
+  fs: LinkResolvingFsSync,
+  cwd: string,
+  operands: string[],
+  command: 'cp' | 'mv',
+) {
+  const dest = operands[operands.length - 1] as string;
+  // A stale cwd must still allow absolute operands and per-source walk errors.
+  const base = operands.some((p) => p !== '' && !isAbsolute(p))
+    ? (canonicalOrNull(fs, cwd, true) ?? cwd)
+    : cwd;
+  const target = operandPath(base, dest);
+  const dir =
+    typeof target === 'string' && fs.statSyncOrNull(target)?.isDirectory
+      ? fs.realpathSync(target)
+      : null;
+  if (operands.length > 2 && dir === null) return null;
+  return operands.slice(0, -1).map((source) => {
+    // GNU cp copies the contents of . and .. into DIR. mv retains the final name.
+    const asked = source === '' ? null : askedPath(source, base);
+    const sourcePath = asked?.entry ?? new VfsError('ENOENT', source);
+    const name = asked?.name;
+    const leaf = command === 'cp' && name === '..' ? '.' : name;
+    const targetPath = dir !== null && leaf ? resolve(dir, leaf) : (dir ?? target);
+    const targetDisplay = dir !== null && leaf ? childName(dest, leaf) : dest;
+    return { source, sourcePath, targetPath, targetDisplay, name };
+  });
+}
 
 /** Run each item in order; `onError` reports item-scoped errors (rethrows all else) and continues. */
 export async function runEachItem<T>(
@@ -162,7 +180,8 @@ export async function runEachItem<T>(
   let exit = 0;
   for (const item of items) {
     try {
-      if ((await run(item)) !== 0) exit = 1;
+      const result = run(item);
+      if ((typeof result === 'number' ? result : await result) !== 0) exit = 1;
     } catch (error) {
       onError(error);
       exit = 1;
@@ -179,34 +198,22 @@ export const operandVfsError =
     stderr.write(`${cmd}: ${error.message}\n`);
   };
 
-/** GNU 9.4 `same_file_ok`: `'refuse'` on same entry or link→target; `'skip'` for `cp -r` link onto self with distinct parent entries; else `'distinct'`. */
-export function sameEntryOutcome(
+/** GNU compares entries for rename/link copies, referents for ordinary copies. */
+export function sameEntry(
   fs: LinkResolvingFsSync,
   src: string,
   dst: string,
-  srcStat: FsStat,
-  dstStat: FsStat | null,
-  mode: 'cp-follow' | 'cp-link' | 'mv',
-): 'distinct' | 'refuse' | 'skip' {
-  if (dstStat === null) return 'distinct';
-  if (mode === 'cp-follow') {
-    const srcReal = canonicalOrNull(fs, src, true);
-    return srcReal !== null && srcReal === canonicalOrNull(fs, dst, true) ? 'refuse' : 'distinct';
-  }
-  const srcEntry = canonicalOrNull(fs, src, false);
-  const dstEntry = canonicalOrNull(fs, dst, false);
-  if (srcEntry !== null && srcEntry === dstEntry) {
-    if (mode !== 'cp-link') return 'refuse';
-    return canonicalOrNull(fs, parentSlice(src), false) ===
-      canonicalOrNull(fs, parentSlice(dst), false)
-      ? 'refuse'
-      : 'skip';
-  }
-  if (srcStat.isSymbolicLink) {
-    const srcReal = canonicalOrNull(fs, src, true);
-    if (srcReal !== null && srcReal === dstEntry) return 'refuse';
-  }
-  return 'distinct';
+  st: FsStat,
+  existing: FsStat | null,
+  command: 'cp' | 'mv',
+): boolean {
+  if (!existing) return false;
+  const follow = command === 'cp' && !st.isSymbolicLink;
+  const target = canonicalOrNull(fs, dst, follow);
+  if (target === null) return false;
+  if (canonicalOrNull(fs, src, follow) === target) return true;
+  // Replacing a link's own target with that link would lose the target.
+  return st.isSymbolicLink === true && canonicalOrNull(fs, src, true) === target;
 }
 
 /**

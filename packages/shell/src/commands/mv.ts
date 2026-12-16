@@ -1,16 +1,15 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError, basename, joinPath } from '@riftydev/vfs';
+import { type FsSync, VfsError } from '@riftydev/vfs';
 import type { ShellCommand } from '../types.ts';
 import {
   commandFileSystem,
-  displayTarget,
   guardOperands,
   lstatOrNull,
-  operandPath,
   operandVfsError,
   runEachItem,
-  sameEntryOutcome,
+  sameEntry,
   strerror,
+  transferOperands,
 } from './_shared.ts';
 
 interface Opts {
@@ -164,27 +163,11 @@ export const mv: ShellCommand = async (args, ctx) => {
     return 1;
   }
   const fs = commandFileSystem(ctx);
-  // Guarded by `operands.length < 2` above; assert through noUncheckedIndexedAccess.
-  const dst = operands[operands.length - 1] as string;
-  const sources = operands.slice(0, -1);
-  const dstAbs = operandPath(ctx.cwd, dst);
-  const dstIsDir =
-    typeof dstAbs === 'string' && fs.existsSync(dstAbs) && fs.statSync(dstAbs).isDirectory;
-
-  if (sources.length > 1 && !dstIsDir) {
-    ctx.stderr.write(`mv: target '${dst}' is not a directory\n`);
+  const moves = transferOperands(fs, ctx.cwd, operands, 'mv');
+  if (!moves) {
+    ctx.stderr.write(`mv: target '${operands.at(-1)}' is not a directory\n`);
     return 1;
   }
-  // Pin the destination directory once per command (GNU `open(dst, O_DIRECTORY)` target_dirfd).
-  const dstDir = dstIsDir && typeof dstAbs === 'string' ? fs.realpathSync(dstAbs) : dstAbs;
-  const moves = sources.map((source) => {
-    const sourcePath = operandPath(ctx.cwd, source);
-    const targetPath =
-      dstIsDir && typeof dstDir === 'string' && typeof sourcePath === 'string'
-        ? joinPath(dstDir, basename(sourcePath))
-        : dstDir;
-    return { source, sourcePath, targetPath, targetDisplay: displayTarget(source, dst, dstIsDir) };
-  });
 
   // Single per-operand decision (intent + execution); extended by backlog shell/cp-mv-per-operand-plan.
   const planOne = (item: (typeof moves)[number]) => {
@@ -198,22 +181,29 @@ export const mv: ShellCommand = async (args, ctx) => {
     if (opts.noClobber && dstStat !== null) {
       return { kind: 'error' as const, message: `mv: not replacing '${targetDisplay}'\n` };
     }
-    if (sameEntryOutcome(fs, sourcePath, targetPath, srcStat, dstStat, 'mv') === 'refuse') {
+    if (sameEntry(fs, sourcePath, targetPath, srcStat, dstStat, 'mv')) {
       return {
         kind: 'error' as const,
         message: `mv: '${source}' and '${targetDisplay}' are the same file\n`,
       };
+    }
+    if (item.name === '.' || item.name === '..') {
+      const message =
+        dstStat && !dstStat.isDirectory
+          ? `mv: cannot overwrite non-directory '${targetDisplay}' with directory '${source}'\n`
+          : `mv: cannot move '${source}' to '${targetDisplay}': Device or resource busy\n`;
+      return { kind: 'error' as const, message };
     }
     return { kind: 'move' as const, intent: { kind: 'rename' as const, sourcePath, targetPath } };
   };
 
   return await runEachItem(
     moves,
-    async (item) => {
+    (item) => {
       const pre = planOne(item);
       const intents = pre.kind === 'move' && pre.intent ? [pre.intent] : [];
-      return await guardOperands(ctx.mutationGuard, intents, () => {
-        const entry = planOne(item);
+      return guardOperands(ctx.mutationGuard, intents, () => {
+        const entry = intents.length && ctx.mutationGuard ? planOne(item) : pre;
         if (entry.kind === 'error') {
           ctx.stderr.write(entry.message);
           return 1;
