@@ -167,7 +167,7 @@ export const httpMatrix = {
     [
       'Agent DNS on fetch',
       '⚠️',
-      'Hostname lookup wrappers run. The built-in external `dns.lookup` reports its named gap. When the wrapper relays that error for the same name, fetch resolves it. No DNS result enters npm’s cache. An address answer refuses with `http.Agent.lookup`, other errors propagate. IP literals skip lookup. Without a handshake, npm’s connection timeout does not start and its idle timeout can fire before a slow DNS failure. A lookup that never answers needs an abort or request timeout. npm’s fetch timeout still bounds a stalled reply.',
+      'IP literals skip lookup. Calling built-in `dns.lookup` for the same host during the wrapper call delegates DNS to fetch. Other lookups keep the socket connecting, including npm’s connection timeout. A late delegation can continue on an assigned socket. If an agent still waits for connect, or lookup returns an address, the socket fails with `http.Agent.lookup`. Resolver errors reach the socket even before assignment. An inline failure gets a later loop turn, so cancellation can win. No fetch handshake event. See `net/http-agent-connect-intent`.',
     ],
     [
       'TLS observations and overrides on fetch',
@@ -231,6 +231,7 @@ export const httpMatrix = {
     '`tests/e2e-prod/npm-registry.spec.ts`',
     '`tools/node-parity-runner/cases/http/*.case.ts`',
     '`tools/node-parity-runner/cases/http/agent-matrix.test.ts`',
+    '`tools/node-parity-runner/cases/http/agent-lookup.test.ts`',
     '`tools/node-parity-runner/cases/http/agent-clients.test.ts`',
     '`tools/node-parity-runner/cases/http2/surface.case.ts`',
     '`packages/net/src/http/client.test.ts`',

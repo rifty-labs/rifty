@@ -15,6 +15,7 @@ import {
   bytesToString,
   connectHttpTls,
   deferTick,
+  noteDnsLookup,
 } from '@riftydev/io';
 import { invalidCallback } from '../internal/node-received.ts';
 import { EventEmitter } from './events.ts';
@@ -234,6 +235,7 @@ export const dns = {
   lookup(hostname: string, options?: unknown, cb?: DnsLookupCallback): void {
     const callback = (typeof options === 'function' ? options : cb) as DnsLookupCallback;
     if (typeof callback !== 'function') throw invalidCallback(callback);
+    noteDnsLookup(hostname);
     const answer = (): void => {
       try {
         const { address, family } = lookupLocal(hostname);

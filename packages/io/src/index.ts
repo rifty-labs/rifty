@@ -119,6 +119,8 @@ export {
   registerHttpBuiltinFactory,
   registerHttpTls,
   connectHttpTls,
+  delegatesDns,
+  noteDnsLookup,
   isBuiltinSpecifier,
   isNodeBuiltinSpecifier,
   loadBuiltin,

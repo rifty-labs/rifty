@@ -107,3 +107,19 @@ export let createHttpBuiltins: HttpBuiltinFactory | undefined;
 export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
   createHttpBuiltins = factory;
 }
+
+// Observe only a synchronous call to the built-in resolver for this name.
+let resolvingHost: string | undefined;
+export function noteDnsLookup(host: string): void {
+  if (resolvingHost === host) resolvingHost = undefined;
+}
+export function delegatesDns(host: string, run: () => void): boolean {
+  const outer = resolvingHost;
+  resolvingHost = host;
+  try {
+    run();
+    return resolvingHost === undefined;
+  } finally {
+    resolvingHost = outer;
+  }
+}

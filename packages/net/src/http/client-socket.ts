@@ -14,12 +14,13 @@ import {
   LookupUnavailable,
   NotImplementedError,
   deferTask,
-  deferTick,
+  delegatesDns,
   loadBuiltin,
   rootStreamTick as responseTick,
 } from '@riftydev/io';
 import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
+import type { ClientRequest } from './client-request.ts';
 import { ConnectRefusal } from './connect-options.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -123,11 +124,8 @@ interface Target {
   readonly port: number;
 }
 
-const resolved = Symbol('resolved');
-
 export class ClientSocket extends HttpSocketStream {
   readonly #target: Target | undefined;
-  resolving = false;
 
   constructor(target?: Target, lookup?: unknown) {
     const options = { allowHalfOpen: true, emitClose: false };
@@ -135,21 +133,25 @@ export class ClientSocket extends HttpSocketStream {
     this.#target = target;
     if (!target || typeof lookup !== 'function') return;
     const { host } = target;
-    let answered = false;
-    this.resolving = true;
-    // Only the built-in resolver's gap delegates this name to fetch.
-    lookup(host, { family: 0, hints: 32, all: true }, (err?: Error) => {
-      if (this.destroyed || answered) return;
-      answered = true;
-      if (err instanceof LookupUnavailable && err.host === host) {
-        this.resolving = false;
-        this.emit(resolved);
-        return;
-      }
-      if (err) this.emit('lookup', err, undefined, undefined, host);
-      const reason =
-        err || new ConnectRefusal('http.Agent.lookup', 'fetch cannot select an address');
-      deferTick(() => this.destroy(reason));
+    this.connecting = !delegatesDns(host, () => {
+      lookup(host, { family: 0, hints: 32, all: true }, (err?: Error) => {
+        // Agent-base assigns in a promise job. Even a sync failure follows it.
+        loopTask(() => {
+          if (this.destroyed || !this.connecting) return;
+          if (err instanceof LookupUnavailable && err.host === host) {
+            if (!this._httpMessage)
+              return void this.destroy(
+                new ConnectRefusal('http.Agent.lookup', 'delegate to dns.lookup synchronously'),
+              );
+            this.connecting = false;
+            return (this._httpMessage as ClientRequest)._flush();
+          }
+          if (err) this.emit('lookup', err, undefined, undefined, host);
+          this.destroy(
+            err || new ConnectRefusal('http.Agent.lookup', 'fetch cannot select an address'),
+          );
+        });
+      });
     });
   }
 
@@ -166,20 +168,10 @@ export class ClientSocket extends HttpSocketStream {
     if (this.destroyed) return this.#error ?? socketRefusal('onSocket', 'socket already closed');
   }
 
-  whenReady(ready: () => void): void {
-    if (this.resolving) this.once(resolved, ready);
-    else ready();
-  }
-
-  setRequestTimeout(ms: number): void {
-    this.whenReady(() => this.setTimeout(ms));
-  }
-
   readonly remoteAddress: string | undefined = undefined;
   readonly remotePort: number | undefined = undefined;
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
-  /** Only a registered local HTTP handler can report a connect event. */
   connecting = false;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
@@ -299,7 +291,9 @@ export class ClientSocket extends HttpSocketStream {
 
 /** No handshake is observable on the exchange. The browser verifies TLS at fetch. */
 export class TlsExchange extends ClientSocket {
-  readonly secureConnecting = false;
+  get secureConnecting(): boolean {
+    return this.connecting;
+  }
   get authorized(): never {
     throw new NotImplementedError('tls.TLSSocket.authorized');
   }

@@ -15,10 +15,13 @@ need assignment before dispatch. A socket assigned independently works, even
 with a timing listener. An agent assigning only from `socket.once('connect', …)`
 can hang. No TLS handshake is exposed to a `secureConnect` listener either.
 A deferred call to base createConnection outside createSocket refuses.
-Without a handshake npm’s connection timer does not start. Its idle timer
-can fire before a slow DNS failure. A lookup that never answers needs an
-abort or request timeout. The npm registry table covers both differences
-and the fetch timeout on a stalled reply.
+Synchronous delegation to the built-in resolver lets fetch own the name.
+A program’s own lookup keeps the socket connecting and npm’s connection
+timeout active. Returning an address fails with `http.Agent.lookup`. Delegating
+later while the agent still waits for connect fails with the same feature.
+An assigned request can still delegate later. An inline lookup error gets
+a later loop turn for promise-based agents. Immediate cancellation can win.
+See `tools/node-parity-runner/cases/http/agent-lookup.test.ts`.
 
 Direct agents that carry their request options through connect can use fetch
 (Chromium npm registry table). A spread or Object.assign preserves the

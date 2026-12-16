@@ -537,6 +537,7 @@ export class ClientRequest extends EventEmitter {
   _flush(): void {
     const socket = this.socket;
     if (!socket?.writable) return;
+    if (socket.connecting) return void socket.once('connect', () => this._flush());
     const output = this.outputData;
     this.outputData = [];
     this.#outputHeld = false;
@@ -565,14 +566,12 @@ export class ClientRequest extends EventEmitter {
       for (const callback of take()) callback(socketClosedBeforeConnectionError());
     };
     socket.once('close', onClose);
-    socket.whenReady(() => {
-      loopTask(() => {
-        if (socket.destroyed) return;
-        socket.off('close', onClose);
-        for (const callback of take()) callback();
-      });
-      this.#startDispatch();
+    loopTask(() => {
+      if (socket.destroyed) return;
+      socket.off('close', onClose);
+      for (const callback of take()) callback();
     });
+    this.#startDispatch();
   }
 
   /** `_http_client.js:501` */
@@ -596,7 +595,6 @@ export class ClientRequest extends EventEmitter {
     return this;
   }
 
-  /** `_http_client.js:1084` */
   clearTimeout(cb?: () => void): void {
     this.setTimeout(0, cb);
   }
@@ -607,8 +605,12 @@ export class ClientRequest extends EventEmitter {
     listenSocketTimeout(this);
     const ms = timerDuration(msecs, 'msecs');
     if (callback) this.once('timeout', callback);
-    if (this.socket) this.socket.setRequestTimeout(ms);
-    else this.once('socket', (s) => (s as ClientSocket).setRequestTimeout(ms));
+    const arm = (s: ClientSocket) => {
+      if (s.connecting) this.#toSocket(() => s.setTimeout(ms));
+      else s.setTimeout(ms);
+    };
+    if (this.socket) arm(this.socket);
+    else this.once('socket', (s) => arm(s as ClientSocket));
     return this;
   }
 
@@ -703,7 +705,7 @@ export class ClientRequest extends EventEmitter {
   /** The exchange starts once the socket is assigned and the head is rendered. */
   #startDispatch(): void {
     const socket = this.socket;
-    if (this.#dispatchStarted || socket === null || socket.resolving || this.#wire === null) return;
+    if (this.#dispatchStarted || !socket || socket.connecting || !this.#wire) return;
     this.#dispatchStarted = true;
     void this.#dispatch(socket);
   }
