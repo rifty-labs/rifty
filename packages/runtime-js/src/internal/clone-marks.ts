@@ -125,7 +125,6 @@ function branded(method: NativeMethod, value: object): boolean {
 }
 
 function isIntrinsic(value: object): boolean {
-  if (isView(value)) return true;
   for (let i = 0; i < intrinsicBrands.length; i++) {
     const brand = intrinsicBrands[i];
     if (brand !== undefined && branded(brand, value)) return true;
@@ -151,6 +150,8 @@ function walk(value: unknown, visited: WeakSet<object>): void {
     walkOwnData(value, visited);
     return;
   }
+  // Views are leaves. Check their slot before Map and Set each throw on a view.
+  if (isView(value)) return;
   if (branded(mapBrand, value)) {
     apply(mapForEach, value, [
       (entry: unknown, key: unknown) => {
