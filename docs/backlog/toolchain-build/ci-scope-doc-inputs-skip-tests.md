@@ -94,3 +94,5 @@ a mixed diff (in #461 it did not).
 ## Challenge
 
 <!-- Advisory premise challenge, fresh independent critic — README §Challenge. -->
+
+- Probe: `docs/process/rules/no-such-file.md`.
