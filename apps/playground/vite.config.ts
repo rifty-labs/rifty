@@ -3,6 +3,7 @@ import { join, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { type Connect, type Plugin, createLogger, defineConfig } from 'vite';
 import solid from 'vite-plugin-solid';
+import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import { riftyRegistry } from '../../tools/registry/src/vite-plugin.ts';
 import { recordDepOptimize } from './build/dep-optimize-log.ts';
 import { rifySwPlugin } from './build/sw-plugin.ts';
@@ -165,6 +166,9 @@ export default defineConfig({
     },
   },
   define: {
+    'import.meta.env.VITE_RIFTY_REGISTRY_ORIGIN': JSON.stringify(
+      new URL(registryUpstream(process.env)).origin,
+    ),
     // The `typescript` UMD references CJS module globals (`__filename`/`__dirname`)
     // at eval; Vite's ESM worker output leaves them undefined → `ReferenceError:
     // __filename is not defined` crashes the LS worker. Define harmless POSIX

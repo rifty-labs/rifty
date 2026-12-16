@@ -24,8 +24,10 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
+import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
 import {
+  type ClientSocket,
   DirectSocket,
   handleCompletion,
   loopTask,
@@ -287,9 +289,14 @@ export function createServer(handler?: (socket: HttpFramedSocket) => void): Serv
   return new Server(handler);
 }
 
-export function connect(...args: unknown[]): DirectSocket {
-  const options = args[0] as Record<string, unknown> | undefined;
+export function connect(...args: unknown[]): ClientSocket {
+  const [first, second] = args;
+  const options: Record<string, unknown> =
+    typeof first === 'number' || (typeof first === 'string' && Number(first) >= 0)
+      ? { port: first, host: typeof second === 'string' ? second : undefined }
+      : (first as Record<string, unknown>);
   const host = options?.host || 'localhost';
+  if (hasIntent(options)) return connectHttp(options, false);
   if (
     !options ||
     typeof options !== 'object' ||

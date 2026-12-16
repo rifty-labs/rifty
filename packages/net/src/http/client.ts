@@ -9,7 +9,6 @@
  * cannot get the wire bytes on this transport (compat `http.md`). A length the
  * transport cannot vouch for (CORS hid the coding) is not shown.
  */
-import { fetchNodeNetwork } from '@riftydev/io';
 import { dispatchCrossRealmLoopback } from '../cross-realm/preview-port.ts';
 import { dispatchToPort, getHandler } from '../registry.ts';
 import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
@@ -18,6 +17,7 @@ import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-he
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
 import { DirectSocket, socketRefusal } from './client-socket.ts';
 import { isLoopbackHost } from './loopback.ts';
+import { fetchHttp } from './registry-route.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import {
   connRefusedError,
@@ -205,7 +205,9 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
   if (route.kind === 'local') {
     return { response: await dispatchToPort(route.port, new Request(out.url, init)) };
   }
-  const response = await fetchNodeNetwork(out.url, init);
+  // Sending the headers counts as activity on an idle-timed connection.
+  out.socket.activity();
+  const response = await fetchHttp(out.url, init);
   return { response, headers: transportDecodedHeaders(out.method, response) };
 };
 
@@ -240,9 +242,18 @@ export function requestWithAgent(
     ? { ...optionsFromUrl(urlOrOpts), ...(typeof optsOrCb === 'object' ? optsOrCb : undefined) }
     : { ...urlOrOpts };
   if (httpsAgent) opts._defaultAgent = httpsAgent();
-  const { agent, protocol } = resolveAgent(opts, globalAgent);
+  const create = httpsAgent ? secure['node:https:request'] : createRequest;
+  return create(opts, globalAgent, readEnv, cb);
+}
+
+function createRequest(
+  opts: RequestOptions,
+  globalAgent: () => unknown,
+  readEnv: (() => Record<string, string | undefined>) | undefined,
+  cb: unknown,
+) {
+  const { agent, protocol, defaultPort } = resolveAgent(opts, globalAgent);
   // `_http_client.js:249-256`
-  const defaultPort = opts.defaultPort || agent.defaultPort;
   const port = opts.port || defaultPort || 80;
   opts.port = port as number;
   // `:255`
@@ -300,20 +311,21 @@ function validateHost(host: unknown, name: string): string | null | undefined {
   return host;
 }
 
+// agent-base reads the HTTPS frame at protocol selection and at addRequest.
+const secure = {
+  'node:https:request'(...args: Parameters<typeof createRequest>) {
+    return createRequest(...args);
+  },
+};
+
 /** `_http_client.js:215-247`: the agent, the path and the protocol checked against it. */
-function resolveAgent(
-  opts: RequestOptions,
-  globalAgent: () => unknown,
-): { agent: Agent; protocol: string } {
+function resolveAgent(opts: RequestOptions, globalAgent: () => unknown) {
   let agent = opts.agent as Agent | false | null | undefined;
   const defaultAgent = (opts._defaultAgent || globalAgent()) as Agent;
   if (agent === false) {
     agent = new (defaultAgent.constructor as new () => Agent)();
   } else if (agent === null || agent === undefined) {
-    // rifty: Node calls `options.createConnection` here instead of an agent (`:220,420`);
-    // rifty takes the default agent, as before ADR-0600 (real `ws` connects so, to the
-    // request's own target). Declared: backlog net/http-client-socket-options.
-    agent = defaultAgent;
+    agent = typeof opts.createConnection === 'function' ? undefined : defaultAgent;
   } else if (typeof agent.addRequest !== 'function') {
     throw invalidArgType('options.agent', 'one of Agent-like Object, undefined, or false', agent);
   }
@@ -325,14 +337,14 @@ function resolveAgent(
     );
   }
   const protocol = String(opts.protocol || defaultAgent.protocol);
-  const expected = agent.protocol || defaultAgent.protocol;
+  const expected = agent?.protocol || defaultAgent.protocol;
   if (protocol !== expected) {
     throw Object.assign(
       new TypeError(`Protocol "${protocol}" not supported. Expected "${expected}"`),
       { code: 'ERR_INVALID_PROTOCOL' },
     );
   }
-  return { agent, protocol };
+  return { agent, protocol, defaultPort: opts.defaultPort || agent?.defaultPort };
 }
 
 /** Node's `optsWithoutSignal` (`_http_client.js:190`): what `addRequest` gets. */

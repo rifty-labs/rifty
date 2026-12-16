@@ -5,7 +5,7 @@ import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
 
 import { NotImplementedError } from '@riftydev/io';
-import { dispatchToPort, serveCrossRealmPreview } from '@riftydev/net';
+import { dispatchToPort, installHttpRegistry, serveCrossRealmPreview } from '@riftydev/net';
 import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import {
   type SerializedRuntimeError,
@@ -59,7 +59,7 @@ import {
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
-installNoCoiChildFsOwner(self);
+installNoCoiChildFsOwner(self, installHttpRegistry);
 
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 Object.defineProperty(globalThis, TOOLCHAIN_REALM, {

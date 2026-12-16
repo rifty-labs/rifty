@@ -9,6 +9,7 @@
 import { EventEmitter, NotImplementedError, deferTick, loadBuiltin } from '@riftydev/io';
 import { isIP } from '../ip-address.ts';
 import { localServer } from '../port-registrations.ts';
+import { kRequest } from './agent-connect.ts';
 import { type TransportExchange, transportExchange } from './client-connection.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 import { loopTask } from './client-socket.ts';
@@ -137,7 +138,7 @@ function startNext(agent: AgentInstance, name: string, options: Options): void {
   const next = key === name ? options : (req[kRequestOptions] as Options);
   req[kRequestOptions] = undefined;
   try {
-    agent.createSocket(req, next, (err, socket) => {
+    agent.createSocket(req, { ...next, [kRequest]: req }, (err, socket) => {
       if (err) req.onSocket(undefined, err);
       else setRequestSocket(agent, req, socket as AgentSocket);
     });
@@ -416,7 +417,7 @@ function defineAgent(): AgentConstructor {
 
   /** `_http_agent.js:363` */
   proto.createSocket = function createSocket(req, opts, cb): void {
-    const options: Options = { __proto__: null, ...opts, ...this.options };
+    const options = { __proto__: null, ...opts, ...this.options, [kRequest]: req } as Options;
     if (options.socketPath) options.path = options.socketPath;
     normalizeServerName(options, req);
     // Make sure per-request timeout is respected.

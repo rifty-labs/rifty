@@ -63,6 +63,19 @@ function noPool(node: string): string {
 
 const RULES: readonly Rule[] = [
   {
+    match:
+      /^request\/loopback\/create-connection\/lookup(-before-assignment|\/(agent|factory)\/(preabort|abort|error|no-end|timeout|setTimeout))$/,
+    verdict: 'refused',
+    why: 'fetch resolves names, so a lookup must delegate to dns.lookup synchronously',
+    feature: () => 'http.Agent.lookup',
+  },
+  {
+    match: /^request\/loopback\/create-connection\/queued-tls$/,
+    verdict: 'declared',
+    why: 'No in-browser TLS server. Each queued refusal reaches its own request.',
+    rifty: (node) => node.replaceAll('ECONNREFUSED', 'node:https.loopback'),
+  },
+  {
     match: /^request\/loopback\/proxy-owner\/(wrapped|inherited|getter|noHeaders)$/,
     verdict: 'declared',
     why: 'The request exposes the same proxy state. Only the proxy connection is refused.',
@@ -186,24 +199,6 @@ const RULES: readonly Rule[] = [
     feature: () => 'node:https.loopback',
   },
   {
-    match: /^request\/loopback\/create-connection\/own-target$/,
-    verdict: 'declared',
-    why: "not equal: the createConnection function is not called (Node calls=1, rifty calls=0, _http_client.js:220,420); the request rides the default agent to the URL's target, the same target this function connects to (backlog net/http-client-socket-options)",
-    rifty: (node) => node.replace(/ calls=1$/, ' calls=0'),
-  },
-  {
-    match: /^request\/loopback\/create-connection\/other-target$/,
-    verdict: 'declared',
-    why: "a declared SILENT difference (wrong destination): Node's createConnection connects to another server and the request goes there; rifty does not call it and goes to the URL's target. Owner: backlog net/http-agent-connect-intent",
-    rifty: () => 'status 200 body {"m":"GET","u":"/echo"," calls=0',
-  },
-  {
-    match: /^request\/loopback\/create-connection\/(throws|returns-nothing)$/,
-    verdict: 'declared',
-    why: "the createConnection function is not called (Node: its throw is the request's error / no socket means no answer); rifty rides the default agent to the URL's target (backlog net/http-client-socket-options)",
-    rifty: () => 'status 200 body {"m":"GET","u":"/echo"," calls=0',
-  },
-  {
     match: /\/agent-option\/proxyEnv$/,
     verdict: 'refused',
     why: "a proxyEnv agent's createConnection connects to the proxy; rifty has no socket to it",
@@ -243,19 +238,18 @@ const RULES: readonly Rule[] = [
   {
     match: /^request\/egress\/globalAgent\/https-proxy-agent$/,
     verdict: 'declared',
-    why: "agent-base's `protocol` getter sniffs the call stack for Node's `node:https` frame, which rifty's https module does not show, so the agent claims http: and the request's protocol check throws, before its own connect (backlog net/http-agent-connect-intent)",
+    why: 'The local proxy connection cannot carry CONNECT. Neither endpoint receives bytes.',
     rifty: () =>
-      'THROW TypeError ERR_INVALID_PROTOCOL: Protocol "https:" not supported. Expected "http:" || proxy=none',
+      'error NotImplementedError:Not implemented: net.Socket.write (an HTTP exchange cannot carry raw bytes) || proxy=none',
   },
   {
-    match:
-      /^request\/(egress\/(override\/(createConnection|own createConnection property)|package\/.*)|loopback\/package\/https-proxy-agent)$/,
+    match: /^request\/(egress|loopback)\/package\/https-proxy-agent$/,
     verdict: 'refused',
     why: OWN_CONNECTIONS,
     feature: () => 'net.connect',
   },
   {
-    match: /\/override\/addRequest\+onSocket\(net\.connect\)$/,
+    match: /^request\/egress\/override\/addRequest\+onSocket\(net\.connect\)$/,
     verdict: 'refused',
     why: 'an agent handing the request its own socket needs a socket layer (net.connect itself is the refusal)',
     feature: () => 'net.connect',

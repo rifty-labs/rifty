@@ -23,6 +23,7 @@ export interface SealedWorkbenchBootOptions {
   readonly hiddenEmptyBoot?: boolean;
   readonly persistence?: 'required' | 'preferred' | 'ephemeral';
   readonly snapshotOnly?: boolean;
+  readonly registryOrigin?: string;
   readonly namespace?: string;
   /** #255: host budget of owner durability-progress SILENCE; unset = shipped 60 s. */
   readonly ownerOperationSilenceTimeoutMs?: number;
@@ -262,7 +263,10 @@ export async function openSealedWorkbenchFixture(
       },
       packageAcquisition: options.snapshotOnly
         ? { mode: 'snapshot-only' }
-        : { registryUrl: '/npm-registry' },
+        : {
+            registryUrl: '/npm-registry',
+            ...(options.registryOrigin ? { registryOrigin: options.registryOrigin } : {}),
+          },
       storage: {
         persistence: options.persistence ?? 'ephemeral',
         ...(options.namespace === undefined ? {} : { namespace: options.namespace }),

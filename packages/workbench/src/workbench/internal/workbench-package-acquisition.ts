@@ -1,3 +1,4 @@
+import { registryOrigin } from '@riftydev/net';
 import { defineOwnEnumerableProperty } from './own-property.ts';
 
 interface WorkbenchEddyOptions {
@@ -10,6 +11,7 @@ export type WorkbenchPackageAcquisition =
   | {
       readonly mode?: 'registry';
       readonly registryUrl: string;
+      readonly registryOrigin?: string;
       readonly eddy?: WorkbenchEddyOptions;
     }
   | { readonly mode: 'snapshot-only'; readonly registryUrl?: never; readonly eddy?: never };
@@ -18,6 +20,7 @@ export type NormalizedWorkbenchPackageAcquisition =
   | {
       readonly mode: 'registry';
       readonly registryUrl: string;
+      readonly registryOrigin?: string;
       readonly eddy?: Required<WorkbenchEddyOptions>;
     }
   | { readonly mode: 'snapshot-only'; readonly registryUrl?: never; readonly eddy?: never };
@@ -92,7 +95,7 @@ function acquisition(
   keys(
     input,
     normalized ? ['mode', 'registryUrl'] : ['registryUrl'],
-    normalized ? ['eddy'] : ['mode', 'eddy'],
+    normalized ? ['registryOrigin', 'eddy'] : ['mode', 'registryOrigin', 'eddy'],
     'packageAcquisition',
   );
   let eddy: Required<WorkbenchEddyOptions> | undefined;
@@ -120,6 +123,9 @@ function acquisition(
   }
   return Object.freeze({
     mode: 'registry',
+    ...(input.registryOrigin === undefined
+      ? {}
+      : { registryOrigin: registryOrigin(input.registryOrigin) }),
     registryUrl: endpointUrl(input.registryUrl, 'packageAcquisition.registryUrl', true),
     ...(eddy === undefined ? {} : { eddy }),
   });

@@ -15,7 +15,8 @@ import {
   unknownEncodingError,
   unpooledFromString,
 } from '@riftydev/io';
-import type { AgentInstance as Agent, AgentRequest } from './agent.ts';
+import { startRequest } from './agent-connect.ts';
+import type { AgentInstance as Agent } from './agent.ts';
 import {
   connResetException,
   kAgentTimeout,
@@ -36,6 +37,7 @@ import {
 import {
   ClientSocket,
   DirectSocket,
+  TlsExchange,
   assertKeepAlive,
   assertNoDelay,
   closedByPeer,
@@ -115,7 +117,7 @@ export interface ClientRequestInit {
   readonly auth: unknown;
   readonly signal: unknown;
   /** The resolved agent (`client.ts` `resolveAgent`): it assigns the socket, and its options (Node `optsWithoutSignal`). */
-  readonly agent: { readonly agent: Agent; readonly options: Record<string, unknown> };
+  readonly agent: { readonly agent: Agent | undefined; readonly options: Record<string, unknown> };
 }
 
 /** The scheme of the connection the agent created (`tls.connect` / `net.connect`), its port kept. */
@@ -168,7 +170,7 @@ export class ClientRequest extends EventEmitter {
   /** Each request gets a fresh transport view; none is reused. */
   reusedSocket = false;
   /** Own only when a constructed Agent carries the request. */
-  declare agent: Agent;
+  declare agent: Agent | undefined;
   aborted = false;
   destroyed = false;
   /** `end()` was called. */
@@ -237,8 +239,8 @@ export class ClientRequest extends EventEmitter {
     const agent = init.agent.agent;
     this.agent = agent;
     // `_http_client.js:341`: a socket the agent will never reuse is closed after the exchange.
-    this.shouldKeepAlive = Boolean(agent.keepAlive) || Number.isFinite(agent.maxSockets);
-    this[kAgentTimeout] = (agent.options?.timeout as number) || 0;
+    this.shouldKeepAlive = Boolean(agent?.keepAlive) || Number.isFinite(agent?.maxSockets);
+    this[kAgentTimeout] = (agent?.options?.timeout as number) || 0;
     if (init.timeout !== undefined) this.timeout = timerDuration(init.timeout, 'timeout');
     if (cb) this.once('response', cb as (...args: unknown[]) => void);
     if (Array.isArray(init.headers)) {
@@ -266,12 +268,13 @@ export class ClientRequest extends EventEmitter {
     const { host, port } = init.agent.options as { host: string; port: number };
     transportExchange.set(this, {
       readEnv: init.readEnv,
+      protocol: init.protocol,
       host,
       port: Number(port),
       socketError: (socket) => this.#socketError(socket),
       mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
     });
-    agent.addRequest(this as unknown as AgentRequest, init.agent.options);
+    startRequest(this, agent, init.agent.options);
   }
 
   /** Bind exactly one transport exchange, from base creation or a direct socket. */
@@ -288,7 +291,7 @@ export class ClientRequest extends EventEmitter {
         'a request rides one transport exchange; the agent asked for a second',
       );
     }
-    const socket = supplied ?? new ClientSocket();
+    const socket = supplied ?? (tls ? new TlsExchange() : new ClientSocket());
     socket.onWritableEnd(() => this.#closeBody());
     socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
     this.#minted = socket;
@@ -310,7 +313,9 @@ export class ClientRequest extends EventEmitter {
       const local = this.protocol === 'http:' && isLoopbackHost(this.host);
       if (local && !this.#minted && !socket.used && !socket.destroyed) return;
     } else if (socket && socket === this.#minted) return;
-    return socketRefusal('onSocket', 'expected the request exchange or an unused local socket');
+    else if (socket instanceof ClientSocket && !this.#minted)
+      return socket.assignmentError(transportExchange.get(this)!);
+    return socketRefusal('onSocket', 'expected an unused socket for this request');
   }
 
   /** `_http_client.js:968`: accept a direct connection once, at assignment. */
@@ -319,7 +324,8 @@ export class ClientRequest extends EventEmitter {
       if (socket instanceof DirectSocket && socket === this.#minted) return;
       const refusal = this.#socketError(socket);
       if (refusal) return void this.onSocket(undefined, refusal);
-      if (socket instanceof DirectSocket) this.#mint(undefined, undefined, false, socket);
+      if (socket instanceof ClientSocket && !this.#minted)
+        this.#mint(undefined, undefined, socket instanceof TlsExchange, socket);
       return void onSocket(this, socket as ClientSocket);
     }
     if (socket instanceof ClientSocket) return void onSocket(this, socket, err as Error);
@@ -622,13 +628,9 @@ export class ClientRequest extends EventEmitter {
     this.#headers.sent = true;
   }
 
-  /** `_http_outgoing.js:484`: an Agent's request says whether its connection stays. */
+  /** `_http_outgoing.js:484`: a request says whether its connection stays. */
   #withConnection(wire: [string, string][]): [string, string][] {
-    if (
-      this.agent &&
-      !this.#removedConnection &&
-      !wire.some(([name]) => name.toLowerCase() === 'connection')
-    )
+    if (!this.#removedConnection && !wire.some(([name]) => name.toLowerCase() === 'connection'))
       wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
     return wire;
   }

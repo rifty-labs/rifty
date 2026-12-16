@@ -18,6 +18,7 @@ export const kAgentTimeout = Symbol('kAgentTimeout');
  * exchange's connect error: the options Node would connect with that the transport cannot apply.
  */
 export interface TransportExchange {
+  readonly protocol: string;
   readonly readEnv: (() => Record<string, string | undefined>) | undefined;
   readonly host: string;
   readonly port: number;
@@ -263,8 +264,7 @@ function onSocketNT(req: ClientRequest, socket: ClientSocket, failure?: Error): 
     socket.destroy(failure);
     return;
   }
-  if (!socket.destroyed) {
-    // `req.agent` is always set in rifty: the agent takes the unused socket back.
+  if (!socket.destroyed && req.agent) {
     socket.emit('free');
     // A pending direct connect can still fail after cancellation. Keep its
     // error listener until the handle settles, detached from the closed request.
