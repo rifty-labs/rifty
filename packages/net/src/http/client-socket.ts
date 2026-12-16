@@ -11,6 +11,7 @@
 import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
 import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
+import { ConnectRefusal } from './connect-options.ts';
 
 export function timerDuration(value: unknown, name: string): number {
   if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
@@ -24,21 +25,12 @@ export function socketRefusal(member: string, hint: string): NotImplementedError
   return new NotImplementedError(`http.ClientRequest.${member}`, hint);
 }
 
-// Before assignment no request owns the pending connect or its idle timer.
-function refuse(socket: ClientSocket | undefined, error: NotImplementedError): never {
-  if (socket instanceof DirectSocket && !socket.used) socket.destroy();
-  throw error;
-}
-
 /** Chromium and undici connect with TCP_NODELAY on; Nagle cannot be turned back on. */
-export function assertNoDelay(member: string, noDelay: unknown, socket?: ClientSocket): void {
+export function assertNoDelay(member: string, noDelay: unknown): void {
   if (noDelay === undefined || noDelay) return;
-  refuse(
-    socket,
-    socketRefusal(
-      member,
-      'the browser/host fetch owns the connection and runs it with TCP_NODELAY; Nagle cannot be enabled',
-    ),
+  throw socketRefusal(
+    member,
+    'the browser/host fetch owns the connection and runs it with TCP_NODELAY; Nagle cannot be enabled',
   );
 }
 
@@ -46,14 +38,11 @@ export function assertNoDelay(member: string, noDelay: unknown, socket?: ClientS
  * TCP keep-alive is on in both transports; it cannot be turned off. The initial
  * delay stays the transport's (Chromium 45 s, undici 60 s): declared in compat.
  */
-export function assertKeepAlive(member: string, enable: unknown, socket?: ClientSocket): void {
+export function assertKeepAlive(member: string, enable: unknown): void {
   if (enable) return;
-  refuse(
-    socket,
-    socketRefusal(
-      member,
-      'the browser/host fetch owns the connection and keeps TCP keep-alive on; it cannot be disabled',
-    ),
+  throw socketRefusal(
+    member,
+    'the browser/host fetch owns the connection and keeps TCP keep-alive on; it cannot be disabled',
   );
 }
 
@@ -137,12 +126,12 @@ export class ClientSocket extends EventEmitter {
   }
 
   setNoDelay(noDelay?: unknown): this {
-    assertNoDelay('socket.setNoDelay', noDelay, this);
+    assertNoDelay('socket.setNoDelay', noDelay);
     return this;
   }
 
   setKeepAlive(enable?: unknown, _initialDelay?: unknown): this {
-    assertKeepAlive('socket.setKeepAlive', enable, this);
+    assertKeepAlive('socket.setKeepAlive', enable);
     return this;
   }
 
@@ -240,11 +229,19 @@ export class DirectSocket extends ClientSocket {
     return { kind: 'local' as const, port: this.#port };
   }
 
+  // No TCP or fetch on a same-realm connection. Only Node's delay coercion is observable.
+  override setNoDelay(_enable?: unknown): this {
+    return this;
+  }
+
+  override setKeepAlive(_enable?: unknown, initialDelay?: unknown): this {
+    void ((initialDelay as number) / 1000);
+    return this;
+  }
+
   #raw(member: string): never {
-    return refuse(
-      this,
-      new NotImplementedError(`net.Socket.${member}`, 'an HTTP exchange cannot carry raw bytes'),
-    );
+    if (!this.used) this.destroy();
+    throw new ConnectRefusal(`net.Socket.${member}`, 'an HTTP exchange cannot carry raw bytes');
   }
 
   read(_size?: number): null {

@@ -30,6 +30,7 @@ export function npmDirect() {
       const base = 'http://127.0.0.1:' + server.address().port;
       const agent = getAgent(base, { noProxy: '127.0.0.1' });
       const limited = new Agent({ maxSockets: 1 });
+      const oneShot = new Agent({ keepAlive: false });
       const call = (path, owner, id, signal) => new Promise((resolve, reject) => {
         const events = [];
         const req = http.request(base + path, {
@@ -61,20 +62,25 @@ export function npmDirect() {
           const n = i + 1;
           if (String(reply) !== 'POST /echo/' + n + ' ' + n + ' body-' + n) throw Error(String(reply));
         }
-        const pkg = JSON.parse(await call('/ms', agent));
-        const bytes = await call('/ms/-/' + pkg.name + '-' + pkg.version + '.tgz', agent);
-        if (bytes.toString('base64') !== archive) throw Error('archive mismatch');
+        const packages = [];
+        for (const owner of [agent, oneShot]) {
+          const pkg = JSON.parse(await call('/ms', owner));
+          const bytes = await call('/ms/-/' + pkg.name + '-' + pkg.version + '.tgz', owner);
+          if (bytes.toString('base64') !== archive) throw Error('archive mismatch');
+          packages.push([pkg.name, pkg.version, bytes.length].join(' '));
+        }
         const ac = new AbortController();
         const aborted = call('/cancelled', limited, null, ac.signal);
         const next = call('/after', limited);
         ac.abort();
-        console.log(pkg.name, pkg.version, bytes.length, replies.length, await aborted, String(await next),
+        console.log(packages.join(' / '), replies.length, await aborted, String(await next),
           hits.length, hits.includes('/cancelled'));
       } catch (e) {
         console.log('FAILED ' + e.stack);
       } finally {
         agent.destroy();
         limited.destroy();
+        oneShot.destroy();
         server.close();
       }
     });
@@ -82,4 +88,4 @@ export function npmDirect() {
   return { code, files };
 }
 
-export const expectedDirect = 'ms 2.1.3 2967 15 ABORT_ERR,close live 18 false';
+export const expectedDirect = 'ms 2.1.3 2967 / ms 2.1.3 2967 15 ABORT_ERR,close live 20 false';

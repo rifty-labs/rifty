@@ -538,11 +538,11 @@ it('queued delegation delivers the error before assignment despite independent c
   expect(Object.keys(inner.requests)).toEqual([]);
 });
 
-it.each(['read', 'write', 'end', 'setNoDelay', 'setKeepAlive'] as const)(
+it.each(['read', 'write', 'end'] as const)(
   'a refused %s retires an unassigned direct connection before throwing',
   async (member) => {
     listen('unused');
-    const socket = net.connect(target);
+    const socket = net.connect({ ...target, timeout: 5000 });
     const events: string[] = [];
     socket.once('connect', () => events.push('connect'));
     socket.once('timeout', () => events.push('timeout'));
@@ -551,13 +551,8 @@ it.each(['read', 'write', 'end', 'setNoDelay', 'setKeepAlive'] as const)(
     expect(socket.read()).toBeNull();
     if (member === 'read')
       await new Promise<void>((resolve) => socket.once('ready', () => resolve()));
-    const call = () => {
-      if (member === 'read') return socket.read();
-      if (member === 'write' || member === 'end') return socket[member]('test');
-      return socket[member](false);
-    };
-    const prefix = member.startsWith('set') ? 'http.ClientRequest.socket' : 'net.Socket';
-    expect(call).toThrow(expect.objectContaining({ feature: `${prefix}.${member}` }));
+    const call = () => (member === 'read' ? socket.read() : socket[member]('test'));
+    expect(call).toThrow(expect.objectContaining({ feature: `net.Socket.${member}` }));
     expect(socket.destroyed).toBe(true);
     await closed;
     expect(events).toEqual(member === 'read' ? ['connect'] : []);
@@ -728,8 +723,7 @@ it('an adopted socket stays with its request after a refused operation', async (
       expect(() => socket.read()).toThrow(/net.Socket.read/);
       expect(() => socket.write('raw')).toThrow(/net.Socket.write/);
       expect(() => socket.end()).toThrow(/net.Socket.end/);
-      expect(() => socket.setKeepAlive(false)).toThrow(/socket.setKeepAlive/);
-      expect(() => socket.setNoDelay(false)).toThrow(/socket.setNoDelay/);
+      expect(socket.setKeepAlive(false).setNoDelay(false)).toBe(socket);
       ready.push(!socket.destroyed);
     });
     return socket;
@@ -738,3 +732,82 @@ it('an adopted socket stays with its request after a refused operation', async (
   expect(ready).toEqual([true]);
   expect(hits).toEqual(['adopted']);
 });
+
+it('local TCP setters return the socket and coerce only the keep-alive delay', async () => {
+  listen('unused');
+  const socket = net.connect(target);
+  try {
+    for (const enable of [undefined, false, true, 0, 'yes', Symbol()]) {
+      expect(socket.setNoDelay(enable)).toBe(socket);
+      expect(socket.setKeepAlive(enable)).toBe(socket);
+    }
+    let reads = 0;
+    expect(
+      socket.setKeepAlive(false, {
+        valueOf() {
+          reads++;
+          return 1000;
+        },
+      }),
+    ).toBe(socket);
+    expect(reads).toBe(1);
+    expect(() => socket.setKeepAlive(true, Symbol())).toThrow(TypeError);
+    expect(() => socket.setKeepAlive(false, 1n)).toThrow(TypeError);
+    const fault = Error('delay');
+    expect(() =>
+      socket.setKeepAlive(true, {
+        valueOf() {
+          throw fault;
+        },
+      }),
+    ).toThrow(fault);
+    await new Promise<void>((resolve) => socket.once('ready', () => resolve()));
+    expect(socket.setNoDelay(false).setKeepAlive(false)).toBe(socket);
+  } finally {
+    socket.destroy();
+  }
+});
+
+it.each(['setKeepAlive', 'setNoDelay', 'write'] as const)(
+  'a queued %s leaves the third GET serviceable at maxSockets 1',
+  async (member) => {
+    registerPort(port, (req) => {
+      hits.push(new URL(req.url).pathname);
+      return new Response('ok', { headers: { Connection: 'close' } });
+    });
+    const agent = new http.Agent({ maxSockets: 1 });
+    let calls = 0;
+    agent.createConnection = (options) => {
+      const s = net.connect(options);
+      if (++calls === 2) {
+        if (member === 'write') s.write('raw');
+        else s[member](false);
+      }
+      return s;
+    };
+    const paths = ['/first', '/second', '/third'];
+    const results = await Promise.all(
+      paths.map(
+        (path) =>
+          new Promise<unknown[]>((resolve) => {
+            const events: unknown[] = [];
+            const req = http.get({ ...target, path, agent }, (r) => {
+              events.push(r.statusCode);
+              r.resume();
+            });
+            req.on('error', (e) => events.push(e));
+            req.on('close', () => resolve(events));
+          }),
+      ),
+    );
+    const raw = member === 'write';
+    expect(results).toEqual([
+      [200],
+      [raw ? expect.objectContaining({ feature: 'net.Socket.write' }) : 200],
+      [200],
+    ]);
+    expect(hits).toEqual(raw ? ['/first', '/third'] : paths);
+    expect(agent.totalSocketCount).toBe(0);
+    expect(agent.requests).toEqual({});
+  },
+);

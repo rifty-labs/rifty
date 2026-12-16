@@ -3,7 +3,7 @@ import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import { expectedDirect, npmDirect } from './npm-direct.ts';
 
-it('npm direct HTTP carries 15 concurrent bodies, metadata and the original tarball, and releases a queued request on cancellation', async () => {
+it('npm direct HTTP carries 15 concurrent bodies, metadata and tarball with and without keep-alive, and releases a queued request on cancellation', async () => {
   const { code, files } = npmDirect();
   const program = { kind: 'http' as const, code, setup: { files }, drainCapMs: 20_000 };
   const node = await runInNode(program, { timeoutMs: 30_000 });
@@ -61,7 +61,7 @@ it('a direct refusal survives immediate server shutdown and the default npm agen
     const {HttpsProxyAgent}=require('https-proxy-agent');
     const host='127.0.0.1';
     (async()=>{
-      for(const mode of ['proxy','no-keepalive','default']){
+      for(const mode of ['proxy','default']){
         const events=[];
         const server=http.createServer((q,r)=>{
           events.push(q.method+' '+q.url);
@@ -71,7 +71,7 @@ it('a direct refusal survives immediate server shutdown and the default npm agen
         await new Promise(resolve=>server.listen(0,host,resolve));
         const port=server.address().port;
         const agent=mode==='proxy'?new HttpsProxyAgent('http://'+host+':'+port,{timeout:5000})
-          :mode==='no-keepalive'?new Agent({keepAlive:false}):new Agent();
+          :new Agent();
         await new Promise(resolve=>{
           const req=http.get({agent,host,port,path:'/pkg'},r=>{events.push(r.statusCode);r.resume()});
           req.on('error',e=>{events.push(e.feature||e.message);server.close()});
@@ -85,10 +85,6 @@ it('a direct refusal survives immediate server shutdown and the default npm agen
   `;
   const output = await runInRifty({ kind: 'http', code, setup: { files }, drainCapMs: 3000 });
   expect(output.trim()).toBe(
-    [
-      'proxy net.Socket.write,close 0 0',
-      'no-keepalive http.ClientRequest.socket.setKeepAlive,close 0 0',
-      'default GET /pkg,200,close 0 0',
-    ].join('\n'),
+    ['proxy net.Socket.write,close 0 0', 'default GET /pkg,200,close 0 0'].join('\n'),
   );
 });

@@ -107,10 +107,11 @@ A local HTTP server proves readiness. A preview bridge cannot. Bind the socket t
 registration through connect and dispatch. A rebind fails with `ECONNRESET`. No
 broker or fetch fallback. IP literals skip lookup. A hostname with custom lookup
 refuses. Before connect, `read()` finds no bytes. Raw writes and reads after
-connect refuse by name. A direct socket refusing raw I/O or a TCP setting
-before adoption closes first, cancelling readiness and its idle timer.
-The non-writable `net.Socket` used to reserve an agent
-slot connects nowhere.
+connect refuse by name. Before adoption a raw refusal closes the socket,
+cancelling readiness and its idle timer. A queued refusal reaches its request.
+Local sockets accept both TCP setter values. The same-realm handler has no TCP
+connection to tune. Fetch keeps its existing constraints. The non-writable
+`net.Socket` used to reserve an agent slot connects nowhere.
 
 The request accepts its base exchange or adopts an unused direct socket once.
 The same check runs before agent accounting. The request supplies method, headers
