@@ -1,0 +1,40 @@
+# Stdin on Linux Node 24.16.0, main fe5552979 and #814
+
+[315 observations](results.tsv), 2026-12-16. Each cell lists events in order,
+`b=` with hex bytes (`null` for no immediate read), errors or launch refusals.
+`-` means no output. Top-level commands all exited 0. Nested launches include
+the child's exit code and signal. `timeout` marks a child still waiting after
+3.5 s, killed by the driver. A file-fd refusal starts no child.
+
+| Host | Exact on main | Exact on #814 | Timeouts main / #814 |
+| --- | ---: | ---: | ---: |
+| Workbench | 15 | 64 | 0 / 0 |
+| SDK | 10 | 59 | 3 / 0 |
+| Same-realm child | 0 | 34 | 22 / 0 |
+
+No exact row lost. Byte delivery and event order are separate observations.
+For example, async iteration can publish end and close before the loop body.
+The table includes file inputs where the host supplies bytes over a pipe,
+the unsupported numeric fd launch and fd 0 reads in the same-realm fallback.
+
+## Reproduction
+
+Use [probe.cjs](probe.cjs) and [parent.cjs](parent.cjs) with `body` containing
+`abc` plus LF and an empty file `empty`. Each operation is the third argument
+to node (see the TSV). Workbench uses the browser-unit ephemeral owner,
+SDK the no-COI project with service worker. Compare the same lines in sh.
+
+```sh
+echo abc | node probe.cjs "$op"
+cat empty | node probe.cjs "$op"
+node probe.cjs "$op" < body
+node parent.cjs "$op" ignore
+echo abc | node parent.cjs "$op" inherit
+```
+
+For the fallback use the parity runner with stdin `abc\n`, a fresh Worker per
+case (`patchesSharedRealm`), the two files plus `body`, and the parent as entry
+with `[op, mode]` for its arguments. Node runs
+`echo abc | node parent.cjs "$op" "$mode"`. Each mode uses 21 fresh children.
+The full sweep takes minutes. CI keeps paused iteration, hidden stdin,
+descriptor reads and listener cleanup in the owning parity, browser and unit tests.

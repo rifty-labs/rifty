@@ -6,6 +6,13 @@ import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, readOwnerFile } from './fixtures.ts';
 
 const probes = {
+  'paused stdin supports explicit iteration': `const fs=require('node:fs');
+process.stdin.pause();
+(async()=>{
+  let text='';
+  for await (const chunk of process.stdin) text+=chunk;
+  fs.writeFileSync('result.json', JSON.stringify({text}));
+})();`,
   'fd output ignores public stream method replacement': `const fs=require('fs');
 const write=process.stdout.write;process.stdout.write=()=>true;
 fs.writeSync(1,'descriptor');process.stdout.write=write;

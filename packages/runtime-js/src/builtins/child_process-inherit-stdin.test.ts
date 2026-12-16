@@ -17,6 +17,9 @@ import {
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
 
+import { installRootStreams } from './process-streams.ts';
+import { riftyProcess } from './process.ts';
+
 const originalProcess = (globalThis as { process?: unknown }).process;
 
 afterEach(() => {
@@ -162,3 +165,31 @@ it.each(['EIO', 'EPIPE'])('owns the callback and trailing error once for %s', as
   await closed;
   expect(events).toEqual(code === 'EIO' ? ['stop', failure, 'done'] : ['stop', 'done']);
 });
+
+// Node 24.16.0 with an open writer: removeAllListeners queues a resume
+// after pause. Only destroy releases the pipe, even without a close listener.
+it.each(['pause', 'destroy', 'pause+destroy'] as const)(
+  'owns stdin after listener cleanup and %s',
+  async (stop) => {
+    const terminal = new MessageChannel();
+    try {
+      const proc = installNodeProcessShim(spec(terminal.port1));
+      installRootStreams(proc);
+      const input = proc.stdin as unknown as import('node:stream').Readable;
+      input.on('data', () => {});
+      await tick();
+      expect(activeRefs()).toBe(1);
+      input.removeAllListeners();
+      if (stop !== 'destroy') input.pause();
+      if (stop !== 'pause') input.destroy();
+      await tick();
+      expect(activeRefs()).toBe(stop === 'pause' ? 1 : 0);
+      input.destroy();
+      expect(activeRefs()).toBe(0);
+    } finally {
+      installRootStreams(riftyProcess);
+      terminal.port1.close();
+      terminal.port2.close();
+    }
+  },
+);

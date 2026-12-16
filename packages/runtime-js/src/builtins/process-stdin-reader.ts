@@ -87,9 +87,11 @@ export function makeStdinReader(
   port?: MessagePort,
   isTTY = false,
   input?: KernelStdioInputReader,
+  command?: { read(): Promise<Uint8Array | null> },
 ): {
   stdin: NodeStdin;
   push(data: string | Uint8Array): void;
+  end(): void;
 } {
   let encoding: string | null = null;
   const pending: Array<string | Uint8Array> = [];
@@ -167,9 +169,34 @@ export function makeStdinReader(
     endEmitted = true;
     stdin.emit('end');
   }
+  // The SDK shell has an async source. Descriptor and stream reads consume
+  // the same pending bytes, including the suffix of a short descriptor read.
+  let pulling = false;
+  async function pullCommand(source: NonNullable<typeof command>): Promise<void> {
+    pulling = true;
+    refEventLoop();
+    try {
+      const bytes = await source.read();
+      if (closed) return;
+      if (bytes === null) end();
+      else pending.push(bytes);
+    } catch (error) {
+      if (closed) return;
+      closed = true;
+      const failure = error instanceof Error ? error : new Error(String(error));
+      for (const request of reads.splice(0)) deferPool(() => request.callback(failure));
+      if (flowing) stdin.emit('error', failure);
+    } finally {
+      pulling = false;
+      unrefEventLoop();
+    }
+    pump();
+  }
   function pump(): void {
     flush();
-    if (!input || closed || eofReceived) return;
+    if (closed || eofReceived || pulling) return;
+    if (command && (flowing || inheritors.size || reads.length)) void pullCommand(command);
+    if (!input) return;
     while (flowing || inheritors.size > 0 || reads.length > 0) {
       // A descriptor read must leave its tail in the shared pipe for other processes.
       const bytes = input.read(Math.min(reads[0]?.length ?? MAX_PULL, MAX_PULL), false);
@@ -279,7 +306,7 @@ export function makeStdinReader(
     };
     port.start();
   }
-  return { stdin, push };
+  return { stdin, push, end };
 }
 
 function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' } {
@@ -295,7 +322,7 @@ export function installInputStream(
   process: object,
   Duplex: typeof import('@riftydev/io').Duplex,
 ): void {
-  const target = process as { stdin?: NodeStdin };
+  const target = process as { stdin?: NodeStdin; nextTick(fn: () => void): void };
   const source = target.stdin;
   if (!source || !(STDIN_FD in source)) return;
   let reading = false;
@@ -311,13 +338,24 @@ export function installInputStream(
         if (!input.push(chunk)) source.pause();
       });
       source.once('end', () => input.push(null));
+      source.once('error', (error) => input.destroy(error as Error));
+    },
+    destroy(error: Error | null, done: (err: Error | null) => void) {
+      source.pause();
+      done(error);
     },
   } as ConstructorParameters<typeof Duplex>[0]);
-  input.on('pause', () => source.pause());
-  input.on('resume', () => {
-    if (reading) source.resume();
+  // Node stops a reading handle on the next tick. Pausing before the
+  // first pull leaves a later explicit read free to start the transport.
+  input.on('pause', () => {
+    if (reading)
+      target.nextTick(() => {
+        if (!input._readableState.flowing) {
+          source.pause();
+          input._readableState.reading = false;
+        }
+      });
   });
-  input.once('close', () => source.pause());
   for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
     Object.defineProperty(input, key, {
       configurable: true,

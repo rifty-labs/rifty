@@ -92,7 +92,7 @@ function preserveName(ctor: unknown, value: string): void {
 }
 
 export function createHostStreams(
-  process: object,
+  process: object | undefined,
   files: () => Files,
   invoke?: (run: () => void) => void,
 ) {
@@ -107,7 +107,11 @@ export function createHostStreams(
     }
     return bindings.bind(id);
   };
-  const load = createNodeStreamCore(bindings.internalBinding, bind, process);
+  const load = createNodeStreamCore(
+    bindings.internalBinding,
+    bind,
+    streamProcess(process as HostProcess | undefined),
+  );
   const stream = load('stream') as Core;
   preserveName(stream.Stream, 'Stream');
   preserveName(stream.Readable, 'Readable');
@@ -134,6 +138,7 @@ export function createHostStreams(
 // Builtin registration follows class evaluation. The process can be re-seeded
 // by the host. Node reads stdio and nextTick when it actually uses them.
 interface HostProcess {
+  platform: string;
   stdout: unknown;
   stderr: unknown;
   noDeprecation?: boolean;
@@ -168,17 +173,22 @@ function parentTick(pipe: Readable, run: () => void) {
 }
 
 const enqueueMicrotask = globalThis.queueMicrotask;
-const rootCore = /* @__PURE__ */ createHostStreams(
-  {
-    platform: 'linux',
+export function rootStreamTick(fn: (...args: unknown[]) => void, ...args: unknown[]) {
+  if (activeProcess) return activeProcess.nextTick(fn, ...args);
+  enqueueMicrotask(() => fn(...args));
+}
+
+function streamProcess(child?: HostProcess) {
+  return {
+    platform: child?.platform ?? 'linux',
     get stdout() {
-      return activeProcess?.stdout;
+      return (child ?? activeProcess)?.stdout;
     },
     get stderr() {
-      return activeProcess?.stderr;
+      return (child ?? activeProcess)?.stderr;
     },
     get noDeprecation() {
-      return activeProcess?.noDeprecation;
+      return (child ?? activeProcess)?.noDeprecation;
     },
     nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]) {
       // The generated readable schedules its work with (stream, state)
@@ -189,19 +199,21 @@ const rootCore = /* @__PURE__ */ createHostStreams(
           ? args[1]
           : null;
       if (pipe) return parentTick(pipe as Readable, () => fn(...args));
-      if (activeProcess) return activeProcess.nextTick(fn, ...args);
-      enqueueMicrotask(() => fn(...args));
+      if (child) return child.nextTick(fn, ...args);
+      rootStreamTick(fn, ...args);
     },
     emitWarning(...args: unknown[]) {
-      if (!activeProcess) throw new NotImplementedError('process.emitWarning');
-      return activeProcess.emitWarning(...args);
+      const owner = child ?? activeProcess;
+      if (!owner) throw new NotImplementedError('process.emitWarning');
+      return owner.emitWarning(...args);
     },
-  },
-  () => {
-    if (!rootFiles) throw new NotImplementedError('fs.streams');
-    return rootFiles;
-  },
-);
+  };
+}
+
+const rootCore = /* @__PURE__ */ createHostStreams(undefined, () => {
+  if (!rootFiles) throw new NotImplementedError('fs.streams');
+  return rootFiles;
+});
 export const Readable = rootCore.stream.Readable;
 export const Writable = rootCore.stream.Writable;
 export const Duplex = rootCore.stream.Duplex;
@@ -218,4 +230,5 @@ export const isReadable = rootCore.stream.isReadable;
 export const isWritable = rootCore.stream.isWritable;
 export const isErrored = rootCore.stream.isErrored;
 export const isDisturbed = rootCore.stream.isDisturbed;
-export const pipelinePromise = rootCore.stream.promises.pipeline;
+export const hostPromises = rootCore.stream.promises;
+export const pipelinePromise = hostPromises.pipeline;

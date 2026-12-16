@@ -314,6 +314,20 @@ function assertObjectCells(
   expect(diffs).toEqual({});
 }
 
+test('a worker child uses its own HTTP stream core', async ({ page }) => {
+  const program = readFileSync(join(SHARED, 'child-identity.cjs'), 'utf8');
+  const oracle = await runNodeOracle(program);
+  expect(oracle.stdout.trim()).toBe('CHILD HTTP true');
+  await bootWithFiles(page, 'bu-child-stream', { '/main.cjs': program }, '/main.cjs');
+  try {
+    const run = await execLine(page, 'node main.cjs');
+    expect(run.exit, run.out).toBe(0);
+    expect(run.out.trim()).toContain(oracle.stdout.trim());
+  } finally {
+    await closeOwner(page);
+  }
+});
+
 test('ServerResponse backpressure and premature close vs Node', async ({ page }) => {
   const program = responseProgram();
   const oracle = responseRows((await runNodeOracle(program)).stdout);

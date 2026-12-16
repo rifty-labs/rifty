@@ -21,3 +21,16 @@ A nested spawn deadline invoking a guest override of `child.kill` that throws
 can report to the root. Other fs callback adapters, promise jobs and
 native await are outside the direct callback boundary. See `child-lifecycle-gaps`
 for stdin and disconnect ordering.
+
+### Shell output in a same-realm child
+
+In a file child with captured stdout, run the following (`node child.cjs` on
+Linux Node 24.16.0). Node routes `sh-datash-close` to the child pipe. On main
+fe5552979 and #814 both strings go to the root descriptor and the child's
+captured output is empty. The command runs through the host executor.
+
+```js
+const c = require('child_process').spawn('/bin/sh', ['-c', 'echo ok']);
+c.stdout.once('data', () => require('fs').writeSync(1, 'sh-data'));
+c.stdout.once('close', () => require('fs').writeSync(1, 'sh-close'));
+```

@@ -51,6 +51,30 @@ function fixture(files: Record<string, string> = {}) {
 }
 
 describe('no-COI invocation command', () => {
+  it('shares command stdin and EOF between fd 0 and the public stream', async () => {
+    const { run } = fixture({
+      '/project/input.cjs': `
+        const fs = require('node:fs');
+        console.log(fs.fstatSync(0).isFIFO());
+        const head = Buffer.alloc(2);
+        fs.read(0, head, 0, 2, null, (err, n) => {
+          if (err) throw err;
+          console.log('head=' + head.toString('utf8', 0, n));
+          let tail = '';
+          process.stdin.on('data', chunk => tail += chunk);
+          process.stdin.on('end', () => console.log('tail=' + tail));
+        });
+      `,
+      '/project/body': 'hello',
+    });
+    for (const [command, stdout] of [
+      ['node input.cjs < body', 'true\nhead=he\ntail=llo\n'],
+      ['node input.cjs', 'true\nhead=\ntail=\n'],
+    ] as const) {
+      expect(await run(command)).toMatchObject({ exitCode: 0, stdout, stderr: '' });
+    }
+  });
+
   it('gives each invocation a fresh pipe, a real write callback and stdin EOF', async () => {
     const { run } = fixture({
       '/project/cat.cjs': `

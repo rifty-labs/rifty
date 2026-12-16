@@ -73,6 +73,24 @@ PR-1 stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects
   `pipelineInto`), 2 `lost` (`pairWritable`, `pairWrite`), 2 `gained` (`composeFinished`,
   `composeOutOf`).
 
+### First access to stdio
+
+Linux Node 24.16.0, `node -` with the following program prints `1234 1234 1234`.
+The same program in a file child (in-process, all three pipes) gives
+`undefined undefined undefined` on main fe5552979 and `65536 65536 65536`
+on #814. The child constructs its streams before entry.
+
+```js
+const child = require('node:child_process').spawn(process.execPath, ['-e', `
+  require('node:stream').setDefaultHighWaterMark(false, 1234);
+  console.log(process.stdin.readableHighWaterMark, process.stdout.writableHighWaterMark, process.stderr.writableHighWaterMark);
+`]);
+child.stdout.pipe(process.stdout);
+```
+
+The [stdin table](reference/child-stream-stdin/README.md) also records the
+same-realm fd 0 and file-descriptor launch limits.
+
 ## Next
 
 Owner runtime-js. Trigger: reading a `NodeProcess` member in a same-realm

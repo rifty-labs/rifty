@@ -13,6 +13,7 @@ interface ProcessCore {
   stream: ProcessStreams;
   fs: Namespace;
   descriptors: PropertyDescriptorMap;
+  Readable: ProcessStreams['Readable'];
   Duplex: ProcessStreams['Duplex'];
   Writable: ProcessStreams['Writable'];
 }
@@ -102,6 +103,7 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
     stream,
     fs,
     descriptors,
+    Readable: stream.Readable,
     Duplex: stream.Duplex,
     Writable: stream.Writable,
   };

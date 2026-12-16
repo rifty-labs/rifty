@@ -1,4 +1,4 @@
-import { Duplex, NotImplementedError, deferTask } from '@riftydev/io';
+import { Duplex, NotImplementedError, deferTask, pipeTask } from '@riftydev/io';
 
 /** Node's parent endpoint is a pipe socket. EOF ends the other half, then
  * the handle closes after the stream callbacks for both halves. */
@@ -9,7 +9,7 @@ export function createChildOutput(Socket: typeof Duplex = Duplex): Duplex {
     read() {},
     destroy(error: Error | null, done: (error: Error | null) => void) {
       done(error);
-      deferTask(() => pipe.emit('close'));
+      deferTask(pipeTask(pipe, () => pipe.emit('close')));
     },
   } as ConstructorParameters<typeof Duplex>[0]);
   // Reject before Writable queues bytes. Throwing from _write would leave

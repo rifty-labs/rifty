@@ -103,6 +103,7 @@ export class SameRealmStdinPipe {
   #blocked?: { bytes: Uint8Array; done: WriteDone };
   #child?: Duplex;
   #schedule?: () => void;
+  onFirstRead?: () => void;
   #reading = false;
   #ended = false;
   #detached = false;
@@ -154,6 +155,9 @@ export class SameRealmStdinPipe {
     this.#child = new Duplex({
       writable: false,
       read: () => {
+        const start = this.onFirstRead;
+        this.onFirstRead = undefined;
+        start?.();
         this.#reading = true;
         this.#pump();
       },

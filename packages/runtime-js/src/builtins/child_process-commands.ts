@@ -9,10 +9,12 @@ import { createChildOutput } from '@riftydev/kernel/internal';
  * are started by `spawn` under its pid, so killing it ends its tree.
  */
 
-import { type Readable, Writable } from '@riftydev/io';
+import type { Readable, Writable } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
+import { publicNodeProcess } from './process-public.ts';
+import { processStreams } from './process-streams.ts';
 
 export interface ChildCommandOutput {
   write(chunk: Uint8Array | string): void;
@@ -152,7 +154,7 @@ class StdinQueue implements ChildCommandStdinReader {
   #ended = false;
   #wake: (() => void) | null = null;
 
-  constructor() {
+  constructor(Writable: typeof import('@riftydev/io').Writable) {
     this.writable = new Writable({
       write: (chunk, _encoding, callback) => {
         this.#chunks.push(
@@ -230,9 +232,10 @@ export function startHostCommand(
   ) => Promise<ChildCommandExit>,
   programs: readonly string[],
 ): HostCommandProcess {
-  const stdout = createChildOutput();
-  const stderr = createChildOutput();
-  const stdin = new StdinQueue();
+  const { Duplex, Writable } = processStreams(publicNodeProcess());
+  const stdout = createChildOutput(Duplex);
+  const stderr = createChildOutput(Duplex);
+  const stdin = new StdinQueue(Writable);
   const wiring: { handle?: ProcessHandle } = {};
   const handle = globalProcessManager.spawn(
     file,

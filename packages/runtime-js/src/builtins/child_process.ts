@@ -66,6 +66,7 @@ import {
   activeGuestCwd,
   activeProcessStdio,
   forkExecArgv,
+  forwardStdin,
   forwardWorkerStdio,
   resolveWorkerStdio,
   snapshotChildEnvironment,
@@ -583,12 +584,15 @@ function spawnViaSameRealm(
     slots: stdio.slots,
   });
   wiring.child = child;
-  if (stdio.stdout) {
-    stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
+  if (!stdio.expose[0]) {
+    stdinPipe.onFirstRead = () =>
+      forwardStdin(stdio.stdin, {
+        stdin: () => stdinPipe.writable,
+        once: handle.once.bind(handle),
+      });
   }
-  if (stdio.stderr) {
-    stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
-  }
+  if (stdio.stdout) stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
+  if (stdio.stderr) stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
   return child;
 }
 

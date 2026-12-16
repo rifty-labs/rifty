@@ -368,6 +368,15 @@ function collectPlanCells(
   }
 }
 
+test('a worker child uses its own HTTP stream core', async ({ page }) => {
+  const program = readFileSync(join(SHARED, 'child-identity.cjs'), 'utf8');
+  const oracle = await runNodeOracle(program);
+  expect(oracle.stdout.trim()).toBe('CHILD HTTP true');
+  const [run] = await runInSdk(page, { 'main.cjs': program }, [{ line: 'node main.cjs' }], true);
+  expect(run?.exitCode, run?.stderr).toBe(0);
+  expect(run?.stdout.trim()).toBe(oracle.stdout.trim());
+});
+
 test('ServerResponse backpressure and premature close vs Node', async ({ page }) => {
   const program = responseProgram();
   const oracle = responseRows((await runNodeOracle(program)).stdout);
@@ -538,4 +547,31 @@ test('No-COI SDK: no-coi-child-process (child.stdin) × 26 ops (Node | today)', 
   expect(todayOut?.exitCode, todayOut?.stderr).toBe(0);
   const todayMap = parseTagJson<Record<string, string>>(todayOut!.fileText ?? '', 'BATCH');
   assertObjectCells('child.stdin (no-coi-child-process)', await nodePromise, todayMap);
+});
+
+test('a shell pipe shares fd 0 with paused stdin iteration', async ({ page }) => {
+  const program = `
+    const fs = require('node:fs');
+    console.log('pipe=' + fs.fstatSync(0).isFIFO());
+    const head = Buffer.alloc(2);
+    fs.read(0, head, 0, 2, null, async (err, count) => {
+      if (err) throw err;
+      process.stdin.pause();
+      let tail = '';
+      for await (const chunk of process.stdin) tail += chunk;
+      console.log(JSON.stringify([head.toString('utf8', 0, count), tail]));
+    });
+  `;
+  const expected = execFileSync(
+    'sh',
+    ['-c', 'echo abcd | "$1" -e "$2"', 'sh', process.execPath, program],
+    {
+      encoding: 'utf8',
+    },
+  );
+  const [run] = await runInSdk(page, { 'read.cjs': program }, [
+    { line: 'echo abcd | node read.cjs' },
+  ]);
+  expect(run?.exitCode, run?.stderr).toBe(0);
+  expect(run?.stdout).toBe(expected);
 });

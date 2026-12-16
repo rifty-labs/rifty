@@ -1,1 +1,2 @@
 - Provide Node 24.16.0’s generated stream core to browser and in-process hosts. Keep operator cancellation private on Chromium 108, which lacks `AbortSignal.any`.
+- Preserve the promise overloads of the package’s ESM `pipeline` and `finished` helpers. The guest’s `node:stream` functions require callbacks.

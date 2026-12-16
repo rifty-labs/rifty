@@ -13,8 +13,8 @@ import {
   type EventEmitter,
   NotImplementedError,
   deferTask,
-  deferTick,
   loadBuiltin,
+  rootStreamTick as responseTick,
 } from '@riftydev/io';
 import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
@@ -240,13 +240,7 @@ export class ClientSocket extends HttpSocketStream {
   }
 }
 
-/** Socket errors and keep-alive release share the response stream's tick queue.
- * A net-only host has no installed process. */
-export function responseTick(run: () => void): void {
-  const process = loadBuiltin('process') as { nextTick(fn: () => void): void } | null;
-  if (process) process.nextTick(run);
-  else deferTick(run);
-}
+export { responseTick };
 
 /** A direct HTTP connect is to one registration, even if the port is rebound before dispatch. */
 export class DirectSocket extends ClientSocket {
@@ -283,9 +277,9 @@ export class DirectSocket extends ClientSocket {
   override read(size?: number): null {
     // Node has no buffered input before the connection opens.
     if (this.connecting) return null;
-    // peerEOF must let Readable publish the FIN without exposing raw bytes.
-    if (size === 0) {
-      super.read(0);
+    // peerEOF calls read(0). Generated flow() also calls read() while draining the FIN.
+    if (size === 0 || (size === undefined && this._readableState.flowing)) {
+      super.read(size);
       return null;
     }
     return this.#raw('read');
