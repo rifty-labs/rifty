@@ -170,6 +170,48 @@ const cases: Record<string, string> = {
     c.unref();
     c._destroyed = false;
     out(c.ref().hasRef());`,
+  'reentrant-refresh': `
+    const h = setTimeout(() => out('fired'), 8);
+    let start = h._idleStart, once = true;
+    Object.defineProperty(h, '_idleStart', {
+      get() { return start; },
+      set(value) {
+        start = value;
+        if (once) { once = false; h.refresh(); }
+      }
+    });
+    h.refresh();`,
+  'borrowed-clear': `
+    for (const key of ['close', Symbol.dispose]) {
+      const h = setTimeout(() => out('unexpected'), 20);
+      const id = +h;
+      out(h[key].call(id) === id, h._destroyed);
+    }`,
+  'host-number': `
+    const h = setTimeout(() => out('unexpected'), 100);
+    try {
+      Number.prototype.unref = Number.prototype.ref = () => { throw Error('numeric host'); };
+      h.unref().refresh().ref();
+    } finally {
+      delete Number.prototype.unref;
+      delete Number.prototype.ref;
+      clearTimeout(h);
+    }
+    out(h.hasRef());`,
+  'inspect-overrides': `
+    const inspect = require('node:util').inspect, key = Symbol.for('nodejs.util.inspect.custom');
+    const fn = () => {};
+    Object.setPrototypeOf(fn, Object.create(null));
+    const h = setTimeout(fn, 100);
+    const other = setTimeout(() => {}, 100);
+    other.constructor = null;
+    out(typeof inspect(h));
+    h[key] = null;
+    out(typeof inspect(h));
+    h[key] = () => ({ ok: 1 });
+    out(inspect(h));
+    clearTimeout(h);
+    clearTimeout(other);`,
   pending: `
     let stamp;
     setTimeout(() => {

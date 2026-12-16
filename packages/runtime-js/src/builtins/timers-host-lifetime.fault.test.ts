@@ -74,3 +74,67 @@ it('retirement cancels scheduled turns despite a changed destroyed flag and arra
   );
   expect(result).toBe('disposed\n');
 }, 30_000);
+
+it('a frozen unrefed timer cannot interrupt same-realm child retirement', () => {
+  const child = 'Object.freeze(setTimeout(() => {}, 60000).unref());';
+  const source = `
+    import './packages/runtime-js/src/builtins/index.ts';
+    import { spawn } from './packages/runtime-js/src/builtins/child_process.ts';
+    import { writeFileSync } from './packages/runtime-js/src/builtins/fs.ts';
+    import { installTimerGlobals } from ${JSON.stringify(implementation)};
+    installTimerGlobals();
+    writeFileSync('/timer.cjs', ${JSON.stringify(child)});
+    spawn('node', ['/timer.cjs']).once('close', code => console.log(code));`;
+  const native = `
+    import { spawn } from 'node:child_process';
+    spawn(process.execPath, ['-e', ${JSON.stringify(child)}]).once('close', code => console.log(code));`;
+  const run = (code: string) =>
+    execFileSync(process.execPath, ['--import', 'tsx', '--input-type=module', '--eval', code], {
+      encoding: 'utf8',
+      timeout: 10_000,
+      cwd: new URL('../../../../', import.meta.url),
+    });
+  expect(run(source)).toBe(run(native));
+}, 30_000);
+
+it('a timer scheduled between terminal cleanup and command end cannot escape', () => {
+  const source = `
+    import { captureTimerBoundary, clearTimersSince, setTimeout } from ${JSON.stringify(implementation)};
+    const boundary = captureTimerBoundary();
+    clearTimersSince(boundary);
+    const h = setTimeout(() => console.log('escaped'), 5);
+    clearTimersSince(boundary);
+    h.refresh();`;
+  const output = execFileSync(
+    process.execPath,
+    ['--import', 'tsx', '--input-type=module', '--eval', source],
+    { encoding: 'utf8', timeout: 10_000 },
+  );
+  expect(output).toBe('');
+}, 30_000);
+
+it('an interval stays behind a same-delay cancellation across a clock tick', () => {
+  const run = (module: string) =>
+    execFileSync(
+      process.execPath,
+      [
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '--eval',
+        `
+      import {setInterval, clearInterval, setTimeout} from ${JSON.stringify(module)};
+      let calls = 0;
+      const h = setInterval(() => {
+        if (++calls !== 1) return;
+        const start = Math.trunc(performance.now());
+        setTimeout(() => {}, 18);
+        setTimeout(() => { clearInterval(h); console.log(calls); }, 20);
+        while (Math.trunc(performance.now()) < start + 2) {}
+      }, 20);
+    `,
+      ],
+      { encoding: 'utf8', timeout: 10_000 },
+    );
+  expect(run(implementation)).toBe(run('node:timers'));
+}, 30_000);
