@@ -102,6 +102,13 @@ Retire when transport cancellation unlocks the reader exactly once.
 Node v24.16.0 emitted no server request `aborted` after the early
 reply on loopback. Reader cleanup must preserve that event sequence.
 
+Three `ServerResponse` differences from Node v24.16.0 remain. Shadowing
+a two-byte `Uint8Array`'s `length` with 1 throws `RangeError` here and
+3 adds a zero byte. Node sends both bytes unchanged. A boxed
+`Object('hex')` encoding works here but Node throws `ERR_UNKNOWN_ENCODING`.
+After `res.destroy(); res.write('x', cb)`, an unread request emits
+`aborted` before `cb(ERR_STREAM_DESTROYED)` here and after it on Node.
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing
