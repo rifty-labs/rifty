@@ -19,7 +19,7 @@ function buildLightningcssMatrix(verified) {
       [
         'Overlapping bundleAsync calls',
         '⚠️',
-        'The installer (`^1.32.0`, no-COI 1.32.0) and load-time twin (`^1.23.0`) isolate overlapping calls. Verified on 1.33.0 against native Node 24, including nested and failed resolvers. Each overlap needs an extra WASM instance until settlement. Remove the shim when upstream isolates Asyncify state (#824).',
+        'The installer (`^1.32.0`, no-COI 1.32.0) and load-time twin (`^1.23.0`) isolate overlapping calls. Verified on 1.33.0 against native Node 24, including nested and failed resolvers. Each call uses a private WASM instance. Returned CSS and source maps are copied out of linear memory. Remove the shim when upstream isolates Asyncify state (#824).',
       ],
       [
         'CSS-module class names with `projectRoot` (Vite lightningcss transformer)',
@@ -39,7 +39,7 @@ function buildLightningcssMatrix(verified) {
       [
         'Default browser entry initialization',
         '⚠️',
-        'The upstream browser entry `index.mjs`, probed directly on Node, throws `TypeError` on `transform` before async `init()`; after initialization with the real WASM bytes it transforms CSS. Serial calls use the Node entry. Each overlap initializes a separate upstream `index.cjs` with the compiled WASM module.',
+        'The upstream browser entry `index.mjs`, probed directly on Node, throws `TypeError` on `transform` before async `init()`; after initialization with the real WASM bytes it transforms CSS. The loader runs the upstream Node entry with a shared compiled WASM module and private bindings for each `bundleAsync` call.',
       ],
       [
         'No-COI requests not admitting 1.32.0',

@@ -1,5 +1,4 @@
 import { isNodeBuiltinSpecifier } from '@riftydev/io';
-import { twinEntrySource } from '@riftydev/shadow-registry/twins';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import { type LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
@@ -11,6 +10,7 @@ import {
 } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
+import { twinEntrySource } from './lightningcss-twin.ts';
 import {
   type FileDirResolutionOrder,
   IMPORT_RESOLUTION,

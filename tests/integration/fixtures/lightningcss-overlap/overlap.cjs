@@ -5,8 +5,8 @@ module.exports = async function overlap(css, row, file) {
     try {
       const result = await promise;
       return { code: text(result), exports: Object.keys(result.exports ?? {}).sort() };
-    } catch ({ name, message, fileName, loc, data }) {
-      return { name, message, fileName, loc, data };
+    } catch ({ name, message, code, fileName, loc, data }) {
+      return { name, message, code, fileName, loc, data };
     }
   };
   const bundle = (name, read, options) =>
@@ -23,6 +23,25 @@ module.exports = async function overlap(css, row, file) {
     text(css.transform({ filename: 't.css', code: Buffer.from(card), minify: true }));
   const entered = Promise.withResolvers();
   const release = Promise.withResolvers();
+  if (row === 'reuse options') {
+    const started = [];
+    const options = { minify: true, ...modules, resolver: {} };
+    const results = ['one', 'two', 'three'].map((name) => {
+      options.filename = `${name}.css`;
+      options.resolver.read = async () => `.${name}{width:1px}`;
+      options.visitor = ({ addDependency }) => {
+        started.push(name);
+        return {
+          Length(length) {
+            addDependency({ type: 'file', filePath: name });
+            return { ...length, value: name.length };
+          },
+        };
+      };
+      return css.bundleAsync(options).then((result) => [text(result), result.dependencies]);
+    });
+    return [[...started], await Promise.all(results)];
+  }
   if (row === 'direct reentry') {
     return capture(
       bundle('outer', async () => text(await bundle('inner', async () => card)), modules),
@@ -38,6 +57,27 @@ module.exports = async function overlap(css, row, file) {
   const second = (read = async () => card) => capture(bundle('card', read, modules));
   let other;
   switch (row) {
+    case 'retained result': {
+      const { code, map } = await bundle('mapped', async () => card, { sourceMap: true });
+      other = [code, map].map((bytes) => [
+        Buffer.isBuffer(bytes),
+        bytes.byteLength === bytes.buffer.byteLength,
+      ]);
+      break;
+    }
+    case 'default read':
+      other = await capture(css.bundleAsync({ filename: file, minify: true }));
+      break;
+    case 'same tick': {
+      const next = first.then(() => second());
+      release.resolve(plain);
+      return [await first, await next];
+    }
+    case 'typed rejection':
+      other = await second(async () => {
+        throw Object.assign(new TypeError('not readable'), { code: 'EACCES' });
+      });
+      break;
     case 'first finishes first': {
       const inside = Promise.withResolvers();
       const finish = Promise.withResolvers();

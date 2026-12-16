@@ -183,5 +183,76 @@
       "exports": []
     },
     ".card{width:7px}"
+  ],
+  "reuse options": [
+    ["one", "two", "three"],
+    [
+      [
+        ".one_one{width:3px}",
+        [
+          {
+            "type": "file",
+            "filePath": "one"
+          }
+        ]
+      ],
+      [
+        ".two_two{width:3px}",
+        [
+          {
+            "type": "file",
+            "filePath": "two"
+          }
+        ]
+      ],
+      [
+        ".three_three{width:5px}",
+        [
+          {
+            "type": "file",
+            "filePath": "three"
+          }
+        ]
+      ]
+    ]
+  ],
+  "same tick": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".card_card{width:3px}",
+      "exports": ["card"]
+    }
+  ],
+  "typed rejection": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "name": "TypeError",
+      "message": "not readable",
+      "code": "EACCES",
+      "data": "ResolverError"
+    }
+  ],
+  "retained result": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    [[true, true], [true, true]]
+  ],
+  "default read": [
+    {
+      "code": ".plain{color:red}",
+      "exports": []
+    },
+    {
+      "code": ".sync{height:5px}",
+      "exports": []
+    }
   ]
 }

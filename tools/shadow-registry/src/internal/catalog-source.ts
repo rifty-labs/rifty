@@ -1,4 +1,3 @@
-import { LIGHTNINGCSS_ALIAS_CJS, LIGHTNINGCSS_ALIAS_ESM } from '../twins/lightningcss.ts';
 import { shadowSha256 } from './canonical.ts';
 import type { ShadowCatalogDefinition, ShadowMaterializationFile } from './model.ts';
 
@@ -65,6 +64,23 @@ export const lightningcssAliasPackage = (version: string): string =>
   );
 
 export const LIGHTNINGCSS_ALIAS_PACKAGE = lightningcssAliasPackage('1.32.0');
+
+export const LIGHTNINGCSS_ALIAS_ESM = `export {
+  Features,
+  browserslistToTargets,
+  bundle,
+  bundleAsync,
+  composeVisitors,
+  transform,
+  transformStyleAttribute,
+} from 'lightningcss-wasm';
+
+import * as lightningcss from 'lightningcss-wasm';
+export default lightningcss;
+`;
+
+export const LIGHTNINGCSS_ALIAS_CJS = `module.exports = require('lightningcss-wasm');
+`;
 
 export const SASS_EMBEDDED_FACADE_PACKAGE = JSON.stringify(
   {

@@ -99,10 +99,13 @@ existing no-COI byte oracle and the Vite starter pin remain independent.
   - Drift remedy: "no migration" stands. A lock traced under an older catalog fails `EBROKENLOCK`, as before, but the message now names the exit that works: nothing was installed; delete package-lock.json and install again; installed versions may change. Before, the message read only "shadow lockfile trace is malformed or unsupported". A dependency snapshot of an older build is refused by its install-artifact identity before its lock trace is read, with the snapshot's own exit: produce it again with this rifty. The repo's own traced locks are re-traced by repo tooling only (`tools/shadow-registry/tools/untrace-lockfile.ts`, unreachable from `packages/*`), which must keep every pin.
 
 - 2026-12-16 — #824. lightningcss-wasm 1.33.0 shares one Asyncify stack across calls.
-  At load, select one CJS/ESM facade for the installed alias or verified redirect.
-  Preserve paths, tarballs, locks and the serial Node entry. Each overlap initializes
-  a fresh upstream browser binding with the same compiled WASM module. Release its
-  napi-wasm environment on settlement. A FIFO deadlocks a resolver awaiting a nested
-  bundle and blocks behind a stalled read. Node 24.16.0, 32 warm suspended reads,
-  per overlap ≈0.61 ms, 1.19 MiB linear memory, +0.28 MiB RSS. Remove when upstream
-  passes the native overlap table across admitted versions.
+  One runtime-js loader wrapper for the installed facade and verified redirect.
+  Keep installer code off the worker boot path. Preserve paths, tarballs and locks.
+  Each `bundleAsync` runs the upstream Node entry and bundled napi-wasm in private
+  scopes, sharing only compiled code and WASM bytes. This captures options and
+  visitor factories synchronously, including across facades sharing one twin.
+  Copy code and source maps out of linear memory. Abandoned calls are collectible.
+  A FIFO deadlocks nested resolvers and blocks behind a stalled read.
+  Node 24.16.0, 1.33.0, 1,000 suspended calls: ~1 ms per call to enter, ~1.2 MiB
+  linear memory each. V8 instance count returned to baseline after 900 successes
+  and 100 rejections. Remove when upstream passes the native overlap table.

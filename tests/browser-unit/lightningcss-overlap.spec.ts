@@ -30,7 +30,11 @@ test('installed lightningcss keeps CSS module exports when the first of two susp
         '/run.mjs': `import * as css from 'lightningcss';
           import overlap from './overlap.cjs';
           import { writeFileSync } from 'node:fs';
-          writeFileSync('result.json', JSON.stringify(await overlap(css, 'first finishes first')));`,
+          const results = {};
+          for (const row of ['first finishes first', 'reuse options', 'retained result']) {
+            results[row] = await overlap(css, row);
+          }
+          writeFileSync('result.json', JSON.stringify(results));`,
       },
       firstMaterialization: { kind: 'install' },
       entryPath: '/run.mjs',
@@ -43,7 +47,10 @@ test('installed lightningcss keeps CSS module exports when the first of two susp
     expect(run.exit, run.out).toBe(0);
     const result = await readOwnerFile(page, '/scratch/result.json');
     expect(result.ok, result.error).toBe(true);
-    expect(JSON.parse(result.text)).toEqual(oracle['first finishes first']);
+    const results = JSON.parse(result.text);
+    for (const row of ['first finishes first', 'reuse options', 'retained result'] as const) {
+      expect(results[row], row).toEqual(oracle[row]);
+    }
   } finally {
     await closeOwner(page);
   }

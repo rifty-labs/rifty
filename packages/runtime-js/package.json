@@ -150,7 +150,6 @@
     "@riftydev/io": "workspace:*",
     "@riftydev/kernel": "workspace:*",
     "@riftydev/runtime-wasi": "workspace:*",
-    "@riftydev/shadow-registry": "workspace:*",
     "@riftydev/vfs": "workspace:*",
     "acorn": "^8.14.0",
     "cjs-module-lexer": "2.2.0",
