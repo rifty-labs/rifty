@@ -1,10 +1,5 @@
-import {
-  createHostStreams,
-  installAbortSignalPatch,
-  primordials,
-  registerBuiltin,
-  selectRootStreams,
-} from '@riftydev/io';
+import { bindRootStreams, createHostStreams, primordials, registerBuiltin } from '@riftydev/io';
+import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import fsModule, { FileHandle, kRef, kUnref } from './fs.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
@@ -12,16 +7,15 @@ import { installOutputStreams } from './process-stdio-writer.ts';
 type Namespace = Record<string, unknown>;
 type ProcessStreams = ReturnType<typeof createHostStreams>['stream'];
 type Class = new (path: unknown, options?: unknown) => object;
-const cores = new primordials.SafeWeakMap<
-  object,
-  {
-    stream: ProcessStreams;
-    fs: Namespace;
-    descriptors: PropertyDescriptorMap;
-    Duplex: ProcessStreams['Duplex'];
-    Writable: ProcessStreams['Writable'];
-  }
->();
+interface ProcessCore {
+  child: boolean;
+  stream: ProcessStreams;
+  fs: Namespace;
+  descriptors: PropertyDescriptorMap;
+  Duplex: ProcessStreams['Duplex'];
+  Writable: ProcessStreams['Writable'];
+}
+const cores = new primordials.SafeWeakMap<object, ProcessCore>();
 
 /** The live fs receiver must survive a detached method read by internal/fs/streams. */
 function streamsFs(fs: Namespace) {
@@ -38,19 +32,17 @@ function streamsFs(fs: Namespace) {
   );
 }
 
-export function processStreams(process: object, invoke?: (run: () => void) => void) {
+export function processStreams(process: object, invoke?: (run: () => void) => void): ProcessCore {
   const previous = cores.get(process);
+  if (previous?.child) return previous;
+  const fs: Namespace =
+    previous?.fs ??
+    (invoke ? Object.defineProperties({}, Object.getOwnPropertyDescriptors(fsModule)) : fsModule);
+  const filePromises = { FileHandle, kRef, kUnref };
+  const files = { fs: streamsFs(fs), filePromises, fileURLToPath: fileURLToPathPosix };
+  const root = invoke ? undefined : bindRootStreams(process, files);
   if (previous) return previous;
-  installAbortSignalPatch();
-  const fs: Namespace = invoke
-    ? Object.defineProperties({}, Object.getOwnPropertyDescriptors(fsModule))
-    : fsModule;
-  const { stream, classes } = createHostStreams(
-    process,
-    streamsFs(fs),
-    { FileHandle, kRef, kUnref },
-    invoke,
-  );
+  const { stream, classes } = root ?? createHostStreams(process, () => files, invoke);
   let ReadStream = classes.ReadStream as Class;
   let WriteStream = classes.WriteStream as Class;
   let FileReadStream = ReadStream;
@@ -89,7 +81,14 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
   };
   const descriptors = Object.getOwnPropertyDescriptors(accessors);
   if (invoke) Object.defineProperties(fs, descriptors);
-  const core = { stream, fs, descriptors, Duplex: stream.Duplex, Writable: stream.Writable };
+  const core = {
+    child: !!invoke,
+    stream,
+    fs,
+    descriptors,
+    Duplex: stream.Duplex,
+    Writable: stream.Writable,
+  };
   cores.set(process, core);
   installOutputStreams(process, stream.Duplex);
   installInputStream(process, stream.Duplex);
@@ -101,7 +100,7 @@ export function installRootStreams(process: object) {
   if (selected === process) return;
   const { stream, fs, descriptors } = processStreams(process);
   Object.defineProperties(fs, descriptors);
-  selectRootStreams(stream);
+
   registerBuiltin('stream', () => stream);
   registerBuiltin('stream/promises', () => stream.promises);
   selected = process;

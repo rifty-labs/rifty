@@ -1,5 +1,3 @@
-export { createChildOutput } from './child-output.ts';
-export { bindPortAsWritable } from './worker-stdin-writer.ts';
 export {
   DEFAULT_CWD,
   ProcessManager,

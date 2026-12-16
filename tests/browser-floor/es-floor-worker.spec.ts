@@ -69,6 +69,8 @@ async function buildWorkerBundle(): Promise<string> {
           order.push('before:' + derived.aborted);
           e.stopImmediatePropagation();
         });
+        const resisted = stream.addAbortSignal(source.signal, new stream.Readable({ read() {} }));
+        resisted.on('error', () => {});
         const mapped = await stream.Readable.from([1]).map((n, { signal }) => {
           derived = signal;
           request = new Request('data:,', { signal });
@@ -80,6 +82,7 @@ async function buildWorkerBundle(): Promise<string> {
         source.abort(reason);
         target.dispatchEvent(new Event('test'));
         const relay = {
+          resisted: resisted.destroyed && resisted.errored?.code === 'ABORT_ERR',
           mapped, order, fresh: derived !== source.signal,
           forwarded: derived.reason === reason && request.signal.reason === reason,
           plain: await stream.Readable.from([2]).map(n => n + 1).toArray(),
@@ -323,6 +326,7 @@ test.describe('Chromium 108 worker-realm ES2022 floor', () => {
         relay: {
           mapped: [2],
           order: ['live', 'before:false', 'derived'],
+          resisted: true,
           fresh: true,
           forwarded: true,
           plain: [3],

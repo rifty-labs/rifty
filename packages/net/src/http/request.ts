@@ -9,14 +9,7 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import {
-  EventEmitter,
-  NotImplementedError,
-  Readable,
-  deferTick,
-  streamSubclass,
-  unpooledCopy,
-} from '@riftydev/io';
+import { EventEmitter, NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
 import type { ClientSocket } from './client-socket.ts';
 
 /**
@@ -484,6 +477,3 @@ function distinct(raw: readonly string[]): Record<string, string[]> {
   }
   return out;
 }
-
-streamSubclass(IncomingMessage, 'Readable');
-streamSubclass(IncomingMessageFromFetch, 'Readable');

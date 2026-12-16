@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { Readable } from './readable.ts';
+import { Readable } from './host.ts';
 
 /**
  * `Readable.toWeb(r)` (Node v17) returns a real WHATWG `ReadableStream` that is

@@ -359,11 +359,10 @@ it('the replacement exports every value io takes from its streams', () => {
     'isDisturbed',
     'bindChildPipeCallback',
     'createHostStreams',
-    'selectRootStreams',
-    'streamSubclass',
+    'bindRootStreams',
   ]);
-  // The three host hooks are used only in the browser selection, gzip and net.
-  expect([...NAMES].sort()).toEqual(taken.slice(0, -3).sort());
+  // The two host hooks are specific to the browser selection.
+  expect([...NAMES].sort()).toEqual(taken.slice(0, -2).sort());
 });
 
 it('the replacement exports every value fs.ts takes from its streams', () => {

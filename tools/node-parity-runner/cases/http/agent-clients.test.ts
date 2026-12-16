@@ -7,10 +7,7 @@
  * keep-alive sequence, 15 at once under `maxSockets: 4` (the agent's queue: the
  * server sees at most 4 in flight), and an https request through the
  * `https.Agent` to a closed port. `agent-tls.test.ts` covers successful TLS
- * handshakes separately. Equal to Node but the declared: the pool
- * (rifty keeps none, ADR-0600 §3) and node-fetch's bodies (its response body
- * is not `instanceof Stream` in rifty, so node-fetch stringifies it; agent or
- * not — backlog `runtime-js/stream-classes-skip-legacy-stream`).
+ * handshakes separately. Only the free connection pool differs (ADR-0600 §3).
  */
 import { type Server, createServer } from 'node:http';
 import { networkInterfaces } from 'node:os';
@@ -159,9 +156,7 @@ describe('npm clients with a plain agent: rifty against Node 24', () => {
       );
       expect([nodeMost, most]).toEqual([4, 4]);
       // Declared: no pool (ADR-0600 §3), a finished exchange is not kept free.
-      let expected = node.replace('pool: free=1\n', 'pool: free=0\n');
-      if (client === 'node-fetch')
-        expected = expected.replace(/(\d{3}) "[^"]*"/g, '$1 "[object Object]"');
+      const expected = node.replace('pool: free=1\n', 'pool: free=0\n');
       expect(node).toContain('pool: free=1\n');
       expect(rifty).toBe(expected);
       most = 0;

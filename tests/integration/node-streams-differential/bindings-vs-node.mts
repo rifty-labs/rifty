@@ -117,8 +117,8 @@ async function collidingBundle(): Promise<string> {
   });
   const text = (built.outputFiles[0] as { text: string }).text;
   const unrenamed = names.filter((n) => !new RegExp(`\\b${n}\\d+\\b`).test(text));
-  // Count declarations exactly. The primordials namespace replaces 12 destructured locals.
-  if (names.length !== 22 || unrenamed.length > 0)
+  // Count declarations exactly. The primordials namespace replaces the former destructured locals.
+  if (names.length !== 23 || unrenamed.length > 0)
     throw new Error(`--collide: ${names.length} names, not renamed: ${unrenamed.join()}`);
   writeFileSync(out, text);
   return out;
@@ -144,28 +144,6 @@ const withoutGlobal = (name: string): string => {
     defineProperty(globalThis, name, d);
   }
 };
-/** As `withoutGlobal`, of a member of a rifty module the bindings re-bind. */
-const withoutMember = (id: string, key: string): string => {
-  const mod = loadBuiltin(id) as object;
-  const d = getOwnPropertyDescriptor(mod, key) as PropertyDescriptor;
-  deleteProperty(mod, key);
-  try {
-    real.coreBindings();
-    return 'created';
-  } catch (e) {
-    return (e as Error).message;
-  } finally {
-    defineProperty(mod, key, d);
-  }
-};
-const absentMembers = [
-  'util.inspect',
-  'util.format',
-  'util.debuglog',
-  'util/types.isPromise',
-  'util/types.isNativeError',
-  'buffer.Buffer',
-].map((m) => [m, withoutMember(...(m.split('.') as [string, string]))] as const);
 {
   // `Buffer[Symbol.species]` deleted is `%TypedArray%`'s: absent here is an own `undefined`.
   const B = (loadBuiltin('buffer') as Record<string, object>).Buffer as object;
@@ -179,11 +157,37 @@ const absentMembers = [
   }
   if (d === undefined) deleteProperty(B, Symbol.species);
   else defineProperty(B, Symbol.species, d);
-  absentMembers.push(['buffer.Buffer[Symbol.species]', message]);
+  if (
+    message !==
+    'node-streams: this realm has no buffer.Buffer[Symbol.species] when the core is created'
+  )
+    throw new Error(message);
 }
 const absences = (real.HOST_GLOBALS as readonly string[]).map(
   (n) => [n, withoutGlobal(n)] as const,
 );
+// Deleting a public alias cannot remove the source binding. Exercise all
+// six deletions together on first capture, before the cache can hide one.
+const absentMembers = [
+  'util.inspect',
+  'util.format',
+  'util.debuglog',
+  'util/types.isPromise',
+  'util/types.isNativeError',
+  'buffer.Buffer',
+];
+const hidden = absentMembers.map((m) => {
+  const [id, key] = m.split('.') as [string, string];
+  const receiver = loadBuiltin(id) as object;
+  const descriptor = getOwnPropertyDescriptor(receiver, key)!;
+  deleteProperty(receiver, key);
+  return { receiver, key, descriptor };
+});
+try {
+  real.coreBindings();
+} finally {
+  for (const { receiver, key, descriptor } of hidden) defineProperty(receiver, key, descriptor);
+}
 // This io copy's one primordials object: what the bindings hand the core.
 const { primordials: GENERATED } = await load('packages/io/src/primordials/node-primordials.ts');
 const {
@@ -666,7 +670,7 @@ const differ = (key: string, field: string, x: string, y: string) => {
   if (x !== y) out.push(`${key} ${field}: rifty ${x} / Node ${y}`);
 };
 differ('coreBindings()', 'second call', secondCall, 'the same');
-for (const [n, message] of [...absentMembers, ...absences])
+for (const [n, message] of absences)
   differ(
     `without ${n}`,
     'core bindings',

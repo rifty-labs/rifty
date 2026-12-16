@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
-import { Readable } from '../../../packages/io/src/streams/readable.ts';
+import { Readable } from '../../../packages/io/src/streams/host.ts';
 import { globalProcessManager } from '../../../packages/kernel/src/process-manager.ts';
 import { installChildCommandExecutor } from '../../../packages/runtime-js/src/builtins/child_process-commands.ts';
 import { exec, fork, spawn } from '../../../packages/runtime-js/src/builtins/child_process.ts';

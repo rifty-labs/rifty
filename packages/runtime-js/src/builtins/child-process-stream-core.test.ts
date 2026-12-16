@@ -96,8 +96,8 @@ it('restores fs constructors and factories along with the previous process core'
   const initial = [fs.ReadStream, fs.WriteStream, fs.createReadStream, fs.createWriteStream];
   try {
     installRootStreams(new NodeProcess());
-    expect(fs.ReadStream).not.toBe(initial[0]);
-    expect(loadBuiltin('stream')).not.toBe(stream);
+    expect(fs.ReadStream).toBe(initial[0]);
+    expect(loadBuiltin('stream')).toBe(stream);
   } finally {
     installRootStreams(riftyProcess);
   }

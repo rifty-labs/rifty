@@ -137,10 +137,7 @@ console.log(`fetch-classes ${mode}: undici ${version}, ${Buffer.byteLength(outpu
 
 // Function#toString depends on the host transpiler (tsx injects __name).
 // Compile the same closed bootstrap ahead of time, including its helpers.
-const proxySourceUrl = new URL(
-  '../../packages/runtime-js/src/internal/proxy-identity.ts',
-  import.meta.url,
-);
+const proxySourceUrl = new URL('../../packages/io/src/util/proxy-identity.ts', import.meta.url);
 const proxySource = await readFile(proxySourceUrl, 'utf8');
 const ast = ts.createSourceFile('proxy-identity.ts', proxySource, ts.ScriptTarget.Latest, true);
 const declaration = ast.statements.find(

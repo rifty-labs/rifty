@@ -4,9 +4,7 @@
 // prototype, `writableSide` readonly, and `_writableState` exposed via the
 // Duplex getter for Node-compatible introspection.
 import { describe, expect, it } from 'vitest';
-import { Duplex } from './duplex.ts';
-import { PassThrough } from './pass-through.ts';
-import { Transform } from './transform.ts';
+import { Duplex, PassThrough, Transform } from './host.ts';
 
 describe('Transform subclassing', () => {
   it('subclass that passes transform to super() transforms chunks', async () => {

@@ -158,7 +158,10 @@ export class ChildProcess extends EventEmitter {
       closed = { code, signal, silent: parentEnded || this.#ipcClosedByParent };
       for (const pipe of pipes) {
         if (!pipe._readableState.ended) pipe.push(null);
-        if (!parentEnded && pipe.listenerCount('readable') === 0) pipe.resume();
+        if (!parentEnded)
+          deferTick(() => {
+            if (pipe.listenerCount('readable') === 0) pipe.resume();
+          });
       }
       if (parentEnded) for (const pipe of pipes) pipe.destroy();
       maybeClose();
@@ -378,7 +381,11 @@ export function failedSpawn(
       if (--open === 0) close();
     });
     stream.once('end', () => {
-      if (--flowing === 0) for (const pipe of pipes) pipe.destroy();
+      // The failed process has reported its error. The handles close later.
+      if (--flowing === 0)
+        deferTask(() => {
+          for (const pipe of pipes) pipe.destroy();
+        });
     });
   }
   // The failed launch precedes the first readable tick on its pipes.

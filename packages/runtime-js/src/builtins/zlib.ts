@@ -28,7 +28,6 @@ import {
   NotImplementedError,
   Transform,
   admitPool,
-  streamSubclass,
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
@@ -412,7 +411,6 @@ class Gzip extends Transform {
   }
 }
 
-streamSubclass(Gzip, 'Transform');
 function createGzip(options?: ZlibOptions): Gzip {
   return new Gzip(options);
 }
