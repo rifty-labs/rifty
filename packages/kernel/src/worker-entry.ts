@@ -35,6 +35,7 @@
  *     follow-ups.
  */
 
+import { inheritPageHeapSizeLimit } from '@riftydev/io';
 import { DEFAULT_PAYLOAD_CAPACITY, SabRing } from './ipc/sab-ring.ts';
 import { SyncRpcClient } from './ipc/sync-client.ts';
 import {
@@ -44,7 +45,6 @@ import {
   type KernelProcessSpec,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
-  inheritPageHeapSizeLimit,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
@@ -106,7 +106,6 @@ export type WorkerEntryDescriptor =
  * the parent's `postMessage` transfer list.
  */
 export interface WorkerSpawnSpec {
-  readonly pageHeapSizeLimit?: number;
   readonly stdinMode?: 'pull';
   readonly entry: WorkerEntryDescriptor;
   readonly argv: readonly string[];
@@ -538,7 +537,9 @@ export function installWorkerEntry(
   const postToParent = target.postMessage.bind(target);
 
   const onMessage = async (ev: MessageEvent): Promise<void> => {
-    const msg = ev.data as WorkerInitMessage | undefined;
+    const msg = ev.data as
+      | (WorkerInitMessage & { readonly pageHeapSizeLimit?: unknown })
+      | undefined;
     if (!msg || msg.type !== 'init') return;
     // Init is one-shot: detach so a stray second message doesn't double-execute.
     target.removeEventListener('message', onMessage as unknown as EventListener);
@@ -568,7 +569,7 @@ export function installWorkerEntry(
           workerSpec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY,
         );
         publishSyncCallShim(ring);
-        inheritPageHeapSizeLimit(workerSpec.pageHeapSizeLimit);
+        inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
         publishProcessSpec(workerSpec);
       },
       preEntryHook,

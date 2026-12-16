@@ -12,11 +12,11 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, pageHeapSizeLimitForWorker } from '@riftydev/io';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
-import { markWorkerSpawned, readPageHeapSizeLimit } from './shared-globals.ts';
+import { markWorkerSpawned } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerInitMessage,
@@ -412,7 +412,6 @@ export function spawnKernelWorker(
       ipc: ipcCh.port2,
     };
     fullSpec = {
-      pageHeapSizeLimit: readPageHeapSizeLimit(),
       entry,
       argv: spec.argv,
       env: spec.env,
@@ -438,7 +437,8 @@ export function spawnKernelWorker(
     }
 
     const init: WorkerInitMessage = { type: 'init', spec: fullSpec };
-    worker.postMessage(init, [
+    const pageHeapSizeLimit = pageHeapSizeLimitForWorker();
+    worker.postMessage(pageHeapSizeLimit === undefined ? init : { ...init, pageHeapSizeLimit }, [
       childPorts.stdout,
       childPorts.stderr,
       childPorts.stdin,

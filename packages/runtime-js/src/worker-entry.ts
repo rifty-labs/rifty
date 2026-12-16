@@ -14,14 +14,13 @@
  * Boot also installs Node-compatible globals (`process`, `Buffer`, timers).
  */
 
-import { installAbortSignalPatch } from '@riftydev/io';
+import { inheritPageHeapSizeLimit, installAbortSignalPatch } from '@riftydev/io';
 import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
-import { installWorkerHeapLimit } from './builtins/v8-heap-statistics.ts';
 import { resolveVmEngineName, setVmEngineOverride } from './builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from './builtins/vm/quickjs-loader.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
@@ -49,7 +48,6 @@ import { handleWorkerFsRequest, serializeRuntimeError } from './worker-fs-rpc.ts
 declare const self: DedicatedWorkerGlobalScope;
 
 const startup = runtimeWorkerOptionsFromName(self.name);
-installWorkerHeapLimit(startup.pageHeapSizeLimit);
 const selectedVmEngine = startup.vmEngine;
 if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 
@@ -209,8 +207,15 @@ const boot = (async () => {
 export const runtimeWorkerBackend: Promise<'opfs' | 'memory'> = boot.then(({ backend }) => backend);
 export const runtimeWorkerStorage = boot.then(({ backend, reason }) => ({ backend, reason }));
 
-self.addEventListener('message', async (event: MessageEvent<HostMessage>) => {
+type RuntimeHostMessage = (HostMessage | { type: 'page-heap-limit' }) & {
+  readonly pageHeapSizeLimit?: unknown;
+};
+
+self.addEventListener('message', async (event: MessageEvent<RuntimeHostMessage>) => {
   const msg = event.data;
+  if (msg.type === 'page-heap-limit' || msg.type === 'eval')
+    inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
+  if (msg.type === 'page-heap-limit') return;
   // `ping` is a liveness probe — answer immediately, no backend needed.
   if (msg.type === 'ping') {
     post({ type: 'pong' });

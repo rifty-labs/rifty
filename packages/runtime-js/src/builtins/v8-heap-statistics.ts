@@ -3,12 +3,11 @@
  * reading, AGENTS §Fidelity): a host may install its engine's reading (the
  * parity harness: `node:v8`; the isolate host installs none yet); with none, Chromium's
  * `performance.memory` supplies `heap_size_limit`, `total_heap_size` and
- * `used_heap_size`. Workers inherit only the page limit.
- * A field with no source is a getter that throws, never a
- * made-up number.
+ * `used_heap_size`. Workers inherit only the page limit. A field with no
+ * source is a getter that throws.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, inheritedPageHeapSizeLimit } from '@riftydev/io';
 
 /** Node 24's fields, in its order. */
 export const HEAP_STATISTICS_FIELDS = [
@@ -36,11 +35,6 @@ const SOURCE = Symbol.for('rifty.runtime-js.engine-heap-statistics.v1');
 /** Install (or with `null` remove) this realm's engine heap reading. */
 export function installEngineHeapStatistics(read: EngineHeapReading | null): void {
   Object.defineProperty(globalThis, SOURCE, { value: read, configurable: true, writable: true });
-}
-
-/** A Worker has no performance.memory. Only the page limit can travel. */
-export function installWorkerHeapLimit(limit: number | undefined): void {
-  if (limit !== undefined) installEngineHeapStatistics(() => ({ heap_size_limit: limit }));
 }
 
 export interface ChromiumMemory {
@@ -95,13 +89,11 @@ export function heapStatisticsOf(
   return statistics;
 }
 
-export function engineHeapFields(): Partial<Record<HeapStatisticsField, number>> {
-  const installed = (globalThis as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
-  if (installed != null) return installed();
-  const performance = globalThis.performance as { memory?: ChromiumMemory } | undefined;
-  return chromiumHeapFields(performance?.memory);
-}
-
 export function getHeapStatistics(): Record<HeapStatisticsField, number> {
-  return heapStatisticsOf(engineHeapFields());
+  const installed = (globalThis as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
+  if (installed != null) return heapStatisticsOf(installed());
+  const limit = inheritedPageHeapSizeLimit();
+  if (limit !== undefined) return heapStatisticsOf({ heap_size_limit: limit });
+  const performance = globalThis.performance as { memory?: ChromiumMemory } | undefined;
+  return heapStatisticsOf(chromiumHeapFields(performance?.memory));
 }

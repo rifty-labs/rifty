@@ -40,6 +40,22 @@ for (const absent of [false, true]) {
       const { exit, out } = await execLine(page, 'node heap.cjs');
       expect(exit, out).toBe(0);
       expectWorkerHeaps(out, limit);
+      await writeOwnerFile(
+        page,
+        '/scratch/thread.cjs',
+        `${HEAP_FIELDS}
+        require('node:worker_threads').parentPort.postMessage(fields);`,
+      );
+      await writeOwnerFile(
+        page,
+        '/scratch/main.cjs',
+        `
+        const { Worker } = require('node:worker_threads');
+        new Worker('./thread.cjs').on('message', fields => console.log(JSON.stringify(fields)));`,
+      );
+      const thread = await execLine(page, 'node main.cjs');
+      expect(thread.exit, thread.out).toBe(0);
+      expect(JSON.parse(thread.out)).toEqual(expectedFields(limit, 'worker'));
     } finally {
       await closeOwner(page);
     }

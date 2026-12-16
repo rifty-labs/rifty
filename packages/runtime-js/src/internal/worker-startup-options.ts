@@ -35,28 +35,11 @@ export function captureRuntimeStartupOptions(
 }
 
 export function runtimeWorkerName(options: RuntimeStartupOptions): string | undefined {
-  const performance = globalThis.performance as
-    | { memory?: { jsHeapSizeLimit?: number } }
-    | undefined;
-  const pageHeapSizeLimit = performance?.memory?.jsHeapSizeLimit;
-  if (options.storage === undefined && pageHeapSizeLimit === undefined)
-    return vmEngineWorkerName(options.vmEngine);
-  return (
-    CONFIG_PREFIX +
-    JSON.stringify({ vmEngine: options.vmEngine, storage: options.storage, pageHeapSizeLimit })
-  );
+  if (options.storage === undefined) return vmEngineWorkerName(options.vmEngine);
+  return CONFIG_PREFIX + JSON.stringify({ vmEngine: options.vmEngine, storage: options.storage });
 }
 
-export function runtimeWorkerOptionsFromName(
-  name: string,
-): RuntimeStartupOptions & { readonly pageHeapSizeLimit?: number } {
+export function runtimeWorkerOptionsFromName(name: string): RuntimeStartupOptions {
   if (!name.startsWith(CONFIG_PREFIX)) return { vmEngine: vmEngineFromWorkerName(name) };
-  const config = JSON.parse(name.slice(CONFIG_PREFIX.length));
-  const pageHeapSizeLimit: unknown = config.pageHeapSizeLimit;
-  const options = captureRuntimeStartupOptions(config);
-  return typeof pageHeapSizeLimit === 'number' &&
-    Number.isFinite(pageHeapSizeLimit) &&
-    pageHeapSizeLimit > 0
-    ? { ...options, pageHeapSizeLimit }
-    : options;
+  return captureRuntimeStartupOptions(JSON.parse(name.slice(CONFIG_PREFIX.length)));
 }

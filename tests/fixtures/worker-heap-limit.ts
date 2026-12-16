@@ -3,6 +3,13 @@ import { type Page, expect } from '@playwright/test';
 
 export const HEAP_FIELDS = `
 const stats = require('node:v8').getHeapStatistics();
+for (const copy of [() => ({ ...stats }), () => JSON.stringify(stats)]) {
+  try { copy(); throw Error('expected an unavailable field'); }
+  catch (error) {
+    const first = typeof performance.memory === 'undefined' ? 'total_heap_size' : 'total_heap_size_executable';
+    if (error.name !== 'NotImplementedError' || error.feature !== 'v8.getHeapStatistics.' + first) throw error;
+  }
+}
 const fields = Object.keys(stats).map(key => {
   try { return [key, stats[key]]; }
   catch (error) { return [key, error.name, error.feature]; }

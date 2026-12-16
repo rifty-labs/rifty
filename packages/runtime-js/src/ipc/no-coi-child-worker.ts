@@ -1,3 +1,4 @@
+import { inheritPageHeapSizeLimit } from '@riftydev/io';
 import {
   type KernelProcessSpec,
   globalProcessManager,
@@ -105,7 +106,8 @@ export function installNoCoiChildWorker(): void {
         },
       };
       publishKernelProcessSpec(spec);
-      await installNodeRuntime(init);
+      inheritPageHeapSizeLimit(init.pageHeapSizeLimit);
+      await installNodeRuntime(spec);
       const proc = (globalThis as unknown as { process: NodeProcess }).process;
       setActiveNodeProcessBootstrap(proc, true);
       bindNodeProcessDescendantAuthority(proc, globalProcessManager);

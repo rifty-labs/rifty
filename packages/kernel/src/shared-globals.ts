@@ -216,23 +216,6 @@ export function readKernelProcessSpec(): KernelProcessSpec | null {
   return asGlobal()[KERNEL_PROCESS_SPEC_KEY] ?? null;
 }
 
-// The entry bundle can spawn through a different copy of the kernel than the bootstrap.
-const PAGE_HEAP_LIMIT = Symbol.for('rifty.kernel.page-heap-limit.v1');
-
-export function inheritPageHeapSizeLimit(limit: number | undefined): void {
-  if (limit !== undefined) Object.defineProperty(globalThis, PAGE_HEAP_LIMIT, { value: limit });
-}
-
-export function readPageHeapSizeLimit(): number | undefined {
-  const inherited = (globalThis as { [PAGE_HEAP_LIMIT]?: number })[PAGE_HEAP_LIMIT];
-  if (inherited !== undefined) return inherited;
-  const performance = globalThis.performance as
-    | { memory?: { jsHeapSizeLimit?: number } }
-    | undefined;
-  const limit = performance?.memory?.jsHeapSizeLimit;
-  return typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? limit : undefined;
-}
-
 /**
  * Publish the bootstrap envelope for this realm's URL entry. `null` records
  * that the entry carries no envelope and clears any prior test-host value.

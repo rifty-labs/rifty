@@ -19,6 +19,10 @@ for (const absent of [false, true]) {
           },
         });
         try {
+          const name = await sandbox.runtime.eval(
+            'if (globalThis.name !== "rifty-vm-engine=rewrite") throw Error(globalThis.name)',
+          );
+          if (!name.ok) throw new Error(name.error.message);
           await sandbox.fs.mkdir('/app', { recursive: true });
           await sandbox.fs.writeFile('/app/heap.cjs', source);
           const outcome = await sandbox.project({ root: '/app' }).run('node heap.cjs').completion;
@@ -33,3 +37,81 @@ for (const absent of [false, true]) {
     expectWorkerHeaps(result.out, limit);
   });
 }
+
+test('an explicit host reader takes priority over the page limit at SDK boot', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Requires a real page heap limit');
+  await page.goto('/no-coi-harness.html');
+  const limit = await pageLimit(page, false, true);
+  const result = await page.evaluate(
+    async ({ root, limit }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const base = new URL(`/@fs${root}/packages/`, location.href);
+      const entry = `
+      import { installEngineHeapStatistics } from "${base}runtime-js/src/index.ts";
+      installEngineHeapStatistics(() => ({}));
+      globalThis.removeReading = () => installEngineHeapStatistics(null);
+      await import("${base}workbench/src/workers/no-coi-toolchain-worker.ts");
+    `;
+      const workerUrl = URL.createObjectURL(new Blob([entry], { type: 'text/javascript' }));
+      try {
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          toolchain: { workerUrl },
+        });
+        try {
+          return await sandbox.runtime.eval(`
+          const read = () => require('node:v8').getHeapStatistics().heap_size_limit;
+          try { read(); throw Error('host reader lost'); }
+          catch (error) {
+            if (error.feature !== 'v8.getHeapStatistics.heap_size_limit') throw error;
+          }
+          globalThis.removeReading();
+          if (read() !== ${limit}) throw Error('page reading lost');
+        `);
+        } finally {
+          sandbox.dispose();
+        }
+      } finally {
+        URL.revokeObjectURL(workerUrl);
+      }
+    },
+    { root: process.cwd().replaceAll('\\', '/'), limit },
+  );
+  expect(result, result.error?.message).toMatchObject({ ok: true });
+});
+
+test('generic runtime reads the boot limit on immediate eval and reset', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Requires a real page heap limit');
+  await page.goto('/no-coi-harness.html');
+  const limit = await pageLimit(page, false);
+  await page.evaluate(
+    async ({ root, limit }) => {
+      const { spawnRuntime } = await import(`/@fs${root}/packages/runtime-js/src/host.ts`);
+      const runtime = spawnRuntime({
+        workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
+        vmEngine: 'rewrite',
+      });
+      try {
+        for (const reset of [false, true]) {
+          if (reset) await runtime.reset();
+          const result = await runtime.eval(`
+          if (globalThis.name !== 'rifty-vm-engine=rewrite') throw Error(globalThis.name);
+          if (require('node:v8').getHeapStatistics().heap_size_limit !== ${limit})
+            throw Error('wrong limit');
+        `);
+          if (!result.ok) throw new Error(result.error.message);
+        }
+      } finally {
+        runtime.dispose();
+      }
+    },
+    { root: process.cwd().replaceAll('\\', '/'), limit },
+  );
+});
