@@ -2,6 +2,9 @@
 
 For comparing runs. A version is a way of working; wording fixes keep the number.
 
+`SKILL.md` holds how the manager manages. Repo mechanics (CI, queue, flakes) go to
+`docs/process/`: in December six CI PRs wrote theirs into the skill and doubled it.
+
 | Version | From | Commit | How the manager works | Known result |
 |---|---|---|---|---|
 | 1 | 2026-11-19 | 0ff488ca0 | In every review round: relays findings to the author, who fixes. | Over 2026-11-29..12-01 two managers woke 571 times, ~$322; longest review 11 rounds (#486). |
