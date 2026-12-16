@@ -169,7 +169,7 @@ export const mv: ShellCommand = async (args, ctx) => {
     return 1;
   }
 
-  // Single per-operand decision (intent + execution); extended by backlog shell/cp-mv-per-operand-plan.
+  const containsCwd = (dir: string) => moves.base === dir || moves.base.startsWith(`${dir}/`);
   const planOne = (item: ReturnType<typeof moves.item>) => {
     const { source, sourcePath, targetPath, targetDisplay } = item;
     if (sourcePath instanceof VfsError || targetPath instanceof VfsError) {
@@ -196,25 +196,24 @@ export const mv: ShellCommand = async (args, ctx) => {
     }
     return {
       kind: 'move' as const,
-      directory: srcStat.isDirectory,
+      movesCwd:
+        srcStat.isDirectory &&
+        moves.sources.length > 1 &&
+        (containsCwd(targetPath) || containsCwd(fs.canonical(sourcePath, false))),
       intent: { kind: 'rename' as const, sourcePath, targetPath },
     };
   };
 
-  // A rename can relocate the cwd or detach it by replacing the empty directory.
-  // In the latter case its parent remains reachable, its replacement's children do not.
-  let cwd: string | null = moves.base;
+  // No directory handle survives a move. Never guess a new base for relative operands.
+  let movedCwd = false;
   return runEachItem(
     moves.sources,
     (operand) => {
-      const item = moves.item(operand, cwd ?? moves.base);
-      if (cwd === null && !isAbsolute(operand) && typeof item.sourcePath === 'string') {
-        const relative = item.sourcePath.slice(moves.base.length + 1);
-        if (relative !== '.' && relative !== '..' && !relative.startsWith('../')) {
-          ctx.stderr.write(`mv: cannot stat '${operand}': No such file or directory\n`);
-          return 1;
-        }
+      if (movedCwd && !isAbsolute(operand)) {
+        ctx.stderr.write(`mv: '${operand}': Not implemented: shell.mv.moved-cwd\n`);
+        return 1;
       }
+      const item = moves.item(operand);
       const pre = planOne(item);
       const intents = pre.kind === 'move' && pre.intent ? [pre.intent] : [];
       return guardOperands(ctx.mutationGuard, intents, () => {
@@ -229,16 +228,8 @@ export const mv: ShellCommand = async (args, ctx) => {
           return 1;
         }
         if (targetPath instanceof VfsError) return moveToNothing(source, sourcePath, opts, ctx);
-        const from =
-          entry.intent && entry.directory && moves.sources.length > 1
-            ? fs.canonical(sourcePath, false)
-            : null;
         const status = move(sourcePath, targetPath, opts, ctx);
-        if (status === 0 && from && cwd !== null) {
-          if (cwd === targetPath) cwd = null;
-          else if (cwd === from || cwd.startsWith(`${from}/`))
-            cwd = targetPath + cwd.slice(from.length);
-        }
+        if (status === 0 && entry.movesCwd) movedCwd = true;
         return status;
       });
     },

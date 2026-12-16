@@ -1076,7 +1076,7 @@ async function runWithIntentCoverage(
   };
 }
 
-describe('mv keeps its working directory across directory replacements and renames', () => {
+describe('declared shell.mv.moved-cwd limit after a directory replacement or rename', () => {
   const spec: CustomTreeSpec = {
     p: ['l', 'e/a'],
     e: ['d', 0o755],
@@ -1087,31 +1087,43 @@ describe('mv keeps its working directory across directory replacements and renam
     h: ['f', 'H', 0o644],
     dest: ['d', 0o755],
   };
-  for (const command of [
-    'cd p && mv ../../a f ..',
-    'cd p && mv ../../a ./f ../../h ..',
-    'cd p && mv ../../a ../f ..',
-    'cd e/a && mv ../../a f ..',
-  ]) {
+  const refusal = (name: string) => `mv: '${name}': Not implemented: shell.mv.moved-cwd\n`;
+  for (const [command, skipped] of [
+    ['cd p && mv ../../a f ..', ['f']],
+    ['cd p && mv ../../a ./f ../../h ..', ['./f', '../../h']],
+    ['cd p && mv ../../a ../f ..', ['../f']],
+    ['cd e/a && mv ../../a f ..', ['f']],
+  ] as const) {
     it(command, async () => {
       const { row, batches, undeclaredMutations } = await runWithIntentCoverage(
         command,
         seedCustom(spec),
       );
-      expect(row).toEqual(runLinuxCustom(command, spec));
-      expect(batches.flat()).toHaveLength(command.includes('../../h') ? 2 : 1);
+      const gnu = runLinuxCustom(command, spec);
+      expect(gnu.exit).toBe(1);
+      expect(gnu.tree).toContain('e/f[644]="keep"');
+      expect(gnu.tree.includes('e/h[644]="H"')).toBe(command.includes('../../h'));
+      const prefix = runLinuxCustom('cd p && mv ../../a ..', spec);
+      expect(row).toEqual({ ...prefix, exit: 1, stderr: skipped.map(refusal).join('') });
+      expect(row).not.toEqual(gnu);
+      expect(batches.flat()).toHaveLength(1);
       expect(undeclaredMutations).toEqual([]);
     });
   }
-  for (const command of ['cd p && mv ../a f ../../dest', 'cd p && mv ../../e f ../../dest']) {
+  for (const dir of ['../a', '../../e']) {
+    const command = `cd p && mv ${dir} f ../../dest`;
     it(command, async () => {
       const tree: CustomTreeSpec = { ...spec, 'e/a/f': ['f', 'F', 0o644] };
       const { row, batches, undeclaredMutations } = await runWithIntentCoverage(
         command,
         seedCustom(tree),
       );
-      expect(row).toEqual(runLinuxCustom(command, tree));
-      expect(batches.flat()).toHaveLength(2);
+      const gnu = runLinuxCustom(command, tree);
+      expect(gnu.exit).toBe(0);
+      expect(gnu.tree).toContain('dest/f[644]="F"');
+      const prefix = runLinuxCustom(`cd p && mv ${dir} ../../dest`, tree);
+      expect(row).toEqual({ ...prefix, exit: 1, stderr: refusal('f') });
+      expect(batches.flat()).toHaveLength(1);
       expect(undeclaredMutations).toEqual([]);
     });
   }

@@ -48,6 +48,9 @@ string paths before validating it. PR `t3/shell-cp-mv-same-entry` introduced per
 directory-without-`-r` decisions into it (closing those cells plus `[/] cp -r . .` and
 `[/] mv . .`), leaving the remaining refusal classes to extend the same `planOne`:
 
+- `shell.mv.moved-cwd` (#773). With `p -> e/a`, `e/a/f=F` and `dest/`, GNU 9.4 `cd p && mv ../a f ../../dest` moves both (`dest/f=F`, exit 0). After a cross-mount copy/removal, `f` fails with ENOENT. Rifty refuses subsequent relative sources in both cases.
+- Virtual Workbench root, `src/tmp/g` and `src/f`: `cp -r src/. .` exits 1 and copies neither on main bc3d91f4a and #773. The latter batch hits the protected `/tmp` mount.
+
 ### Remaining refusal classes still declaring intents (from the 121-cell probe)
 
 1. **Directory into itself / its own subtree** (40 cells, including multi-source where the refused

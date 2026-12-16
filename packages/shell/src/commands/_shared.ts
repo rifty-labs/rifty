@@ -159,9 +159,9 @@ export function transferOperands(
       ? fs.realpathSync(target)
       : null;
   if (operands.length > 2 && dir === null) return null;
-  const item = (source: string, cwd = base) => {
+  const item = (source: string) => {
     // GNU cp copies the contents of . and .. into DIR. mv retains the final name.
-    const asked = source === '' ? null : askedPath(source, cwd);
+    const asked = source === '' ? null : askedPath(source, base);
     const sourcePath = asked?.entry ?? new VfsError('ENOENT', source);
     const name = asked?.name;
     const leaf = command === 'cp' && name === '..' ? '.' : name;

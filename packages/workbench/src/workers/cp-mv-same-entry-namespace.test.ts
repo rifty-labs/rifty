@@ -93,6 +93,38 @@ async function runInWorkbench(command: string, mount: '/home/project' | '/' = '/
 }
 
 describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling symlinks', () => {
+  it('mv across mounts skips relative sources after moving cwd and continues absolute ones', async () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync(`${OWNER_ROOT}/a`, { recursive: true });
+    fs.writeFileSync(`${OWNER_ROOT}/a/f`, enc.encode('new'));
+    fs.writeFileSync(`${OWNER_ROOT}/h`, enc.encode('H'));
+    const seen: VfsMutationIntent[] = [];
+    const ns = createProjectTerminalNamespace({
+      layout: createGuestLayout('/home/project', OWNER_ROOT),
+      fileSystem: fs,
+      mutationGuard: (intents, apply) => {
+        seen.push(...intents);
+        return apply();
+      },
+    });
+    ns.fileSystem.mkdirSync('/tmp/out', { recursive: true });
+    ns.fileSystem.writeFileSync('/tmp/out/f', enc.encode('keep'));
+    const result = await new Shell({
+      cwd: '/home/project/a',
+      fileSystem: ns.fileSystem,
+      mutationGuard: ns.mutationGuard,
+    }).run('mv /home/project/a f /home/project/h /tmp/out');
+    expect(result.exitCode).toBe(1);
+    expect(result.stderr).toBe("mv: 'f': Not implemented: shell.mv.moved-cwd\n");
+    expect(dec.decode(ns.fileSystem.readFileBytesSync('/tmp/out/f'))).toBe('keep');
+    expect(dec.decode(ns.fileSystem.readFileBytesSync('/tmp/out/a/f'))).toBe('new');
+    expect(dec.decode(ns.fileSystem.readFileBytesSync('/tmp/out/h'))).toBe('H');
+    expect(seen).toEqual([
+      { kind: 'rm', path: `${OWNER_ROOT}/a` },
+      { kind: 'rm', path: `${OWNER_ROOT}/h` },
+    ]);
+  });
+
   const unchangedCases: ReadonlyArray<{
     readonly command: string;
     readonly exit: number;
