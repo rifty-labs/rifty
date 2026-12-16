@@ -81,18 +81,23 @@ export class ChildProcess extends EventEmitter {
   ) {
     super();
     this.handle = handle;
-    this.#receiver = streams.receiver;
-    const owner = streams.receiver?.owner;
-    if (streams.receiver) {
-      const { retired } = streams.receiver;
-      const output =
-        owner?.invoke ??
-        ((run: () => void): void => {
-          if (!retired()) run();
+    const receiver = streams.receiver;
+    this.#receiver = receiver;
+    const owner = receiver?.owner;
+    const direct = (run: () => void) => run();
+    const queued = receiver?.deliverQueued ?? direct;
+    const inline = receiver?.deliverInline ?? direct;
+    const pipes = [streams.stdout, streams.stderr];
+    if (receiver) {
+      for (const pipe of pipes) {
+        bindChildPipeCallback(pipe, (run) => {
+          if (!receiver.retired()) return queued(run);
+          // The parent can exit between kernel close and the pending EOF task.
+          retireEventEmitterListeners(pipe);
+          pipe.destroy();
         });
-      bindChildPipeCallback(streams.stdout, output);
-      bindChildPipeCallback(streams.stderr, output);
-      if (owner) bindChildPipeCallback(streams.stdin, owner.invoke);
+      }
+      if (owner) bindChildPipeCallback(streams.stdin, queued);
     }
     this.ownerProcess = streams.receiver?.process ?? (globalThis as { process?: unknown }).process;
     this.ownerBootstrap = readActiveNodeProcessBootstrap();
@@ -109,11 +114,10 @@ export class ChildProcess extends EventEmitter {
       this.#pipeReferences.push(referenceChildPipe(stream, stream === this.stdin));
     }
     // Node: `process.nextTick(onSpawnNT)` once the process exists, ahead of its exit.
-    deferTick(() => this.#announceSpawn());
+    deferTick(() => queued(() => this.#announceSpawn()));
     // Node's end: at exit stdin is destroyed; each readable pipe flows to 'end' (flushStdio,
     // read or not) and closes; 'close' follows the exit and the last pipe's close, ahead
     // of the caller's own listener on that pipe (registered here, first).
-    const pipes = [streams.stdout, streams.stderr];
     let pending = pipes.length + 1;
     let closed: { code: unknown; signal: unknown; silent: boolean } | null = null;
     const maybeClose = (): void => {
@@ -121,7 +125,7 @@ export class ChildProcess extends EventEmitter {
       const { code, signal } = closed;
       closed = { code, signal, silent: true };
       if (handle.kind === 'same-realm') {
-        deferTask(() => this.emitToOwner('close', code, signal), this.ownerProcess);
+        deferTask(() => queued(() => this.emitToOwner('close', code, signal)), this.ownerProcess);
       } else {
         this.emitToOwner('close', code, signal);
       }
@@ -135,8 +139,8 @@ export class ChildProcess extends EventEmitter {
       pipe.once('close', settle);
     }
     const exit = (code: unknown, signal: unknown): void => {
-      this.#announceSpawn();
-      this.finishIpc();
+      if (!this.#spawned) inline(() => this.#announceSpawn());
+      if (!receiver) this.finishIpc();
       streams.stdin.destroy();
       this.#status = { code: code as number | null, signal: signal as string | null };
       // A throw interrupts Node's exit listener before maybeClose.
@@ -144,19 +148,17 @@ export class ChildProcess extends EventEmitter {
     };
     // Public fork events follow accepted messages. Nested events also wait
     // for recursive termination to abort a dying ancestor.
-    const receiver = streams.receiver;
-    // Cleanup always runs. Only the public events inside it are dropped for a dead parent.
-    const admit = (run: () => void): void => {
-      if (!receiver) run();
-      else if (receiver.retired()) receiver.run(run);
-      else receiver.deliver(run);
-    };
     const terminal = (run: () => void, deferKill = false): void => {
-      if (!receiver?.retired() && (deferKill || (receiver && (owner || ipc !== null)))) {
-        deferTask(() => admit(run), this.ownerProcess);
-      } else admit(run);
+      const defer = deferKill || (receiver && (owner || ipc !== null));
+      // Cleanup always runs, even when the parent dies before the queued turn.
+      if (receiver?.retired()) receiver.run(run);
+      else if (defer) {
+        deferTask(() => (receiver?.retired() ? receiver.run(run) : queued(run)), this.ownerProcess);
+      } else inline(run);
     };
     handle.on('exit', (code, signal) => {
+      // A throwing disconnect listener must not interrupt exit and pipe cleanup.
+      if (receiver && ipc !== null) terminal(() => this.finishIpc());
       terminal(() => exit(code, signal), this.#killing);
     });
     const close = (code: unknown, signal: unknown) => {
@@ -180,7 +182,9 @@ export class ChildProcess extends EventEmitter {
       terminal(() => close(code, signal));
     });
     handle.on('peererror', (error) => {
-      this.emitToOwner('error', error instanceof Error ? error : new Error(String(error)));
+      inline(() =>
+        this.emitToOwner('error', error instanceof Error ? error : new Error(String(error))),
+      );
     });
     if (ipc !== null) {
       this.connected = true;
@@ -204,9 +208,9 @@ export class ChildProcess extends EventEmitter {
         this.finishIpc(true);
       };
       handle.on('message', (message) => {
-        this.emitToOwner('message', decodeNodeIpcMessage(message, ipc));
+        inline(() => this.emitToOwner('message', decodeNodeIpcMessage(message, ipc)));
       });
-      handle.on('disconnect', () => this.finishIpc());
+      handle.on('disconnect', () => inline(() => this.finishIpc()));
     }
   }
 
@@ -227,12 +231,9 @@ export class ChildProcess extends EventEmitter {
 
   private emitToOwner(event: string, ...args: unknown[]): boolean {
     if (this.#receiver) {
-      let completed = false;
-      this.#receiver.deliver(() => {
-        super.emit(event, ...args);
-        completed = true;
-      });
-      return completed;
+      if (this.#receiver.retired()) return false;
+      super.emit(event, ...args);
+      return true;
     }
     if (readNodeProcessTerminal(this.ownerProcess) !== null) return false;
     const realm = globalThis as { process?: unknown };

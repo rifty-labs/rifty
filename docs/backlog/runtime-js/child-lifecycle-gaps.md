@@ -37,7 +37,10 @@ on the first message, a second queued message can arrive after disconnect.
 
 The browser stream-core switch (`stream-core-node-sources`) owns the stdin
 reader check. The same-realm stdin emitter delivers EOF even without a reader.
-A reentrant `end()` during child entry can also deliver EOF twice.
+A reentrant `end()` during child entry can also deliver EOF twice. Check the
+writing side at that switch too. A root's queued `child.stdin.write` callback
+can run after `process.exit()`, and `child.stdin` can emit `close` after
+`process.reallyExit()` (main `650a7269c` and PR #803).
 
 An in-process root exits on its fork's ready message and disconnects in its
 exit listener. A leaf waiting on `setImmediate` to finish can remain live

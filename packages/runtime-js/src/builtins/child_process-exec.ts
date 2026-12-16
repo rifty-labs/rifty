@@ -143,16 +143,16 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
   if (a.io.signal.aborted) return;
   let streamsClosed = false;
   const writeStdout = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.parent.deliver(() => a.io.write('stdout', chunk));
+    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stdout', chunk));
   };
   const writeStderr = (chunk: string | Uint8Array): void => {
-    if (!streamsClosed) a.parent.deliver(() => a.io.write('stderr', chunk));
+    if (!streamsClosed) a.parent.deliverInline(() => a.io.write('stderr', chunk));
   };
   const closeStreams = (): void => {
     if (streamsClosed) return;
     streamsClosed = true;
-    a.parent.deliver(() => a.stdoutPush(null));
-    a.parent.deliver(() => a.stderrPush(null));
+    a.parent.deliverInline(() => a.stdoutPush(null));
+    a.parent.deliverInline(() => a.stderrPush(null));
   };
   let finished = false;
   const finish = (exitCode: number): void => {
@@ -375,7 +375,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         const serialization = a.opts.serialization ?? 'json';
         const payload = encodeNodeIpcMessage(msg, serialization);
         queueMicrotask(() =>
-          a.parent.deliver(() =>
+          a.parent.deliverQueued(() =>
             a.outboundMessages.emit('message', decodeNodeIpcMessage(payload, serialization)),
           ),
         );

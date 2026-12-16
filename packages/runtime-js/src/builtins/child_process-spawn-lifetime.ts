@@ -116,11 +116,14 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
       // Keep a forwarding signal's synchronous throw on its own root stack.
       // A foreign stack cannot report it, and a dead root still owes the kill.
       else if (!owner && (receiver.current() || receiver.retired())) receiver.run(abortChild);
-      else receiver.deliver(abortChild);
+      else receiver.deliverInline(abortChild);
     };
     if (abort.aborted) {
       if (receiver) receiver.abortPending = true;
-      deferTick(onAbort);
+      deferTick(() => {
+        if (receiver && !receiver.retired()) receiver.deliverQueued(abortChild);
+        else onAbort();
+      });
       return;
     }
     if (!same) {
@@ -132,13 +135,13 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     // belongs to the receiver, even when an exiting sibling called abort().
     const relay = abortRelay(() => {
       if (!owner) return onAbort();
-      if (owner.retired()) return;
+      if (same.receiver.retired()) return;
       owner.run(() => {
         try {
           abortChild();
         } catch (error) {
           deferTick(() =>
-            owner.invoke(() => {
+            same.receiver.deliverQueued(() => {
               throw error;
             }),
           );
