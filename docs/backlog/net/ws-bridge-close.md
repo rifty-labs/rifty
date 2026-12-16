@@ -20,17 +20,19 @@ node 50ms readable true close code 1006
 rifty 50ms readable false close code 1000
 ```
 
-The server's `handleServerFrame(0x8)` echoes its own Close as peer data and
-destroys the socket. `WebSocketUpgradeSocket.end()` destroys both halves.
-`WebSocketClientSocket._receiveBridgeClose` closes immediately and
-`server.ts` removes the channel. Both browser clients (`BridgedWebSocket`,
+The server's `handleServerFrame(0x8)` echoes its own Close as peer data
+and pushes EOF. Server socket end can destroy both halves before peer EOF.
+The client queues Close behind unread data. `server.ts` removes the channel
+without waiting for a reply. Both browser clients (`BridgedWebSocket`,
 injected script) dispose of it without replying. BroadcastChannel gives no
 delivery receipt. Even two live endpoints hit this (`provenance-lie`).
 `preview-ws-bridge-termination` tracks preview faults and worker death.
 
 The generated core's `composeIntoEnd WebSocketUpgradeSocket` calls back
-with `null` where Node stays pending. The hand-written core refuses composition
-with `ERR_INVALID_ARG_TYPE`. See the socket matrix and compat HTTP ⚠️.
+with `null` where Node stays pending. In `g-http-upgrade`, piping a frame
+and ending the server socket closes it without peer EOF. The generated
+`finished` reports `ERR_STREAM_PREMATURE_CLOSE`. Node observes peer EOF
+and succeeds. See the socket matrix and compat HTTP ⚠️.
 
 ## Next
 

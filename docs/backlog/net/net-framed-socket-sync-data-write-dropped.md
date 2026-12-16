@@ -12,9 +12,8 @@ code: [packages/net/src/net.ts]
 
 Unit 8b, `packages/isolate-host/tests/fixtures/streams-scenario/g-net-server.cjs`
 against Node v24.16.0. The synchronous reply now reaches the client (`200 hi`)
-and `destroy(err)` reports error, close and client `ECONNRESET`. The first
-data chunk still fails `Buffer.isBuffer`. Chain and finish timing differences
-belong to `net/net-socket-not-a-duplex`.
+and `destroy(err)` reports error, close and client `ECONNRESET`. In process the first
+data chunk still fails `Buffer.isBuffer`. Workbench and SDK match Node.
 
 ## Next
 

@@ -116,12 +116,12 @@
   },
   "compose WebSocketClientSocket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "compose WebSocketUpgradeSocket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "compose child.process.stderr (same-realm)": {
@@ -141,7 +141,7 @@
   },
   "compose clientRes.socket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "compose crypto.Hash": {
@@ -166,7 +166,7 @@
   },
   "compose http.ClientRequest": {
     "node": "same=false readable=true writable=false false/true",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=false false/true",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "compose http.ServerResponse": {
@@ -176,12 +176,12 @@
   },
   "compose net.Server socket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "compose net.Socket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "compose process.stderr": {
@@ -201,7 +201,7 @@
   },
   "compose req.socket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "compose stream/web.CompressionStream": {
@@ -231,12 +231,12 @@
   },
   "composeEnd WebSocketClientSocket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeEnd WebSocketUpgradeSocket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeEnd child.process.stderr (same-realm)": {
@@ -256,7 +256,7 @@
   },
   "composeEnd clientRes.socket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeEnd crypto.Hash": {
@@ -281,7 +281,7 @@
   },
   "composeEnd http.ClientRequest": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeEnd http.ServerResponse": {
@@ -291,12 +291,12 @@
   },
   "composeEnd net.Server socket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeEnd net.Socket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeEnd process.stderr": {
@@ -316,7 +316,7 @@
   },
   "composeEnd req.socket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeEnd stream/web.CompressionStream": {
@@ -346,12 +346,12 @@
   },
   "composeFinished WebSocketClientSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeFinished WebSocketUpgradeSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeFinished child.process.stderr (same-realm)": {
@@ -371,7 +371,7 @@
   },
   "composeFinished clientRes.socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeFinished crypto.Hash": {
@@ -396,7 +396,7 @@
   },
   "composeFinished http.ClientRequest": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeFinished http.ServerResponse": {
@@ -406,12 +406,12 @@
   },
   "composeFinished net.Server socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeFinished net.Socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeFinished process.stderr": {
@@ -431,7 +431,7 @@
   },
   "composeFinished req.socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeFinished stream/web.CompressionStream": {
@@ -461,12 +461,12 @@
   },
   "composeInto WebSocketClientSocket": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeInto WebSocketUpgradeSocket": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeInto child.process.stderr (same-realm)": {
@@ -486,7 +486,7 @@
   },
   "composeInto clientRes.socket": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeInto crypto.Hash": {
@@ -511,7 +511,7 @@
   },
   "composeInto http.ClientRequest": {
     "node": "same=false readable=false writable=true true/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=false writable=true true/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeInto http.ServerResponse": {
@@ -521,12 +521,12 @@
   },
   "composeInto net.Server socket": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeInto net.Socket": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeInto process.stderr": {
@@ -546,7 +546,7 @@
   },
   "composeInto req.socket": {
     "node": "same=false readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeInto stream/web.CompressionStream": {
@@ -576,13 +576,14 @@
   },
   "composeIntoEnd WebSocketClientSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeIntoEnd WebSocketUpgradeSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
+    "today": "cb null",
+    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
+    "todayForbidden": "false success"
   },
   "composeIntoEnd child.process.stderr (same-realm)": {
     "node": "cb null",
@@ -601,7 +602,7 @@
   },
   "composeIntoEnd clientRes.socket": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb null [error NotImplementedError http.socket.write]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeIntoEnd crypto.Hash": {
@@ -626,7 +627,7 @@
   },
   "composeIntoEnd http.ClientRequest": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb null",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeIntoEnd http.ServerResponse": {
@@ -636,12 +637,12 @@
   },
   "composeIntoEnd net.Server socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeIntoEnd net.Socket": {
     "node": "cb null [error ERR_SOCKET_CLOSED]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb null [error ERR_SOCKET_CLOSED]",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeIntoEnd process.stderr": {
@@ -661,7 +662,7 @@
   },
   "composeIntoEnd req.socket": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw NotImplementedError http.IncomingMessage.socket.destroy",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeIntoEnd stream/web.CompressionStream": {
@@ -691,12 +692,12 @@
   },
   "composeOutOf WebSocketClientSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeOutOf WebSocketUpgradeSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeOutOf child.process.stderr (same-realm)": {
@@ -716,7 +717,7 @@
   },
   "composeOutOf clientRes.socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeOutOf crypto.Hash": {
@@ -741,7 +742,7 @@
   },
   "composeOutOf http.ClientRequest": {
     "node": "threw ERR_INVALID_ARG_VALUE",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeOutOf http.ServerResponse": {
@@ -751,12 +752,12 @@
   },
   "composeOutOf net.Server socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeOutOf net.Socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeOutOf process.stderr": {
@@ -776,7 +777,7 @@
   },
   "composeOutOf req.socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeOutOf stream/web.CompressionStream": {
@@ -806,12 +807,12 @@
   },
   "composeRead WebSocketClientSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeRead WebSocketUpgradeSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeRead child.process.stderr (same-realm)": {
@@ -831,7 +832,7 @@
   },
   "composeRead clientRes.socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeRead crypto.Hash": {
@@ -856,7 +857,7 @@
   },
   "composeRead http.ClientRequest": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeRead http.ServerResponse": {
@@ -866,12 +867,12 @@
   },
   "composeRead net.Server socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeRead net.Socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeRead process.stderr": {
@@ -891,7 +892,7 @@
   },
   "composeRead req.socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeRead stream/web.CompressionStream": {
@@ -921,12 +922,12 @@
   },
   "composeWrite WebSocketClientSocket": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb null",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeWrite WebSocketUpgradeSocket": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb null",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeWrite child.process.stderr (same-realm)": {
@@ -946,7 +947,7 @@
   },
   "composeWrite clientRes.socket": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw NotImplementedError http.socket.write",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeWrite crypto.Hash": {
@@ -971,7 +972,7 @@
   },
   "composeWrite http.ClientRequest": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeWrite http.ServerResponse": {
@@ -981,12 +982,12 @@
   },
   "composeWrite net.Server socket": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb null",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeWrite net.Socket": {
     "node": "cb ERR_SOCKET_CLOSED [error ERR_SOCKET_CLOSED]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb ERR_SOCKET_CLOSED [error ERR_SOCKET_CLOSED]",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "composeWrite process.stderr": {
@@ -1006,7 +1007,7 @@
   },
   "composeWrite req.socket": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw NotImplementedError http.socket.write",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeWrite stream/web.CompressionStream": {
@@ -1153,15 +1154,13 @@
   },
   "finishedOnFinish WebSocketClientSocket": {
     "node": "does not settle",
-    "today": "cb undefined",
-    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-    "todayForbidden": "false success"
+    "today": "does not settle",
+    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "finishedOnFinish WebSocketUpgradeSocket": {
     "node": "does not settle",
-    "today": "cb undefined",
-    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-    "todayForbidden": "false success"
+    "today": "does not settle",
+    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "finishedOnFinish child.process.stderr (same-realm)": {
     "node": "cb undefined",
@@ -1181,9 +1180,8 @@
   },
   "finishedOnFinish clientRes.socket": {
     "node": "does not settle",
-    "today": "cb undefined",
-    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-    "todayForbidden": "false success"
+    "today": "does not settle",
+    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "finishedOnFinish crypto.Hash": {
     "node": "does not settle",
@@ -1209,9 +1207,8 @@
   },
   "finishedOnFinish http.ClientRequest": {
     "node": "does not settle",
-    "today": "cb undefined",
-    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-    "todayForbidden": "false success"
+    "today": "does not settle",
+    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "finishedOnFinish http.ServerResponse": {
     "node": "cb undefined",
@@ -1220,15 +1217,13 @@
   },
   "finishedOnFinish net.Server socket": {
     "node": "does not settle",
-    "today": "cb undefined",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
-    "todayForbidden": "false success"
+    "today": "does not settle",
+    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "finishedOnFinish net.Socket": {
     "node": "does not settle",
-    "today": "cb undefined",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
-    "todayForbidden": "false success"
+    "today": "does not settle",
+    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "finishedOnFinish process.stderr": {
     "node": "cb undefined",
@@ -1248,9 +1243,8 @@
   },
   "finishedOnFinish req.socket": {
     "node": "does not settle",
-    "today": "cb undefined",
-    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)",
-    "todayForbidden": "false success"
+    "today": "does not settle",
+    "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "finishedOnFinish stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
@@ -1279,12 +1273,12 @@
   },
   "forAwait WebSocketClientSocket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "forAwait WebSocketUpgradeSocket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "forAwait child.process.stderr (same-realm)": {
@@ -1304,7 +1298,7 @@
   },
   "forAwait clientRes.socket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "forAwait crypto.Hash": {
@@ -1339,12 +1333,12 @@
   },
   "forAwait net.Server socket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "forAwait net.Socket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "forAwait process.stderr": {
@@ -1364,7 +1358,7 @@
   },
   "forAwait req.socket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "forAwait stream/web.CompressionStream": {
@@ -1394,12 +1388,12 @@
   },
   "from WebSocketClientSocket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "from WebSocketUpgradeSocket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "from child.process.stderr (same-realm)": {
@@ -1419,7 +1413,7 @@
   },
   "from clientRes.socket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "from crypto.Hash": {
@@ -1444,7 +1438,7 @@
   },
   "from http.ClientRequest": {
     "node": "same=false readable=true writable=false false/true",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=false false/true",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "from http.ServerResponse": {
@@ -1454,12 +1448,12 @@
   },
   "from net.Server socket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "from net.Socket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "from process.stderr": {
@@ -1479,7 +1473,7 @@
   },
   "from req.socket": {
     "node": "same=true readable=true writable=true false/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=true readable=true writable=true false/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "from stream/web.CompressionStream": {
@@ -1509,12 +1503,12 @@
   },
   "fromEnd WebSocketClientSocket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromEnd WebSocketUpgradeSocket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromEnd child.process.stderr (same-realm)": {
@@ -1534,7 +1528,7 @@
   },
   "fromEnd clientRes.socket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromEnd crypto.Hash": {
@@ -1559,7 +1553,7 @@
   },
   "fromEnd http.ClientRequest": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromEnd http.ServerResponse": {
@@ -1569,12 +1563,12 @@
   },
   "fromEnd net.Server socket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "fromEnd net.Socket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "fromEnd process.stderr": {
@@ -1594,7 +1588,7 @@
   },
   "fromEnd req.socket": {
     "node": "same",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromEnd stream/web.CompressionStream": {
@@ -1625,12 +1619,12 @@
   },
   "fromRead WebSocketClientSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromRead WebSocketUpgradeSocket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromRead child.process.stderr (same-realm)": {
@@ -1650,7 +1644,7 @@
   },
   "fromRead clientRes.socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromRead crypto.Hash": {
@@ -1675,7 +1669,7 @@
   },
   "fromRead http.ClientRequest": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromRead http.ServerResponse": {
@@ -1685,12 +1679,12 @@
   },
   "fromRead net.Server socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "fromRead net.Socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "fromRead process.stderr": {
@@ -1710,7 +1704,7 @@
   },
   "fromRead req.socket": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromRead stream/web.CompressionStream": {
@@ -2036,7 +2030,7 @@
   },
   "pairWrite net.Socket": {
     "node": "does not settle [error ERR_SOCKET_CLOSED]",
-    "today": "cb ERR_SOCKET_CLOSED [error ERR_SOCKET_CLOSED]",
+    "today": "does not settle [error ERR_SOCKET_CLOSED]",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "pairWrite process.stderr": {
@@ -2227,7 +2221,7 @@
   },
   "pipeInto clientRes.socket": {
     "node": "source ended",
-    "today": "throws uncaught, unsettled [uncaught NotImplementedError http.socket.write]",
+    "today": "source ended",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pipeInto crypto.Hash": {
@@ -2267,9 +2261,8 @@
   },
   "pipeInto net.Socket": {
     "node": "source ended [uncaught ERR_SOCKET_CLOSED]",
-    "today": "does not settle",
-    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)",
-    "todayForbidden": "hang"
+    "today": "source ended [uncaught ERR_SOCKET_CLOSED]",
+    "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "pipeInto process.stderr": {
     "node": "source ended",
@@ -2288,7 +2281,7 @@
   },
   "pipeInto req.socket": {
     "node": "source ended",
-    "today": "throws uncaught, unsettled [uncaught NotImplementedError http.socket.write]",
+    "today": "source ended [uncaught NotImplementedError http.IncomingMessage.socket.destroy]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pipeInto stream/web.CompressionStream": {
@@ -2469,7 +2462,7 @@
   },
   "pipelineInto clientRes.socket": {
     "node": "cb undefined",
-    "today": "throws uncaught, unsettled [uncaught NotImplementedError http.socket.write]",
+    "today": "cb NotImplementedError http.socket.write [uncaught NotImplementedError http.socket.end]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pipelineInto crypto.Hash": {
@@ -2530,7 +2523,7 @@
   },
   "pipelineInto req.socket": {
     "node": "cb undefined",
-    "today": "throws uncaught, unsettled [uncaught NotImplementedError http.socket.write]",
+    "today": "throws uncaught, unsettled [uncaught NotImplementedError http.IncomingMessage.socket.destroy; uncaught NotImplementedError http.socket.end]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "pipelineInto stream/web.CompressionStream": {
@@ -2610,7 +2603,7 @@
   },
   "predicates http.ClientRequest": {
     "node": ",true,false,false",
-    "today": ",,false,false",
+    "today": ",true,false,false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "predicates http.ServerResponse": {
@@ -2675,12 +2668,12 @@
   },
   "readableFrom WebSocketClientSocket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableFrom WebSocketUpgradeSocket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableFrom child.process.stderr (same-realm)": {
@@ -2700,7 +2693,7 @@
   },
   "readableFrom clientRes.socket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableFrom crypto.Hash": {
@@ -2725,7 +2718,7 @@
   },
   "readableFrom http.ClientRequest": {
     "node": "threw ERR_INVALID_ARG_TYPE",
-    "today": "threw TypeError",
+    "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableFrom http.ServerResponse": {
@@ -2735,12 +2728,12 @@
   },
   "readableFrom net.Server socket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "readableFrom net.Socket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "readableFrom process.stderr": {
@@ -2760,7 +2753,7 @@
   },
   "readableFrom req.socket": {
     "node": "does not settle",
-    "today": "threw TypeError",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableFrom stream/web.CompressionStream": {
@@ -2790,12 +2783,12 @@
   },
   "readableToWeb WebSocketClientSocket": {
     "node": "[object ReadableStream]",
-    "today": "threw TypeError",
+    "today": "[object ReadableStream]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableToWeb WebSocketUpgradeSocket": {
     "node": "[object ReadableStream]",
-    "today": "threw TypeError",
+    "today": "[object ReadableStream]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableToWeb child.process.stderr (same-realm)": {
@@ -2815,7 +2808,7 @@
   },
   "readableToWeb clientRes.socket": {
     "node": "[object ReadableStream]",
-    "today": "threw TypeError",
+    "today": "[object ReadableStream]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableToWeb crypto.Hash": {
@@ -2840,7 +2833,7 @@
   },
   "readableToWeb http.ClientRequest": {
     "node": "threw ERR_INVALID_ARG_TYPE",
-    "today": "threw TypeError",
+    "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableToWeb http.ServerResponse": {
@@ -2850,12 +2843,12 @@
   },
   "readableToWeb net.Server socket": {
     "node": "[object ReadableStream]",
-    "today": "threw TypeError",
+    "today": "[object ReadableStream]",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "readableToWeb net.Socket": {
     "node": "[object ReadableStream]",
-    "today": "threw TypeError",
+    "today": "[object ReadableStream]",
     "owner": "PR-2 (http/socket shapes / net/net-socket-not-a-duplex)"
   },
   "readableToWeb process.stderr": {
@@ -2875,7 +2868,7 @@
   },
   "readableToWeb req.socket": {
     "node": "[object ReadableStream]",
-    "today": "threw TypeError",
+    "today": "[object ReadableStream]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableToWeb stream/web.CompressionStream": {

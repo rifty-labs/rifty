@@ -125,7 +125,6 @@ export const UNCLASSIFIED = {
   'packages/net/src/http/request.ts': 3,
   'packages/net/src/http/response.ts': 1,
   'packages/net/src/http/server.ts': 5,
-  'packages/net/src/http/upgrade-socket.ts': 4,
   'packages/net/src/net.ts': 3,
   'packages/net/src/ws/bridge.ts': 3,
   'packages/net/src/ws/in-process.ts': 10,

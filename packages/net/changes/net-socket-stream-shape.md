@@ -1,1 +1,1 @@
-- Recognize HTTP, upgrade and framed sockets in stream operations. Report closed socket writes, deliver synchronous framed replies and support piping into client requests.
+- Use Node Duplex streams for HTTP, WebSocket and framed sockets. Preserve paused frames and synchronous replies, report closed writes and support piping into client requests.

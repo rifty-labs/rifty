@@ -3,7 +3,7 @@ area: net
 status: draft
 title: rifty's http objects miss Node's stream lifecycle — ServerResponse has no 'close' on a client abort and no destroy()
 created: 2026-11-29
-why: ServerResponse, the request sockets and the upgrade sockets are hand-written EventEmitters (ClientRequest too, by its class chain); code that waits for their 'close' (on-finished, Express, proxies) never hears back, a server res.destroy() throws TypeError, and Node's stream functions on them hang or throw
+why: ServerResponse and ClientRequest are hand-written EventEmitters; code that waits for their 'close' (on-finished, Express, proxies) never hears back, a server res.destroy() throws TypeError, and Node's stream functions on them hang or throw
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, docs/backlog/epics/node-streams-as-in-node/map.md]
 code: [packages/net/src/http/response.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts]
 ---
@@ -45,13 +45,11 @@ in-process vs live Node v24.16.0):
 - `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) on `main` today (Node: `cb null`).
 - `ServerResponse` lacks `writable: true` for `pairWritable`.
 
-The socket matrix checks both cores. `ClientRequest` advertises writes
-and rejects piping out with `ERR_STREAM_CANNOT_PIPE`. Both HTTP sockets
-and both upgrades are recognized. Raw HTTP socket writes and end throw
-`NotImplementedError` (fetch owns the wire). Socket async iteration still
-throws. Today's `finished` accepts a lone finish event and its predicates
-miss the client request's writable side. The generated core fixes both.
-Upgrade early completion belongs to `net/ws-bridge-close`.
+The socket matrix checks the installed Node core. `ClientRequest` matches all
+26 operations. The HTTP and upgrade sockets extend Duplex. Raw HTTP
+socket writes and end still throw `NotImplementedError` (fetch owns the
+wire). The server request socket still cannot tear down its transport.
+See `net/ws-bridge-close` for upgrade teardown.
 
 ## Next
 

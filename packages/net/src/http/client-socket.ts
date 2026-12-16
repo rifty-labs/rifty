@@ -9,13 +9,13 @@
  * are not known to rifty: `undefined` (compat `http.md`).
  */
 import {
+  Duplex,
   type EventEmitter,
   NotImplementedError,
   deferTask,
   deferTick,
   loadBuiltin,
 } from '@riftydev/io';
-import { HttpSocketStream } from '../socket-stream.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -93,7 +93,29 @@ function closePhase(run: () => void): void {
   else loopTask(run);
 }
 
+/** HTTP owns the wire. Only the message can write through fetch. */
+export class HttpSocketStream extends Duplex {
+  override _read(): void {}
+
+  override write(): never {
+    throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
+  }
+
+  override end(): never {
+    throw new NotImplementedError('http.socket.end', 'end the HTTP message instead');
+  }
+
+  protected finishMessage(): void {
+    super.end();
+  }
+}
+
 export class ClientSocket extends HttpSocketStream {
+  constructor() {
+    const options = { allowHalfOpen: true, emitClose: false };
+    super(options);
+  }
+
   readonly remoteAddress: string | undefined = undefined;
   readonly remotePort: number | undefined = undefined;
   readonly localAddress: string | undefined = undefined;
@@ -141,24 +163,19 @@ export class ClientSocket extends HttpSocketStream {
    * `net.Socket.destroy`: aborts the exchange; `'error'` (with `err`) on the
    * next tick, `'close'` when the handle has closed: a later task.
    */
-  destroy(err?: Error): this {
-    if (this.destroyed) return this;
-    this.markDestroyed(err);
+  _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     this.#clear();
     this.#exchange.abort();
-    if (err) {
-      this.#error = err;
-      responseTick(() => this.emit('error', err));
-    }
-    closePhase(() => responseTick(() => this.emit('close', err !== undefined)));
-    return this;
+    this.#error = err;
+    cb(err);
+    closePhase(() => responseTick(() => this.emit('close', !!err)));
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
   destroySoon(): void {
     if (this.destroyed) return;
     if (this.writable) {
-      this.writable = false;
+      this.finishMessage();
       this.#onWritableEnd?.();
     }
     deferTask(() => this.destroy());
@@ -175,12 +192,9 @@ export class ClientSocket extends HttpSocketStream {
    */
   peerEnded(): void {
     if (this.destroyed || !this.readable) return;
-    this.readable = false;
-    responseTick(() => {
-      this._readableState.endEmitted = true;
-      this.emit('end');
-      this.destroySoon();
-    });
+    this.once('end', () => this.destroySoon());
+    this.push(null);
+    this.read(0);
   }
 
   /**

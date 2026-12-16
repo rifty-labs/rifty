@@ -14,8 +14,16 @@
  * feature this package can faithfully emulate.
  */
 
-import { Duplex, EventEmitter, NotImplementedError, deferTick } from '@riftydev/io';
+import {
+  Duplex,
+  EventEmitter,
+  NotImplementedError,
+  deferTask,
+  unpooledConcat,
+  unpooledCopy,
+} from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
+import { responseTick } from './http/client-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import {
   addrInUseError,
@@ -26,7 +34,6 @@ import {
   unregisterPort,
 } from './registry.ts';
 import { type AddressInfo, createVirtualAddressInfo } from './server-address.ts';
-import { SocketStream, type WriteCallback } from './socket-stream.ts';
 
 // Shared one-shot codecs (default config, non-fatal). One-shot utf8
 // encode/decode is stateless, so a module singleton is byte-identical and
@@ -34,39 +41,41 @@ import { SocketStream, type WriteCallback } from './socket-stream.ts';
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder();
 
-export class HttpFramedSocket extends SocketStream {
+export class HttpFramedSocket extends Duplex {
   remoteAddress = '127.0.0.1';
   localAddress = '127.0.0.1';
   remotePort = 0;
   localPort = 0;
   private chunks: Uint8Array[] = [];
 
-  push(chunk: Uint8Array | null): void {
-    if (this.destroyed) return;
-    if (chunk === null) {
-      this.endInput();
-      return;
-    }
-    this.chunks.push(chunk);
-    this.receive(chunk);
+  constructor() {
+    const options = { allowHalfOpen: false, emitClose: false };
+    super(options);
+    this.read(0);
   }
 
-  write(
-    chunk: Uint8Array | string,
-    encoding?: string | WriteCallback,
-    callback?: WriteCallback,
-  ): boolean {
-    const cb = typeof encoding === 'function' ? encoding : callback;
-    if (!this.writable) return this.rejectWrite(cb);
-    const buf = typeof chunk === 'string' ? UTF8_ENCODER.encode(chunk) : chunk;
-    this.emit('write', buf);
-    if (cb) deferTick(cb);
-    return true;
+  override _read(): void {}
+
+  override push(chunk: Uint8Array | null): boolean {
+    if (chunk && !this.destroyed) this.chunks.push(chunk);
+    return super.push(chunk);
   }
 
-  end(chunk?: Uint8Array | string): void {
-    if (chunk !== undefined) this.write(chunk);
-    this.finishWriting();
+  override _write(chunk: Uint8Array, _encoding: string, cb: (err?: Error) => void): void {
+    // The collector keeps bytes after the caller can reuse its buffer.
+    this.emit('write', unpooledCopy(chunk));
+    cb();
+  }
+
+  override _final(cb: () => void): void {
+    responseTick(cb);
+  }
+
+  _destroy(err: Error | null, cb: (err: Error | null) => void): void {
+    cb(err);
+    // Node closes a socket without a handle on the next tick.
+    if (this instanceof Socket) responseTick(() => this.emit('close'));
+    else responseTick(() => deferTask(() => this.emit('close', !!err)));
   }
 
   /**
@@ -80,25 +89,8 @@ export class HttpFramedSocket extends SocketStream {
     );
   }
 
-  destroy(err?: Error): void {
-    if (this.destroyed) return;
-    this.markDestroyed(err);
-    deferTick(() => {
-      if (err) this.emit('error', err);
-      this.emit('close');
-    });
-  }
-
   collected(): Uint8Array {
-    let total = 0;
-    for (const c of this.chunks) total += c.length;
-    const out = new Uint8Array(total);
-    let off = 0;
-    for (const c of this.chunks) {
-      out.set(c, off);
-      off += c.length;
-    }
-    return out;
+    return unpooledConcat(this.chunks);
   }
 }
 
@@ -111,20 +103,17 @@ export class HttpFramedSocket extends SocketStream {
  *   for client traffic.
  */
 let socketDeprecationWarned = false;
-export class Socket extends Duplex {
-  override _final(cb: WriteCallback): void { cb(); }
-  override _read(): void {}
+export class Socket extends HttpFramedSocket {
+  override _final(cb: () => void): void {
+    cb();
+  }
 
-  override _write(_chunk: unknown, _encoding: string, cb: WriteCallback): void {
+  override _write(_chunk: unknown, _encoding: string, cb: (err?: Error) => void): void {
     cb(Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' }));
   }
 
-  connect(...args: unknown[]): never {
-    return connect(...args);
-  }
-
   constructor() {
-    super({ allowHalfOpen: false });
+    super();
     if (!socketDeprecationWarned) {
       socketDeprecationWarned = true;
       console.warn(
@@ -190,18 +179,21 @@ export class Server extends EventEmitter {
         // Resolve from a 'response' event, else synthesise a Response from socket writes.
         const response = new Promise<Response | Error>((resolve) => {
           socket.once('close', () => {
-            if (!socket.writableEnded)
+            // end(data) submitted its bytes even if destroy cancelled finish.
+            if (socket.writableEnded && !socket.writableFinished) reply();
+            else if (!socket.writableEnded)
               resolve(Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' }));
           });
           const writeBufs: Uint8Array[] = [];
           socket.on('write', (chunk) => writeBufs.push(chunk as Uint8Array));
           socket.on('response', (res) => resolve(res as Response));
-          socket.on('finish', () => {
+          socket.once('finish', reply);
+          function reply() {
             if (writeBufs.length === 0) {
               resolve(new Response('', { status: 200 }));
               return;
             }
-            const all = concat(writeBufs);
+            const all = unpooledConcat(writeBufs);
             const text = UTF8_DECODER.decode(all);
             const sep = text.indexOf('\r\n\r\n');
             if (sep === -1) {
@@ -219,7 +211,7 @@ export class Server extends EventEmitter {
               headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
             }
             resolve(new Response(bodyStr, { status, headers }));
-          });
+          }
         });
         this.emit('connection', socket);
         this.connectionHandler?.(socket);
@@ -233,7 +225,6 @@ export class Server extends EventEmitter {
         if (body.byteLength > 0) socket.push(body);
         const result = await response;
         if (result instanceof Error) throw result;
-        socket.once('end', () => socket.destroy());
         socket.push(null);
         return result;
       };
@@ -283,18 +274,6 @@ export class Server extends EventEmitter {
     });
     return this;
   }
-}
-
-function concat(bufs: Uint8Array[]): Uint8Array {
-  let total = 0;
-  for (const b of bufs) total += b.length;
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const b of bufs) {
-    out.set(b, off);
-    off += b.length;
-  }
-  return out;
 }
 
 export function createServer(handler?: (socket: HttpFramedSocket) => void): Server {

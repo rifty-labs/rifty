@@ -9,8 +9,14 @@
  * pushed individually so chunked uploads work end-to-end.
  */
 
-import { EventEmitter, NotImplementedError, Readable, deferTick, unpooledCopy } from '@riftydev/io';
-import type { ClientSocket } from './client-socket.ts';
+import {
+  type EventEmitter,
+  NotImplementedError,
+  Readable,
+  deferTick,
+  unpooledCopy,
+} from '@riftydev/io';
+import { type ClientSocket, HttpSocketStream } from './client-socket.ts';
 
 /**
  * Install `headers` as a lazy, WRITABLE data property (#9, gate G2).
@@ -93,16 +99,13 @@ export interface IncomingMessageSocket extends EventEmitter {
   destroy(err?: Error): this;
 }
 
-class PortRegistrySocket extends EventEmitter implements IncomingMessageSocket {
+class PortRegistrySocket extends HttpSocketStream implements IncomingMessageSocket {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
   readonly localPort = 0;
-  readable = true;
-  writable = true;
-  destroyed = false;
 
-  destroy(_err?: Error): this {
+  override destroy(_err?: Error): this {
     throw new NotImplementedError(
       'http.IncomingMessage.socket.destroy',
       'the per-request port-registry view cannot tear down its shared fetch/preview transport',
@@ -394,6 +397,7 @@ export class IncomingMessageFromFetch extends Readable {
     this.statusMessage = response.statusText;
     this.#link = link;
     this.socket = link?.socket ?? makeSocket();
+    if (link) Object.assign(link.socket._readableState, { dataEmitted: true }); // Response head read.
     this.req = link?.req ?? null;
     defineLazyHeaders(this, link?.headers ?? response.headers);
     void pipeBodyStream(response.body, this, {

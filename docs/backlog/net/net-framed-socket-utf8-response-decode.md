@@ -35,6 +35,20 @@ Dedup: `git grep -i 'HttpFramedSocket|UTF8_DECODER|net\.ts|node:net|raw http'` o
 docs/backlog, traps.md, ADR §Declined: only perf codec-singleton lines
 (`perf/none-items-quick-wins.md`) and `net/server-address-full-shape` — other mechanisms.
 
+Run `pnpm exec tsx docs/backlog/net/reference/framed-reply.mjs`.
+Node v24.16.0 vs 650a7269c, with replies deferred until after the request:
+
+| mode | Node | rifty |
+|---|---|---|
+| binary | ff0080 | efbfbd00efbfbd |
+| reuse before end, no callback | 6f6b | 7878 |
+| complete Content-Length, no end | 6f6b | pending at 500 ms |
+| complete Content-Length, destroy instead of end | 6f6b | pending at 500 ms |
+
+The last case now gives ECONNRESET. The socket owns submitted bytes
+before calling back. Reuse now gives 6f6b (`socket-program.cjs`).
+A complete response without end still waits for finish.
+
 ## Next
 
 Owner net; trigger: guest net server serving binary/latin1-header responses.
