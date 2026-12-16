@@ -14,8 +14,8 @@ sources: [docs/adr/runtime-js/0575-stream-core-and-fs-streams-are-node-v24-16-0-
 `internal/fs/streams` classes, stdio and per-process child cores. Removal remains a
 separate change. Standalone io still supplies the old classes before runtime
 registration. Retire those files, their standalone tests and the old fs factories
-only when their remaining package consumers have moved. Browser zlib and web stream
-completion retain their own items. Original measurements and acceptance follow.
+only when their remaining package consumers have moved. Browser zlib moved in #828. Web stream
+completion retains its own item. Original measurements and acceptance follow.
 
 The installed stdin Duplex now reads a cancellable handle in #814.
 Keep the bare `NodeStdinEmitter` only until embedders and their bridge tests

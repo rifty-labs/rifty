@@ -1,7 +1,7 @@
 ---
 area: runtime-js
 status: draft
-title: Same-realm children use their parent's HTTP, net and gzip stream classes
+title: Same-realm children use their parent's HTTP and net stream classes
 created: 2026-12-16
 why: A child checking a request with instanceof Readable takes a different branch from Node. Its high water mark also misses these streams.
 sources: [tools/node-parity-runner/cases/child_process/same-realm-stream-subclasses.case.ts, docs/adr/runtime-js/0458-read-the-realm-bound-node-process-registry-entry-uncached-in-io.md]
@@ -21,6 +21,7 @@ and the readable high water mark after `setDefaultHighWaterMark(false, 23456)`.
 | gzip | local 23456 | local 23456 | root 65536 |
 | Parent default after child exit | 65536 | 23456 | 65536 |
 
+Browser zlib now uses the child core (#828). Its identity and marks match Node.
 Without the override, all four marks on #814 equal Node's 65536.
 The child's pipeline, finished, pipe, async iteration and addAbortSignal
 match Node on all four objects, including decompressed bytes and ABORT_ERR.
@@ -33,9 +34,9 @@ on Workbench and the SDK agree with Node on IncomingMessage.prototype
 instanceof Readable (both stream-objects specs).
 
 Owner runtime-js. Revisit all subclasses when loading builtins per process,
-including the HTTP client shared by HTTPS, upgrade sockets and zlib.
+including the HTTP client shared by HTTPS and upgrade sockets.
 The warning paths in fs-members, fs-filehandle and child_process-spawn-arguments
 also read the cached process on main (ADR-0458). Check which process receives them.
 
 Dedup checked the stream epic, child lifecycle and process shape items, traps
-and declined concepts. None covers net and zlib subclass ownership.
+and declined concepts. None covers net subclass ownership.

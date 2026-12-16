@@ -5,7 +5,7 @@
  * still throw NotImplementedError rather than silently corrupting behaviour.
  * `node:https` lives in `@riftydev/net/https.ts` (ADR-0181: client request/get
  * over the page fetch; TLS server/socket surface still throws — ADR-0010);
- * `node:zlib` is a real web-compression-backed subset in `./zlib.ts` (ADR-0159).
+ * `node:zlib` is Node’s deflate family in `./zlib.ts` (ADR-0573).
  */
 import {
   NotImplementedError,

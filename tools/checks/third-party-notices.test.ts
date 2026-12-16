@@ -585,6 +585,20 @@ describe('repo manifest', () => {
     expect(text).toContain('generated into packages/runtime-js/src/builtins/url-legacy/generated');
   });
 
+  it('publishes the zlib notices alongside Node’s JS sources', () => {
+    const manifest = JSON.parse(readFileSync('tools/publishing/third-party-manifest.json', 'utf8'));
+    const { entries, violations } = collect(process.cwd(), 'packages/runtime-js', manifest, {
+      'dist/x.js': [
+        'packages/runtime-js/src/builtins/url-legacy/generated/legacy.js',
+        'packages/runtime-js/src/zlib-engine/generated/zlib-wasm.js',
+      ],
+    });
+    expect(violations).toEqual([]);
+    const text = render('@riftydev/runtime-js', entries);
+    expect(text).toContain('Copyright Node.js contributors. All rights reserved.');
+    expect(text).toContain('Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler');
+  });
+
   it('every manual license file exists', () => {
     const m = JSON.parse(readFileSync('tools/publishing/third-party-manifest.json', 'utf8'));
     for (const record of Object.values(m.npm) as { licenseFiles: string[] }[])

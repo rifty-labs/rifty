@@ -43,6 +43,9 @@ all loud:
   line; `runtime-js/browser-host-realm-uncaught-fatal-report`). Carrier rows
   `throw-from-timer`, `fatal-with-queued-*`, `rethrow-after-import`,
   `listener-rethrows-from-later-timer` pin the SDK's stderr '' and `exitCode` null.
+  #828: the same crash and replacement after a throw in a `zlib.gzip` callback.
+  The next command catches the throw, completes another deflate and retains its worker
+  (`tests/no-coi/no-coi-process-exit-status.spec.ts`, live Node v24.16.0).
 - `node -e` fatal rejection or throw: the eval lifecycle rejects the drain
   with its projected error (not an exit signal) → `failed`, empty stderr,
   replaced. Node: stderr + 1.

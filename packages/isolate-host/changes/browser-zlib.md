@@ -1,0 +1,1 @@
+- Zlib handles hide wasm state and expose Node’s own keys and prototype members. Pipelined parameter changes preserve the final deflate block. Abandoned handles release their wasm storage even when the output references the stream.

@@ -69,6 +69,21 @@ export function bytesOf(view: ArrayBufferView, start = 0, length?: number): Uint
   return new U8(buffer, offset + start, n);
 }
 
+/** The native binding sees the backing store even for an empty range. A detached store throws. */
+export function nativeViewBytes(view: ArrayBufferView): Uint8Array {
+  const typed = read(taTag, view) !== undefined;
+  const buffer = read(typed ? taBuffer : dvBuffer, view) as ArrayBuffer;
+  let offset = 0;
+  let length = 0;
+  try {
+    offset = read(typed ? taByteOffset : dvByteOffset, view) as number;
+    length = read(typed ? taByteLength : dvByteLength, view) as number;
+  } catch {
+    // A DataView past its resized buffer's end: empty, on a live store.
+  }
+  return new U8(buffer, offset, length);
+}
+
 /** Node's `new Uint8Array(view.buffer, view.byteOffset, view.byteLength)` (fs/promises, streams). */
 export function jsViewBytes(view: ArrayBufferView): Uint8Array {
   return new U8(view.buffer, view.byteOffset, view.byteLength);
@@ -76,6 +91,9 @@ export function jsViewBytes(view: ArrayBufferView): Uint8Array {
 
 /** A `Uint8Array`'s byte length (a replaced prototype getter unseen). */
 export const byteLengthOf = (bytes: Uint8Array): number => read(taByteLength, bytes) as number;
+export const byteOffsetOf = (bytes: Uint8Array): number => read(taByteOffset, bytes) as number;
+export const bufferOf = (bytes: Uint8Array): ArrayBufferLike =>
+  read(taBuffer, bytes) as ArrayBufferLike;
 
 /** A copy the caller owns (the constructor as at load: no species, no patched `slice`). */
 export function copyBytes(bytes: Uint8Array): Uint8Array {

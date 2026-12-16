@@ -10,10 +10,13 @@ export * from './proxy-identity.ts';
 export { StringDecoder, default as stringDecoderModule } from './string_decoder.ts';
 export * from './util-types.ts';
 export {
+  bufferOf,
   byteLengthOf,
+  byteOffsetOf,
   bytesOf,
   copyBytes,
   isAnyArrayBuffer as viewIsAnyArrayBuffer,
   isView,
   jsViewBytes,
+  nativeViewBytes,
 } from './view-bytes.ts';

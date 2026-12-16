@@ -5,11 +5,14 @@ import fsModule, { FileHandle, kRef, kUnref, promises } from './fs.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 
+import zlibModule from './zlib.ts';
+
 type Namespace = Record<string, unknown>;
 type ProcessStreams = ReturnType<typeof createHostStreams>['stream'];
 type Class = new (path: unknown, options?: unknown) => object;
 interface ProcessCore {
   child: boolean;
+  loadZlib: ReturnType<typeof createHostStreams>['loadZlib'];
   stream: ProcessStreams;
   fs: Namespace;
   descriptors: PropertyDescriptorMap;
@@ -44,7 +47,7 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
   const files = { fs: streamsFs(fs), filePromises, fileURLToPath: fileURLToPathPosix };
   const root = invoke ? undefined : bindRootStreams(process, files);
   if (previous) return previous;
-  const { stream, classes } = root ?? createHostStreams(process, () => files, invoke);
+  const { stream, classes, loadZlib } = root ?? createHostStreams(process, () => files, invoke);
   let ReadStream = classes.ReadStream as Class;
   let WriteStream = classes.WriteStream as Class;
   let FileReadStream = ReadStream;
@@ -100,6 +103,7 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
   }
   const core = {
     child: !!invoke,
+    loadZlib,
     stream,
     fs,
     descriptors,
@@ -115,8 +119,10 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
 
 let selected: object | undefined;
 export function installRootStreams(process: object) {
+  const core = processStreams(process);
+  registerBuiltin('zlib', () => zlibModule(core.loadZlib));
   if (selected === process) return;
-  const { stream, fs, descriptors } = processStreams(process);
+  const { stream, fs, descriptors } = core;
   Object.defineProperties(fs, descriptors);
 
   registerBuiltin('stream', () => stream);
