@@ -119,7 +119,7 @@ describe('WebSocketUpgradeSocket completes the closing handshake with the ws ser
     socket.once('data', () => {
       socket.end(Buffer.from('880203e8', 'hex'), (err) => events.push(err?.message ?? 'reply'));
       setImmediate(() => {
-        events.push('destroy');
+        events.push(socket.destroyed ? 'already destroyed' : 'destroy');
         socket.destroy();
       });
     });

@@ -78,6 +78,8 @@ export function declaredEdge(id: string, row: EdgeRow): boolean {
       closed('100') && trace === 'close:1000@000 act@000 reply:ERR_STREAM_DESTROYED@100 close@100'
     );
   }
+  // After end(frame, cb), the following immediate can still deliver destroy(err).
+  if (trigger === 'reply' && immediate) return false;
   if (kind === 'framed' || edge === 'close' || edge === 'deferred') {
     const finish = kind === 'framed' ? 'finish@010' : 'close:1000@000 reply:ok@010 finish@010';
     if (closed('111') && (immediate || timer) && trace === `${finish} end@011 close@111 act@111`)
