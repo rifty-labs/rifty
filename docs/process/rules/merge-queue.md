@@ -1,0 +1,45 @@
+# Merge queue: from a reviewed head to `main`
+
+Merge = enqueue (ADR-0588). The queue runs every lane on the PR merged with current `main`
+and merges on that run's green `CI gate`; one PR per candidate, so a red names its PR.
+
+## What runs where
+
+- A draft's CI: static + build + node. Read it instead of rebuilding the head. Browser
+  lanes run only in the queue, so before the ready mark the browser specs covering the diff
+  run locally, single spec files.
+- `CI gate` is read by state (`docs/process/traps.md` ci-draft-light-run,
+  ci-cancelled-vs-timeout).
+- The branch merges `main` only on a conflict (a red static stage on the merge with current
+  `main` counts) or to bring a fix its red waits on.
+
+## Ready
+
+After a clean review with no open red: push the deletion of the finished goal/item docs with
+the referrer edits `pnpm docs:check` asks for (traps refs-check-docs-prefix), then mark the PR
+ready, once. A push to a ready PR returns it to draft (traps ready-push-bounce).
+
+## Enqueue
+
+The head is the clean-reviewed one plus, at most, the deletion; any other new head gets a new
+review. Its `CI gate` is green.
+
+```sh
+gh api graphql -f query='mutation($id:ID!,$sha:GitObjectID!){enqueuePullRequest(input:{pullRequestId:$id,expectedHeadOid:$sha}){mergeQueueEntry{position}}}' \
+  -f id="$(gh pr view <N> --json id -q .id)" -f sha=<reviewed head SHA>
+```
+
+This is the one route: `gh pr merge` and the T3 merge tool refuse here. Then
+`watch_pull_request`: it wakes you when the PR merges or leaves the queue.
+
+## Ejected
+
+Find the candidate's run (`gh run list --event merge_group`, branch
+`gh-readonly-queue/main/pr-<N>-…`), read its failed log yourself and route it by
+[`flake-incidents.md`](flake-incidents.md) §A queue red:
+
+- **From the diff**: `gh pr ready --undo <N>`, the run id to the review thread; the fix is a
+  review round, then ready and enqueue as before.
+- **Not the diff's**: enqueue again at once, same head.
+- **No verdict** (the 6 h timeout or a cancel, no `CI gate` concluded): a red test job in the
+  run → the cases above; none → enqueue again and tell the user, runners are short.
