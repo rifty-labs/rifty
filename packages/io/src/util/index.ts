@@ -16,7 +16,6 @@ export {
   bytesOf,
   copyBytes,
   isAnyArrayBuffer as viewIsAnyArrayBuffer,
-  isResizable,
   isView,
   jsViewBytes,
   nativeViewBytes,

@@ -30,4 +30,5 @@ it('an abandoned stream and each exited child release their wasm state', { timeo
   expect(result.root).toBe(result.native);
   expect(result.counts).toEqual([1, 1, 11]);
   expect(result.retained).toBe(1);
+  expect(result.processes).toEqual([11, 0]);
 });

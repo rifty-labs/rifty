@@ -18,7 +18,6 @@ import {
   isBuiltinSpecifier,
   loadBuiltin,
   primordials,
-  retireEventEmitterListeners,
   unpooledCopy,
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
@@ -410,8 +409,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         cleanupTimers();
         closeStreams();
         lifecycleWake();
-        // The parent's ChildProcess reaches this object: 'exit' listeners would keep the program.
-        retireEventEmitterListeners(childProcess);
       },
       { once: true },
     );

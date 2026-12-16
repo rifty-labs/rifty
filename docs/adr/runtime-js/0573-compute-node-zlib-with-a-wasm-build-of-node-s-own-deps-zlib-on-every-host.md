@@ -105,8 +105,8 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
    runs; the port: always the original); `out` changed or moved between an async `write()` and its
    completion (the port: its state and callback as Node's, the bytes lost); `params()`/`init()` during
    an async write (Node races); a `SharedArrayBuffer` input written by another thread, a resizable
-   input `ArrayBuffer` resized mid-operation (a resized `out` is Node's: offset and length are the
-   call's); `in` and `out` overlapping in one `ArrayBuffer`; `params()`
+   input `ArrayBuffer` resized mid-operation (a resized `out` keeps the call's
+   offset and length as Node's, but bytes past a shrunk end are lost if it grows again); `in` and `out` overlapping in one `ArrayBuffer`; `params()`
    after the last `out` was transferred; a buffer transferred away before the call with
    `off + len > 0` — Node aborts the process (`CHECK(Buffer::IsWithinBounds)`), the port reports
    `Z_STREAM_ERROR` through `onerror` (with `off + len` 0 both read it as a null pointer of length 0:

@@ -72,11 +72,16 @@ export function bytesOf(view: ArrayBufferView, start = 0, length?: number): Uint
 /** The native binding sees the backing store even for an empty range. A detached store throws. */
 export function nativeViewBytes(view: ArrayBufferView): Uint8Array {
   const typed = read(taTag, view) !== undefined;
-  return new U8(
-    read(typed ? taBuffer : dvBuffer, view) as ArrayBuffer,
-    read(typed ? taByteOffset : dvByteOffset, view) as number,
-    read(typed ? taByteLength : dvByteLength, view) as number,
-  );
+  const buffer = read(typed ? taBuffer : dvBuffer, view) as ArrayBuffer;
+  let offset = 0;
+  let length = 0;
+  try {
+    offset = read(typed ? taByteOffset : dvByteOffset, view) as number;
+    length = read(typed ? taByteLength : dvByteLength, view) as number;
+  } catch {
+    // A DataView past its resized buffer's end: empty, on a live store.
+  }
+  return new U8(buffer, offset, length);
 }
 
 /** Node's `new Uint8Array(view.buffer, view.byteOffset, view.byteLength)` (fs/promises, streams). */
@@ -89,19 +94,6 @@ export const byteLengthOf = (bytes: Uint8Array): number => read(taByteLength, by
 export const byteOffsetOf = (bytes: Uint8Array): number => read(taByteOffset, bytes) as number;
 export const bufferOf = (bytes: Uint8Array): ArrayBufferLike =>
   read(taBuffer, bytes) as ArrayBufferLike;
-
-// Absent before Chromium 111.
-const abResizable = getter(ArrayBuffer.prototype, 'resizable') as typeof taTag | undefined;
-const sabGrowable = (
-  typeof SharedArrayBuffer === 'function'
-    ? getter(SharedArrayBuffer.prototype, 'growable')
-    : undefined
-) as typeof taTag | undefined;
-/** A resizable `ArrayBuffer` or a growable `SharedArrayBuffer`. */
-export const isResizable = (buffer: ArrayBufferLike): boolean => {
-  const get = brands(abByteLength, buffer) ? abResizable : sabGrowable;
-  return get !== undefined && read(get, buffer) === true;
-};
 
 /** A copy the caller owns (the constructor as at load: no species, no patched `slice`). */
 export function copyBytes(bytes: Uint8Array): Uint8Array {

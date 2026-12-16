@@ -264,7 +264,7 @@ const matrices = [
       [
         'Caller buffers (ADR-0573 §1)',
         '⚠️',
-        'Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized input, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts.',
+        'Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts.',
       ],
       [
         'Brotli and zstd',

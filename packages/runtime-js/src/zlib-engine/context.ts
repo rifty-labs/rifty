@@ -4,16 +4,10 @@
  * handle (`handle.ts`), over zlib.wasm (ADR-0573). Node's `CHECK`s and `UNREACHABLE`s abort the
  * process; here they throw.
  */
-import {
-  bufferOf,
-  byteLengthOf,
-  byteOffsetOf,
-  isResizable,
-  nativeViewBytes,
-} from '@riftydev/io/internal';
+import { bufferOf, byteLengthOf, byteOffsetOf, nativeViewBytes } from '@riftydev/io/internal';
 import { WasmMemoryError, ZS, Z_STREAM_SIZE, type ZlibEngine } from './engine';
 
-const { Error, TypeError, Uint8Array, WeakRef } = globalThis;
+const { Error, Uint8Array, WeakRef } = globalThis;
 const { apply } = Reflect;
 const deref = WeakRef.prototype.deref;
 const { max, min } = Math;
@@ -97,15 +91,15 @@ export function nodeBytes(view: ArrayBufferView): { bytes: Uint8Array; detached:
       bytes: nativeViewBytes(view),
       detached: false,
     };
-  } catch (e) {
-    if (!(e instanceof TypeError)) throw e;
+  } catch {
     return { bytes: new Uint8Array(0), detached: true };
   }
 }
 
 /** Buffer::Data is NULL for an empty fixed-length (or detached) buffer, not a resizable/growable one. */
 function isNullData(buffer: ArrayBufferLike): boolean {
-  return byteLengthOf(new Uint8Array(buffer)) === 0 && !isResizable(buffer);
+  const b = buffer as ArrayBufferLike & { resizable?: boolean; growable?: boolean };
+  return byteLengthOf(new Uint8Array(b)) === 0 && !b.resizable && !b.growable;
 }
 
 /**
@@ -279,11 +273,10 @@ export class ZlibContext {
     let view: Uint8Array;
     try {
       view = new Uint8Array(buffer);
-    } catch (e) {
-      if (e instanceof TypeError) return; // transferred
-      throw e;
+    } catch {
+      return; // transferred
     }
-    // Resized since: C writes on past the buffer's new end, where no view reads.
+    // Shrunk since: C writes on past the new end, seen only if the buffer grows again (declared).
     const visible = min(to - from, byteLengthOf(view) - this.cursor);
     if (visible > 0)
       apply(set, view, [this.engine.heap().subarray(from, from + visible), this.cursor]);

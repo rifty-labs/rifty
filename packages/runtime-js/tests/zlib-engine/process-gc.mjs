@@ -35,8 +35,9 @@ const counts = [instances.length];
 writeFileSync(
   '/child.cjs',
   `
+  processes.push(new WeakRef(process));
   if(process.argv[2] === 'gzip') {
-    const s = require('zlib').createGzip();
+    const s = globalThis.stream = require('zlib').createGzip();
     process.on('exit', () => console.log(s.bytesWritten));
     s.write('hello');
   }
@@ -44,6 +45,7 @@ writeFileSync(
 );
 // A parent may keep its ChildProcess handles: they must not keep the children's state.
 globalThis.handles = [];
+globalThis.processes = [];
 async function run(mode) {
   const child = spawn('node', ['/child.cjs', mode]);
   globalThis.handles.push(child);
@@ -70,6 +72,7 @@ console.log(
     root: alive(root),
     counts,
     retained: alive(instances.map((i) => i.memory)),
+    processes: [globalThis.processes.length, alive(globalThis.processes)],
     instances,
   }),
 );

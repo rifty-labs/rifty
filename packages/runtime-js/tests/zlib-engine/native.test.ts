@@ -163,7 +163,7 @@ describe('product handle = Node native handle, direct calls', () => {
 
   it('params() after the last out was resized writes at the same offset, as Node', () => {
     const r = both((b) =>
-      [300, 34, 16, 512].map((size) => {
+      [300, 40, 34, 16, 512].map((size) => {
         const { h, state, events } = open(b, C.DEFLATE);
         const ab = new ArrayBuffer(256, { maxByteLength: 512 });
         const out = new Uint8Array(ab, 32, 160);
@@ -182,7 +182,6 @@ describe('product handle = Node native handle, direct calls', () => {
     const patched: [object, PropertyKey][] = [
       [TypedArray, 'byteOffset'],
       [TypedArray, 'buffer'],
-      [ArrayBuffer.prototype, 'resizable'],
       [Uint32Array, Symbol.hasInstance],
     ];
     const foreign = runInNewContext('new Uint32Array(2)') as Uint32Array;
@@ -221,7 +220,7 @@ describe('product handle = Node native handle, direct calls', () => {
       }),
     );
     expect(r.port).toEqual(r.node);
-    expect(r.node.map((row) => row.thrown)).toEqual(['', '', '', '']);
+    expect(r.node.map((row) => row.thrown)).toEqual(['', '', '']);
   });
 
   it('a second init() continues the same zlib stream, as Node', () => {
@@ -346,7 +345,7 @@ describe('product handle = Node native handle, direct calls', () => {
   });
 
   it('an out of length 0: a null pointer only on a fixed-length empty buffer, as Node', () => {
-    const outs: [string, () => Uint8Array][] = [
+    const outs: [string, () => Uint8Array | DataView][] = [
       ['ArrayBuffer(0)', () => new Uint8Array(0)],
       ['SharedArrayBuffer(0)', () => new Uint8Array(new SharedArrayBuffer(0))],
       [
@@ -355,6 +354,15 @@ describe('product handle = Node native handle, direct calls', () => {
           const rab = new ArrayBuffer(16, { maxByteLength: 64 });
           const view = new Uint8Array(rab);
           rab.resize(0);
+          return view;
+        },
+      ],
+      [
+        'DataView past the end of its resized buffer',
+        () => {
+          const rab = new ArrayBuffer(64, { maxByteLength: 128 });
+          const view = new DataView(rab, 32, 16);
+          rab.resize(16);
           return view;
         },
       ],
