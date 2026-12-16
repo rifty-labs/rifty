@@ -21,8 +21,10 @@ import * as exported from '../dist/index.js';
 const { NATURAL_EXIT, UNCOPYABLE_REJECTION, createHostBridge, exitStatus } = exported;
 
 const ivm = createRequire(import.meta.url)(join(process.argv[2], 'isolated-vm.js'));
-// As the README embedder: no wasm code GC (it can deadlock isolated-vm 7.0.2's teardown).
+// As the README embedder: no background posts that can deadlock isolated-vm 7.0.2's teardown.
 setFlagsFromString('--no-wasm-code-gc');
+setFlagsFromString('--no-concurrent-sparkplug');
+setFlagsFromString('--wasm-num-compilation-tasks=0');
 const bundle = readFileSync(new URL('../dist/guest.js', import.meta.url), 'utf8');
 const steps = JSON.parse(readFileSync(0, 'utf8'));
 
