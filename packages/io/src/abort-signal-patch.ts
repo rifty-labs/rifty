@@ -7,7 +7,11 @@
  * are pruned on drop even after the signal is collected. Zero top-level side effects (0 B in main/sw).
  */
 import { bindHostEventTargetResistSymbol } from './events/bindings.ts';
-import { bindNodeEventTargetSymbols } from './node-event-target-symbols.ts';
+import {
+  bindNodeEventTargetSymbols,
+  boundEventTargetSymbols,
+  reserveStreamEventKeys,
+} from './node-event-target-symbols.ts';
 import { type Primordials, type SafeMapLike, primordials } from './primordials/node-primordials.ts';
 
 interface SafeSetLike<T> {
@@ -143,11 +147,26 @@ function nativeKeys(h: ReturnType<typeof captureHost>): AbortSignalPatch | undef
   return keys;
 }
 
+let cached: AbortSignalPatch | undefined;
+let nativeSelected = false;
+export function streamEventKeys() {
+  if (cached) return cached;
+  const bound = boundEventTargetSymbols();
+  const native = bound.kResistStopPropagation ? undefined : nativeKeys(captureHost());
+  nativeSelected = !!native;
+  cached = native ?? {
+    kResistStopPropagation: bound.kResistStopPropagation ?? P().Symbol('kResistStopPropagation'),
+    kWeakHandler: bound.kWeakHandler ?? P().Symbol('kWeak'),
+  };
+  reserveStreamEventKeys(cached);
+  return cached;
+}
+
 export function installAbortSignalPatch(): AbortSignalPatch {
   if (installed !== undefined) return installed;
   const h = captureHost();
-  const native = nativeKeys(h);
-  if (native === undefined) {
+  const native = streamEventKeys();
+  if (!nativeSelected) {
     if (h.report === undefined) throw new (P().Error)('abort-signal-patch: host lacks reportError');
     return installBrowserAbortSignalPatch();
   }
@@ -162,8 +181,7 @@ export function installBrowserAbortSignalPatch(): AbortSignalPatch {
   if (installed !== undefined) return installed;
   const h = captureHost();
   const p = P();
-  const resist = p.Symbol('kResistStopPropagation');
-  const weak = p.Symbol('kWeak');
+  const { kResistStopPropagation: resist, kWeakHandler: weak } = streamEventKeys();
   const weakMany = p.Symbol('weakMany');
   const registry = new p.SafeWeakMap<EventTarget, SafeMapLike<string, Entry[]>>();
   const states = new p.SafeWeakMap<Event, DispatchState>();

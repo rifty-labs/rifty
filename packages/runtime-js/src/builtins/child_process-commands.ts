@@ -1,3 +1,4 @@
+import { createChildOutput } from '@riftydev/kernel/internal';
 /**
  * The host's command executor (ADR-0595): what this machine runs for a
  * `child_process` command other than `node`. runtime-js cannot import the
@@ -9,7 +10,7 @@
  */
 
 import { type Readable, Writable } from '@riftydev/io';
-import { type ProcessHandle, createChildOutput, globalProcessManager } from '@riftydev/kernel';
+import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 

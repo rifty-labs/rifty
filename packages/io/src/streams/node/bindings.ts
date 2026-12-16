@@ -1,3 +1,11 @@
+import { streamEventKeys } from '../../abort-signal-patch.ts';
+import { Buffer } from '../../buffer.ts';
+import { loadBuiltin } from '../../builtin-registry.ts';
+import { NotImplementedError, kIsNodeError } from '../../errors.ts';
+import { EventEmitter } from '../../event-emitter.ts';
+import { resistingOnceOptions } from '../../node-event-target-symbols.ts';
+import { primordials } from '../../primordials/node-primordials.ts';
+import { inspect } from '../../repl/inspect.ts';
 /**
  * Bindings of Node v24.16.0's generated stream core (ADR-0575 §2; `generated/node-streams.js`): the
  * `internalBinding(id)` and `require(id)` of what its modules read outside the generated set. A host
@@ -24,23 +32,19 @@
  * bindings does not capture: `buffer`, `events`' hosts, `fs`, process' `nextTick`, vfs, …
  * (`runtime-js/post-guest-paths-use-replaceable-intrinsics`).
  * - `rifty-io/errors`: the realm's one `kIsNodeError` (ADR-0581), in place of `internal/errors`' own.
- * - rifty modules (`buffer`, `events`, `fs`, `string_decoder`, `url`, `util`, `util/types`,
- *   `async_hooks`) through the builtin registry, when the core first reads them; one not registered
- *   throws by name.
- * - Named gaps: `internal/event_target`'s `kResistStopPropagation`/`kWeakHandler` read the symbols
- *   bound by the isolate, Node host or Cs (`boundEventTargetSymbols()`), falling back to fresh
- *   ignored symbols if unbound;
+ * - io owns events, string_decoder and the captured util members. Public buffer and async_hooks
+ *   follow the registry after registration. Hosts provide fs and url when used.
+ * - EventTarget keys are shared by the generated core and the host's later installation.
+ * - Named gaps:
  *   `FileHandle` (no rifty one: nothing is an instance); StreamBase handles (`stream_wrap`),
  *   `uv.errname`/`getErrorMap`, `emitWarningSync` throw `NotImplementedError` — no path the core
  *   runs without a native handle reaches them.
- *
- * Imported by a host's wiring alone (none before unit 8c-i, then the isolate guest's selection module;
- * `check:arch` `node-stream-core-has-no-production-importer`).
  */
-import { loadBuiltin } from '../../builtin-registry.ts';
-import { NotImplementedError, kIsNodeError } from '../../errors.ts';
-import { boundEventTargetSymbols, resistingOnceOptions } from '../../node-event-target-symbols.ts';
-import { primordials } from '../../primordials/node-primordials.ts';
+import { AsyncResource } from '../../util/async-resource.ts';
+import { debuglog } from '../../util/debuglog.ts';
+import { format } from '../../util/format.ts';
+import stringDecoderModule from '../../util/string_decoder.ts';
+import { isNativeError, isPromise } from '../../util/util-types.ts';
 import { ZLIB_CONSTANTS } from './zlib-constants.ts';
 
 type Mod = Record<string, unknown>;
@@ -62,6 +66,7 @@ const P = primordials as unknown as {
   uncurryThis: (fn: unknown) => Uncurried;
 };
 
+const { TypedArrayPrototypeGetSymbolToStringTag } = P;
 /** `uncurryThis` of a prototype getter; it throws on a value without the slot it reads. */
 const getterOf = (C: unknown, key: string): Uncurried | undefined => {
   const get =
@@ -165,15 +170,15 @@ function rifty(id: string): Mod {
 /** `require(id)` of an id outside the generated set (the generator's `EXPECTED.bindings`). */
 const MODULES = {
   __proto__: null,
-  async_hooks: () => rifty('async_hooks'),
+  async_hooks: () => loadBuiltin('async_hooks') ?? { AsyncResource },
   // The live module, as Node's core reads its `buffer`: a guest's patch made before zlib.js loads
   // (`kMaxLength`, `Buffer`) reaches it.
-  buffer: () => rifty('buffer'),
-  events: () => rifty('events'),
+  buffer: () => loadBuiltin('buffer') ?? { Buffer },
+  events: () => EventEmitter,
   fs: () => rifty('fs'),
   // ADR-0581: this realm's `kIsNodeError`, in place of `internal/errors`' module-local one.
   'rifty-io/errors': () => ({ kIsNodeError }),
-  string_decoder: () => rifty('string_decoder'),
+  string_decoder: () => stringDecoderModule,
   url: () => rifty('url'),
   util: () => rifty('util'),
   'internal/abort_controller': () => ({
@@ -187,13 +192,7 @@ const MODULES = {
   'internal/blob': () => ({ isBlob: (object: unknown) => branded(host().blobSize, object) }),
   'internal/buffer': () => ({ FastBuffer: atCreation().FastBuffer }),
   'internal/encoding': () => ({ TextEncoder: host().TextEncoder }),
-  'internal/event_target': () => {
-    const bound = boundEventTargetSymbols();
-    return {
-      kResistStopPropagation: bound.kResistStopPropagation ?? P.Symbol('kResistStopPropagation'),
-      kWeakHandler: bound.kWeakHandler ?? P.Symbol('kWeak'),
-    };
-  },
+  'internal/event_target': streamEventKeys,
   'internal/fs/promises': () => ({
     FileHandle: class FileHandle {
       constructor() {
@@ -225,7 +224,7 @@ const MODULES = {
     isArrayBufferView: P.ArrayBufferIsView,
     // `stream._isUint8Array`. Named by its key: a bundler renames a top-level function on a collision.
     isUint8Array: (value: unknown) =>
-      P.TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array',
+      TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array',
   }),
   // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
   'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
@@ -279,7 +278,9 @@ const cached = (table: Table, kind: string) => {
     const make = table[id];
     if (make === undefined) throw new P.Error(`node-streams: no ${kind} ${id}`);
     const value = make();
-    done[id] = value;
+    // Standalone io may load the core before runtime-js registers these.
+    // The registry owns their cache. Lazy adapters must see the live module.
+    if (id !== 'buffer' && id !== 'async_hooks') done[id] = value;
     return value;
   };
 };
@@ -297,16 +298,14 @@ const atCreation = (): Readonly<Record<string, unknown>> => captured as Readonly
 export function coreBindings(): CoreBindings {
   if (bindings === undefined) {
     const hostGlobals = captureHost();
-    const member = (id: string, key: string) => present(rifty(id)[key], `${id}.${key}`);
     captured = {
-      inspect: member('util', 'inspect'),
-      format: member('util', 'format'),
-      debuglog: member('util', 'debuglog'),
-      isNativeError: member('util/types', 'isNativeError'),
-      isPromise: member('util/types', 'isPromise'),
-      // Node: `Buffer[P.SymbolSpecies] === FastBuffer` (readable.js:94 reads it so).
+      inspect,
+      format,
+      debuglog,
+      isNativeError,
+      isPromise,
       FastBuffer: present(
-        (member('buffer', 'Buffer') as Record<symbol, unknown>)[P.SymbolSpecies],
+        (Buffer as unknown as Record<symbol, unknown>)[P.SymbolSpecies],
         'buffer.Buffer[Symbol.species]',
       ),
     };

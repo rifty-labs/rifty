@@ -1,10 +1,10 @@
+import { createChildOutput } from '@riftydev/kernel/internal';
 /** Browser node:child_process. The kernel owns process identity and exit (ADR-0012). */
 
 import { NotImplementedError } from '@riftydev/io';
 import {
   type ProcessHandle,
   type ProcessIO,
-  createChildOutput,
   formatProcessSnapshot,
   getKernelDispatcher,
   getKernelWorkerUrl,

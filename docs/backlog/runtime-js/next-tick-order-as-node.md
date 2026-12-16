@@ -10,6 +10,18 @@ code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/ipc/
 
 ## Context
 
+### Generated core on browser hosts (8c-b)
+
+`process/next-tick-order.test.ts` interleaves 12 promise jobs (`c0` through `c11`)
+with a stream. Each position below follows the named job. Rifty runs its tick
+queue on microtasks. With Node’s core the first write moved closer to Node,
+but pipeline completion (`done`) got earlier and further from Node.
+
+| Event | Node 24.16.0 | main 650a7269c | Generated core |
+|---|---|---|---|
+| map m1 / m2 / done | c1 / c11 / c11 | c3 / c7 / c11 | c1 / c10 / c11 |
+| pipeline got / done | before c0 / c11 | c1 / c5 | c0 / c3 |
+
 ### Node's rule (v24.16.0, `lib/internal/process/task_queues.js`, `src/api/callback.cc`)
 
 - R1 — a loop turn's callback (main CJS module, timer, immediate, I/O / fs callback, `beforeExit`)

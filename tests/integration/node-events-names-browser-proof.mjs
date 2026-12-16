@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
+import fromWebOptions from '../../tools/node-parity-runner/cases/stream/from-web-options.case.ts';
 import { withClientServer } from './client-bundle-browser-proof.mjs';
 
 const exec = promisify(execFile);
@@ -19,6 +20,13 @@ export async function provePackedNodeEventsNames(root, report, repoRoot) {
     join(repoRoot, 'tests/integration/fixtures/node-events-names.cjs'),
     'utf8',
   );
+  await proveProgram(root, report, program);
+  // The fromWeb invalid-signal path can expose a minified local in a native
+  // TypeError. Exercise the same cases on the consumer's actual worker.
+  await proveProgram(root, report, fromWebOptions.code);
+}
+
+async function proveProgram(root, report, program) {
   const oracleRoot = await mkdtemp(join(tmpdir(), 'rifty-packed-events-oracle-'));
   try {
     await writeFile(join(oracleRoot, 'names.cjs'), program);

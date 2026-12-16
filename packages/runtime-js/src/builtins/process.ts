@@ -164,8 +164,8 @@ function ensureDrainScheduled(): void {
   }
 }
 
-function nextTick(fn: (...args: unknown[]) => void, ...args: unknown[]): void {
-  enqueueTick(fn, args);
+function nextTick(this: unknown, fn: (...args: unknown[]) => void, ...args: unknown[]): void {
+  enqueueTick(fn, args, this instanceof NodeProcess ? this : undefined);
 }
 
 export function enqueueTick(
@@ -359,8 +359,7 @@ export class NodeProcess extends EventEmitter {
   stdout: NodeStdioWriter;
   stderr: NodeStdioWriter;
   stdin: NodeStdin;
-  nextTick = (fn: (...args: unknown[]) => void, ...args: unknown[]): void =>
-    enqueueTick(fn, args, this);
+  nextTick = nextTick;
   cwd = cwd;
   chdir = chdir;
   hrtime = hrtime;
