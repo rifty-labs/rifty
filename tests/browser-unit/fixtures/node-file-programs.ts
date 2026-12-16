@@ -72,6 +72,7 @@ import {
   URL_INSTANCE_FILES,
   WASM_IMPORT_FILES,
 } from '../../../tools/node-parity-runner/cases/modules/loader-gap-programs.ts';
+import { timeoutPrograms } from '../../../tools/node-parity-runner/cases/timers/timeout-programs.ts';
 import utilAbortedCase from '../../../tools/node-parity-runner/cases/util/aborted.case.ts';
 import inspectDateCase from '../../../tools/node-parity-runner/cases/util/inspect-date.case.ts';
 import isNativeErrorCase from '../../../tools/node-parity-runner/cases/util/types-is-native-error.case.ts';
@@ -699,8 +700,13 @@ export const coiBuiltinPrograms: readonly NodeFileProgram[] = [
   },
 ];
 
-/** Fatal diagnostics: every program dies; stderr bytes and status are the contract. */
+/** Process lifecycle, timer handles and fatal diagnostics. */
 export const fatalPrograms: readonly NodeFileProgram[] = [
+  ...timeoutPrograms.map(({ name, code }) => ({
+    name,
+    files: { 'main.js': code },
+    argv: ['main.js'],
+  })),
   {
     name: 'throw-top-level',
     files: { 'main.js': "throw new Error('boom');\n" },
