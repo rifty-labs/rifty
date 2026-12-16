@@ -68,6 +68,18 @@ const cases: Record<string, string> = {
     Number(h);
     clearTimeout(h);
     show();`,
+  ...Object.fromEntries(
+    [
+      ['nested', '{ h }', 0],
+      ['negative', 'h', -1],
+    ].map(([name, value, depth]) => [
+      `inspect-depth-${name}`,
+      `const { inspect } = require('node:util');
+    const h = setTimeout(function job() {}, 1000);
+    out(inspect(${value}, { depth: ${depth} }).replace(/(_idleStart|Symbol\\((?:asyncId|triggerId)\\)): \\d+/g, '$1: #'));
+    clearTimeout(h);`,
+    ]),
+  ),
   'throwing-accessor': `
     process.on('uncaughtException', e => out(e.message, h._destroyed, h.hasRef()));
     const h = setTimeout(() => {}, 1);

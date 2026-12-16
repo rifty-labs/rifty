@@ -498,7 +498,6 @@ function formatObject(
 ): string {
   const circular = circularReference(obj, context);
   if (circular !== null) return circular;
-  if (depth > maxDepth) return '[Object]';
   const proto = getPrototypeOfPrimordial(obj);
   if (proto && getOwnPropertyDescriptorPrimordial(proto, customInspect)?.value === timeoutInspect) {
     const hook = context.customInspect && primordials.ReflectGet(obj, customInspect);
@@ -508,7 +507,7 @@ function formatObject(
       if (typeof result === 'string') return result;
       if (result !== obj) return inspectValue(result, depth, context, options.depth);
     }
-    if (maxDepth === 0) {
+    if (depth === 0 && maxDepth === 0) {
       const keys = dateKeys(obj);
       let body = '';
       for (let i = 0; i < keys.length; i++) {
@@ -525,6 +524,7 @@ function formatObject(
       return `Timeout {\n  ${body}\n}`;
     }
   }
+  if (depth > maxDepth) return '[Object]';
   context.ancestors.add(obj);
   const long = longTypedArray(obj);
   const keys = long === null ? Object.keys(obj) : long.firstKeys;
@@ -537,7 +537,11 @@ function formatObject(
   if (count > MAX_OBJECT_KEYS) items.push(`... ${count - MAX_OBJECT_KEYS} more keys`);
   context.ancestors.delete(obj);
   const prefix = ctor ? `${ctor} ` : '';
-  const body = items.length === 0 ? '{}' : `{ ${items.join(', ')} }`;
+  const body = items.some((item) => item.includes('\n'))
+    ? `{\n  ${items.join(',\n').replaceAll('\n', '\n  ')}\n}`
+    : items.length === 0
+      ? '{}'
+      : `{ ${items.join(', ')} }`;
   return `${referencePrefix(obj, context)}${prefix}${body}`;
 }
 

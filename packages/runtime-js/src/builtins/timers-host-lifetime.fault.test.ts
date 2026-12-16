@@ -157,11 +157,11 @@ it('a refed interval survives an unrefed same-delay timeout', () => {
       const h = setInterval(() => {
         console.log(++n);
         if (n === 1) {
-          const until = Date.now() + 35;
+          const until = Date.now() + 75;
           while (Date.now() < until) {}
-          setTimeout(() => console.log('head'), 20).unref();
+          setTimeout(() => console.log('head'), 60).unref();
         } else clearInterval(h);
-      }, 20);`,
+      }, 60);`,
       ],
       { encoding: 'utf8', timeout: 10_000 },
     );
