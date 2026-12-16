@@ -25,3 +25,54 @@ export function stdinInheritHook(source: unknown): InheritStdin | undefined {
   const hook = (source as { [INHERIT_STDIN]?: unknown })[INHERIT_STDIN];
   return typeof hook === 'function' ? (hook.bind(source) as InheritStdin) : undefined;
 }
+
+// A private pipe may already be ending before the child's exit reaches its caller.
+// Keep the error listener even after exit. A pending write can fail after close.
+export function ownForwardedStdin(
+  target: {
+    readonly writable: boolean;
+    write(chunk: unknown, callback?: (error?: Error | null) => void): unknown;
+    end(): unknown;
+    once(event: 'error', listener: (error: unknown) => void): unknown;
+  },
+  stop: () => void,
+  fail: (error: unknown) => void = (error) => {
+    throw error;
+  },
+) {
+  let stopped = false;
+  const stopOnce = (): void => {
+    if (stopped) return;
+    stopped = true;
+    stop();
+  };
+  let reported: unknown;
+  const onError = (error: unknown): void => {
+    stopOnce();
+    if ((error as NodeJS.ErrnoException | null)?.code === 'EPIPE' || error === reported) return;
+    reported = error;
+    fail(error);
+  };
+  target.once('error', onError);
+  return {
+    write(chunk: unknown, done?: () => void): void {
+      if (stopped || !target.writable) {
+        stopOnce();
+        done?.();
+        return;
+      }
+      if (!done) {
+        target.write(chunk);
+        return;
+      }
+      target.write(chunk, (error) => {
+        if (error) onError(error);
+        done();
+      });
+    },
+    end(): void {
+      if (stopped || !target.writable) stopOnce();
+      else target.end();
+    },
+  };
+}
