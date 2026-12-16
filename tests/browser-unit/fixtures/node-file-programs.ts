@@ -936,7 +936,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // Declared: a number reaches a timer only via its `Symbol.toPrimitive` id in Node.
+    // A number reaches a timer only via its `Symbol.toPrimitive` id in Node.
     name: 'timer-not-cleared-by-unrelated-number',
     files: {
       'main.js':
@@ -945,7 +945,7 @@ throw e;
     argv: ['main.js'],
   },
   {
-    // Declared: Node drops a timer's numeric id after its callback, not before.
+    // Node drops a timer's numeric id after its callback, not before.
     name: 'numeric-clear-inside-callback',
     files: {
       'main.js':

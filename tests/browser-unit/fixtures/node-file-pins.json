@@ -278,13 +278,9 @@
     "interval-nulled-on-timeout": "node",
     "interval-getter-null-on-timeout": "node",
     "interval-setter-clears-itself": "node",
-    "timer-not-cleared-by-unrelated-number": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "timer-not-cleared-by-unrelated-number": "node",
     "numeric-clear-inside-callback": {
-      "stdout": "false\n",
+      "stdout": "true\n",
       "stderr": "",
       "exitCode": null
     },
@@ -1045,13 +1041,9 @@
     "interval-nulled-on-timeout": "node",
     "interval-getter-null-on-timeout": "node",
     "interval-setter-clears-itself": "node",
-    "timer-not-cleared-by-unrelated-number": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "timer-not-cleared-by-unrelated-number": "node",
     "numeric-clear-inside-callback": {
-      "stdout": "false\n",
+      "stdout": "true\n",
       "stderr": "Uncaught Error: numeric-clear (<root>/main.js:4)\n",
       "exitCode": 1
     },
@@ -1866,14 +1858,10 @@
     "interval-nulled-on-timeout": "node",
     "interval-getter-null-on-timeout": "node",
     "interval-setter-clears-itself": "node",
-    "timer-not-cleared-by-unrelated-number": {
-      "stdout": "",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "timer-not-cleared-by-unrelated-number": "node",
     "numeric-clear-inside-callback": {
-      "stdout": "false\n",
-      "stderr": "Error: numeric-clear\n    at Timeout._onTimeout (<root>/main.js:4:9)\n\nNode.js v24.0.0\n",
+      "stdout": "true\n",
+      "stderr": "Error: numeric-clear\n    at Timeout.<anonymous> (<root>/main.js:4:9)\n\nNode.js v24.0.0\n",
       "exitCode": 1
     },
     "interval-cleared-after-null": "node",
