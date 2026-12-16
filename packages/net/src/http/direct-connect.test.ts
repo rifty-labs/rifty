@@ -538,18 +538,44 @@ it('queued delegation delivers the error before assignment despite independent c
   expect(Object.keys(inner.requests)).toEqual([]);
 });
 
-it('a plain local connect reaches readiness without dispatch and refuses raw bytes', async () => {
-  listen('unused');
-  const socket = net.connect(target);
-  expect(socket.connecting).toBe(true);
-  expect(socket.read()).toBeNull();
-  await new Promise<void>((resolve) => socket.once('ready', () => resolve()));
-  expect(socket.connecting).toBe(false);
-  expect(() => socket.read()).toThrow(/net.Socket.read/);
-  expect(() => socket.write('test')).toThrow(/net.Socket.write/);
-  expect(() => socket.end('test')).toThrow(/net.Socket.end/);
-  expect(hits).toEqual([]);
-  socket.destroy();
+it.each(['read', 'write', 'end', 'setNoDelay', 'setKeepAlive'] as const)(
+  'a refused %s retires an unassigned direct connection before throwing',
+  async (member) => {
+    listen('unused');
+    const socket = net.connect(target);
+    const events: string[] = [];
+    socket.once('connect', () => events.push('connect'));
+    socket.once('timeout', () => events.push('timeout'));
+    const closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
+    expect(socket.connecting).toBe(true);
+    expect(socket.read()).toBeNull();
+    if (member === 'read')
+      await new Promise<void>((resolve) => socket.once('ready', () => resolve()));
+    const call = () => {
+      if (member === 'read') return socket.read();
+      if (member === 'write' || member === 'end') return socket[member]('test');
+      return socket[member](false);
+    };
+    const prefix = member.startsWith('set') ? 'http.ClientRequest.socket' : 'net.Socket';
+    expect(call).toThrow(expect.objectContaining({ feature: `${prefix}.${member}` }));
+    expect(socket.destroyed).toBe(true);
+    await closed;
+    expect(events).toEqual(member === 'read' ? ['connect'] : []);
+    expect(hits).toEqual([]);
+  },
+);
+
+it('raw bracketed hosts refuse while an IPv6 URL supplies an unbracketed address', async () => {
+  listen('url');
+  expect(() => net.connect({ host: '[::1]', port })).toThrow(/net.connect/);
+  const agent = new http.Agent();
+  agent.createConnection = (o) => net.connect(o);
+  await new Promise<void>((resolve, reject) => {
+    const req = http.get(`http://[::1]:${port}/`, { agent }, (res) => res.resume());
+    req.once('error', reject);
+    req.once('close', () => resolve());
+  });
+  expect(hits).toEqual(['url']);
 });
 
 it('adopts the returned connection exactly once and follows its actual registration', async () => {
@@ -690,4 +716,25 @@ it('an error handed over with an already closed socket still reaches the request
   agent.createSocket = (_req, _o, cb) => Reflect.apply(cb, undefined, [fault, socket]);
   expect(await request(agent)).toBe(fault);
   expect(hits).toEqual([]);
+});
+
+it('an adopted socket stays with its request after a refused operation', async () => {
+  listen('adopted');
+  const agent = new http.Agent();
+  const ready: boolean[] = [];
+  agent.createConnection = (o) => {
+    const socket = net.connect(o);
+    socket.once('connect', () => {
+      expect(() => socket.read()).toThrow(/net.Socket.read/);
+      expect(() => socket.write('raw')).toThrow(/net.Socket.write/);
+      expect(() => socket.end()).toThrow(/net.Socket.end/);
+      expect(() => socket.setKeepAlive(false)).toThrow(/socket.setKeepAlive/);
+      expect(() => socket.setNoDelay(false)).toThrow(/socket.setNoDelay/);
+      ready.push(!socket.destroyed);
+    });
+    return socket;
+  };
+  expect(await request(agent)).toBeUndefined();
+  expect(ready).toEqual([true]);
+  expect(hits).toEqual(['adopted']);
 });

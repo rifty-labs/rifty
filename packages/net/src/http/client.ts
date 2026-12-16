@@ -16,7 +16,7 @@ import { type AgentInstance as Agent, Agent as HttpAgent } from './agent.ts';
 import { connResetException, handoffUpgrade } from './client-connection.ts';
 import { type OutgoingHeaderValue, invalidArgType, nodeError } from './client-headers.ts';
 import { ClientRequest, type ClientTransport, type TransportResult } from './client-request.ts';
-import { DirectSocket } from './client-socket.ts';
+import { DirectSocket, socketRefusal } from './client-socket.ts';
 import { isLoopbackHost } from './loopback.ts';
 import type { IncomingMessageFromFetch } from './request.ts';
 import {
@@ -158,6 +158,9 @@ const transport: ClientTransport = async (req, out): Promise<TransportResult> =>
     out.socket instanceof DirectSocket ? out.socket.route() : routeClientRequest(out.url);
   if (!route) throw connResetException('socket hang up');
   const headers = headerRecord(out.headers);
+  if (out.socket instanceof DirectSocket && headers.upgrade) {
+    throw socketRefusal('upgrade', 'a direct local connection carries plain HTTP only');
+  }
   if (isWebSocketUpgradeHeaders(headers)) {
     if (route.kind === 'refused') throw connRefusedError(route.address, route.port);
     const opts = {

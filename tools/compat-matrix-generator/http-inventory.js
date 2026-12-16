@@ -7,8 +7,8 @@ export const httpMatrix = {
     ['`http.createServer`', '✅', 'Request handler, `listen(port)`, registered port dispatch'],
     [
       "`server.on('upgrade')` WebSocket",
-      '✅',
-      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin.',
+      '⚠️',
+      'Bridge-backed RFC 6455 upgrade socket; browser Origin and target Host remain distinct; real npm `ws` server and client modes tested on registered local ports. Servers that validate Origin (webpack-dev-server, Angular CLI, Storybook on webpack-dev-server) must allow-list the exact Playground page hostname in their own visible config; the bridge does not rewrite Host or Origin. A base HTTP client upgrade can also reach a separate URL bridge and loses an explicit Host header (backlog `net/http-upgrade-destination-and-host`).',
     ],
     ['Basic GET response', '✅', '`writeHead`, headers, status, body'],
     [
@@ -132,7 +132,7 @@ export const httpMatrix = {
     [
       'Local `net.connect(options)` / `net.createConnection(options)`',
       '⚠️',
-      "Direct HTTP only. A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server, including WebSocket upgrades. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call. A missing local registration is `net.connect` (Node may report `ECONNREFUSED`). Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Later reads and all raw writes refuse by name, including a proxy's CONNECT write. No pool, TLS, sibling or remote readiness. Positional calls still throw `net.connect`.",
+      "Direct HTTP only. A registered same-realm loopback server must hold the same registration through `connect` and dispatch. A preview bridge cannot establish readiness. Rebinding fails with `ECONNRESET`. Each call opens an independent connection. A local HTTP request can adopt it once via `onSocket` and reaches the connected server. Upgrades fail with `http.ClientRequest.upgrade` before bridge discovery. An agent owns a socket it never returns. Passing a socket with an error destroys it. npm 11.21.3's bundled `@npmcli/agent` works against a local IP literal (Node skips lookup). A hostname with npm's DNS wrapper refuses with `http.Agent.lookup`. Unsupported settings throw at the direct call. A missing local registration is `net.connect` (Node may report `ECONNREFUSED`). Socket identity, `connecting`, `connect`, `ready` and cancellation tested. Before connect, `read()` returns `null`. Later reads and all raw writes refuse by name, including a proxy's CONNECT write. Before adoption those refusals and unsupported TCP settings close the socket. npm with `keepAlive: false` gets `http.ClientRequest.socket.setKeepAlive`. No pool, TLS, sibling or remote readiness. Positional calls and raw bracketed hosts throw `net.connect`. IPv6 URLs supply an unbracketed address.",
     ],
     [
       '`http.request({ createConnection })` without an agent',

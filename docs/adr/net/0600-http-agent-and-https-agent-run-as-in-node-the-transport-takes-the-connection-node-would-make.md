@@ -107,13 +107,16 @@ A local HTTP server proves readiness. A preview bridge cannot. Bind the socket t
 registration through connect and dispatch. A rebind fails with `ECONNRESET`. No
 broker or fetch fallback. IP literals skip lookup. A hostname with custom lookup
 refuses. Before connect, `read()` finds no bytes. Raw writes and reads after
-connect refuse by name. The non-writable `net.Socket` used to reserve an agent
+connect refuse by name. A direct socket refusing raw I/O or a TCP setting
+before adoption closes first, cancelling readiness and its idle timer.
+The non-writable `net.Socket` used to reserve an agent
 slot connects nowhere.
 
 The request accepts its base exchange or adopts an unused direct socket once.
 The same check runs before agent accounting. The request supplies method, headers
-and body. The socket selects the server, including the upgrade channel. The open
-frame keeps the original Host. An unreturned socket stays with its creator.
+and body. The socket selects the server. An upgrade would leave this registration
+for bridge discovery, so it fails with `http.ClientRequest.upgrade` before any
+channel opens. An unreturned socket stays with its creator.
 A socket handed over with an error is destroyed by `onSocketNT`. If its current
 request heard the error, `_hadError` suppresses a second delivery.
 A delegator's error without a socket after assignment gives error and close, then response

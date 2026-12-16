@@ -24,12 +24,21 @@ export function socketRefusal(member: string, hint: string): NotImplementedError
   return new NotImplementedError(`http.ClientRequest.${member}`, hint);
 }
 
+// Before assignment no request owns the pending connect or its idle timer.
+function refuse(socket: ClientSocket | undefined, error: NotImplementedError): never {
+  if (socket instanceof DirectSocket && !socket.used) socket.destroy();
+  throw error;
+}
+
 /** Chromium and undici connect with TCP_NODELAY on; Nagle cannot be turned back on. */
-export function assertNoDelay(member: string, noDelay: unknown): void {
+export function assertNoDelay(member: string, noDelay: unknown, socket?: ClientSocket): void {
   if (noDelay === undefined || noDelay) return;
-  throw socketRefusal(
-    member,
-    'the browser/host fetch owns the connection and runs it with TCP_NODELAY; Nagle cannot be enabled',
+  refuse(
+    socket,
+    socketRefusal(
+      member,
+      'the browser/host fetch owns the connection and runs it with TCP_NODELAY; Nagle cannot be enabled',
+    ),
   );
 }
 
@@ -37,11 +46,14 @@ export function assertNoDelay(member: string, noDelay: unknown): void {
  * TCP keep-alive is on in both transports; it cannot be turned off. The initial
  * delay stays the transport's (Chromium 45 s, undici 60 s): declared in compat.
  */
-export function assertKeepAlive(member: string, enable: unknown): void {
+export function assertKeepAlive(member: string, enable: unknown, socket?: ClientSocket): void {
   if (enable) return;
-  throw socketRefusal(
-    member,
-    'the browser/host fetch owns the connection and keeps TCP keep-alive on; it cannot be disabled',
+  refuse(
+    socket,
+    socketRefusal(
+      member,
+      'the browser/host fetch owns the connection and keeps TCP keep-alive on; it cannot be disabled',
+    ),
   );
 }
 
@@ -125,12 +137,12 @@ export class ClientSocket extends EventEmitter {
   }
 
   setNoDelay(noDelay?: unknown): this {
-    assertNoDelay('socket.setNoDelay', noDelay);
+    assertNoDelay('socket.setNoDelay', noDelay, this);
     return this;
   }
 
   setKeepAlive(enable?: unknown, _initialDelay?: unknown): this {
-    assertKeepAlive('socket.setKeepAlive', enable);
+    assertKeepAlive('socket.setKeepAlive', enable, this);
     return this;
   }
 
@@ -228,17 +240,24 @@ export class DirectSocket extends ClientSocket {
     return { kind: 'local' as const, port: this.#port };
   }
 
+  #raw(member: string): never {
+    return refuse(
+      this,
+      new NotImplementedError(`net.Socket.${member}`, 'an HTTP exchange cannot carry raw bytes'),
+    );
+  }
+
   read(_size?: number): null {
     // Node has no buffered input before the connection opens.
     if (this.connecting) return null;
-    throw new NotImplementedError('net.Socket.read', 'an HTTP exchange cannot carry raw bytes');
+    return this.#raw('read');
   }
 
   write(..._args: unknown[]): never {
-    throw new NotImplementedError('net.Socket.write', 'an HTTP exchange cannot carry raw bytes');
+    return this.#raw('write');
   }
 
   end(..._args: unknown[]): never {
-    throw new NotImplementedError('net.Socket.end', 'an HTTP exchange cannot carry raw bytes');
+    return this.#raw('end');
   }
 }

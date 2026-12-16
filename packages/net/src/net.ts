@@ -312,6 +312,7 @@ export function connect(...args: unknown[]): DirectSocket {
     !options ||
     typeof options !== 'object' ||
     typeof host !== 'string' ||
+    host.startsWith('[') ||
     !isLoopbackHost(host) ||
     (options.protocol && options.protocol !== 'http:') ||
     options.secureEndpoint

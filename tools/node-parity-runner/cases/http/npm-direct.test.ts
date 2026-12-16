@@ -52,3 +52,43 @@ it('npm drains its own queue onto the new listener after losing a pending connec
     'true ECONNRESET,/two,/three new/two,new/three 0 0 0 0',
   );
 });
+
+it('a direct refusal survives immediate server shutdown and the default npm agent still connects', async () => {
+  const { files } = npmDirect();
+  const code = `
+    const http=require('node:http');
+    const {Agent}=require('@npmcli/agent');
+    const {HttpsProxyAgent}=require('https-proxy-agent');
+    const host='127.0.0.1';
+    (async()=>{
+      for(const mode of ['proxy','no-keepalive','default']){
+        const events=[];
+        const server=http.createServer((q,r)=>{
+          events.push(q.method+' '+q.url);
+          r.setHeader('Connection','close');
+          r.end('ok');
+        });
+        await new Promise(resolve=>server.listen(0,host,resolve));
+        const port=server.address().port;
+        const agent=mode==='proxy'?new HttpsProxyAgent('http://'+host+':'+port,{timeout:5000})
+          :mode==='no-keepalive'?new Agent({keepAlive:false}):new Agent();
+        await new Promise(resolve=>{
+          const req=http.get({agent,host,port,path:'/pkg'},r=>{events.push(r.statusCode);r.resume()});
+          req.on('error',e=>{events.push(e.feature||e.message);server.close()});
+          req.on('close',()=>{events.push('close');resolve()});
+        });
+        console.log(mode,events.join(','),agent.totalSocketCount,Object.values(agent.requests).flat().length);
+        if(mode==='default')server.close();
+        agent.destroy();
+      }
+    })();
+  `;
+  const output = await runInRifty({ kind: 'http', code, setup: { files }, drainCapMs: 3000 });
+  expect(output.trim()).toBe(
+    [
+      'proxy net.Socket.write,close 0 0',
+      'no-keepalive http.ClientRequest.socket.setKeepAlive,close 0 0',
+      'default GET /pkg,200,close 0 0',
+    ].join('\n'),
+  );
+});

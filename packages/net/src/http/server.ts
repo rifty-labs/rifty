@@ -26,7 +26,7 @@ import {
   unregisterPort,
 } from '../registry.ts';
 import { type AddressInfo, createVirtualAddressInfo } from '../server-address.ts';
-import { channelNameFor, portChannelNameForPort } from '../ws/channel.ts';
+import { channelNameFor, portChannelNameFor, portChannelNameForPort } from '../ws/channel.ts';
 import type { WsMessage } from '../ws/in-process.ts';
 import { IncomingMessage } from './request.ts';
 import { ServerResponse } from './response.ts';
@@ -331,12 +331,9 @@ export function openWebSocketClientUpgrade(opts: UpgradeOptions & { readonly por
   }
   const protocols = splitHeaderList(headerValue(opts.headers, 'sec-websocket-protocol'));
   const origin = headerValue(opts.headers, 'origin');
-  // Discover the connected server, preserving the request's Host in the open frame.
-  const endpoint = new URL(wsUrl);
-  endpoint.port = String(opts.port);
-  const channels = [
-    ...new Set([channelNameFor(endpoint.href), portChannelNameForPort(opts.port)]),
-  ].map((name) => openHostBroadcastChannel(name));
+  const channels = [...new Set([channelNameFor(wsUrl), portChannelNameFor(wsUrl)])].map((name) =>
+    openHostBroadcastChannel(name),
+  );
   let activeChannel: BroadcastChannel | null = null;
   let opened = false;
   let closed = false;

@@ -239,28 +239,32 @@ it.each(['error', 'cancel'])(
   },
 );
 
-it('a direct upgrade follows the connected port with the original Host', async () => {
+it('a direct upgrade refuses on the request before either server gets it', async () => {
   await parity(
     `
     const target=http.createServer(), other=http.createServer();
     const port=await listen(target), connected=await listen(other);
     const agent=new http.Agent({maxSockets:1});
     agent.createConnection=o=>require('net').connect({...o,port:connected});
+    const events=[];
     let peer;
     for(const server of [target,other]) server.on('upgrade',(q,s)=>{
       peer=s;
-      console.log(server===other,q.url,q.headers.host===host+':'+port);
+      events.push(server===other?'connected':'target');
       s.write('HTTP/1.1 101 Switching Protocols\\r\\nConnection: Upgrade\\r\\nUpgrade: websocket\\r\\nSec-WebSocket-Accept: s3pPLMBiTxaQ9kYGzzhZRbK+xOo=\\r\\n\\r\\n');
     });
     try {
-      await new Promise((resolve,reject)=>{
-        const req=http.get({agent,host,port,path:'/chat?q=1',headers:{Connection:'Upgrade',Upgrade:'websocket',
+      await new Promise(resolve=>{
+        const req=http.get({agent,host,port,path:'/chat',headers:{Connection:'Upgrade',Upgrade:'websocket',
           'Sec-WebSocket-Key':'dGhlIHNhbXBsZSBub25jZQ==','Sec-WebSocket-Version':'13'}});
-        req.on('error',reject);
-        req.on('upgrade',(r,s)=>{ console.log(r.statusCode,agent.totalSocketCount);s.destroy();resolve(); });
+        req.on('error',e=>events.push(e.feature||e.message));
+        req.on('upgrade',(r,s)=>{ events.push(r.statusCode);s.destroy(); });
+        req.on('close',()=>{events.push('close');resolve()});
       });
+      console.log(events.join(','),agent.totalSocketCount,queued(agent));
     } finally {peer?.destroy();target.close();other.close();agent.destroy()}
     `,
-    'true /chat?q=1 true\n101 0',
+    'connected,101,close 0 0',
+    'http.ClientRequest.upgrade,close 0 0',
   );
 });
