@@ -43,3 +43,6 @@ Find the candidate's run (`gh run list --event merge_group`, branch
 - **Not the diff's**: enqueue again at once, same head.
 - **No verdict** (the 6 h timeout or a cancel, no `CI gate` concluded): a red test job in the
   run → the cases above; none → enqueue again and tell the user, runners are short.
+
+`pnpm ci:report` counts candidates by outcome. More ejections by reds not from the diff, or
+more runs with no verdict, are the manager's to investigate.
