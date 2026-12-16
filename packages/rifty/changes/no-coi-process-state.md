@@ -1,0 +1,1 @@
+- Document when no-COI commands replace the Worker and what state can persist across commands.

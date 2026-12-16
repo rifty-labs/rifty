@@ -103,7 +103,7 @@ for (const mode of ['command', 'runBin'] as const) {
           });
         `);
           if (!injected.ok) throw Error('fault setup failed');
-          let error;
+          let error: unknown;
           if (mode === 'command') {
             const done = await sandbox.project({ root: '/fault' }).run('node save.cjs').completion;
             error = done.error?.message;

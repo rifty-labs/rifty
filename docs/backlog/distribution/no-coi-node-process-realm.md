@@ -3,7 +3,7 @@ area: distribution
 status: draft
 title: "Each no-COI `node` invocation starts in its own JS realm"
 created: 2026-11-18
-why: every no-COI project-command / runBin `node` shares the toolchain Worker's one realm (ADR-0418 §5), so state one command leaves (guest globals, builtin-module patches, intrinsics, `process` properties) reaches the next; Node starts every process fresh
+why: no-COI project-command / runBin processes normally share the toolchain Worker's one realm (ADR-0418 §5), so state one command leaves (guest globals, builtin-module patches, intrinsics, nested state) reaches the next; Node starts every process fresh
 user_story: As an agent trying unpdf and then pdfjs-dist in one no-COI session, I want the second `node` to start clean, but today it reuses unpdf's `globalThis.pdfjsWorker` and fails with "API version 6.5.438 does not match the Worker version 6.4.299"
 sources: [docs/adr/distribution/0418-no-coi-project-files-and-invocation-commands.md, docs/adr/distribution/0376-no-coi-toolchain-operation-lifecycle-authority.md, docs/adr/runtime-js/0539-serve-no-coi-child-filesystem-calls-through-service-worker.md, docs/public/compat/process.md]
 code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbench/src/workers/no-coi-toolchain-owner.ts, tests/no-coi/no-coi-shared-realm.spec.ts]
@@ -14,19 +14,32 @@ code: [packages/workbench/src/workers/no-coi-project-command.ts, packages/workbe
 Measured in Chromium against live Node 24.16.0
 (`tests/no-coi/no-coi-shared-realm.spec.ts`, declared in compat process.md
 "Shared realm across no-COI `node` invocations"): a later `node` sees an
-earlier command's globals (an `-e` `var` too), `node:fs` members added
+earlier command's configurable globals (an `-e` `var` too), `node:fs` members added
 or replaced (`fs.readFile`, through `require` and
 `import`), builtin-module state (`events.defaultMaxListeners`; a
 `diagnostics_channel` subscriber runs in the later process), `Array.prototype`
-additions and `process` properties; `process.env`, `require.cache`, the ESM
+additions; `process.env`, `require.cache`, the ESM
 registry, properties added to `node:module`, process/stdio listeners and timers
 are per invocation. The `-e`/`-p`
 `[eval]` bindings are restored at invocation end (PR #408), not by a fresh realm.
-Residue a fresh realm would also remove (compat row): a non-configurable guest
-`__dirname` left by one command makes a later `-e` exit 1 (`Cannot redefine
-property`; the define-vs-assign difference itself is
-`runtime-js/node-eval-bindings-assign-not-define`); after a guest claimed
-`require`, a non-extensible `globalThis` stays and a later `-e` exits 1. The
+
+2026-12-16 (`no-coi-process-state.spec.ts`): each invocation restores own
+`process` descriptors, its prototype and `process.chdir`'s prototype. Stdio
+is fresh. Other nested objects can still carry state. A loss here or a changed
+or added non-configurable own global (string or symbol) replaces the Worker
+after a successful flush. Failed flush keeps the unsaved files and the realm.
+A file locking `__dirname` no longer breaks the next command's eval.
+
+Within one command, a later `node` still sees locked properties and builtin
+patches. A frozen process blocks stdin setup. A locked `__dirname` can still
+block eval (`runtime-js/node-eval-bindings-assign-not-define`). With two real
+npm processes the second can inherit graceful-fs wrappers and signal-exit's
+already-emitted flag, skipping exit cleanup. Separate commands retire on
+the locked queue/emitter globals. Configurable globals and builtin patches
+alone still outlive the command.
+
+After a guest claimed `require`, a non-extensible `globalThis` stays and
+a later `-e` exits 1. The
 invocation scope does not retire the `diagnostics_channel` subscriber above
 (PR #408 outside finding 6).
 

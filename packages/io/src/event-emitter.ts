@@ -118,7 +118,10 @@ export function captureEventEmitterListenerScope(emitter: EventEmitterInstance):
       if (survivors.length === listeners.length) continue;
       if (survivors.length === 0) {
         delete current[key];
-        state._eventsCount = (state._eventsCount ?? 1) - 1;
+        // A frozen process retires after the command. Cleanup must not replace its status.
+        const count = Reflect.getOwnPropertyDescriptor(state, '_eventsCount')?.value;
+        if (typeof count === 'number')
+          Reflect.defineProperty(state, '_eventsCount', { value: count - 1 });
       } else if (survivors.length === 1) current[key] = survivors[0];
       else current[key] = listenerArray(listeners, survivors);
     }

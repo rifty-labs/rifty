@@ -1,0 +1,1 @@
+- Describe process restoration and shared state in no-COI command guidance.

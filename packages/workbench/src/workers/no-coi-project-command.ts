@@ -101,13 +101,10 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    const restoreStdio = openCommandStdio(ctx.stdin);
+    openCommandStdio(ctx.stdin);
     const invocation = openNoCoiInvocationScope();
     const previous = {
       cwd: riftyProcess.cwd(),
-      env: riftyProcess.env,
-      argv: riftyProcess.argv,
-      execArgv: riftyProcess.execArgv,
       exitCode: riftyProcess.exitCode,
       stderr: riftyProcess.stderr.write,
     };
@@ -192,10 +189,6 @@ export async function runNoCoiProjectCommand(
         invocation.end();
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
-        restoreStdio();
-        riftyProcess.env = previous.env;
-        riftyProcess.argv = previous.argv;
-        riftyProcess.execArgv = previous.execArgv;
         resetNodeProcessExit(riftyProcess);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
@@ -394,6 +387,8 @@ export async function runNoCoiProjectCommand(
     exitCode,
     effects: { applied: hooks.effects(), persistence },
     ...(failed ? { error: serializeError(failure) } : {}),
-    ...(retireRealm ? { requiresTermination: true, retire: true as const } : {}),
+    ...(retireRealm && persistence !== 'failed'
+      ? { requiresTermination: true, retire: true as const }
+      : {}),
   };
 }

@@ -36,6 +36,7 @@ import {
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
   markSharedRealm,
+  openCommandStdio,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
   setRuntimeWorkerFsComposition,
@@ -197,11 +198,15 @@ async function runInstalledBin(
 ): Promise<ToolchainResultValue> {
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   await prepareSavedToolchain(input.cwd);
+  const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
+  openCommandStdio();
+  riftyProcess.env = { ...riftyProcess.env };
+  riftyProcess.execArgv = [];
   riftyProcess.argv = ['node', input.binPath, ...input.args];
   // ADR-0445: a reused in-process process starts unset and not exiting.
   resetNodeProcessExit(riftyProcess);
   setProcessCwd(input.cwd);
-  const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
+  let identityLost = false;
   const invocation = openNoCoiInvocationScope();
   let exitCode = 0;
   try {
@@ -229,10 +234,18 @@ async function runInstalledBin(
     try {
       invocation.end();
     } finally {
-      if (restoreIdentity().retire) mustTerminate = true;
+      const restored = restoreIdentity();
+      identityLost = restored.identityLost;
+      mustTerminate = restored.retire;
     }
   }
-  await flushMirror();
+  try {
+    await flushMirror();
+  } catch (error) {
+    // Only the existing ADR-0601 terminal discards an unflushed mirror.
+    mustTerminate = identityLost;
+    throw error;
+  }
   if (!mustTerminate) return { exitCode };
   return {
     exitCode,

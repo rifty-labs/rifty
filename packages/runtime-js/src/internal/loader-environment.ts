@@ -14,7 +14,10 @@ function binding() {
       return last;
     },
     suspend: () => {
-      source = { env: source.env };
+      // Preserve a replacement for retained loaders without calling a guest getter on exit.
+      const descriptor = Reflect.getOwnPropertyDescriptor(source, 'env');
+      source = Object.create(null);
+      if (descriptor) Reflect.defineProperty(source, 'env', descriptor);
     },
     resume: () => {
       source = riftyProcess;
