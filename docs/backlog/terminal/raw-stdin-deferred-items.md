@@ -20,8 +20,8 @@ exist. Interactive Node TUIs therefore cannot enter raw mode or receive literal
 ETX.
 
 Workbench still sends `stdinIsTTY: false` even for terminal commands.
-`childTerminalBootstrap` describes the output terminal. Carry input provenance
-through shell stages, redirections and inherited launches. The installed
+`childTerminalBootstrap` describes the output terminal. Track [input provenance](../runtime-js/stdin-terminal-source.md)
+separately from raw mode. The installed
 Duplex uses the pipe threshold and suppresses refill on a pause inside
 a data handler, even when the source is a pipe. Preserve the
 [one-answer cases](../runtime-js/reference/child-stream-stdin/pause/README.md#terminal-input)

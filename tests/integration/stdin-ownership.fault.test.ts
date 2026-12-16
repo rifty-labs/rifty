@@ -7,6 +7,7 @@ import {
   installInputStream,
   makeStdinReader,
 } from '../../packages/runtime-js/src/builtins/process-stdin-reader.ts';
+import { installRootStreams } from '../../packages/runtime-js/src/builtins/process-streams.ts';
 import { riftyProcess } from '../../packages/runtime-js/src/builtins/process.ts';
 import {
   STDIN_FD,
@@ -21,6 +22,7 @@ const abc = new TextEncoder().encode('abc');
 // Pause in the gap between a real ready notification and the pending I/O turn.
 // WorkerInput.read returns a promise only on a blocking read. These are nonblocking.
 function fixture(pull: boolean) {
+  installRootStreams(riftyProcess);
   const { port1, port2 } = new MessageChannel();
   const pipe = new WorkerInput(() => port2.postMessage({ kind: 'stdin:ready' }));
   const reader = makeStdinReader(port1, false, pull ? (pipe as KernelStdioInputReader) : undefined);
@@ -245,58 +247,70 @@ describe.each([true, false])('installed stdin (kernel pull %s)', (pull) => {
   });
 });
 
-it.each(['read', 'read2', 'readable', 'once', 'prepend', 'iterate', 'resume', 'resume-eof'])(
-  'preserves demand after pausing inside data then %s',
-  async (op) => {
-    const { input, send, end, close } = fixture(true);
-    const events: string[] = [];
-    try {
-      const done = new Promise<void>((resolve) => input.once('end', resolve));
-      const paused = new Promise<void>((resolve) => {
-        input.once('data', (b) => {
-          events.push(String(b));
+it.each([
+  'read',
+  'read2',
+  'readable',
+  'once',
+  'prepend',
+  'iterate',
+  'resume',
+  'resume-eof',
+  'double-readable',
+  'double-iterate',
+])('preserves demand after pausing inside data then %s', async (op) => {
+  const { input, send, end, close } = fixture(true);
+  const events: string[] = [];
+  try {
+    const done = new Promise<void>((resolve) => input.once('end', resolve));
+    const paused = new Promise<void>((resolve) => {
+      input.once('data', (b) => {
+        events.push(String(b));
+        input.pause();
+        if (op.startsWith('double-')) {
+          input.resume();
           input.pause();
-          const readable = () => {
-            const chunk = input.read();
-            if (chunk) events.push(String(chunk));
-          };
-          if (op === 'readable') input.on('readable', readable);
-          if (op === 'once') input.once('readable', readable);
-          if (op === 'prepend') input.prependListener('readable', readable);
-          if (op === 'iterate')
-            void (async () => {
-              for await (const b of input) events.push(String(b));
-            })();
-          if (op.startsWith('resume')) {
-            input.on('data', (b) => {
-              events.push(String(b));
-            });
-            input.resume();
-          }
-          riftyProcess.nextTick(() => {
-            if (op === 'read' || op === 'read2')
-              expect(input.read(op === 'read' ? undefined : 2)).toBeNull();
-            resolve();
+        }
+        const readable = () => {
+          const chunk = input.read();
+          if (chunk) events.push(String(chunk));
+        };
+        if (op === 'readable' || op === 'double-readable') input.on('readable', readable);
+        if (op === 'once') input.once('readable', readable);
+        if (op === 'prepend') input.prependListener('readable', readable);
+        if (op === 'iterate' || op === 'double-iterate')
+          void (async () => {
+            for await (const b of input) events.push(String(b));
+          })();
+        if (op.startsWith('resume')) {
+          input.on('data', (b) => {
+            events.push(String(b));
           });
+          input.resume();
+        }
+        riftyProcess.nextTick(() => {
+          if (op === 'read' || op === 'read2')
+            expect(input.read(op === 'read' ? undefined : 2)).toBeNull();
+          resolve();
         });
       });
-      send(new Uint8Array([80]));
-      await paused;
-      if (op !== 'resume-eof') send(abc);
-      end();
-      if (op === 'read' || op === 'read2') {
-        await turn();
-        expect(input.readableLength).toBe(3);
-        events.push(String(input.read()));
-      }
-      await done;
-      expect(events).toEqual(op === 'resume-eof' ? ['P'] : ['P', 'abc']);
-    } finally {
-      input.destroy();
-      close();
+    });
+    send(new Uint8Array([80]));
+    await paused;
+    if (op !== 'resume-eof') send(abc);
+    end();
+    if (op === 'read' || op === 'read2') {
+      await turn();
+      expect(input.readableLength).toBe(3);
+      events.push(String(input.read()));
     }
-  },
-);
+    await done;
+    expect(events).toEqual(op === 'resume-eof' ? ['P'] : ['P', 'abc']);
+  } finally {
+    input.destroy();
+    close();
+  }
+});
 
 it.each([3, 65536])('resumes after a pause from %i buffered bytes', async (length) => {
   const { input, send, end, close } = fixture(true);
@@ -405,3 +419,45 @@ it('serves pending descriptor reads and inheritors on empty EOF', async () => {
     close();
   }
 });
+
+it.each([true, false])(
+  'passes known EOF to a child before closing fd 0 (pull %s)',
+  async (pull) => {
+    const { input, end, fd, close } = fixture(pull);
+    const child = fixture(true);
+    try {
+      end();
+      if (!pull)
+        await new Promise<void>((resolve, reject) =>
+          fd.read(1, (error, b) => {
+            if (error) reject(error);
+            else if (b?.length !== 0) reject(Error('expected EOF'));
+            else resolve();
+          }),
+        );
+      expect(fd.readSync(1)).toHaveLength(0);
+      let ended = false;
+      child.input
+        .on('end', () => {
+          ended = true;
+        })
+        .resume();
+      const detach = stdinInheritHook(input)!({
+        data: () => {
+          throw Error('unexpected data');
+        },
+        end: child.end,
+      });
+      fd.close();
+      await turn();
+      await turn();
+      detach();
+      expect(ended).toBe(true);
+    } finally {
+      input.destroy();
+      child.input.destroy();
+      child.close();
+      close();
+    }
+  },
+);

@@ -1,0 +1,25 @@
+sequence	writer	class	Node 24.16.0	WorkerInput
+P	open	A	held data=P	exit data=P
+P	tail	exact	exit data=P	exit data=P
+P	eof	A	exit data=P end close	exit data=P
+PRP	open	A	held data=P	exit data=P
+PRP	tail	exact	exit data=P	exit data=P
+PRP	eof	A	exit data=P end close	exit data=P
+PRPL	open	exact	held data=P	held data=P
+PRPL	tail	exact	exit data=P data=abc L=abc L=- end close	exit data=P data=abc L=abc L=- end close
+PRPL	eof	exact	exit data=P L=- end close	exit data=P L=- end close
+PRPI	open	exact	held data=P	held data=P
+PRPI	tail	order	exit data=P data=abc I=abc end done close	exit data=P data=abc I=abc end close done
+PRPI	eof	order	exit data=P end done close	exit data=P end close done
+PNI	open	B	exit data=P N=-	held data=P N=-
+PNI	tail	B	exit data=P N=-	exit data=P N=- data=abc I=abc end close done
+PNI	eof	B	exit data=P N=-	exit data=P N=- end close done
+P2L	open	B	exit data=P 2=-	held data=P 2=-
+P2L	tail	B	exit data=P 2=-	exit data=P 2=- data=abc L=abc L=- end close
+P2L	eof	B	exit data=P 2=-	exit data=P 2=- L=- end close
+2PI	open	B	exit data=P 2=-	held data=P 2=-
+2PI	tail	B	exit data=P 2=-	exit data=P 2=- data=abc I=abc end close done
+2PI	eof	B	exit data=P 2=-	exit data=P 2=- end close done
+LX	open	exact	held data=P	held data=P
+LX	tail	exact	exit data=P data=abc end close	exit data=P data=abc end close
+LX	eof	exact	exit data=P end close	exit data=P end close

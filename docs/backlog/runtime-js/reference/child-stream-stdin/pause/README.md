@@ -22,6 +22,53 @@ Same-realm children still read buffered bytes synchronously. All nine exit
 differences have an open writer with data. Main reported a TypeError on
 all nine. Six now hold where Node exits and three exit where Node holds.
 
+## Operations inside the first data handler
+
+[Representative rows](sequence-results.tsv) from Linux Node 24.16.0 and
+the installed root Duplex over real `WorkerInput`. The [generator](sequence.cjs)
+runs all 2,800 sequences of length one to four over seven actions. P pauses,
+R resumes, N calls `read()`, 2 calls `read(2)`, L adds a readable listener
+that reads once per event, I starts iteration and X removes one such listener.
+The first chunk is `P`. After the handler, the writer stays open, sends
+`abc` and EOF, or sends EOF alone. A data event and a returned chunk can
+report the same bytes. Only data events count toward delivered bytes.
+
+The parent waits for a signal from the handler before ending the pipe.
+Node reports natural exit or a 300 ms unreferenced deadline. The
+[Worker check](compare-sequences.mjs) samples live references after the
+handler's ticks and microtasks and sends the remaining input only to a
+live reader. It lets the readiness notification and read turns finish
+before sampling again.
+
+Decision 39 accepts two differences in 111 of 2,800 sequences. Each must
+match the complete three-writer outcome, including bytes, end and exit.
+The checker selects A and B from the actions before comparing results.
+
+- A (15) ends paused without another reader. The Worker exits while Node
+  waits on an open pipe. Node reports a later EOF where the Worker has
+  already exited. No bytes were pending. Neither delivers a later tail.
+- B (96) combines a pause and an explicit read that finds nothing, then
+  a new readable listener or iterator in the same handler. The Worker
+  waits where Node exits. It delivers a later tail and end, or end alone.
+
+Of 8,400 cells, 5,694 matched exactly. Another 2,388 had the same events
+in a different order, including close before iterator completion.
+The remaining 318 comprise 30 A and 288 B outcomes. These include the 207
+closed-writer differences explained by the same sequences as the 111
+open-writer differences. Any other loss, duplication or reordering of
+bytes, missing or invented end, or hang with EOF fails the check.
+The [input source item](../../../stdin-terminal-source.md) covers both classes.
+
+Run from the repository root with Node 24.16.0.
+
+```sh
+d=docs/backlog/runtime-js/reference/child-stream-stdin/pause
+rows=$(mktemp) && samples=$(mktemp) &&
+node "$d/sequence.cjs" > "$rows" &&
+node --import tsx "$d/compare-sequences.mjs" "$rows" > "$samples" &&
+diff -u "$d/sequence-results.tsv" "$samples"
+```
+
 ## Immediate pause
 
 With queued bytes, Node delivered data before the immediate from the

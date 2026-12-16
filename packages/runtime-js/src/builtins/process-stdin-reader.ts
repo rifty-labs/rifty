@@ -252,7 +252,7 @@ export function makeStdinReader(
     pump();
   }
   function pump(turn = false): void {
-    if (closed || flush(turn) || eofReceived || pulling) return;
+    if (flush(turn) || closed || eofReceived || pulling) return;
     while (handle.reading || inheritors.size > 0 || reads.length > 0) {
       // A sync child can borrow fd 0. Leave bytes there until the read turn.
       if (!turn && handle.sink && handle.reading && !reads.length) {
@@ -455,7 +455,7 @@ export function stopStdinOnPause(
     // Within push(), keep the outstanding read visible until the stop tick.
     // Otherwise maybeReadMore schedules a refill behind that stop and holds a prompt.
     const state = input._readableState;
-    const marked = delivering?.() && !state.reading;
+    const marked = delivering?.();
     if (marked) state.reading = true;
     tick(() => {
       if (marked && !isReading()) state.reading = false;
