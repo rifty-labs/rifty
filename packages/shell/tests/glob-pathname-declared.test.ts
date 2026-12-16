@@ -23,6 +23,7 @@ import { join } from 'node:path';
 import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import { createShellChildCommands } from '../src/child-commands.ts';
 import {
   Shell,
   createShellCompleter,
@@ -38,6 +39,7 @@ interface Row {
 }
 
 interface Cell extends Row {
+  readonly changed?: readonly string[];
   readonly id?: string;
   readonly command: string;
   readonly extra?: ReadonlyArray<readonly [string, string]>;
@@ -76,19 +78,19 @@ function seedTree(): MemoryFsSync {
   return fs;
 }
 
-function dumpTree(fs: MemoryFsSync): string {
-  const out: string[] = [];
+function entries(fs: MemoryFsSync): Map<string, string> {
+  const out = new Map<string, string>();
   const walk = (p: string, n: string): void => {
     const st = fs.lstatSync(p);
     if (st.isSymbolicLink) {
-      out.push(`${n}@${fs.readlinkSync(p)}`);
+      out.set(n, `${n}@${fs.readlinkSync(p)}`);
       return;
     }
     if (!st.isDirectory) {
-      out.push(`${n}=${JSON.stringify(dec.decode(fs.readFileBytesSync(p)))}`);
+      out.set(n, `${n}=${JSON.stringify(dec.decode(fs.readFileBytesSync(p)))}`);
       return;
     }
-    out.push(`${n}/`);
+    out.set(n, `${n}/`);
     for (const c of fs
       .readdirSync(p)
       .map((e) => e.name)
@@ -102,7 +104,7 @@ function dumpTree(fs: MemoryFsSync): string {
     .sort()) {
     walk(`/${c}`, c);
   }
-  return out.join(' ');
+  return out;
 }
 
 function seedForCell(cell: Cell): MemoryFsSync {
@@ -120,38 +122,8 @@ function cellKey(cell: Cell): string {
   return cell.id ?? cell.command;
 }
 
-function parseTreeEntries(tree: string): Map<string, string> {
-  const entries = new Map<string, string>();
-  let i = 0;
-  while (i < tree.length) {
-    while (i < tree.length && tree[i] === ' ') i++;
-    if (i >= tree.length) break;
-    const start = i;
-    let inStr = false;
-    let esc = false;
-    while (i < tree.length) {
-      const c = tree[i]!;
-      if (inStr) {
-        if (esc) esc = false;
-        else if (c === '\\') esc = true;
-        else if (c === '"') inStr = false;
-        i++;
-        continue;
-      }
-      if (c === ' ') break;
-      if (c === '"') inStr = true;
-      i++;
-    }
-    const token = tree.slice(start, i);
-    const eq = token.indexOf('=');
-    const at = token.indexOf('@');
-    let path = token;
-    if (eq !== -1 && (at === -1 || eq < at)) path = token.slice(0, eq);
-    else if (at !== -1) path = token.slice(0, at);
-    else if (token.endsWith('/')) path = token.slice(0, -1);
-    entries.set(path, token);
-  }
-  return entries;
+function dumpTree(fs: MemoryFsSync): string {
+  return [...entries(fs).values()].join(' ');
 }
 
 const TREE = dumpTree(seedTree());
@@ -168,24 +140,17 @@ const DATA_LOSS_REDIRECT =
 const DATA_LOSS_TRAILING_SLASH =
   'DATA-LOSS: consumer drops trailing-slash directory demand on a regular file, moving/overwriting where bash errors Not a directory (backlog vfs/one-path-walk-for-consumers)';
 
-const DATA_LOSS_EXCLUDED: Readonly<
-  Record<string, { readonly owner: string; readonly why: string }>
-> = {
-  'data-loss-redirect: echo hi > *': {
-    owner: 'shell/redirect-target-glob-and-quote-handling',
-    why: DATA_LOSS_REDIRECT,
-  },
-  'data-loss-mv-slashed: mv \\*/ dest/': {
-    owner: 'vfs/one-path-walk-for-consumers',
-    why: DATA_LOSS_TRAILING_SLASH,
-  },
-  'data-loss-cp-slashed: cp -r \\*/ dest/': {
-    owner: 'vfs/one-path-walk-for-consumers',
-    why: DATA_LOSS_TRAILING_SLASH,
-  },
+const DATA_LOSS_EXCLUDED: Record<string, readonly string[]> = {
+  'data-loss-redirect: echo hi > *': ['t/*'],
+  'data-loss-mv-slashed: mv \\*/ dest/': ['t/*', 't/dest/*'],
+  'data-loss-cp-slashed: cp -r \\*/ dest/': ['t/dest/*'],
 };
 
 const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
+  'rm -rf l*/': {
+    why: 'rm keeps the directory link and its contents (backlog vfs/one-path-walk-for-consumers)',
+    row: ok(''),
+  },
   // Multi-segment globs (backlog shell/glob-expansion)
   "printf '[%s]\\n' */*": { why: MULTI_SEGMENT, row: ok('[*/*]\n') },
   "printf '[%s]\\n' /*/*": { why: MULTI_SEGMENT, row: ok('[/*/*]\n') },
@@ -287,21 +252,18 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
     const seenExcluded = new Set<string>();
     for (const cell of fixture.cells) {
       const key = cellKey(cell);
-      const before = parseTreeEntries(dumpTree(seedForCell(cell)));
       const fs = seedForCell(cell);
+      const before = entries(fs);
       await new Shell({ cwd: '/t', fileSystem: fs }).run(cell.command);
-      const afterRifty = parseTreeEntries(dumpTree(fs));
-      const afterBash = parseTreeEntries(cell.tree);
+      const afterRifty = entries(fs);
+      const changedByBash = new Set(cell.changed);
       const extraChanged = [...before.entries()]
-        .filter(([p, prev]) => afterRifty.get(p) !== prev && afterBash.get(p) === prev)
+        .filter(([p, prev]) => afterRifty.get(p) !== prev && !changedByBash.has(p))
         .map(([p]) => p);
       if (key in DATA_LOSS_EXCLUDED) {
         seenExcluded.add(key);
         // Pinned both ways: if the backlog owner fixes a DATA-LOSS row, this fails so it is removed.
-        expect(
-          extraChanged.length,
-          `DATA-LOSS exclusion ${key} is now clean — remove it`,
-        ).toBeGreaterThan(0);
+        expect(extraChanged, key).toEqual(DATA_LOSS_EXCLUDED[key]);
         continue;
       }
       if (extraChanged.length > 0) {
@@ -320,7 +282,69 @@ describe('glob pathname expansion: rifty as GNU bash 5.2 / coreutils 9.4, or dec
   });
 });
 
+describe('globs requiring field splitting', () => {
+  const error = 'Not implemented: shell.word-splitting ("pa b*": quote the variable)';
+  for (const command of [
+    'rm -f "p"$X*',
+    'mv "p"$X* dest',
+    'echo hi > "p"$X*',
+    'rm pa < "p"$X*',
+    'echo "p"$X* > pa',
+  ]) {
+    it(`refuses before dispatch or writes: ${command}`, async () => {
+      const fs = new MemoryFsSync();
+      fs.loadFixture({ '/t/pa': 'a', '/t/b1': 'b', '/t/pa b1': 'KEEP', '/t/pa b*': 'KEEP' });
+      const before = entries(fs);
+      const sh = new Shell({ cwd: '/t', fileSystem: fs });
+      const result = sh.run(`X='a b'; ${command}`);
+      await expect(result).rejects.toThrow(NotImplementedError);
+      await expect(result).rejects.toThrow(error);
+      expect(entries(fs)).toEqual(before);
+    });
+  }
+
+  it('keeps ordinary arguments and quoted wildcards without splitting', async () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/t/a b1': 'KEEP' });
+    const sh = new Shell({ cwd: '/t', fileSystem: fs });
+    expect((await sh.run(`X='a b'; printf '[%s]' $X $X"*"`)).stdout).toBe('[a b][a b*]');
+  });
+});
+
 describe('other token consumers: find -name, grep patterns, and language-service unchanged', () => {
+  for (const [line, code, text] of [
+    ['echo "$UNSET"/* /\\* l*/', 0, '/1 /a /ab /rd /rld /rlf /t /* ld/\n'],
+    [
+      `X='a b'; echo $X*`,
+      1,
+      'sh: Not implemented: shell.word-splitting ("a b*": quote the variable)\n',
+    ],
+  ] as const) {
+    it(`child_process sh -c: ${line}`, async () => {
+      const fs = seedTree();
+      const at = { cwd: '/t', env: {}, programs: [] };
+      const child = createShellChildCommands({ fileSystem: () => fs });
+      const command = child.lookup('sh', ['-c', line], at);
+      if (command.kind !== 'program') throw new Error(command.kind);
+      const output = { stdout: '', stderr: '' };
+      const stream = (name: keyof typeof output) => ({
+        write: (chunk: Uint8Array | string) => {
+          output[name] += typeof chunk === 'string' ? chunk : dec.decode(chunk);
+        },
+      });
+      const exit = await command.run({
+        ...at,
+        stdout: stream('stdout'),
+        stderr: stream('stderr'),
+        spawn: async (name) => {
+          throw new Error(`unexpected child ${name}`);
+        },
+      });
+      expect(exit).toEqual({ code, signal: null });
+      expect(output).toEqual({ stdout: code === 0 ? text : '', stderr: code === 0 ? '' : text });
+    });
+  }
+
   const hostCommands = [
     'find . -name \\*.ts',
     "find . -name '*.ts'",

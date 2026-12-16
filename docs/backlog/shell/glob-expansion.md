@@ -11,6 +11,9 @@ code: [packages/shell/src/glob-expand.ts, packages/shell/src/commands/_glob.ts]
 Refreshed 2026-12-11 after `glob-absolute-root` and per-character quote provenance landed (single-segment pathname expansion — including root-anchored `/*`, `/?`, `/[a-z]*`, `$UNSET/*`, `//*`, `/./*`, `/../*`, trailing-slash directory-only `*/`, `/*/` following symlinks to directories, and per-character quoting/escaping across `'…'`, `"…"`, `\`, `~`, `$VAR` — lives in `packages/shell/src/glob-expand.ts`, `packages/shell/src/commands/_glob.ts`, and `packages/shell/src/tokenize.ts`, verified against GNU bash 5.2 / coreutils 9.4 in `packages/shell/tests/glob-pathname-declared.test.ts`).
 
 Remaining gaps:
+- Command position bypasses expansion. With a file named `echo`, `e* hi` runs `echo hi` in bash. Rifty looks up `e*` literally.
+- Field splitting belongs to `shell/word-splitting`. Command position also retains an empty unquoted expansion (`$UNSET printf hi`), and assignment values skip tilde expansion (`X=~`).
+- Completion still treats quoted assignment names as assignments (e.g. `'X'=1 ec` offers `echo`), unlike execution.
 - Multi-segment globbing (unquoted metacharacters in a non-final path segment, e.g. `*/*`, `/*/*`, `/t/*/*`, `*/g`, `src/*/index.ts`) — currently passed through literally without half-expanding.
 - Globstar `**` and brace expansion `{a,b}` (documented deferrals in `docs/public/compat/shell.md`).
 - Bracket-expression defects (`[z-a]`, `[[:alpha:]]`) — owned by `docs/backlog/shell/glob-char-class-defects.md`.

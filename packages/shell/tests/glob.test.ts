@@ -7,9 +7,14 @@
  * operands with single spaces, so a sorted-space-joined stdout is the contract.
  */
 
-import { VfsError } from '@riftydev/vfs';
-import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import {
+  MemoryFsSync,
+  linkView,
+  mountedLinkRealm,
+  resetSyncMirror,
+  setSyncMirror,
+} from '@riftydev/vfs/internal';
+import { afterEach, beforeEach, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 
 const enc = new TextEncoder();
@@ -84,34 +89,20 @@ it('an unquoted glob does NOT match dotfiles unless the pattern leads with a dot
   expect(stdout).toBe('visible.ts\n');
 });
 
-it('sorts glob matches even when readdirSync yields entries out of order', async () => {
-  const fs = new MemoryFsSync();
-  fs.writeFileSync('/a.ts', enc.encode(''));
-  fs.writeFileSync('/m.ts', enc.encode(''));
-  fs.writeFileSync('/z.ts', enc.encode(''));
-  const realReaddir = fs.readdirSync.bind(fs);
-  vi.spyOn(fs, 'readdirSync').mockImplementation((p) => [...realReaddir(p)].reverse());
-  const sh = new Shell({ cwd: '/', fileSystem: fs });
-  const { stdout } = await sh.run('echo *.ts');
-  expect(stdout).toBe('a.ts m.ts z.ts\n');
+it('sorts by UTF-8 bytes even when the VFS returns UTF-16 order', async () => {
+  seed({ '/😀': '', '/\uE000': '' });
+  expect((await new Shell().run('echo *')).stdout).toBe('\uE000 😀\n');
 });
 
-it('rethrows non-walk readdirSync errors (e.g. EIO) instead of falling back to literal word', async () => {
-  const fs = new MemoryFsSync();
-  fs.writeFileSync('/a.ts', enc.encode(''));
-  vi.spyOn(fs, 'readdirSync').mockImplementation(() => {
-    throw new VfsError('EIO', '/', 'injected readdir failure');
+for (const pattern of ['link/*', '*/']) {
+  it(`propagates a namespace refusal when expanding ${pattern}`, async () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/store', {});
+    fs.symlinkSync('/home', '/store/link');
+    const fileSystem = linkView(fs, {
+      realm: mountedLinkRealm([{ guest: '/home/project', owner: '/store' }]),
+    });
+    const sh = new Shell({ cwd: '/store', fileSystem });
+    await expect(sh.run(`echo ${pattern}`)).rejects.toThrow('vfs.links.realm-target-unbacked');
   });
-  const sh = new Shell({ cwd: '/', fileSystem: fs });
-  await expect(sh.run('echo *.ts')).rejects.toThrow('injected readdir failure');
-});
-
-it('rethrows non-walk statSyncOrNull errors (e.g. EIO) during trailing-slash directory check', async () => {
-  const fs = new MemoryFsSync();
-  fs.mkdirSync('/dir', { recursive: true });
-  vi.spyOn(fs, 'statSyncOrNull').mockImplementation(() => {
-    throw new VfsError('EIO', '/dir', 'injected stat failure');
-  });
-  const sh = new Shell({ cwd: '/', fileSystem: fs });
-  await expect(sh.run('echo */')).rejects.toThrow('injected stat failure');
-});
+}

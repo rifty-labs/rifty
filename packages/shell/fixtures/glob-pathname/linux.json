@@ -817,7 +817,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"hi\\n\" t/l@f t/ld@d t/loop@loop"
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"hi\\n\" t/l@f t/ld@d t/loop@loop",
+      "changed": ["t/foo"]
     },
     {
       "command": "echo hi > /t/f*",
@@ -838,7 +839,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"hi\\n\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"hi\\n\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop",
+      "changed": ["ab"]
     },
     {
       "command": "echo hi > /nope*",
@@ -866,42 +868,174 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ".dot=\"dot\""
+      "tree": ".dot=\"dot\"",
+      "changed": [
+        "1",
+        "a",
+        "ab",
+        "rd",
+        "rd/r",
+        "rld",
+        "rlf",
+        "t",
+        "t/.h",
+        "t/d",
+        "t/d/.dh",
+        "t/d/g",
+        "t/d/sub",
+        "t/d/sub/s",
+        "t/dangling",
+        "t/f",
+        "t/foo",
+        "t/l",
+        "t/ld",
+        "t/loop"
+      ]
     },
     {
       "command": "rm -rf $UNSET/*",
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ".dot=\"dot\""
+      "tree": ".dot=\"dot\"",
+      "changed": [
+        "1",
+        "a",
+        "ab",
+        "rd",
+        "rd/r",
+        "rld",
+        "rlf",
+        "t",
+        "t/.h",
+        "t/d",
+        "t/d/.dh",
+        "t/d/g",
+        "t/d/sub",
+        "t/d/sub/s",
+        "t/dangling",
+        "t/f",
+        "t/foo",
+        "t/l",
+        "t/ld",
+        "t/loop"
+      ]
     },
     {
       "command": "rm -rf \"$UNSET\"/*",
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ".dot=\"dot\""
+      "tree": ".dot=\"dot\"",
+      "changed": [
+        "1",
+        "a",
+        "ab",
+        "rd",
+        "rd/r",
+        "rld",
+        "rlf",
+        "t",
+        "t/.h",
+        "t/d",
+        "t/d/.dh",
+        "t/d/g",
+        "t/d/sub",
+        "t/d/sub/s",
+        "t/dangling",
+        "t/f",
+        "t/foo",
+        "t/l",
+        "t/ld",
+        "t/loop"
+      ]
     },
     {
       "command": "rm -rf //*",
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ".dot=\"dot\""
+      "tree": ".dot=\"dot\"",
+      "changed": [
+        "1",
+        "a",
+        "ab",
+        "rd",
+        "rd/r",
+        "rld",
+        "rlf",
+        "t",
+        "t/.h",
+        "t/d",
+        "t/d/.dh",
+        "t/d/g",
+        "t/d/sub",
+        "t/d/sub/s",
+        "t/dangling",
+        "t/f",
+        "t/foo",
+        "t/l",
+        "t/ld",
+        "t/loop"
+      ]
     },
     {
       "command": "rm -rf /./*",
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ".dot=\"dot\""
+      "tree": ".dot=\"dot\"",
+      "changed": [
+        "1",
+        "a",
+        "ab",
+        "rd",
+        "rd/r",
+        "rld",
+        "rlf",
+        "t",
+        "t/.h",
+        "t/d",
+        "t/d/.dh",
+        "t/d/g",
+        "t/d/sub",
+        "t/d/sub/s",
+        "t/dangling",
+        "t/f",
+        "t/foo",
+        "t/l",
+        "t/ld",
+        "t/loop"
+      ]
     },
     {
       "command": "rm -rf /../*",
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ".dot=\"dot\""
+      "tree": ".dot=\"dot\"",
+      "changed": [
+        "1",
+        "a",
+        "ab",
+        "rd",
+        "rd/r",
+        "rld",
+        "rlf",
+        "t",
+        "t/.h",
+        "t/d",
+        "t/d/.dh",
+        "t/d/g",
+        "t/d/sub",
+        "t/d/sub/s",
+        "t/dangling",
+        "t/f",
+        "t/foo",
+        "t/l",
+        "t/ld",
+        "t/loop"
+      ]
     },
     {
       "command": "rm -rf /\\*",
@@ -979,6 +1113,184 @@
       "stdout": "",
       "stderr": "",
       "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "printf '[%s]\\n' [a/b]/*",
+      "customTree": true,
+      "files": [["/t/[a/b]/x", "brx"]],
+      "exit": 0,
+      "stdout": "[[a/b]/x]\n",
+      "stderr": "",
+      "tree": "t/ t/[a/ t/[a/b]/ t/[a/b]/x=\"brx\""
+    },
+    {
+      "command": "printf '[%s]\\n' [a'/'b]/*",
+      "customTree": true,
+      "files": [["/t/[a/b]/x", "brx"]],
+      "exit": 0,
+      "stdout": "[[a/b]/x]\n",
+      "stderr": "",
+      "tree": "t/ t/[a/ t/[a/b]/ t/[a/b]/x=\"brx\""
+    },
+    {
+      "command": "rm -rf [a/b]/*",
+      "customTree": true,
+      "files": [["/t/[a/b]/x", "brx"]],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "t/ t/[a/ t/[a/b]/",
+      "changed": ["t/[a/b]/x"]
+    },
+    {
+      "id": "free: mv l*/ dest/",
+      "command": "mv l*/ dest/",
+      "extra": [["/t/dest/keep", "KEEP"]],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot move 'ld/' to 'dest/ld': Not a directory\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/dest/ t/dest/keep=\"KEEP\" t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "id": "occupied: mv l*/ dest/",
+      "command": "mv l*/ dest/",
+      "extra": [["/t/dest/ld", "KEEP"]],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "mv: cannot overwrite non-directory 'dest/ld' with directory 'ld/'\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/dest/ t/dest/ld=\"KEEP\" t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "id": "free: cp -r l*/ dest/",
+      "command": "cp -r l*/ dest/",
+      "extra": [["/t/dest/keep", "KEEP"]],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/dest/ t/dest/keep=\"KEEP\" t/dest/ld/ t/dest/ld/.dh=\"dh\" t/dest/ld/g=\"g\" t/dest/ld/sub/ t/dest/ld/sub/s=\"s\" t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "id": "occupied: cp -r l*/ dest/",
+      "command": "cp -r l*/ dest/",
+      "extra": [["/t/dest/ld", "KEEP"]],
+      "exit": 1,
+      "stdout": "",
+      "stderr": "cp: cannot overwrite non-directory 'dest/ld' with directory 'ld/'\n",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/d/.dh=\"dh\" t/d/g=\"g\" t/d/sub/ t/d/sub/s=\"s\" t/dangling@nope t/dest/ t/dest/ld=\"KEEP\" t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop"
+    },
+    {
+      "command": "rm -rf l*/",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/d/ t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop",
+      "changed": ["t/d/.dh", "t/d/g", "t/d/sub", "t/d/sub/s"]
+    },
+    {
+      "command": "rm -rf d*/",
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": ".dot=\"dot\" 1=\"1\" a=\"a\" ab=\"ab\" rd/ rd/r=\"r\" rld@/rd rlf@/a t/ t/.h=\"h\" t/dangling@nope t/f=\"f\" t/foo=\"foo\" t/l@f t/ld@d t/loop@loop",
+      "changed": ["t/d", "t/d/.dh", "t/d/g", "t/d/sub", "t/d/sub/s"]
+    },
+    {
+      "id": "quoted-space: X='a b'; printf '[%s]\\n' \"$X\"*",
+      "command": "X='a b'; printf '[%s]\\n' \"$X\"*",
+      "customTree": true,
+      "files": [["/t/a b1", "A"], ["/t/my dir/g", "G"]],
+      "exit": 0,
+      "stdout": "[a b1]\n",
+      "stderr": "",
+      "tree": "t/ t/a b1=\"A\" t/my dir/ t/my dir/g=\"G\""
+    },
+    {
+      "id": "quoted-space: printf '[%s]\\n' \"my dir\"/*",
+      "command": "printf '[%s]\\n' \"my dir\"/*",
+      "customTree": true,
+      "files": [["/t/a b1", "A"], ["/t/my dir/g", "G"]],
+      "exit": 0,
+      "stdout": "[my dir/g]\n",
+      "stderr": "",
+      "tree": "t/ t/a b1=\"A\" t/my dir/ t/my dir/g=\"G\""
+    },
+    {
+      "id": "backslash-dir: X='\\'; printf '[%s]\\n' *$X/",
+      "command": "X='\\'; printf '[%s]\\n' *$X/",
+      "customTree": true,
+      "files": [["/t/d\\/f", "keep"]],
+      "exit": 0,
+      "stdout": "[*\\/]\n",
+      "stderr": "",
+      "tree": "t/ t/d\\/ t/d\\/f=\"keep\""
+    },
+    {
+      "id": "backslash-dir: X='\\'; rm -rf *$X/",
+      "command": "X='\\'; rm -rf *$X/",
+      "customTree": true,
+      "files": [["/t/d\\/f", "keep"]],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "t/ t/d\\/ t/d\\/f=\"keep\""
+    },
+    {
+      "id": "backslash-dir: X='\\'; rm -rf *\"$X\"/",
+      "command": "X='\\'; rm -rf *\"$X\"/",
+      "customTree": true,
+      "files": [["/t/d\\/f", "keep"]],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "t/",
+      "changed": ["t/d\\", "t/d\\/f"]
+    },
+    {
+      "id": "unusual-names: printf '[%s]\\n' *",
+      "command": "printf '[%s]\\n' *",
+      "customTree": true,
+      "files": [
+        ["/t/-f", "flag"],
+        ["/t/a b", "space"],
+        ["/t/a\nb", "newline"],
+        ["/t/a@b=c", "punctuation"]
+      ],
+      "exit": 0,
+      "stdout": "[-f]\n[a\nb]\n[a b]\n[a@b=c]\n",
+      "stderr": "",
+      "tree": "t/ t/-f=\"flag\" t/a\nb=\"newline\" t/a b=\"space\" t/a@b=c=\"punctuation\""
+    },
+    {
+      "id": "unusual-names: rm -f -- *",
+      "command": "rm -f -- *",
+      "customTree": true,
+      "files": [
+        ["/t/-f", "flag"],
+        ["/t/a b", "space"],
+        ["/t/a\nb", "newline"],
+        ["/t/a@b=c", "punctuation"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "t/",
+      "changed": ["t/-f", "t/a\nb", "t/a b", "t/a@b=c"]
+    },
+    {
+      "id": "unusual-names: rm -f -- \"a \"*",
+      "command": "rm -f -- \"a \"*",
+      "customTree": true,
+      "files": [
+        ["/t/-f", "flag"],
+        ["/t/a b", "space"],
+        ["/t/a\nb", "newline"],
+        ["/t/a@b=c", "punctuation"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "t/ t/-f=\"flag\" t/a\nb=\"newline\" t/a@b=c=\"punctuation\"",
+      "changed": ["t/a b"]
     },
     {
       "id": "utf8-byte-sort: printf '[%s]\\n' /u/*",
@@ -1126,7 +1438,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "ab=\"AB\""
+      "tree": "ab=\"AB\"",
+      "changed": ["a", "t", "t/.keep", "t/a", "t/ab", "t/é", "t/😀", "t/ｱ", "é", "😀", "ｱ"]
     },
     {
       "id": "unicode-c-utf8: rm -rf /??",
@@ -1149,7 +1462,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+      "tree": "a=\"A\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\"",
+      "changed": ["ab"]
     },
     {
       "id": "unicode-c-utf8: rm -rf /[!a]",
@@ -1172,7 +1486,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" ab=\"AB\""
+      "tree": "a=\"A\" ab=\"AB\"",
+      "changed": ["t", "t/.keep", "t/a", "t/ab", "t/é", "t/😀", "t/ｱ", "é", "😀", "ｱ"]
     },
     {
       "id": "unicode-c-utf8: rm -rf /[é]",
@@ -1195,7 +1510,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" 😀=\"ASTRAL\" ｱ=\"HALF\"",
+      "changed": ["é"]
     },
     {
       "id": "unicode-c-utf8: rm -rf /[é-😀]",
@@ -1218,7 +1534,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\""
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\"",
+      "changed": ["é", "😀", "ｱ"]
     },
     {
       "id": "unicode-c-utf8: printf '[%s]\\n' ?",
@@ -1356,7 +1673,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\"",
+      "changed": ["t/a", "t/é", "t/😀", "t/ｱ"]
     },
     {
       "id": "unicode-c-utf8: rm -rf ??",
@@ -1379,7 +1697,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/é=\"bmp\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\"",
+      "changed": ["t/ab"]
     },
     {
       "id": "unicode-c-utf8: rm -rf [!a]",
@@ -1402,7 +1721,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\"",
+      "changed": ["t/é", "t/😀", "t/ｱ"]
     },
     {
       "id": "unicode-c-utf8: rm -rf [é]",
@@ -1425,7 +1745,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" t/😀=\"astral\" t/ｱ=\"half\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\"",
+      "changed": ["t/é"]
     },
     {
       "id": "unicode-c-utf8: rm -rf [é-😀]",
@@ -1448,7 +1769,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\""
+      "tree": "a=\"A\" ab=\"AB\" t/ t/.keep=\"keep\" t/a=\"a\" t/ab=\"ab\" é=\"BMP\" 😀=\"ASTRAL\" ｱ=\"HALF\"",
+      "changed": ["t/é", "t/😀", "t/ｱ"]
     },
     {
       "id": "bracket-quote: printf '[%s]\\n' ['^'a]",
@@ -1660,7 +1982,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "t/ t/*/"
+      "tree": "t/ t/*/",
+      "changed": ["t/*/one"]
     },
     {
       "id": "dotfile-only-cwd: printf '[%s]\\n' /\\*",
@@ -1681,6 +2004,134 @@
       "stdout": "",
       "stderr": "",
       "tree": "important=\"KEEP\" t/ t/.keep=\"keep\""
+    },
+    {
+      "id": "special: X='\\'; printf '[%s]\\n' $X\"*\"",
+      "command": "X='\\'; printf '[%s]\\n' $X\"*\"",
+      "customTree": true,
+      "files": [
+        ["/*", "rstar"],
+        ["/\\", "rbs"],
+        ["/a", "ra"],
+        ["/rd/r", "r"],
+        ["/t/*", "star"],
+        ["/t/f*", "fstar"],
+        ["/t/[a]", "br"],
+        ["/t/\\", "bs"],
+        ["/t/\\a", "bsa"],
+        ["/t/f\\", "fbs"],
+        ["/t/?", "q"],
+        ["/t/a", "a"],
+        ["/t/!", "bang"],
+        ["/t/]", "rbr"],
+        ["/t/f", "f"],
+        ["/t/foo", "foo"],
+        ["/t/d/g", "g"],
+        ["/t/[a]d/x", "bx"],
+        ["/t/*d/x", "sx"],
+        ["/t/dest/keep", "keep"],
+        ["/t/.h", "h"]
+      ],
+      "exit": 0,
+      "stdout": "[\\]\n[\\a]\n",
+      "stderr": "",
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+    },
+    {
+      "id": "special: X='\\'; printf '[%s]\\n' $X\"a\"*",
+      "command": "X='\\'; printf '[%s]\\n' $X\"a\"*",
+      "customTree": true,
+      "files": [
+        ["/*", "rstar"],
+        ["/\\", "rbs"],
+        ["/a", "ra"],
+        ["/rd/r", "r"],
+        ["/t/*", "star"],
+        ["/t/f*", "fstar"],
+        ["/t/[a]", "br"],
+        ["/t/\\", "bs"],
+        ["/t/\\a", "bsa"],
+        ["/t/f\\", "fbs"],
+        ["/t/?", "q"],
+        ["/t/a", "a"],
+        ["/t/!", "bang"],
+        ["/t/]", "rbr"],
+        ["/t/f", "f"],
+        ["/t/foo", "foo"],
+        ["/t/d/g", "g"],
+        ["/t/[a]d/x", "bx"],
+        ["/t/*d/x", "sx"],
+        ["/t/dest/keep", "keep"],
+        ["/t/.h", "h"]
+      ],
+      "exit": 0,
+      "stdout": "[\\a]\n",
+      "stderr": "",
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+    },
+    {
+      "id": "special: X='\\'; printf '[%s]\\n' $X\"*\"*",
+      "command": "X='\\'; printf '[%s]\\n' $X\"*\"*",
+      "customTree": true,
+      "files": [
+        ["/*", "rstar"],
+        ["/\\", "rbs"],
+        ["/a", "ra"],
+        ["/rd/r", "r"],
+        ["/t/*", "star"],
+        ["/t/f*", "fstar"],
+        ["/t/[a]", "br"],
+        ["/t/\\", "bs"],
+        ["/t/\\a", "bsa"],
+        ["/t/f\\", "fbs"],
+        ["/t/?", "q"],
+        ["/t/a", "a"],
+        ["/t/!", "bang"],
+        ["/t/]", "rbr"],
+        ["/t/f", "f"],
+        ["/t/foo", "foo"],
+        ["/t/d/g", "g"],
+        ["/t/[a]d/x", "bx"],
+        ["/t/*d/x", "sx"],
+        ["/t/dest/keep", "keep"],
+        ["/t/.h", "h"]
+      ],
+      "exit": 0,
+      "stdout": "[\\]\n[\\a]\n",
+      "stderr": "",
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+    },
+    {
+      "id": "special: X='\\'; printf '[%s]\\n' $X\"a\"?",
+      "command": "X='\\'; printf '[%s]\\n' $X\"a\"?",
+      "customTree": true,
+      "files": [
+        ["/*", "rstar"],
+        ["/\\", "rbs"],
+        ["/a", "ra"],
+        ["/rd/r", "r"],
+        ["/t/*", "star"],
+        ["/t/f*", "fstar"],
+        ["/t/[a]", "br"],
+        ["/t/\\", "bs"],
+        ["/t/\\a", "bsa"],
+        ["/t/f\\", "fbs"],
+        ["/t/?", "q"],
+        ["/t/a", "a"],
+        ["/t/!", "bang"],
+        ["/t/]", "rbr"],
+        ["/t/f", "f"],
+        ["/t/foo", "foo"],
+        ["/t/d/g", "g"],
+        ["/t/[a]d/x", "bx"],
+        ["/t/*d/x", "sx"],
+        ["/t/dest/keep", "keep"],
+        ["/t/.h", "h"]
+      ],
+      "exit": 0,
+      "stdout": "[\\a?]\n",
+      "stderr": "",
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
     },
     {
       "id": "special: printf '[%s]\\n' *",
@@ -4099,6 +4550,72 @@
       "tree": "important=\"KEEP\" t/ t/.keep=\"keep\""
     },
     {
+      "id": "special: X='\\'; rm -f $X\"a\"*",
+      "command": "X='\\'; rm -f $X\"a\"*",
+      "customTree": true,
+      "files": [
+        ["/*", "rstar"],
+        ["/\\", "rbs"],
+        ["/a", "ra"],
+        ["/rd/r", "r"],
+        ["/t/*", "star"],
+        ["/t/f*", "fstar"],
+        ["/t/[a]", "br"],
+        ["/t/\\", "bs"],
+        ["/t/\\a", "bsa"],
+        ["/t/f\\", "fbs"],
+        ["/t/?", "q"],
+        ["/t/a", "a"],
+        ["/t/!", "bang"],
+        ["/t/]", "rbr"],
+        ["/t/f", "f"],
+        ["/t/foo", "foo"],
+        ["/t/d/g", "g"],
+        ["/t/[a]d/x", "bx"],
+        ["/t/*d/x", "sx"],
+        ["/t/dest/keep", "keep"],
+        ["/t/.h", "h"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/\\a"]
+    },
+    {
+      "id": "special: X='\\'; rm -f $X\"*\"*",
+      "command": "X='\\'; rm -f $X\"*\"*",
+      "customTree": true,
+      "files": [
+        ["/*", "rstar"],
+        ["/\\", "rbs"],
+        ["/a", "ra"],
+        ["/rd/r", "r"],
+        ["/t/*", "star"],
+        ["/t/f*", "fstar"],
+        ["/t/[a]", "br"],
+        ["/t/\\", "bs"],
+        ["/t/\\a", "bsa"],
+        ["/t/f\\", "fbs"],
+        ["/t/?", "q"],
+        ["/t/a", "a"],
+        ["/t/!", "bang"],
+        ["/t/]", "rbr"],
+        ["/t/f", "f"],
+        ["/t/foo", "foo"],
+        ["/t/d/g", "g"],
+        ["/t/[a]d/x", "bx"],
+        ["/t/*d/x", "sx"],
+        ["/t/dest/keep", "keep"],
+        ["/t/.h", "h"]
+      ],
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/\\", "t/\\a"]
+    },
+    {
       "id": "special: rm -rf \\*",
       "command": "rm -rf \\*",
       "customTree": true,
@@ -4128,7 +4645,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/*"]
     },
     {
       "id": "special: rm -f \\*",
@@ -4160,7 +4678,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/*"]
     },
     {
       "id": "special: mv \\* /t/dest/",
@@ -4192,7 +4711,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/*=\"star\" t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/*=\"star\" t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/*"]
     },
     {
       "id": "special: rm -rf '*'",
@@ -4224,7 +4744,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/*"]
     },
     {
       "id": "special: rm -rf \"*\"",
@@ -4256,7 +4777,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/*"]
     },
     {
       "id": "special: rm -rf f\\*",
@@ -4288,7 +4810,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/f*"]
     },
     {
       "id": "special: rm -rf f\\**",
@@ -4320,7 +4843,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/f*"]
     },
     {
       "id": "special: mv f\\* /t/dest/",
@@ -4352,7 +4876,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/f*=\"fstar\" t/dest/keep=\"keep\" t/f=\"f\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/f*=\"fstar\" t/dest/keep=\"keep\" t/f=\"f\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/f*"]
     },
     {
       "id": "special: rm -rf \\[a]",
@@ -4384,7 +4909,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/[a]"]
     },
     {
       "id": "special: rm -f \\[a]",
@@ -4416,7 +4942,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/[a]"]
     },
     {
       "id": "special: rm -rf \\?",
@@ -4448,7 +4975,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/?"]
     },
     {
       "id": "special: rm -f \\?",
@@ -4480,7 +5008,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/?"]
     },
     {
       "id": "special: rm -rf \\\\*",
@@ -4512,7 +5041,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/\\", "t/\\a"]
     },
     {
       "id": "special: rm -f *\\",
@@ -4544,7 +5074,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/foo=\"foo\"",
+      "changed": ["t/\\", "t/f\\"]
     },
     {
       "id": "special: rm -rf /\\*",
@@ -4576,7 +5107,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "\\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "\\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["*"]
     },
     {
       "id": "special: rm -f /\\*",
@@ -4608,7 +5140,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "\\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "\\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["*"]
     },
     {
       "id": "special: mv /\\* /rd/",
@@ -4640,7 +5173,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "\\=\"rbs\" a=\"ra\" rd/ rd/*=\"rstar\" rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "\\=\"rbs\" a=\"ra\" rd/ rd/*=\"rstar\" rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["*"]
     },
     {
       "id": "special: rm -rf /\\*/",
@@ -4736,7 +5270,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/[a]d/x"]
     },
     {
       "id": "special: rm -rf \"[a]d\"/*",
@@ -4768,7 +5303,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/[a]d/x"]
     },
     {
       "id": "special: rm -rf \\[a]d/*",
@@ -4800,7 +5336,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/[a]d/x"]
     },
     {
       "id": "special: rm -rf [a]d/*",
@@ -4864,7 +5401,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/*d/x"]
     },
     {
       "id": "special: rm -rf \\*d/*",
@@ -4896,7 +5434,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*=\"star\" t/*d/ t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/*d/x"]
     },
     {
       "id": "special: X='\\*'; rm -rf $X",
@@ -4960,7 +5499,8 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/!=\"bang\" t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/?=\"q\" t/[a]=\"br\" t/[a]d/ t/[a]d/x=\"bx\" t/\\=\"bs\" t/\\a=\"bsa\" t/]=\"rbr\" t/a=\"a\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\" t/f=\"f\" t/f*=\"fstar\" t/f\\=\"fbs\" t/foo=\"foo\"",
+      "changed": ["t/*"]
     },
     {
       "id": "special: X='*'; rm -f $X",
@@ -4992,7 +5532,21 @@
       "exit": 1,
       "stdout": "",
       "stderr": "rm: cannot remove '*d': Is a directory\nrm: cannot remove '[a]d': Is a directory\nrm: cannot remove 'd': Is a directory\nrm: cannot remove 'dest': Is a directory\n",
-      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/[a]d/ t/[a]d/x=\"bx\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\""
+      "tree": "*=\"rstar\" \\=\"rbs\" a=\"ra\" rd/ rd/r=\"r\" t/ t/*d/ t/*d/x=\"sx\" t/.h=\"h\" t/[a]d/ t/[a]d/x=\"bx\" t/d/ t/d/g=\"g\" t/dest/ t/dest/keep=\"keep\"",
+      "changed": [
+        "t/!",
+        "t/*",
+        "t/?",
+        "t/[a]",
+        "t/\\",
+        "t/\\a",
+        "t/]",
+        "t/a",
+        "t/f",
+        "t/f*",
+        "t/f\\",
+        "t/foo"
+      ]
     },
     {
       "id": "special: rm -rf \"$UNSET\"/*",
@@ -5024,7 +5578,36 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ""
+      "tree": "",
+      "changed": [
+        "*",
+        "\\",
+        "a",
+        "rd",
+        "rd/r",
+        "t",
+        "t/!",
+        "t/*",
+        "t/*d",
+        "t/*d/x",
+        "t/.h",
+        "t/?",
+        "t/[a]",
+        "t/[a]d",
+        "t/[a]d/x",
+        "t/\\",
+        "t/\\a",
+        "t/]",
+        "t/a",
+        "t/d",
+        "t/d/g",
+        "t/dest",
+        "t/dest/keep",
+        "t/f",
+        "t/f*",
+        "t/f\\",
+        "t/foo"
+      ]
     },
     {
       "id": "special: rm -rf '/'*",
@@ -5056,7 +5639,36 @@
       "exit": 0,
       "stdout": "",
       "stderr": "",
-      "tree": ""
+      "tree": "",
+      "changed": [
+        "*",
+        "\\",
+        "a",
+        "rd",
+        "rd/r",
+        "t",
+        "t/!",
+        "t/*",
+        "t/*d",
+        "t/*d/x",
+        "t/.h",
+        "t/?",
+        "t/[a]",
+        "t/[a]d",
+        "t/[a]d/x",
+        "t/\\",
+        "t/\\a",
+        "t/]",
+        "t/a",
+        "t/d",
+        "t/d/g",
+        "t/dest",
+        "t/dest/keep",
+        "t/f",
+        "t/f*",
+        "t/f\\",
+        "t/foo"
+      ]
     },
     {
       "id": "nomatch: rm -rf /\\*",

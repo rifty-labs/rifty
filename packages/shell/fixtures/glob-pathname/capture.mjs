@@ -210,6 +210,50 @@ const BRACKET_QUOTE_FILES = [
 ];
 
 const EXTRA_CELLS = [
+  ...["printf '[%s]\\n' [a/b]/*", "printf '[%s]\\n' [a'/'b]/*", 'rm -rf [a/b]/*'].map(
+    (command) => ({
+      command,
+      customTree: true,
+      files: [['/t/[a/b]/x', 'brx']],
+    }),
+  ),
+  ...['mv l*/ dest/', 'cp -r l*/ dest/'].flatMap((command) =>
+    [false, true].map((taken) => ({
+      id: `${taken ? 'occupied' : 'free'}: ${command}`,
+      command,
+      extra: [[taken ? '/t/dest/ld' : '/t/dest/keep', 'KEEP']],
+    })),
+  ),
+  { command: 'rm -rf l*/' },
+  { command: 'rm -rf d*/' },
+  ...["X='a b'; printf '[%s]\\n' \"$X\"*", 'printf \'[%s]\\n\' "my dir"/*'].map((command) => ({
+    id: `quoted-space: ${command}`,
+    command,
+    customTree: true,
+    files: [
+      ['/t/a b1', 'A'],
+      ['/t/my dir/g', 'G'],
+    ],
+  })),
+  ...["X='\\'; printf '[%s]\\n' *$X/", "X='\\'; rm -rf *$X/", 'X=\'\\\'; rm -rf *"$X"/'].map(
+    (command) => ({
+      id: `backslash-dir: ${command}`,
+      command,
+      customTree: true,
+      files: [['/t/d\\/f', 'keep']],
+    }),
+  ),
+  ...["printf '[%s]\\n' *", 'rm -f -- *', 'rm -f -- "a "*'].map((command) => ({
+    id: `unusual-names: ${command}`,
+    command,
+    customTree: true,
+    files: [
+      ['/t/-f', 'flag'],
+      ['/t/a b', 'space'],
+      ['/t/a\nb', 'newline'],
+      ['/t/a@b=c', 'punctuation'],
+    ],
+  })),
   {
     id: "utf8-byte-sort: printf '[%s]\\n' /u/*",
     command: "printf '[%s]\\n' /u/*",
@@ -356,6 +400,10 @@ const NO_MATCH_TREE_FILES = [
 ];
 
 const QUOTE_AXES_SPECS = [
+  "X='\\'; printf '[%s]\\n' $X\"*\"",
+  "X='\\'; printf '[%s]\\n' $X\"a\"*",
+  "X='\\'; printf '[%s]\\n' $X\"*\"*",
+  "X='\\'; printf '[%s]\\n' $X\"a\"?",
   // Metacharacter × how written (final segment)
   '*',
   '\\*',
@@ -469,6 +517,8 @@ for (const spec of [
 
 // Mutating commands on special-literal-names tree (rm -rf, rm -f, mv ... dest/)
 const SPECIAL_MUTATING = [
+  'X=\'\\\'; rm -f $X"a"*',
+  'X=\'\\\'; rm -f $X"*"*',
   'rm -rf \\*',
   'rm -f \\*',
   'mv \\* /t/dest/',
@@ -586,26 +636,26 @@ function seedSys(root, withUtf8Locale) {
   }
 }
 
-function dumpTree(root) {
-  const out = [];
+function entries(root) {
+  const out = new Map();
   const walk = (p, n) => {
     const st = lstatSync(p);
     if (st.isSymbolicLink()) {
-      out.push(`${n}@${readlinkSync(p)}`);
+      out.set(n, `${n}@${readlinkSync(p)}`);
       return;
     }
     if (!st.isDirectory()) {
-      out.push(`${n}=${JSON.stringify(readFileSync(p, 'utf8'))}`);
+      out.set(n, `${n}=${JSON.stringify(readFileSync(p, 'utf8'))}`);
       return;
     }
-    out.push(`${n}/`);
+    out.set(n, `${n}/`);
     for (const c of readdirSync(p).sort()) walk(join(p, c), `${n}/${c}`);
   };
   for (const c of readdirSync(root).sort()) {
     if (c === '.sys') continue;
     walk(join(root, c), c);
   }
-  return out.join(' ');
+  return out;
 }
 
 function clearDir(root) {
@@ -654,6 +704,7 @@ try {
       }
     }
 
+    const before = entries(root);
     const needsExternal = /\b(?:rm|mv|cp|env|cat)\b/.test(command);
     // When no external binary is needed, delete `/.sys` inside the chroot before running `command`
     // so `/.*` observes zero harness entries in `/` (bash has already loaded `LC_ALL` at startup).
@@ -699,6 +750,8 @@ try {
       .replace(/^bash: line \d+: /gm, '')
       .replace(/^\/\.sys\/bin\/(rm|mv|cp|env|cat): /gm, '$1: ');
 
+    const after = entries(root);
+    const changed = [...before.keys()].filter((path) => before.get(path) !== after.get(path));
     cells.push({
       ...(id ? { id } : {}),
       command,
@@ -708,7 +761,8 @@ try {
       exit: r.status,
       stdout: r.stdout,
       stderr,
-      tree: dumpTree(root),
+      tree: [...after.values()].join(' '),
+      ...(changed.length ? { changed } : {}),
     });
   }
 

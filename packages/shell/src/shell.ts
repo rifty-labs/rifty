@@ -19,7 +19,7 @@ import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { runFile } from './executable-file.ts';
-import { expandGlob } from './glob-expand.ts';
+import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
 import { type ShellToken as Token, assertSimpleCommands, isOp, tokenizeWords } from './tokenize.ts';
@@ -719,6 +719,9 @@ export class Shell {
       if (!pipelineStage) Object.assign(this.env, overrides);
       return empty();
     }
+
+    // Check redirect targets as well as arguments, before any command or redirect runs.
+    for (const token of rest) if (!isOp(token)) assertUnsplitGlob(token);
 
     // Pull off `> path` / `>> path` redirection. bash removes redirections from
     // ANYWHERE in a simple command, not just the tail — scan right-to-left so the

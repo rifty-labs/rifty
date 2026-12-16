@@ -14,14 +14,11 @@
  * (equivalent to Unicode code-point order under `C.UTF-8`).
  */
 
+import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
-import {
-  type GlobPattern,
-  hasGlobMeta,
-  isUnquotedPatternChar,
-  matchSegment,
-} from './commands/_glob.ts';
+import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
 import { enc, isWalkErrno, resolve } from './commands/_shared.ts';
+import type { ShellWordToken } from './tokenize.ts';
 
 function compareUtf8Bytes(a: string, b: string): number {
   const ba = enc.encode(a);
@@ -43,47 +40,46 @@ function isDirectoryTarget(fs: FsSync, path: string): boolean {
   }
 }
 
-function unescapeDirPrefix(prefix: string, quoted: readonly boolean[] | undefined): string {
-  let out = '';
-  for (let i = 0; i < prefix.length; i++) {
-    if (isUnquotedPatternChar(quoted, i) && prefix[i] === '\\' && i + 1 < prefix.length) {
-      out += prefix[++i]!;
-    } else {
-      out += prefix[i]!;
-    }
+// Bash quotes each protected character in the pattern before matching. A backslash
+// from an unquoted variable can itself escape that quote. Slashes always separate names.
+function globPattern({ value, quotedChars }: ShellWordToken): string {
+  let pattern = '';
+  let i = 0;
+  for (const ch of value) {
+    if (quotedChars[i] && ch !== '/') pattern += '\\';
+    pattern += ch;
+    i += ch.length;
   }
-  return out;
+  return pattern;
 }
 
-export function expandGlob(token: GlobPattern, cwd: string, fs: FsSync): string[] {
-  const { value: word, quotedChars } = token;
-  if (!hasGlobMeta(token)) return [word];
-
-  const trailingSlash = word.endsWith('/');
-  let stemEnd = word.length;
-  while (trailingSlash && stemEnd > 0 && word[stemEnd - 1] === '/') stemEnd--;
-  if (stemEnd === 0) return [word];
-
-  const stem = word.slice(0, stemEnd);
-  const slash = stem.lastIndexOf('/');
-  const rawDirPrefix = slash === -1 ? '' : stem.slice(0, slash + 1);
-  const dirPrefixQuoted = slash === -1 ? undefined : quotedChars?.slice(0, slash + 1);
-  const seg = slash === -1 ? stem : stem.slice(slash + 1);
-  const segQuoted =
-    slash === -1 ? quotedChars?.slice(0, stemEnd) : quotedChars?.slice(slash + 1, stemEnd);
-
-  // Multi-segment globs (unquoted glob in a non-final segment) pass through literally.
+// Only unquoted expansions can introduce field separators inside a word.
+export function assertUnsplitGlob(token: ShellWordToken): void {
   if (
-    hasGlobMeta({ value: rawDirPrefix, quotedChars: dirPrefixQuoted }) ||
-    !hasGlobMeta({ value: seg, quotedChars: segQuoted })
+    token.quotedChars.some((quoted, i) => !quoted && /[ \t\n]/.test(token.value[i]!)) &&
+    hasGlobMeta(globPattern(token))
   ) {
-    return [word];
+    throw new NotImplementedError(
+      'shell.word-splitting',
+      `${JSON.stringify(token.value)}: quote the variable`,
+    );
   }
+}
 
-  const dirPrefix = unescapeDirPrefix(rawDirPrefix, dirPrefixQuoted);
-  const dir = resolve(cwd, dirPrefix === '' ? '.' : dirPrefix);
-  const includeDot =
-    seg.startsWith('.') || (seg.startsWith('\\.') && isUnquotedPatternChar(segQuoted, 0));
+export function expandGlob(token: ShellWordToken, cwd: string, fs: FsSync): string[] {
+  const word = token.value;
+  if (!/[*?[]/.test(word)) return [word];
+  const pattern = globPattern(token);
+  const stem = pattern.replace(/\/+$/, '');
+  const trailingSlash = stem.length < pattern.length;
+  const split = stem.lastIndexOf('/') + 1;
+  const prefix = stem.slice(0, split);
+  const seg = stem.slice(split);
+  if (!hasGlobMeta(seg) || prefix.split('/').some(hasGlobMeta)) return [word];
+
+  const dirPrefix = prefix.replace(/\\(.)/gsu, '$1');
+  const dir = resolve(cwd, dirPrefix || '.');
+  const includeDot = seg.startsWith('.') || seg.startsWith('\\.');
 
   let entries: readonly { name: string }[];
   try {
@@ -93,11 +89,10 @@ export function expandGlob(token: GlobPattern, cwd: string, fs: FsSync): string[
     throw err;
   }
 
-  const segPattern: GlobPattern = { value: seg, quotedChars: segQuoted };
   const matches: string[] = [];
   for (const entry of entries) {
     if (!includeDot && entry.name.startsWith('.')) continue;
-    if (!matchSegment(segPattern, entry.name)) continue;
+    if (!matchSegment(seg, entry.name)) continue;
     if (trailingSlash) {
       const entryPath = dir === '/' ? `/${entry.name}` : `${dir}/${entry.name}`;
       if (!isDirectoryTarget(fs, entryPath)) continue;

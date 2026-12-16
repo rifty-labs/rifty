@@ -72,6 +72,10 @@ directory-without-`-r` decisions into it (closing those cells plus `[/] cp -r . 
    Pinned for both project layouts in `cp-mv-same-entry-namespace.test.ts`.
    For contents merges, a child intent can name a subsequently skipped or refused entry.
 
+With slashed directory links, `cp -r pself/ d` and `cp -r pparent/ d` also refuse
+before GNU's partial copy (`pself -> .`, `pparent -> ..`, nested jail in
+`cp-mv-same-entry-declared.test.ts`). GNU names the typed operands, rifty the absolute paths.
+
 ### Declared `cp -r` into-subtree cells owned here (25 cells) & open fork
 
 In `packages/shell/tests/cp-mv-same-entry-declared.test.ts`, the 25 `cp -r d d` / into-subtree

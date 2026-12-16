@@ -375,10 +375,8 @@ function lex(input: string, env: Readonly<Record<string, string>>): Lexeme[] {
           }
           if (dc === '$') {
             const { value, next } = expandVarAt(line, i, env);
-            if (value.length > 0) {
-              append(value, true);
-              hasQuoteChar = true;
-            }
+            append(value, true);
+            hasQuoteChar = true;
             i = next;
             continue;
           }

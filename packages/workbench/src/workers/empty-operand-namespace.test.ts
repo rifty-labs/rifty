@@ -195,6 +195,20 @@ describe('workbench project-terminal-namespace: rm intent-equals-removed propert
     }
   });
 
+  for (const mount of ['/home/project', '/'] as const) {
+    for (const command of ['cp -r l*/ f', 'mv l*/ f']) {
+      it(`${mount}: ${command} refuses the slashed directory link before the owner guard`, async () => {
+        const res = await runInWorkbench(command, { mount, extraLinks: { ld: 'd' } });
+        expect(res.exit).toBe(1);
+        expect(res.stderr).toBe(
+          `${command.slice(0, 2)}: cannot overwrite non-directory 'f' with directory 'ld/'\n`,
+        );
+        expect(res.ownerIntents).toEqual([]);
+        expect(res.tree).toBe('d/ d/g="g" f="f" l@f ld@d');
+      });
+    }
+  }
+
   it('absolute root glob (`echo /*`, `rm -rf /*`, `rm -rf $UNSET/*`) names real root entries and mount guard blocks removal', async () => {
     const echoSub = await runInWorkbench('echo /*', { mount: '/home/project' });
     expect(echoSub.exit).toBe(0);
@@ -234,6 +248,7 @@ describe('workbench project-terminal-namespace: rm intent-equals-removed propert
       for (const command of [
         'rm -rf /*',
         'rm -rf $UNSET/*',
+        'rm -rf "$UNSET"/*',
         'rm -rf //*',
         'rm -rf /./*',
         'rm -rf /../*',
