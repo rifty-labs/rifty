@@ -12,7 +12,7 @@ import {
   createOwnerVfsAuthorityComposition,
 } from '../workers/owner-vfs-authority.ts';
 import { createWorkbenchProjectVfs } from '../workers/workbench-project-vfs.ts';
-import type { ProjectDocumentInvalidation } from './errors.ts';
+import { FileConflictError, type ProjectDocumentInvalidation } from './errors.ts';
 import {
   type ProjectContentTransport,
   createProjectContentTransport,
@@ -309,5 +309,45 @@ describe('owner-applied no-op ordering', () => {
       .toEqual(['/src', '/src/main.ts']);
 
     observed.unsubscribe();
+  });
+});
+
+describe('guest file publication', () => {
+  it('reflects guest writes without losing unrelated bytes, versions, or a racing edit', async () => {
+    const h = harness();
+    const { document, content, unsubscribe } = await observeFiles(h);
+    document.replace('local');
+    const before = content.files.snapshot().entries;
+    const parent = before.find((entry) => entry.path === '/src');
+    const unrelated = `${ROOT}/src/other.ts`;
+    const write = async (path: string, text: string) => {
+      await h.vfs.mutationGuard([{ kind: 'write', path }], () => {
+        h.authority.writeFileSync(path, encoder.encode(text));
+      });
+    };
+    await write(unrelated, 'other');
+    const after = content.files.snapshot().entries;
+    expect(after.find((entry) => entry.path === '/src')?.version).not.toEqual(parent?.version);
+    expect(after.find((entry) => entry.path === '/src/main.ts')).toEqual(
+      before.find((entry) => entry.path === '/src/main.ts'),
+    );
+    await write(SOURCE, 'guest');
+    const read = await content.files.readFile('/src/main.ts');
+    expect(read.bytes).toEqual(encoder.encode('guest'));
+    expect(
+      content.files.snapshot().entries.find((entry) => entry.path === '/src/main.ts'),
+    ).toMatchObject({ version: read.version, size: 5 });
+    expect(document.snapshot()).toMatchObject({ dirty: true, bytes: encoder.encode('local') });
+    await expect(document.save()).rejects.toBeInstanceOf(FileConflictError);
+    expect(h.authority.readFileBytesSync(SOURCE)).toEqual(encoder.encode('guest'));
+    h.authority.rmSync(SOURCE, {});
+    await h.vfs.publicationBarrier();
+    expect(document.snapshot().staleReason).toBe('delete');
+    expect((await content.files.readFile('/src/other.ts')).bytes).toEqual(encoder.encode('other'));
+    expect(h.backgroundFailures).toEqual([]);
+    unsubscribe();
+    await document.close({ dirty: 'discard' });
+    await content.close();
+    await h.vfs.close();
   });
 });

@@ -5,6 +5,7 @@ import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
 import {
   type PlaygroundScm,
+  type PlaygroundScmSnapshot,
   createPlaygroundScmAdapter,
 } from '../workbench/internal/playground-scm.ts';
 import {
@@ -17,7 +18,6 @@ import {
   assertSessionToolsTsRequestScope,
   inspectOwnerPlaygroundSessionToolsFrame,
   inspectPagePlaygroundSessionToolsFrame,
-  inspectPlaygroundScmSnapshot,
   operationalHealthForScmSnapshot,
 } from '../workbench/internal/playground-session-tools-transport.ts';
 import {
@@ -60,7 +60,7 @@ export interface CreateOwnerPlaygroundSessionToolsOptions {
 }
 
 export interface OwnerPlaygroundSessionTools {
-  readonly initialScmSnapshot: ReturnType<typeof inspectPlaygroundScmSnapshot>;
+  readonly initialScmSnapshot: PlaygroundScmSnapshot;
   handle(frame: PagePlaygroundSessionToolsFrame): Promise<void>;
   close(): Promise<void>;
 }
@@ -85,7 +85,7 @@ function errorFrom(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
 }
 
-function scmSnapshotSignature(snapshot: ReturnType<typeof inspectPlaygroundScmSnapshot>): string {
+function scmSnapshotSignature(snapshot: PlaygroundScmSnapshot): string {
   return JSON.stringify([
     snapshot.branch ?? null,
     snapshot.history.map((entry) => entry.oid),
@@ -106,11 +106,15 @@ export async function createOwnerPlaygroundSessionTools(
     owner: options.owner,
     packages: options.packages,
   });
+  let scmRefreshFailure: Error | null = null;
   const scm: PlaygroundScm = await createPlaygroundScmAdapter({
     projectRoot: options.projectRoot,
     vfs: options.vfs,
     git: options.git,
     commitIdentity: options.commitIdentity,
+    onMutationRefreshFailure(error) {
+      scmRefreshFailure = errorFrom(error);
+    },
   });
   const archive = await createOwnerPlaygroundArchive({
     projectRoot: options.projectRoot,
@@ -143,13 +147,10 @@ export async function createOwnerPlaygroundSessionTools(
     ...(options.spawnTsWorker === undefined ? {} : { spawnWorker: options.spawnTsWorker }),
   });
 
-  let latestScmSnapshot = inspectPlaygroundScmSnapshot(scm.snapshot());
-  let scmRefreshFailed = false;
-  const unsubscribeScm = scm.subscribe((snapshot) => {
-    latestScmSnapshot = inspectPlaygroundScmSnapshot(snapshot);
-    scmRefreshFailed = false;
+  const initialScmSnapshot = scm.snapshot();
+  const unsubscribeScm = scm.subscribe(() => {
+    scmRefreshFailure = null;
   });
-  const initialScmSnapshot = latestScmSnapshot;
   const seenRequestIds = new Set<string>();
   let accepting = true;
   let tail: Promise<void> = Promise.resolve();
@@ -171,25 +172,11 @@ export async function createOwnerPlaygroundSessionTools(
       treeRevision: options.owner.authority.treeRevision,
     });
 
-  const publishScm = (force = true): void => {
-    const signature = scmSnapshotSignature(latestScmSnapshot);
-    if (!force && signature === publishedScmSignature) return;
-    emit({
-      type: 'workbench:playground-session-tools-scm-snapshot',
-      snapshot: latestScmSnapshot,
-    });
-    publishedScmSignature = signature;
-  };
-
   const publishOperationalHealth = (health: PlaygroundSessionToolsOperationalHealth): void => {
     emit({
       type: 'workbench:playground-session-tools-operational-health',
       health,
     });
-  };
-
-  const publishScmClassificationHealth = (): void => {
-    publishOperationalHealth(operationalHealthForScmSnapshot(latestScmSnapshot));
   };
 
   const publishDegradedScm = (error: Error): void => {
@@ -234,28 +221,29 @@ export async function createOwnerPlaygroundSessionTools(
     } catch (error) {
       // The consistent read already attempted every pending revision. Retry only on new work.
       scmDirty = null;
-      scmRefreshFailed = true;
-      return errorFrom(error);
+      scmRefreshFailure = errorFrom(error);
+      return scmRefreshFailure;
     }
   };
 
-  const settleSuccessfulRefresh = (
-    force: boolean,
-  ): ReturnType<typeof inspectPlaygroundScmSnapshot> => {
-    publishScm(force);
-    publishScmClassificationHealth();
-    return latestScmSnapshot;
+  const settleSuccessfulRefresh = (force: boolean): PlaygroundScmSnapshot => {
+    const snapshot = scm.snapshot();
+    const signature = scmSnapshotSignature(snapshot);
+    if (force || signature !== publishedScmSignature) {
+      emit({ type: 'workbench:playground-session-tools-scm-snapshot', snapshot });
+      publishedScmSignature = signature;
+    }
+    publishOperationalHealth(operationalHealthForScmSnapshot(snapshot));
+    return snapshot;
   };
 
-  const refreshScm = async (
-    force = true,
-  ): Promise<ReturnType<typeof inspectPlaygroundScmSnapshot>> => {
+  const refreshScm = async (): Promise<PlaygroundScmSnapshot | Error> => {
     const failure = await readScmConsistent(refreshInRead);
     if (failure !== null) {
       publishDegradedScm(failure);
-      throw failure;
+      return failure;
     }
-    return settleSuccessfulRefresh(force);
+    return settleSuccessfulRefresh(true);
   };
 
   const failInvariant = (error: unknown): void => {
@@ -309,7 +297,7 @@ export async function createOwnerPlaygroundSessionTools(
 
   const noteProjectRevision = (_treeRevision: number, reach: readonly string[] | null): void => {
     if (!accepting || reach?.length === 0) return;
-    const candidates = scmRefreshFailed ? 'all' : scmReach.candidates(reach);
+    const candidates = scmRefreshFailure !== null ? 'all' : scmReach.candidates(reach);
     if (candidates !== 'all' && candidates.length === 0) return;
     scmDirty =
       candidates === 'all' || scmDirty === 'all' ? 'all' : [...(scmDirty ?? []), ...candidates];
@@ -334,12 +322,19 @@ export async function createOwnerPlaygroundSessionTools(
       finalTreeRevision = options.owner.authority.treeRevision;
       return value;
     });
-    if (finalTreeRevision > priorTreeRevision) {
-      await options.recordMutation?.('scm', finalTreeRevision);
+    try {
+      if (finalTreeRevision > priorTreeRevision) {
+        await options.recordMutation?.('scm', finalTreeRevision);
+      }
+      await settleScmMutation();
+    } finally {
+      if (scmRefreshFailure !== null) {
+        // The barrier may have queued this very revision. Keep any newer work.
+        if (options.owner.authority.treeRevision === finalTreeRevision) scmDirty = null;
+        publishDegradedScm(scmRefreshFailure);
+      }
     }
-    await settleScmMutation();
-    publishScm();
-    publishScmClassificationHealth();
+    if (scmRefreshFailure === null) settleSuccessfulRefresh(true);
     return result;
   };
 
@@ -347,8 +342,11 @@ export async function createOwnerPlaygroundSessionTools(
     operation: Exclude<PlaygroundSessionToolOperation, { readonly type: 'close' }>,
   ): Promise<PlaygroundSessionToolResult> => {
     switch (operation.type) {
-      case 'scm:refresh':
-        return Object.freeze({ type: 'scm:snapshot', snapshot: await refreshScm() });
+      case 'scm:refresh': {
+        const snapshot = await refreshScm();
+        if (snapshot instanceof Error) throw snapshot;
+        return Object.freeze({ type: 'scm:snapshot', snapshot });
+      }
       case 'scm:diff':
         return Object.freeze({
           type: 'scm:diff',
@@ -383,6 +381,7 @@ export async function createOwnerPlaygroundSessionTools(
             await options.recordMutation?.('archive', options.owner.authority.treeRevision);
           }
           await options.projectVfs.publicationBarrier();
+          // A failed derived read degrades SCM. Documents still need the applied revision.
           await refreshScm();
           return Object.freeze({ type: 'archive:import', revision: revision() });
         });

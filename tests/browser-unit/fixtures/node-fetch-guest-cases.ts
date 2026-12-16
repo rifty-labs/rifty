@@ -207,6 +207,20 @@ attempt('clone-tagged-array-nested-plain', () => structuredClone(tag([tag({})]))
 attempt('clone-tagged-map', () => [...structuredClone(tag(new Map([[1, 2]])))]);
 attempt('clone-tagged-error', () => structuredClone(tag(new Error('e'))).message);
 attempt('clone-tagged-buffer', () => structuredClone(tag(new ArrayBuffer(4))).byteLength);
+attempt('clone-view-slots', () => {
+ const buffer = new ArrayBuffer(4);
+ const bytes = tag(new Uint8Array(buffer));
+ const data = tag(new DataView(buffer));
+ bytes[0] = 42;
+ bytes.extra = data.extra = marked;
+ Object.setPrototypeOf(bytes, Map.prototype);
+ Object.setPrototypeOf(data, Set.prototype);
+ const copy = structuredClone({ bytes, data }, { transfer: [buffer] });
+ return [buffer.byteLength, copy.bytes[0], copy.data.getUint8(0),
+   copy.bytes.buffer === copy.data.buffer, 'extra' in copy.bytes, 'extra' in copy.data];
+});
+attempt('clone-map-with-view-prototype', () =>
+ structuredClone(Object.setPrototypeOf(new Map([[1, marked]]), Uint8Array.prototype)));
 attempt('clone-port-transfer', () => { const { port1, port2 } = new MessageChannel(); const out = structuredClone({ port: port1 }, { transfer: [port1] }); const ok = out.port instanceof MessagePort && out.port !== port1; out.port.close(); port2.close(); return ok; });
 attempt('clone-transfer-getter', () => { const msg = { v: 1 }; return structuredClone(msg, { get transfer() { msg.v = 2; return []; } }); });
 attempt('clone-error-alias', () => { const shared = { s: 1 }; const e = new Error('x', { cause: { x: shared } }); const c = structuredClone({ e, peer: shared }); return [c.e.cause.x === c.peer, c.e.cause.x]; });

@@ -394,6 +394,7 @@ export function createProjectContentTransport(
     if (frame.frame.root !== options.projectRoot) {
       throw new VfsCommitProtocolError('Project VFS snapshot root mismatch');
     }
+    for (const entry of frame.frame.entries) toProjectPath(options.projectRoot, entry.path);
     ownerEpoch = frame.frame.ownerEpoch;
     mirror.bindOwner(ownerEpoch, options.projectRoot);
     mirror.update(frame.frame);
@@ -447,6 +448,8 @@ export function createProjectContentTransport(
         );
       }
 
+      // Admission cannot depend on whether Files currently has a subscriber.
+      for (const entry of state.frame.entries) toProjectPath(options.projectRoot, entry.path);
       const mutations = state.mutations.map((mutation) => ({
         mutation: documentMutation(options.projectRoot, mutation),
         revision: mutation.treeRevision,

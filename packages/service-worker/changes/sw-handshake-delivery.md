@@ -1,0 +1,1 @@
+- Tests only. Main-thread preview handshake tests check messages delivered through port closure, including silence for an unclaimed port. A busy event loop could previously run the 5 ms check before delivery.
