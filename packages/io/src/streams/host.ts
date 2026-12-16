@@ -44,9 +44,10 @@ type Namespace = Record<string, unknown>;
 type Core = typeof standalone.default &
   Namespace & { promises: Namespace & { pipeline: typeof pipelinePromise } };
 
-const subclasses: { ctor: { prototype: object }; base: 'Readable' | 'Transform' }[] = [];
+type StreamBase = 'Readable' | 'Duplex' | 'Transform';
+const subclasses: { ctor: { prototype: object }; base: StreamBase }[] = [];
 /** HTTP and gzip classes load before runtime-js installs the process. */
-export function streamSubclass(ctor: { prototype: object }, base: 'Readable' | 'Transform'): void {
+export function streamSubclass(ctor: { prototype: object }, base: StreamBase): void {
   subclasses.push({ ctor, base });
 }
 
