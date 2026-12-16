@@ -108,11 +108,13 @@ export function captureNodeProcessIdentity(process: object) {
   undispatchedRethrowSlot();
   const restore = captureSlots(process, 'process');
   // removeAllListeners swaps the table. Keep the captured table out of the guest's reach.
-  const events: unknown = descriptorOf(process, '_events')?.value;
-  if (events && typeof events === 'object') {
+  const table = descriptorOf(process, '_events');
+  const events: unknown = table?.value;
+  if (table && events && typeof events === 'object') {
     const copy: Record<PropertyKey, unknown> = Object.assign(Object.create(null), events);
     for (const key of ownKeys(copy)) if (Array.isArray(copy[key])) copy[key] = copy[key].slice();
-    reflectDefinePropertyPrimordial(process, '_events', { value: copy });
+    table.value = copy;
+    reflectDefinePropertyPrimordial(process, '_events', table);
   }
   const prototype = getPrototype(process);
   const chdir = descriptorOf(process, 'chdir')?.value;

@@ -152,36 +152,58 @@ for (const mode of ['command', 'runBin', 'arch', 'Error'] as const) {
   });
 }
 
-test('runBin throw after locking a global preserves the memory workspace', async ({ page }) => {
-  await page.goto('/no-coi-harness.html');
-  const result = await page.evaluate(async (root) => {
-    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-    const sandbox = await createSandbox({
-      requireCrossOriginIsolation: false,
-      skipServiceWorker: true,
-      storage: { persistence: 'ephemeral' },
-      toolchain: {
-        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-      },
-    });
-    try {
-      const binPath = '/fault/node_modules/.bin/save';
-      await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../save.cjs');\n");
-      await sandbox.fs.writeFile(
-        '/fault/save.cjs',
-        `
-        Object.defineProperty(globalThis,'locked',{value:1});
+for (const lock of ['global', 'env'] as const) {
+  test(`runBin throw after locking ${lock} preserves the memory workspace`, async ({ page }) => {
+    await page.goto('/no-coi-harness.html');
+    const result = await page.evaluate(
+      async ({ root, lock }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
+        });
+        try {
+          const binPath = '/fault/node_modules/.bin/save';
+          await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../save.cjs');\n");
+          await sandbox.fs.writeFile(
+            '/fault/save.cjs',
+            `
+        ${
+          lock === 'global'
+            ? "Object.defineProperty(globalThis,'locked',{value:1})"
+            : "Object.defineProperty(process,'env',{value:{},configurable:false,writable:false})"
+        };
         require('node:fs').writeFileSync('report','written');
         throw Error('bad config');
       `,
-      );
-      const error = await sandbox.toolchain
-        .runBin({ cwd: '/fault', binPath, args: [] })
-        .catch((e: Error) => e.message);
-      return { error, content: await sandbox.fs.readFile('/fault/report', 'utf8') };
-    } finally {
-      sandbox.dispose();
-    }
-  }, root);
-  expect(result).toEqual({ error: 'bad config', content: 'written' });
-});
+          );
+          const error = await sandbox.toolchain
+            .runBin({ cwd: '/fault', binPath, args: [] })
+            .catch((e: Error) => e.message);
+          const content = await sandbox.fs.readFile('/fault/report', 'utf8');
+          await sandbox.fs.writeFile('/fault/save.cjs', 'process.exitCode = 7');
+          const next = await sandbox.toolchain.runBin({ cwd: '/fault', binPath, args: [] });
+          return {
+            error,
+            content,
+            next,
+            after: await sandbox.fs.readFile('/fault/report', 'utf8'),
+          };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, lock },
+    );
+    expect(result).toEqual({
+      error: 'bad config',
+      content: 'written',
+      next: { exitCode: 7 },
+      after: 'written',
+    });
+  });
+}

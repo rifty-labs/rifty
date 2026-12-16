@@ -41,6 +41,7 @@ interface Row {
   residue?: string | 'frozen';
   seed?: string;
   sharedIntrinsic?: true;
+  runBinStdin?: string;
 }
 
 const rows: Row[] = [
@@ -59,6 +60,11 @@ const rows: Row[] = [
     sharedIntrinsic: true,
     change: "process.on('exit', () => { Object.prototype.value = 1; delete process._exiting });",
     read: 'console.log(process._exiting)',
+  },
+  {
+    name: 'inherited configurable cannot lock the next listener table',
+    change: 'Object.prototype.configurable = false;',
+    read: "console.log(Object.getOwnPropertyDescriptor(process, '_events').configurable)",
   },
   {
     name: 'events getter installed at exit',
@@ -110,6 +116,13 @@ const rows: Row[] = [
     change: `for (const obj of [process, process.chdir])
       Object.setPrototypeOf(obj, { guest:true, __proto__: Object.getPrototypeOf(obj) });`,
     read: 'console.log(!!process.guest, !!process.chdir.guest)',
+  },
+  {
+    name: 'stdin slot restored, host stdin stays destroyed across runBin',
+    change:
+      "process.stdin.destroy(); Object.defineProperty(process,'stdin',{value:{guest:true}, configurable:true});",
+    read: 'console.log(process.stdin.destroyed, !!process.stdin.guest)',
+    runBinStdin: 'true false\n',
   },
   {
     name: 'stdout and stderr write',
@@ -280,11 +293,14 @@ for (const row of rows) {
             },
           ]);
         }
-      } else
+      } else {
+        const stdout = mode === 'runBin' ? row.runBinStdin : undefined;
+        if (stdout) expect(stdout).not.toBe(native[1]!.stdout);
         expect(observed, label).toMatchObject([
           { ...native[0], worker },
-          { ...native[1], worker: 'retained' },
+          { ...native[1], stdout: stdout ?? native[1]!.stdout, worker: 'retained' },
         ]);
+      }
     });
   }
 }
@@ -315,44 +331,61 @@ test('COI control: graceful-fs ends with its kernel Worker', async ({ page }) =>
   }
 });
 
-test('runBin receives runtime.writeStdin on its fresh stdin', async ({ page }) => {
-  const source = `
+for (const when of ['live', 'between calls', 'before an idle bin'] as const) {
+  test(`runBin receives runtime.writeStdin: ${when}`, async ({ page }) => {
+    const source =
+      when === 'live'
+        ? `
     const hold = setInterval(() => {}, 1000);
     process.stdin.once('data', chunk => { clearInterval(hold); console.log(String(chunk)) });
     process.stdin.once('end', () => clearInterval(hold));
     console.log('accept');
+  `
+        : `
+    const timeout = setTimeout(() => console.log('timeout'), 1000);
+    process.stdin.once('data', chunk => { clearTimeout(timeout); console.log('data', String(chunk)) });
   `;
-  const native = spawnSync(process.execPath, ['-e', source], { input: 'abc', encoding: 'utf8' });
-  expect(native.stdout).toBe('accept\nabc\n');
-  await page.goto('/no-coi-harness.html');
-  const result = await page.evaluate(
-    async ({ root, source }) => {
-      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      const sandbox = await createSandbox({
-        requireCrossOriginIsolation: false,
-        skipServiceWorker: true,
-        storage: { persistence: 'ephemeral' },
-        toolchain: {
-          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
-        },
-      });
-      try {
-        const binPath = '/ss/node_modules/.bin/input';
-        await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../entry.cjs');\n");
-        await sandbox.fs.writeFile('/ss/entry.cjs', source);
-        let stdout = '';
-        sandbox.runtime.on((event: { type: string; chunk?: string }) => {
-          if (event.type !== 'stdout') return;
-          stdout += event.chunk;
-          if (event.chunk === 'accept\n') sandbox.runtime.writeStdin('abc');
+    const native = spawnSync(process.execPath, ['-e', source], { input: 'abc', encoding: 'utf8' });
+    expect(native.stdout).toBe(when === 'live' ? 'accept\nabc\n' : 'data abc\n');
+    await page.goto('/no-coi-harness.html');
+    const result = await page.evaluate(
+      async ({ root, source, when }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          skipServiceWorker: true,
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+          },
         });
-        const result = await sandbox.toolchain.runBin({ cwd: '/ss', binPath, args: [] });
-        return { ...result, stdout };
-      } finally {
-        sandbox.dispose();
-      }
-    },
-    { root: process.cwd(), source },
-  );
-  expect(result).toEqual({ exitCode: native.status, stdout: native.stdout });
-});
+        try {
+          const binPath = '/ss/node_modules/.bin/input';
+          await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../../entry.cjs');\n");
+          await sandbox.fs.writeFile(
+            '/ss/entry.cjs',
+            `if (process.argv[2] !== 'idle') { ${source} }`,
+          );
+          let stdout = '';
+          sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+            if (event.type !== 'stdout') return;
+            stdout += event.chunk;
+            if (event.chunk === 'accept\n') sandbox.runtime.writeStdin('abc');
+          });
+          if (when === 'before an idle bin') sandbox.runtime.writeStdin('abc');
+          if (when !== 'live') {
+            const idle = await sandbox.toolchain.runBin({ cwd: '/ss', binPath, args: ['idle'] });
+            if (idle.exitCode !== 0) throw Error('idle bin failed');
+          }
+          if (when === 'between calls') sandbox.runtime.writeStdin('abc');
+          const result = await sandbox.toolchain.runBin({ cwd: '/ss', binPath, args: [] });
+          return { ...result, stdout };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root: process.cwd(), source, when },
+    );
+    expect(result).toEqual({ exitCode: native.status, stdout: native.stdout });
+  });
+}

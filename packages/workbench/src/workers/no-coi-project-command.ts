@@ -118,12 +118,6 @@ export async function runNoCoiProjectCommand(
     const previousSink = setDefaultProcessOutputSink((fd, bytes) =>
       (fd === 1 ? ctx.stdout : ctx.stderr).write(bytes),
     );
-    riftyProcess.env = { ...ctx.env };
-    riftyProcess.argv = [...argv];
-    riftyProcess.execArgv = [...execArgv];
-    // ADR-0445: each invocation starts with an unset exitCode, not exiting.
-    resetNodeProcessExit(riftyProcess);
-    setProcessCwd(ctx.cwd);
     let executionError: unknown;
     let executionFailed = false;
     const abort = () => {
@@ -136,6 +130,12 @@ export async function runNoCoiProjectCommand(
     };
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
+      riftyProcess.env = { ...ctx.env };
+      riftyProcess.argv = [...argv];
+      riftyProcess.execArgv = [...execArgv];
+      // ADR-0445: each invocation starts with an unset exitCode, not exiting.
+      resetNodeProcessExit(riftyProcess);
+      setProcessCwd(ctx.cwd);
       try {
         // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
         // first): ended at its drain, the evaluation could resume in a later run.

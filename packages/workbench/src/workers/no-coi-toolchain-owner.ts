@@ -201,16 +201,20 @@ async function runInstalledBin(
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   await prepareSavedToolchain(input.cwd);
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
-  const detachInput = openCommandStdio('host');
-  riftyProcess.env = { ...riftyProcess.env };
-  riftyProcess.execArgv = [];
-  riftyProcess.argv = ['node', input.binPath, ...input.args];
-  // ADR-0445: a reused in-process process starts unset and not exiting.
-  resetNodeProcessExit(riftyProcess);
-  setProcessCwd(input.cwd);
-  const invocation = openNoCoiInvocationScope();
+  let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
   let exitCode = 0;
   try {
+    openCommandStdio('host');
+    // A failed bin can leave env or execArgv locked. As on main, the next bin
+    // can still run with those values and flush before retirement.
+    if (Object.getOwnPropertyDescriptor(riftyProcess, 'env')?.writable)
+      riftyProcess.env = { ...riftyProcess.env };
+    if (Object.getOwnPropertyDescriptor(riftyProcess, 'execArgv')?.writable)
+      riftyProcess.execArgv = [];
+    riftyProcess.argv = ['node', input.binPath, ...input.args];
+    resetNodeProcessExit(riftyProcess);
+    setProcessCwd(input.cwd);
+    invocation = openNoCoiInvocationScope();
     // ADR-0594 §7: this realm keeps main's sequential drain (the entry's evaluation first).
     await runNodeEntry({
       vfs: syncMirror(),
@@ -222,6 +226,7 @@ async function runInstalledBin(
     // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
     exitNodeProcessNaturally(riftyProcess);
   } catch (error) {
+    if (!invocation) throw error;
     const pendingRejection = takeUnhandledRejection();
     const failure = pendingRejection === null ? error : pendingRejection.reason;
     // A runtime fatal exit keeps its error as `cause` (ADR-0445): a declared gap
@@ -233,9 +238,8 @@ async function runInstalledBin(
     exitCode = signalled;
   } finally {
     try {
-      invocation.end();
+      invocation?.end();
     } finally {
-      detachInput?.();
       const restored = restoreIdentity();
       // Only a lost ADR-0601 identity discards a failed run's live mirror.
       mustTerminate = restored.identityLost;

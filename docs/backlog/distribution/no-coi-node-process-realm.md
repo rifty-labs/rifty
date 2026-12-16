@@ -24,8 +24,11 @@ are per invocation. The `-e`/`-p`
 `[eval]` bindings are restored at invocation end (PR #408), not by a fresh realm.
 
 2026-12-16 (`no-coi-process-state.spec.ts`): each invocation restores own
-`process` descriptors, its prototype and `process.chdir`'s prototype. Stdio
-is fresh. Other nested objects can still carry state. A loss here or a changed
+`process` descriptors, its prototype and `process.chdir`'s prototype. Fresh
+stdout/stderr and project-command stdin. In a retained Worker `runBin`
+keeps the host input stream across calls. Even after the slot is restored,
+ending or destroying that stream persists. Other nested objects can carry
+state too. A loss here or a changed
 or added non-configurable own global (string or symbol) replaces the Worker
 after a successful flush. A failed flush or a `runBin` throw before flush
 keeps the unsaved files and the realm for these new cases. The next command
@@ -34,6 +37,10 @@ ADR-0581 and ADR-0601 losses still retire.
 A file locking `__dirname` no longer breaks the next command's eval.
 A shared `Object.prototype.value` still breaks the next CommonJS namespace
 getter after the entry prints (`module-loader/interop.ts`, as on main).
+
+As on main, an async exit listener with three consecutive `await 0`s can
+change `process.cwd` and lock a global after restoration. The next command
+observes both (`runtime-js/node-eval-work-queued-at-exit-runs`).
 
 Within one command, a later `node` still sees locked properties and builtin
 patches. A frozen process blocks stdin setup. A locked `__dirname` can still

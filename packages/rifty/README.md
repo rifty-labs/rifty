@@ -319,8 +319,13 @@ await project.fs.rm('src/message.txt');
 `project` is immutable configuration. Each run gets fresh Shell cwd/env: the
 given `env` exactly, or without one the login env (`HOME=/home/rifty`,
 `USER=rifty`, `SHELL=/bin/sh`, `PATH=/usr/local/bin:/usr/bin:/bin`); cd
-changes subsequent segments of that call. Files persist. Each `node` and `runBin` gets fresh
-stdio and restores own `process` properties on exit. A property that cannot
+changes subsequent segments of that call. Files persist. Each `node` and
+`runBin` gets fresh stdout and stderr and restores own `process` properties
+on exit. Project commands get fresh stdin. In a retained Worker, `runBin`
+keeps the host stream fed by `runtime.writeStdin`. Replacing `process.stdin`
+lasts one invocation. Ending or destroying that stream affects later bins.
+
+A property that cannot
 be restored or a new or changed non-configurable global replaces the Worker
 after a successful flush. For example, loading `graceful-fs` directly or via
 ExcelJS installs a non-configurable queue. Subscribers to `sandbox.runtime.on`
