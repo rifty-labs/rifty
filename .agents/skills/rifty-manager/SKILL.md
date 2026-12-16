@@ -46,9 +46,13 @@ gets: judge the product, not the records. Look often, keep your context small.
 
 ## The user
 
-Comes back hours later for a report, reads no thread.
+Comes back hours later and reads only the report you write then. What you write in between
+buries the one thing that waits on them.
 
-- Between visits: only what waits on them or cannot be undone. Anything else, one line at most.
+- A wake (a thread's message, CI, the queue) is work, not a visit: act, put it in the log, end
+  the turn on a few words.
+- Between visits one line goes to them, and only for what waits on them or cannot be undone.
+  Progress, findings, merges and tables keep until the visit.
 - On a visit: their question first. No question: the report, in this order:
   - `❓` what waits on them
   - `⚠️` problems, yours included
