@@ -3,6 +3,7 @@ import {
   type ProcessLifecycleCase,
   exitingFlagCases,
   lifecycleRows,
+  poolExitCases,
   processLifecycleCases,
   roundFourCases,
   runLifecycleOracle,
@@ -148,6 +149,7 @@ const DELETED_TICK = 'exiting-deleted-tick';
 const commandCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
   ...roundFourCases,
+  ...poolExitCases,
   program(
     'zlib-immediate-exit',
     "require('zlib').gzip('hello', () => console.log('L|late')); setImmediate(() => process.exit(0));",
