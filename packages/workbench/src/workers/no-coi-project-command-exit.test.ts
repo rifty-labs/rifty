@@ -195,10 +195,6 @@ describe('no-COI zlib termination faults', () => {
     ["z.gzip('hello', () => process.exit(0))", 0],
     ["z.gunzip('bad', () => process.exit(2))", 2],
     ["z.gzip('hello', () => console.log('late')); process.exit(3)", 3],
-    [
-      "z.gzip('hello', () => console.log('late')); require('timers').setImmediate(() => process.exit(0))",
-      0,
-    ],
   ] as const)('settles and releases the worker on %s', async (code, exitCode) => {
     const { run } = fixture({
       '/project/stop.cjs': `const z = require('node:zlib'); ${code}`,

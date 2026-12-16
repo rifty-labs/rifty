@@ -69,6 +69,16 @@ export function bytesOf(view: ArrayBufferView, start = 0, length?: number): Uint
   return new U8(buffer, offset + start, n);
 }
 
+/** The native binding sees the backing store even for an empty range. A detached store throws. */
+export function nativeViewBytes(view: ArrayBufferView): Uint8Array {
+  const typed = read(taTag, view) !== undefined;
+  return new U8(
+    read(typed ? taBuffer : dvBuffer, view) as ArrayBuffer,
+    read(typed ? taByteOffset : dvByteOffset, view) as number,
+    read(typed ? taByteLength : dvByteLength, view) as number,
+  );
+}
+
 /** Node's `new Uint8Array(view.buffer, view.byteOffset, view.byteLength)` (fs/promises, streams). */
 export function jsViewBytes(view: ArrayBufferView): Uint8Array {
   return new U8(view.buffer, view.byteOffset, view.byteLength);

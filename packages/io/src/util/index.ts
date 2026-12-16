@@ -16,4 +16,5 @@ export {
   isAnyArrayBuffer as viewIsAnyArrayBuffer,
   isView,
   jsViewBytes,
+  nativeViewBytes,
 } from './view-bytes.ts';

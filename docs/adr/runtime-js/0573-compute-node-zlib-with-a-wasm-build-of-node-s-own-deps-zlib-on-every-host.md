@@ -202,9 +202,11 @@ own `lib/zlib.js` also runs on each engine via a swapped `binding.Zlib`.
   bundles byte-identical to before. §6's `FinalizationRegistry` is the handle's
   (`tests/zlib-engine/dropped-handles.test.ts`). Unit 2's decision log: the git history of its
   backlog item `runtime-js/zlib-engine` (deleted on delivery).
-- 2026-12-16 — browser hosts use the root core's `lib/zlib.js` and one binding per realm. The same-realm
-  child has a separate stream core but shares zlib and its root Transform (compat `zlib.md`). Work runs
-  in an immediate, completion in the I/O queue, held through the stream tick (ADR-0594).
+- 2026-12-16 — browser hosts bind `lib/zlib.js` per process on one lazy wasm heap per realm. Root work
+  runs in an immediate, completion in the I/O queue, held through the stream tick (ADR-0594).
+  Same-realm children own both turns on their immediate queue. Exit cancels pending turns.
+  If `params()` races a write (including from `finish`), run the submitted work first. Otherwise
+  a parameter change can write a block that the queued write overwrites.
   A separate engine chunk measured 97024 B min / 40243 B gzip. Loading it on demand would make the
   first sync operation wait on an import promise. Inline bytes preserve synchronous calls. Undici's
   boot-time require does no wasm work. Chromium 148 used 393216 B at 10 and 1000 sequential deflates.

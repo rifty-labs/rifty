@@ -1,0 +1,1 @@
+- Zlib handles hide wasm state and expose Node’s own keys and prototype members. A parameter change during finish can no longer overwrite the final deflate block.

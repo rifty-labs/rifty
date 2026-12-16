@@ -11,7 +11,15 @@ export type { ScheduleWork, ZlibBinding } from './handle';
 /** The isolate guest's URL engine inflates ada.wasm with zlib.wasm (ADR-0590). */
 export { decodeBase64, zlibModule } from './wasm-bytes';
 
+// Each process has its own handle class and queues. Only the wasm heap is per realm.
+const enqueue = queueMicrotask;
+let engine: ZlibEngine | undefined;
+function sharedEngine() {
+  engine ??= new ZlibEngine(zlibModule);
+  return engine;
+}
+
 /** An async write's turns (Node: the thread pool, then the loop): `schedule` its work, `complete` its callback. */
 export function createNodeZlibBinding(schedule: ScheduleWork, complete: ScheduleWork): ZlibBinding {
-  return createZlibBinding(() => new ZlibEngine(zlibModule), schedule, complete);
+  return createZlibBinding(sharedEngine, schedule, complete, enqueue);
 }

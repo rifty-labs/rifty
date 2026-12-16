@@ -35,6 +35,11 @@ export const ROOTS = [
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
   [
+    'packages/runtime-js/src/builtins/zlib.ts',
+    2,
+    'Release the host reference after the stream tick even on exit. No guest callback.',
+  ],
+  [
     'packages/io/src/events/bindings.ts',
     4,
     'Node’s `task_queues.queueMicrotask` handed to its generated source; its `nextTick` with no registered `process`',

@@ -1,1 +1,1 @@
-- Browser zlib streams inherit the realm’s Node Transform and use its backpressure and teardown.
+- Browser zlib streams inherit the process’s Node Transform and use its backpressure and teardown.

@@ -228,7 +228,7 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on the realm's Node stream core. One wasm instance of Node's `deps/zlib` compiles on first use (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
+      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. One shared wasm instance of Node's `deps/zlib` compiles on first use (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
     rows: [
       [
         '`gzip` / `gunzip`, `deflate` / `inflate`, `deflateRaw` / `inflateRaw`, `unzip`',
@@ -259,17 +259,12 @@ const matrices = [
       [
         'Async work',
         '⚠️',
-        'Work holds the event loop through completion. Each chunk runs on the guest thread and completes in the next I/O turn. Long chunks block the realm and concurrent calls can finish in a different order from Node’s thread pool.',
+        'Work holds the event loop through completion. Each chunk runs on the guest thread and completes in the next I/O turn. Long chunks block the realm and concurrent calls can finish in a different order from Node’s thread pool. If `params()` races a queued write, the write runs first.',
       ],
       [
         'Caller buffers (ADR-0573 §1)',
         '⚠️',
         'Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts.',
-      ],
-      [
-        'Same-realm child',
-        '⚠️',
-        'A child with its own `stream` module shares the root `zlib` module. Its zlib streams inherit the root Transform, so `instanceof require("stream").Transform` is false in that child.',
       ],
       [
         'Brotli and zstd',

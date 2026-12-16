@@ -4,7 +4,13 @@
  * handle (`handle.ts`), over zlib.wasm (ADR-0573). Node's `CHECK`s and `UNREACHABLE`s abort the
  * process; here they throw.
  */
+import { nativeViewBytes } from '@riftydev/io/internal';
 import { WasmMemoryError, ZS, Z_STREAM_SIZE, type ZlibEngine } from './engine';
+
+const { Error, TypeError, Uint8Array } = globalThis;
+const { apply } = Reflect;
+const { max } = Math;
+const { set, fill } = Uint8Array.prototype;
 
 const [Z_NO_FLUSH, Z_PARTIAL_FLUSH, Z_SYNC_FLUSH, Z_FULL_FLUSH, Z_FINISH, Z_BLOCK] = [
   0, 1, 2, 3, 4, 5,
@@ -89,7 +95,7 @@ export const i32 = (v: unknown): number => +(v as number) | 0;
 export function nodeBytes(view: ArrayBufferView): { bytes: Uint8Array; detached: boolean } {
   try {
     return {
-      bytes: new Uint8Array(view.buffer, view.byteOffset, view.byteLength),
+      bytes: nativeViewBytes(view),
       detached: false,
     };
   } catch (e) {
@@ -113,7 +119,7 @@ export function windowOf(view: ArrayBufferView, off: number, len: number, what: 
   const { bytes, detached } = nodeBytes(view);
   if (detached && off + len > 0) return null;
   check(off + len <= bytes.byteLength, `${what} out of bounds`);
-  return bytes.subarray(off, off + len);
+  return new Uint8Array(bytes.buffer, bytes.byteOffset + off, len);
 }
 
 /** ZlibContext over one engine; `strm` is the z_stream's wasm address once Init ran. */
@@ -172,7 +178,7 @@ export class ZlibContext {
       check(windowBits >= 8 && windowBits <= 15, 'invalid windowBits');
     check(level >= -1 && level <= 9, 'invalid compression level');
     check(memLevel >= 1 && memLevel <= 9, 'invalid memlevel');
-    check([0, 1, 2, 3, 4].includes(strategy), 'invalid strategy');
+    check(strategy <= 4, 'invalid strategy');
     this.level = level;
     this.windowBits = windowBits;
     this.memLevel = memLevel;
@@ -241,7 +247,7 @@ export class ZlibContext {
   private stream(): number {
     if (this.strm === 0) {
       this.strm = this.engine.malloc(Z_STREAM_SIZE);
-      this.engine.heap().fill(0, this.strm, this.strm + Z_STREAM_SIZE);
+      apply(fill, this.engine.heap(this.strm, Z_STREAM_SIZE), [0]);
     }
     return this.strm;
   }
@@ -283,7 +289,7 @@ export class ZlibContext {
     if (view === null || to <= from) return;
     // A view whose ArrayBuffer was transferred away reads as empty: nothing is copied (declared).
     if (view.byteLength >= cursor + (to - from))
-      view.set(this.engine.heap().subarray(from, to), cursor);
+      apply(set, view, [this.engine.heap(from, to - from), cursor]);
     this.out.cursor += to - from;
   }
 
@@ -300,7 +306,7 @@ export class ZlibContext {
     this.stream();
     const e = this.engine;
     // `out`'s length and null-ness are the call's: a view moved away since gets no bytes (declared).
-    const outPtr = out.isNull ? 0 : e.malloc(Math.max(out.length, 1));
+    const outPtr = out.isNull ? 0 : e.malloc(max(out.length, 1));
     try {
       this.out = { view: out.isNull ? null : out.view, cursor: 0 };
       e.setU32(this.strm + ZS.nextIn, inPtr);
@@ -444,8 +450,7 @@ export class ZlibContext {
     if (this.mode === DEFLATE || this.mode === DEFLATERAW) {
       // deflateParams may deflate(Z_BLOCK) into next_out: Node's points into the last `out`.
       const e = this.engine;
-      const room =
-        this.out.view === null ? 0 : e.malloc(Math.max(e.u32(this.strm + ZS.availOut), 1));
+      const room = this.out.view === null ? 0 : e.malloc(max(e.u32(this.strm + ZS.availOut), 1));
       try {
         e.setU32(this.strm + ZS.nextOut, room);
         this.err = e.x.deflateParams(this.strm, level, strategy);

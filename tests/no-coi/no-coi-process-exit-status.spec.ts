@@ -149,6 +149,10 @@ const commandCases: readonly ProcessLifecycleCase[] = [
   ...exitingFlagCases.filter((testCase) => testCase.name !== DELETED_TICK),
   ...roundFourCases,
   program(
+    'zlib-immediate-exit',
+    "require('zlib').gzip('hello', () => console.log('L|late')); setImmediate(() => process.exit(0));",
+  ),
+  program(
     'zlib-callback-throw',
     "require('zlib').gzip('hello', () => { throw Error('cb-boom'); })",
     'cb-boom',

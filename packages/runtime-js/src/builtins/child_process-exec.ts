@@ -56,6 +56,7 @@ import timersModule, {
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
 import workerThreadsModule, { Worker, createWorkerThreadsModule } from './worker_threads.ts';
+import zlibModule from './zlib.ts';
 
 export interface ExecScriptArgs {
   parent: SameRealmParent;
@@ -495,7 +496,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessIdentity(childProcess);
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
-    const { stream, fs } = withChildProcess(() => processStreams(childProcess, invokeGuest));
+    const { stream, fs, loadZlib } = withChildProcess(() =>
+      processStreams(childProcess, invokeGuest),
+    );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
     captureProcessStdio(childProcess);
     const release = (identity: object) => {
@@ -552,6 +555,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
         ['node:stream', stream],
+        ['node:zlib', zlibModule(loadZlib, localSetImmediate)],
         ['node:stream/promises', stream.promises],
         ['node:fs', fs],
         ['node:fs/promises', fs.promises as Record<string, unknown>],

@@ -16,7 +16,7 @@ so Node's `lib/zlib.js` comes to rifty only on a `Transform` equal to Node's on 
 3. `runtime-js/zlib-node-lib-port` — **Node's `lib/zlib.js` whole + `crc32` + the engine entering the
    bundles**. Isolate half delivered (PR t3/zlib-isolate): `zlib-diff` state 0/45, load 0/1 in the
    isolate; real programs = Node (`packages/isolate-host/tests/zlib-programs.test.ts`). Browser half
-   delivered (t3/browser-zlib): Workbench and no-COI SDK equal Node on 45 state, 1 load and 8 memory
+   delivered (t3/browser-zlib): Workbench and no-COI SDK equal Node on 46 state, 1 load and 8 memory
    rows. Two input-mutation differences per ADR-0573 §1. Lazy compilation and handle release pinned
    in `tests/browser-unit/zlib-engine.spec.ts`. → I1–I5.
 4. No extra load unit. The paused 5 MB deflate and carrier match Node on all hosts.

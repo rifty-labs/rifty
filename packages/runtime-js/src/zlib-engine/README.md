@@ -1,7 +1,7 @@
 # zlib-engine (ADR-0573)
 
 Node v24.16.0's `deps/zlib` as `zlib.wasm` and a port of Node's native zlib handle over it.
-Browser `builtins/zlib.ts` and isolate `node-streams.ts` each bind it to the realm's stream core.
+Browser `builtins/zlib.ts` and isolate `node-streams.ts` bind it to each process’s stream core.
 The isolate URL engine also uses its compiled module (ADR-0590). See `zlib-engine-host-bindings-only`.
 `./zlib-engine` is a source-only subpath, dropped from the published `exports`.
 

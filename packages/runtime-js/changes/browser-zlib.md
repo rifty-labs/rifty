@@ -1,1 +1,1 @@
-- Browser `node:zlib` runs Node’s deflate family, including sync calls, streams, auto-detecting Unzip and CRC-32, on a lazily compiled wasm engine.
+- Browser `node:zlib` runs Node’s deflate family, including sync calls, streams, auto-detecting Unzip and CRC-32, on one lazy wasm engine per realm. Same-realm children own their zlib streams and callbacks. Removed the obsolete constants copy from `./internal`.

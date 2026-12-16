@@ -154,7 +154,6 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('cluster', () => cluster);
   runtimeJsBuiltinsRegistered = true;
   const root = installRootStreams(publicNodeProcess());
-  // Same-realm children share the realm's zlib classes, even on first require.
   registerBuiltin('zlib', () => zlibModule(root.loadZlib));
 }
 
