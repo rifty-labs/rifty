@@ -146,7 +146,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
     'g-class-chain': {
       outcome: {
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
       },
       rows: {
         'crypto.Hash: chain': 'runtime-js/crypto-hash-not-transform',
@@ -160,8 +160,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
         'http.ServerResponse: chain': 'net/http-objects-stream-lifecycle',
         'http.ServerResponse: construct': 'net/http-objects-stream-lifecycle',
-        'net.Socket: chain': 'net/net-socket-not-a-duplex',
-        'net.Socket: construct': 'net/net-socket-not-a-duplex',
         'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
         'zlib.Deflate: chain':
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
@@ -177,19 +175,23 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           "runtime-js/zlib-node-lib-port (Node's lib/zlib.js: the other zlib classes, backpressure)",
       },
     },
+    'g-net-server': {
+      outcome: {
+        stdout:
+          'connection socket: request bytes, reply with end(data), finished: socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true, first chunk Buffer:false, request line "GET /x HTTP/1.1", finish, end, finished cb args=0, close\nconnection socket: request bytes, reply with end(data), finished: client => 200 hi\nconnection socket: destroy(err): socket => error Error:nboom, close destroyed=true\nconnection socket: destroy(err): client => error ECONNRESET\nnew net.Socket(): socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true destroyed=false\nserver.close(): cb => args=0\ntail => done\n',
+      },
+      rows: {
+        'connection socket: request bytes, reply with end(data), finished: socket':
+          'net/net-framed-socket-sync-data-write-dropped',
+      },
+    },
     'g-http-upgrade': {
       outcome: {
         stdout:
-          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:false Readable:false Writable:false isReadable:false isWritable:false, finished accepted, finished args=0, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:false Readable:false Writable:false isReadable:false isWritable:false, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => (none)\nserver.close(): cb => args=0\ntail => done\n',
+          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, end bytes=81026869, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, end, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => end\nserver.close(): cb => args=0\ntail => done\n',
       },
       rows: {
-        'client socket.destroy(err) after the handshake: server':
-          'net/http-objects-stream-lifecycle',
-        'handshake + frame through Readable.pipe(socket): client':
-          'net/http-objects-stream-lifecycle',
         'handshake + frame through Readable.pipe(socket): server':
-          'net/http-objects-stream-lifecycle',
-        'server socket.destroy(err) after the handshake: client':
           'net/http-objects-stream-lifecycle',
       },
     },
@@ -913,24 +915,19 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'server req: chain, finished: chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nserver req: chain, finished: events => end, close, finished cb args=0\nserver req: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:false isWritable:false\nserver req.socket: chain, finished: events => finished threw ERR_INVALID_ARG_TYPE\nserver req.socket: chain, finished: client => 200 ok chunks string\nserver res: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nserver res: chain, finished: events => finish, close, finished cb args=0\nserver res: chain, finished: client => 200 ok chunks string\nReadable.from(req): values => "posted" chunks Buffer\nReadable.from(req): client => 200 read chunks string\ncompose(res): compose => error ERR_STREAM_WRITE_AFTER_END, close\ncompose(res): client => error ECONNRESET\nReadable.from(res) on the server: from => threw ERR_INVALID_ARG_TYPE\nReadable.from(res) on the server: client => 200 ok chunks string\npipeline(Readable.from, res): cb => args=2 undefined undefined\npipeline(Readable.from, res): client => 200 abc chunks string\npipeline(Readable.from, res): order => cb < client end\nReadable.pipe(res): res => finish, close\nReadable.pipe(res): client => 200 xy chunks string\npipeline(req, sink) of a small POST body: cb => args=2 undefined undefined body="hello" chunks Buffer\npipeline(req, sink) of a small POST body: client => 200 got chunks string\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: held => sink holds <=256 KiB: true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced => >=1: true, <1000: true, count 13\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb => args=2 undefined undefined bytes=16384000 same=true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: client => 200 got\nClientRequest: chain, pipeline(Readable.from, req), finished(req): chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nClientRequest: chain, pipeline(Readable.from, req), finished(req): req => finish, finished cb args=0, pipeline cb args=2 undefined undefined, close\nClientRequest: chain, pipeline(Readable.from, req), finished(req): server body => "pq" chunks string\nClientRequest: chain, pipeline(Readable.from, req), finished(req): client => 200 echo\nClientRequest.destroy(err) before end(): req => destroyed=true, error Error:cboom, close\nclient res: chain, finished, pipeline(res, sink): chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nclient res: chain, finished, pipeline(res, sink): res => end, close, finished cb args=0, pipeline cb args=2 undefined undefined\nclient res: chain, finished, pipeline(res, sink): body => "body!" chunks Buffer\nclient res.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:false isWritable:false\nclient res.socket: chain, finished: socket => finished threw ERR_INVALID_ARG_TYPE\nReadable.from(client res): values => "v1v2" chunks Buffer\nclient res.destroy() mid-body: client res => data first, close destroyed=true\nclient res.destroy() mid-body: server res => close writableFinished=false\nReadable.pipe(res) of an unread response, then read: paused => 1<=reads<=700 true\nReadable.pipe(res) of an unread response, then read: reads => count 12\nReadable.pipe(res) of an unread response, then read: read => bytes=16384000 of 16384000 same=true\nnew Readable().wrap(client res): values => "w1w2" chunks Buffer\nstream/consumers text(req), for await over client res: text => "consumed"\nstream/consumers text(req), for await over client res: for await => "f1f2" chunks Buffer\nserver.close(): cb => args=0\nlate: client res.socket: chain, finished: socket => close\ntail => done\n',
+          'server req: chain, finished: chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nserver req: chain, finished: events => end, close, finished cb args=0\nserver req: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: chain => Stream:true Readable:true Writable:true isReadable:true isWritable:true\nserver req.socket: chain, finished: events => (none)\nserver req.socket: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: TIMEOUT => 3000 ms, no finished cb\nserver res: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nserver res: chain, finished: events => finish, close, finished cb args=0\nserver res: chain, finished: client => 200 ok chunks string\nReadable.from(req): values => "posted" chunks Buffer\nReadable.from(req): client => 200 read chunks string\ncompose(res): compose => error ERR_STREAM_WRITE_AFTER_END, close\ncompose(res): client => error ECONNRESET\nReadable.from(res) on the server: from => threw ERR_INVALID_ARG_TYPE\nReadable.from(res) on the server: client => 200 ok chunks string\npipeline(Readable.from, res): cb => args=2 undefined undefined\npipeline(Readable.from, res): client => 200 abc chunks string\npipeline(Readable.from, res): order => cb < client end\nReadable.pipe(res): res => finish, close\nReadable.pipe(res): client => 200 xy chunks string\npipeline(req, sink) of a small POST body: cb => args=2 undefined undefined body="hello" chunks Buffer\npipeline(req, sink) of a small POST body: client => 200 got chunks string\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: held => sink holds <=256 KiB: true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced => >=1: true, <1000: true, count 13\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb => args=2 undefined undefined bytes=16384000 same=true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: client => 200 got\nClientRequest: chain, pipeline(Readable.from, req), finished(req): chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nClientRequest: chain, pipeline(Readable.from, req), finished(req): req => finish, pipeline cb args=2 undefined undefined, close, finished cb args=0\nClientRequest: chain, pipeline(Readable.from, req), finished(req): server body => "pq" chunks string\nClientRequest: chain, pipeline(Readable.from, req), finished(req): client => 200 echo\nClientRequest.destroy(err) before end(): req => destroyed=true, error Error:cboom, close\nclient res: chain, finished, pipeline(res, sink): chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nclient res: chain, finished, pipeline(res, sink): res => end, close, finished cb args=0, pipeline cb args=2 undefined undefined\nclient res: chain, finished, pipeline(res, sink): body => "body!" chunks Buffer\nclient res.socket: chain, finished: chain => Stream:true Readable:true Writable:true isReadable:true isWritable:true\nclient res.socket: chain, finished: socket => close, finished cb args=1 ERR_STREAM_PREMATURE_CLOSE\nReadable.from(client res): values => "v1v2" chunks Buffer\nclient res.destroy() mid-body: client res => data first, close destroyed=true\nclient res.destroy() mid-body: server res => close writableFinished=false\nReadable.pipe(res) of an unread response, then read: paused => 1<=reads<=700 true\nReadable.pipe(res) of an unread response, then read: reads => count 12\nReadable.pipe(res) of an unread response, then read: read => bytes=16384000 of 16384000 same=true\nnew Readable().wrap(client res): values => "w1w2" chunks Buffer\nstream/consumers text(req), for await over client res: text => "consumed"\nstream/consumers text(req), for await over client res: for await => "f1f2" chunks Buffer\nserver.close(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
       },
       rows: {
         'ClientRequest: chain, pipeline(Readable.from, req), finished(req): chain':
           'net/http-objects-stream-lifecycle',
-        'ClientRequest: chain, pipeline(Readable.from, req), finished(req): req':
-          'net/http-objects-stream-lifecycle',
         'Readable.pipe(res) of an unread response, then read: reads':
           "declared: how much the kernel's socket buffers take in Node is the machine's (the row's band)",
-        'client res.socket: chain, finished: chain': 'net/http-objects-stream-lifecycle',
-        'client res.socket: chain, finished: socket': 'net/http-objects-stream-lifecycle',
-        'late: client res.socket: chain, finished: socket': 'net/http-objects-stream-lifecycle',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
         'pipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced':
           "declared: how much the kernel's socket buffers take in Node is the machine's (the row's band)",
-        'server req.socket: chain, finished: chain': 'net/http-objects-stream-lifecycle',
+        'server req.socket: chain, finished: TIMEOUT': 'net/http-objects-stream-lifecycle',
         'server req.socket: chain, finished: events': 'net/http-objects-stream-lifecycle',
         'server res: chain, finished: chain': 'net/http-objects-stream-lifecycle',
       },
@@ -952,18 +949,12 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:false Readable:false Writable:false isReadable:false isWritable:false, finished accepted, finished args=0, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:false Readable:false Writable:false isReadable:false isWritable:false, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => (none)\nserver.close(): cb => args=0\ntail => done\n',
+          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, end bytes=81026869, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, end, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => end\nserver.close(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
       },
       rows: {
-        'client socket.destroy(err) after the handshake: server':
-          'net/http-objects-stream-lifecycle',
-        'handshake + frame through Readable.pipe(socket): client':
-          'net/http-objects-stream-lifecycle',
         'handshake + frame through Readable.pipe(socket): server':
-          'net/http-objects-stream-lifecycle',
-        'server socket.destroy(err) after the handshake: client':
           'net/http-objects-stream-lifecycle',
       },
     },
@@ -971,27 +962,15 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'connection socket: request bytes, reply with end(data), finished: socket => Stream:false Readable:false Writable:false Duplex:false isReadable:null isWritable:null, first chunk Buffer:false, request line "GET /x HTTP/1.1", end, finished cb args=0\nconnection socket: request bytes, reply with end(data), finished: client => (none)\nconnection socket: request bytes, reply with end(data), finished: TIMEOUT => 3000 ms, no socket close, client\nconnection socket: destroy(err): socket => close destroyed=undefined\nconnection socket: destroy(err): client => (none)\nconnection socket: destroy(err): TIMEOUT => 3000 ms, no client\nnew net.Socket(): socket => Stream:false Readable:false Writable:false Duplex:false isReadable:null isWritable:null destroyed=undefined\nserver.close(): cb => args=0\ntail => done\n',
+          'connection socket: request bytes, reply with end(data), finished: socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true, first chunk Buffer:true, request line "GET /x HTTP/1.1", finish, end, finished cb args=0, close\nconnection socket: request bytes, reply with end(data), finished: client => 200 hi\nconnection socket: destroy(err): socket => error Error:nboom, close destroyed=true\nconnection socket: destroy(err): client => error ECONNRESET\nnew net.Socket(): socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true destroyed=false\nserver.close(): cb => args=0\ntail => done\n',
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
       },
       rows: {
-        'connection socket: destroy(err): TIMEOUT': 'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: destroy(err): client': 'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: destroy(err): socket': 'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: request bytes, reply with end(data), finished: TIMEOUT':
-          'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: request bytes, reply with end(data), finished: client':
-          'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: request bytes, reply with end(data), finished: socket':
-          'net/net-framed-socket-sync-data-write-dropped',
-        'new net.Socket(): socket': 'net/net-framed-socket-sync-data-write-dropped',
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'stderr: order':
-          'follows the owned row keys of this program (rows added, missing or moved)',
+        'stderr: order': 'net/net-socket-not-a-duplex',
         'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
-          'net/net-framed-socket-sync-data-write-dropped',
+          'net/net-socket-not-a-duplex',
       },
     },
     'g-process-stdio': {
@@ -1013,7 +992,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
@@ -1030,8 +1009,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
         'http.ServerResponse: chain': 'net/http-objects-stream-lifecycle',
         'http.ServerResponse: construct': 'net/http-objects-stream-lifecycle',
-        'net.Socket: chain': 'net/net-socket-not-a-duplex',
-        'net.Socket: construct': 'net/net-socket-not-a-duplex',
         'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
         'stderr: order':
           'follows the owned row keys of this program (rows added, missing or moved)',
@@ -1168,28 +1145,26 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'server req: chain, finished: chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nserver req: chain, finished: events => end, close, finished cb args=0\nserver req: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:false isWritable:false\nserver req.socket: chain, finished: events => finished threw ERR_INVALID_ARG_TYPE\nserver req.socket: chain, finished: client => 200 ok chunks string\nserver res: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nserver res: chain, finished: events => finish, close, finished cb args=0\nserver res: chain, finished: client => 200 ok chunks string\nReadable.from(req): values => "posted" chunks Buffer\nReadable.from(req): client => 200 read chunks string\ncompose(res): compose => error ERR_STREAM_WRITE_AFTER_END, close\ncompose(res): client => error ECONNRESET\nReadable.from(res) on the server: from => threw ERR_INVALID_ARG_TYPE\nReadable.from(res) on the server: client => 200 ok chunks string\npipeline(Readable.from, res): cb => args=2 undefined undefined\npipeline(Readable.from, res): client => 200 abc chunks string\npipeline(Readable.from, res): order => cb < client end\nReadable.pipe(res): res => finish, close\nReadable.pipe(res): client => 200 xy chunks string\npipeline(req, sink) of a small POST body: cb => args=2 undefined undefined body="hello" chunks Buffer\npipeline(req, sink) of a small POST body: client => 200 got chunks string\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: held => sink holds <=256 KiB: true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced => >=1: true, <1000: true, count 13\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb => args=2 undefined undefined bytes=16384000 same=true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: client => 200 got\nClientRequest: chain, pipeline(Readable.from, req), finished(req): chain => Stream:false Readable:false Writable:false isReadable:null isWritable:null\nClientRequest: chain, pipeline(Readable.from, req), finished(req): req => finish, finished cb args=0, pipeline cb args=2 undefined undefined, close\nClientRequest: chain, pipeline(Readable.from, req), finished(req): server body => "pq" chunks string\nClientRequest: chain, pipeline(Readable.from, req), finished(req): client => 200 echo\nClientRequest.destroy(err) before end(): req => destroyed=true, error Error:cboom, close\nclient res: chain, finished, pipeline(res, sink): chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nclient res: chain, finished, pipeline(res, sink): res => end, close, finished cb args=0, pipeline cb args=2 undefined undefined\nclient res: chain, finished, pipeline(res, sink): body => "body!" chunks Buffer\nclient res.socket: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:false isWritable:false\nclient res.socket: chain, finished: socket => finished threw ERR_INVALID_ARG_TYPE\nReadable.from(client res): values => "v1v2" chunks Buffer\nclient res.destroy() mid-body: client res => data first, close destroyed=true\nclient res.destroy() mid-body: server res => close writableFinished=false\nReadable.pipe(res) of an unread response, then read: paused => 1<=reads<=700 true\nReadable.pipe(res) of an unread response, then read: reads => count 12\nReadable.pipe(res) of an unread response, then read: read => bytes=16384000 of 16384000 same=true\nnew Readable().wrap(client res): values => "w1w2" chunks Buffer\nstream/consumers text(req), for await over client res: text => "consumed"\nstream/consumers text(req), for await over client res: for await => "f1f2" chunks Buffer\nserver.close(): cb => args=0\nlate: client res.socket: chain, finished: socket => close\ntail => done\n',
+          'server req: chain, finished: chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nserver req: chain, finished: events => end, close, finished cb args=0\nserver req: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: chain => Stream:true Readable:true Writable:true isReadable:true isWritable:true\nserver req.socket: chain, finished: events => (none)\nserver req.socket: chain, finished: client => 200 ok chunks string\nserver req.socket: chain, finished: TIMEOUT => 3000 ms, no finished cb\nserver res: chain, finished: chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nserver res: chain, finished: events => finish, close, finished cb args=0\nserver res: chain, finished: client => 200 ok chunks string\nReadable.from(req): values => "posted" chunks Buffer\nReadable.from(req): client => 200 read chunks string\ncompose(res): compose => error ERR_STREAM_WRITE_AFTER_END, close\ncompose(res): client => error ECONNRESET\nReadable.from(res) on the server: from => threw ERR_INVALID_ARG_TYPE\nReadable.from(res) on the server: client => 200 ok chunks string\npipeline(Readable.from, res): cb => args=2 undefined undefined\npipeline(Readable.from, res): client => 200 abc chunks string\npipeline(Readable.from, res): order => cb < client end\nReadable.pipe(res): res => finish, close\nReadable.pipe(res): client => 200 xy chunks string\npipeline(req, sink) of a small POST body: cb => args=2 undefined undefined body="hello" chunks Buffer\npipeline(req, sink) of a small POST body: client => 200 got chunks string\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: held => sink holds <=256 KiB: true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced => >=1: true, <1000: true, count 13\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: cb => args=2 undefined undefined bytes=16384000 same=true\npipeline(req, sink) of a 16 MiB POST, the sink held, then released: client => 200 got\nClientRequest: chain, pipeline(Readable.from, req), finished(req): chain => Stream:false Readable:false Writable:false isReadable:null isWritable:true\nClientRequest: chain, pipeline(Readable.from, req), finished(req): req => finish, pipeline cb args=2 undefined undefined, close, finished cb args=0\nClientRequest: chain, pipeline(Readable.from, req), finished(req): server body => "pq" chunks string\nClientRequest: chain, pipeline(Readable.from, req), finished(req): client => 200 echo\nClientRequest.destroy(err) before end(): req => destroyed=true, error Error:cboom, close\nclient res: chain, finished, pipeline(res, sink): chain => Stream:true Readable:true Writable:false isReadable:true isWritable:null\nclient res: chain, finished, pipeline(res, sink): res => end, close, finished cb args=0, pipeline cb args=2 undefined undefined\nclient res: chain, finished, pipeline(res, sink): body => "body!" chunks Buffer\nclient res.socket: chain, finished: chain => Stream:true Readable:true Writable:true isReadable:true isWritable:true\nclient res.socket: chain, finished: socket => close, finished cb args=1 ERR_STREAM_PREMATURE_CLOSE\nReadable.from(client res): values => "v1v2" chunks Buffer\nclient res.destroy() mid-body: client res => data first, close destroyed=true\nclient res.destroy() mid-body: server res => close writableFinished=false\nReadable.pipe(res) of an unread response, then read: paused => 1<=reads<=700 true\nReadable.pipe(res) of an unread response, then read: reads => count 12\nReadable.pipe(res) of an unread response, then read: read => bytes=16384000 of 16384000 same=true\nnew Readable().wrap(client res): values => "w1w2" chunks Buffer\nstream/consumers text(req), for await over client res: text => "consumed"\nstream/consumers text(req), for await over client res: for await => "f1f2" chunks Buffer\nserver.close(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
         status: 'exited',
         worker: 'retained',
-        effects: { applied: 'no', persistence: 'flushed' },
+        effects: {
+          applied: 'no',
+          persistence: 'flushed',
+        },
         failure: null,
       },
       rows: {
         'ClientRequest: chain, pipeline(Readable.from, req), finished(req): chain':
           'net/http-objects-stream-lifecycle',
-        'ClientRequest: chain, pipeline(Readable.from, req), finished(req): req':
-          'net/http-objects-stream-lifecycle',
         'Readable.pipe(res) of an unread response, then read: reads':
           "declared: how much the kernel's socket buffers take in Node is the machine's (the row's band)",
-        'client res.socket: chain, finished: chain': 'net/http-objects-stream-lifecycle',
-        'client res.socket: chain, finished: socket': 'net/http-objects-stream-lifecycle',
-        'late: client res.socket: chain, finished: socket': 'net/http-objects-stream-lifecycle',
         order: 'follows the owned row keys of this program (rows added, missing or moved)',
         'pipeline(req, sink) of a 16 MiB POST, the sink held, then released: produced':
           "declared: how much the kernel's socket buffers take in Node is the machine's (the row's band)",
-        'server req.socket: chain, finished: chain': 'net/http-objects-stream-lifecycle',
+        'server req.socket: chain, finished: TIMEOUT': 'net/http-objects-stream-lifecycle',
         'server req.socket: chain, finished: events': 'net/http-objects-stream-lifecycle',
         'server res: chain, finished: chain': 'net/http-objects-stream-lifecycle',
       },
@@ -1215,22 +1190,19 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:false Readable:false Writable:false isReadable:false isWritable:false, finished accepted, finished args=0, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:false Readable:false Writable:false isReadable:false isWritable:false, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => (none)\nserver.close(): cb => args=0\ntail => done\n',
+          'handshake + frame through Readable.pipe(socket): server => upgrade head=0 Stream:true Readable:true Writable:true isReadable:true isWritable:true, finished accepted, finished args=1 ERR_STREAM_PREMATURE_CLOSE, close\nhandshake + frame through Readable.pipe(socket): client => upgrade 101 Stream:true Readable:true Writable:true isReadable:true isWritable:true, end bytes=81026869, close\nserver socket.destroy(err) after the handshake: server => error Error:uboom, close destroyed=true\nserver socket.destroy(err) after the handshake: client => upgrade 101, end, close\nclient socket.destroy(err) after the handshake: client => error Error:cdestroy, close destroyed=true\nclient socket.destroy(err) after the handshake: server => end\nserver.close(): cb => args=0\ntail => done\n',
         stderr: '',
         output: null,
         status: 'exited',
         worker: 'retained',
-        effects: { applied: 'no', persistence: 'flushed' },
+        effects: {
+          applied: 'no',
+          persistence: 'flushed',
+        },
         failure: null,
       },
       rows: {
-        'client socket.destroy(err) after the handshake: server':
-          'net/http-objects-stream-lifecycle',
-        'handshake + frame through Readable.pipe(socket): client':
-          'net/http-objects-stream-lifecycle',
         'handshake + frame through Readable.pipe(socket): server':
-          'net/http-objects-stream-lifecycle',
-        'server socket.destroy(err) after the handshake: client':
           'net/http-objects-stream-lifecycle',
       },
     },
@@ -1238,31 +1210,22 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          'connection socket: request bytes, reply with end(data), finished: socket => Stream:false Readable:false Writable:false Duplex:false isReadable:null isWritable:null, first chunk Buffer:false, request line "GET /x HTTP/1.1", end, finished cb args=0\nconnection socket: request bytes, reply with end(data), finished: client => (none)\nconnection socket: request bytes, reply with end(data), finished: TIMEOUT => 3000 ms, no socket close, client\nconnection socket: destroy(err): socket => close destroyed=undefined\nconnection socket: destroy(err): client => (none)\nconnection socket: destroy(err): TIMEOUT => 3000 ms, no client\nnew net.Socket(): socket => Stream:false Readable:false Writable:false Duplex:false isReadable:null isWritable:null destroyed=undefined\nserver.close(): cb => args=0\ntail => done\n',
+          'connection socket: request bytes, reply with end(data), finished: socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true, first chunk Buffer:true, request line "GET /x HTTP/1.1", finish, end, finished cb args=0, close\nconnection socket: request bytes, reply with end(data), finished: client => 200 hi\nconnection socket: destroy(err): socket => error Error:nboom, close destroyed=true\nconnection socket: destroy(err): client => error ECONNRESET\nnew net.Socket(): socket => Stream:true Readable:true Writable:true Duplex:true isReadable:true isWritable:true destroyed=false\nserver.close(): cb => args=0\ntail => done\n',
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
         status: 'exited',
         worker: 'retained',
-        effects: { applied: 'no', persistence: 'flushed' },
+        effects: {
+          applied: 'no',
+          persistence: 'flushed',
+        },
         failure: null,
       },
       rows: {
-        'connection socket: destroy(err): TIMEOUT': 'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: destroy(err): client': 'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: destroy(err): socket': 'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: request bytes, reply with end(data), finished: TIMEOUT':
-          'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: request bytes, reply with end(data), finished: client':
-          'net/net-framed-socket-sync-data-write-dropped',
-        'connection socket: request bytes, reply with end(data), finished: socket':
-          'net/net-framed-socket-sync-data-write-dropped',
-        'new net.Socket(): socket': 'net/net-framed-socket-sync-data-write-dropped',
-        order: 'follows the owned row keys of this program (rows added, missing or moved)',
-        'stderr: order':
-          'follows the owned row keys of this program (rows added, missing or moved)',
+        'stderr: order': 'net/net-socket-not-a-duplex',
         'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
-          'net/net-framed-socket-sync-data-write-dropped',
+          'net/net-socket-not-a-duplex',
       },
     },
     'g-duplex-from-writable': {
@@ -1290,7 +1253,7 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
       outcome: {
         exitCode: 0,
         stdout:
-          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:false Stream:false\nnet.Socket: construct => ok instanceof stream.Duplex:false\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
+          "zlib.Gzip: chain => prototype instanceof stream.Transform:true Stream:true\nzlib.Gzip: construct => ok instanceof stream.Transform:true\nzlib.Gunzip: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Gunzip: construct => threw NotImplementedError zlib.Gunzip\nzlib.Deflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Deflate: construct => threw NotImplementedError zlib.Deflate\nzlib.Inflate: chain => prototype instanceof stream.Transform:false Stream:false\nzlib.Inflate: construct => threw NotImplementedError zlib.Inflate\nnet.Socket: chain => prototype instanceof stream.Duplex:true Stream:true\nnet.Socket: construct => ok instanceof stream.Duplex:true\ncrypto.Hash: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hash: construct => ok instanceof stream.Transform:false\ncrypto.Hmac: chain => prototype instanceof stream.Transform:false Stream:false\ncrypto.Hmac: construct => ok instanceof stream.Transform:false\nhttp.IncomingMessage: chain => prototype instanceof stream.Readable:true Stream:true\nhttp.IncomingMessage: construct => threw TypeError:Cannot read properties of null (reading 'url')\nhttp.OutgoingMessage: chain => undefined\nhttp.OutgoingMessage: construct => (none)\nhttp.ServerResponse: chain => prototype instanceof stream.Stream:false Stream:false\nhttp.ServerResponse: construct => ok instanceof stream.Stream:false\nhttp.ClientRequest: chain => undefined\nhttp.ClientRequest: construct => (none)\npipeline(Readable.from, createHash(sha256)): cb => threw ERR_INVALID_ARG_TYPE\ntail => done\n",
         stderr:
           '[rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.\n',
         output: null,
@@ -1314,8 +1277,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         'http.OutgoingMessage: construct': 'net/http-module-export-list',
         'http.ServerResponse: chain': 'net/http-objects-stream-lifecycle',
         'http.ServerResponse: construct': 'net/http-objects-stream-lifecycle',
-        'net.Socket: chain': 'net/net-socket-not-a-duplex',
-        'net.Socket: construct': 'net/net-socket-not-a-duplex',
         'pipeline(Readable.from, createHash(sha256)): cb': 'runtime-js/crypto-hash-not-transform',
         'stderr: order':
           'follows the owned row keys of this program (rows added, missing or moved)',

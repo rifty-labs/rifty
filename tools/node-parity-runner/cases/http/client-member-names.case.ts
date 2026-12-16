@@ -10,7 +10,7 @@ import type { ParityCase } from '../../src/types.ts';
 const DECLARED = {
   req: [
     // net/http-objects-stream-lifecycle: the Writable/Stream members.
-    ...['closed', 'cork', 'errored', 'pipe', 'uncork', 'writable', 'writableCorked'],
+    ...['closed', 'cork', 'errored', 'uncork', 'writableCorked'],
     ...['writableHighWaterMark', 'writableLength', 'writableNeedDrain', 'writableObjectMode'],
     // net/http-client-members: the http members.
     ...['addTrailers', 'agent', 'chunkedEncoding', 'insecureHTTPParser', 'joinDuplicateHeaders'],

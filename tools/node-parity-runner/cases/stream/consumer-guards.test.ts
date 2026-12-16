@@ -34,8 +34,6 @@ const SKIPPED: Readonly<Record<string, string>> = {
   'g-child-stdio':
     'C1 rows wait 10 s each for a same-realm child (runtime-js/child-stdin-destroy-no-eof, runtime-js/child-lifecycle-gaps)',
   'g-http': 'rows wait 3 s each for lifecycle events (net/http-objects-stream-lifecycle)',
-  'g-net-server':
-    'rows wait 3 s each for a reply that never comes (net/net-framed-socket-sync-data-write-dropped)',
 };
 
 /**

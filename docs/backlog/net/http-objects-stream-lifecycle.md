@@ -36,21 +36,42 @@ Scope: map `node-streams-as-in-node` §Out of scope names these objects as the n
 `net/http-module-export-list` (missing exports), `net/net-framed-socket-*` (the `net` socket),
 `net/preview-websocket-bridge` (preview WS proofs) — none covers these lifecycle rows.
 
-The client request's missing Writable/Stream members (`closed`, `cork`, `errored`, `pipe`, `uncork`,
-`writable*`) are declared under this item in parity `http/client-member-names` (PR #726).
+The client request's missing Writable/Stream members (`closed`, `cork`, `errored`, `uncork`,
+`writableCorked`, `writableHighWaterMark`, `writableLength`, `writableNeedDrain`, `writableObjectMode`) are declared under this item in parity `http/client-member-names` (PR #726).
 
 PR-1 browser stream-object matrix (2026-12-11, `tests/integration/browser-stream-objects.test.ts`,
 in-process vs live Node v24.16.0):
 - `http.createServer() res.socket` is `undefined` (`ServerResponse` has no `.socket` property; Node: `net.Socket` === `req.socket`).
 - `ServerResponse.write(chunk)` (`response.ts:259`) ignores its callback argument: `Duplex.from({ readable, writable: res }).write('D', cb)` hangs (`does not settle`) at PR-1 (Node: `cb null`).
-- Under Node's generated stream core (`8a`) over unchanged `main` objects: `WebSocketUpgradeSocket` hits 6 `false success` cells and `WebSocketClientSocket` hits 1 `hang` + 5 `false success` cells (due to their partial `_readableState`/`_writableState` objects); `req.socket` (`PortRegistrySocket`) loses 3 cells (`finished`, `pipelineFrom`, `writableToWeb`) and `clientRes.socket` (`ClientSocket`) loses 4 cells (`finished`, `pipelineFrom`, `addAbortSignal`, `writableToWeb`) to `ERR_INVALID_ARG_TYPE`; `ServerResponse` and `ClientRequest` lose `pairWritable` (and `ClientRequest` loses `pairWrite`) for lacking `writable: true`.
+
+The socket matrix checks the installed Node core. `ClientRequest` matches all
+26 operations. The HTTP and upgrade sockets extend Duplex. Raw HTTP
+socket writes and end still throw `NotImplementedError` (fetch owns the
+wire). The server request socket still cannot tear down its transport.
+See `net/ws-bridge-close` for upgrade teardown.
+
+The `socket-edges.cjs` table (Node v24.16.0) covers three additional gaps:
+- GET/POST socket `end()` from `finish` or `res.close` still throws `http.socket.end`.
+- A framed server destroying before a response causes socket `error ECONNRESET`,
+  `close` instead of socket `end`, `close` (Node reports the error on the request).
+- A client destroying its request does not notify the framed server. After
+  draining the request with a `data` or `readable` listener, Node emits `end`
+  and rifty waits indefinitely. Same on 650a7269c.
+
+The timing rows in `socket-edges.cjs` call end or destroy synchronously,
+from a tick, microtask, immediate or timer. Two differing live Node traces
+are counted and excluded. `socket-edges.ts` records the remaining differences:
+the bridge can end before a following immediate, and framed or upgrade
+close can precede a timer or immediate that on Node ran first. The client
+can start shutdown after an immediate queued by its own `end` listener.
+A zero-delay timer queued after `end(frame, cb)` in an immediate can
+beat shutdown on both hosts when the submitting turn runs long.
 
 2026-12-16 — response subset for the 8c-b switch. Local disconnect, `res.destroy()`,
 `addAbortSignal(signal, res)`, `pipe(res)` close and `pairWrite` now covered by
 `g-http*` and the stream-object matrix. The server now discards unread GET and POST
-bodies on finish. `finished(req.socket)`, `finished(clientRes.socket)` and
-`addAbortSignal(signal, req.socket)` throw `ERR_INVALID_ARG_TYPE` on the
-generated core. The missing `res.socket`, class chain and socket rows remain here.
+bodies on finish. The missing `res.socket`, outgoing message class chain
+and socket rows remain here.
 
 Post-header reset (`tests/integration/browser-stream-objects/pipe-lifecycle.cjs`).
 On a streaming POST with the reply already started, server `res.destroy()`

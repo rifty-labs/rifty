@@ -1,6 +1,7 @@
-import { Buffer, EventEmitter, NotImplementedError } from '@riftydev/io';
+import { Buffer, Duplex, NotImplementedError, deferTask } from '@riftydev/io';
 import { unpooledConcat, unpooledCopy } from '@riftydev/io';
-import { type WsMessage, ownChunk } from '../ws/in-process.ts';
+import type { WsMessage } from '../ws/in-process.ts';
+import { handleCompletion, peerEOF, responseTick } from './client-socket.ts';
 
 export interface WebSocketBridgeFrame {
   type: 'open' | 'open-ack' | 'msg' | 'close';
@@ -47,52 +48,36 @@ type FragmentedMessage = {
   size: number;
 };
 
-export class WebSocketUpgradeSocket extends EventEmitter {
+abstract class UpgradeSocket extends Duplex {
   readonly remoteAddress = '127.0.0.1';
   readonly localAddress = '127.0.0.1';
   readonly remotePort = 0;
   readonly localPort = 0;
-  readonly encrypted: boolean;
-
-  writable = true;
-  readable = true;
-  destroyed = false;
-  _readableState = { endEmitted: false };
-  // Real ws reads `_socket._writableState.length`; the bridge has no queued bytes.
-  _writableState = { finished: false, errorEmitted: false, length: 0 };
-
-  private readonly cid: string;
-  private readonly protocols: readonly string[];
-  private readonly maxPayload: number;
-  private readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
-  private handshakeBuffer = Buffer.alloc(0);
-  private serverFrameBuffer = Buffer.alloc(0);
-  private handshakeState: 'pending' | 'accepted' | 'failed' = 'pending';
-  private selectedProtocol = '';
-  private closeEmitted = false;
-  private closeFrameSent = false;
-  private fragmentedMessage: FragmentedMessage | null = null;
+  protected readonly cid: string;
+  protected readonly maxPayload: number;
+  protected readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
+  protected closeFrameSent = false;
+  private closeFrameReceived = false;
+  protected fragmentedMessage: FragmentedMessage | null = null;
   private timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(opts: WebSocketUpgradeSocketOptions) {
-    super();
+  constructor(
+    opts: WebSocketClientSocketOptions,
+    private readonly side: 'client' | 'server',
+  ) {
+    const options = { allowHalfOpen: side === 'server', emitClose: false };
+    super(options);
+    // Prime the readable side. A flowing ws receiver needs synchronous push.
+    this.read(0);
     this.cid = opts.cid;
-    this.protocols = opts.protocols;
-    this.encrypted = opts.encrypted ?? false;
     this.maxPayload = normaliseMaxPayload(opts.maxPayload);
     this.sendBridgeFrame = opts.sendBridgeFrame;
   }
 
   setTimeout(timeout: number, cb?: () => void): this {
     if (cb) this.once('timeout', cb);
-    if (this.timeoutTimer) {
-      clearTimeout(this.timeoutTimer);
-      this.timeoutTimer = null;
-    }
-    // 0 disables the timeout (Node semantics). For ms>0 we arm a coarse one-shot
-    // timer (mirrors ClientRequest.setTimeout) — not a full inactivity-reset, but
-    // it actually fires 'timeout' instead of silently never firing.
-    if (timeout > 0) this.timeoutTimer = setTimeout(() => this.emit('timeout'), timeout);
+    if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
+    this.timeoutTimer = timeout > 0 ? setTimeout(() => this.emit('timeout'), timeout) : null;
     return this;
   }
 
@@ -104,22 +89,6 @@ export class WebSocketUpgradeSocket extends EventEmitter {
     return this;
   }
 
-  pause(): this {
-    return this;
-  }
-
-  resume(): this {
-    return this;
-  }
-
-  read(): null {
-    return null;
-  }
-
-  cork(): void {}
-
-  uncork(): void {}
-
   ref(): this {
     return this;
   }
@@ -128,47 +97,66 @@ export class WebSocketUpgradeSocket extends EventEmitter {
     return this;
   }
 
-  write(chunk: string | Uint8Array, cb?: (err?: Error) => void): boolean {
-    if (this.destroyed) {
-      const err = Object.assign(new Error('write after destroy'), { code: 'ERR_STREAM_DESTROYED' });
-      queueMicrotask(() => {
-        cb?.(err);
-        this.emit('error', err);
+  override _read(): void {}
+
+  override _final(cb: () => void): void {
+    handleCompletion(() => {
+      cb();
+      handleCompletion(() => {
+        if (this.destroyed || this._readableState.ended) return;
+        if (this.closeFrameReceived) peerEOF(this);
+        else if (this.side === 'server') this.destroy();
       });
-      return false;
-    }
-    const bytes = ownChunk(chunk);
-    if (this.handshakeState === 'pending') {
-      this.consumeHandshakeBytes(bytes);
-    } else if (this.handshakeState === 'accepted') {
-      this.consumeServerFrameBytes(bytes);
-    }
-    queueMicrotask(() => cb?.());
-    return true;
+    });
   }
 
-  end(chunk?: string | Uint8Array, cb?: () => void): this {
-    if (chunk !== undefined) this.write(chunk);
-    this.destroy();
-    cb?.();
-    return this;
-  }
-
-  destroy(err?: Error): this {
-    if (this.destroyed) return this;
+  _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
-    if (this.handshakeState === 'accepted' && !this.closeFrameSent) {
-      this.sendBridgeClose(1006, err?.message ?? 'socket destroyed');
+    // A ws client can time out after sending Close to a silent server.
+    const waiting =
+      this.side === 'client' && !this.closeFrameReceived && !this._readableState.ended;
+    if (!this.closeFrameSent || (waiting && !err))
+      this.postClose(1006, err?.message ?? 'socket destroyed');
+    this.fragmentedMessage = null;
+    cb(err);
+    responseTick(() => deferTask(() => this.emit('close', !!err)));
+  }
+
+  _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
+    if (this.destroyed || this.closeFrameReceived || this._readableState.ended) return;
+    if (opcode === 0x8) this.closeFrameReceived = true;
+    const encode = this.side === 'server' ? encodeClientFrame : encodeServerFrame;
+    this.push(encode(opcode ?? (typeof data === 'string' ? 0x1 : 0x2), normalisePayload(data)));
+  }
+
+  _receiveBridgeClose(code = 1000, reason = ''): void {
+    if (this.destroyed || this._readableState.ended) return;
+    if (code === 1006) {
+      this.closeFrameSent = true;
+      peerEOF(this);
+    } else if (!this.closeFrameReceived) {
+      this._receiveBridgeMessage(closeFrameBody(code, reason), 0x8);
+      if (this.writableFinished) peerEOF(this);
+      else if (this.closeFrameSent) this.finishClose();
     }
-    this.destroyed = true;
-    this.writable = false;
-    this.readable = false;
-    this._readableState.endEmitted = true;
-    this._writableState.finished = true;
-    if (err) this._writableState.errorEmitted = true;
-    if (err) this.emit('error', err);
-    this.emitClose();
-    return this;
+  }
+
+  protected sendBridgeClose(code: number, reason: string): void {
+    if (this.closeFrameSent) return;
+    this.closeFrameSent = true;
+    this.postClose(code, reason);
+    if (this.closeFrameReceived) this.finishClose();
+  }
+
+  private postClose(code: number, reason: string): void {
+    this.sendBridgeFrame({ type: 'close', cid: this.cid, code, reason, from: this.side });
+  }
+
+  // A peer Close is data. Allow its receiver to reply, even asynchronously.
+  private finishClose(): void {
+    deferTask(() => {
+      if (this.writable) this.end();
+    });
   }
 
   destroySoon(): void {
@@ -178,34 +166,35 @@ export class WebSocketUpgradeSocket extends EventEmitter {
   address(): { address: string; family: 'IPv4'; port: number } {
     return { address: this.localAddress, family: 'IPv4', port: this.localPort };
   }
+}
+
+export class WebSocketUpgradeSocket extends UpgradeSocket {
+  readonly encrypted: boolean;
+  private readonly protocols: readonly string[];
+  private handshakeBuffer = Buffer.alloc(0);
+  private serverFrameBuffer = Buffer.alloc(0);
+  private handshakeState: 'pending' | 'accepted' | 'failed' = 'pending';
+  private selectedProtocol = '';
+
+  constructor(opts: WebSocketUpgradeSocketOptions) {
+    super(opts, 'server');
+    this.protocols = opts.protocols;
+    this.encrypted = opts.encrypted ?? false;
+  }
+
+  override _write(bytes: Buffer, _encoding: string, cb: () => void): void {
+    if (this.handshakeState === 'pending') this.consumeHandshakeBytes(bytes);
+    else if (this.handshakeState === 'accepted') this.consumeServerFrameBytes(bytes);
+    cb();
+  }
+
+  override _destroy(err: Error | null, cb: (err: Error | null) => void): void {
+    if (this.handshakeState !== 'accepted') this.closeFrameSent = true;
+    super._destroy(err, cb);
+  }
 
   _acceptKey(): string | null {
-    // null only before _setRequestKey runs. The sole constructor (HttpServer
-    // upgrade) always sets a valid key before any handshake byte, so the
-    // Sec-WebSocket-Accept check in consumeHandshakeBytes is always enforced;
-    // null would skip it, so _setRequestKey is a required precondition.
-    const key = this._requestKey;
-    if (!key) return null;
-    return acceptKey(key);
-  }
-
-  _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
-    if (this.destroyed) return;
-    const frameOpcode = opcode ?? (typeof data === 'string' ? 0x1 : 0x2);
-    this.emit('data', encodeClientFrame(frameOpcode, normalisePayload(data)));
-  }
-
-  _receiveBridgeClose(code = 1000, reason = ''): void {
-    if (this.destroyed) return;
-    // 1006 (abnormal) has no on-wire close frame: tear the socket so the ws
-    // server concludes 1006 from socket 'close'. closeFrameSent suppresses the
-    // redundant close echo destroy() would otherwise post back to the peer.
-    if (code === 1006) {
-      this.closeFrameSent = true;
-      this.destroy();
-      return;
-    }
-    this.emit('data', encodeClientFrame(0x8, closeFrameBody(code, reason)));
+    return this._requestKey ? acceptKey(this._requestKey) : null;
   }
 
   private _requestKey = '';
@@ -289,19 +278,12 @@ export class WebSocketUpgradeSocket extends EventEmitter {
       }
       const { code, reason } = close;
       this.sendBridgeClose(code, reason);
-      // Echo a Close back so the ws server finishes the handshake (RFC6455
-      // §5.5.1) and its 'close' fires with the negotiated code, not 1006 from
-      // socket EOF.
-      this.emit('data', encodeClientFrame(0x8, closeFrameBody(code, reason)));
-      this.destroy();
+      // Synthetic peer reply for a server-initiated Close (net/ws-bridge-close).
+      this._receiveBridgeClose(code, reason);
       return;
     }
     if (opcode === 0x9 || opcode === 0xa) {
-      // Relay control frames to the peer end-to-end; the peer answers the ping
-      // itself. A real `ws` client auto-pongs and surfaces 'ping'; a browser-like
-      // bridge client silently pongs (browser WebSocket can't expose control
-      // frames). The transport no longer auto-pongs, so the ws server sees exactly
-      // one pong per ping and keepalive can still detect a vanished peer.
+      // Relay once. The real ws peer answers ping itself.
       this.sendBridgeFrame({ type: 'msg', cid: this.cid, data: payload, opcode });
       return;
     }
@@ -367,161 +349,20 @@ export class WebSocketUpgradeSocket extends EventEmitter {
   private closeWithMessageTooBig(): void {
     this.closeWithProtocolError(MESSAGE_TOO_BIG_REASON, 1009);
   }
-
-  private sendBridgeClose(code: number, reason: string): void {
-    if (this.closeFrameSent) return;
-    this.closeFrameSent = true;
-    this.sendBridgeFrame({ type: 'close', cid: this.cid, code, reason, from: 'server' });
-  }
-
-  private emitClose(): void {
-    if (this.closeEmitted) return;
-    this.closeEmitted = true;
-    queueMicrotask(() => this.emit('close'));
-  }
 }
 
-export class WebSocketClientSocket extends EventEmitter {
-  readonly remoteAddress = '127.0.0.1';
-  readonly localAddress = '127.0.0.1';
-  readonly remotePort = 0;
-  readonly localPort = 0;
+export class WebSocketClientSocket extends UpgradeSocket {
   readonly encrypted = false;
-
-  writable = true;
-  readable = true;
-  destroyed = false;
-  _readableState = { endEmitted: false };
-  _writableState = { finished: false, errorEmitted: false, length: 0 };
-
-  private readonly cid: string;
-  private readonly maxPayload: number;
-  private readonly sendBridgeFrame: (frame: WebSocketBridgeFrame) => void;
   private clientFrameBuffer = Buffer.alloc(0);
-  private fragmentedMessage: FragmentedMessage | null = null;
-  private closeEmitted = false;
-  private closeFrameSent = false;
-  private timeoutTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(opts: WebSocketClientSocketOptions) {
-    super();
-    this.cid = opts.cid;
-    this.maxPayload = normaliseMaxPayload(opts.maxPayload);
-    this.sendBridgeFrame = opts.sendBridgeFrame;
+    super(opts, 'client');
+    Object.assign(this._readableState, { dataEmitted: true }); // Upgrade head already read.
   }
 
-  setTimeout(timeout: number, cb?: () => void): this {
-    if (cb) this.once('timeout', cb);
-    if (this.timeoutTimer) {
-      clearTimeout(this.timeoutTimer);
-      this.timeoutTimer = null;
-    }
-    // 0 disables (Node semantics); ms>0 arms a coarse one-shot timer that fires
-    // 'timeout' instead of the previous silent no-op.
-    if (timeout > 0) this.timeoutTimer = setTimeout(() => this.emit('timeout'), timeout);
-    return this;
-  }
-
-  setNoDelay(_noDelay = true): this {
-    return this;
-  }
-
-  setKeepAlive(_enable = false, _initialDelay?: number): this {
-    return this;
-  }
-
-  pause(): this {
-    return this;
-  }
-
-  resume(): this {
-    return this;
-  }
-
-  read(): null {
-    return null;
-  }
-
-  unshift(chunk: Uint8Array): void {
-    if (chunk.byteLength > 0) this.emit('data', unpooledCopy(chunk));
-  }
-
-  cork(): void {}
-
-  uncork(): void {}
-
-  ref(): this {
-    return this;
-  }
-
-  unref(): this {
-    return this;
-  }
-
-  write(chunk: string | Uint8Array, cb?: (err?: Error) => void): boolean {
-    if (this.destroyed) {
-      const err = Object.assign(new Error('write after destroy'), { code: 'ERR_STREAM_DESTROYED' });
-      queueMicrotask(() => {
-        cb?.(err);
-        this.emit('error', err);
-      });
-      return false;
-    }
-    const bytes = ownChunk(chunk);
+  override _write(bytes: Buffer, _encoding: string, cb: () => void): void {
     this.consumeClientFrameBytes(bytes);
-    queueMicrotask(() => cb?.());
-    return true;
-  }
-
-  end(chunk?: string | Uint8Array, cb?: () => void): this {
-    if (chunk !== undefined) this.write(chunk);
-    cb?.();
-    return this;
-  }
-
-  destroy(err?: Error): this {
-    if (this.destroyed) return this;
-    if (this.timeoutTimer) clearTimeout(this.timeoutTimer);
-    this.destroyed = true;
-    this.writable = false;
-    this.readable = false;
-    this._readableState.endEmitted = true;
-    this._writableState.finished = true;
-    if (err) this._writableState.errorEmitted = true;
-    if (err) this.emit('error', err);
-    this.sendBridgeClose(1006, err?.message ?? 'socket destroyed');
-    this.emitClose();
-    return this;
-  }
-
-  destroySoon(): void {
-    this.destroy();
-  }
-
-  address(): { address: string; family: 'IPv4'; port: number } {
-    return { address: this.localAddress, family: 'IPv4', port: this.localPort };
-  }
-
-  _receiveBridgeMessage(data: WsMessage, opcode?: number): void {
-    if (this.destroyed) return;
-    const frameOpcode = opcode ?? (typeof data === 'string' ? 0x1 : 0x2);
-    this.emit('data', encodeServerFrame(frameOpcode, normalisePayload(data)));
-  }
-
-  _receiveBridgeClose(code = 1000, reason = ''): void {
-    if (this.destroyed) return;
-    // 1006 (abnormal) has no on-wire close frame: skip the frame and tear down
-    // so the ws client concludes 1006 from socket 'close', never an invalid
-    // 1006 body. 1005/valid codes still flow through closeFrameBody.
-    if (code !== 1006) {
-      this.emit('data', encodeServerFrame(0x8, closeFrameBody(code, reason)));
-    }
-    this.destroyed = true;
-    this.writable = false;
-    this.readable = false;
-    this._readableState.endEmitted = true;
-    this._writableState.finished = true;
-    this.emitClose();
+    cb();
   }
 
   private consumeClientFrameBytes(bytes: Buffer): void {
@@ -632,18 +473,6 @@ export class WebSocketClientSocket extends EventEmitter {
   private closeClientWithProtocolError(reason: string, code: number): void {
     this.sendBridgeClose(code, reason);
     this.destroy(new Error(reason));
-  }
-
-  private sendBridgeClose(code: number, reason: string): void {
-    if (this.closeFrameSent) return;
-    this.closeFrameSent = true;
-    this.sendBridgeFrame({ type: 'close', cid: this.cid, code, reason, from: 'client' });
-  }
-
-  private emitClose(): void {
-    if (this.closeEmitted) return;
-    this.closeEmitted = true;
-    queueMicrotask(() => this.emit('close'));
   }
 }
 
@@ -868,11 +697,7 @@ function closePayload(code: number, reason: string): Buffer {
 }
 
 function closeFrameBody(code: number, reason: string): Buffer {
-  // Reserved codes (1004/1005/1006/1015 and any out-of-range) MUST NOT appear on
-  // the wire as a 2-byte status (RFC6455 §7.4.1) — real `ws` rejects them as
-  // WS_ERR_INVALID_CLOSE_CODE. A browser CloseEvent can surface 1015 (TLS) or
-  // 1005 on the native egress path, so collapse any non-sendable code to a
-  // bodyless close. (1006 is short-circuited earlier; see _receiveBridgeClose.)
+  // Reserved browser CloseEvent codes require a bodyless Close (RFC 6455 §7.4.1).
   return isValidReceivedCloseCode(code) ? closePayload(code, reason) : Buffer.alloc(0);
 }
 

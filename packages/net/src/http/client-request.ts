@@ -376,6 +376,17 @@ export class ClientRequest extends EventEmitter {
     return this.socket;
   }
 
+  writable = true;
+
+  pipe(): void {
+    this.emit(
+      'error',
+      Object.assign(new Error('Cannot pipe, not readable'), {
+        code: 'ERR_STREAM_CANNOT_PIPE',
+      }),
+    );
+  }
+
   get writableEnded(): boolean {
     return this.finished;
   }

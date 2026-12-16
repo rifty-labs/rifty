@@ -35,6 +35,8 @@ import {
   mergeMonotonicPins,
   outcome,
 } from '../integration/browser-stream-objects/analysis.ts';
+import inprocOps from '../integration/browser-stream-objects/inproc-ops.json' with { type: 'json' };
+import { socketObjects } from '../integration/browser-stream-objects/socket-ops.ts';
 import {
   heldWrites,
   responseProgram,
@@ -117,14 +119,6 @@ const WORKBENCH_OTHER_COVERAGE: Readonly<Record<string, string>> = {
   'http.createServer() res': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
   'https.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
-  'http.createServer() req.socket': 'shared factory — measured in-process (`req.socket`)',
-  'http.request() req.socket': 'shared factory — measured in-process (`clientRes.socket`)',
-  'http.request() res.socket': 'shared factory — measured in-process (`clientRes.socket`)',
-  'http upgrade server socket': 'shared factory — measured in-process (`WebSocketUpgradeSocket`)',
-  'http upgrade client socket': 'shared factory — measured in-process (`WebSocketClientSocket`)',
-  'net.createServer() socket': 'shared factory — measured in-process (`net.Server socket`)',
-  'net Socket': 'shared factory — measured in-process (`net.Socket`)',
-  'new net.Socket()': 'shared factory — measured in-process (`net.Socket`)',
 };
 
 const [OPS_LIST] = JSON.parse(
@@ -524,4 +518,42 @@ test('COI Workbench: worker-stdin-writer (child.stdin) × 26 ops (Node | today)'
   }
 
   assertObjectCells('child.stdin (worker-stdin-writer)', await nodePromise, todayMap);
+});
+
+test('COI Workbench: socket operations and programs on the installed stream core', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  const program = readFileSync(join(SHARED, 'socket-program.cjs'), 'utf8');
+  const oracle = parseTagJson(
+    execFileSync(process.execPath, [join(SHARED, 'socket-program.cjs')], {
+      encoding: 'utf8',
+      timeout: 15000,
+    }),
+    'SOCKET',
+  );
+  await bootWithFiles(page, 'bu-stream-objects-socket', {
+    '/ops.cjs': OPS_TEXT,
+    '/program.cjs': program,
+  });
+  try {
+    const result = await execLine(page, 'node program.cjs');
+    expect(result.exit, result.out).toBe(0);
+    expect(parseTagJson(result.out, 'SOCKET')).toEqual(oracle);
+    for (const name of socketObjects) {
+      const path = `socket-${socketObjects.indexOf(name)}.txt`;
+      const r = await execLine(page, `node ops.cjs batch "${name}" --out=${path}`);
+      expect(r.exit, r.out).toBe(0);
+      const file = await readOwnerFile(page, `/scratch/${path}`);
+      expect(file.ok, file.error).toBe(true);
+      const rows = parseTagJson<Record<string, string>>(file.text, 'BATCH');
+      for (const op of OPS_LIST) {
+        const cell = `${op} ${name}`;
+        const pin = (inprocOps as Record<string, OpCellPin>)[cell]!;
+        expect.soft(rows[op], cell).toBe(pin.today);
+      }
+    }
+  } finally {
+    await closeOwner(page);
+  }
 });

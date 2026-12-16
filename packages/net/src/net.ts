@@ -14,8 +14,16 @@
  * feature this package can faithfully emulate.
  */
 
-import { EventEmitter, NotImplementedError } from '@riftydev/io';
+import {
+  Duplex,
+  EventEmitter,
+  NotImplementedError,
+  deferTask,
+  unpooledConcat,
+  unpooledCopy,
+} from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
+import { handleCompletion, peerEOF, responseTick } from './http/client-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import {
   addrInUseError,
@@ -33,29 +41,41 @@ import { type AddressInfo, createVirtualAddressInfo } from './server-address.ts'
 const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder();
 
-export class HttpFramedSocket extends EventEmitter {
+export class HttpFramedSocket extends Duplex {
   remoteAddress = '127.0.0.1';
   localAddress = '127.0.0.1';
   remotePort = 0;
   localPort = 0;
-  writableEnded = false;
   private chunks: Uint8Array[] = [];
 
-  push(chunk: Uint8Array): void {
-    this.chunks.push(chunk);
-    this.emit('data', chunk);
+  constructor() {
+    const options = { allowHalfOpen: false, emitClose: false };
+    super(options);
+    this.read(0);
   }
 
-  write(chunk: Uint8Array | string): boolean {
-    const buf = typeof chunk === 'string' ? UTF8_ENCODER.encode(chunk) : chunk;
-    this.emit('write', buf);
-    return true;
+  override _read(): void {}
+
+  override push(chunk: Uint8Array | null): boolean {
+    if (chunk && !this.destroyed) this.chunks.push(chunk);
+    return super.push(chunk);
   }
 
-  end(chunk?: Uint8Array | string): void {
-    if (chunk !== undefined) this.write(chunk);
-    this.writableEnded = true;
-    this.emit('end');
+  override _write(chunk: Uint8Array, _encoding: string, cb: (err?: Error) => void): void {
+    // The collector keeps bytes after the caller can reuse its buffer.
+    this.emit('write', unpooledCopy(chunk));
+    cb();
+  }
+
+  override _final(cb: () => void): void {
+    handleCompletion(cb);
+  }
+
+  _destroy(err: Error | null, cb: (err: Error | null) => void): void {
+    cb(err);
+    // Node closes a socket without a handle on the next tick.
+    if (this instanceof Socket) responseTick(() => this.emit('close'));
+    else responseTick(() => deferTask(() => this.emit('close', !!err)));
   }
 
   /**
@@ -69,21 +89,8 @@ export class HttpFramedSocket extends EventEmitter {
     );
   }
 
-  destroy(): void {
-    this.writableEnded = true;
-    this.emit('close');
-  }
-
   collected(): Uint8Array {
-    let total = 0;
-    for (const c of this.chunks) total += c.length;
-    const out = new Uint8Array(total);
-    let off = 0;
-    for (const c of this.chunks) {
-      out.set(c, off);
-      off += c.length;
-    }
-    return out;
+    return unpooledConcat(this.chunks);
   }
 }
 
@@ -97,6 +104,14 @@ export class HttpFramedSocket extends EventEmitter {
  */
 let socketDeprecationWarned = false;
 export class Socket extends HttpFramedSocket {
+  override _final(cb: () => void): void {
+    cb();
+  }
+
+  override _write(_chunk: unknown, _encoding: string, cb: (err?: Error) => void): void {
+    cb(Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' }));
+  }
+
   constructor() {
     super();
     if (!socketDeprecationWarned) {
@@ -161,6 +176,16 @@ export class Server extends EventEmitter {
       this.boundAddress = createVirtualAddressInfo(resolvedPort);
       const handler = async (request: Request): Promise<Response> => {
         const socket = new HttpFramedSocket();
+        // Resolve from a 'response' event, else synthesise a Response from socket writes.
+        const response = new Promise<Response | Uint8Array[]>((resolve) => {
+          const writes: Uint8Array[] = [];
+          socket.on('write', (chunk) => writes.push(chunk as Uint8Array));
+          socket.once('response', (res) => resolve(res as Response));
+          // end(data) submitted its bytes even if destroy cancelled finish.
+          const settle = () => resolve(socket.writableEnded ? writes : []);
+          socket.once('finish', settle);
+          socket.once('close', settle);
+        });
         this.emit('connection', socket);
         this.connectionHandler?.(socket);
         // Feed raw request bytes through the socket for the HTTP server to parse.
@@ -171,36 +196,9 @@ export class Server extends EventEmitter {
         const head = `${request.method} ${u.pathname + u.search} HTTP/1.1\r\n${headers.join('\r\n')}\r\n\r\n`;
         socket.push(UTF8_ENCODER.encode(head));
         if (body.byteLength > 0) socket.push(body);
-        // Resolve from a 'response' event, else synthesise a Response from socket writes.
-        return await new Promise<Response>((resolve) => {
-          const writeBufs: Uint8Array[] = [];
-          socket.on('write', (chunk) => writeBufs.push(chunk as Uint8Array));
-          socket.on('response', (res) => resolve(res as Response));
-          socket.on('end', () => {
-            if (writeBufs.length === 0) {
-              resolve(new Response('', { status: 200 }));
-              return;
-            }
-            const all = concat(writeBufs);
-            const text = UTF8_DECODER.decode(all);
-            const sep = text.indexOf('\r\n\r\n');
-            if (sep === -1) {
-              resolve(new Response(all as unknown as BodyInit, { status: 200 }));
-              return;
-            }
-            const headPart = text.slice(0, sep);
-            const bodyStr = text.slice(sep + 4);
-            const lines = headPart.split('\r\n');
-            const status = Number((lines[0] ?? '').split(' ')[1] ?? 200);
-            const headers = new Headers();
-            for (const line of lines.slice(1)) {
-              const colon = line.indexOf(':');
-              if (colon === -1) continue;
-              headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
-            }
-            resolve(new Response(bodyStr, { status, headers }));
-          });
-        });
+        const result = await response;
+        peerEOF(socket);
+        return Array.isArray(result) ? framedReply(result) : result;
       };
       registerPort(resolvedPort, handler, portRegistrationOwner(this));
     };
@@ -250,16 +248,23 @@ export class Server extends EventEmitter {
   }
 }
 
-function concat(bufs: Uint8Array[]): Uint8Array {
-  let total = 0;
-  for (const b of bufs) total += b.length;
-  const out = new Uint8Array(total);
-  let off = 0;
-  for (const b of bufs) {
-    out.set(b, off);
-    off += b.length;
+/** Building a fetch response can throw. Keep it on the exchange's promise. */
+function framedReply(chunks: Uint8Array[]): Response {
+  const all = unpooledConcat(chunks);
+  if (!all.byteLength) throw Object.assign(new Error('socket hang up'), { code: 'ECONNRESET' });
+  const text = UTF8_DECODER.decode(all);
+  const sep = text.indexOf('\r\n\r\n');
+  if (sep === -1) return new Response(all as unknown as BodyInit, { status: 200 });
+  const lines = text.slice(0, sep).split('\r\n');
+  const status = Number((lines[0] ?? '').split(' ')[1] ?? 200);
+  const headers = new Headers();
+  for (const line of lines.slice(1)) {
+    const colon = line.indexOf(':');
+    if (colon === -1) continue;
+    headers.set(line.slice(0, colon).trim(), line.slice(colon + 1).trim());
   }
-  return out;
+  const body = status === 204 || status === 205 || status === 304 ? null : text.slice(sep + 4);
+  return new Response(body, { status, headers });
 }
 
 export function createServer(handler?: (socket: HttpFramedSocket) => void): Server {

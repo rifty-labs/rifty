@@ -101,14 +101,6 @@ const SDK_OTHER_COVERAGE: Readonly<Record<string, string>> = {
   'http.createServer() res': 'shared factory — measured in-process (`http.ServerResponse`)',
   'http.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
   'https.request(…)': 'shared factory — measured in-process (`http.ClientRequest`)',
-  'http.createServer() req.socket': 'shared factory — measured in-process (`req.socket`)',
-  'http.request() req.socket': 'shared factory — measured in-process (`clientRes.socket`)',
-  'http.request() res.socket': 'shared factory — measured in-process (`clientRes.socket`)',
-  'http upgrade server socket': 'shared factory — measured in-process (`WebSocketUpgradeSocket`)',
-  'http upgrade client socket': 'shared factory — measured in-process (`WebSocketClientSocket`)',
-  'net.createServer() socket': 'shared factory — measured in-process (`net.Server socket`)',
-  'net Socket': 'shared factory — measured in-process (`net.Socket`)',
-  'new net.Socket()': 'shared factory — measured in-process (`net.Socket`)',
 };
 
 const [OPS_LIST] = JSON.parse(

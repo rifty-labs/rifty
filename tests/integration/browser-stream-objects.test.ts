@@ -28,6 +28,7 @@ import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { Stream } from 'node:stream';
 import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 import esbuild from 'esbuild';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Writable, pipeline } from '../../packages/io/src/index.ts';
@@ -45,6 +46,8 @@ import {
 import recordedClasses from './browser-stream-objects/inproc-objects.json' with { type: 'json' };
 import recordedOps from './browser-stream-objects/inproc-ops.json' with { type: 'json' };
 import { heldWrites, responseProgram, responseRows } from './browser-stream-objects/response.ts';
+import { type EdgeRow, declaredEdge } from './browser-stream-objects/socket-edges.ts';
+import { socketObjects } from './browser-stream-objects/socket-ops.ts';
 import memberAudit from './browser-stream-objects/stream-member-audit.json' with { type: 'json' };
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -128,6 +131,7 @@ function gitHeadSha(): string {
  * table key and owning PR / backlog item.
  */
 const PROMOTED = new Set([
+  ...socketObjects.filter((name) => name !== 'http.ClientRequest'),
   'process.stdin',
   'process.stdout',
   'process.stderr',
@@ -561,6 +565,61 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
   afterAll(() => {
     if (bundledRunnerDir !== undefined) rmSync(bundledRunnerDir, { recursive: true, force: true });
   });
+  it('socket edges match live Node or the exact declared transport difference', async () => {
+    const program = readFileSync(join(FIXTURES, 'socket-edges.cjs'), 'utf8');
+    const [first, second, guest] = await Promise.all([
+      runInNode(program, [], undefined, 120_000),
+      runInNode(program, [], undefined, 120_000),
+      runInRifty('today', program, [], undefined, 120_000),
+    ]);
+    expect(guest.exitCode, guest.stderr).toBe(0);
+    type Table = Record<string, EdgeRow>;
+    const node = parseTagJson<Table>(first, 'EDGES');
+    const repeat = parseTagJson<Table>(second, 'EDGES');
+    const actual = parseTagJson<Table>(guest.stdout, 'EDGES');
+    const ids = Object.keys(node).sort();
+    expect(ids).toHaveLength(3436);
+    expect(Object.keys(repeat).sort()).toEqual(ids);
+    expect(Object.keys(actual).sort()).toEqual(ids);
+    let exact = 0;
+    let declared = 0;
+    let unstable = 0;
+    let original = 0;
+    for (const id of ids) {
+      const row = node[id]!;
+      if (!isDeepStrictEqual(row, repeat[id])) {
+        unstable++;
+        continue;
+      }
+      if (!row.reached && !id.endsWith('/none')) continue;
+      const match = isDeepStrictEqual(row, actual[id]);
+      if (match) {
+        exact++;
+        // The original table had no locally initiated server frame, post-end listener or reply action.
+        if (
+          !id.includes('/send/') &&
+          !id.includes('/late:') &&
+          !id.includes('/reply:') &&
+          (id.endsWith('/none') || id.endsWith(':sync'))
+        )
+          original++;
+      } else {
+        if (!declaredEdge(id, actual[id]!)) expect(actual[id], id).toEqual(row);
+        declared++;
+      }
+    }
+    console.log('socket edges', { exact, declared, unstable });
+    expect(original).toBe(258);
+    expect(exact + declared + unstable).toBe(2236);
+  }, 130_000);
+
+  it('socket fault parity: POST, response teardown, framed reply, upgrade echo and closed writes', async () => {
+    const program = readFileSync(join(FIXTURES, 'socket-program.cjs'), 'utf8');
+    const node = parseTagJson(await runInNode(program, []), 'SOCKET');
+    const r = await runInRifty('today', program, []);
+    expect(r.exitCode, r.stderr).toBe(0);
+    expect(parseTagJson(r.stdout, 'SOCKET')).toEqual(node);
+  }, 30_000);
   const [ops, objectNames] = JSON.parse(
     spawnSync(process.execPath, [join(FIXTURES, 'ops.cjs'), 'list'], {
       encoding: 'utf8',
@@ -989,6 +1048,15 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
           if (GENERATE_CORE_PLAN) expect(row.core, `${cell} core`).not.toBe('no line');
           return { cell, obs: row };
         });
+        if (socketObjects.includes(name)) {
+          for (const { cell, obs } of rows) {
+            // net/ws-bridge-close: the bridge closes without awaiting the peer.
+            const exception = cell === 'composeIntoEnd WebSocketUpgradeSocket';
+            expect(forbidden(obs.node, obs.today), cell).toBe(
+              exception ? 'false success' : undefined,
+            );
+          }
+        }
         if (UPDATE_PINS || GENERATE_CORE_PLAN) {
           const summary = summarizeObject(rows.map((r) => r.obs));
           expect(summary.total).toBe(26);

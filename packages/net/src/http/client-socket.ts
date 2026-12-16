@@ -8,7 +8,14 @@
  * body chunks), and the TCP options the transports already hold. Its addresses
  * are not known to rifty: `undefined` (compat `http.md`).
  */
-import { EventEmitter, NotImplementedError, deferTask, deferTick, loadBuiltin } from '@riftydev/io';
+import {
+  Duplex,
+  type EventEmitter,
+  NotImplementedError,
+  deferTask,
+  deferTick,
+  loadBuiltin,
+} from '@riftydev/io';
 import { invalidArgType, outOfRange } from './client-headers.ts';
 
 export function timerDuration(value: unknown, name: string): number {
@@ -69,33 +76,55 @@ export function systemCause(err: unknown): Error | undefined {
     : undefined;
 }
 
+/** Node onStreamRead at UV_EOF. Start EOF processing even without a reader. */
+export function peerEOF(socket: Duplex): void {
+  socket.push(null);
+  socket.read(0);
+}
+
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
   setTimeout(() => deferTask(run), 0);
 }
 
-/**
- * A handle's close callback: Node's close phase — after this turn's immediates, before
- * any timer. The guest's `setImmediate` where a runtime is loaded; else a loop task.
- */
-function closePhase(run: () => void): void {
-  const setImmediate = loadBuiltin('timers')?.setImmediate as
+/** Complete shutdown or close in the guest's immediate queue, after the current ticks. */
+export function handleCompletion(run: () => void): void {
+  const setImmediate = (loadBuiltin('timers')?.setImmediate ?? globalThis.setImmediate) as
     | ((fn: () => void) => unknown)
     | undefined;
   if (setImmediate) setImmediate(() => deferTask(run));
   else loopTask(run);
 }
 
-export class ClientSocket extends EventEmitter {
+/** HTTP owns the wire. Only the message can write through fetch. */
+export class HttpSocketStream extends Duplex {
+  override _read(): void {}
+
+  override write(): never {
+    throw new NotImplementedError('http.socket.write', 'write to the HTTP message instead');
+  }
+
+  override end(): never {
+    throw new NotImplementedError('http.socket.end', 'end the HTTP message instead');
+  }
+
+  protected finishMessage(): void {
+    super.end();
+  }
+}
+
+export class ClientSocket extends HttpSocketStream {
+  constructor() {
+    const options = { allowHalfOpen: true, emitClose: false };
+    super(options);
+  }
+
   readonly remoteAddress: string | undefined = undefined;
   readonly remotePort: number | undefined = undefined;
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
   /** Only a registered local HTTP handler can report a connect event. */
   readonly connecting = false;
-  readable = true;
-  writable = true;
-  destroyed = false;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
@@ -137,29 +166,28 @@ export class ClientSocket extends EventEmitter {
    * `net.Socket.destroy`: aborts the exchange; `'error'` (with `err`) on the
    * next tick, `'close'` when the handle has closed: a later task.
    */
-  destroy(err?: Error): this {
-    if (this.destroyed) return this;
-    this.destroyed = true;
-    this.readable = false;
-    this.writable = false;
+  _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     this.#clear();
     this.#exchange.abort();
-    if (err) {
-      this.#error = err;
-      responseTick(() => this.emit('error', err));
-    }
-    closePhase(() => responseTick(() => this.emit('close', err !== undefined)));
-    return this;
+    this.#error = err;
+    cb(err);
+    handleCompletion(() => responseTick(() => this.emit('close', !!err)));
+  }
+
+  // The socket shutdown completes after the response's close tick.
+  override _final(cb: () => void): void {
+    handleCompletion(cb);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
   destroySoon(): void {
     if (this.destroyed) return;
     if (this.writable) {
-      this.writable = false;
+      this.finishMessage();
       this.#onWritableEnd?.();
     }
-    deferTask(() => this.destroy());
+    if (this.writableFinished) this.destroy();
+    else this.once('finish', () => this.destroy());
   }
 
   /** The request body's end, which `destroySoon` performs. */
@@ -172,12 +200,10 @@ export class ClientSocket extends EventEmitter {
    * without `allowHalfOpen`, this side ends too and the socket closes.
    */
   peerEnded(): void {
-    if (this.destroyed || !this.readable) return;
-    this.readable = false;
-    responseTick(() => {
-      this.emit('end');
-      this.destroySoon();
-    });
+    // After destroySoon, local shutdown completes before the peer's answering FIN.
+    if (this.destroyed || this.writableEnded || !this.readable) return;
+    this.once('end', () => this.destroySoon());
+    peerEOF(this);
   }
 
   /**
