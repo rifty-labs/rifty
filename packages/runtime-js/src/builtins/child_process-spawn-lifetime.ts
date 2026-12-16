@@ -18,7 +18,7 @@ function abortRelay(run: () => void) {
   };
 }
 
-// The same-realm exit transition also runs when the parent cannot receive events.
+// A retired parent cannot receive the public exit or close that cancels its deadline.
 export function childTimeout(child: object, ms: number, run: () => void): () => void {
   const clear = clearTimeout;
   let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
@@ -30,7 +30,7 @@ export function childTimeout(child: object, ms: number, run: () => void): () => 
     clear(timer);
     timer = undefined;
   };
-  sameRealmChild(child)?.onExit(cancel);
+  sameRealmChild(child)?.onRetiredExit(cancel);
   return cancel;
 }
 
@@ -84,7 +84,6 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
     );
   }
   return (child) => {
-    const same = sameRealmChild(child);
     if (timed) {
       const cancel = childTimeout(child, timeout, () => {
         try {
@@ -93,10 +92,11 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
           child.emit('error', error);
         }
       });
-      if (!same) child.once('exit', cancel);
+      child.once('exit', cancel);
     }
     if (abort === undefined) return;
     // Node's abortChildProcess: an AbortError only when the kill reached a live process.
+    const same = sameRealmChild(child);
     const receiver = same?.receiver;
     const owner = receiver?.owner;
     const abortChild = (): void => {
@@ -147,7 +147,7 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
         }
       });
     });
-    same.onExit(() => {
+    same.onRetiredExit(() => {
       relay.clear();
       try {
         apply(removeListener, abort, ['abort', relay.listener]);
@@ -156,5 +156,9 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
       }
     });
     abort.addEventListener('abort', relay.listener, { once: true });
+    child.once('exit', () => {
+      relay.clear();
+      abort.removeEventListener('abort', relay.listener);
+    });
   };
 }

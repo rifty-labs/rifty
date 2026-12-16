@@ -452,3 +452,84 @@ it('fork cannot synthesize a refused spawn after disconnect when an exit hook th
   await turn();
   expect(events).toEqual(['disconnect', 'exit', 'close']);
 });
+
+it.each(['spawn', 'fork'])(
+  '%s removes a live forwarding signal through its own listener API',
+  async (method) => {
+    const refs = activeRefs();
+    writeFileSync('/leaf.js', 'process.exit(0)');
+    const ctl = new AbortController();
+    const other = () => {};
+    ctl.signal.addEventListener('abort', other);
+    const signal = {
+      get aborted() {
+        return ctl.signal.aborted;
+      },
+      addEventListener: ctl.signal.addEventListener.bind(ctl.signal),
+      removeEventListener: ctl.signal.removeEventListener.bind(ctl.signal),
+    } as AbortSignal;
+    for (let n = 0; n < 3; n++) {
+      const c =
+        method === 'spawn'
+          ? spawn('node', ['/leaf.js'], { signal })
+          : fork('/leaf.js', [], { signal, silent: true, execArgv: [] });
+      await new Promise((resolve) => c.once('close', resolve));
+    }
+    expect([getEventListeners(ctl.signal, 'abort'), activeRefs()]).toEqual([[other], refs]);
+  },
+);
+
+it.each(['spawn', 'fork'])('%s exposes Node’s timeout and signal cleanup order', async (method) => {
+  const ctl = new AbortController();
+  const options = { signal: ctl.signal, timeout: 5000 };
+  writeFileSync('/leaf.js', 'process.exit(0)');
+  const c =
+    method === 'spawn'
+      ? spawn('node', ['/leaf.js'], options)
+      : fork('/leaf.js', [], { ...options, silent: true, execArgv: [] });
+  const seen: unknown[] = [['initial', c.listenerCount('exit')]];
+  const record = (name: string) => seen.push([name, getEventListeners(ctl.signal, 'abort').length]);
+  c.on('removeListener', (event) => {
+    if (event === 'exit') record('removed');
+  });
+  c.prependListener('exit', () => record('prepend'));
+  c.on('exit', () => record('exit'));
+  await new Promise((resolve) => c.once('close', resolve));
+  expect(seen).toEqual([
+    ['initial', 2],
+    ['prepend', 1],
+    ['removed', 1],
+    ['removed', 1],
+    ['exit', 0],
+  ]);
+});
+
+it.each(['spawn', 'fork'])(
+  '%s reports a throwing signal removal to the live parent after stdin destruction',
+  async (method) => {
+    const refs = activeRefs();
+    writeFileSync('/leaf.js', 'process.exit(0)');
+    writeFileSync(
+      '/middle.js',
+      `
+    const cp=require('child_process'),ctl=new AbortController();
+    const signal={aborted:false,addEventListener:ctl.signal.addEventListener.bind(ctl.signal),
+      removeEventListener(...args){
+        ctl.signal.removeEventListener(...args);
+        process.stdout.write(c.exitCode+':'+c.stdin.destroyed+';');
+        throw Error('remove');
+      }};
+    process.once('uncaughtException',e=>process.stdout.write('caught '+e.message));
+    const c=process.argv[2]==='spawn'?cp.spawn('node',['/leaf.js'],{signal}):cp.fork('/leaf.js',[],{signal,silent:true,execArgv:[]});
+    for(const event of ['exit','close'])c.on(event,()=>process.stdout.write(event));
+  `,
+    );
+    const middle = spawn('node', ['/middle.js', method]);
+    let out = '';
+    middle.stdout.on('data', (b) => {
+      out += b;
+    });
+    const code = await new Promise((resolve) => middle.once('close', resolve));
+    expect([code, out, activeRefs()]).toEqual([0, '0:true;caught remove', refs]);
+  },
+);

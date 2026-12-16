@@ -36,10 +36,12 @@ import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
 export let releaseOwnerLoop: (child: ChildProcess) => void;
 
 /** Public close can be interrupted, suppressed by disconnect or have its listeners removed. */
-export let sameRealmChild: (
-  child: object,
-) =>
-  | { receiver: SameRealmParent; handle: ProcessHandle; onExit: (release: () => void) => void }
+export let sameRealmChild: (child: object) =>
+  | {
+      receiver: SameRealmParent;
+      handle: ProcessHandle;
+      onRetiredExit: (release: () => void) => void;
+    }
   | undefined;
 
 export class ChildProcess extends EventEmitter {
@@ -153,11 +155,13 @@ export class ChildProcess extends EventEmitter {
       }
       this.#status = { code: code as number | null, signal: signal as string | null };
       if (receiver) {
-        // kill() stops succeeding here. Earlier queued events can still abort.
-        this.#releaseLifetime?.();
+        // A live parent observes the public exit listeners in registration order.
+        const release = this.#releaseLifetime;
         this.#releaseLifetime = undefined;
-        if (receiver.retired()) destroyStdin.call(streams.stdin);
-        else streams.stdin.destroy();
+        if (receiver.retired()) {
+          release?.();
+          destroyStdin.call(streams.stdin);
+        } else streams.stdin.destroy();
       }
       // A throw interrupts Node's exit listener before maybeClose.
       if (this.emitToOwner('exit', code, signal) || !this.#receiver) settle();
@@ -288,7 +292,7 @@ export class ChildProcess extends EventEmitter {
       return {
         receiver: child.#receiver,
         handle: child.handle,
-        onExit(release) {
+        onRetiredExit(release) {
           const previous = child.#releaseLifetime;
           child.#releaseLifetime = previous
             ? () => {
