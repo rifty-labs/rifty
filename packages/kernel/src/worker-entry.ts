@@ -44,6 +44,7 @@ import {
   type KernelProcessSpec,
   type KernelSyncBinaryCall,
   type KernelSyncCall,
+  inheritPageHeapSizeLimit,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
   publishKernelSyncApi,
@@ -275,7 +276,6 @@ export function awaitWorkerTermination(): never {
 function publishProcessSpec(spec: WorkerSpawnSpec): void {
   watchWorkerControlClose(spec.stdio.ipc);
   const out: KernelProcessSpec = {
-    pageHeapSizeLimit: spec.pageHeapSizeLimit,
     awaitTermination: awaitWorkerTermination,
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);
@@ -568,6 +568,7 @@ export function installWorkerEntry(
           workerSpec.payloadCapacity ?? DEFAULT_PAYLOAD_CAPACITY,
         );
         publishSyncCallShim(ring);
+        inheritPageHeapSizeLimit(workerSpec.pageHeapSizeLimit);
         publishProcessSpec(workerSpec);
       },
       preEntryHook,

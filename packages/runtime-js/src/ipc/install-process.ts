@@ -42,6 +42,7 @@ import {
   bindNodeProcessDescendantAuthority,
   patchPromiseForNextTick,
 } from '../builtins/process.ts';
+import { installWorkerHeapLimit } from '../builtins/v8-heap-statistics.ts';
 import { resolveVmEngineName } from '../builtins/vm/engine-config.ts';
 import { QUICKJS_WASM_URL_ENV, ensureVmEngineReady } from '../builtins/vm/quickjs-loader.ts';
 import { installWebGlobals } from '../builtins/web-globals.ts';
@@ -102,7 +103,7 @@ export function installNodeProcessShim(
  * Timers + keepalive stay universal at `kernel-worker-entry.ts` module top-level.
  */
 export function installNodeRuntime(
-  spec: Pick<WorkerSpawnSpec, 'pid' | 'ppid' | 'env'>,
+  spec: Pick<WorkerSpawnSpec, 'pid' | 'ppid' | 'env' | 'pageHeapSizeLimit'>,
   hostRuntime?: 'node',
 ): void | Promise<void> {
   const launch = readNodeEntryBootstrapIfPresent()?.launch;
@@ -117,6 +118,7 @@ export function installNodeRuntime(
   if (processSpec === null || processSpec.pid !== spec.pid || processSpec.ppid !== spec.ppid) {
     throw new Error('installNodeRuntime requires the matching kernel-published process spec');
   }
+  installWorkerHeapLimit(spec.pageHeapSizeLimit);
   const process = installNodeProcessShim(processSpec, { installGlobalAlias: isNode });
   setActiveNodeProcessBootstrap(process, true);
   // Only node-entry adopts this process and binds its own manager (ADR-0334).

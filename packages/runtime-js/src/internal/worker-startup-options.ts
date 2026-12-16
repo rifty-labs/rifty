@@ -1,4 +1,3 @@
-import { readPageHeapSizeLimit } from '@riftydev/kernel';
 import { type VfsStorageOptions, captureVfsStorageOptions } from '@riftydev/vfs';
 import type { VmEngineName } from '../protocol.ts';
 import { vmEngineFromWorkerName, vmEngineWorkerName } from './worker-vm-engine.ts';
@@ -36,7 +35,10 @@ export function captureRuntimeStartupOptions(
 }
 
 export function runtimeWorkerName(options: RuntimeStartupOptions): string | undefined {
-  const pageHeapSizeLimit = readPageHeapSizeLimit();
+  const performance = globalThis.performance as
+    | { memory?: { jsHeapSizeLimit?: number } }
+    | undefined;
+  const pageHeapSizeLimit = performance?.memory?.jsHeapSizeLimit;
   if (options.storage === undefined && pageHeapSizeLimit === undefined)
     return vmEngineWorkerName(options.vmEngine);
   return (

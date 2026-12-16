@@ -9,7 +9,6 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { readKernelProcessSpec } from '@riftydev/kernel';
 
 /** Node 24's fields, in its order. */
 export const HEAP_STATISTICS_FIELDS = [
@@ -37,6 +36,11 @@ const SOURCE = Symbol.for('rifty.runtime-js.engine-heap-statistics.v1');
 /** Install (or with `null` remove) this realm's engine heap reading. */
 export function installEngineHeapStatistics(read: EngineHeapReading | null): void {
   Object.defineProperty(globalThis, SOURCE, { value: read, configurable: true, writable: true });
+}
+
+/** A Worker has no performance.memory. Only the page limit can travel. */
+export function installWorkerHeapLimit(limit: number | undefined): void {
+  if (limit !== undefined) installEngineHeapStatistics(() => ({ heap_size_limit: limit }));
 }
 
 export interface ChromiumMemory {
@@ -94,8 +98,6 @@ export function heapStatisticsOf(
 export function engineHeapFields(): Partial<Record<HeapStatisticsField, number>> {
   const installed = (globalThis as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
   if (installed != null) return installed();
-  const limit = readKernelProcessSpec()?.pageHeapSizeLimit;
-  if (limit !== undefined) return { heap_size_limit: limit };
   const performance = globalThis.performance as { memory?: ChromiumMemory } | undefined;
   return chromiumHeapFields(performance?.memory);
 }

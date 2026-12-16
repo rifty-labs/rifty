@@ -75,8 +75,6 @@ export interface KernelProcessStdioPorts {
  * `process.stdout` / `process.stderr` into.
  */
 export interface KernelProcessSpec {
-  /** Inherited browser page reading. Usage belongs to each realm. */
-  readonly pageHeapSizeLimit?: number;
   readonly pid: number;
   readonly ppid: number;
   readonly argv: readonly string[];
@@ -218,10 +216,16 @@ export function readKernelProcessSpec(): KernelProcessSpec | null {
   return asGlobal()[KERNEL_PROCESS_SPEC_KEY] ?? null;
 }
 
-/** Only the page has performance.memory. Nested Workers forward its boot snapshot. */
+// The entry bundle can spawn through a different copy of the kernel than the bootstrap.
+const PAGE_HEAP_LIMIT = Symbol.for('rifty.kernel.page-heap-limit.v1');
+
+export function inheritPageHeapSizeLimit(limit: number | undefined): void {
+  if (limit !== undefined) Object.defineProperty(globalThis, PAGE_HEAP_LIMIT, { value: limit });
+}
+
 export function readPageHeapSizeLimit(): number | undefined {
-  const spec = readKernelProcessSpec();
-  if (spec !== null) return spec.pageHeapSizeLimit;
+  const inherited = (globalThis as { [PAGE_HEAP_LIMIT]?: number })[PAGE_HEAP_LIMIT];
+  if (inherited !== undefined) return inherited;
   const performance = globalThis.performance as
     | { memory?: { jsHeapSizeLimit?: number } }
     | undefined;

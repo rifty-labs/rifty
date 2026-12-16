@@ -92,7 +92,6 @@ export function installNoCoiChildWorker(): void {
       );
       publishKernelEntryBootstrap(entry.bootstrap ?? null);
       const spec: KernelProcessSpec = {
-        pageHeapSizeLimit: init.pageHeapSizeLimit,
         pid: init.pid,
         ppid: init.ppid,
         argv: init.argv,
@@ -106,7 +105,7 @@ export function installNoCoiChildWorker(): void {
         },
       };
       publishKernelProcessSpec(spec);
-      await installNodeRuntime(spec);
+      await installNodeRuntime(init);
       const proc = (globalThis as unknown as { process: NodeProcess }).process;
       setActiveNodeProcessBootstrap(proc, true);
       bindNodeProcessDescendantAuthority(proc, globalProcessManager);
