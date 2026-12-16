@@ -171,7 +171,7 @@
   },
   "compose http.ServerResponse": {
     "node": "same=false readable=true writable=false false/true",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=false false/true",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "compose net.Server socket": {
@@ -286,7 +286,7 @@
   },
   "composeEnd http.ServerResponse": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeEnd net.Server socket": {
@@ -401,7 +401,7 @@
   },
   "composeFinished http.ServerResponse": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeFinished net.Server socket": {
@@ -516,7 +516,7 @@
   },
   "composeInto http.ServerResponse": {
     "node": "same=false readable=false writable=true true/false",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=false writable=true true/false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeInto net.Server socket": {
@@ -631,7 +631,7 @@
   },
   "composeIntoEnd http.ServerResponse": {
     "node": "cb null",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb null",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeIntoEnd net.Server socket": {
@@ -746,7 +746,7 @@
   },
   "composeOutOf http.ServerResponse": {
     "node": "threw ERR_INVALID_ARG_VALUE",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "threw ERR_INVALID_ARG_VALUE",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeOutOf net.Server socket": {
@@ -861,7 +861,7 @@
   },
   "composeRead http.ServerResponse": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeRead net.Server socket": {
@@ -976,7 +976,7 @@
   },
   "composeWrite http.ServerResponse": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "composeWrite net.Server socket": {
@@ -1443,7 +1443,7 @@
   },
   "from http.ServerResponse": {
     "node": "same=false readable=true writable=false false/true",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "same=false readable=true writable=false false/true",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "from net.Server socket": {
@@ -1558,7 +1558,7 @@
   },
   "fromEnd http.ServerResponse": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromEnd net.Server socket": {
@@ -1673,7 +1673,7 @@
   },
   "fromRead http.ServerResponse": {
     "node": "does not settle",
-    "today": "threw ERR_INVALID_ARG_TYPE",
+    "today": "does not settle",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "fromRead net.Server socket": {
@@ -2598,7 +2598,7 @@
   },
   "predicates http.ServerResponse": {
     "node": ",true,false,false",
-    "today": ",,false,false",
+    "today": ",true,false,false",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "predicates net.Server socket": {
@@ -2713,7 +2713,7 @@
   },
   "readableFrom http.ServerResponse": {
     "node": "threw ERR_INVALID_ARG_TYPE",
-    "today": "threw TypeError",
+    "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableFrom net.Server socket": {
@@ -2828,7 +2828,7 @@
   },
   "readableToWeb http.ServerResponse": {
     "node": "threw ERR_INVALID_ARG_TYPE",
-    "today": "threw TypeError",
+    "today": "threw ERR_INVALID_ARG_TYPE",
     "owner": "PR-2 (http/socket shapes / net/http-objects-stream-lifecycle)"
   },
   "readableToWeb net.Server socket": {
