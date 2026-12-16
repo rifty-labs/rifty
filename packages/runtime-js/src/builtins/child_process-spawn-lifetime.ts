@@ -2,7 +2,37 @@
 
 import { NotImplementedError, deferTick } from '@riftydev/io';
 import { AbortError } from '../internal/abort-error.ts';
-import type { ChildProcess } from './child_process-child.ts';
+import { type ChildProcess, retiredParentCleanup, sameRealmChild } from './child_process-child.ts';
+
+const removeListener = globalThis.EventTarget?.prototype.removeEventListener;
+const apply = Reflect.apply;
+
+/** A signal adapter may retain the listener. Its closure must retain nothing else after exit. */
+function abortRelay(run: () => void) {
+  let deliver: (() => void) | undefined = run;
+  return {
+    listener: () => deliver?.(),
+    clear: () => {
+      deliver = undefined;
+    },
+  };
+}
+
+// A retired parent cannot receive the public exit or close that cancels its deadline.
+export function childTimeout(child: object, ms: number, run: () => void): () => void {
+  const clear = clearTimeout;
+  let timer: ReturnType<typeof setTimeout> | undefined = setTimeout(() => {
+    timer = undefined;
+    run();
+  }, ms);
+  const cancel = () => {
+    if (timer === undefined) return;
+    clear(timer);
+    timer = undefined;
+  };
+  retiredParentCleanup(child)?.(cancel);
+  return cancel;
+}
 
 export interface SpawnLifetimeOptions {
   readonly timeout?: unknown;
@@ -55,35 +85,81 @@ export function spawnLifetime(options: SpawnLifetimeOptions): (child: ChildProce
   }
   return (child) => {
     if (timed) {
-      let timer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
-        timer = null;
+      const cancel = childTimeout(child, timeout, () => {
         try {
           child.kill('SIGTERM');
         } catch (error) {
           child.emit('error', error);
         }
-      }, timeout);
-      child.once('exit', () => {
-        if (timer !== null) clearTimeout(timer);
-        timer = null;
       });
+      child.once('exit', cancel);
     }
     if (abort === undefined) return;
     // Node's abortChildProcess: an AbortError only when the kill reached a live process.
-    const onAbort = (): void => {
+    const same = sameRealmChild(child);
+    const receiver = same?.receiver;
+    const owner = receiver?.owner;
+    const abortChild = (): void => {
       try {
-        if (child.kill('SIGTERM')) {
+        if (!child.kill('SIGTERM')) return;
+        if (receiver) receiver.abortPending = true;
+        if (!receiver?.ended())
           child.emit('error', new AbortError(undefined, { cause: abort.reason }));
-        }
       } catch (error) {
-        child.emit('error', error);
+        // Node re-emits a listener throw, but a real process.exit() ends delivery.
+        if (!receiver?.ended()) child.emit('error', error);
       }
     };
+    const onAbort = (): void => {
+      if (!receiver) abortChild();
+      // Keep a forwarding signal's synchronous throw on its own root stack.
+      // A foreign stack cannot report it, and a dead root still owes the kill.
+      else if (!owner && (receiver.current() || receiver.retired())) receiver.run(abortChild);
+      else receiver.deliverInline(abortChild);
+    };
     if (abort.aborted) {
-      deferTick(onAbort);
+      if (receiver) receiver.abortPending = true;
+      deferTick(() => {
+        if (receiver && !receiver.retired()) receiver.deliverQueued(abortChild);
+        else onAbort();
+      });
       return;
     }
-    abort.addEventListener('abort', onAbort, { once: true });
-    child.once('exit', () => abort.removeEventListener('abort', onAbort));
+    const onRetiredExit = retiredParentCleanup(child);
+    if (!onRetiredExit) {
+      abort.addEventListener('abort', onAbort, { once: true });
+      child.once('exit', () => abort.removeEventListener('abort', onAbort));
+      return;
+    }
+    // EventTarget calls synchronously. Admission of the reporting tick also
+    // belongs to the receiver, even when an exiting sibling called abort().
+    const relay = abortRelay(() => {
+      if (!owner || !receiver) return onAbort();
+      if (receiver.ended()) return;
+      owner.run(() => {
+        try {
+          abortChild();
+        } catch (error) {
+          deferTick(() =>
+            receiver.deliverQueued(() => {
+              throw error;
+            }),
+          );
+        }
+      });
+    });
+    onRetiredExit(() => {
+      relay.clear();
+      try {
+        apply(removeListener, abort, ['abort', relay.listener]);
+      } catch {
+        // A forwarding object lacks EventTarget slots. Never call guest code here.
+      }
+    });
+    abort.addEventListener('abort', relay.listener, { once: true });
+    child.once('exit', () => {
+      relay.clear();
+      abort.removeEventListener('abort', relay.listener);
+    });
   };
 }

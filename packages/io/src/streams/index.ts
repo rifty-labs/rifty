@@ -34,6 +34,7 @@ export {
 export { Transform, type TransformOptions } from './transform.ts';
 export { PassThrough } from './pass-through.ts';
 export { pipeline, pipelinePromise, finished } from './pipeline.ts';
+export { bindChildPipeCallback } from './child-pipe-callback.ts';
 export { compose } from './compose.ts';
 export { Stream } from './legacy-stream.ts';
 export { addAbortSignal } from './readable.ts';

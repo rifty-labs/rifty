@@ -109,6 +109,36 @@ describe('the bundle', () => {
       expect(bundleText().includes(name), name).toBe(false);
   });
 
+  it('keeps the child pipe binding private and refuses it at use in the guest', async () => {
+    const text = await guestBuild([
+      entryWith(`import { bindChildPipeCallback } from '@riftydev/io';
+globalThis.probe = () => {
+  const exposed = ['stream', 'child_process'].map(id => 'bindChildPipeCallback' in loadBuiltin(id));
+  try { bindChildPipeCallback({}, undefined); }
+  catch (error) { return [...exposed, error instanceof NotImplementedError, error.feature]; }
+};`),
+      nodeStreamCore,
+    ]);
+    const realm = {
+      __riftyIsolateHost: {
+        write() {},
+        timerStart() {},
+        timerClear() {},
+        now: () => 0,
+        random: (n: number) => new Uint8Array(n),
+        timeOrigin: 0,
+      },
+    };
+    const status = await runInNewContext(
+      `${withStreamCore(text)};__riftyGuest.run('globalThis.result = probe(); process.exit(0)')`,
+      realm,
+    );
+    expect(status).toBe(0);
+    expect(realm).toMatchObject({
+      result: [false, false, true, 'isolate-host.child_process.ChildProcess'],
+    });
+  });
+
   it('carries the generated file’s text, byte for byte, once', () => {
     const at = bundleText().indexOf(core);
     expect(at).toBeGreaterThan(0);
@@ -319,7 +349,26 @@ it('the replacement exports every value io takes from its streams', () => {
   const [, block = ''] =
     /export \{([^}]*)\} from '\.\/streams\/index\.ts';/.exec(read('io/src/index.ts')) ?? [];
   const taken = block.split(',').flatMap((n) => (/^\s*(?:type\s|$)/.test(n) ? [] : [n.trim()]));
-  expect(taken).toHaveLength(17);
+  expect(taken).toEqual([
+    'Readable',
+    'Writable',
+    'Duplex',
+    'Transform',
+    'PassThrough',
+    'Stream',
+    'pipeline',
+    'pipelinePromise',
+    'finished',
+    'compose',
+    'addAbortSignal',
+    'getDefaultHighWaterMark',
+    'setDefaultHighWaterMark',
+    'isReadable',
+    'isWritable',
+    'isErrored',
+    'isDisturbed',
+    'bindChildPipeCallback',
+  ]);
   expect([...NAMES].sort()).toEqual(taken.sort());
 });
 

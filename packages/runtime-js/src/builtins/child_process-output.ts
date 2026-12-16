@@ -7,6 +7,7 @@ import {
   unpooledCopy,
   unpooledFromString,
 } from '@riftydev/io';
+import { childTimeout } from './child_process-spawn-lifetime.ts';
 
 const DEFAULT_MAX_BUFFER = 1024 * 1024;
 
@@ -104,14 +105,14 @@ export function collectChildProcessOutput(
   let killedByCollector = false;
   let collecting = true;
   let exited = false;
-  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+  let cancelTimeout: (() => void) | undefined;
 
   const cmd = args.length === 0 ? command : `${command} ${args.join(' ')}`;
 
   const finish = (code?: number | null, signal?: string | null): void => {
     if (exited) return;
     exited = true;
-    if (timeoutId !== undefined) clearTimeout(timeoutId);
+    cancelTimeout?.();
     if (callback === undefined) return;
 
     const stdoutValue = mergeOutput(stdout, options.encoding);
@@ -171,7 +172,7 @@ export function collectChildProcessOutput(
     kill();
   };
 
-  if (options.timeout > 0) timeoutId = setTimeout(kill, options.timeout);
+  if (options.timeout > 0) cancelTimeout = childTimeout(child, options.timeout, kill);
   if (child.stdout !== null) {
     if (options.encoding !== null) child.stdout.setEncoding(options.encoding);
     child.stdout.on('data', (chunk) => onChunk('stdout', stdout, chunk));

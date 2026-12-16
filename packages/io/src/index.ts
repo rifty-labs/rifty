@@ -88,6 +88,7 @@ export {
   isWritable,
   isErrored,
   isDisturbed,
+  bindChildPipeCallback,
   type ReadableOptions,
   type ReadableFromWebOptions,
   type AsyncHelperOptions,

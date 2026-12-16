@@ -18,6 +18,7 @@
  */
 import { inFlightIo } from './fs-io-submitted.ts';
 import { type PathLike, pathToString } from './fs-path.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 import { clearImmediate, queueIoCompletion, setImmediate } from './timers.ts';
 
 // Load-time intrinsics: a program's replacement reaches no call (`fs/no-signal-altered-globals`).
@@ -56,7 +57,9 @@ export function rejected<R>(error: unknown): Promise<R> {
 
 export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Promise<R> {
   return new PromisePrimordial<R>((resolve, reject) => {
-    const inFlight = inFlightIo();
+    const owner = sameRealmCallbacks();
+    if (owner?.retired()) return;
+    const inFlight = inFlightIo(owner);
     let submitted = true;
     let cancelCompletion: (() => void) | null = null;
     // The one way to the operation: the submitted call, once — its checks, then its operation — as
@@ -85,24 +88,30 @@ export function ioTurn<T, R = T>(operation: () => T, checks?: Checks<T, R>): Pro
           throw error;
         };
       }
-      if (atEnd === true) return;
+      if (atEnd === true || owner?.retired()) return;
       cancelCompletion = queueIoCompletion(() => {
         apply(setDelete, inFlight, [end]);
+        // A signal aborts without joining. A completed operation still has no live receiver.
+        if (owner?.retired()) return;
+        owner?.wake();
         try {
-          resolve(settle());
+          resolve(owner ? owner.run(settle) : settle());
         } catch (error) {
           reject(error);
         }
       });
     });
-    // The process ends first: the submitted call still runs, nothing settles, no turn is left.
+    // An exit joins the pool. An abort only cancels outstanding turns.
     const end = (): void => {
       apply(setDelete, inFlight, [end]);
       clearImmediate(turn);
       cancelCompletion?.();
-      if (submitted) run(true);
+      if (submitted && !owner?.retired()) {
+        if (owner) owner.run(() => run(true));
+        else run(true);
+      }
     };
-    const turn = setImmediate(run);
+    const turn = setImmediate(owner ? () => owner.run(run) : run);
     // Registered once its turn exists: a throw while scheduling (it rejects) leaves no end step.
     apply(setAdd, inFlight, [end]);
   });
