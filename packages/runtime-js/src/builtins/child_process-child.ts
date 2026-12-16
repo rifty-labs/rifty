@@ -26,6 +26,7 @@ import {
   setActiveNodeProcessBootstrap,
 } from './process-bootstrap-identity.ts';
 import { readNodeProcessTerminal } from './process-lifecycle-events.ts';
+import { publicNodeProcess } from './process-public.ts';
 
 /**
  * A process a host program started (`sh -c` running `node`) is that program's
@@ -324,7 +325,10 @@ export function failedSpawn(
 ): ChildProcess {
   const expose = stdio?.expose ?? [false, true, true];
   const ended = (): Readable => {
-    const stream = new Readable({ read() {} });
+    // Close both failed pipes together, in handle order, after both EOFs.
+    const stream = new Readable({ read() {}, autoDestroy: false } as ConstructorParameters<
+      typeof Readable
+    >[0]);
     stream.push(null);
     return stream;
   };
@@ -379,7 +383,8 @@ export function failedSpawn(
       if (--flowing === 0) for (const pipe of pipes) pipe.destroy();
     });
   }
-  deferTick(() => {
+  // The failed launch precedes the first readable tick on its pipes.
+  (publicNodeProcess() as { nextTick(run: () => void): void }).nextTick(() => {
     child.exitCode = errno;
     child.emit('error', error);
     if (pipes.length === 0) close();

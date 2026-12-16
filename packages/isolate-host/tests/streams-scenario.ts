@@ -72,19 +72,13 @@ export const CARRIER: readonly Program[] = [
     'scenario 1: exceljs xlsx.writeBuffer → readFile → edit → writeFile → reload',
   ),
   program('c-csv-write-file', 'scenario 1: exceljs csv.writeFile'),
-  program(
-    'c-csv-read',
-    'scenario 2: exceljs csv.readFile (createReadStream().pipe(fast-csv))',
-  ),
+  program('c-csv-read', 'scenario 2: exceljs csv.readFile (createReadStream().pipe(fast-csv))'),
   program('c-graceful-fs', 'scenario 3: graceful-fs createWriteStream then createReadStream'),
   program('c-unzip-stored', 'scenario 3: unzipper Extract of a STORE zip'),
   program('c-for-await', 'scenario 4: for await over fs.createReadStream'),
   program('c-late-listener', "scenario 4: a 'data' listener after several awaits"),
   program('c-readable-read', "scenario 4: on('readable') + read() loop"),
-  program(
-    'c-transform-big',
-    'scenario 5: 16 MiB through an async Transform into fs.WriteStream',
-  ),
+  program('c-transform-big', 'scenario 5: 16 MiB through an async Transform into fs.WriteStream'),
   program(
     'c-pipeline-asyncgen',
     'scenario 6: promises.pipeline(ReadStream, async function*, WriteStream)',
@@ -99,11 +93,12 @@ export const MATRICES: readonly Program[] = [
   program('m6-transform-duplex', 'Transform backpressure, Duplex members'),
   program('m7-pipeline-stages', 'pipeline stages, pipeline/finished callbacks'),
   program('m8-constructor-options', 'constructor option validation'),
+  program('m9-abort-stop-propagation', 'abort listeners under stopImmediatePropagation'),
   program(
-    'm9-abort-stop-propagation',
-    'abort listeners under stopImmediatePropagation',
+    'm10-abort-order-leak',
+    'abort order and leftover listeners',
+    'host-only getBuiltinModule listener counts',
   ),
-  program('m10-abort-order-leak', 'abort order and leftover listeners', 'host-only getBuiltinModule listener counts'),
   program('w1-fs-windows', 'fs streams between units (windows)'),
   program('b1-bindings', 'bindings: string_decoder, Buffer names, addAbortListener, writev/fsync'),
 ];

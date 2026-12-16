@@ -4,8 +4,15 @@ import * as standalone from './index.ts';
 import { coreBindings, createNodeStreamCore } from './node/index.ts';
 
 export type {
-  ReadableOptions, ReadableFromWebOptions, AsyncHelperOptions, WritableOptions,
-  WritableFromWebOptions, WriteChunk, DuplexOptions, DuplexFromWebOptions, TransformOptions,
+  ReadableOptions,
+  ReadableFromWebOptions,
+  AsyncHelperOptions,
+  WritableOptions,
+  WritableFromWebOptions,
+  WriteChunk,
+  DuplexOptions,
+  DuplexFromWebOptions,
+  TransformOptions,
 } from './index.ts';
 export { bindChildPipeCallback } from './child-pipe-callback.ts';
 
@@ -15,25 +22,55 @@ export type Duplex = standalone.Duplex;
 export type Transform = standalone.Transform;
 export type PassThrough = standalone.PassThrough;
 export type Stream = standalone.Stream;
-export let { Readable, Writable, Duplex, Transform, PassThrough, Stream, pipeline, pipelinePromise,
-  finished, compose, addAbortSignal, getDefaultHighWaterMark, setDefaultHighWaterMark,
-  isReadable, isWritable, isErrored, isDisturbed } = standalone;
+export let Readable = standalone.Readable;
+export let Writable = standalone.Writable;
+export let Duplex = standalone.Duplex;
+export let Transform = standalone.Transform;
+export let PassThrough = standalone.PassThrough;
+export let Stream = standalone.Stream;
+export let pipeline = standalone.pipeline;
+export let pipelinePromise = standalone.pipelinePromise;
+export let finished = standalone.finished;
+export let compose = standalone.compose;
+export let addAbortSignal = standalone.addAbortSignal;
+export let getDefaultHighWaterMark = standalone.getDefaultHighWaterMark;
+export let setDefaultHighWaterMark = standalone.setDefaultHighWaterMark;
+export let isReadable = standalone.isReadable;
+export let isWritable = standalone.isWritable;
+export let isErrored = standalone.isErrored;
+export let isDisturbed = standalone.isDisturbed;
 
 type Namespace = Record<string, unknown>;
-type Core = typeof standalone.default & Namespace & { promises: Namespace & { pipeline: typeof pipelinePromise } };
+type Core = typeof standalone.default &
+  Namespace & { promises: Namespace & { pipeline: typeof pipelinePromise } };
 
-const subclasses: { ctor: Function; base: 'Readable' | 'Transform' }[] = [];
+const subclasses: { ctor: { prototype: object }; base: 'Readable' | 'Transform' }[] = [];
 /** HTTP and gzip classes load before runtime-js installs the process. */
-export function streamSubclass(ctor: Function, base: 'Readable' | 'Transform'): void {
+export function streamSubclass(ctor: { prototype: object }, base: 'Readable' | 'Transform'): void {
   subclasses.push({ ctor, base });
 }
 
 export function selectRootStreams(stream: Core): void {
-  ({ Readable, Writable, Duplex, Transform, PassThrough, Stream, pipeline,
-    finished, compose, addAbortSignal, getDefaultHighWaterMark, setDefaultHighWaterMark,
-    isReadable, isWritable, isErrored, isDisturbed } = stream);
+  ({
+    Readable,
+    Writable,
+    Duplex,
+    Transform,
+    PassThrough,
+    Stream,
+    pipeline,
+    finished,
+    compose,
+    addAbortSignal,
+    getDefaultHighWaterMark,
+    setDefaultHighWaterMark,
+    isReadable,
+    isWritable,
+    isErrored,
+    isDisturbed,
+  } = stream);
   pipelinePromise = stream.promises.pipeline;
-  for (const {ctor, base} of subclasses) {
+  for (const { ctor, base } of subclasses) {
     Object.setPrototypeOf(ctor, stream[base]);
     Object.setPrototypeOf(ctor.prototype, stream[base].prototype);
   }
@@ -41,15 +78,38 @@ export function selectRootStreams(stream: Core): void {
 
 /** Host web streams have no Node-internal closed promise. Keep the public refusal. */
 function guardWebStreams(core: Core): void {
-  const isWeb = (value: unknown) => value instanceof ReadableStream ||
-    value instanceof WritableStream || value instanceof TransformStream;
+  const isWeb = (value: unknown) =>
+    value instanceof ReadableStream || value instanceof WritableStream;
+  const compression = (value: unknown) =>
+    (typeof CompressionStream === 'function' && value instanceof CompressionStream) ||
+    (typeof DecompressionStream === 'function' && value instanceof DecompressionStream);
+  // Chromium's compression transforms wait for a pull before accepting the
+  // first write. Fill the adapter's own readable buffer, without consuming it.
+  core.Duplex.fromWeb = new Proxy(core.Duplex.fromWeb, {
+    apply(target, receiver, args) {
+      const result = Reflect.apply(target, receiver, args);
+      if (compression(args[0])) result.read(0);
+      return result;
+    },
+  });
   for (const api of [core, core.promises]) {
-    for (const name of ['finished','pipeline'] as const) {
+    for (const name of ['finished', 'pipeline'] as const) {
       const fn = api[name] as (...args: unknown[]) => unknown;
       (api as Namespace)[name] = new Proxy(fn, {
         apply(target, receiver, args) {
-          const stages = name === 'finished' ? [args[0]] : Array.isArray(args[0]) && args.length <= (api === core ? 2 : 1) ? args[0] : args;
-          if (stages.some(isWeb)) {
+          const stages =
+            name === 'finished'
+              ? [args[0]]
+              : Array.isArray(args[0]) && args.length <= (api === core ? 2 : 1)
+                ? args[0]
+                : args;
+          if (
+            stages.some(
+              (stage: unknown) =>
+                isWeb(stage) ||
+                (name === 'pipeline' && (stage instanceof TransformStream || compression(stage))),
+            )
+          ) {
             const error = new NotImplementedError(`stream.${name}.webStream`);
             if (api === core) throw error;
             return Promise.reject(error);
@@ -61,14 +121,19 @@ function guardWebStreams(core: Core): void {
   }
 }
 
-export function createHostStreams(process: object, fs: object, filePromises: object, invoke?: (run: () => void) => void) {
+export function createHostStreams(
+  process: object,
+  fs: object,
+  filePromises: object,
+  invoke?: (run: () => void) => void,
+) {
   const bindings = coreBindings();
   const bind = (id: string) => {
     if (id === 'fs') return fs;
     if (id === 'internal/fs/promises') return filePromises;
     if (id === 'internal/process/task_queues' && invoke) {
-      const tasks = bindings.bind(id) as {queueMicrotask: typeof queueMicrotask};
-      return {queueMicrotask: (run: () => void) => tasks.queueMicrotask(() => invoke(run))};
+      const tasks = bindings.bind(id) as { queueMicrotask: typeof queueMicrotask };
+      return { queueMicrotask: (run: () => void) => tasks.queueMicrotask(() => invoke(run)) };
     }
     return bindings.bind(id);
   };

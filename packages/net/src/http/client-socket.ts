@@ -146,7 +146,7 @@ export class ClientSocket extends EventEmitter {
     this.#exchange.abort();
     if (err) {
       this.#error = err;
-      deferTick(() => this.emit('error', err));
+      responseTick(() => this.emit('error', err));
     }
     closePhase(() => this.emit('close', err !== undefined));
     return this;
@@ -202,4 +202,12 @@ export class ClientSocket extends EventEmitter {
     if (this.#timer !== undefined) clearTimeout(this.#timer);
     this.#timer = undefined;
   }
+}
+
+/** Socket errors and keep-alive release share the response stream's tick queue.
+ * A net-only host has no installed process. */
+export function responseTick(run: () => void): void {
+  const process = loadBuiltin('process') as { nextTick(fn: () => void): void } | null;
+  if (process) process.nextTick(run);
+  else deferTick(run);
 }

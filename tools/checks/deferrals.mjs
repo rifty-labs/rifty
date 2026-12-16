@@ -44,6 +44,11 @@ export const ALLOWED = [
     3,
     'Node’s `task_queues.queueMicrotask`, the host’s captured for the stream core’s generated source (a list entry, the capture, the binding); no call',
   ],
+  [
+    'packages/io/src/streams/host.ts',
+    2,
+    'Node’s task_queues.queueMicrotask, with the receiving child’s callback scope',
+  ],
   ['packages/io/src/streams/node-flowing.ts', 1, 'clears rifty’s own flag; runs no guest code'],
   [
     'packages/isolate-guest/src/guest/node-blob/bindings.ts',

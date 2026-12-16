@@ -47,20 +47,7 @@ type Mod = Record<string, unknown>;
 type Uncurried = (self: unknown, ...args: unknown[]) => unknown;
 type Table = Readonly<Record<string, () => unknown>>;
 
-const {
-  ArrayBufferIsView,
-  ArrayBufferPrototypeGetByteLength,
-  ArrayPrototypeSort,
-  Error: ErrorCtor,
-  Int32Array: Int32ArrayCtor,
-  ObjectKeys,
-  ReflectGetOwnPropertyDescriptor,
-  Symbol: SymbolCtor,
-  SymbolHasInstance,
-  SymbolSpecies,
-  TypedArrayPrototypeGetSymbolToStringTag,
-  uncurryThis,
-} = primordials as unknown as {
+const P = primordials as unknown as {
   ArrayBufferIsView: (v: unknown) => boolean;
   ArrayBufferPrototypeGetByteLength: Uncurried;
   ArrayPrototypeSort: (self: string[]) => string[];
@@ -79,17 +66,15 @@ const {
 const getterOf = (C: unknown, key: string): Uncurried | undefined => {
   const get =
     typeof C === 'function'
-      ? ReflectGetOwnPropertyDescriptor((C as { prototype: object }).prototype, key)?.get
+      ? P.ReflectGetOwnPropertyDescriptor((C as { prototype: object }).prototype, key)?.get
       : undefined;
-  return get === undefined ? undefined : uncurryThis(get);
+  return get === undefined ? undefined : P.uncurryThis(get);
 };
 /** JS globals the bindings read that are no primordial, captured when this module evaluates. */
 export const LOAD_GLOBALS = ['SharedArrayBuffer'] as const;
 // Node's file skips `SharedArrayBuffer` (absent without cross-origin isolation).
-const sharedArrayBufferByteLength = /* @__PURE__ */ getterOf(
-  (globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer,
-  'byteLength',
-);
+const sharedArrayBufferByteLength = /* @__PURE__ */ (() =>
+  getterOf((globalThis as { SharedArrayBuffer?: unknown }).SharedArrayBuffer, 'byteLength'))();
 /** The host's web classes the bindings read, captured at the first `coreBindings()`. */
 export const HOST_GLOBALS = [
   'AbortController',
@@ -105,7 +90,7 @@ export const HOST_GLOBALS = [
 /** `value`, or a throw naming what the realm lacks: no binding is an `undefined` captured in silence. */
 function present<T>(value: T | undefined, what: string): T {
   if (value === undefined)
-    throw new ErrorCtor(`node-streams: this realm has no ${what} when the core is created`);
+    throw new P.Error(`node-streams: this realm has no ${what} when the core is created`);
   return value;
 }
 function captureHost() {
@@ -174,7 +159,7 @@ const gapClass = (feature: string) =>
  */
 function rifty(id: string): Mod {
   const m = loadBuiltin(id);
-  if (m === null) throw new ErrorCtor(`node-streams: node:${id} is not registered in this realm`);
+  if (m === null) throw new P.Error(`node-streams: node:${id} is not registered in this realm`);
   return m;
 }
 /** `require(id)` of an id outside the generated set (the generator's `EXPECTED.bindings`). */
@@ -196,7 +181,7 @@ const MODULES = {
     AbortSignal: host().AbortSignal,
   }),
   // Node's `internalBinding('symbols').owner_symbol`: the key a zlib handle names its stream by.
-  'internal/async_hooks': () => ({ symbols: { owner_symbol: SymbolCtor('owner_symbol') } }),
+  'internal/async_hooks': () => ({ symbols: { owner_symbol: P.Symbol('owner_symbol') } }),
   // Node: `object?.[kHandle] !== undefined`, the brand of its own Blob; here the host's (or the
   // isolate's Node) Blob brand.
   'internal/blob': () => ({ isBlob: (object: unknown) => branded(host().blobSize, object) }),
@@ -205,8 +190,8 @@ const MODULES = {
   'internal/event_target': () => {
     const bound = boundEventTargetSymbols();
     return {
-      kResistStopPropagation: bound.kResistStopPropagation ?? SymbolCtor('kResistStopPropagation'),
-      kWeakHandler: bound.kWeakHandler ?? SymbolCtor('kWeak'),
+      kResistStopPropagation: bound.kResistStopPropagation ?? P.Symbol('kResistStopPropagation'),
+      kWeakHandler: bound.kWeakHandler ?? P.Symbol('kWeak'),
     };
   },
   'internal/fs/promises': () => ({
@@ -214,12 +199,12 @@ const MODULES = {
       constructor() {
         throw new NotImplementedError('fs.promises.FileHandle');
       }
-      static [SymbolHasInstance](): boolean {
+      static [P.SymbolHasInstance](): boolean {
         return false;
       }
     },
-    kRef: SymbolCtor('kRef'),
-    kUnref: SymbolCtor('kUnref'),
+    kRef: P.Symbol('kRef'),
+    kUnref: P.Symbol('kUnref'),
   }),
   'internal/process/task_queues': () => ({ queueMicrotask: host().queueMicrotask }),
   'internal/process/warning': () => ({ emitWarningSync: gap('process.emitWarningSync') }),
@@ -229,18 +214,18 @@ const MODULES = {
   // `util.inspect = …` does not reach an `ERR_*` text.
   'internal/util/inspect': () => ({ inspect: atCreation().inspect, format: atCreation().format }),
   // Node's internal/util/types.js: `isUint8Array` by the TypedArray tag getter,
-  // `isArrayBufferView` = `ArrayBufferIsView`; `isAnyArrayBuffer` (C++) by the byteLength brands.
+  // `isArrayBufferView` = `P.ArrayBufferIsView`; `isAnyArrayBuffer` (C++) by the byteLength brands.
   'internal/util/types': () => ({
     // C++: no name, length 0.
     isAnyArrayBuffer: anonymous(
       (...args: unknown[]) =>
-        branded(ArrayBufferPrototypeGetByteLength, args[0]) ||
+        branded(P.ArrayBufferPrototypeGetByteLength, args[0]) ||
         branded(sharedArrayBufferByteLength, args[0]),
     ),
-    isArrayBufferView: ArrayBufferIsView,
+    isArrayBufferView: P.ArrayBufferIsView,
     // `stream._isUint8Array`. Named by its key: a bundler renames a top-level function on a collision.
     isUint8Array: (value: unknown) =>
-      TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array',
+      P.TypedArrayPrototypeGetSymbolToStringTag(value) === 'Uint8Array',
   }),
   // rifty never builds a startup snapshot; Node's reads its flag buffer (`0`, not `false`).
   'internal/v8/startup_snapshot': () => ({ namespace: { isBuildingSnapshot: () => 0 } }),
@@ -271,20 +256,20 @@ const INTERNAL = {
     kArrayBufferOffset: 1,
     kBytesWritten: 2,
     kLastWriteWasAsync: 3,
-    streamBaseState: new Int32ArrayCtor(4),
+    streamBaseState: new P.Int32Array(4),
   }),
   // C++ IsNativeError/IsPromise: rifty's `util.types` (its declared brand approximation).
   types: () => ({ isNativeError: atCreation().isNativeError, isPromise: atCreation().isPromise }),
   uv: () => ({ UV_EOF: -4095, errname: gap('uv.errname'), getErrorMap: gap('uv.getErrorMap') }),
   // The engine is runtime-js's (ADR-0573): a host binds it over this id (the isolate guest's
   // `node-streams.ts`); a core created without it names the gap at `require('zlib')`.
-  zlib: gap('zlib engine binding'),
+  zlib: /* @__PURE__ */ gap('zlib engine binding'),
 } as unknown as Table;
 
 /** The ids the tables bind (the test holds them to the generated `BINDINGS`/`INTERNAL_BINDINGS`). */
 export const boundIds = (): { modules: string[]; internalBindings: string[] } => ({
-  modules: ArrayPrototypeSort(ObjectKeys(MODULES)),
-  internalBindings: ArrayPrototypeSort(ObjectKeys(INTERNAL)),
+  modules: P.ArrayPrototypeSort(P.ObjectKeys(MODULES)),
+  internalBindings: P.ArrayPrototypeSort(P.ObjectKeys(INTERNAL)),
 });
 
 const cached = (table: Table, kind: string) => {
@@ -292,7 +277,7 @@ const cached = (table: Table, kind: string) => {
   return (id: string): unknown => {
     if (id in done) return done[id];
     const make = table[id];
-    if (make === undefined) throw new ErrorCtor(`node-streams: no ${kind} ${id}`);
+    if (make === undefined) throw new P.Error(`node-streams: no ${kind} ${id}`);
     const value = make();
     done[id] = value;
     return value;
@@ -319,9 +304,9 @@ export function coreBindings(): CoreBindings {
       debuglog: member('util', 'debuglog'),
       isNativeError: member('util/types', 'isNativeError'),
       isPromise: member('util/types', 'isPromise'),
-      // Node: `Buffer[SymbolSpecies] === FastBuffer` (readable.js:94 reads it so).
+      // Node: `Buffer[P.SymbolSpecies] === FastBuffer` (readable.js:94 reads it so).
       FastBuffer: present(
-        (member('buffer', 'Buffer') as Record<symbol, unknown>)[SymbolSpecies],
+        (member('buffer', 'Buffer') as Record<symbol, unknown>)[P.SymbolSpecies],
         'buffer.Buffer[Symbol.species]',
       ),
     };

@@ -363,7 +363,7 @@ it('the replacement exports every value io takes from its streams', () => {
     'streamSubclass',
   ]);
   // The three host hooks are used only in the browser selection, gzip and net.
-  expect([...NAMES].sort()).toEqual(taken.slice(0,-3).sort());
+  expect([...NAMES].sort()).toEqual(taken.slice(0, -3).sort());
 });
 
 it('the replacement exports every value fs.ts takes from its streams', () => {

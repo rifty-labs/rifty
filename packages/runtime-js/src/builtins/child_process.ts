@@ -1,19 +1,4 @@
-/**
- * Node-compatible `node:child_process` (subset).
- *
- * Backed by the kernel `ProcessManager` per ADR-0012 — `pid`, `exitCode`,
- * `signalCode`, and the per-process `cwd` are owned by the `ProcessHandle`
- * returned from `globalProcessManager.spawn(...)`. We don't actually spawn an
- * OS process (this is a browser runtime); "spawning a node script" runs the
- * script's source through our loader inside a logical child process tracked
- * by the manager. The script-eval helper lives in `./child_process-exec.ts`.
- *
- * The synchronous behavior (`execSync`) stays in-realm; actual SAB-Atomics
- * sync IPC is ADR-0011's scope.
- *
- * The runtime intentionally does not implement `spawn('bash', …)` — there is
- * no shell. `spawn('node', [script])` runs `script` through our loader.
- */
+/** Browser node:child_process. The kernel owns process identity and exit (ADR-0012). */
 
 import { NotImplementedError } from '@riftydev/io';
 import {
@@ -64,7 +49,6 @@ import {
   collectChildProcessOutput,
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
-import { processStreams } from './process-streams.ts';
 import { captureParent } from './child_process-owner.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
@@ -85,6 +69,7 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { getNodeEntryWorkerUrl } from './node-entry-url.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { processStreams } from './process-streams.ts';
 
 // ADR-0011 phase 3 / ADR-0039: the runtime-js `'execSync'` handler. Kernel ships
 // no default handlers after ADR-0039 — execSync is Node-API knowledge and lives
@@ -533,10 +518,12 @@ function spawnViaSameRealm(
 ): ChildProcess {
   const receiver = captureParent();
   const wiring: { handle?: ProcessHandle; child?: ChildProcess } = {};
-  const {stream: {Readable,Writable}} = processStreams(receiver.process);
+  const {
+    stream: { Readable, Writable },
+  } = processStreams(receiver.process);
   const stdout = new Readable({ objectMode: false, read() {} });
   const stderr = new Readable({ objectMode: false, read() {} });
-  const stdinPipe = new SameRealmStdinPipe(Writable);
+  const stdinPipe = new SameRealmStdinPipe(Writable, receiver);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
   const execution = buildChildExecutionPlan(

@@ -125,9 +125,14 @@ function gitHeadSha(): string {
  * table key and owning PR / backlog item.
  */
 const PROMOTED = new Set([
-  'process.stdin', 'process.stdout', 'process.stderr',
-  'child.process.stdin (same-realm)', 'child.process.stdout (same-realm)', 'child.process.stderr (same-realm)',
-  'fs.ReadStream','fs.WriteStream',
+  'process.stdin',
+  'process.stdout',
+  'process.stderr',
+  'child.process.stdin (same-realm)',
+  'child.process.stdout (same-realm)',
+  'child.process.stderr (same-realm)',
+  'fs.ReadStream',
+  'fs.WriteStream',
 ]);
 
 const INPROC_OTHERS: Readonly<
@@ -551,7 +556,7 @@ describe('browser/in-process stream-object inventory & 2-column operation matrix
       }
       const ownedOthers = Object.entries(INPROC_OTHERS)
         .filter(([name]) => !PROMOTED.has(name))
-        .flatMap(([,o]) => o.entries)
+        .flatMap(([, o]) => o.entries)
         .sort();
       expect(others.sort()).toEqual(ownedOthers);
       expect([...objectNames].sort()).toEqual(Object.keys(INPROC_OTHERS).sort());

@@ -84,6 +84,9 @@ function program(
   const route = batch[0]?.route;
   return {
     kind: 'http',
+    // Install the guest process. Its tick queue and uncaughtException listener
+    // must belong to the same process even in the in-process runner.
+    stdin: [],
     code: matrixProgram(batch, route === 'egress' ? host.egress : null),
     drainCapMs: batch.length * 600 + 2_000,
   };

@@ -43,8 +43,8 @@ import osModule from './os.ts';
 import pathModule from './path.ts';
 import perfHooksModule from './perf_hooks.ts';
 import { bindFileStdoutFactory } from './process-file-stdout.ts';
-import { installRootStreams } from './process-streams.ts';
 import { publicNodeProcess } from './process-public.ts';
+import { installRootStreams } from './process-streams.ts';
 import querystringModule from './querystring.ts';
 import streamWebModule from './stream-web.ts';
 import { streamConsumers } from './stream.ts';
@@ -81,7 +81,6 @@ export function refreshRuntimeJsProcessBuiltin(): void {
 
 export function ensureRuntimeJsBuiltinsRegistered(): void {
   if (runtimeJsBuiltinsRegistered) return;
-
 
   registerBuiltin('path', () => pathModule);
   // Node: `require('path/posix') === require('path').posix`, `path/win32` likewise.

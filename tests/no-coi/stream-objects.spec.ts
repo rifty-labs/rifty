@@ -328,7 +328,7 @@ function assertObjectCells(
   const pins = recordedOps as Readonly<Record<string, OpCellPin>>;
   const diffs: Record<string, unknown> = {};
   for (const [cell, actual] of Object.entries(built)) {
-      const pin = pins[cell];
+    const pin = pins[cell];
     if (
       pin === undefined ||
       actual.node !== pin.node ||

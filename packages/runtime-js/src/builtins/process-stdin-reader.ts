@@ -289,8 +289,11 @@ function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' 
 }
 
 /** The fd and inherited reader stay on the transport. The public stream owns decoding and demand. */
-export function installInputStream(process: object, Duplex: typeof import('@riftydev/io').Duplex): void {
-  const target = process as {stdin?: NodeStdin};
+export function installInputStream(
+  process: object,
+  Duplex: typeof import('@riftydev/io').Duplex,
+): void {
+  const target = process as { stdin?: NodeStdin };
   const source = target.stdin;
   if (!source || !(STDIN_FD in source)) return;
   let reading = false;
@@ -302,7 +305,7 @@ export function installInputStream(process: object, Duplex: typeof import('@rift
         return;
       }
       reading = true;
-      source.on('data', chunk => {
+      source.on('data', (chunk) => {
         if (!input.push(chunk)) source.pause();
       });
       source.once('end', () => input.push(null));
@@ -314,7 +317,11 @@ export function installInputStream(process: object, Duplex: typeof import('@rift
   });
   input.once('close', () => source.pause());
   for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
-    Object.defineProperty(input,key,{configurable:true,writable:true,value:Reflect.get(source,key)});
+    Object.defineProperty(input, key, {
+      configurable: true,
+      writable: true,
+      value: Reflect.get(source, key),
+    });
   }
   target.stdin = input as unknown as NodeStdin;
 }

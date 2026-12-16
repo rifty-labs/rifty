@@ -26,8 +26,9 @@
  */
 import {
   NotImplementedError,
-  Transform, streamSubclass,
+  Transform,
   admitPool,
+  streamSubclass,
   unpooledConcat,
   unpooledCopy,
 } from '@riftydev/io';
