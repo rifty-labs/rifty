@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -124,6 +124,38 @@ if(role==='leaf'){
 }else if(role==='park'){
  put(1,'parked');
  setInterval(()=>{},1000);
+}else if(role==='nonreader'){
+ put(1,'nonreader');
+ const hold=setInterval(()=>{if(fs.existsSync('released'))clearInterval(hold)},10);
+ setTimeout(()=>process.exit(2),15000).unref();
+}else if(role==='bridge'){
+ run('nonreader');
+}else if(role==='forward'||role==='fallback'){
+ const fallback=role==='fallback';
+ const src=fallback?new (require('stream').PassThrough)():process.stdin;
+ const c=spawn(node,[__filename,'bridge'],{stdio:fallback?[src,'inherit','inherit']:'inherit'});
+ let bytes=0;
+ const counted=b=>{
+   bytes+=b.length;
+   if(bytes===131072)c.kill('SIGTERM');
+ };
+ src.on('data',counted);
+ if(fallback)process.stdin.on('data',b=>src.write(b));
+ c.once('close',(code,signal)=>{
+   fs.writeFileSync('released','yes');
+   src.removeListener('data',counted);
+   put(1,JSON.stringify([bytes,c.stdin===null,code,signal,src.listenerCount('data')]));
+   run('again');
+ });
+}else if(role==='closed-input'){
+ fs.closeSync(0);
+ put(1,'closed-input');
+ setInterval(()=>{},1000);
+}else if(role==='public-pipe'){
+ const c=spawn(node,[__filename,'closed-input']);
+ c.stdin.once('error',e=>{put(1,'event-'+e.code);c.kill('SIGTERM')});
+ c.stdout.once('data',()=>c.stdin.write('x',e=>put(1,'callback-'+e?.code)));
+ c.once('close',(code,signal)=>{put(1,JSON.stringify([code,signal]));run('again')});
 }else if(role==='stop'){
  fs.writeFileSync('resumed','no');
  // The caller also hosts a Worker. Its descendant barrier delays physical retirement.
@@ -173,6 +205,29 @@ function oracle(role: string) {
     });
     expect(result.status, result.stderr).toBe(0);
     return result;
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+}
+
+async function liveForwardOracle() {
+  const cwd = mkdtempSync(join(tmpdir(), 'inherit-forward-'));
+  try {
+    writeFileSync(join(cwd, 'main.cjs'), source);
+    const child = spawn(process.execPath, ['main.cjs', 'forward'], { cwd, timeout: 20000 });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', (b) => {
+      out += b;
+    });
+    child.stderr.on('data', (b) => {
+      err += b;
+    });
+    child.stdout.once('data', () => child.stdin.end(Buffer.alloc(131072)));
+    const status = await new Promise((resolve) => child.once('close', resolve));
+    expect(status, err).toBe(0);
+    expect(out).toContain('nonreader\n[131072,true,null,"SIGTERM",0]\n');
+    return { out, err };
   } finally {
     rmSync(cwd, { recursive: true, force: true });
   }
@@ -416,6 +471,58 @@ for (const pending of [false, true]) {
     expect(errors).toEqual([]);
   });
 }
+
+for (const role of ['forward', 'fallback']) {
+  test(`the launcher survives a pending hidden stdin write on child-only cancellation via ${role}`, async ({
+    page,
+  }) => {
+    const expected = await liveForwardOracle();
+    const initial = new Set(page.workers());
+    const result = await page.evaluate(
+      async ({ url, role }) => {
+        const fixture = await import(/* @vite-ignore */ url);
+        const terminal = fixture.currentProject().terminals.open();
+        let out = '';
+        let err = '';
+        let ready!: () => void;
+        const reading = new Promise<void>((resolve) => {
+          ready = resolve;
+        });
+        const detach = terminal.attach((s: string, stream: string) => {
+          if (stream === 'stdout') out += s;
+          else err += s;
+          if (out.includes('nonreader')) ready();
+        });
+        try {
+          const run = terminal.run(`node main.cjs ${role}`);
+          await Promise.race([reading, run.exited]);
+          await terminal.write(new Uint8Array(131072));
+          await terminal.end();
+          const exit = await run.exited;
+          return { out, err, exit, closed: await run.close() };
+        } finally {
+          detach();
+          await terminal.close();
+        }
+      },
+      { url: sealedWorkbenchFixtureUrl, role },
+    );
+    expect(result.exit, JSON.stringify(result)).toEqual({ code: 0, signal: null });
+    expect(result.closed).toEqual(result.exit);
+    expect(result.out).toBe(expected.out);
+    expect(result.err).toBe(expected.err);
+    await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
+  });
+}
+
+test('a public child.stdin still reports its broken pipe', async ({ page }) => {
+  const expected = oracle('public-pipe');
+  expect(expected.stdout).toMatch(/^callback-EPIPE\nevent-EPIPE\n/);
+  const run = await execLine(page, 'node main.cjs public-pipe');
+  expect(run.exit, run.out).toBe(0);
+  expect(run.out.replace('again\n', '')).toBe(expected.stdout);
+  expect(run.out).toContain(expected.stderr);
+});
 
 test('terminal resize reaches the synchronous program while the caller is blocked', async ({
   page,

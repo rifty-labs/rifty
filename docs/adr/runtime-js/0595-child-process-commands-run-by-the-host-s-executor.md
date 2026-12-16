@@ -67,5 +67,8 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
   read and restores readiness to the nearest live lender. Waiting for output drain would let
   a canceled read take the caller's bytes. Callback fd reads pull only the requested length.
   A second pump could consume the unread tail. Replay would deadlock interactive programs.
+- Async launchers and foreground commands own their hidden stdin writer through delayed errors.
+  EPIPE ends forwarding. A public pipe reports its own errors. Already forwarded bytes stay
+  consumed on the async hop.
 - Proof in `spawn-sync-inherit.spec.ts`, `kernel-inherited-stdio.fault.spec.ts` and
   `inherited-stdio.fault.test.ts`.

@@ -1,5 +1,20 @@
 import { Writable } from '@riftydev/io';
 
+/** Hidden stdin has no guest error listener. The Writable can report a failed write
+ * again after its callback and even after process close. Keep ownership until then. */
+export function ownForwardedStdin(
+  target: { once(event: 'error', listener: (error: unknown) => void): unknown },
+  stop: () => void,
+  fail: (error: unknown) => void,
+): (error: unknown) => void {
+  const onError = (error: unknown): void => {
+    stop();
+    if ((error as NodeJS.ErrnoException | null)?.code !== 'EPIPE') fail(error);
+  };
+  target.once('error', onError);
+  return onError;
+}
+
 export function bindPortAsWritable(
   port: MessagePort,
   input?: { write(bytes: Uint8Array, done: (error?: Error | null) => void): void; end(): void },

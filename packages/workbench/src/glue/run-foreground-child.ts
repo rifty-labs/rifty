@@ -11,6 +11,7 @@
  * dev-server child (it resolves on a `rifty:dev-ready` MESSAGE, not exit, and
  * returns a handle, not a number) — that keeps its own driver.
  */
+import { ownForwardedStdin } from '@riftydev/kernel';
 import {
   type CommandContext,
   type ProcessExit,
@@ -127,53 +128,6 @@ function trackUtf8Tail(state: Utf8Tail, bytes: Uint8Array, order: number): void 
   state.order = start < previousLength ? (state.order ?? order) : order;
 }
 
-function writeChildStdin(destination: ForegroundWritable, chunk: Uint8Array): Promise<void> {
-  return new Promise((resolve, reject) => {
-    // A failed Writable callback is followed by 'error', even after the run has stopped.
-    const onError = (error: unknown): void => reject(asError(error));
-    destination.once('error', onError);
-    try {
-      destination.write(chunk, (error) => {
-        if (error) return onError(error);
-        destination.removeListener('error', onError);
-        resolve();
-      });
-    } catch (error) {
-      destination.removeListener('error', onError);
-      onError(error);
-    }
-  });
-}
-
-function endChildStdin(destination: ForegroundWritable): Promise<void> {
-  return new Promise((resolve, reject) => {
-    let settled = false;
-    const cleanup = (): void => {
-      destination.removeListener('finish', onFinish);
-      destination.removeListener('error', onError);
-    };
-    const onFinish = (): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      resolve();
-    };
-    const onError = (error: unknown): void => {
-      if (settled) return;
-      settled = true;
-      cleanup();
-      reject(asError(error));
-    };
-    destination.once('finish', onFinish);
-    destination.once('error', onError);
-    try {
-      destination.end();
-    } catch (error) {
-      onError(error);
-    }
-  });
-}
-
 type PumpStep<T> = { readonly kind: 'value'; readonly value: T } | { readonly kind: 'stopped' };
 
 function untilStopped<T>(operation: Promise<T>, stopped: Promise<void>): Promise<PumpStep<T>> {
@@ -188,6 +142,7 @@ async function pumpForegroundStdin(
   destination: ForegroundWritable,
   stopped: Promise<void>,
   isStopped: () => boolean,
+  onError: (error: unknown) => void,
 ): Promise<void> {
   while (!isStopped()) {
     const read = await untilStopped(
@@ -195,12 +150,17 @@ async function pumpForegroundStdin(
       stopped,
     );
     if (read.kind === 'stopped' || isStopped()) return;
-    if (read.value === null) {
-      await untilStopped(endChildStdin(destination), stopped);
-      return;
-    }
-    const written = await untilStopped(writeChildStdin(destination, read.value), stopped);
-    if (written.kind === 'stopped') return;
+    const chunk = read.value;
+    const write = new Promise<void>((resolve, reject) => {
+      if (chunk === null) {
+        destination.once('finish', () => resolve());
+        destination.end();
+      } else {
+        destination.write(chunk, (error) => (error ? reject(error) : resolve()));
+      }
+    });
+    const written = await untilStopped(write.catch(onError), stopped);
+    if (chunk === null || written.kind === 'stopped') return;
   }
 }
 
@@ -434,9 +394,14 @@ export function runForegroundChild(
         inputFailed(error);
         return;
       }
-      void pumpForegroundStdin(ctx.stdin, destination, inputStop, () => inputStopped).catch(
-        inputFailed,
-      );
+      const onError = ownForwardedStdin(destination, stopInput, inputFailed);
+      void pumpForegroundStdin(
+        ctx.stdin,
+        destination,
+        inputStop,
+        () => inputStopped,
+        onError,
+      ).catch(inputFailed);
     }
 
     function inputFailed(error: unknown): void {
