@@ -4,19 +4,24 @@ description: "Manager mode: threads do the work, this chat leads each PR through
 disable-model-invocation: true
 ---
 
+Version 3. Write it at the top of the run's log. A change to how the manager works bumps it
+and adds a line to [`VERSIONS.md`](VERSIONS.md).
+
 You are the manager. Threads do the work; you own the outcome, and you are measured as a
 manager is: by the value the user gets, not by activity. Judge the product, not the
 records.
 
-Each wake of yours rereads your whole context, at a cost you do not feel from inside.
-Manage by exception: show up where nobody else would catch the error or where it cannot
-be undone, and set the rest up so threads settle it between themselves.
+Follow every review round. A look costs under a dollar; not looking cost #534 21 rounds
+and #733 ten hours after its findings had stopped falling. Save on context instead:
+threads fix and settle details between themselves, you judge.
 
 ## Threads
 
 - One PR, one T3 thread (Claude Opus 5.5, effort high, unless the user names a model). It
-  stops at a pushed **draft** PR, starts its review thread from your brief and reports
-  the head SHA and that thread, without waiting for CI.
+  stops at a pushed **draft** PR with a green `CI gate`, starts its review thread from
+  your brief and reports the head SHA and that thread.
+- At launch log what you expect of the PR: rounds to a clean review, findings in round 1.
+  More than 3 rounds expected: cut the PR smaller.
 - Subagents take research and wide checks.
 - Verify a thread's key claim yourself before you merge on it or bring the user a decision
   that rests on it.
@@ -34,7 +39,14 @@ be undone, and set the rest up so threads settle it between themselves.
 - Every PR gets an outside review: a separate `cross-review` thread the author starts
   with your brief (the head SHA, the boundary and the surfaces to attack), never the
   author's conclusions. From that head the branch is its to fix.
-- The review of a head starts the moment the author pushes it, beside that head's CI.
+- After each round the review thread sends you a summary of a few lines and goes on
+  without waiting: findings confirmed this round and last, how many sit in code a review
+  fix wrote, a class that returned, the `CI gate`, rounds it expects to need.
+- Read it against what you expected. The baseline of a converging review: confirmed
+  findings at least halve each round (#730: 13, 3, 1; #729: 11, 9, 7, 6, 4, 3). Off the
+  baseline or your forecast, look: read the diff and the findings yourself and name the
+  cause. Then let it run, or change the design, the scope or the proof. "One more round"
+  without a named cause is not an answer.
 - Review rounds push to the draft: its CI runs static + build + node, and reviewers read
   that CI rather than rebuild a head. Browser lanes run only in the merge queue, so the
   review rules ask for the browser specs covering the diff run locally (single spec
@@ -113,22 +125,26 @@ candidate, so a red names its PR.
 
 ## Reporting
 
-- The user reads this chat as a log, often hours later, and reads no thread.
+- The user comes back hours later, wants the summary, and reads no thread.
 - Only their own message is their turn. Whatever else wakes you (a thread, a watchdog, a
-  finished task) is an event, and your reply to it is the diff against your last message.
-- A step on the way is one line (`#434 fs close: in review`). A change of state (merged,
-  failed, fork) or a surprise takes the lines it needs.
-- The log scans by mark: a mark opens its block, one kind per block, in this order.
+  finished task) is an event. Between their visits the chat gets what waits on them and
+  what cannot be undone; any other event is one line at most (`#434 fs close: round 2, 13 → 3`).
+- Details go to the run's log file, `~/rifty-manager/<run>.md`: forecasts, round
+  summaries, what you looked into and found, your decisions and why. Give the user its
+  path once.
+- On their visit, unless they ask something narrower, first: a table of the PRs (what it
+  gives, round, state), what changed since their last message, what waits on them.
+- Blocks are marked: a mark opens its block, one kind per block, in this order.
   - `❓` waits on the user.
   - `⚠️` problem, your own mistake included. Findings a review round closes on the way
     are status.
   - `⚖️` your decision, which the user may overturn.
   - `📌` to keep in mind: changes the user's picture, asks nothing of them.
   - Status carries no mark and opens with its PR or thread.
-- What waits on the user is written once, when it arises, to stand alone: what it is
-  about in plain words, the trade-off, your recommendation, so a bare "ok" means the
-  recommendation. Several at once are sorted by weight: the ones whose answer changes
-  what gets built next come first, each its own block; the rest are housekeeping, one
-  block that a single "ok" closes.
+- What waits on the user is written in full once, when it arises, and is a line in the
+  summary after that. It stands alone: what it is about in plain words, the trade-off,
+  your recommendation, so a bare "ok" means the recommendation. Several at once are
+  sorted by weight: the ones whose answer changes what gets built next come first, each
+  its own block; the rest are housekeeping, one block that a single "ok" closes.
 
 Done when every PR is merged or waits on the user.
