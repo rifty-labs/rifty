@@ -31,6 +31,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
+import type { TwinSubstitutionOptions } from '../module-loader/twin-substitution.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
@@ -38,6 +39,7 @@ import { refreshRuntimeJsProcessBuiltin } from './index.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import {
   type UncaughtOrigin,
+  completeNodeProcessFatal,
   dispatchUncaughtException,
   fatalReportText,
   forgetNodeProcessFatal,
@@ -66,7 +68,7 @@ function publishMainModule(module: object): void {
 interface NodeEvalTerminalProcess {
   writeStdout(chunk: string): void;
   writeStderr(chunk: string): void;
-  exit(code: number): unknown;
+  terminateFatal(reason: unknown): unknown;
 }
 
 function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
@@ -101,8 +103,10 @@ function captureNodeEvalTerminalProcess(): NodeEvalTerminalProcess {
     writeStderr(chunk) {
       reflectApplyPrimordial(writeStderr, stderr, [chunk]);
     },
-    exit(code) {
-      return reflectApplyPrimordial(exit, process, [code]);
+    terminateFatal(reason) {
+      const completed = completeNodeProcessFatal(process, reason);
+      if (completed !== null) return completed;
+      return reflectApplyPrimordial(exit, process, [1]);
     },
   };
 }
@@ -202,7 +206,12 @@ export interface RunNodeProgramEntryOptions {
   /** `entryPath` is a `node_modules/.bin/<name>` launcher — run its target. */
   readonly bin?: boolean;
   /** Loader factory seam (tests inject; production uses the real loader). */
-  readonly createLoader?: (vfs: FsSync, opts: { cwd: string }) => ModuleLoader;
+  readonly createLoader?: (
+    vfs: FsSync,
+    opts: { cwd: string; twinSubstitution?: TwinSubstitutionOptions },
+  ) => ModuleLoader;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitutionOptions;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -212,6 +221,8 @@ export interface RunNodeEvalEntryOptions {
   readonly source: string;
   readonly print: boolean;
   readonly explicitCommonJs: boolean;
+  /** Optional load-time native-package → twin redirect hook. */
+  readonly twinSubstitution?: TwinSubstitutionOptions;
 }
 
 export type RunNodeEntryOptions = RunNodeProgramEntryOptions | RunNodeEvalEntryOptions;
@@ -259,6 +270,7 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
         cwd: opts.cwd,
         explicitCommonJs: opts.explicitCommonJs,
         compiler,
+        ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
       }).run(opts.source);
     } catch (error) {
       // ADR-0445: a listener-handled eval throw continues with no `-p` result.
@@ -292,7 +304,8 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
             : `${reason instanceof Error ? (reason.stack ?? `${reason.name}: ${reason.message}`) : String(reason)}\n`,
         );
         try {
-          const returned = terminalProcess.exit(1);
+          const returned = terminalProcess.terminateFatal(reason);
+          if (isRiftyProcessExit(returned)) return returned;
           throw new Error(`node eval process.exit(1) returned ${String(returned)}`);
         } catch (error) {
           if (isRiftyProcessExit(error)) return error;
@@ -302,7 +315,10 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     });
     return;
   }
-  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, { cwd: opts.cwd });
+  const loader = (opts.createLoader ?? createModuleLoader)(opts.vfs, {
+    cwd: opts.cwd,
+    ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
+  });
   let entrySpecifier = opts.entryPath;
   let preloading = true;
   try {

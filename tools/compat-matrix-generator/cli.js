@@ -190,7 +190,7 @@ const viteCommandMatrix = {
     [
       "Vite at project root `/` (`publicProjectRoot: '/'`)",
       '⚠️',
-      "Installed Vite runs its upstream bytes at every root, so a `/`-rooted project takes upstream's own code paths, as real Node 24 + Vite 7.3.6 at `/`: every resolved id is served as `/@id//<path>` (the React Refresh preamble `/@react-refresh` and the component's `/@id//@react-refresh` are two module instances), and with the watcher on Vite restarts on `vite.config.js` and re-emits root files with no edit. `vite build`/`preview` work. Not repaired by rifty (ADR-0533); the default root `/home/project` has neither edge. Vite 8 at `/`: byte identity only.",
+      "Installed Vite runs its upstream bytes at every root, so a `/`-rooted project takes upstream's own code paths, as real Node 24 + Vite 7.3.6 at `/`: every resolved id is served as `/@id//<path>` (the React Refresh preamble `/@react-refresh` and the component's `/@id//@react-refresh` are two module instances). With watching enabled, Vite restarts on `vite.config.js` without edits. In the tested layout, an ignored `sbin → src` symlink also causes root-file changes to be reported. `vite build`/`preview` work. Not repaired by rifty (ADR-0533); the default root `/home/project` has neither edge. Vite 8 at `/`: byte identity only.",
     ],
     [
       'Server-capable non-Vite `.bin` commands',
@@ -228,93 +228,60 @@ const matrices = [
     file: 'zlib.md',
     title: 'Compatibility matrix — `node:zlib`',
     intro:
-      "Public claim surface for the `node:zlib` web-compression-backed async subset (ADR-0159) on the browser hosts (Workbench, SDK): one-shot gzip/deflate over the host `CompressionStream`/`DecompressionStream`, wire-compatible with real Node both directions (conformance-pinned). The isolate host runs Node v24.16.0's own `lib/zlib.js` over a wasm build of Node's `deps/zlib` instead (ADR-0573, 2026-12-06): the deflate family whole, Node's bytes — rows in [isolate-host.md](./isolate-host.md); brotli/zstd loud there too.",
+      "Workbench and SDK run Node v24.16.0's `lib/zlib.js` on each process's Node stream core, including same-realm children. The first operation compiles Node's `deps/zlib` once per realm. Each process gets its own lazy wasm instance (ADR-0573). See [isolate-host.md](./isolate-host.md) for isolate limits.",
     rows: [
       [
-        '`gzip` / `gunzip` (async)',
-        '⚠️',
-        "`CompressionStream('gzip')` — RFC-1952; rifty output reads in Node and vice versa. `gunzip` rejects zero padding (every host) and, in Chromium, a 2nd member; Node accepts both — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end`",
-      ],
-      [
-        '`deflate` / `inflate` (async)',
-        '⚠️',
-        "`'deflate'` — RFC-1950 zlib-wrapped; both-direction wire-compat. `inflate` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end`",
-      ],
-      [
-        '`deflateRaw` / `inflateRaw` (async)',
-        '⚠️',
-        "`'deflate-raw'` — RFC-1951 raw; both-direction wire-compat. `inflateRaw` rejects bytes after the stream end, Node ignores them — `backlog/runtime-js/zlib-trailing-bytes-after-stream-end`",
-      ],
-      ['`util.promisify(zlib.gzip)`', '✅', 'Standard `(err, Buffer)` callback convention'],
-      [
-        '`createGzip()` stream or one-shot call with nothing else pending',
+        '`gzip` / `gunzip`, `deflate` / `inflate`, `deflateRaw` / `inflateRaw`, `unzip`',
         '✅',
-        "The `CompressionStream` work holds the event loop until it delivers (a one-shot until its callback, a stream's final block until `'end'`, ADR-0594), as Node's zlib work: the run no longer ends before the output (in-process 50/50, program `g-gzip-alone`, unit 8b; `host-work-holds.test.ts`)",
+        'Callback, `util.promisify` and `*Sync`. Includes gzip/zlib detection, multiple gzip members, zero padding and trailing bytes.',
       ],
       [
-        'String / Buffer / TypedArray / ArrayBuffer input',
+        '`create*` and deflate-family classes',
         '✅',
-        'Normalised to bytes, utf-8 for strings',
+        'Node Transform streams, callable with or without `new`, including subclass initialization, `flush`, `params`, `reset`, `close`, `bytesWritten`, `_processChunk` and `_handle`.',
       ],
       [
-        '`constants` / `codes`',
+        'Options, bytes and errors',
         '✅',
-        'Full real Node table; legacy top-level aliases are non-enumerable; `codes` frozen (Node shape)',
+        "Node's level, strategy, window, dictionary, flush flags, `info`, `rejectGarbageAfterEnd`, `maxOutputLength` and error messages, `code` and `errno`. Gzip OS byte 3 (Linux).",
       ],
-      [
-        '`maxOutputLength` option',
-        '✅',
-        'Honored — output reader aborts early and throws `RangeError [ERR_BUFFER_TOO_LARGE]` (decompression-bomb guard, matches Node)',
-      ],
+      ['String / Buffer / TypedArray / ArrayBuffer input', '✅', 'UTF-8 for strings.'],
       [
         'One-shot result `Buffer` (async)',
         '✅',
-        "Node's `zlibBufferOnEnd`: one output chunk is a view of a `chunkSize` store (16 KiB by default; `chunkSize` honoured for this and validated as Node: `ERR_OUT_OF_RANGE` under 64 or infinite, `ERR_INVALID_ARG_TYPE` for a non-number, checked before the store is taken, the callback after), several are `Buffer.concat` — a zlib/gzip header is a chunk of its own, so a small `deflate`/`gzip` result is a `Buffer` pool slice; pool offsets after each call as Node (parity `zlib/pool-spend`)",
+        'A single chunk views its `chunkSize` store (16 KiB default). Multiple chunks use `Buffer.concat` (parity `zlib/pool-spend`).',
       ],
       [
-        'Compression `level` / `strategy` options',
+        '`crc32`, `constants`, `codes`',
+        '✅',
+        'Seeded CRC-32, read-only constants, non-enumerable legacy aliases and frozen codes.',
+      ],
+      [
+        'Async work',
         '⚠️',
-        'Accepted but not applied (Web API has no level control); output stays valid and round-trips, bytes differ from Node',
+        'Work holds the event loop through completion. Each chunk runs on the guest thread and completes in the next I/O turn. Long chunks block the realm and concurrent calls can finish in a different order from Node’s thread pool. A racing `params()` follows queued work except for a buffered `end(data)`. Compressed bytes can vary with this order.',
       ],
       [
-        'Decompression error `code` / `errno`',
+        'Caller buffers (ADR-0573 §1)',
         '⚠️',
-        "Corrupt input rejects with an `Error` (error-first holds), but codes are the browser stream's, not Node's `Z_DATA_ERROR`",
+        'Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts.',
       ],
       [
-        '`gzipSync` / `gunzipSync` / `*Sync`',
+        'Brotli and zstd',
         '❌',
-        'Not implemented yet (engine choice tracked in backlog); the error names the working async variant, e.g. `zlib.inflate` / `util.promisify(zlib.inflate)`',
-      ],
-      ['Brotli (`brotliCompress` / …)', '❌', 'No Web API for brotli in the realm'],
-      ['Zstd (`zstdCompress` / …)', '❌', 'No Web API for zstd in the realm'],
-      ['`crc32`', '❌', 'Deferred — not part of the compression subset'],
-      [
-        '`createGzip` / `Gzip`',
-        '⚠️',
-        "`CompressionStream('gzip')` bridged to a Node-shaped `Transform`; gzip bytes are readable by real Node. Flush-opcode options (`flush` / `finishFlush`) and unsupported instance APIs (`flush`, `params`, `reset`, `close`, `bytesWritten`) throw rather than pretending parity",
-      ],
-      [
-        'Other Transform streams (`createGunzip` / `createDeflate` / …)',
-        '❌',
-        'Remaining stream factories/classes stay loud until their own parity surface lands',
-      ],
-      ['`unzip` (gzip/zlib auto-detect)', '❌', 'Header-sniff deferred to its own parity surface'],
-      [
-        '`flush` / `finishFlush` / `windowBits` / `dictionary` / truthy `info` options',
-        '❌',
-        'Throw `NotImplementedError`. `CompressionStream` exposes no flush opcodes, emits a fixed max window, and has no dictionary/engine handle; ignoring these would fake wire bytes, chunking, decompression finalization, or return shape. `info:false` is a no-op',
+        'All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-brotli-zstd`.',
       ],
     ],
     tests: [
+      '`tests/browser-unit/zlib-scenario.spec.ts`',
+      '`tests/no-coi/zlib-scenario.spec.ts`',
+      '`tests/browser-unit/zlib-engine.spec.ts`',
       '`tests/conformance/builtins/zlib.test.ts`',
       '`tests/conformance/builtins/zlib-ceiling-reasons.test.ts`',
       '`tools/node-parity-runner/cases/zlib/*.case.ts`',
     ],
     limitations: [
-      'Web compression is async-only and exposes no level/window/dictionary/flush control: sync variants throw (no sync engine yet), size-only knobs (`level`/`strategy`/…) are inert no-ops, `flush`/`finishFlush`/`windowBits`/`dictionary`/truthy-`info` throw rather than silently lie (ADR-0159 correction 2026-06-29 / ADR-0178).',
-      'Brotli and zstd have no browser primitive — loud `NotImplementedError`.',
-      'Only the gzip Transform subset is implemented (`createGzip` / `Gzip`); flush-opcode options, unsupported instance APIs such as `bytesWritten`, and the rest of the Transform-stream surface are still loud ceilings. Every throwing `node:zlib` export names its working async alternative in the `NotImplementedError` message (sync and stream forms → the one-shot async call; `unzip` → `gunzip`/`inflate` by header), or states there is none (brotli, zstd, `crc32`).',
+      'Closing or destroying a stream frees its handle. The wasm allocator reuses the memory and retains its peak for the lifetime of the process.',
     ],
   },
   {
@@ -500,8 +467,8 @@ const matrices = [
       ],
       [
         '`.gitignore` honored',
-        '✅',
-        "Ignored paths (`node_modules/`, build output, `*.log`) are excluded from `git status`, `git add .`, and `git diff` — the fs-adapter reads `.gitignore` via the string-encoding `readFile` form iso-git's ignore manager uses",
+        '⚠️',
+        "Ignored paths (`node_modules/`, build output, `*.log`) are excluded from `git status`, `git add .`, and `git diff` — the fs-adapter reads `.gitignore` via the string-encoding `readFile` form iso-git's ignore manager uses. A `.gitignore` that is a symbolic link is read through it; Git ≥ 2.32 ignores such a file (backlog `shell/git-gitignore-link-followed`)",
       ],
       [
         'Repository guard',

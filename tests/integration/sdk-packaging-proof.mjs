@@ -30,7 +30,9 @@ export async function proveSdkPackaging(root, report) {
   const failures = [];
   for (const artifact of report.rows.filter((row) => ['main', 'sw'].includes(row.name))) {
     const bytes = Object.entries(artifact.inputs)
-      .filter(([input]) => input.endsWith('/@riftydev/io/dist/index.js'))
+      // Count split chunks too. Importing the SDK to register ports must never
+      // pull the stream host and its generated core into the page or SW.
+      .filter(([input]) => input.includes('/@riftydev/io/dist/'))
       .reduce((total, [, bytes]) => total + bytes, 0);
     try {
       assert(bytes <= 5120, `${artifact.name}: unused io code retained (${bytes} > 5120)`);

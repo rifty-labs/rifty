@@ -16,6 +16,7 @@ import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 export const NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 export interface NoCoiChildTransport {
   readonly endpoint: string;
+  readonly httpRegistry?: string;
   readonly workerUrl: string;
 }
 let transport: NoCoiChildTransport | null = null;
@@ -57,7 +58,19 @@ export function noCoiChildTransport(): NoCoiChildTransport {
 }
 
 /** The owner serves its current policy-wrapped FS, never a snapshot. */
-export function installNoCoiChildFsOwner(target: EventTarget): void {
+export function installNoCoiChildFsOwner(
+  target: EventTarget,
+  installRegistry: (config: string | undefined) => void,
+): void {
+  let registry: string | undefined;
+  const configure = (event: Event) => {
+    const frame = (event as MessageEvent).data;
+    if (!event.isTrusted || frame?.type !== 'no-coi-http-registry') return;
+    target.removeEventListener('message', configure);
+    registry = frame.config;
+    installRegistry(registry);
+  };
+  target.addEventListener('message', configure);
   target.addEventListener('message', ((event: MessageEvent) => {
     if (event.data?.type !== 'no-coi-child-fs-connect') return;
     const port = event.ports[0];
@@ -67,7 +80,11 @@ export function installNoCoiChildFsOwner(target: EventTarget): void {
       typeof event.data.workerUrl !== 'string'
     )
       throw new TypeError('invalid no-COI child bridge');
-    setNoCoiChildTransport({ endpoint: event.data.endpoint, workerUrl: event.data.workerUrl });
+    setNoCoiChildTransport({
+      endpoint: event.data.endpoint,
+      workerUrl: event.data.workerUrl,
+      ...(registry ? { httpRegistry: registry } : {}),
+    });
     const dispatcher = getKernelDispatcher();
     installRuntimeJsFsHandlers(dispatcher, syncMirror);
     port.onmessage = async (request: MessageEvent) => {

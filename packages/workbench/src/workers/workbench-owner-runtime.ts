@@ -12,7 +12,10 @@ import {
   createStarterBaselineFinalizer,
   ensureStarterInitialCommit,
 } from '../glue/git-initial-baseline.ts';
-import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import {
+  installInheritedNodeSpawn,
+  installOwnerSyncRuntimeHandlers,
+} from '../glue/owner-sync-runtime-handlers.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -308,6 +311,14 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     kernelWorkerUrl: config.deployment.workers.kernel,
     nodeEntryWorkerUrl: config.deployment.workers.node,
     sqliteWasmUrl: config.deployment.wasm.sqlite,
+    ...(config.packageAcquisition.mode === 'registry' && config.packageAcquisition.registryOrigin
+      ? {
+          httpRegistry: JSON.stringify({
+            origin: config.packageAcquisition.registryOrigin,
+            base: config.packageAcquisition.registryUrl,
+          }),
+        }
+      : {}),
   });
   installSqliteWasmSyncProvider(config.deployment.wasm.sqlite);
 
@@ -426,6 +437,9 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
+  installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
+    packageState.reserveChildAdmission(root),
+  );
   installOwnerSyncRuntimeHandlers(
     getKernelDispatcher(),
     () => authority,

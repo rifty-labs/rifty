@@ -113,6 +113,33 @@ describe('WebSocketClientSocket close-code egress to a real ws client', () => {
 });
 
 describe('WebSocketUpgradeSocket completes the closing handshake with the ws server', () => {
+  it('finishes a Close reply before a following immediate without registered timers', async () => {
+    const { socket } = acceptedUpgradeSocket();
+    const events: string[] = [];
+    socket.once('data', () => {
+      socket.end(Buffer.from('880203e8', 'hex'), (err) => events.push(err?.message ?? 'reply'));
+      setImmediate(() => {
+        events.push(socket.destroyed ? 'already destroyed' : 'destroy');
+        socket.destroy();
+      });
+    });
+    socket._receiveBridgeClose(1000);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(events).toEqual(['reply', 'destroy']);
+  });
+  it('accepts a synchronous Close reply from the server receiver without pushing after EOF', async () => {
+    const { socket, data, bridge } = acceptedUpgradeSocket();
+    const frame = Buffer.from([0x88, 0x02, 0x03, 0xe8]);
+    const errors: unknown[] = [];
+    socket.on('error', (e) => errors.push(e));
+    socket.once('data', () => socket.write(frame));
+    const closed = new Promise((resolve) => socket.once('close', resolve));
+    socket.write(frame);
+    expect(await closed).toBe(false);
+    expect(errors).toEqual([]);
+    expect(data).toHaveLength(1);
+    expect(bridge.filter((f) => f.type === 'close')).toHaveLength(1);
+  });
   it('echoes a Close frame back to the server when the server initiates close', () => {
     const { socket, data, bridge } = acceptedUpgradeSocket();
     data.length = 0;

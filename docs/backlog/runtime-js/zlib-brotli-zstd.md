@@ -24,11 +24,11 @@ Today (`reference/zlib-brotli-zstd-probe/results/z1-brotli-zstd.txt`, one progra
   `NotImplementedError` in rifty's browser-host modules (in-process, with and without the async VFS
   surface) and in the isolate host. The decompress rows stop at their inner `*CompressSync` call;
   the members not probed (`brotliDecompress*`, `BrotliDecompress`, the zstd ones) throw too by code
-  (`packages/runtime-js/src/builtins/zlib.ts:385-394`, `:423-425`;
+  (`packages/runtime-js/src/builtins/zlib.ts` and `zlib-ceiling-reasons.test.ts`;
   isolate guest since 2026-12-06: Node's `lib/zlib.js` validates the options as Node does, then the
   handle throws `NotImplementedError('zlib.BrotliCompress' …)` — `node-streams.ts` `zlibBinding`, pinned in
   `packages/isolate-host/tests/zlib-programs.test.ts` `gaps.js`);
-- the callback forms throw synchronously where Node calls back — by code (`zlib.ts:55-59` `notImpl`
+- the callback forms throw synchronously where Node calls back — by code (`zlib.ts` `unsupported`
   throws at the call); the probe prints both cases alike;
 - `constants.BROTLI_PARAM_QUALITY` and `constants.ZSTD_c_compressionLevel` equal Node's (2 of 14 rows);
 - compat ❌ rows: `docs/public/compat/zlib.md` (Brotli, Zstd).

@@ -141,6 +141,31 @@ export const nextTickOrderPrograms: readonly NextTickOrderProgram[] = [
     body: "process.on('exit', () => {\n  log('exit');\n  process.nextTick(() => {\n    log('tick-in-exit');\n    require('node:fs').statSync('.');\n    log('stat-ok');\n  });\n});\n",
     node: 'exit',
   },
+  // A resume tick cannot request more data before the rest of this promise
+  // job's microtasks have pushed EOF (R2). A read hook is the control.
+  ...[false, true].map((read) => ({
+    name: read ? 'paused-read' : 'paused-no-read',
+    body: `
+      const { Readable } = require('node:stream');
+      (async () => {
+        await Promise.resolve();
+        const r = new Readable({ objectMode: true, ${read ? 'read() {}' : ''} });
+        r.on('data', n => log(n));
+        r.on('error', e => log(e.code));
+        r.on('end', () => log('end'));
+        r.on('close', () => log('close'));
+        r.push(1);
+        r.push(2);
+        r.pause();
+        await new Promise(resolve => queueMicrotask(resolve));
+        r.push(3);
+        await new Promise(resolve => queueMicrotask(resolve));
+        r.resume();
+        r.push(null);
+      })();
+    `,
+    node: '1,2,3,end,close',
+  })),
   {
     name: 'review-map',
     body: "const { Readable } = require('stream');\n(async () => { for (let i = 0; i < 12; i++) { await null; log('c' + i); } })();\nReadable.from([1, 2]).map((x) => { log('m' + x); return x; }).toArray().then((r) => log('done' + r));\n",

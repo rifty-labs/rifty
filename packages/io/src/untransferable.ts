@@ -7,7 +7,12 @@
  */
 
 const KEY = Symbol.for('rifty.io.untransferable.v1');
-// Load-time intrinsics: a new slab is marked from guest calls, after guest code may replace them.
+const GUARDED = Symbol.for('rifty.io.untransferable-guard.v1');
+// Load-time intrinsics and realm: guest replacement of `globalThis` or intrinsics cannot bypass marks.
+const realm = globalThis as typeof globalThis & {
+  [KEY]?: WeakSet<object>;
+  [GUARDED]?: true;
+} & Record<string, unknown>;
 const apply = Reflect.apply;
 const defineProperty = Object.defineProperty;
 const WeakSetCtor = WeakSet;
@@ -15,11 +20,10 @@ const weakAdd = WeakSet.prototype.add;
 const weakHas = WeakSet.prototype.has;
 
 function realmSet(): WeakSet<object> {
-  const realm = globalThis as typeof globalThis & { [KEY]?: WeakSet<object> };
   const existing = realm[KEY];
   if (existing !== undefined) return existing;
   const set = new WeakSetCtor<object>();
-  defineProperty(realm, KEY, { value: set });
+  defineProperty(realm, KEY, { __proto__: null, value: set } as PropertyDescriptor);
   return set;
 }
 
@@ -36,7 +40,6 @@ export function isMarkedAsUntransferable(object: unknown): boolean {
   return isObjectLike(object) && apply(weakHas, realmSet(), [object]) === true;
 }
 
-const GUARDED = Symbol.for('rifty.io.untransferable-guard.v1');
 type Method = (this: unknown, ...args: unknown[]) => unknown;
 
 /** Replace `owner[key]` keeping its descriptor, `name` and `length`; a method (not constructible). */
@@ -62,12 +65,27 @@ function wrap(owner: object | undefined, key: string, guard: (native: Method) =>
  * JS-side mark. Once per realm, before guest code; native otherwise.
  */
 export function installTransferGuard(): void {
-  const realm = globalThis as typeof globalThis & { [GUARDED]?: true } & Record<string, unknown>;
   if (realm[GUARDED] === true) return;
-  Object.defineProperty(realm, GUARDED, { value: true });
+  defineProperty(realm, GUARDED, { __proto__: null, value: true } as PropertyDescriptor);
+  realmSet();
   const TypeErrorCtor = TypeError;
+  const DataViewCtor = DataView;
+  const isNaNNumber = Number.isNaN;
+  const maxSafeInt = Number.MAX_SAFE_INTEGER;
+  const trunc = Math.trunc;
   const PromiseReject = Promise.reject.bind(Promise);
   const isView = ArrayBuffer.isView;
+  const abByteLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, 'byteLength')
+    ?.get as Method;
+  // ES2022-safe `IsDetachedBuffer` (avoids ES2024 `ArrayBuffer.prototype.detached` in browser bundles).
+  const isDetached = (buffer: unknown): boolean => {
+    try {
+      new DataViewCtor(buffer as ArrayBuffer, 0, 0);
+      return false;
+    } catch {
+      return true;
+    }
+  };
   const typedArrayBuffer = Object.getOwnPropertyDescriptor(
     Object.getPrototypeOf(Uint8Array.prototype) as object,
     'buffer',
@@ -95,8 +113,24 @@ export function installTransferGuard(): void {
       key,
       (native) =>
         function (this: unknown, ...args: unknown[]) {
-          if (isMarkedAsUntransferable(this)) throw refusal();
-          return apply(native, this, args);
+          // ECMA-262 ArrayBufferCopyAndDetach order: verify [[ArrayBufferData]] receiver brand
+          // first, coerce `newLength` via `ToIndex` once, then check detach/untransferable mark.
+          try {
+            apply(abByteLength, this, []);
+          } catch {
+            return apply(native, this, args);
+          }
+          let forwarded: unknown[];
+          if (args.length === 0 || args[0] === undefined) {
+            forwarded = [];
+          } else {
+            const num = +(args[0] as number);
+            const integer = num === 0 || isNaNNumber(num) ? 0 : trunc(num);
+            if (integer < 0 || integer > maxSafeInt) return apply(native, this, [num]);
+            forwarded = [integer];
+          }
+          if (!isDetached(this) && isMarkedAsUntransferable(this)) throw refusal();
+          return apply(native, this, forwarded);
         },
     );
   }

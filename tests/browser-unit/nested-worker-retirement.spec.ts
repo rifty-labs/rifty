@@ -187,8 +187,7 @@ const EXIT_ROWS: readonly {
   /** Latched realm (it created a Worker): main's unwind, queued work may print. */
   readonly latched?: string;
   /**
-   * ADR-0548 residual, on main too (dev: spawn-then-exit 5 of 10 runs left a Worker, #614 4 of 10;
-   * prod: terminate-then-exit 20 of 20 both): no Worker count asserted —
+   * ADR-0548 residual: terminate-then-exit (prod: 20 of 20) kills a live Worker —
    * backlog kernel/nested-worker-notice-drop-residuals.
    */
   readonly residual?: true;
@@ -239,7 +238,6 @@ c.once('close', () => { process.stdout.write(out + '\\n'); ${LATE} process.exit(
     // An async child is a Worker this realm created: latched, it unwinds as main.
     node: { exit: 8, stdout: 'child\n' },
     latched: 'late\n',
-    residual: true,
   },
 ];
 const EXIT_ROUNDS = 3;

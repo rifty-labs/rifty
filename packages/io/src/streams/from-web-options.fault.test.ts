@@ -1,3 +1,4 @@
+// Legacy core until deletion. Node accepts these signals and acquires the reader or writer.
 import { describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../errors.ts';
 import { Duplex } from './duplex.ts';

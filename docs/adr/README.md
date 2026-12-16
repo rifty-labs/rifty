@@ -130,6 +130,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0593 | Deep equality is Node's own internal/util/comparisons |
 | 0594 | An import job holds the event loop only through its host work; a drained loop ends an unsettled ES module entry as Node |
 | 0595 | child_process commands run by the host's executor |
+| 0601 | Report guest architecture as wasm32 |
 
 ### runtime-wasi
 
@@ -159,6 +160,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0189 | Preview loopback WebSocket bridge |
 | 0315 | Report the effective virtual server address |
 | 0354 | Preview WebSocket browser Origin propagation |
+| 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
 
 ### service-worker
 
@@ -275,6 +277,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0430 | Refresh clean editor captures from public owner writes |
 | 0432 | Report excluded storage layouts through existing health and startup diagnostics |
 | 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
+| 0602 | Admit Workbench child processes without install stamp |
 
 ### toolchain-build
 
@@ -458,6 +461,9 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0582 | Project tools subpath: patch, glob and grep for hosts with their own loop |
 | 0583 | Internal hosts never enter committed bytes; recorded evidence is redacted, not rewritten |
 | 0591 | Give a run the consumer's own functions, called by guest code over the worker wire, at most once |
+| 0598 | Isolate guest structuredClone is a JS port of V8's ValueSerializer and Node's Message::Serialize |
+| 0599 | Owner reactions run only for revisions whose reach they read |
+| 0611 | Publish one contiguous guest file change over the existing project revision chain |
 
 ## Superseded (removed)
 
@@ -521,6 +527,14 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
+| 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
+| 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
+| 0464 §4 `http.Agent` call-shape gap and construction ceiling | 0600 / note 2026-12-11 (§Corrections) | `http.Agent` is Node's: callable, constructs, carries a request over the transport |
+| 0026 «`process.arch === 'wasm'`» | 0601 / note 2026-12-11 (§Corrections) | `process.arch`, `os.arch()`, and `os.machine()` report `'wasm32'` from `NODE_PROCESS_IDENTITY`; `process.platform === 'rifty'` stands; breaks guest code testing `process.arch === 'wasm'` |
+| 0345 «`arch: 'wasm'` unchanged» | 0601 / note 2026-12-11 (§Corrections) | `arch` amended to `'wasm32'` (`process.release` and `process.platform === 'rifty'` unchanged) |
+| 0309 readiness publication gating child admission | 0602 / note 2026-12-11 (§Corrections) | child admission never refuses on stamp state or `/tmp`; FIFO stays; shadow `runtimeBindings` require trusted claim + validated traced lock |
+| 0415 saved-only admission rule & lock-only binding read | 0602 / note 2026-12-11 (§Corrections) | unified across saved and non-saved projects; shadow `runtimeBindings` require a trusted install claim + validated traced lock |
 | 0153 «`O_NOFOLLOW` inert» | 0596 / note 2026-12-09 (§Corrections) | a link as the final name is `ELOOP` |
 | 0167 fs adapter «no exec-bit, no symlink, mode always `100644`» | 0596 / note 2026-12-09 (§Corrections) | `100755`/`120000` staged and checked out; mode-only change unseen by status/diff |
 | 0568 «rifty's FS has no links» | 0596 / note 2026-12-09 (§Corrections) | links and modes exist; snapshot v2 carries them |
@@ -680,8 +694,9 @@ superseded.
 | 0143 pre-ADR backlog reference | 0143 note 2026-06-23 | pre-ADR analysis backlog file retired after shell `.bin` transport closure; ADR-0143 remains the historical record |
 | 0144 owner CLI in-realm phrase | 0144 note 2026-06-23 | `.bin` commands now run in supervised child workers over owner remote-fs; `execSync` node-entry residual remains separate |
 | 0146 P2 wholesale owner-shell target | 0146 note 2026-06-23 | delivered package-tooling slice closes `.bin` via owner-worker child execution; `execSync` node-entry residual remains separate |
-| 0159 Transform-stream deferral | 0178 | `createGzip()` / `Gzip` landed for the Vite preview compression consumer; the rest stays loud |
-| 0159 one-shot flush knobs | 0159 note 2026-06-29 | `flush` / `finishFlush` are behavior-affecting and now throw instead of being accepted no-ops |
+| 0159 Transform-stream deferral | 0178 | `createGzip()` / `Gzip` landed for the Vite preview compression consumer; later superseded by 0573 |
+| 0159 one-shot flush knobs | 0159 note 2026-06-29 | `flush` / `finishFlush` became named gaps |
+| 0159 and 0178 web compression subset | 0573 | Node’s deflate family on all hosts, including flush options |
 
 ## Appendix A — Q→ADR provenance
 
@@ -767,7 +782,7 @@ here.
 | Shadow-registry debug-disable flag (`disableShadowRegistry` / env switch) | 2026-08-23 | all substituted packages are native and cannot run in-browser regardless; behavioral comparison lives in Node parity oracles; SCSS comparison exists via unsubstituted pure-JS `sass`; install-artifact audit does not justify a public surface. Record: git history of the `npm-client/shadow-registry-disable-flag` draft + ADR-0006 correction |
 | Child-side project-FS cache or owner sync-RPC bypass | 2026-08-26 | violates ADR-0150 owner-SSoT freshness; the completed hot-path goal removed one hop and JSON framing without a second state owner. Record: `docs/backlog/perf/reference/child-fs-rpc-hot-path.md` + ADR-0365/0366 |
 | SW-delivered COI as the existing-app no-COI tier | 2026-08-31 | works only by applying isolation headers to the whole host and reloading it, violating preserved host posture. Record: `docs/backlog/distribution/reference/sw-coi-shim-probe.md` |
-| Pending-ready session (executable guest before the trusted stamp / early `openProject` reply, deferred durability flush) | 2026-09-01 | measured C4: an early reply is not a ready Node session — `node -e` fails with `package tree readiness is not published` until the stamp; fetch/prepare/setup stay on the path and owner death in the window is the cold-restore path anyway; readiness stays binary at the stamp with `openProject` resolution as the one named await. Record: `docs/backlog/vfs/reference/storage-open-reopen-candidate-benchmarks-2026-09-01.md` §C4 + ADR-0425 §Decision5 (first materialization keeps the stamp fence; saved replay is independent) |
+| Pending-ready session (executable guest before the trusted stamp / early `openProject` reply, deferred durability flush) | 2026-09-01 | measured C4: an early reply is not a ready Node session — fetch/prepare/setup stay on the path and owner death in the window is the cold-restore path anyway; `openProject` resolution stays the one named await for first materialization. Record: `docs/backlog/vfs/reference/storage-open-reopen-candidate-benchmarks-2026-09-01.md` §C4 + ADR-0425 §Decision5 (amended 2026-12-11 by ADR-0602: child admission no longer refuses on stamp state; `openProject` still awaits first materialization) |
 | Runtime heartbeat for no-COI wedge detection | 2026-09-04 | the wedged realm cannot service it; caller timeout owns detection at tier `works`. Record: ADR-0377 |
 | Vite identity policy in no-COI SDK/runtime infrastructure | 2026-09-04 | destination is the shared-memory-free class; installed bytes select behavior and Vite 7 is only the oracle. Record: ADR-0375 |
 | Realm-wide async-source census for resident readiness | 2026-09-04 | browser promises/EventTargets have no complete handle census, while counting all sources rejects harmless Vite cleanup. Loader-generation port ownership proves cause instead. Record: ADR-0378 |

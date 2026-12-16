@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Buffer } from '../buffer.ts';
-import { Duplex } from './duplex.ts';
-import { Transform } from './transform.ts';
-import { Writable, type WritableOptions, type WriteChunk } from './writable.ts';
+import { Duplex, Transform, Writable, type WritableOptions, type WriteChunk } from './host.ts';
 
 type Surface = 'Writable' | 'Duplex' | 'Transform';
 type Target = Writable | Duplex | Transform;

@@ -72,10 +72,6 @@ const AL =
   "runtime-js/stream-core-abort-listeners-host-event-target (AL, the user's: a host EventTarget has none of Node's internals)";
 const BROWSER: Readonly<Record<string, Declared>> = {
   ...OUTSIDE,
-  'test-event-emitter-prepend.js': {
-    owner: 'runtime-js/stream-core-node-sources (8c-b: legacy `Stream.prototype.pipe`, goal I3)',
-    stderr: 'r.pipe is not a function',
-  },
   'test-events-getmaxlisteners.js': { owner: AL, stderr: 'at getMaxListeners' },
   'test-events-once.js': { owner: AL, stderr: 'at catchesErrorsWithAbortSignal' },
   'test-event-capture-rejections.js': {
@@ -300,11 +296,10 @@ export const DECLARED_ROWS: Readonly<Record<string, DeclaredRow>> = {
     node: 'ReadStream WriteStream Socket ReadStream\n',
   },
   'ctor-names-fs-streams-stdio-browser': {
-    owner:
-      '9r, 9w runtime-js/fs-read-stream-node-source, fs-write-stream-node-source (Node’s internal/fs/streams classes) and runtime-js/process-stdio-writable-end-surface (stdio classes by fd type)',
+    owner: 'runtime-js/process-stdio-writable-end-surface (stdio classes by fd type)',
     hosts: ['browser'],
     code: "const fs = require('fs');\nfs.writeFileSync('ctor-names.txt', 'x');\nconst r = fs.createReadStream('ctor-names.txt');\nconst w = fs.createWriteStream('ctor-names-out.txt');\nconsole.log(r.constructor.name, w.constructor.name, process.stdout.constructor.name, process.stdin.constructor.name);\nr.destroy();\nw.destroy();\n",
-    rifty: 'FileReadStream FileWriteStream EventEmitter NodeStdinEmitter\n',
+    rifty: 'ReadStream WriteStream Duplex Duplex\n',
     node: 'ReadStream WriteStream Socket Socket\n',
   },
   // Node's `ERR_UNHANDLED_ERROR` message inspects the value: rifty's inspect prints no symbol keys.

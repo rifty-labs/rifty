@@ -7,6 +7,8 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     errors: 'src/errors.ts',
+    internal: 'src/util/index.ts',
+    'stream-host': 'src/streams/host.ts',
   },
   format: ['esm'],
   dts: true,

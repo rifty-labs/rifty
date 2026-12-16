@@ -83,3 +83,9 @@ snapshot rather than replaying a prior session's private journal.
 - Publication is asynchronous; every observable mutation reply must join its
   project publication barrier.
 - Delivery failure closes the project instead of preserving a stale live UI.
+
+## Corrections
+
+2026-12-13 — ADR-0611 supersedes item 2's wire representation for one contiguous
+guest file change after ADR-0599's reach check. Every observer still sees the
+complete state at that revision before the mutation reply.

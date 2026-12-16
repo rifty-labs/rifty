@@ -11,10 +11,25 @@ interface FetchTarget {
   fetch?: typeof fetch;
 }
 
+// Undici probes createZstdDecompress at boot. Only a codec call should load
+// the process's zlib, which captures the then-current Buffer and kMaxLength.
+const codec =
+  (name: string) =>
+  (...args: unknown[]) => {
+    const z = loadBuiltin('node:zlib') as Record<string, (...values: unknown[]) => unknown>;
+    return z[name]!(...args);
+  };
+
 function nodeFetchClasses(): FetchClasses {
   ensureRuntimeJsBuiltinsRegistered();
   return createFetchClasses(
     (id) => {
+      if (id === 'node:zlib')
+        return {
+          createInflate: codec('createInflate'),
+          createInflateRaw: codec('createInflateRaw'),
+          createZstdDecompress: codec('createZstdDecompress'),
+        };
       const builtin = loadBuiltin(id);
       if (builtin == null) throw new Error(`Fetch requires builtin ${id}`);
       return builtin;

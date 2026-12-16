@@ -182,8 +182,6 @@ const CP_EMPTY_DEST_DIR =
   'GNU merges directory children into cwd (copy.c reads `""` as `.`); honest delivery needs per-child intents and -n/-p semantics (backlog shell/cp-empty-dest-directory)';
 const CP_EMPTY_DEST_DIR_STDERR =
   'cp: Not implemented: shell.cp.empty-dest-directory (merging a directory into the cwd ("") needs per-child intent planning and -n/-p semantics; backlog shell/cp-empty-dest-directory)\n';
-const MV_DOT =
-  'rename of `.`/`..` is a kernel EBUSY rule owned by the vfs syscall-operations unit (backlog vfs/one-path-walk-for-consumers)';
 
 /** Rifty's row where it is not GNU's, with why. */
 const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
@@ -194,25 +192,8 @@ const DECLARED: Record<string, { readonly why: string; readonly row: Row }> = {
   'cp -r . ""': { why: CP_EMPTY_DEST_DIR, row: failed(CP_EMPTY_DEST_DIR_STDERR) },
   'cp -rn l ""': { why: CP_DIAG, row: { exit: 0, stdout: '', stderr: '', tree: TREE } },
   'cp -rnv l ""': { why: CP_DIAG, row: { exit: 0, stdout: '', stderr: '', tree: TREE } },
-  'cp -r . .': {
-    why: CP_DIAG,
-    row: failed("cp: cannot copy a directory, '/t', into itself, '/t/t'\n"),
-  },
   'cp f d ""': { why: TARGET, row: failed("cp: target '' is not a directory\n") },
   'mv f d ""': { why: TARGET, row: failed("mv: target '' is not a directory\n") },
-  'mv . ../x': { why: MV_DOT, row: { exit: 0, stdout: '', stderr: '', tree: 'GONE' } },
-  'mv .. x': {
-    why: MV_DOT,
-    row: failed("mv: cannot move '/t/..' to '/t/x': EBUSY\n"),
-  },
-  'mv d/. x': {
-    why: MV_DOT,
-    row: { exit: 0, stdout: '', stderr: '', tree: 'f="f" l@f x/ x/g="g"' },
-  },
-  'mv . x': {
-    why: MV_DOT,
-    row: failed("mv: cannot move '/t' to '/t/x': Invalid argument\n"),
-  },
   'echo x > ""': {
     why: REDIRECT,
     row: failed('echo: redirect write failed: : ENOENT:  [EREDIRECT]\n'),

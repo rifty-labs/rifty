@@ -1,3 +1,4 @@
+// Legacy core until deletion. Without a read hook, pause across microtasks needs Node tick order (R2). See process/next-tick-order.test.ts.
 import { describe, expect, it } from 'vitest';
 import { Readable } from './readable.ts';
 import { Writable } from './writable.ts';

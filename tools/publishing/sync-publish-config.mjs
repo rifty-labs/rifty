@@ -66,6 +66,8 @@ const SPEC = {
     sideEffects: false,
     // Node's stream core, for the guest bundle's build (ADR-0575 §7).
     dropExports: ['./streams/node'],
+    // Private split point. Preview-only consumers can discard the stream core.
+    privateEntries: { 'stream-host': 'src/streams/host.ts' },
     keywords: ['stream', 'buffer', 'eventemitter'],
   },
   '@riftydev/vfs': {
@@ -75,6 +77,7 @@ const SPEC = {
   },
   '@riftydev/kernel': {
     dir: 'packages/kernel',
+    addExports: { './internal': './src/internal/index.ts' },
     sideEffects: ['./dist/worker-entry.js'],
     keywords: ['kernel', 'worker', 'ipc', 'sharedarraybuffer'],
   },
@@ -89,7 +92,7 @@ const SPEC = {
     noticesLink: true, // bundles third-party code: dist/THIRD_PARTY_NOTICES.md
     sideEffects: ['./dist/index.js', './dist/worker.js'],
     removeDeps: ['acorn-walk'], // declared but never imported (ADR-0070 D6)
-    // The zlib engine, for the isolate guest bundle's build (ADR-0573 unit 3).
+    // Source-only entry for the isolate bundle. Browser zlib imports the same engine directly.
     dropExports: ['./zlib-engine'],
     // execSync handler seam (ipc/exec-sync-handler): a host realm that owns the
     // dispatcher (calls spawnWorker) registers the 'execSync' handler here so
@@ -367,7 +370,7 @@ for (const [name, spec] of Object.entries(SPEC)) {
   const { entries } = buildExportsAndEntries(orig, spec);
   const next = rebuildPkg(orig, name, spec);
   const tsupPath = join(ROOT, spec.dir, 'tsup.config.ts');
-  const nextTsup = tsupConfig(entries, spec);
+  const nextTsup = tsupConfig({ ...entries, ...spec.privateEntries }, spec);
   if (checkOnly) {
     if (JSON.stringify(orig) !== JSON.stringify(next)) drift.push(pkgPath);
     if ((await readFile(tsupPath, 'utf8')) !== nextTsup) drift.push(tsupPath);

@@ -173,7 +173,7 @@ throw e;`,
 
   it('names a declared gap behind a no-listener entry throw, as behind a fatal rejection', async () => {
     const { run } = fixture({
-      '/project/gap.cjs': "require('node:zlib').inflateRawSync(Buffer.from([1]));",
+      '/project/gap.cjs': "require('node:zlib').brotliDecompressSync(Buffer.from([1]));",
     });
 
     const result = await run('node gap.cjs');
@@ -181,9 +181,28 @@ throw e;`,
       status: 'failed',
       exitCode: null,
       requiresTermination: true,
-      error: { name: 'NotImplementedError', feature: 'zlib.inflateRawSync' },
+      error: { name: 'NotImplementedError', feature: 'zlib.brotliDecompressSync' },
     });
-    expect(result.stderr).toMatch(/^NotImplementedError: Not implemented: zlib\.inflateRawSync /u);
+    expect(result.stderr).toMatch(
+      /^NotImplementedError: Not implemented: zlib\.brotliDecompressSync /u,
+    );
     expect(result.stderr).toMatch(/\n {4}at \S+ \(\/project\/gap\.cjs:\d+:\d+\)\n/u);
+  });
+});
+
+describe('no-COI zlib termination faults', () => {
+  it.each([
+    ["z.gzip('hello', () => process.exit(0))", 0],
+    ["z.gunzip('bad', () => process.exit(2))", 2],
+    ["z.gzip('hello', () => console.log('late')); process.exit(3)", 3],
+  ] as const)('settles and releases the worker on %s', async (code, exitCode) => {
+    const { run } = fixture({
+      '/project/stop.cjs': `const z = require('node:zlib'); ${code}`,
+      '/project/next.cjs': "require('node:zlib').gzip('ok', () => console.log('next'));",
+    });
+    const stopped = await run('node stop.cjs');
+    expect(stopped).toMatchObject({ status: 'exited', exitCode, stdout: '' });
+    expect(stopped.requiresTermination).toBeUndefined();
+    expect(await run('node next.cjs')).toMatchObject({ exitCode: 0, stdout: 'next\n' });
   });
 });

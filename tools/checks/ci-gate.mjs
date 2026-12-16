@@ -22,6 +22,7 @@ export const TEST_ID_LANES = [
   ...NODE_TEST_ID_LANES,
   'browser-unit',
   'no-coi',
+  'browser-floor',
   'e2e-heavy',
   'e2e-light',
   'e2e-prod',
@@ -58,10 +59,14 @@ export function checkTestIds(reports, lanes = TEST_ID_LANES) {
       if (!(r.shard >= 1 && r.shard <= totals[0]))
         errors.push(`${lane}: stray shard ${r.shard}/${totals[0]}`);
     }
-    const listed = JSON.stringify([...mine[0].listed].sort());
-    if (mine.some((r) => JSON.stringify([...r.listed].sort()) !== listed)) {
-      errors.push(`${lane}: shards listed different tests — no single full list to check against`);
-      continue;
+    if (mine.length > 1) {
+      const listed = JSON.stringify([...mine[0].listed].sort());
+      if (mine.some((r) => JSON.stringify([...r.listed].sort()) !== listed)) {
+        errors.push(
+          `${lane}: shards listed different tests — no single full list to check against`,
+        );
+        continue;
+      }
     }
     const full = new Set(mine[0].listed);
     if (full.size === 0) errors.push(`${lane}: --list found zero tests`);
@@ -171,11 +176,12 @@ export function loopGapNotes(reports) {
 /**
  * Jobs a `merge_group` run must have concluded for its proof of a push to main (ci-change-scope.mjs
  * `queueProof`): `light` success; `skipped` skipped; `heavy` all success, or all skipped (a
- * docs-only candidate).
+ * docs-only candidate); `build` success, or skipped beside skipped `heavy` (a process-only one).
  * The gate job's `needs` minus change-scope (ci-change-scope.test.ts pins it).
  */
 export const QUEUE_PROOF_JOBS = {
-  light: ['static-queue', 'build', 'CI gate'],
+  light: ['static-queue', 'CI gate'],
+  build: ['build'],
   // the PR-run static job: a candidate runs `static-queue` instead (ADR-0323 correction 2026-12-07)
   skipped: ['lint-and-typecheck'],
   heavy: [
@@ -184,13 +190,16 @@ export const QUEUE_PROOF_JOBS = {
     'e2e-deploy',
     'browser-unit-chromium',
     'no-coi-chromium',
+    'browser-floor-chromium',
   ],
 };
 
 /** What this event's gate expects: printed on every run, green or red. */
-export function expectation(event, proof, code) {
+export function expectation(event, proof, code, processScope = '') {
   if (event === 'push' && proof)
     return `push: tree proven by merge_group run ${proof} (same SHA, its CI gate green there) — node and browser lanes skipped`;
+  if (code === 'false' && processScope === 'true')
+    return `${event || 'unknown event'}: process-only — the static job runs the lanes that read process files (pr:check --process); build, node and browser lanes skipped`;
   if (code === 'false')
     return `${event || 'unknown event'}: documentation-only — static + build; node and browser lanes skipped`;
   if (event === 'pull_request')
@@ -210,8 +219,11 @@ export function evaluateGate({
   deploy,
   browserUnit,
   noCoi,
+  browserFloor,
   proof,
   testIds,
+  process: processScope = '',
+  staticProcess = '',
 }) {
   const errors = [];
   const require = (name, actual, expected) => {
@@ -225,7 +237,19 @@ export function evaluateGate({
   require('static-queue', staticQueue, queue ? 'success' : 'skipped');
   // the lanes' own `if`: a static stage they wait for withholds them when not green
   const waited = queue ? 'success' : lint;
-  require('build', build, 'success');
+  // process-only (change-scope `process`): the static job ran `pr:check --process` by its own
+  // classification of the same diff, build skipped. Both must agree; one class on a dead
+  // change-scope is no class (its red is named below).
+  const proc = processScope === 'true' && changeScope === 'success';
+  if (processScope === 'true' && code !== 'false')
+    errors.push(
+      `change-scope emitted process='true' with code='${code}': process-only is documentation-only`,
+    );
+  if ((staticProcess === 'true') !== proc)
+    errors.push(
+      `static job classified process='${staticProcess}', change-scope process='${processScope}' (${changeScope}): the static stage ran for another scope`,
+    );
+  require('build', build, proc && code === 'false' ? 'skipped' : 'success');
   const pr = event === 'pull_request';
 
   let heavyExpected = 'success';
@@ -273,6 +297,7 @@ export function evaluateGate({
   require('e2e-deploy', deploy, deployExpected);
   require('browser-unit-chromium', browserUnit, browserExpected);
   require('no-coi-chromium', noCoi, browserExpected);
+  require('browser-floor-chromium', browserFloor, browserExpected);
   // every lane that had to run ran its full list: a PR's node lanes, or every lane
   if (heavyExpected === 'success')
     errors.push(
@@ -291,7 +316,9 @@ function readTestIds(dir) {
 function main() {
   const event = process.env.EVENT ?? '';
   const proof = process.env.PROOF ?? '';
-  process.stdout.write(`${expectation(event, proof, process.env.CODE ?? '')}\n`);
+  process.stdout.write(
+    `${expectation(event, proof, process.env.CODE ?? '', process.env.PROCESS ?? '')}\n`,
+  );
   const testIds = readTestIds(process.env.TEST_IDS_DIR ?? 'test-ids');
   const readRecord = () =>
     readFileSync(new URL('../ci/test-durations.json', import.meta.url), 'utf8');
@@ -307,8 +334,11 @@ function main() {
     deploy: process.env.DEPLOY_RESULT ?? '',
     browserUnit: process.env.BROWSER_UNIT_RESULT ?? '',
     noCoi: process.env.NO_COI_RESULT ?? '',
+    browserFloor: process.env.BROWSER_FLOOR_RESULT ?? '',
     proof,
     testIds,
+    process: process.env.PROCESS ?? '',
+    staticProcess: process.env.STATIC_PROCESS ?? '',
   });
   for (const note of [...loopGapNotes(testIds), ...durationNotes(testIds, readRecord)])
     process.stdout.write(`::notice::${note}\n`);

@@ -409,13 +409,13 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
     expect(await ruleNames([root])).not.toContain('node-stream-core-has-no-production-importer');
   });
 
-  it('flags a builtin module importing the zlib engine or handle (ADR-0573, until the browser half)', async () => {
+  it('flags a builtin other than zlib importing the engine (ADR-0573)', async () => {
     const root = fixture({
-      'runtime-js/src/builtins/zlib.ts': "import '../zlib-engine/handle';\nexport const a = 1;\n",
+      'runtime-js/src/builtins/other.ts': "import '../zlib-engine/handle';\nexport const a = 1;\n",
       'runtime-js/src/zlib-engine/handle.ts': "import './engine';\nexport const h = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(await ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).toContain('zlib-engine-host-bindings-only');
   });
 
   it('flags an isolate guest module other than node-streams.ts importing the zlib engine', async () => {
@@ -424,18 +424,19 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
         "import '../../../runtime-js/src/zlib-engine/engine';\nexport const a = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(await ruleNames([root])).toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).toContain('zlib-engine-host-bindings-only');
   });
 
-  it('allows the isolate guest stream core selection and the engine modules to import the engine', async () => {
+  it('allows both host bindings and the engine modules to import the engine', async () => {
     const root = fixture({
+      'runtime-js/src/builtins/zlib.ts': "import '../zlib-engine/index';\nexport const a = 1;\n",
       'isolate-guest/src/guest/node-streams.ts':
         "import '../../../runtime-js/src/zlib-engine/index';\nexport const a = 1;\n",
       'runtime-js/src/zlib-engine/index.ts': "import './handle';\nexport const i = 1;\n",
       'runtime-js/src/zlib-engine/handle.ts': "import './engine';\nexport const h = 1;\n",
       'runtime-js/src/zlib-engine/engine.ts': 'export const e = 1;\n',
     });
-    expect(await ruleNames([root])).not.toContain('zlib-engine-reaches-the-isolate-guest-only');
+    expect(await ruleNames([root])).not.toContain('zlib-engine-host-bindings-only');
   });
 
   it('resolves cross-package subpath exports (madge blindspot regression)', async () => {

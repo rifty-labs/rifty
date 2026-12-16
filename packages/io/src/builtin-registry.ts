@@ -92,3 +92,34 @@ export function isNodeBuiltinSpecifier(specifier: string): boolean {
   const name = bareName(specifier);
   return !ownModule(name) && factories[name] !== undefined;
 }
+
+/** Loader-local HTTP clients. Host binding only, outside the guest specifier table. */
+type HttpBuiltinFactory = (
+  readEnv: () => Record<string, string | undefined>,
+) => (id: string, source: Record<string, unknown>) => Record<string, unknown>;
+
+export let connectHttpTls: ((...args: unknown[]) => object) | undefined;
+export function registerHttpTls(connect: NonNullable<typeof connectHttpTls>): void {
+  connectHttpTls = connect;
+}
+
+export let createHttpBuiltins: HttpBuiltinFactory | undefined;
+export function registerHttpBuiltinFactory(factory: HttpBuiltinFactory): void {
+  createHttpBuiltins = factory;
+}
+
+// Observe only a synchronous call to the built-in resolver for this name.
+let resolvingHost: string | undefined;
+export function noteDnsLookup(host: string): void {
+  if (resolvingHost === host) resolvingHost = undefined;
+}
+export function delegatesDns(host: string, run: () => void): boolean {
+  const outer = resolvingHost;
+  resolvingHost = host;
+  try {
+    run();
+    return resolvingHost === undefined;
+  } finally {
+    resolvingHost = outer;
+  }
+}

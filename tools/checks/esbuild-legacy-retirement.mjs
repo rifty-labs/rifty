@@ -106,7 +106,7 @@ const WORKBENCH_COMPILER_OUTPUTS = Object.freeze({
   // Pinned without its leading sibling-chunk imports (`compilerOutputPin`).
   'typescript-worker.js': {
     bytes: 10_023_318,
-    sha256: 'cec45c04fb17a09109f320dd4c1a14ce64caa6041f803ff8b2a3c9d72d883903',
+    sha256: 'b5165566145ae7de3fe9d87be45f72aa59a72fd184c94367e532e6a09840ef52',
     siblingImports: true,
   },
 });
@@ -122,7 +122,10 @@ const WORKBENCH_WASM_OUTPUTS = Object.freeze({
 });
 const CJS_MODULE_LEXER_WASM_SHA256 =
   'b40099ca01477f581bd752acc8ed6d25c14b0e8beb9a00e0dc1744a2b041a104';
-const LARGE_BASE64_RUN = /[A-Za-z0-9+/]{1000000,}={0,2}/u;
+// ADR-0573, runtime-js/src/zlib-engine/generated/sources.json (wasm).
+const ZLIB_WASM_SHA256 = 'f40cd936d18de6b3358cb4d6aef55988551eab4f27598281870b5a18d8f509a6';
+// Start once per run, including on a long unadmitted literal.
+const LARGE_BASE64_RUN = /(?:^|[^A-Za-z0-9+/])[A-Za-z0-9+/]{1000000,}={0,2}/u;
 const COORDINATION_SOURCE =
   /\b(?:BroadcastChannel|MessageChannel|MessagePort|SharedWorker|WebSocket|WebTransport|postMessage)\b/u;
 const RETIRED_BUNDLE_TOKENS = Object.freeze([
@@ -332,13 +335,18 @@ export function evaluateEsbuildBundleInventory(
     const rawText = bytes.toString('utf8');
     const text =
       assetName !== null && path.endsWith('.js')
-        ? rawText.replace(/AGFzbQ[A-Za-z0-9+/]*={0,2}/gu, (literal) =>
-            literal.length === 29_556 &&
-            createHash('sha256').update(Buffer.from(literal, 'base64')).digest('hex') ===
-              CJS_MODULE_LEXER_WASM_SHA256
-              ? ''
-              : literal,
-          )
+        ? rawText.replace(/AGFzbQ[A-Za-z0-9+/]*={0,2}/gu, (literal) => {
+            const wasm = Buffer.from(literal, 'base64');
+            const hash = createHash('sha256').update(wasm).digest('hex');
+            if (literal.length === 29_556 && hash === CJS_MODULE_LEXER_WASM_SHA256) return '';
+            if (
+              wasm.length === 63_202 &&
+              hash === ZLIB_WASM_SHA256 &&
+              wasm.toString('base64') === literal
+            )
+              return '';
+            return literal;
+          })
         : rawText;
     if (path.endsWith('.js') && text.includes('AGFzbQ')) {
       violations.push(`${path}: output contains an inline WebAssembly base64 prefix`);

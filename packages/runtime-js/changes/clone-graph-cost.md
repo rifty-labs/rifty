@@ -1,0 +1,1 @@
+- Structured clone admission now recognizes typed arrays and DataViews before probing Map and Set, avoiding two caught exceptions per distinct view in a marked realm.

@@ -1,3 +1,4 @@
+// Legacy core until deletion. Node retains a listener after iteration.
 import { describe, expect, it } from 'vitest';
 import { Readable } from './readable.ts';
 

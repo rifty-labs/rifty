@@ -33,6 +33,7 @@ import {
   type SandboxProjectOptions,
   createSandboxProject,
 } from './sandbox-project.ts';
+import { sandboxRegistry } from './sandbox-registry.ts';
 
 /** Which VFS backend booted. */
 export type VfsBackend = 'opfs' | 'memory';
@@ -73,7 +74,11 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
   /** Explicit admission for the shared-memory-free tier. */
   readonly requireCrossOriginIsolation: false;
   /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */
-  readonly toolchain: { readonly workerUrl: string | URL; readonly registryUrl?: string };
+  readonly toolchain: {
+    readonly workerUrl: string | URL;
+    readonly registryUrl?: string;
+    readonly registryOrigin?: string;
+  };
 }
 
 export type SandboxOpening<T extends Sandbox> = Promise<T> & {
@@ -317,20 +322,13 @@ async function bootSandbox(
       startupTimeoutMs: options.startupTimeoutMs,
     });
     const workerUrl = String(options.toolchain.workerUrl);
-    const registryUrl = options.toolchain.registryUrl;
-    if (
-      registryUrl !== undefined &&
-      (typeof registryUrl !== 'string' ||
-        registryUrl.trim().length === 0 ||
-        registryUrl.includes('\0'))
-    )
-      throw new TypeError('toolchain.registryUrl must be a non-empty string without NUL');
+    const registry = sandboxRegistry(options.toolchain);
     const { swError } = await bootServiceWorker(options, deps, logger);
     return bootToolchainSandbox(
       {
         ...startup,
         workerUrl,
-        ...(registryUrl === undefined ? {} : { registryUrl }),
+        ...registry,
         vmEngine: startup.vmEngine ?? 'rewrite',
         capabilities,
         childProcesses: !options.skipServiceWorker && swError === undefined,
@@ -474,8 +472,6 @@ async function bootToolchainSandbox(
   let activation: ReturnType<ToolchainRuntimeController['snapshotToolchainState']> = null;
   let residentRequest = current.snapshotResidentRequest();
 
-  const emit = events.emit;
-
   const attachCurrent = (): void => {
     detachCurrent();
     detachCurrent = current.on((event) => {
@@ -484,7 +480,7 @@ async function bootToolchainSandbox(
         tearPreview?.();
         tearPreview = null;
       }
-      emit(event);
+      events.emit(event);
     });
   };
   attachCurrent();
@@ -515,10 +511,6 @@ async function bootToolchainSandbox(
     } finally {
       pendingWrites -= 1;
     }
-  }
-
-  function callbackFs(target: ToolchainRuntimeController): RuntimeFs {
-    return delegateSandboxFs(() => target.fs, trackedMutation);
   }
 
   const fs: RuntimeFs = delegateSandboxFs(() => {
@@ -575,7 +567,20 @@ async function bootToolchainSandbox(
     },
     async runBin(input) {
       assertOperable();
-      return await current.toolchain.runBin(input);
+      const target = current;
+      const ready = target.isReady();
+      try {
+        return await target.toolchain.runBin(input, async () => {
+          if (disposed || restarting || target !== current) return;
+          await replaceWorker({ stop: true }).catch((error) => {
+            current.dispose();
+            throw error;
+          });
+        });
+      } catch (error) {
+        if (ready && target === current && !target.isReady()) activation = null;
+        throw error;
+      }
     },
     async startBin(input) {
       assertOperable();
@@ -602,17 +607,13 @@ async function bootToolchainSandbox(
     events.clear();
   }
 
-  async function restart(restartOptions: SandboxRestartOptions): Promise<SandboxRestartReport> {
-    return replaceWorker({ restart: restartOptions });
-  }
+  const restart = (restart: SandboxRestartOptions) => replaceWorker({ restart });
 
   async function replaceWorker(
     operation: { readonly restart: SandboxRestartOptions } | { readonly stop: true },
   ): Promise<SandboxRestartReport> {
     assertLive();
-    if (restarting) {
-      throw restartBusyError();
-    }
+    if (restarting) throw restartBusyError();
     restarting = true;
     try {
       let relaunch: SandboxRestartOptions | null = null;
@@ -640,7 +641,7 @@ async function bootToolchainSandbox(
       tearPreview?.();
       tearPreview = null;
       detachCurrent();
-      emit({ type: 'exit', reason: 'reset' });
+      events.emit({ type: 'exit', reason: 'reset' });
       if (pendingWrites > 0) unflushedMarker = true;
       if (disposed) throw new Error('Sandbox was disposed during restart');
       current.dispose();
@@ -659,7 +660,8 @@ async function bootToolchainSandbox(
       if (activation !== null) await current.restoreToolchainState(activation);
       // The restored controller owns recovery now, including writes from a failing callback.
       activation = null;
-      await relaunch?.beforeStart?.(callbackFs(current));
+      const restored = current;
+      await relaunch?.beforeStart?.(delegateSandboxFs(() => restored.fs, trackedMutation));
 
       let resident: SandboxResidentBin | null = null;
       if (relaunch !== null && residentRequest !== null) {

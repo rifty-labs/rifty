@@ -1,10 +1,20 @@
-import { Writable } from '@riftydev/io';
+import { Duplex, type Writable, type WritableOptions, deferTask } from '@riftydev/io';
 
 export function bindPortAsWritable(
   port: MessagePort,
   input?: { write(bytes: Uint8Array, done: (error?: Error | null) => void): void; end(): void },
 ): Writable {
-  return new Writable({
+  let ended = false;
+  function end() {
+    if (ended) return;
+    ended = true;
+    if (input) input.end();
+    else {
+      port.postMessage({ kind: 'stdin:eof' });
+      port.close();
+    }
+  }
+  const options: WritableOptions = {
     write(chunk, _encoding, cb) {
       try {
         if (input) {
@@ -30,17 +40,26 @@ export function bindPortAsWritable(
     },
     final(cb) {
       try {
-        if (input) {
-          input.end();
-          cb();
-          return;
-        }
-        port.postMessage({ kind: 'stdin:eof' });
-        port.close();
+        end();
         cb();
       } catch (err) {
         cb(err instanceof Error ? err : new Error(String(err)));
       }
     },
-  });
+  };
+  const pipe = new Duplex({
+    ...options,
+    readable: false,
+    allowHalfOpen: false,
+    emitClose: false,
+    destroy(error: Error | null, done: (error: Error | null) => void) {
+      try {
+        end();
+      } finally {
+        done(error);
+        deferTask(() => pipe.emit('close'));
+      }
+    },
+  } as ConstructorParameters<typeof Duplex>[0]);
+  return pipe as unknown as Writable;
 }

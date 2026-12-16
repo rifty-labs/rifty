@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -584,10 +585,41 @@ describe('repo manifest', () => {
     expect(text).toContain('generated into packages/runtime-js/src/builtins/url-legacy/generated');
   });
 
+  it('publishes the zlib notices alongside Node’s JS sources', () => {
+    const manifest = JSON.parse(readFileSync('tools/publishing/third-party-manifest.json', 'utf8'));
+    const { entries, violations } = collect(process.cwd(), 'packages/runtime-js', manifest, {
+      'dist/x.js': [
+        'packages/runtime-js/src/builtins/url-legacy/generated/legacy.js',
+        'packages/runtime-js/src/zlib-engine/generated/zlib-wasm.js',
+      ],
+    });
+    expect(violations).toEqual([]);
+    const text = render('@riftydev/runtime-js', entries);
+    expect(text).toContain('Copyright Node.js contributors. All rights reserved.');
+    expect(text).toContain('Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler');
+  });
+
   it('every manual license file exists', () => {
     const m = JSON.parse(readFileSync('tools/publishing/third-party-manifest.json', 'utf8'));
     for (const record of Object.values(m.npm) as { licenseFiles: string[] }[])
       for (const f of record.licenseFiles)
         expect(readFileSync(f, 'utf8').length).toBeGreaterThan(100);
+  });
+});
+
+describe('check:third-party-manifest', () => {
+  it('runs the manifest rules alone: no pack, no build output (a process diff, ADR-0323 2026-12-16)', () => {
+    // PATH without pnpm: the packed-files gate could not run, the manifest rules need none
+    const out = execFileSync(
+      process.execPath,
+      ['tools/checks/third-party-notices.mjs', '--manifest'],
+      {
+        encoding: 'utf8',
+        env: { PATH: '' },
+      },
+    );
+    expect(out).toBe(
+      'third-party-notices: the manifest validates (--manifest: no packed files read)\n',
+    );
   });
 });

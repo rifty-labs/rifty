@@ -70,47 +70,36 @@ export const CARRIER: readonly Program[] = [
   program(
     'c-xlsx-roundtrip',
     'scenario 1: exceljs xlsx.writeBuffer → readFile → edit → writeFile → reload',
-    '9r',
   ),
   program('c-csv-write-file', 'scenario 1: exceljs csv.writeFile'),
-  program(
-    'c-csv-read',
-    'scenario 2: exceljs csv.readFile (createReadStream().pipe(fast-csv))',
-    '9r',
-  ),
-  program('c-graceful-fs', 'scenario 3: graceful-fs createWriteStream then createReadStream', '9w'),
-  program('c-unzip-stored', 'scenario 3: unzipper Extract of a STORE zip', '9w'),
-  program('c-for-await', 'scenario 4: for await over fs.createReadStream', '9r'),
-  program('c-late-listener', "scenario 4: a 'data' listener after several awaits", '9r'),
-  program('c-readable-read', "scenario 4: on('readable') + read() loop", '9r'),
-  program(
-    'c-transform-big',
-    'scenario 5: 16 MiB through an async Transform into fs.WriteStream',
-    '9r',
-  ),
+  program('c-csv-read', 'scenario 2: exceljs csv.readFile (createReadStream().pipe(fast-csv))'),
+  program('c-graceful-fs', 'scenario 3: graceful-fs createWriteStream then createReadStream'),
+  program('c-unzip-stored', 'scenario 3: unzipper Extract of a STORE zip'),
+  program('c-for-await', 'scenario 4: for await over fs.createReadStream'),
+  program('c-late-listener', "scenario 4: a 'data' listener after several awaits"),
+  program('c-readable-read', "scenario 4: on('readable') + read() loop"),
+  program('c-transform-big', 'scenario 5: 16 MiB through an async Transform into fs.WriteStream'),
   program(
     'c-pipeline-asyncgen',
     'scenario 6: promises.pipeline(ReadStream, async function*, WriteStream)',
-    '9r',
   ),
 ];
 export const MATRICES: readonly Program[] = [
-  program('m1-lifecycle', 'stream lifecycle hooks', '8c'),
-  program('m2-core-members', 'core Readable/Writable members', '8c', '9r', '9w'),
-  program('m3-legacy-stream', 'legacy Stream in the class chain', '8c', '9w'),
-  program('m4-readstream', 'fs.ReadStream rows', '4', '9r'),
-  program('m5-writestream', 'fs.WriteStream rows', '9w'),
-  program('m6-transform-duplex', 'Transform backpressure, Duplex members', '8c'),
-  program('m7-pipeline-stages', 'pipeline stages, pipeline/finished callbacks', '8c'),
-  program('m8-constructor-options', 'constructor option validation', '8c'),
+  program('m1-lifecycle', 'stream lifecycle hooks'),
+  program('m2-core-members', 'core Readable/Writable members'),
+  program('m3-legacy-stream', 'legacy Stream in the class chain'),
+  program('m4-readstream', 'fs.ReadStream rows'),
+  program('m5-writestream', 'fs.WriteStream rows'),
+  program('m6-transform-duplex', 'Transform backpressure, Duplex members'),
+  program('m7-pipeline-stages', 'pipeline stages, pipeline/finished callbacks'),
+  program('m8-constructor-options', 'constructor option validation'),
+  program('m9-abort-stop-propagation', 'abort listeners under stopImmediatePropagation'),
   program(
-    'm9-abort-stop-propagation',
-    'abort listeners under stopImmediatePropagation',
-    '8c',
-    'AL',
+    'm10-abort-order-leak',
+    'abort order and leftover listeners',
+    'host-only getBuiltinModule listener counts',
   ),
-  program('m10-abort-order-leak', 'abort order and leftover listeners', '8c'),
-  program('w1-fs-windows', 'fs streams between units (windows)', '9r', '9w'),
+  program('w1-fs-windows', 'fs streams between units (windows)'),
   program('b1-bindings', 'bindings: string_decoder, Buffer names, addAbortListener, writev/fsync'),
 ];
 
@@ -127,11 +116,8 @@ export const WORKBENCH_SKIPPED: Readonly<Record<string, string>> = {};
 export const BROWSER_SKIPPED_ROWS: Readonly<
   Record<string, readonly { readonly row: string; readonly why: string }[]>
 > = {};
-/**
- * Rows whose order live Node races, on the browser hosts: the pin keeps the guest's line; the
- * comparison with Node drops the row on both sides, after Node's line is checked to be one of
- * `node` (a third order fails by name).
- */
+const WRITE_CLOSE = 'fs.write then fs.close in the same tick: bytes land';
+/** Browser hosts pin the guest whole, then compare after validating and masking Node's races. */
 export const NODE_RACE_ROWS: Readonly<
   Record<
     string,
@@ -145,8 +131,8 @@ export const NODE_RACE_ROWS: Readonly<
       node: ['timer,read cb,immediate', 'timer,immediate,read cb'],
     },
     {
-      row: 'fs.write then fs.close in the same tick: bytes land',
-      why: "two pool requests, either completes first, rarely the close before the write ran; counts in 8a's RACES `write-close` (live Node v24.16.0 Linux 2026-12-07, 4 × 600: write first 1981, close first 413, an EBADF order 6). Only the line is dropped: `w.txt` empty in the EBADF orders stays in the comparison",
+      row: WRITE_CLOSE,
+      why: "two pool requests, either completes first, rarely the close before the write ran; counts in 8a's RACES `write-close` (live Node v24.16.0 Linux 2026-12-07, 4 × 600: write first 1981, close first 413, an EBADF order 6). The row reads w.txt after both callbacks, empty only on EBADF (#786)",
       node: [
         'write cb ok,close cb ok,"data"',
         'close cb ok,write cb ok,"data"',
@@ -156,22 +142,35 @@ export const NODE_RACE_ROWS: Readonly<
     },
   ],
 };
-/** `o` without its program's Node-race rows; `fromNode`: each race line must be one of Node's orders. */
-export function withoutRaceRows<T extends { readonly stdout: string }>(
+/** Each write/close order and its file digest form one outcome on both sides. */
+export function withoutRaceRows<T extends Pick<Observed, 'stdout' | 'output'>>(
   id: string,
   o: T,
   fromNode = false,
 ): T {
-  let stdout = o.stdout;
+  let { stdout, output } = o;
   for (const { row, node } of NODE_RACE_ROWS[id] ?? []) {
     const line = new RegExp(`^${row.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')} => (.*)$`, 'm');
     const value = line.exec(stdout)?.[1];
     if (value === undefined) throw new Error(`${id}: race row «${row}» not printed`);
-    if (fromNode && !node.includes(value))
-      throw new Error(`${id}: Node printed «${row} => ${value}», not one of ${node.join(' | ')}`);
+    if ((fromNode || row === WRITE_CLOSE) && !node.includes(value))
+      throw new Error(
+        `${id}: ${fromNode ? 'Node' : 'rifty'} printed «${row} => ${value}», not one of ${node.join(' | ')}`,
+      );
+    if (row === WRITE_CLOSE) {
+      const bytes = value.endsWith(',""') ? '' : 'data';
+      const expected = `w.txt ${sha256Entry(sha256(bytes))}`;
+      const file = /^w\.txt .*$/gm;
+      const entries = output?.match(file);
+      if (output === null || entries?.length !== 1 || entries[0] !== expected)
+        throw new Error(
+          `${id}: «${value}» requires «${expected}», got ${entries?.join(' | ') ?? 'no w.txt'}`,
+        );
+      output = output.replace(file, 'w.txt <Node race>');
+    }
     stdout = stdout.replace(line, `${row} => <Node race>`);
   }
-  return { ...o, stdout };
+  return { ...o, stdout, output };
 }
 /** `node <program> <args>`: the program's `--skip=` of `rows`. */
 export const skipArgs = (rows: readonly { readonly row: string }[] = []): string[] =>

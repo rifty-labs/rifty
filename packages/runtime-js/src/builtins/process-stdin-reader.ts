@@ -1,10 +1,21 @@
-import { deferPool, deferTask, unpooledCopy } from '@riftydev/io';
+import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
 import type { KernelStdioInputReader } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
 import { STDIN_FD, type StdinFdSource } from './stdio-fd-source.ts';
+import { queueIoCompletion } from './timers.ts';
+
+// The Worker bootstrap and the node entry can be different bundle copies.
+const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
+interface InputHandle {
+  reading: boolean;
+  sink?: (chunk: string | Uint8Array | null, error?: Error) => void;
+  readStart(): void;
+  readStop(): void;
+  close(): void;
+}
 
 export interface NodeStdin extends EventEmitter {
   isTTY: boolean;
@@ -19,6 +30,8 @@ export interface NodeStdin extends EventEmitter {
 }
 
 type StdinListener = (...args: unknown[]) => void;
+const MAX_PULL = 64 * 1024;
+const fromStore = Buffer.from;
 
 function throwStdinGap(feature: string): never {
   throw new NotImplementedError(feature);
@@ -86,15 +99,44 @@ export function makeStdinReader(
   port?: MessagePort,
   isTTY = false,
   input?: KernelStdioInputReader,
+  command?: { read(): Promise<Uint8Array | null> },
 ): {
   stdin: NodeStdin;
   push(data: string | Uint8Array): void;
+  end(): void;
 } {
   let encoding: string | null = null;
   const pending: Array<string | Uint8Array> = [];
   const utf8Decoder = () => new TextDecoder('utf-8', { ignoreBOM: true }); // Node keeps BOM
   let decoder = utf8Decoder();
-  let flowing = false;
+  let cancel: (() => void) | undefined;
+  const handle: InputHandle = {
+    reading: false,
+    readStart() {
+      this.reading = true;
+      syncKeepalive();
+      schedule();
+    },
+    readStop() {
+      this.reading = false;
+      cancel?.();
+      cancel = undefined;
+      syncKeepalive();
+      if (inheritors.size) deferTask(pump);
+    },
+    close() {
+      this.readStop();
+      this.sink = undefined;
+    },
+  };
+  function schedule() {
+    if (cancel || closed || !handle.reading) return;
+    cancel = queueIoCompletion(() => {
+      cancel = undefined;
+      pump(true);
+    });
+  }
+  // Only the bare emitter used before runtime installation owns pause state.
   let explicitlyPaused = false;
   let eofReceived = false;
   let endEmitted = false;
@@ -109,7 +151,7 @@ export function makeStdinReader(
   const inheritors = new Set<StdinInheritor>();
   const syncKeepalive = (): void => {
     const shouldHold =
-      port !== undefined && (flowing || reads.length > 0) && !eofReceived && !closed;
+      port !== undefined && (handle.reading || reads.length > 0) && !eofReceived && !closed;
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
@@ -117,7 +159,7 @@ export function makeStdinReader(
   };
   const stdin = new NodeStdinEmitter(() => {
     if (explicitlyPaused) return;
-    flowing = true;
+    handle.reading = true;
     syncKeepalive();
     deferTask(pump);
   });
@@ -139,59 +181,119 @@ export function makeStdinReader(
     if (count < bytes.length) pending.unshift(bytes.subarray(count));
     return new Uint8Array(bytes.subarray(0, count));
   }
-  function flush(): void {
+  function flush(turn = false): boolean {
     while (reads.length > 0 && (pending.length > 0 || eofReceived)) {
       const request = reads.shift()!;
       const bytes = take(request.length);
       deferPool(() => request.callback(null, bytes));
     }
     syncKeepalive();
-    while ((flowing || inheritors.size > 0) && pending.length > 0) {
+    while ((handle.reading || inheritors.size > 0) && pending.length > 0) {
+      if (handle.reading && handle.sink && !turn) {
+        schedule();
+        return true;
+      }
       const data = pending.shift();
       if (data === undefined) continue;
       for (const inheritor of inheritors) inheritor.data(data);
-      if (!flowing) continue;
+      if (!handle.reading) continue;
       const chunk = normalize(data);
+      if (handle.sink) {
+        handle.sink(chunk);
+        schedule();
+        return true;
+      }
       if (chunk !== null) stdin.emit('data', chunk);
     }
     if (eofReceived && pending.length === 0) {
       for (const inheritor of inheritors) inheritor.end();
       inheritors.clear();
     }
-    if (!flowing || pending.length > 0 || !eofReceived || endEmitted) return;
+    if (!handle.reading || pending.length > 0 || !eofReceived || endEmitted) return false;
+    if (handle.sink) {
+      if (!turn) schedule();
+      else {
+        handle.readStop();
+        endEmitted = true;
+        handle.sink(null);
+      }
+      return true;
+    }
     if (encoding && /^utf-?8$/iu.test(encoding)) {
       const tail = decoder.decode();
       if (tail.length > 0) stdin.emit('data', tail);
     }
     endEmitted = true;
     stdin.emit('end');
+    return true;
   }
-  function pump(): void {
-    flush();
-    if (!input || closed || eofReceived) return;
-    while (flowing || inheritors.size > 0 || reads.length > 0) {
-      const bytes = input.read(64 * 1024, false);
+  // The SDK shell has an async source. Descriptor and stream reads consume
+  // the same pending bytes, including the suffix of a short descriptor read.
+  let pulling = false;
+  async function pullCommand(source: NonNullable<typeof command>): Promise<void> {
+    pulling = true;
+    refEventLoop();
+    try {
+      const bytes = await source.read();
+      if (closed) return;
+      if (bytes === null) end();
+      else pending.push(bytes);
+    } catch (error) {
+      if (closed) return;
+      closed = true;
+      const failure = error instanceof Error ? error : new Error(String(error));
+      for (const request of reads.splice(0)) deferPool(() => request.callback(failure));
+      if (handle.sink) queueIoCompletion(() => handle.sink?.(null, failure));
+      else if (handle.reading) stdin.emit('error', failure);
+    } finally {
+      pulling = false;
+      unrefEventLoop();
+    }
+    pump();
+  }
+  function pump(turn = false): void {
+    if (flush(turn) || closed || eofReceived || pulling) return;
+    while (handle.reading || inheritors.size > 0 || reads.length > 0) {
+      // A sync child can borrow fd 0. Leave bytes there until the read turn.
+      if (!turn && handle.sink && handle.reading && !reads.length) {
+        schedule();
+        return;
+      }
+      if (command) {
+        void pullCommand(command);
+        return;
+      }
+      if (!input) return;
+      // A descriptor read must leave its tail in the shared pipe for other processes.
+      const bytes = input.read(Math.min(reads[0]?.length ?? MAX_PULL, MAX_PULL), false);
       if (bytes === null) break;
       if (bytes.length === 0) {
-        end();
+        end(turn);
         break;
       }
+      // decodeReply gives this read a fresh store containing only the payload.
+      if (turn && handle.sink && handle.reading && !reads.length && !inheritors.size) {
+        handle.sink(fromStore(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+        schedule();
+        return;
+      }
       pending.push(bytes);
-      flush();
+      if (flush(turn)) return;
     }
   }
   const push = (data: string | Uint8Array): void => {
-    if (eofReceived) return;
+    if (closed || eofReceived) return;
     pending.push(data);
     flush();
   };
-  const end = (): void => {
-    if (eofReceived) return;
+  const end = (turn = false): void => {
+    if (closed || eofReceived) return;
     eofReceived = true;
     syncKeepalive();
-    flush();
+    flush(turn);
   };
 
+  Object.defineProperty(stdin, HANDLE, { value: handle });
   Object.assign(stdin, {
     isTTY,
     fd: 0,
@@ -207,14 +309,14 @@ export function makeStdinReader(
     },
     resume() {
       explicitlyPaused = false;
-      flowing = true;
+      handle.reading = true;
       syncKeepalive();
       pump();
       return stdin;
     },
     pause() {
       explicitlyPaused = true;
-      flowing = false;
+      handle.reading = false;
       syncKeepalive();
       return stdin;
     },
@@ -239,7 +341,7 @@ export function makeStdinReader(
           'fs.readSync.stdin',
           'synchronous input requires kernel pull stdin',
         );
-      const bytes = input.read(Math.min(length, 64 * 1024), true);
+      const bytes = input.read(Math.min(length, MAX_PULL), true);
       if (bytes === null) throw new Error('blocking stdin read returned no result');
       if (bytes.length === 0) end();
       return bytes;
@@ -260,6 +362,7 @@ export function makeStdinReader(
     close() {
       if (closed) throw badFd();
       closed = true;
+      handle.readStop();
       input?.close();
       port?.close();
       pending.length = 0;
@@ -277,7 +380,7 @@ export function makeStdinReader(
     };
     port.start();
   }
-  return { stdin, push };
+  return { stdin, push, end };
 }
 
 function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' } {
@@ -286,4 +389,82 @@ function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' 
     value !== null &&
     (value as { readonly kind?: unknown }).kind === 'stdin:eof'
   );
+}
+
+/** The fd and inherited reader stay on the transport. The public stream owns decoding and demand. */
+export function installInputStream(
+  process: object,
+  Duplex: typeof import('@riftydev/io').Duplex,
+): void {
+  const target = process as { stdin?: NodeStdin; nextTick(fn: () => void): void };
+  const source = target.stdin;
+  const handle = (source as { [HANDLE]?: InputHandle } | undefined)?.[HANDLE];
+  if (!source || !handle) return;
+  const input = new Duplex({
+    writable: false,
+    read() {
+      if (!handle.reading) handle.readStart();
+    },
+    destroy(error: Error | null, done: (err: Error | null) => void) {
+      handle.close();
+      done(error);
+    },
+  } as ConstructorParameters<typeof Duplex>[0]);
+  let delivering = false;
+  handle.sink = (chunk, error) => {
+    if (error) input.destroy(error);
+    else if (chunk === null) {
+      input.push(null);
+      input.read(0);
+    } else {
+      delivering = true;
+      try {
+        if (!input.push(chunk)) handle.readStop();
+      } finally {
+        delivering = false;
+      }
+    }
+  };
+  stopStdinOnPause(
+    input,
+    target.nextTick,
+    () => handle.reading,
+    () => handle.readStop(),
+    () => delivering,
+  );
+  for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
+    Object.defineProperty(input, key, {
+      configurable: true,
+      writable: true,
+      value: Reflect.get(source, key),
+    });
+  }
+  target.stdin = input as unknown as NodeStdin;
+}
+
+// Node checks the handle on the next tick. A queued resume or refill
+// can start the transport between pause() and this check.
+export function stopStdinOnPause(
+  input: import('@riftydev/io').Duplex,
+  tick: (run: () => void) => void,
+  isReading: () => boolean,
+  stop: () => void,
+  delivering?: () => boolean,
+): void {
+  input.on('pause', () => {
+    // Within push(), keep the outstanding read visible until the stop tick.
+    // Otherwise maybeReadMore schedules a refill behind that stop and holds a prompt.
+    const state = input._readableState;
+    const marked = delivering?.();
+    if (marked) state.reading = true;
+    tick(() => {
+      if (marked && !isReading()) state.reading = false;
+      // A subscription inside the handler saw reading and skipped its own read(0).
+      if (marked && input.listenerCount('readable')) return;
+      if (isReading() && !state.flowing) {
+        state.reading = false;
+        stop();
+      }
+    });
+  });
 }

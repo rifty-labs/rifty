@@ -168,8 +168,8 @@ for (const location of [
   });
 }
 
-// Evidence §Root run 6 (watcher on, limited to the project tree): with no edit real
-// Node + Vite 7.3.6 at `/` restarts on `vite.config.js` and re-emits root files.
+// At `/`, Node + Vite 7.3.6 restarts on the config alone without a symlink.
+// The ignored sbin → src link lets Chokidar also re-emit root files (ADR-0533).
 const WATCHED_CONFIG = `import path from 'node:path';
 import react from '@vitejs/plugin-react';
 const keep = /^(?:src(?:\\/|$)|index\\.html$|vite\\.config\\.js$|package(?:-lock)?\\.json$|node_modules(?:\\/|$))/;
@@ -217,6 +217,10 @@ for (const location of [
     try {
       const install = await execLine(page, 'npm install');
       expect(install.exit, install.out).toBe(0);
+      if (location.publicProjectRoot === '/') {
+        const link = await execLine(page, `node -e "require('fs').symlinkSync('src', 'sbin')"`);
+        expect(link.exit, link.out).toBe(0);
+      }
       await writeOwnerFile(page, '/scratch/vite.config.js', WATCHED_CONFIG);
       // No edit during the window; the oracle saw the first restart within 1 s.
       const dev = await runOwnerCommand(page, 'vite --debug hmr', 20_000);

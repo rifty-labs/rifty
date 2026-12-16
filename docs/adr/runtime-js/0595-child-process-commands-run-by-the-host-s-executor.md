@@ -35,9 +35,8 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
    Worker eager 1,387,449 → 1,396,458 B; no-COI toolchain Worker 1,576,613 → 1,584,461 B; the shell chunk
    (~595 KB, with git) loads on first use.
 5. **Node argv.** One classifier (`runtime-js/src/node-cli-invocation.ts`) for the terminal and `spawn`.
-6. **Sync forms.** A missing command is Node's `spawnSync`/`execFileSync` result everywhere; an existing
-   one is a named refusal: a general sync child needs its output delivered live to the blocked caller's
-   stdio (`stdio: 'inherit'`), a cross-realm route not built.
+6. **Sync forms.** Failed starts use the same lookup. Workbench COI also admits Node program
+   `spawnSync` with all three descriptors inherited (below). Other launches are named refusals.
 
 ## Consequences
 
@@ -45,5 +44,31 @@ branch on `error.code`). Script runners (npm, pnpm) start `sh -c '<script>'` wit
   stdio pipe ends then closes (execa 5 settles).
 - Declared, not Node: no executable bit; any absolute `…/node` is node; `sh` has no positional parameters
   (script files refused); `bash` is ENOENT; the terminal's builtin `npm` is not on `PATH`; stdin through
-  `sh` is never a TTY; sync forms of an existing command refused (compat process.md).
+  `sh` is never a TTY; limited sync forms (compat process.md).
 - Isolate guest: `child_process` stays a whole-module ceiling (ADR-0557).
+
+## COI inherited program launch
+
+- The caller blocks on its existing ring. Its dispatcher starts an ordinary serving Worker on
+  a separate ring. Only structured argv, env and cwd travel up, only pid/status/signal back.
+  `execSync` keeps its distinct parser, preflight and captured output.
+- `ProcessManager.spawnInheritedWorker` checks the physical attachment before and after each
+  await. It awaits the committed ADR-0340 prefix without sealing, then asks the host for a spec.
+  The caller's bootstrap supplies URL, mounts, bindings and terminal. The owner reserves package
+  admission and commits before awaiting exit. A Node relay keeps the caller's federated route.
+- Each ordered receiver projects into the lender's sinks, including diagnostics. A local writer
+  keeps the sinks alive through close, including forced termination. ADR-0548 still owns teardown.
+  Immediate shutdown of an async launcher can still lose Chromium's termination notice.
+- A kill fences async replies on that physical attachment before descendant settlement. Otherwise
+  a blocked caller can resume and mutate files during its own shutdown. SIGTERM drains admitted
+  writes. A later SIGKILL reaches a writer even after the caller's own output drained.
+- The single outstanding request makes the caller unable to read. Lend its ADR-0542 pipe to the
+  active child. Close or accepted termination revokes the loan immediately, cancels its pending
+  read and restores readiness to the nearest live lender. Waiting for output drain would let
+  a canceled read take the caller's bytes. Callback fd reads pull only the requested length.
+  A second pump could consume the unread tail. Replay would deadlock interactive programs.
+- Async launchers and foreground commands own their hidden stdin writer through delayed errors.
+  EPIPE ends forwarding. A public pipe reports its own errors. Already forwarded bytes stay
+  consumed on the async hop.
+- Proof in `spawn-sync-inherit.spec.ts`, `kernel-inherited-stdio.fault.spec.ts` and
+  `inherited-stdio.fault.test.ts`.

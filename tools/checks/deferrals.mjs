@@ -35,6 +35,11 @@ export const ROOTS = [
 /** File → the raw deferrals it keeps, and why each is none of the three kinds. */
 export const ALLOWED = [
   [
+    'packages/runtime-js/src/builtins/zlib.ts',
+    2,
+    'Release the host reference after the stream tick even on exit. No guest callback.',
+  ],
+  [
     'packages/io/src/events/bindings.ts',
     4,
     'Node’s `task_queues.queueMicrotask` handed to its generated source; its `nextTick` with no registered `process`',
@@ -43,6 +48,11 @@ export const ALLOWED = [
     'packages/io/src/streams/node/bindings.ts',
     3,
     'Node’s `task_queues.queueMicrotask`, the host’s captured for the stream core’s generated source (a list entry, the capture, the binding); no call',
+  ],
+  [
+    'packages/io/src/streams/host.ts',
+    5,
+    'Captured host queue for standalone io, Node task_queues and owner-bound child pipe callbacks',
   ],
   ['packages/io/src/streams/node-flowing.ts', 1, 'clears rifty’s own flag; runs no guest code'],
   [
@@ -74,8 +84,8 @@ export const ALLOWED = [
   ],
   [
     'packages/runtime-js/src/builtins/child_process-exec.ts',
-    1,
-    'a message to another process in this realm: the receiver’s loop, not the sender’s',
+    4,
+    'one message on the receiver’s loop, host microtask capture and export, and the canceled entry awaiting the queued kill (no guest callback)',
   ],
   [
     'packages/runtime-js/src/builtins/child_process-child.ts',
@@ -117,10 +127,8 @@ export const ALLOWED = [
 
 /** Hosts whose process ends at once: counted, not classified (burn-down). */
 export const UNCLASSIFIED = {
-  'packages/net/src/http/request.ts': 3,
-  'packages/net/src/http/response.ts': 1,
+  'packages/net/src/http/request.ts': 2,
   'packages/net/src/http/server.ts': 5,
-  'packages/net/src/http/upgrade-socket.ts': 6,
   'packages/net/src/net.ts': 3,
   'packages/net/src/ws/bridge.ts': 3,
   'packages/net/src/ws/in-process.ts': 10,

@@ -1,0 +1,1 @@
+- README embedder: also `setFlagsFromString('--no-concurrent-sparkplug')` and `setFlagsFromString('--wasm-num-compilation-tasks=0')` before the first isolate — either V8 background job can deadlock an isolated-vm 7.0.2 process that disposes an isolate (§isolated-vm versions). The snapshot driver and `scripts/measure-snapshot.mjs` do the same.

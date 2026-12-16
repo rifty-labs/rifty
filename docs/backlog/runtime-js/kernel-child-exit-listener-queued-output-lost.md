@@ -50,6 +50,58 @@ Dedup 2026-11-29: searched `docs/backlog` for «exit listener queues», «queued
 with «exit»; titles and `code:` of the neighbours above; `docs/process/traps.md`; `docs/adr/README.md`
 §Declined concepts — no item on the stdout of this work on the COI kernel child.
 
+2026-12-10 (exit-output-seal PR #763): the mechanism is placed for the spawn path. At a natural end the child
+posts its end request as the `'exit'` listeners return. The microtasks they queued (Node runs them;
+live Node 24.16.0, 3/3 runs) then race the parent's cut. After #759 the node-file row
+`worker-threads-terminate-in-exit-listener-natural` no longer shows it (`terminate()` in a listener no
+longer settles; 40/40 runs equal Node after the merge), but a blocking shell row still carries the race (see PR #803 below).
+A microtask an `'exit'` listener queues at natural end throws. Node 24.16.0 prints the listener's
+lines and the report and exits 1. COI spawn ❌. The listener's lines always arrived. #763 R2,
+2026-12-12, interleaved blocks of 10 per mode. Report and status 1 counts each out of 20,
+plain / Worker. Load is the one-minute reading at each block's start and finish.
+
+| Product | Report | Status 1 | Load by block |
+| --- | --- | --- | --- |
+| main `5b0b9550e` | 18 / 14 | 0 / 0 | 9.78–14.33, 13.54–14.62 |
+| `eba6414ed` | 16 / 17 | 0 / 1 | 7.44–17.46, 13.44–17.65 |
+| `7228ee29f` | 5 / 1 | 0 / 0 | 15.85–12.01, 14.05–14.64 |
+| `7228ee29f` + late diagnostic repair | 18 / 16 | 1 / 0 | 20.52–16.74, 14.94–13.44 |
+
+Order: main, eba, head, head, repair, main, repair, eba. Excluded three repair blocks ending
+at load ≥24. The deterministic loss after drain is fixed (fault family `emits a late diagnostic
+once …`). Reports arriving after terminal delivery and the winner of the status race remain open.
+
+R3, separate quiet window on the full `a071c5d30` head. Same real COI spawn, 10 per mode
+per block. Reports plain / Worker 9 / 9 (load 18.21–22.45) and 9 / 10 (17.72–16.01),
+totals 18 / 19 out of 20. Status 1 in 0 / 0. All listener output arrived. The last row of the
+interleaved table isolates the repair on `7228ee29f`. Neither frequency is an oracle.
+
+2026-12-16, PR #803 local browser check. The blocking
+`tests/browser-unit/owner-node-process-lifecycle.spec.ts` row
+`exiting-deleted-tick` lost the tick on `e519c2bc2`. Run
+`node exiting-deleted-tick.cjs` with the file from
+`tests/browser-unit/fixtures/process-lifecycle-cases.ts`. Node 24.16.0
+prints `L|exit 0 undefined` then `L|tick`. Chromium sometimes printed only
+`L|exit 0 undefined`. Every observation exited 0.
+
+Measured that row alone via `runOwnerCommand`, one COI Workbench per
+block, one Chromium worker, three blocks of 30 commands per tree. Rotate
+the first tree each round. One-minute load varied, so the last column
+also compares commands started at load ≥8 and <12.
+
+| Tree | Lost ticks by block | Total lost | Lost at comparable load |
+|---|---|---|---|
+| main `650a7269c` | 4, 4, 1 | 9/90 | 1/30 |
+| `4eb7dd022` | 3, 2, 3 | 8/90 | 4/69 |
+| `e519c2bc2` | 3, 1, 6 | 10/90 | 3/42 |
+
+The foreground shell uses `globalProcessManager.spawnWorker` directly.
+The program never creates a public ChildProcess or runs its IPC cleanup.
+The original assertion stays exact.
+
+**Closes it:** a natural end posts its request only after the microtask drain that follows the
+listeners, as Node; acceptance includes the queued line, that throw's report and its status 1.
+
 ## Challenge
 
 challenge: 2026-11-29 — finding capture; no premise critic (README §Challenge)

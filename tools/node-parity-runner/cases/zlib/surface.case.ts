@@ -1,24 +1,15 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// Pins the requireable `node:zlib` surface (ADR-0159): every member RESOLVES and
-// is the right typeof in both runtimes. Implemented members (gzip/gunzip/…) and
-// loud-ceiling members (gzipSync/brotli*/create*/classes) are all `function`; the
-// *invocation* divergence (rifty's ceilings throw NotImplementedError where Node
-// runs) is a by-design contract, exercised rifty-only in the conformance suite,
-// not here — calling them would diverge from Node and isn't the surface contract.
 const c: ParityCase = {
   code: `
     const zlib = require('node:zlib');
 
-    // Implemented — web-compression-backed async one-shot.
     for (const name of ['gzip','gunzip','deflate','inflate','deflateRaw','inflateRaw']) {
       console.log(name, typeof zlib[name]);
     }
-    // Sync + auto-detect ceilings.
     for (const name of ['gzipSync','gunzipSync','deflateSync','inflateSync','deflateRawSync','inflateRawSync','unzip','unzipSync']) {
       console.log(name, typeof zlib[name]);
     }
-    // Brotli + zstd + crc32 ceilings (full Node-24 member set).
     for (const name of ['brotliCompress','brotliCompressSync','brotliDecompress','brotliDecompressSync','zstdCompress','zstdCompressSync','zstdDecompress','zstdDecompressSync','crc32']) {
       console.log(name, typeof zlib[name]);
     }

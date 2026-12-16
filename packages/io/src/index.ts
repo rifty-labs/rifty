@@ -26,6 +26,7 @@ export {
   retireEventEmitterListeners,
 } from './event-emitter.ts';
 export { bindNodeEventTarget, bindNodeEventsUtil } from './events/bindings.ts';
+export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
 export {
   type Primordials,
   type SafeMapLike,
@@ -49,6 +50,14 @@ export {
   isMarkedAsUntransferable,
   markAsUntransferable,
 } from './untransferable.ts';
+export {
+  kCloneable,
+  kDisallowCloneAndTransfer,
+  kTransferable,
+  markAsUncloneable,
+  markTransferMode,
+  transferModeOf,
+} from './transfer-mode.ts';
 export type { Buffer as BufferType, BufferLike, Encoding } from './buffer.ts';
 // ADR-0082: zero-copy bytes→string decode on the public surface. Lets text
 // reads (e.g. runtime-js fs) skip the throwaway full-buffer Buffer.from copy.
@@ -79,6 +88,9 @@ export {
   isWritable,
   isErrored,
   isDisturbed,
+  bindChildPipeCallback,
+  pipeTask,
+  rootStreamTick,
   type ReadableOptions,
   type ReadableFromWebOptions,
   type AsyncHelperOptions,
@@ -88,7 +100,9 @@ export {
   type DuplexOptions,
   type DuplexFromWebOptions,
   type TransformOptions,
-} from './streams/index.ts';
+  createHostStreams,
+  bindRootStreams,
+} from './streams/host.ts';
 export {
   admitPool,
   admitTask,
@@ -101,6 +115,12 @@ export {
 } from './deferral.ts';
 export {
   registerBuiltin,
+  createHttpBuiltins,
+  registerHttpBuiltinFactory,
+  registerHttpTls,
+  connectHttpTls,
+  delegatesDns,
+  noteDnsLookup,
   isBuiltinSpecifier,
   isNodeBuiltinSpecifier,
   loadBuiltin,
@@ -118,6 +138,11 @@ export {
   parsePreviewPath,
 } from './preview-protocol.ts';
 export { HOST_BROADCAST_CHANNEL, openHostBroadcastChannel } from './host-broadcast-channel.ts';
+export {
+  inheritPageHeapSizeLimit,
+  inheritedPageHeapSizeLimit,
+  pageHeapSizeLimitForWorker,
+} from './host-heap-limit.ts';
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,

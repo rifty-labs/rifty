@@ -65,6 +65,7 @@ const runtimeTopologyRules = [
 
 const NODE_STREAM_CORE = '(?:^|/)io/src/streams/node/';
 /** Its one importer until 8c-b: the isolate guest's selection module. */
+const HOST_STREAMS = '(?:^|/)io/src/streams/host\\.ts$';
 const NODE_STREAM_CORE_WIRING = '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$';
 const NODE_STREAM_CORE_WIRING_IMPORTER = '(?:^|/)isolate-guest/src/guest/entry\\.ts$';
 const NODE_STREAM_CORE_WIRING_RULE = 'node-stream-core-selection-has-one-importer';
@@ -113,7 +114,7 @@ const dependencyPolicyRules = [
     severity: 'error',
     comment:
       'ADR-0575 §7 unit 8c-i: the generated Node stream core and its bindings reach one product module, the isolate guest’s selection, and its bundle alone — else their tests and the differential (literal-reach edges: nodeStreamCoreLiteralImporters); unit 8c-b (runtime-js/stream-core-node-sources) wires the other hosts and removes this rule',
-    from: { pathNot: [NODE_STREAM_CORE, NODE_STREAM_CORE_WIRING] },
+    from: { pathNot: [NODE_STREAM_CORE, NODE_STREAM_CORE_WIRING, HOST_STREAMS] },
     to: { path: NODE_STREAM_CORE },
   },
   {
@@ -141,13 +142,14 @@ const dependencyPolicyRules = [
     to: { path: TOOL },
   },
   {
-    name: 'zlib-engine-reaches-the-isolate-guest-only',
+    name: 'zlib-engine-host-bindings-only',
     severity: 'error',
     comment:
-      'ADR-0573 unit 3, isolate half: the zlib engine + handle reach the isolate guest’s stream core selection (node-streams.ts) and URL engine (node-url/ada.ts, ADR-0590), and its bundle alone — else their tests; the browser hosts keep their CompressionStream zlib until the streams goal reaches them (zlib-node-lib-port, browser half), which removes this rule',
+      'ADR-0573: only the browser zlib builtin and isolate stream and URL bindings reach the engine',
     from: {
       pathNot: [
         '(?:^|/)runtime-js/src/zlib-engine/',
+        '(?:^|/)runtime-js/src/builtins/zlib\\.ts$',
         '(?:^|/)isolate-guest/src/guest/node-streams\\.ts$',
         // ADR-0590: the URL engine inflates ada.wasm with zlib.wasm's module.
         '(?:^|/)isolate-guest/src/guest/node-url/ada\\.ts$',
@@ -269,7 +271,7 @@ function nodeStreamCoreLiteralImporters(paths) {
     }
     if (!/\.(?:[cm]?[jt]s|[jt]sx)$/.test(rel) || !production.test(rel) || test.test(`/${rel}`))
       return;
-    if (core.test(rel) || wiring.test(rel)) return;
+    if (core.test(rel) || wiring.test(rel) || new RegExp(HOST_STREAMS).test(rel)) return;
     const from = path.posix.dirname(rel);
     const scan = (n) => {
       if (ts.isStringLiteral(n) || ts.isNoSubstitutionTemplateLiteral(n) || ts.isTemplateHead(n)) {

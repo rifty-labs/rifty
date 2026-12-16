@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Buffer } from '../buffer.ts';
-import { Duplex } from './duplex.ts';
-import { Transform } from './transform.ts';
-import { Writable, type WritableOptions } from './writable.ts';
+import { Duplex, Transform, Writable, type WritableOptions } from './host.ts';
 
 function phase(): Promise<void> {
   return new Promise((resolve) => setImmediate(resolve));

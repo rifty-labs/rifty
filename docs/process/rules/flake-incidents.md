@@ -4,7 +4,7 @@ A gate verdict is a function of the tree (goal `docs/backlog/epics/ci-throughput
 
 ## Your PR's run is red
 
-Your PR's runs are its `pull_request` runs (static + build + node) and its merge-queue candidate's `merge_group` run (every lane, on the PR merged with current `main`; ADR-0588). A queue red ejects the PR; the agent that enqueued it routes it (§A queue red; `.agents/skills/rifty-manager/SKILL.md` §Merge queue).
+Your PR's runs are its `pull_request` runs (static + build + node) and its merge-queue candidate's `merge_group` run (every lane, on the PR merged with current `main`; ADR-0588). A queue red ejects the PR; the agent that enqueued it routes it (§A queue red; `docs/process/rules/merge-queue.md`).
 
 1. Read each red test job: its failing test ids, or why it has none (timeout, crash, OOM). The diff explains the red → fix it in the PR, push. An `unclassified red` (no failing id, log gone) on your run is yours until the manager names a cause outside your diff: its signature spans the whole lane, so another branch red there proves nothing. Reproduce from the test file the log shows running last, then the lane's tests that exercise the code your diff touches, one file at a time; nothing reproduces (or nothing to run) → report the run link to whoever assigned the PR, who decides.
 2. Otherwise find its incident: `gh issue list --label flake-sentry --state all`, title = `flake: <test id>` or `unclassified red: …`. flake-sentry files it minutes after the run ends. Each flake-sentry run (title `flake-sentry · CI run <id>`) re-files the whole window and its summary lists every red with the outcome; one replaced in the queue is covered by the next completed run, which lists your run too.

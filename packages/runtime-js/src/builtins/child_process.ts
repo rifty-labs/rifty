@@ -1,21 +1,13 @@
 /**
  * Node-compatible `node:child_process` (subset).
  *
- * Backed by the kernel `ProcessManager` per ADR-0012 — `pid`, `exitCode`,
- * `signalCode`, and the per-process `cwd` are owned by the `ProcessHandle`
- * returned from `globalProcessManager.spawn(...)`. We don't actually spawn an
- * OS process (this is a browser runtime); "spawning a node script" runs the
- * script's source through our loader inside a logical child process tracked
- * by the manager. The script-eval helper lives in `./child_process-exec.ts`.
- *
- * The synchronous behavior (`execSync`) stays in-realm; actual SAB-Atomics
- * sync IPC is ADR-0011's scope.
- *
- * The runtime intentionally does not implement `spawn('bash', …)` — there is
- * no shell. `spawn('node', [script])` runs `script` through our loader.
+ * Kernel ProcessHandles own identity, cwd and termination (ADR-0012).
+ * The host supplies command lookup and sh (ADR-0595). A shell's nested
+ * commands re-enter here through spawnUnder with private stdio pipes.
  */
+import { createChildOutput } from '@riftydev/kernel/internal';
 
-import { NotImplementedError, Readable } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io';
 import {
   type ProcessHandle,
   type ProcessIO,
@@ -31,6 +23,7 @@ import {
   type NodeIpcSerialization,
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
+import type { ChildLoaderOwner } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { installRuntimeJsExecSyncHandler } from '../ipc/handlers.ts';
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
@@ -63,6 +56,7 @@ import {
   collectChildProcessOutput,
   normalizeBufferedExecutionOptions,
 } from './child_process-output.ts';
+import { captureParent } from './child_process-owner.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
@@ -82,6 +76,8 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { getNodeEntryWorkerUrl } from './node-entry-url.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { ownForwardedStdin } from './process-stdin-inherit.ts';
+import { processStreams } from './process-streams.ts';
 
 // ADR-0011 phase 3 / ADR-0039: the runtime-js `'execSync'` handler. Kernel ships
 // no default handlers after ADR-0039 — execSync is Node-API knowledge and lives
@@ -136,29 +132,12 @@ function rejectedChildCwd(
   );
 }
 
-/**
- * Node's `spawn`: `shell` runs the joined line through `/bin/sh -c`; `node`
- * (or `process.execPath`) starts a Node child per its parsed argv; any other
- * command is what the host's executor finds (child_process-commands.ts).
- */
-export function spawn(
-  file: string,
-  argsOrOptions?: readonly string[] | SpawnOptions | null,
-  maybeOptions?: SpawnOptions,
+function spawnProcess(
+  launch: Launch,
+  executable: string,
+  args: string[],
+  opts: SpawnOptions,
 ): ChildProcess {
-  const {
-    file: executable,
-    args,
-    options: opts,
-  } = normalizeSpawnCall(file, argsOrOptions, maybeOptions);
-  const lifetime = spawnLifetime(opts);
-  const child = spawnProcess(executable, args, opts);
-  Object.assign(child, { spawnfile: executable, spawnargs: [executable, ...args] });
-  lifetime(child);
-  return child;
-}
-
-function spawnProcess(executable: string, args: string[], opts: SpawnOptions): ChildProcess {
   // `node` by name is found on `PATH` (spawnCommand); fork and a found child skip the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||
@@ -179,14 +158,22 @@ function spawnProcess(executable: string, args: string[], opts: SpawnOptions): C
     const rejected = rejectedChildCwd(requested, executable, args, stdio);
     if (rejected !== null) return rejected;
   }
-  if (!node) return spawnCommand(executable, args, opts, stdio, ipc);
+  if (!node) return spawnCommand(launch, executable, args, opts, stdio, ipc);
   if (opts.__fork === true) {
-    return spawnNodeEntry(args, { ...opts, serialization }, stdio, ipc, opts.__execArgv ?? []);
+    return spawnNodeEntry(
+      launch,
+      args,
+      { ...opts, serialization },
+      stdio,
+      ipc,
+      opts.__execArgv ?? [],
+    );
   }
   const invocation = classifyNodeInvocation(args);
   switch (invocation.kind) {
     case 'entry':
       return spawnNodeEntry(
+        launch,
         [invocation.arg, ...invocation.scriptArgs],
         { ...opts, serialization },
         stdio,
@@ -194,7 +181,7 @@ function spawnProcess(executable: string, args: string[], opts: SpawnOptions): C
         invocation.execArgv ?? [],
       );
     case 'missing':
-      return spawnNodeEntry(args, { ...opts, serialization }, stdio, ipc, []);
+      return spawnNodeEntry(launch, args, { ...opts, serialization }, stdio, ipc, []);
     case 'eval':
       // Node 24: `-p` with no (or an empty) source reads the program from stdin.
       if (invocation.fromStdin === true) {
@@ -205,17 +192,17 @@ function spawnProcess(executable: string, args: string[], opts: SpawnOptions): C
       }
       return spawnNodeEval(invocation, opts, stdio, ipc);
     case 'version':
-      return spawnHostProgram('node', opts, stdio, ipc, async (io) => {
+      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
         io.stdout.write(`${NODE_PROCESS_IDENTITY.version}\n`);
         return { code: 0, signal: null };
       });
     case 'usageError':
-      return spawnHostProgram('node', opts, stdio, ipc, async (io) => {
+      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
         io.stderr.write(invocation.message);
         return { code: 9, signal: null };
       });
     case 'evalModulePrintError':
-      return spawnHostProgram('node', opts, stdio, ipc, async (io) => {
+      return spawnHostProgram(launch, 'node', opts, stdio, ipc, async (io) => {
         io.stderr.write(
           'Error [ERR_EVAL_ESM_CANNOT_PRINT]: --print cannot be used with ESM input\n',
         );
@@ -236,6 +223,7 @@ function spawnProcess(executable: string, args: string[], opts: SpawnOptions): C
 
 /** A non-`node` command: the host executor's program, or Node's ENOENT/EACCES. */
 function spawnCommand(
+  launch: Launch,
   file: string,
   args: string[],
   opts: SpawnOptions,
@@ -253,9 +241,12 @@ function spawnCommand(
       : lookupChildCommand(file, args, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
-      return spawnProcess(NODE_PROCESS_IDENTITY.execPath, args, { ...taken, __found: true });
+      return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, args, {
+        ...taken,
+        __found: true,
+      });
     }
-    return spawnHostProgram(file, taken, stdio, ipc, machineProgram(found.name, args));
+    return spawnHostProgram(launch, file, taken, stdio, ipc, machineProgram(found.name, args));
   }
   if (found.kind === 'error') {
     return failedSpawn(
@@ -265,9 +256,9 @@ function spawnCommand(
     );
   }
   if (found.kind === 'node') {
-    return spawnProcess(NODE_PROCESS_IDENTITY.execPath, [...found.argv], taken);
+    return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, [...found.argv], taken);
   }
-  return spawnHostProgram(file, taken, stdio, ipc, found.run);
+  return spawnHostProgram(launch, file, taken, stdio, ipc, found.run);
 }
 
 /** A name a host program (sh, env) already found — a builtin `kill`, `/bin/ps`, `/bin/sh` — runs without a second search. */
@@ -282,6 +273,7 @@ function foundCommand(
 }
 
 function spawnHostProgram(
+  launch: Launch,
   file: string,
   opts: SpawnOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
@@ -304,7 +296,7 @@ function spawnHostProgram(
       ppid: parent.pid,
       federated: parent.federated,
     },
-    spawnUnder,
+    spawnUnder.bind(null, launch),
     [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
   );
   const child = new ChildProcess(proc.handle, null, {
@@ -326,13 +318,14 @@ function spawnHostProgram(
 
 /** `file <argv>` started by a host program as its own child (`ppid`), on piped stdio. */
 function spawnUnder(
+  launch: Launch,
   ppid: number,
   file: string,
   argv: readonly string[],
   stdio: ChildCommandStdio,
 ): Promise<ChildCommandExit> {
   const child = withChildParent(ppid, () =>
-    spawn(file, [...argv], {
+    launch.builtin.spawn(file, [...argv], {
       cwd: stdio.cwd,
       env: { ...stdio.env },
       stdio: 'pipe',
@@ -341,7 +334,13 @@ function spawnUnder(
   );
   releaseOwnerLoop(child);
   return new Promise((resolve) => {
-    let closed = false;
+    let inputStopped = false;
+    const stopInput = (): void => {
+      inputStopped = true;
+    };
+    // This pipe belongs to the shell, distinct from the launcher’s public stdin.
+    const input = ownForwardedStdin(child.stdin, stopInput);
+    child.once('exit', stopInput);
     const kill = (): void => {
       child.kill('SIGTERM');
     };
@@ -351,16 +350,12 @@ function spawnUnder(
     child.stderr.on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
     void (async () => {
       const reader = stdio.stdin;
-      if (reader !== undefined) {
-        for (
-          let chunk = await reader.read();
-          chunk !== null && !closed;
-          chunk = await reader.read()
-        ) {
-          child.stdin.write(chunk);
-        }
+      while (reader && !inputStopped) {
+        const chunk = await reader.read();
+        if (inputStopped || chunk === null) break;
+        input.write(chunk);
       }
-      if (!closed) child.stdin.end();
+      if (!inputStopped) input.end();
     })();
     let failed = false;
     child.once('error', (error) => {
@@ -368,7 +363,7 @@ function spawnUnder(
       stdio.stderr.write(`${file}: ${(error as Error).message}\n`);
     });
     child.once('close', (...[code, signal]: unknown[]) => {
-      closed = true;
+      stopInput();
       stdio.signal?.removeEventListener('abort', kill);
       resolve(
         typeof signal === 'string'
@@ -477,6 +472,7 @@ function wrapWorkerChild(
 
 /** `node <entry> …args` (also fork's module): the realm's Worker, no-COI or same-realm route. */
 function spawnNodeEntry(
+  launch: Launch,
   args: string[],
   opts: SpawnOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
@@ -507,7 +503,7 @@ function spawnNodeEntry(
       'a same-realm child runs in its parent realm and cannot start with its own options',
     );
   }
-  return spawnViaSameRealm(command, args, opts, stdio, ipc);
+  return spawnViaSameRealm(launch, command, args, opts, stdio, ipc);
 }
 
 function validateSerialization(value: unknown): NodeIpcSerialization {
@@ -523,21 +519,20 @@ function validateSerialization(value: unknown): NodeIpcSerialization {
 }
 
 function spawnViaSameRealm(
+  launch: Launch,
   command: string,
   args: string[],
   opts: SpawnOptions,
   stdio: ReturnType<typeof resolveWorkerStdio>,
   ipc: NodeIpcSerialization | null,
 ): ChildProcess {
-  // The handler needs the `ProcessHandle` and `ChildProcess`, both built AFTER
-  // it's registered. A mutable container lets the handler read them on the next
-  // microtask without an extra `await` boundary, which would delay the script
-  // body past what existing IPC tests rely on.
+  const receiver = captureParent();
   const wiring: { handle?: ProcessHandle; child?: ChildProcess } = {};
-  const stdout = new Readable({ objectMode: false, read() {} });
-  const stderr = new Readable({ objectMode: false, read() {} });
-  const stdinPipe = new SameRealmStdinPipe();
-  const stdin = stdinPipe.writable;
+  const { Duplex, Writable } = processStreams(receiver.process);
+  const stdout = createChildOutput(Duplex);
+  const stderr = createChildOutput(Duplex);
+  const input = stdio.expose[0] ? 'pipe' : stdio.stdin ? 'inherit' : 'ignore';
+  const stdinPipe = new SameRealmStdinPipe(Writable, receiver, input);
   const parent = activeChildProcessContext();
   const env = snapshotChildEnvironment(opts.env, parent.env);
   const execution = buildChildExecutionPlan(
@@ -557,6 +552,9 @@ function spawnViaSameRealm(
         throw new Error('child_process.spawn: wiring not populated before handler ran');
       }
       await execScript({
+        parent: receiver,
+        loaderOwner: launch.owner,
+        childProcessBuiltin: launch.builtin,
         command,
         args: resolvedArgs,
         opts: { ...opts, cwd: execution.cwd, env },
@@ -578,19 +576,16 @@ function spawnViaSameRealm(
   handle.on('stdout', (chunk) => stdout.push(chunk));
   handle.on('stderr', (chunk) => stderr.push(chunk));
   const child = new ChildProcess(handle, ipc, {
-    stdin,
+    receiver,
+    stdin: stdinPipe.writable,
     stdout,
     stderr,
     expose: stdio.expose,
     slots: stdio.slots,
   });
   wiring.child = child;
-  if (stdio.stdout) {
-    stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
-  }
-  if (stdio.stderr) {
-    stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
-  }
+  if (stdio.stdout) stdout.on('data', (chunk) => stdio.stdout?.write(chunk));
+  if (stdio.stderr) stderr.on('data', (chunk) => stdio.stderr?.write(chunk));
   return child;
 }
 
@@ -630,107 +625,6 @@ function runKill(args: readonly string[]): void {
   }
 }
 
-export function exec(
-  cmd: string,
-  optsOrCb?: ExecOptions | BufferedExecutionCallback,
-  cb?: BufferedExecutionCallback,
-): ChildProcess {
-  const opts: ExecOptions = typeof optsOrCb === 'function' ? {} : (optsOrCb ?? {});
-  const cbFinal = (typeof optsOrCb === 'function' ? optsOrCb : cb) ?? (() => {});
-  const buffered = normalizeBufferedExecutionOptions(opts);
-
-  // Node: the line runs in `/bin/sh -c` (or the named `shell`), never split here.
-  const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
-  // Node's exec is execFile: spawn takes cwd, env, signal (never stdio); timeout and
-  // killSignal are the collector's.
-  const child = spawn(shell, ['-c', cmd], {
-    cwd: opts.cwd ?? undefined,
-    env: opts.env ?? undefined,
-    signal: opts.signal,
-  });
-  collectChildProcessOutput(child, cmd, [], buffered, cbFinal);
-  return child;
-}
-
-export function execFile(
-  file: string,
-  argsOrOptions?: string[] | ExecFileOptions | BufferedExecutionCallback | null,
-  optionsOrCallback?: ExecFileOptions | BufferedExecutionCallback | null,
-  callback?: BufferedExecutionCallback | null,
-): ChildProcess {
-  validateExecFileString(file, 'file');
-  if (file.length === 0) {
-    throw Object.assign(new TypeError("The argument 'file' cannot be empty. Received ''"), {
-      code: 'ERR_INVALID_ARG_VALUE',
-    });
-  }
-
-  const normalized = normalizeExecFileArguments(argsOrOptions, optionsOrCallback, callback);
-  for (let index = 0; index < normalized.args.length; index++) {
-    validateExecFileString(normalized.args[index], `args[${index}]`);
-  }
-  validateExecFilePlatformOptions(normalized.options);
-  const buffered = normalizeBufferedExecutionOptions(normalized.options);
-  const child = spawn(file, normalized.args, {
-    cwd: normalized.options.cwd ?? undefined,
-    env: normalized.options.env ?? undefined,
-    shell: normalized.options.shell ?? undefined,
-    signal: normalized.options.signal,
-  });
-  collectChildProcessOutput(
-    child,
-    file,
-    normalized.args,
-    buffered,
-    normalized.callback ?? undefined,
-  );
-  return child;
-}
-
-const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
-type ExecFilePromiseResult = {
-  readonly stdout: BufferedExecutionOutput;
-  readonly stderr: BufferedExecutionOutput;
-};
-type ExecFilePromise = Promise<ExecFilePromiseResult> & { child: ChildProcess };
-
-const promisifiedExecFile = (...args: unknown[]): ExecFilePromise => {
-  let resolvePromise!: (value: ExecFilePromiseResult) => void;
-  let rejectPromise!: (reason: unknown) => void;
-  const promise = new Promise<ExecFilePromiseResult>((resolve, reject) => {
-    resolvePromise = resolve;
-    rejectPromise = reject;
-  }) as ExecFilePromise;
-  const invoke = execFile as unknown as (...invokeArgs: unknown[]) => ChildProcess;
-  promise.child = invoke(
-    ...args,
-    (error: Error | null, stdout: BufferedExecutionOutput, stderr: BufferedExecutionOutput) => {
-      if (error !== null) {
-        Object.assign(error, { stdout, stderr });
-        rejectPromise(error);
-        return;
-      }
-      resolvePromise({ stdout, stderr });
-    },
-  );
-  return promise;
-};
-
-Object.defineProperty(promisifiedExecFile, 'name', { value: 'execFile' });
-Object.defineProperty(execFile, PROMISIFY_CUSTOM, {
-  enumerable: false,
-  value: promisifiedExecFile,
-});
-
-export function fork(
-  modulePath: string,
-  args: string[] = [],
-  opts: SpawnOptions = {},
-): ChildProcess {
-  const execArgv = forkExecArgv(opts.execArgv);
-  return spawn('node', [modulePath, ...args], { ...opts, __fork: true, __execArgv: execArgv });
-}
-
 // `execSync` lives in `./child_process-sync.ts` to keep the SAB-vs-fallback
 // branch with its helpers. Re-exported here for the public `child_process`
 // surface.
@@ -738,14 +632,161 @@ export { execSync, execFileSync };
 
 export const ChildProcess_ = ChildProcess;
 
-const child_process = {
-  spawn,
-  spawnSync,
-  execFileSync,
-  exec,
-  execFile,
-  fork,
-  execSync,
-  ChildProcess: ChildProcess_,
+type Launch = {
+  owner: ChildLoaderOwner | undefined;
+  builtin: ReturnType<typeof createChildProcessBuiltin>;
+};
+
+/** Retained spawn, fork and shell redispatch keep the loader that supplied them. */
+export function createChildProcessBuiltin(owner?: ChildLoaderOwner) {
+  /**
+   * Node's `spawn`: `shell` runs the joined line through `/bin/sh -c`; `node`
+   * (or `process.execPath`) starts a Node child per its parsed argv; any other
+   * command is what the host's executor finds (child_process-commands.ts).
+   */
+  function spawn(
+    file: string,
+    argsOrOptions?: readonly string[] | SpawnOptions | null,
+    maybeOptions?: SpawnOptions,
+  ): ChildProcess {
+    const {
+      file: executable,
+      args,
+      options: opts,
+    } = normalizeSpawnCall(file, argsOrOptions, maybeOptions);
+    const lifetime = spawnLifetime(opts);
+    const child = spawnProcess(launch, executable, args, opts);
+    Object.assign(child, { spawnfile: executable, spawnargs: [executable, ...args] });
+    lifetime(child);
+    return child;
+  }
+
+  function exec(
+    cmd: string,
+    optsOrCb?: ExecOptions | BufferedExecutionCallback,
+    cb?: BufferedExecutionCallback,
+  ): ChildProcess {
+    const opts: ExecOptions = typeof optsOrCb === 'function' ? {} : (optsOrCb ?? {});
+    const cbFinal = (typeof optsOrCb === 'function' ? optsOrCb : cb) ?? (() => {});
+    const buffered = normalizeBufferedExecutionOptions(opts);
+
+    // Node: the line runs in `/bin/sh -c` (or the named `shell`), never split here.
+    const shell = typeof opts.shell === 'string' ? opts.shell : '/bin/sh';
+    // Node's exec is execFile: spawn takes cwd, env, signal (never stdio); timeout and
+    // killSignal are the collector's.
+    const child = spawn(shell, ['-c', cmd], {
+      cwd: opts.cwd ?? undefined,
+      env: opts.env ?? undefined,
+      signal: opts.signal,
+    });
+    collectChildProcessOutput(child, cmd, [], buffered, cbFinal);
+    return child;
+  }
+
+  function execFile(
+    file: string,
+    argsOrOptions?: string[] | ExecFileOptions | BufferedExecutionCallback | null,
+    optionsOrCallback?: ExecFileOptions | BufferedExecutionCallback | null,
+    callback?: BufferedExecutionCallback | null,
+  ): ChildProcess {
+    validateExecFileString(file, 'file');
+    if (file.length === 0) {
+      throw Object.assign(new TypeError("The argument 'file' cannot be empty. Received ''"), {
+        code: 'ERR_INVALID_ARG_VALUE',
+      });
+    }
+
+    const normalized = normalizeExecFileArguments(argsOrOptions, optionsOrCallback, callback);
+    for (let index = 0; index < normalized.args.length; index++) {
+      validateExecFileString(normalized.args[index], `args[${index}]`);
+    }
+    validateExecFilePlatformOptions(normalized.options);
+    const buffered = normalizeBufferedExecutionOptions(normalized.options);
+    const child = spawn(file, normalized.args, {
+      cwd: normalized.options.cwd ?? undefined,
+      env: normalized.options.env ?? undefined,
+      shell: normalized.options.shell ?? undefined,
+      signal: normalized.options.signal,
+    });
+    collectChildProcessOutput(
+      child,
+      file,
+      normalized.args,
+      buffered,
+      normalized.callback ?? undefined,
+    );
+    return child;
+  }
+
+  const PROMISIFY_CUSTOM = Symbol.for('nodejs.util.promisify.custom');
+  type ExecFilePromiseResult = {
+    readonly stdout: BufferedExecutionOutput;
+    readonly stderr: BufferedExecutionOutput;
+  };
+  type ExecFilePromise = Promise<ExecFilePromiseResult> & { child: ChildProcess };
+
+  const promisifiedExecFile = (...args: unknown[]): ExecFilePromise => {
+    let resolvePromise!: (value: ExecFilePromiseResult) => void;
+    let rejectPromise!: (reason: unknown) => void;
+    const promise = new Promise<ExecFilePromiseResult>((resolve, reject) => {
+      resolvePromise = resolve;
+      rejectPromise = reject;
+    }) as ExecFilePromise;
+    const invoke = execFile as unknown as (...invokeArgs: unknown[]) => ChildProcess;
+    promise.child = invoke(
+      ...args,
+      (error: Error | null, stdout: BufferedExecutionOutput, stderr: BufferedExecutionOutput) => {
+        if (error !== null) {
+          Object.assign(error, { stdout, stderr });
+          rejectPromise(error);
+          return;
+        }
+        resolvePromise({ stdout, stderr });
+      },
+    );
+    return promise;
+  };
+
+  Object.defineProperty(promisifiedExecFile, 'name', { value: 'execFile' });
+  Object.defineProperty(execFile, PROMISIFY_CUSTOM, {
+    enumerable: false,
+    value: promisifiedExecFile,
+  });
+
+  // TODO(backlog: runtime-js/child-process-fork-options-without-args): an options object or `null`
+  // as the 2nd argument throws; Node reads `fork(modulePath[, args][, options])`.
+  function fork(modulePath: string, args: string[] = [], opts: SpawnOptions = {}): ChildProcess {
+    const execArgv = forkExecArgv(opts.execArgv);
+    return spawn('node', [modulePath, ...args], { ...opts, __fork: true, __execArgv: execArgv });
+  }
+
+  const builtin = {
+    spawn,
+    spawnSync,
+    execFileSync,
+    exec,
+    execFile,
+    fork,
+    execSync,
+    ChildProcess: ChildProcess_,
+  };
+  // Shell redispatch and child startup use the private methods even after a guest patches exports.
+  const launch = { owner, builtin };
+  return { ...builtin };
+}
+
+const child_process = createChildProcessBuiltin();
+// Keep the factory's function names free for Vite to preserve in guest stacks.
+const {
+  spawn: defaultSpawn,
+  exec: defaultExec,
+  execFile: defaultExecFile,
+  fork: defaultFork,
+} = child_process;
+export {
+  defaultSpawn as spawn,
+  defaultExec as exec,
+  defaultExecFile as execFile,
+  defaultFork as fork,
 };
 export default child_process;

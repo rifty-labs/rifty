@@ -4,6 +4,27 @@
  * grow memory and detach views, so every access builds a fresh view.
  */
 
+import { byteLengthOf } from '@riftydev/io/internal';
+
+const { DataView, Error, RangeError, String, Uint8Array } = globalThis;
+const { Module, Instance, Memory } = WebAssembly;
+const { apply } = Reflect;
+const { max } = Math;
+const { fromCharCode } = String;
+const { getUint32, setUint32 } = DataView.prototype;
+// Private heap views use the realm's original typed-array methods.
+class Heap extends Uint8Array {}
+Object.defineProperty(Heap, Symbol.species, { value: Uint8Array });
+for (const key of ['set', 'subarray'] as const) {
+  Object.defineProperty(Heap.prototype, key, { value: Uint8Array.prototype[key], writable: true });
+}
+const exportsOf = Object.getOwnPropertyDescriptor(Instance.prototype, 'exports')?.get as (
+  this: WebAssembly.Instance,
+) => WebAssembly.Exports;
+const bufferOf = Object.getOwnPropertyDescriptor(Memory.prototype, 'buffer')?.get as (
+  this: WebAssembly.Memory,
+) => ArrayBuffer;
+
 interface ZlibExports {
   memory: WebAssembly.Memory;
   _initialize(): void;
@@ -71,10 +92,8 @@ export class ZlibEngine {
   constructor(source: Uint8Array | (() => WebAssembly.Module)) {
     try {
       const module =
-        typeof source === 'function'
-          ? source()
-          : new WebAssembly.Module(source as Uint8Array<ArrayBuffer>);
-      this.x = new WebAssembly.Instance(module, {}).exports as unknown as ZlibExports;
+        typeof source === 'function' ? source() : new Module(source as Uint8Array<ArrayBuffer>);
+      this.x = apply(exportsOf, new Instance(module, {}), []) as unknown as ZlibExports;
       this.x._initialize();
     } catch (cause) {
       throw new ZlibEngineError(cause);
@@ -95,21 +114,21 @@ export class ZlibEngine {
 
   /** Copy bytes into a fresh allocation (≥ 1 byte, so an empty input still has an address). */
   copyIn(bytes: Uint8Array): number {
-    const ptr = this.malloc(Math.max(bytes.byteLength, 1));
+    const ptr = this.malloc(max(byteLengthOf(bytes), 1));
     this.heap().set(bytes, ptr);
     return ptr;
   }
 
   heap(): Uint8Array {
-    return new Uint8Array(this.x.memory.buffer);
+    return new Heap(apply(bufferOf, this.x.memory, []));
   }
 
   u32(ptr: number): number {
-    return new DataView(this.x.memory.buffer).getUint32(ptr, true);
+    return apply(getUint32, new DataView(apply(bufferOf, this.x.memory, [])), [ptr, true]);
   }
 
   setU32(ptr: number, value: number): void {
-    new DataView(this.x.memory.buffer).setUint32(ptr, value, true);
+    apply(setUint32, new DataView(apply(bufferOf, this.x.memory, [])), [ptr, value, true]);
   }
 
   /** NUL-terminated Latin-1 string (zlib's messages are ASCII), or null at address 0. */
@@ -118,13 +137,13 @@ export class ZlibEngine {
     const heap = this.heap();
     let end = ptr;
     while (heap[end] !== 0) end++;
-    return String.fromCharCode(...heap.subarray(ptr, end));
+    return apply(fromCharCode, undefined, heap.subarray(ptr, end));
   }
 
   crc32(bytes: Uint8Array, value: number): number {
     const ptr = this.copyIn(bytes);
     try {
-      return this.x.crc32(value, ptr, bytes.byteLength) >>> 0;
+      return this.x.crc32(value, ptr, byteLengthOf(bytes)) >>> 0;
     } finally {
       this.free(ptr);
     }

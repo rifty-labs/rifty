@@ -1,26 +1,23 @@
 /**
- * Node's client `ClientRequest` over rifty's transports (port registry, sibling
- * realm, host `fetch`). The class owns what Node's request owns — outgoing
- * headers, body stream, destroy/abort — and hands one rendered request to the
- * transport (`client.ts`). Its socket (`client-socket.ts`) drives the teardown
- * of request and response (`client-connection.ts`, Node's `_http_client.js`).
- *
- * The transport has no socket the guest can tune: `setNoDelay`/`setSocketKeepAlive`
- * accept the state both transports already hold and refuse any other by name
- * (ADR-0181 D3). Writable-stream members (it is no `Stream`) are
- * `net/http-objects-stream-lifecycle`'s.
+ * ClientRequest owns outgoing headers, body and cancellation. The assigned
+ * socket drives teardown in client-connection.ts. Fetch limits TCP tuning
+ * (ADR-0181 D3). See net/http-objects-stream-lifecycle for stream gaps.
  */
 import {
   Buffer,
   EventEmitter,
+  NotImplementedError,
   deferTask,
   deferTick,
+  finished,
   normalizeEncoding,
+  resistingOnceOptions,
   unknownEncodingError,
   unpooledFromString,
 } from '@riftydev/io';
+import { startRequest } from './agent-connect.ts';
+import type { AgentInstance as Agent } from './agent.ts';
 import {
-  GLOBAL_AGENT_TIMEOUT_MS,
   connResetException,
   kAgentTimeout,
   kError,
@@ -28,6 +25,7 @@ import {
   onSocket,
   parserOnIncomingClient,
   responseComplete,
+  transportExchange,
 } from './client-connection.ts';
 import {
   type OutgoingHeaderValue,
@@ -38,6 +36,8 @@ import {
 } from './client-headers.ts';
 import {
   ClientSocket,
+  DirectSocket,
+  TlsExchange,
   assertKeepAlive,
   assertNoDelay,
   closedByPeer,
@@ -46,6 +46,8 @@ import {
   systemCause,
   timerDuration,
 } from './client-socket.ts';
+import { isLoopbackHost } from './loopback.ts';
+import { rewriteForProxiedHttp } from './proxy-config.ts';
 import { IncomingMessageFromFetch } from './request.ts';
 
 /** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
@@ -75,6 +77,7 @@ function chunkBytes(chunk: unknown, encoding: unknown): Uint8Array {
 const BODYLESS_BY_DEFAULT = new Set(['GET', 'HEAD', 'DELETE', 'OPTIONS', 'TRACE', 'CONNECT']);
 
 export interface OutgoingRequest {
+  readonly socket: ClientSocket;
   readonly url: string;
   readonly method: string;
   readonly headers: readonly [string, string][];
@@ -99,8 +102,12 @@ export type ClientTransport = (
 export interface ClientRequestInit {
   readonly url: string;
   readonly method: unknown;
+  readonly readEnv: (() => Record<string, string | undefined>) | undefined;
   readonly host: string;
+  /** `options.path || '/'`, as Node keeps it (`req.path`). */
   readonly path: string;
+  /** The path the URL carries: `path` in origin-form, else `/` and `path` is refused when sent. */
+  readonly urlPath: string;
   readonly protocol: string;
   readonly headers: unknown;
   /** The `Host` value Node derives; `undefined` with `setHost: false`. */
@@ -109,8 +116,20 @@ export interface ClientRequestInit {
   /** `user:password` for `Authorization: Basic` (Node `options.auth`). */
   readonly auth: unknown;
   readonly signal: unknown;
-  /** `agent: false` — no pool: the response keeps its socket after the body. */
-  readonly agentFalse: boolean;
+  /** The resolved agent (`client.ts` `resolveAgent`): it assigns the socket, and its options (Node `optsWithoutSignal`). */
+  readonly agent: { readonly agent: Agent | undefined; readonly options: Record<string, unknown> };
+}
+
+/** The scheme of the connection the agent created (`tls.connect` / `net.connect`), its port kept. */
+function connectionUrl(url: string, tls: boolean): string {
+  const scheme = tls ? 'https:' : 'http:';
+  if (!URL.canParse(url)) return url;
+  const parsed = new URL(url);
+  if (parsed.protocol === scheme) return url;
+  const port = parsed.port || (parsed.protocol === 'https:' ? '443' : '80');
+  parsed.protocol = scheme;
+  parsed.port = port;
+  return parsed.href;
 }
 
 function abortError(cause: unknown): Error {
@@ -144,11 +163,14 @@ function streamAlreadyFinishedError(method: string): Error {
 
 export class ClientRequest extends EventEmitter {
   readonly method: string;
-  readonly path: string;
+  /** Agents may rewrite the target until headers are rendered. */
+  path: string;
   readonly host: string;
   readonly protocol: string;
   /** Each request gets a fresh transport view; none is reused. */
-  readonly reusedSocket = false;
+  reusedSocket = false;
+  /** Own only when a constructed Agent carries the request. */
+  declare agent: Agent | undefined;
   aborted = false;
   destroyed = false;
   /** `end()` was called. */
@@ -168,10 +190,17 @@ export class ClientRequest extends EventEmitter {
   // Set in the constructor: a computed field key is a side effect to a bundler, which then keeps
   // this class (and `@riftydev/io` under it) in every bundle importing `@riftydev/net`.
   declare [kError]: Error | undefined;
-  declare readonly [kAgentTimeout]: number | null;
+  declare readonly [kAgentTimeout]: number;
 
   readonly #url: string;
+  readonly #builtPath: string;
+  #wirePath = '';
+  #removedConnection: boolean;
   readonly #transport: ClientTransport;
+  /** The transport exchange minted for this request (an agent's `createSocket`). */
+  #minted: ClientSocket | null = null;
+  /** The connection the agent created speaks TLS: the transport's scheme (not the URL's). */
+  #tls = false;
   readonly #headers = new OutgoingHeaders();
   #wire: [string, string][] | null = null;
   #dispatchStarted = false;
@@ -201,17 +230,24 @@ export class ClientRequest extends EventEmitter {
     }
     this.method = typeof method === 'string' && method ? method.toUpperCase() : 'GET';
     this.path = init.path;
+    this.#builtPath = init.urlPath;
+    this.#removedConnection = init.agent.options.setDefaultHeaders === false;
     this.host = init.host;
     this.protocol = init.protocol;
     this.#url = init.url;
     this.#transport = transport;
-    this.shouldKeepAlive = !init.agentFalse;
-    this[kAgentTimeout] = init.agentFalse ? null : GLOBAL_AGENT_TIMEOUT_MS;
+    const agent = init.agent.agent;
+    this.agent = agent;
+    // `_http_client.js:341`: a socket the agent will never reuse is closed after the exchange.
+    this.shouldKeepAlive = Boolean(agent?.keepAlive) || Number.isFinite(agent?.maxSockets);
+    this[kAgentTimeout] = (agent?.options?.timeout as number) || 0;
     if (init.timeout !== undefined) this.timeout = timerDuration(init.timeout, 'timeout');
     if (cb) this.once('response', cb as (...args: unknown[]) => void);
     if (Array.isArray(init.headers)) {
       // Node renders array (raw-pair) headers at once: sent, none to introspect, no Host added.
-      this.#wire = rawHeaderPairs(init.headers);
+      rewriteForProxiedHttp(this, init.agent.options);
+      this.#wirePath = String(this.path);
+      this.#wire = this.#withConnection(rawHeaderPairs(init.headers));
       this.#headers.sent = true;
     } else {
       const headers = init.headers as Record<string, unknown> | null | undefined;
@@ -225,19 +261,86 @@ export class ClientRequest extends EventEmitter {
           `Basic ${Buffer.from(init.auth as string).toString('base64')}`,
         );
       }
+      rewriteForProxiedHttp(this, init.agent.options);
     }
     // Node: `if (options.signal)`: a falsy signal is none.
     if (init.signal) this.#listenSignal(init.signal);
-    // Node `agent.addRequest` → `createConnection` (its `timeout`: the request's, else the agent's).
-    const socket = new ClientSocket();
+    const { host, port } = init.agent.options as { host: string; port: number };
+    transportExchange.set(this, {
+      readEnv: init.readEnv,
+      protocol: init.protocol,
+      host,
+      port: Number(port),
+      socketError: (socket) => this.#socketError(socket),
+      mint: (t, refusal, tls) => this.#mint(t, refusal, tls),
+    });
+    startRequest(this, agent, init.agent.options);
+  }
+
+  /** Bind exactly one transport exchange, from base creation or a direct socket. */
+  #mint(
+    timeout: number | undefined,
+    given: Error | undefined,
+    tls: boolean,
+    supplied?: ClientSocket,
+  ) {
+    let refusal = given;
+    if (this.#minted !== null) {
+      throw new NotImplementedError(
+        'http.Agent.createConnection',
+        'a request rides one transport exchange; the agent asked for a second',
+      );
+    }
+    const socket = supplied ?? (tls ? new TlsExchange() : new ClientSocket());
     socket.onWritableEnd(() => this.#closeBody());
     socket.signal.addEventListener('abort', () => this.#failBody(), { once: true });
-    const agentTimeout = this[kAgentTimeout];
-    // `_http_agent.js:609` `setRequestSocket`: a given request timeout wins, `0` included.
-    const timeout =
-      agentTimeout === null || this.timeout !== undefined ? this.timeout : agentTimeout;
-    if (timeout) socket.setTimeout(timeout);
-    onSocket(this, socket);
+    this.#minted = socket;
+    this.#tls = tls;
+    if (tls && !refusal && URL.canParse(this.#url) && isLoopbackHost(new URL(this.#url).hostname)) {
+      refusal = new NotImplementedError(
+        'node:https.loopback',
+        'a TLS connection to a loopback host has no in-browser TLS server; only external https: rides the page fetch (ADR-0180 D4)',
+      );
+    }
+    // A refused exchange returned unused before assignment cannot be kept alive.
+    if (refusal) socket.once('free', () => socket.destroy());
+    else if (timeout) socket.setTimeout(timeout);
+    return { socket, refusal };
+  }
+
+  #socketError(socket: unknown): Error | undefined {
+    if (socket instanceof DirectSocket) {
+      const local = this.protocol === 'http:' && isLoopbackHost(this.host);
+      if (local && !this.#minted && !socket.used && !socket.destroyed) return;
+    } else if (socket && socket === this.#minted) return;
+    else if (socket instanceof ClientSocket && !this.#minted)
+      return socket.assignmentError(transportExchange.get(this)!);
+    return socketRefusal('onSocket', 'expected an unused socket for this request');
+  }
+
+  /** `_http_client.js:968`: accept a direct connection once, at assignment. */
+  onSocket(socket: unknown, err?: unknown): void {
+    if (!err) {
+      if (socket instanceof DirectSocket && socket === this.#minted) return;
+      const refusal = this.#socketError(socket);
+      if (refusal) return void this.onSocket(undefined, refusal);
+      if (socket instanceof ClientSocket && !this.#minted)
+        this.#mint(undefined, undefined, socket instanceof TlsExchange, socket);
+      return void onSocket(this, socket as ClientSocket);
+    }
+    if (socket instanceof ClientSocket) return void onSocket(this, socket, err as Error);
+    deferTick(() => {
+      this.destroyed = true;
+      const close = (reason?: Error): void => {
+        this.emit('error', reason ?? err);
+        this._closed = true;
+        this.emit('close');
+      };
+      if (socket) {
+        const stream = socket as EventEmitter & { destroy(error: unknown): EventEmitter };
+        finished(stream.destroy(err), close);
+      } else close();
+    });
   }
 
   /**
@@ -254,10 +357,18 @@ export class ClientRequest extends EventEmitter {
       this.destroy(abortError(s.reason));
     };
     if (s.aborted) return void onAbort();
-    s.addEventListener('abort', onAbort, { once: true });
+    s.addEventListener('abort', onAbort, resistingOnceOptions());
     const drop = (): void => s.removeEventListener('abort', onAbort);
     this.on('error', drop);
     this.on('close', drop);
+  }
+
+  /** Node renders the head into `_header`/`outputData` (a proxy agent re-renders it); rifty keeps no head string. */
+  _implicitHeader(): never {
+    throw new NotImplementedError(
+      'http.ClientRequest._implicitHeader',
+      'rifty renders the request head into the transport, not a `_header` string the agent can rewrite',
+    );
   }
 
   get headersSent(): boolean {
@@ -266,6 +377,17 @@ export class ClientRequest extends EventEmitter {
 
   get connection(): ClientSocket | null {
     return this.socket;
+  }
+
+  writable = true;
+
+  pipe(): void {
+    this.emit(
+      'error',
+      Object.assign(new Error('Cannot pipe, not readable'), {
+        code: 'ERR_STREAM_CANNOT_PIPE',
+      }),
+    );
   }
 
   get writableEnded(): boolean {
@@ -314,6 +436,7 @@ export class ClientRequest extends EventEmitter {
 
   removeHeader(name: string): void {
     this.#headers.remove(name);
+    if (name.toLowerCase() === 'connection') this.#removedConnection = true;
   }
 
   /** Sends the headers now; a bodied method's body streams after them, as `write()` does. */
@@ -470,7 +593,7 @@ export class ClientRequest extends EventEmitter {
     this[kError] = err;
     this.socket?.destroy(err);
     this.#upgrade?.cleanup();
-    this.#upgrade?.socket.destroy(err);
+    this.#upgrade?.socket.destroy();
     return this;
   }
 
@@ -500,8 +623,16 @@ export class ClientRequest extends EventEmitter {
 
   #renderHeaders(): void {
     if (this.#wire !== null) return;
-    this.#wire = this.#headers.wire();
+    this.#wirePath = String(this.path);
+    this.#wire = this.#withConnection(this.#headers.wire());
     this.#headers.sent = true;
+  }
+
+  /** `_http_outgoing.js:484`: a request says whether its connection stays. */
+  #withConnection(wire: [string, string][]): [string, string][] {
+    if (!this.#removedConnection && !wire.some(([name]) => name.toLowerCase() === 'connection'))
+      wire.push(['Connection', this.shouldKeepAlive ? 'keep-alive' : 'close']);
+    return wire;
   }
 
   #ensureBody(): ReadableStream<Uint8Array> {
@@ -583,10 +714,26 @@ export class ClientRequest extends EventEmitter {
     // The exchange goes out once the socket has connected (`#connect`).
     await new Promise<void>((go) => loopTask(go));
     if (socket.destroyed) return;
+    let url = connectionUrl(this.#url, this.#tls);
+    if (this.#wirePath !== this.#builtPath) {
+      // A rewritten `req.path` is the request target Node writes; fetch takes only origin-form.
+      if (!this.#wirePath.startsWith('/')) {
+        socket.destroy(
+          new NotImplementedError(
+            'http.request.path',
+            "the request target is not a path (a proxy agent's absolute form); fetch sends only origin-form",
+          ),
+        );
+        return;
+      }
+      // The connected origin; an unparseable URL fails in the transport, as unrewritten.
+      if (URL.canParse(url)) url = new URL(url).origin + this.#wirePath;
+    }
     let result: TransportResult;
     try {
       result = await this.#transport(this, {
-        url: this.#url,
+        socket,
+        url,
         method: this.method,
         headers: this.#wire ?? [],
         body: this.#body,
