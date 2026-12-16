@@ -1522,8 +1522,8 @@
     "exit-output-seal-really-exit-worker": "node",
     "exit-output-seal-twice-worker": "node",
     "exit-output-seal-called-off-worker": {
-      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\n",
-      "stderr": "microtask err\ntick err\ntimer err\n",
+      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\nio out\n",
+      "stderr": "microtask err\ntick err\ntimer err\nio err\n",
       "exitCode": 3
     },
     "exit-output-seal-main-plain": "node",
@@ -1532,8 +1532,8 @@
     "exit-output-seal-really-exit-plain": "node",
     "exit-output-seal-twice-plain": "node",
     "exit-output-seal-called-off-plain": {
-      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\n",
-      "stderr": "microtask err\ntick err\ntimer err\n",
+      "stdout": "before exit called-off\nexit listener 3\nexit threw called off\nmicrotask out\ntick out\ntimer out\nio out\n",
+      "stderr": "microtask err\ntick err\ntimer err\nio err\n",
       "exitCode": 3
     },
     "exit-output-seal-eval-main-child": "node",
