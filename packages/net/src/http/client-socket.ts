@@ -16,7 +16,9 @@ import {
   deferTick,
   loadBuiltin,
 } from '@riftydev/io';
+import { type PortRegistration, registrations } from '../port-registrations.ts';
 import { invalidArgType, outOfRange } from './client-headers.ts';
+import { ConnectRefusal } from './connect-options.ts';
 
 export function timerDuration(value: unknown, name: string): number {
   if (typeof value !== 'number') throw invalidArgType(name, 'of type number', value);
@@ -124,7 +126,7 @@ export class ClientSocket extends HttpSocketStream {
   readonly localAddress: string | undefined = undefined;
   readonly localPort: number | undefined = undefined;
   /** Only a registered local HTTP handler can report a connect event. */
-  readonly connecting = false;
+  connecting = false;
   /** `_http_client.js`: the request already heard this socket's error. */
   _hadError = false;
   /** The `ClientRequest` this socket carries (`_http_client.js` `tickOnSocket`). */
@@ -167,6 +169,7 @@ export class ClientSocket extends HttpSocketStream {
    * next tick, `'close'` when the handle has closed: a later task.
    */
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
+    this.connecting = false;
     this.#clear();
     this.#exchange.abort();
     this.#error = err;
@@ -188,6 +191,11 @@ export class ClientSocket extends HttpSocketStream {
     }
     if (this.writableFinished) this.destroy();
     else this.once('finish', () => this.destroy());
+  }
+
+  /** A request has already bound its body to this exchange. */
+  get used(): boolean {
+    return this.#onWritableEnd !== null;
   }
 
   /** The request body's end, which `destroySoon` performs. */
@@ -238,4 +246,56 @@ export function responseTick(run: () => void): void {
   const process = loadBuiltin('process') as { nextTick(fn: () => void): void } | null;
   if (process) process.nextTick(run);
   else deferTick(run);
+}
+
+/** A direct HTTP connect is to one registration, even if the port is rebound before dispatch. */
+export class DirectSocket extends ClientSocket {
+  readonly #registration: PortRegistration;
+  readonly #port: number;
+
+  constructor(port: number, registration: PortRegistration) {
+    super();
+    this.#port = port;
+    this.#registration = registration;
+    this.connecting = true;
+  }
+
+  route() {
+    if (registrations.get(this.#port) !== this.#registration) return;
+    return { kind: 'local' as const, port: this.#port };
+  }
+
+  // No TCP or fetch on a same-realm connection. Only Node's delay coercion is observable.
+  override setNoDelay(_enable?: unknown): this {
+    return this;
+  }
+
+  override setKeepAlive(_enable?: unknown, initialDelay?: unknown): this {
+    void ((initialDelay as number) / 1000);
+    return this;
+  }
+
+  #raw(member: string): never {
+    if (!this.used) this.destroy();
+    throw new ConnectRefusal(`net.Socket.${member}`, 'an HTTP exchange cannot carry raw bytes');
+  }
+
+  override read(size?: number): null {
+    // Node has no buffered input before the connection opens.
+    if (this.connecting) return null;
+    // peerEOF must let Readable publish the FIN without exposing raw bytes.
+    if (size === 0) {
+      super.read(0);
+      return null;
+    }
+    return this.#raw('read');
+  }
+
+  override write(..._args: unknown[]): never {
+    return this.#raw('write');
+  }
+
+  override end(..._args: unknown[]): never {
+    return this.#raw('end');
+  }
 }

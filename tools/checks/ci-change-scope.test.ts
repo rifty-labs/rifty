@@ -17,6 +17,8 @@ import { NODE_CLI_EVAL_ORACLE_VERSION } from '../node-parity-runner/src/node-cli
 import {
   changedPathsBetween,
   isDocumentationOnlyPath,
+  isProcessPath,
+  processOnly,
   queueProof,
   requiresHeavyCi,
 } from './ci-change-scope.mjs';
@@ -94,6 +96,138 @@ describe('CI change scope', () => {
     expect(requiresHeavyCi([])).toBe(true);
   });
 
+  it('takes the process fast lane only for process files: Markdown of skills, process, backlog, ADRs, fragments', () => {
+    for (const path of [
+      'AGENTS.md',
+      'CLAUDE.md',
+      '.agents/skills/rifty-manager/SKILL.md',
+      '.agents/skills/rifty-manager/agents/openai.yaml',
+      '.claude/skills/rifty-manager',
+      '.claude/skills/x/SKILL.md',
+      'docs/process/traps.md',
+      'docs/process/rules/merge-queue.md',
+      'docs/adr/README.md',
+      'docs/adr/toolchain-build/0588-native-merge-queue-browser-lanes-once-per-merge-candidate.md',
+      'docs/backlog/README.md',
+      'docs/backlog/toolchain-build/ci-scope-doc-inputs-skip-tests.md',
+      'docs/backlog/epics/ci-throughput-5x/goal.md',
+      'docs/backlog/x/reference.md',
+      'changes/process-pr-fast-lane.md',
+      'packages/runtime-js/changes/vm-offsets.md',
+    ]) {
+      expect(isProcessPath(path), path).toBe(true);
+      expect(isDocumentationOnlyPath(path), `${path} is documentation too`).toBe(true);
+    }
+    for (const path of [
+      // docs, not process: read by tests and product checks
+      'README.md',
+      'packages/isolate-host/README.md',
+      'CHANGELOG.md',
+      'docs/ROADMAP.md',
+      'docs/public/compat/esbuild-js-api.md',
+      'docs/landing/handoff/Rifty.dc.html',
+      'docs/backlog/npm-client/reference/npm-11-package-bin-normalization-probe-output.json',
+      'docs/backlog/kernel/reference/notes.md',
+      'docs/backlog/reference/x.md',
+      'docs/backlog/x/data.json',
+      'docs/adr/x/fixture.ts',
+      'docs/process/run.sh',
+      // other types in process dirs: biome lints json/js, a lock basename is a lock carrier
+      '.agents/skills/x/scripts/run.mjs',
+      '.agents/skills/x/config.json',
+      '.agents/skills/x/pnpm-lock.yaml',
+      '.agents/skills/x/agents/pnpm-lock.yaml',
+      '.claude/settings.json',
+      '.claude/skills/x.json',
+      'AGENTS.MD',
+      'packages/runtime-js/AGENTS.md',
+      // code
+      '.github/workflows/ci.yml',
+      'tools/checks/ci-change-scope.mjs',
+      'pnpm-lock.yaml',
+      'package.json',
+      'packages/runtime-js/src/index.ts',
+      'packages/runtime-js/changes/nested/x.md',
+    ]) {
+      expect(isProcessPath(path), path).toBe(false);
+    }
+    expect(processOnly(['docs/adr/README.md', '.agents/skills/a/SKILL.md', 'changes/a.md'])).toBe(
+      true,
+    );
+    // mixed with docs or code, or empty: the full gate
+    expect(processOnly(['docs/adr/README.md', 'README.md'])).toBe(false);
+    expect(processOnly(['docs/adr/README.md', 'tools/checks/pr-check.mjs'])).toBe(false);
+    expect(processOnly([])).toBe(false);
+  });
+
+  it('classifies process-only, mixed, renamed, deleted and empty diffs (script output)', () => {
+    const root = mkdtempSync(join(tmpdir(), 'rifty-ci-scope-'));
+    try {
+      git(root, 'init', '-b', 'main');
+      for (const dir of ['docs/adr', 'docs/process', 'packages/vfs/src', '.agents/skills/a'])
+        mkdirSync(join(root, dir), { recursive: true });
+      writeFileSync(join(root, 'docs/adr/README.md'), 'adr\n');
+      writeFileSync(join(root, 'docs/process/traps.md'), 'traps\n');
+      writeFileSync(join(root, 'README.md'), 'readme\n');
+      writeFileSync(join(root, 'packages/vfs/src/index.ts'), 'export {};\n');
+      const base = commit(root, 'base');
+      const step = (message: string, change: () => void) => {
+        change();
+        return commit(root, message);
+      };
+      const out = (from: string, to: string) => scope(root, ['pull_request', from, to]);
+      const process = step('process', () => {
+        writeFileSync(join(root, 'docs/adr/README.md'), 'adr 2\n');
+        writeFileSync(join(root, '.agents/skills/a/SKILL.md'), 'skill\n');
+      });
+      expect(out(base, process)).toBe('code=false\nproof=\nprocess=true\n');
+      const deleted = step('delete a process file', () =>
+        rmSync(join(root, 'docs/process/traps.md')),
+      );
+      expect(out(process, deleted)).toBe('code=false\nproof=\nprocess=true\n');
+      const docs = step('process + README', () => {
+        writeFileSync(join(root, 'docs/adr/README.md'), 'adr 3\n');
+        writeFileSync(join(root, 'README.md'), 'readme 2\n');
+      });
+      expect(out(deleted, docs)).toBe('code=false\nproof=\nprocess=false\n');
+      const mixed = step('process + code', () => {
+        writeFileSync(join(root, 'docs/adr/README.md'), 'adr 4\n');
+        writeFileSync(join(root, 'packages/vfs/src/index.ts'), 'export const x = 1;\n');
+      });
+      expect(out(docs, mixed)).toBe('code=true\nproof=\nprocess=false\n');
+      const unknown = step('unknown path', () => writeFileSync(join(root, 'notes.txt'), 'n\n'));
+      expect(out(mixed, unknown)).toBe('code=true\nproof=\nprocess=false\n');
+      const deletedCode = step('delete code', () =>
+        rmSync(join(root, 'packages/vfs/src/index.ts')),
+      );
+      expect(out(unknown, deletedCode)).toBe('code=true\nproof=\nprocess=false\n');
+      // --no-renames: both sides of a move count
+      const intoProcess = step('code into a process dir', () =>
+        renameSync(join(root, 'notes.txt'), join(root, 'docs/process/notes.md')),
+      );
+      expect(changedPathsBetween(deletedCode, intoProcess, root)).toEqual([
+        'docs/process/notes.md',
+        'notes.txt',
+      ]);
+      expect(out(deletedCode, intoProcess)).toBe('code=true\nproof=\nprocess=false\n');
+      const outOfProcess = step('process file out to code', () =>
+        renameSync(join(root, 'docs/process/notes.md'), join(root, 'packages/vfs/src/notes.md')),
+      );
+      expect(out(intoProcess, outOfProcess)).toBe('code=true\nproof=\nprocess=false\n');
+      // empty diff, an unreadable base, a candidate without a base: the full gate
+      expect(out(outOfProcess, outOfProcess)).toBe('code=true\nproof=\nprocess=false\n');
+      expect(out('f'.repeat(40), process)).toBe('code=true\nproof=\nprocess=false\n');
+      expect(scope(root, ['merge_group', base, process])).toBe(
+        'code=false\nproof=\nprocess=true\n',
+      );
+      expect(scope(root, ['merge_group', '', process])).toBe('code=true\nproof=\nprocess=false\n');
+      // a push is never process-scoped: its full gate or the queue's proof
+      expect(scope(root, ['push', '', process])).toBe('code=true\nproof=\nprocess=false\n');
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it('treats a source-to-docs rename as code-affecting', () => {
     const root = mkdtempSync(join(tmpdir(), 'rifty-ci-scope-'));
     try {
@@ -155,22 +289,45 @@ describe('CI change scope', () => {
 
     const lint = jobBlock(workflow, 'lint-and-typecheck');
     // The job runs the pr:check stages: its lanes are STAGES (pr-check.test.ts pins the steps).
-    expect(lint).toContain('pnpm pr:check --stage static');
+    expect(lint).toContain("'--stage static'");
     expect(lint).not.toContain('pnpm pr:check --stage build');
     // One of the pair runs the static stage on every event, docs-only too (PR #443's lock leak
     // still meets the lockfile guard): the PR/push job, or on a merge_group candidate its sibling
     // with the same steps by anchor (ADR-0323 correction 2026-12-07).
     expect(lint).toContain("    if: github.event_name != 'merge_group'\n");
     expect(lint).toContain('    steps: &static-steps\n');
+    // A process-only diff runs `pr:check --process`, classified in the job itself (no wait on
+    // change-scope); its class is an output the gate compares with change-scope's.
+    expect(lint).not.toMatch(/^ {4}needs:/mu);
+    expect(lint).toContain('      process: ${{ steps.scope.outputs.process }}');
+    expect(lint).toContain("      - id: scope\n        if: github.event_name != 'push'\n");
+    expect(lint).toContain(
+      'run: node tools/checks/ci-change-scope.mjs "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"',
+    );
+    expect(lint).toContain(
+      'BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}',
+    );
+    expect(lint).toContain(
+      'HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}',
+    );
+    expect(lint).toContain(
+      "- run: pnpm pr:check ${{ steps.scope.outputs.process == 'true' && '--process' || '--stage static' }}",
+    );
     const queueStatic = jobBlock(workflow, 'static-queue');
     expect(queueStatic.trimEnd().split('\n')).toEqual([
       "    if: github.event_name == 'merge_group'",
       '    runs-on: ubuntu-24.04',
+      '    outputs:',
+      '      process: ${{ steps.scope.outputs.process }}',
       '    steps: *static-steps',
     ]);
     const build = jobBlock(workflow, 'build');
     expect(build).toContain('pnpm pr:check --stage build');
-    expect(build).not.toMatch(/^ {4}(if|needs):/mu); // beside the static stage, every event
+    // skips on a process-only diff only; a dead change-scope runs it (fail open)
+    expect(build).toContain('    needs: change-scope\n');
+    expect(build).toContain(
+      "    if: ${{ !cancelled() && needs.change-scope.outputs.process != 'true' }}\n",
+    );
     for (const lane of [
       'check:compat-drift',
       'check:lockfile-registry',
@@ -261,9 +418,12 @@ describe('CI change scope', () => {
     expect(gate).toContain('node tools/checks/ci-gate.mjs');
     expect(gate).toContain('EVENT: ${{ github.event_name }}');
     expect(gate).toContain('PROOF: ${{ needs.change-scope.outputs.proof }}');
-    for (const light of ['change-scope', 'build']) {
-      expect(jobBlock(workflow, light), light).not.toMatch(/^ {4}if:/mu);
-    }
+    expect(jobBlock(workflow, 'change-scope')).not.toMatch(/^ {4}(if|needs):/mu);
+    expect(scope).toContain('process: ${{ steps.classify.outputs.process }}');
+    expect(gate).toContain('PROCESS: ${{ needs.change-scope.outputs.process }}');
+    expect(gate).toContain(
+      'STATIC_PROCESS: ${{ needs.lint-and-typecheck.outputs.process || needs.static-queue.outputs.process }}',
+    );
     for (const dependency of [
       'change-scope',
       'lint-and-typecheck',
@@ -281,7 +441,12 @@ describe('CI change scope', () => {
     // a push's queue proof reads exactly the gate's dependencies (a lane added to one is in both)
     const needs = [...gate.matchAll(/^ {6}- ([a-z0-9-]+)$/gmu)].map((m) => m[1]);
     expect(
-      [...QUEUE_PROOF_JOBS.light, ...QUEUE_PROOF_JOBS.skipped, ...QUEUE_PROOF_JOBS.heavy].sort(),
+      [
+        ...QUEUE_PROOF_JOBS.light,
+        ...QUEUE_PROOF_JOBS.build,
+        ...QUEUE_PROOF_JOBS.skipped,
+        ...QUEUE_PROOF_JOBS.heavy,
+      ].sort(),
     ).toEqual([...needs.filter((n) => n !== 'change-scope'), 'CI gate'].sort());
   });
 });
@@ -311,10 +476,12 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
       writeFileSync(join(root, 'packages/vfs/src/index.ts'), 'export const x = 1;\n');
       const code = commit(root, 'code candidate');
 
-      expect(scope(root, ['merge_group', base, docs])).toBe('code=false\nproof=\n');
-      expect(scope(root, ['merge_group', docs, code])).toBe('code=true\nproof=\n');
-      expect(scope(root, ['merge_group', '', code])).toBe('code=true\nproof=\n');
-      expect(scope(root, ['merge_group', 'f'.repeat(40), docs])).toBe('code=true\nproof=\n');
+      expect(scope(root, ['merge_group', base, docs])).toBe('code=false\nproof=\nprocess=false\n');
+      expect(scope(root, ['merge_group', docs, code])).toBe('code=true\nproof=\nprocess=false\n');
+      expect(scope(root, ['merge_group', '', code])).toBe('code=true\nproof=\nprocess=false\n');
+      expect(scope(root, ['merge_group', 'f'.repeat(40), docs])).toBe(
+        'code=true\nproof=\nprocess=false\n',
+      );
     } finally {
       rmSync(root, { recursive: true, force: true });
     }
@@ -322,7 +489,7 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
 
   it('gives a push the full gate when its proof cannot be read', () => {
     const sha = 'a'.repeat(40);
-    expect(scope(process.cwd(), ['push', '', sha])).toBe('code=true\nproof=\n');
+    expect(scope(process.cwd(), ['push', '', sha])).toBe('code=true\nproof=\nprocess=false\n');
     // an API that answers nothing (closed port): unreadable, full gate
     expect(
       scope(process.cwd(), ['push', '', sha], {
@@ -331,7 +498,7 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
         GITHUB_TOKEN: 't',
         GITHUB_WORKFLOW_REF: 'o/r/.github/workflows/ci.yml@refs/heads/main',
       }),
-    ).toBe('code=true\nproof=\n');
+    ).toBe('code=true\nproof=\nprocess=false\n');
   });
 
   const SHA = 'c'.repeat(40);
@@ -364,6 +531,14 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
   it('proves a push by a green docs-only candidate: every node and browser lane skipped', async () => {
     const docs = green.map((j) => (heavy(j) ? { ...j, conclusion: 'skipped' } : j));
     expect((await prove([run], docs)).run).toBe(7);
+  });
+
+  it('proves a push by a green process-only candidate: build skipped beside skipped lanes only', async () => {
+    const skip = (j: Job) => (heavy(j) || j.name === 'build' ? { ...j, conclusion: 'skipped' } : j);
+    expect((await prove([run], green.map(skip))).run).toBe(7);
+    // build skipped while the lanes ran: no proof
+    const noBuild = green.map((j) => (j.name === 'build' ? { ...j, conclusion: 'skipped' } : j));
+    expect((await prove([run], noBuild)).why).toEqual(['merge_group run 7: build']);
   });
 
   it('finds no proof in another event, SHA or workflow, or a run with a lane not green', async () => {
@@ -446,18 +621,18 @@ describe('CI change scope: merge queue (ADR-0588)', () => {
           : undefined;
 
   it('prints the proving run id on a push the queue proved (live API path)', async () => {
-    expect(await pushScope(runsApi([run], green))).toBe('code=true\nproof=7\n');
+    expect(await pushScope(runsApi([run], green))).toBe('code=true\nproof=7\nprocess=false\n');
   });
 
   it('prints no proof when the live API shows none, a red gate or a short page', async () => {
-    expect(await pushScope(runsApi([], green))).toBe('code=true\nproof=\n');
+    expect(await pushScope(runsApi([], green))).toBe('code=true\nproof=\nprocess=false\n');
     const red = green.map((j) => (j.name === 'CI gate' ? { ...j, conclusion: 'failure' } : j));
-    expect(await pushScope(runsApi([run], red))).toBe('code=true\nproof=\n');
+    expect(await pushScope(runsApi([run], red))).toBe('code=true\nproof=\nprocess=false\n');
     expect(await pushScope(runsApi([{ ...run, path: `${PATH}@refs/heads/main` }], green))).toBe(
-      'code=true\nproof=\n',
+      'code=true\nproof=\nprocess=false\n',
     );
     // more runs than one page served: unreadable, full gate
-    expect(await pushScope(runsApi([run], green, 101))).toBe('code=true\nproof=\n');
+    expect(await pushScope(runsApi([run], green, 101))).toBe('code=true\nproof=\nprocess=false\n');
   });
 
   it('takes the first proving run among several (a red attempt beside a green one)', async () => {

@@ -37,6 +37,9 @@ jobs:
   # `build` runs beside the static stage; only e2e-deploy, which serves its
   # playground-dist, waits on it. A non-green build reds `CI gate` and withholds
   # e2e-deploy; the other heavy lanes never read its output (correction 2026-12-06b).
+  # Process-only diff (skills, process docs, backlog, ADRs, fragments): the static job runs the
+  # lanes that read those files (`pr:check --process`), build and every heavy lane skip
+  # (correction 2026-12-16).
   # One Node everywhere: 24.16.0, the exact executable node-cli eval oracle.
   # Root postinstall honors PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD; otherwise in CI it
   # downloads chromium only and a failed download fails the install.
@@ -52,6 +55,8 @@ jobs:
       # push only: id of the green `merge_group` run at this SHA (ci-change-scope.mjs queueProof);
       # empty = the full gate (also when change-scope dies: the lanes fail open)
       proof: ${{ steps.classify.outputs.proof }}
+      # 'true': every changed path a process file (ci-change-scope.mjs processOnly) — build skips
+      process: ${{ steps.classify.outputs.process }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -74,15 +79,27 @@ jobs:
   lint-and-typecheck:
     if: github.event_name != 'merge_group'
     runs-on: ubuntu-24.04
+    outputs:
+      process: ${{ steps.scope.outputs.process }} # `CI gate` requires change-scope's class
     steps: &static-steps
       - uses: actions/checkout@v4
         with:
           # Git readers here: check:test-oracles (merge-base, ls-tree, diff --name-only; `git show`
           # of base pins/modules — a blob HEAD lacks is fetched on demand), check:compat-drift
-          # (worktree vs index), internal-hosts/lockfile-registry (ls-files). Commits + trees
-          # suffice: blob:none, as the run lane.
+          # (worktree vs index), internal-hosts/lockfile-registry (ls-files), the scope step
+          # (base...head). Commits + trees suffice: blob:none, as the run lane.
           fetch-depth: 0
           filter: blob:none
+      # Process-only diff (ci-change-scope.mjs `processOnly`) → `pr:check --process`: the lanes
+      # that read process files. Classified here, not behind change-scope: product runs wait for
+      # nothing more. A push is never process-only; a failed classification is the full stage.
+      - id: scope
+        if: github.event_name != 'push'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.event.merge_group.head_sha }}
+        run: node tools/checks/ci-change-scope.mjs "$EVENT_NAME" "$BASE_SHA" "$HEAD_SHA" >> "$GITHUB_OUTPUT"
       - uses: pnpm/action-setup@v4 # version from package.json `packageManager`
       - uses: actions/setup-node@v4
         with:
@@ -92,14 +109,21 @@ jobs:
         env:
           PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: '1' # launches no browser
       # One lane list for this job, `build` and the local gate: STAGES in tools/checks/pr-check.mjs.
-      - run: pnpm pr:check --stage static
+      - run: pnpm pr:check ${{ steps.scope.outputs.process == 'true' && '--process' || '--stage static' }}
 
   static-queue:
     if: github.event_name == 'merge_group'
     runs-on: ubuntu-24.04
+    outputs:
+      process: ${{ steps.scope.outputs.process }}
     steps: *static-steps
 
   build:
+    needs: change-scope
+    # Process-only diff: no build lane reads a process file (pr-check.mjs PROCESS_BLIND). Off the
+    # critical path (node lanes wait on static, deploy finishes before the browser lanes): the wait
+    # costs no run. A dead change-scope (no output) runs it: fail open.
+    if: ${{ !cancelled() && needs.change-scope.outputs.process != 'true' }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4 # shallow: no step reads history
@@ -609,5 +633,7 @@ jobs:
           BROWSER_FLOOR_RESULT: ${{ needs.browser-floor-chromium.result }}
           EVENT: ${{ github.event_name }}
           PROOF: ${{ needs.change-scope.outputs.proof }}
+          PROCESS: ${{ needs.change-scope.outputs.process }}
+          STATIC_PROCESS: ${{ needs.lint-and-typecheck.outputs.process || needs.static-queue.outputs.process }}
           TEST_IDS_DIR: test-ids
         run: node tools/checks/ci-gate.mjs

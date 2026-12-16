@@ -14,7 +14,7 @@
  * Boot also installs Node-compatible globals (`process`, `Buffer`, timers).
  */
 
-import { installAbortSignalPatch } from '@riftydev/io';
+import { inheritPageHeapSizeLimit, installAbortSignalPatch } from '@riftydev/io';
 import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
@@ -207,8 +207,15 @@ const boot = (async () => {
 export const runtimeWorkerBackend: Promise<'opfs' | 'memory'> = boot.then(({ backend }) => backend);
 export const runtimeWorkerStorage = boot.then(({ backend, reason }) => ({ backend, reason }));
 
-self.addEventListener('message', async (event: MessageEvent<HostMessage>) => {
+type RuntimeHostMessage = (HostMessage | { type: 'page-heap-limit' }) & {
+  readonly pageHeapSizeLimit?: unknown;
+};
+
+self.addEventListener('message', async (event: MessageEvent<RuntimeHostMessage>) => {
   const msg = event.data;
+  if (msg.type === 'page-heap-limit' || msg.type === 'eval')
+    inheritPageHeapSizeLimit(msg.pageHeapSizeLimit);
+  if (msg.type === 'page-heap-limit') return;
   // `ping` is a liveness probe — answer immediately, no backend needed.
   if (msg.type === 'ping') {
     post({ type: 'pong' });

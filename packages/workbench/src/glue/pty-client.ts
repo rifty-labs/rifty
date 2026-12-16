@@ -16,7 +16,7 @@ import type {
   PtyStream,
 } from './pty-protocol.ts';
 
-const dec = new TextDecoder();
+const dec = new TextDecoder('utf-8', { ignoreBOM: true });
 const DEFAULT_ACK_TIMEOUT_MS = 60_000;
 let ridCounter = 0;
 

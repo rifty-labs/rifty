@@ -7,9 +7,10 @@
  * HTTP/1.1 response. This is NOT a general raw TCP socket. Per ADR-0017, the
  * class is named `HttpFramedSocket` to make the framing assumption obvious at
  * the type level — `net.Socket` remains as a deprecated alias that emits a
- * one-shot `console.warn` on instantiation.
+ * one-shot `console.warn` on writable instantiation.
  *
- * Calling `.connect()` (which only makes sense for a TCP socket) throws
+ * net.connect(options) can open a local HTTP exchange.
+ * Calling `Socket.prototype.connect()` for a TCP socket throws
  * `NotImplementedError` — raw OS TCP sockets are a browser ceiling, not a
  * feature this package can faithfully emulate.
  */
@@ -23,8 +24,19 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
-import { handleCompletion, peerEOF, responseTick } from './http/client-socket.ts';
+import { connResetException } from './http/client-connection.ts';
+import {
+  DirectSocket,
+  handleCompletion,
+  loopTask,
+  peerEOF,
+  responseTick,
+} from './http/client-socket.ts';
+import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
+import { isLoopbackHost } from './http/loopback.ts';
+import { checkShouldUseProxy, parseProxyConfigFromEnv } from './http/proxy-config.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
+import { localServer } from './port-registrations.ts';
 import {
   addrInUseError,
   allocateEphemeralPort,
@@ -48,8 +60,8 @@ export class HttpFramedSocket extends Duplex {
   localPort = 0;
   private chunks: Uint8Array[] = [];
 
-  constructor() {
-    const options = { allowHalfOpen: false, emitClose: false };
+  constructor(writable = true) {
+    const options = { allowHalfOpen: false, emitClose: false, writable };
     super(options);
     this.read(0);
   }
@@ -97,13 +109,15 @@ export class HttpFramedSocket extends Duplex {
 /**
  * Deprecated alias for `HttpFramedSocket`. The name `net.Socket` is misleading
  * because the implementation carries HTTP frames, not raw TCP. Emits a
- * one-shot warning on first instantiation (not on import).
+ * one-shot warning on the first writable instance.
  *
  * @deprecated Use `HttpFramedSocket` to make the framing explicit, or `fetch()`
  *   for client traffic.
  */
 let socketDeprecationWarned = false;
 export class Socket extends HttpFramedSocket {
+  readonly connecting = false;
+
   override _final(cb: () => void): void {
     cb();
   }
@@ -112,8 +126,10 @@ export class Socket extends HttpFramedSocket {
     cb(Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' }));
   }
 
-  constructor() {
-    super();
+  constructor(options?: { writable?: boolean }) {
+    super(options?.writable);
+    // An unconnected, ended writable side carries no frames (agent-base reserves a slot this way).
+    if (options?.writable === false) return;
     if (!socketDeprecationWarned) {
       socketDeprecationWarned = true;
       console.warn(
@@ -271,11 +287,57 @@ export function createServer(handler?: (socket: HttpFramedSocket) => void): Serv
   return new Server(handler);
 }
 
-export function connect(..._args: unknown[]): never {
-  throw new NotImplementedError(
-    'net.connect',
-    'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
-  );
+export function connect(...args: unknown[]): DirectSocket {
+  const options = args[0] as Record<string, unknown> | undefined;
+  const host = options?.host || 'localhost';
+  if (
+    !options ||
+    typeof options !== 'object' ||
+    typeof host !== 'string' ||
+    host.startsWith('[') ||
+    !isLoopbackHost(host) ||
+    (options.protocol && options.protocol !== 'http:') ||
+    options.secureEndpoint
+  ) {
+    throw new ConnectRefusal(
+      'net.connect',
+      'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
+    );
+  }
+  const port = Number(options.port);
+  const proxy = options.proxyEnv;
+  if (
+    proxy &&
+    typeof proxy === 'object' &&
+    checkShouldUseProxy(parseProxyConfigFromEnv(proxy as Record<string, unknown>, 'http:'), options)
+  )
+    throw new ConnectRefusal(
+      'http.Agent.proxyEnv',
+      'the agent connects to its proxy; rifty has no socket to it',
+    );
+  const refusal = connectRefusal(options, { host, port }, false, options);
+  if (refusal) throw refusal;
+  const registration = localServer(port);
+  if (!registration)
+    throw new ConnectRefusal(
+      'net.connect',
+      'no registered local HTTP server; raw TCP sockets are unavailable',
+    );
+  const socket = new DirectSocket(port, registration);
+  if (options.timeout) socket.setTimeout(options.timeout);
+  const listener = args.at(-1);
+  if (typeof listener === 'function') socket.once('connect', listener as never);
+  loopTask(() => {
+    if (socket.destroyed) return;
+    if (!socket.route()) {
+      socket.destroy(connResetException('socket hang up'));
+      return;
+    }
+    socket.connecting = false;
+    socket.emit('connect');
+    socket.emit('ready');
+  });
+  return socket;
 }
 
 export const createConnection = connect;
