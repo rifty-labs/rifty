@@ -542,7 +542,7 @@ describe('CI gate reducer', () => {
   });
 
   it('fails when the static job ran for another scope than change-scope classified', () => {
-    // the static job ran the 4 process lanes, change-scope says docs or code or died
+    // the static job ran the process lanes, change-scope says docs or code or died
     expect(gate({ ...pr, staticProcess: 'true' })).toContain(
       "static job classified process='true', change-scope process='' (success): the static stage ran for another scope",
     );
