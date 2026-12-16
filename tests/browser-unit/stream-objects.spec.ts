@@ -36,12 +36,12 @@ import {
   outcome,
 } from '../integration/browser-stream-objects/analysis.ts';
 import inprocOps from '../integration/browser-stream-objects/inproc-ops.json' with { type: 'json' };
-import { socketObjects } from '../integration/browser-stream-objects/socket-ops.ts';
 import {
   heldWrites,
   responseProgram,
   responseRows,
 } from '../integration/browser-stream-objects/response.ts';
+import { socketObjects } from '../integration/browser-stream-objects/socket-ops.ts';
 import {
   bootOwner,
   closeOwner,

@@ -1,14 +1,7 @@
 /**
- * Node's client `ClientRequest` over rifty's transports (port registry, sibling
- * realm, host `fetch`). The class owns what Node's request owns — outgoing
- * headers, body stream, destroy/abort — and hands one rendered request to the
- * transport (`client.ts`). Its socket (`client-socket.ts`) drives the teardown
- * of request and response (`client-connection.ts`, Node's `_http_client.js`).
- *
- * The transport has no socket the guest can tune: `setNoDelay`/`setSocketKeepAlive`
- * accept the state both transports already hold and refuse any other by name
- * (ADR-0181 D3). Writable-stream members (it is no `Stream`) are
- * `net/http-objects-stream-lifecycle`'s.
+ * ClientRequest owns outgoing headers, body and cancellation. The assigned
+ * socket drives teardown in client-connection.ts. Fetch limits TCP tuning
+ * (ADR-0181 D3). See net/http-objects-stream-lifecycle for stream gaps.
  */
 import {
   Buffer,
