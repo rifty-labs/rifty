@@ -22,15 +22,26 @@ rifty 50ms readable false close code 1000
 
 The server's `handleServerFrame(0x8)` echoes its own Close as peer data
 and pushes EOF. Server socket end can destroy both halves before peer EOF.
-The client queues Close behind unread data. `server.ts` removes the channel
+A peer Close is data. Either receiver can reply later, then see EOF.
+A client timing out before a server reply passes 1006 to the server. `server.ts` removes the channel
 without waiting for a reply. Both browser clients (`BridgedWebSocket`,
 injected script) dispose of it without replying. BroadcastChannel gives no
 delivery receipt. Even two live endpoints hit this (`provenance-lie`).
 `preview-ws-bridge-termination` tracks preview faults and worker death.
 
-On 650a7269c and the generated core, a raw server that synchronously
-writes a Close in its first `data` handler for a peer Close gets a second
-Close from the synthetic echo. Real ws emits one close event.
+The synthetic echo tells the server it was answered. In the probe
+above, retain `peer` without calling `peer.destroy()`. A raw client
+that drains the server Close and never replies or ends stays open.
+Node closes it when the server's timeout expires. After server shutdown
+both programs exit normally, including with a strong reference to the
+rifty client (`readable === true`, only stdio pipes at `beforeExit`).
+
+A raw client `end()` without a Close frame signals no FIN to the server.
+The server stays pending even with no unread data. See `socket-edges.cjs`
+`server/empty` and `server/bytes` after draining (also on 650a7269c).
+On 1006 the server gets EOF and remains writable until local end,
+like Node's half-open HTTP upgrade. The bridge cannot deliver subsequent
+writes to the departed peer.
 
 The generated core's `composeIntoEnd WebSocketUpgradeSocket` calls back
 with `null` where Node stays pending. In `g-http-upgrade`, piping a frame

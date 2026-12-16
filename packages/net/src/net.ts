@@ -23,7 +23,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import { claimPort, releasePort } from './cross-realm/port-claim.ts';
-import { responseTick } from './http/client-socket.ts';
+import { loopTask, peerEOF, responseTick } from './http/client-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import {
   addrInUseError,
@@ -68,7 +68,7 @@ export class HttpFramedSocket extends Duplex {
   }
 
   override _final(cb: () => void): void {
-    responseTick(cb);
+    loopTask(cb);
   }
 
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
@@ -197,7 +197,7 @@ export class Server extends EventEmitter {
         socket.push(UTF8_ENCODER.encode(head));
         if (body.byteLength > 0) socket.push(body);
         const result = await response;
-        socket.push(null);
+        peerEOF(socket);
         return Array.isArray(result) ? framedReply(result) : result;
       };
       registerPort(resolvedPort, handler, portRegistrationOwner(this));

@@ -18,7 +18,12 @@ export const httpMatrix = {
     [
       'WebSocket closing handshake and half-close',
       '⚠️',
-      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
+      'The bridge can report 1000 without a peer reply (Node with ws reports 1006 after timeout). A raw client that reads Close and never replies stays open until the client ends it. Node closes it when the server’s timeout expires. Raw client end sends no FIN. Server socket end closes both directions, so composition can finish early. See `net/ws-bridge-close`.',
+    ],
+    [
+      'Framed net.Server disconnection',
+      '⚠️',
+      'Destroying the request does not notify the framed server. If the server destroys the socket before sending a response, the client socket reports ECONNRESET where Node signals end. See `net/http-objects-stream-lifecycle`.',
     ],
     [
       'Raw HTTP request and response socket writes',

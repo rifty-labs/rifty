@@ -51,6 +51,14 @@ socket writes and end still throw `NotImplementedError` (fetch owns the
 wire). The server request socket still cannot tear down its transport.
 See `net/ws-bridge-close` for upgrade teardown.
 
+The `socket-edges.cjs` table (Node v24.16.0) covers three additional gaps:
+- GET/POST socket `end()` from `finish` or `res.close` still throws `http.socket.end`.
+- A framed server destroying before a response causes socket `error ECONNRESET`,
+  `close` instead of socket `end`, `close` (Node reports the error on the request).
+- A client destroying its request does not notify the framed server. After
+  draining the request with a `data` or `readable` listener, Node emits `end`
+  and rifty waits indefinitely. Same on 650a7269c.
+
 ## Next
 
 Owner net; trigger: the next goal (Node's http objects as streams) or a consumer hitting a missing

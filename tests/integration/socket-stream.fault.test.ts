@@ -1,3 +1,4 @@
+import { once } from 'node:events';
 import { Socket as NodeSocket } from 'node:net';
 import { describe, expect, it } from 'vitest';
 import { Duplex, PassThrough, finished } from '../../packages/io/src/index.ts';
@@ -113,7 +114,47 @@ describe.each([
   ['client', WebSocketClientSocket],
   ['server', WebSocketUpgradeSocket],
 ] as const)('%s peer EOF', (_, Socket) => {
-  it.each([1000, 1006])('delivers pending data before end and close for %i', async (code) => {
+  it.each([false, true])(
+    'lets a deferred Close reply finish before EOF (paused %s)',
+    async (paused) => {
+      const socket = new Socket({ cid: 'peer', url: '/', protocols: [], sendBridgeFrame() {} });
+      const server = socket instanceof WebSocketUpgradeSocket;
+      if (server)
+        socket.write(
+          'HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n',
+        );
+      const events: string[] = [];
+      if (paused) socket.pause();
+      socket.on('data', (d) => {
+        const frame = d as Buffer;
+        if (frame[0] !== 0x88) {
+          events.push('message');
+          return;
+        }
+        events.push('Close');
+        setImmediate(() => {
+          const reply = Buffer.from(server ? '880203e8' : '88820000000003e8', 'hex');
+          socket.end(reply, (err) => events.push(err?.message ?? 'reply'));
+        });
+      });
+      socket.on('finish', () => events.push('finish'));
+      socket.on('end', () => events.push('end'));
+      socket.on('close', () => events.push('close'));
+      socket._receiveBridgeMessage('hi');
+      socket._receiveBridgeClose(1000);
+      socket._receiveBridgeMessage('late');
+      socket._receiveBridgeClose(1000);
+      if (paused) {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(events).toEqual([]);
+        socket.resume();
+      }
+      await once(socket, 'close');
+      expect(events).toEqual(['message', 'Close', 'reply', 'finish', 'end', 'close']);
+    },
+  );
+
+  it('drains queued bytes before EOF on 1006 without a Close frame', async () => {
     const socket = new Socket({
       cid: 'peer',
       url: '/',
@@ -121,28 +162,40 @@ describe.each([
       sendBridgeFrame() {},
     }).pause();
     const events: string[] = [];
-    socket.on('data', (d) => {
-      const frame = d as Buffer;
-      const payload =
-        frame[1]! & 0x80 ? [frame[6]! ^ frame[2]!, frame[7]! ^ frame[3]!] : frame.subarray(2);
-      events.push(Buffer.from([frame[0]!, ...payload]).toString('hex'));
-    });
+    socket.on('data', (d) => events.push((d as Buffer)[0] === 0x81 ? 'message' : 'unexpected'));
     socket.on('end', () => events.push('end'));
     socket.on('close', () => events.push('close'));
     socket._receiveBridgeMessage('hi');
-    socket._receiveBridgeClose(code);
+    socket._receiveBridgeClose(1006);
     socket._receiveBridgeMessage('late');
-    socket._receiveBridgeClose(code);
-    expect(Reflect.get(socket, 'errored')).toBeNull();
+    socket._receiveBridgeClose(1006);
     await new Promise<void>((resolve) => setImmediate(resolve));
     expect(events).toEqual([]);
+    const ended = once(socket, 'end');
     socket.resume();
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(events).toEqual(
-      code === 1000 ? ['816869', '8803e8', 'end', 'close'] : ['816869', 'end', 'close'],
-    );
+    await ended;
+    if (socket instanceof WebSocketUpgradeSocket) {
+      expect(events).toEqual(['message', 'end']);
+      socket.end();
+    }
+    await once(socket, 'close');
+    expect(events).toEqual(['message', 'end', 'close']);
   });
 });
+
+it('a client timeout after an unanswered Close ends the silent server', async () => {
+  const frames: number[] = [];
+  const client = new WebSocketClientSocket({
+    cid: 'timeout',
+    sendBridgeFrame(f) {
+      if (f.type === 'close') frames.push(f.code!);
+    },
+  });
+  client.write(Buffer.from('88820000000003e8', 'hex'));
+  client.destroy();
+  expect(frames).toEqual([1000, 1006]);
+});
+
 describe('WebSocket input retention faults', () => {
   const open = () =>
     new WebSocketUpgradeSocket({ cid: 'x', url: '/', protocols: [], sendBridgeFrame() {} });
@@ -156,9 +209,11 @@ describe('WebSocket input retention faults', () => {
     for (let i = 0; i < 130; i++) s._receiveBridgeMessage(new Uint8Array(1024).fill(i));
     expect(s._readableState.length).toBe(134160);
     s._receiveBridgeClose();
+    s.once('end', () => seen.push(-2));
     s.resume();
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    expect(seen).toEqual([...Array.from({ length: 130 }, (_, i) => i), -1]);
+    s.end();
+    await once(s, 'end');
+    expect(seen).toEqual([...Array.from({ length: 130 }, (_, i) => i), -1, -2]);
     expect(s._readableState.length).toBe(0);
     s.destroy();
   });

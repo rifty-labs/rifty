@@ -76,6 +76,12 @@ export function systemCause(err: unknown): Error | undefined {
     : undefined;
 }
 
+/** Node onStreamRead at UV_EOF. Start EOF processing even without a reader. */
+export function peerEOF(socket: Duplex): void {
+  socket.push(null);
+  socket.read(0);
+}
+
 /** A handle's completion: a later turn of the loop, after every tick queued now. */
 export function loopTask(run: () => void): void {
   setTimeout(() => deferTask(run), 0);
@@ -173,7 +179,7 @@ export class ClientSocket extends HttpSocketStream {
 
   // The socket shutdown completes after the response's close tick.
   override _final(cb: () => void): void {
-    deferTask(() => responseTick(cb));
+    loopTask(cb);
   }
 
   /** `net.Socket.destroySoon`: the writable side (the request body) ends, then the socket closes. */
@@ -197,10 +203,10 @@ export class ClientSocket extends HttpSocketStream {
    * without `allowHalfOpen`, this side ends too and the socket closes.
    */
   peerEnded(): void {
-    if (this.destroyed || !this.readable) return;
+    // After destroySoon, local shutdown completes before the peer's answering FIN.
+    if (this.destroyed || this.writableEnded || !this.readable) return;
     this.once('end', () => this.destroySoon());
-    this.push(null);
-    this.read(0);
+    peerEOF(this);
   }
 
   /**
