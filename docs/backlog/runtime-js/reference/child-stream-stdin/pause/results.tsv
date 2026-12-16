@@ -243,13 +243,13 @@ worker	open	readable	none	held	exit=0 error=NotImplementedError	held
 worker	open	readable	resume	held resume	exit=0 error=NotImplementedError	held resume
 worker	open	readable	read	held read=null	exit=0 error=NotImplementedError	held read=null
 worker	open	readable	iterate	held	exit=0 error=NotImplementedError	held
-worker	open-data	readable	none	held readable	exit=0 error=NotImplementedError	exit=0 readable
-worker	open-data	readable	resume	held resume readable	exit=0 error=NotImplementedError	exit=0 resume readable
-worker	open-data	readable	read	held read=null readable	exit=0 error=NotImplementedError	exit=0 read=null readable
+worker	open-data	readable	none	held readable	exit=0 error=NotImplementedError	held readable
+worker	open-data	readable	resume	held resume readable	exit=0 error=NotImplementedError	held resume readable
+worker	open-data	readable	read	held read=null readable	exit=0 error=NotImplementedError	held read=null readable
 worker	open-data	readable	iterate	held readable iter=616263	exit=0 error=NotImplementedError	held readable iter=616263
-worker	closed	readable	none	exit=0 readable readable	exit=0 error=NotImplementedError	exit=0 readable
-worker	closed	readable	resume	exit=0 resume readable readable	exit=0 error=NotImplementedError	exit=0 resume readable
-worker	closed	readable	read	exit=0 read=null readable readable	exit=0 error=NotImplementedError	exit=0 read=null readable
+worker	closed	readable	none	exit=0 readable readable	exit=0 error=NotImplementedError	exit=0 readable readable
+worker	closed	readable	resume	exit=0 resume readable readable	exit=0 error=NotImplementedError	exit=0 resume readable readable
+worker	closed	readable	read	exit=0 read=null readable readable	exit=0 error=NotImplementedError	exit=0 read=null readable readable
 worker	closed	readable	iterate	exit=0 readable iter=616263 readable end done close	exit=0 error=NotImplementedError	exit=0 readable iter=616263 readable end close done
 worker	open	read2	none	exit=0 read2=null pause	exit=0 error=NotImplementedError	exit=0 read2=null pause
 worker	open	read2	resume	held read2=null pause resume	exit=0 error=NotImplementedError	held read2=null pause resume

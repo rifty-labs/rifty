@@ -16,8 +16,10 @@ Every exact row on main stayed exact. Against b2bafd7f0, refusing inherited
 reads costs 11 exact same-realm rows. Three `unref` rows now match Node
 (data, empty and inherit), taking the total from 34 to 26. The installed
 handle delivers iterator bytes before EOF in ten more browser cases.
-The exact totals are unchanged. A paused data listener alone requests
-no bytes.
+On Workbench and SDK, `read()` and `read(2)` on an empty pipe now
+emit end and close as on Node. Ignored stdin also uses that pipe, where
+Node's ignored fd emits neither. Main threw on both. A paused data
+listener alone requests no bytes.
 See [shared input](../../same-realm-child-process-object-shape.md#shared-input-in-a-same-realm-child)
 for the competing readers that a single-reader comparison misses.
 

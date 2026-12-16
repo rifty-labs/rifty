@@ -9,15 +9,14 @@ cases per route.
 
 | Route | Exit or hold matches Node | Bytes and exit match | Entire cell matches |
 | --- | ---: | ---: | ---: |
-| Workbench Worker | 164/168 | 158/168 | 148/168 |
+| Workbench Worker | 167/168 | 161/168 | 154/168 |
 | Same-realm child | 159/168 | 116/168 | 83/168 |
 
-The four Worker exit differences have a writer left open after sending
-`abc`. Node waits on a pipe. The Worker exits after a pause inside data,
-or with unread buffered bytes after `readable` followed by none, resume or
-read. The latter read returned null before the bytes arrived. A listener
-that drains stdin keeps it live. The six byte differences are the immediate
-cases below.
+The one Worker exit difference has a writer left open after sending
+`abc`. Pausing in the data handler without a readable listener releases
+the Worker as on main. Node waits on a pipe. A `readable` subscription
+keeps the pipe live, including when its handler calls `read()` only once
+per event. The six byte differences are the immediate cases below.
 
 Same-realm children still read buffered bytes synchronously. All nine exit
 differences have an open writer with data. Main reported a TypeError on
@@ -62,9 +61,10 @@ commands. Test it separately with one answer, no EOF, and no second key.
 
 Linux Node 24.16.0 on a PTY exited in all nine runs (three per direct
 program, 3–6 ms after the answer). Workbench exited in all five cases on
-main and #814. The installed Duplex with a pipe threshold of 65,536 held
-all five after printing the answer. It now starts at zero as on a Node
-terminal. [Browser tests](../../../../../../tests/browser-unit/fs-stdio-fds.spec.ts)
+main and #814. Suppressing the automatic refill during a pause in a data handler
+lets all five exit. Removing that check held all five after printing
+the answer. The pipe threshold remains 65,536. Setting it to zero as for
+a terminal truncated a single-read listener at 65,536 of 65,539 bytes. [Browser tests](../../../../../../tests/browser-unit/fs-stdio-fds.spec.ts)
 cover pause on first data, readline close on line or question, and the
 question inside sh and an inherited Node child. They also check that
 destroy leaves fd 0 usable and retained chunks have independent stores.

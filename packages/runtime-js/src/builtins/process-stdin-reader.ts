@@ -252,8 +252,7 @@ export function makeStdinReader(
     pump();
   }
   function pump(turn = false): void {
-    if (flush(turn)) return;
-    if (closed || eofReceived || pulling) return;
+    if (closed || flush(turn) || eofReceived || pulling) return;
     while (handle.reading || inheritors.size > 0 || reads.length > 0) {
       // A sync child can borrow fd 0. Leave bytes there until the read turn.
       if (!turn && handle.sink && handle.reading && !reads.length) {
@@ -269,7 +268,7 @@ export function makeStdinReader(
       const bytes = input.read(Math.min(reads[0]?.length ?? MAX_PULL, MAX_PULL), false);
       if (bytes === null) break;
       if (bytes.length === 0) {
-        end();
+        end(turn);
         break;
       }
       // decodeReply gives this read a fresh store containing only the payload.
@@ -283,15 +282,15 @@ export function makeStdinReader(
     }
   }
   const push = (data: string | Uint8Array): void => {
-    if (eofReceived) return;
+    if (closed || eofReceived) return;
     pending.push(data);
     flush();
   };
-  const end = (): void => {
-    if (eofReceived) return;
+  const end = (turn = false): void => {
+    if (closed || eofReceived) return;
     eofReceived = true;
     syncKeepalive();
-    flush();
+    flush(turn);
   };
 
   Object.defineProperty(stdin, HANDLE, { value: handle });
@@ -363,6 +362,7 @@ export function makeStdinReader(
     close() {
       if (closed) throw badFd();
       closed = true;
+      handle.readStop();
       input?.close();
       port?.close();
       pending.length = 0;
@@ -401,9 +401,6 @@ export function installInputStream(
   const handle = (source as { [HANDLE]?: InputHandle } | undefined)?.[HANDLE];
   if (!source || !handle) return;
   const input = new Duplex({
-    // Terminal input can reach a Worker through inherited pipes without a TTY bit.
-    // As on Node terminals, do not refill after a prompt pauses inside data.
-    highWaterMark: 0,
     writable: false,
     read() {
       if (!handle.reading) handle.readStart();
@@ -413,15 +410,27 @@ export function installInputStream(
       done(error);
     },
   } as ConstructorParameters<typeof Duplex>[0]);
+  let delivering = false;
   handle.sink = (chunk, error) => {
     if (error) input.destroy(error);
-    else if (!input.push(chunk)) handle.readStop();
+    else if (chunk === null) {
+      input.push(null);
+      input.read(0);
+    } else {
+      delivering = true;
+      try {
+        if (!input.push(chunk)) handle.readStop();
+      } finally {
+        delivering = false;
+      }
+    }
   };
   stopStdinOnPause(
     input,
     target.nextTick,
     () => handle.reading,
     () => handle.readStop(),
+    () => delivering,
   );
   for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
     Object.defineProperty(input, key, {
@@ -440,10 +449,18 @@ export function stopStdinOnPause(
   tick: (run: () => void) => void,
   isReading: () => boolean,
   stop: () => void,
+  delivering?: () => boolean,
 ): void {
   input.on('pause', () => {
+    // Within push(), keep the outstanding read visible until the stop tick.
+    // Otherwise maybeReadMore schedules a refill behind that stop and holds a prompt.
+    const state = input._readableState;
+    const marked = delivering?.() && !state.reading;
+    if (marked) state.reading = true;
     tick(() => {
-      const state = input._readableState;
+      if (marked && !isReading()) state.reading = false;
+      // A subscription inside the handler saw reading and skipped its own read(0).
+      if (marked && input.listenerCount('readable')) return;
       if (isReading() && !state.flowing) {
         state.reading = false;
         stop();

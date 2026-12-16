@@ -21,8 +21,9 @@ ETX.
 
 Workbench still sends `stdinIsTTY: false` even for terminal commands.
 `childTerminalBootstrap` describes the output terminal. Carry input provenance
-through shell stages, redirections and inherited launches before distinguishing
-the terminal's zero read threshold from a pipe's 65,536. Preserve the
+through shell stages, redirections and inherited launches. The installed
+Duplex uses the pipe threshold and suppresses refill on a pause inside
+a data handler, even when the source is a pipe. Preserve the
 [one-answer cases](../runtime-js/reference/child-stream-stdin/pause/README.md#terminal-input)
 without enabling raw mode or watch shortcuts on a pipe.
 

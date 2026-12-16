@@ -22,8 +22,8 @@ browser-unit	data	sync	b=6162630a	b=6162630a	b=6162630a
 browser-unit	data	fs	resume b=6162630a end close	error=fs.createReadStream.fd	resume b=6162630a end close
 browser-unit	empty	data	resume end close	end	resume end close
 browser-unit	empty	readable	readable end close	error=process.stdin.readable	readable end close
-browser-unit	empty	read	b=null end close	error=process.stdin.read	b=null
-browser-unit	empty	read2	b=null end close	error=process.stdin.read	b=null
+browser-unit	empty	read	b=null end close	error=process.stdin.read	b=null end close
+browser-unit	empty	read2	b=null end close	error=process.stdin.read	b=null end close
 browser-unit	empty	iterate	end done close	error=process.stdin[Symbol.asyncIterator]	end close done
 browser-unit	empty	pipe	resume end finish close	error=process.stdin.pipe	resume end finish close
 browser-unit	empty	pipeline	resume end pause finish pipeline close	-	resume end pause finish close pipeline
@@ -64,8 +64,8 @@ browser-unit	file	sync	b=6162630a	b=6162630a	b=6162630a
 browser-unit	file	fs	resume b=6162630a end close	error=fs.createReadStream.fd	resume b=6162630a end close
 browser-unit	ignore	data	resume end exit=0,null	end exit=0,null	resume end close exit=0,null
 browser-unit	ignore	readable	readable end exit=0,null	error=process.stdin.readable exit=0,null	readable end close exit=0,null
-browser-unit	ignore	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
-browser-unit	ignore	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+browser-unit	ignore	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null end close exit=0,null
+browser-unit	ignore	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null end close exit=0,null
 browser-unit	ignore	iterate	end done exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	end close done exit=0,null
 browser-unit	ignore	pipe	resume end finish pause exit=0,null	error=process.stdin.pipe exit=0,null	resume end finish close exit=0,null
 browser-unit	ignore	pipeline	resume end pause finish pipeline exit=0,null	exit=0,null	resume end pause finish close pipeline exit=0,null
@@ -127,8 +127,8 @@ no-coi	data	sync	b=6162630a	error=fs.readSync.stdin	error=fs.readSync.stdin
 no-coi	data	fs	resume b=6162630a end close	error=fs.createReadStream.fd	resume b=6162630a end close
 no-coi	empty	data	resume end close	-	resume end close
 no-coi	empty	readable	readable end close	error=process.stdin.readable	readable end close
-no-coi	empty	read	b=null end close	error=process.stdin.read	b=null
-no-coi	empty	read2	b=null end close	error=process.stdin.read	b=null
+no-coi	empty	read	b=null end close	error=process.stdin.read	b=null end close
+no-coi	empty	read2	b=null end close	error=process.stdin.read	b=null end close
 no-coi	empty	iterate	end done close	error=process.stdin[Symbol.asyncIterator]	end close done
 no-coi	empty	pipe	resume end finish close	error=process.stdin.pipe	resume end finish close
 no-coi	empty	pipeline	resume end pause finish pipeline close	-	resume end pause finish close pipeline
@@ -169,8 +169,8 @@ no-coi	file	sync	b=6162630a	error=fs.readSync.stdin	error=fs.readSync.stdin
 no-coi	file	fs	resume b=6162630a end close	error=fs.createReadStream.fd	resume b=6162630a end close
 no-coi	ignore	data	resume end exit=0,null	end exit=0,null	resume end close exit=0,null
 no-coi	ignore	readable	readable end exit=0,null	error=process.stdin.readable exit=0,null	readable end close exit=0,null
-no-coi	ignore	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
-no-coi	ignore	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null exit=0,null
+no-coi	ignore	read	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null end close exit=0,null
+no-coi	ignore	read2	b=null exit=0,null	error=process.stdin.read exit=0,null	b=null end close exit=0,null
 no-coi	ignore	iterate	end done exit=0,null	error=process.stdin[Symbol.asyncIterator] exit=0,null	end close done exit=0,null
 no-coi	ignore	pipe	resume end finish pause exit=0,null	error=process.stdin.pipe exit=0,null	resume end finish close exit=0,null
 no-coi	ignore	pipeline	resume end pause finish pipeline exit=0,null	exit=0,null	resume end pause finish close pipeline exit=0,null
