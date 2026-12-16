@@ -16,8 +16,7 @@ export const streamsMatrix = {
       'Node runs the hooks, buffering, callbacks, error and close logic. Ordering against promise jobs can differ on the [process tick queue](./process.md). `util.inspect` omits internal state symbols. The scenario matrices and before-exit tests record these differences.',
     ],
     [
-      '`pipeline`, `finished`, `compose`',
-      '`addAbortSignal`',
+      '`pipeline`, `finished`, `compose` and `addAbortSignal`',
       '⚠️',
       'Node streams use Node’s implementations. The callback APIs require a callback. Use `node:stream/promises` for promises. [HTTP](./http.md), [process pipes](./process.md), browser gzip and crypto have their own lifecycle limits. See the consumer and stream-object matrices.',
     ],
@@ -27,8 +26,12 @@ export const streamsMatrix = {
       'Stream operators use native `AbortSignal.any` where present. On older engines a private listener forwards the abort reason and keeps the composite signal strongly reachable until abort or collection of the source. This retains memory longer and can deliver the composite abort between source listeners in registration order. No global or prototype gains `any`.',
     ],
     [
-      '`node:stream/web`, `fromWeb`',
-      '`toWeb`',
+      '`Readable.toWeb`',
+      '✅',
+      'Node’s adapter forwards bytes, backpressure and cancellation to a WHATWG readable stream.',
+    ],
+    [
+      '`node:stream/web`, `fromWeb`, `Writable.toWeb` and `Duplex.toWeb`',
       '⚠️',
       'Browser hosts expose the engine’s web streams. Node’s adapters bridge the two APIs. Chromium compression transforms require a first pull, so `Duplex.fromWeb` starts filling its readable buffer immediately. Host errors, lock release and cancellation can differ (backlog `runtime-js/web-stream-adapter-terminal-lifecycle`).',
     ],
