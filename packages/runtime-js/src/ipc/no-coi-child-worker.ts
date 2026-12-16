@@ -30,6 +30,7 @@ import {
 import { installRemoteSyncFs } from './sync-rpc-fs.ts';
 
 export interface NoCoiChildInit {
+  readonly pageHeapSizeLimit?: number;
   readonly type: 'no-coi-child-init';
   readonly transport: NoCoiChildTransport;
   readonly pid: number;
@@ -91,6 +92,7 @@ export function installNoCoiChildWorker(): void {
       );
       publishKernelEntryBootstrap(entry.bootstrap ?? null);
       const spec: KernelProcessSpec = {
+        pageHeapSizeLimit: init.pageHeapSizeLimit,
         pid: init.pid,
         ppid: init.ppid,
         argv: init.argv,

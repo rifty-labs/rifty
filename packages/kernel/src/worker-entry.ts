@@ -105,6 +105,7 @@ export type WorkerEntryDescriptor =
  * the parent's `postMessage` transfer list.
  */
 export interface WorkerSpawnSpec {
+  readonly pageHeapSizeLimit?: number;
   readonly stdinMode?: 'pull';
   readonly entry: WorkerEntryDescriptor;
   readonly argv: readonly string[];
@@ -274,6 +275,7 @@ export function awaitWorkerTermination(): never {
 function publishProcessSpec(spec: WorkerSpawnSpec): void {
   watchWorkerControlClose(spec.stdio.ipc);
   const out: KernelProcessSpec = {
+    pageHeapSizeLimit: spec.pageHeapSizeLimit,
     awaitTermination: awaitWorkerTermination,
     sealOutput: () => {
       sealWorkerOutput(spec.outputState);

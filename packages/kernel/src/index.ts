@@ -122,5 +122,6 @@ export {
   publishKernelSyncApi,
   readKernelEntryBootstrap,
   readKernelProcessSpec,
+  readPageHeapSizeLimit,
   readKernelSyncApi,
 } from './shared-globals.ts';

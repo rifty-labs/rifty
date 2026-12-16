@@ -6,6 +6,7 @@ import {
   snapshotChildEnvironment,
 } from '../builtins/child_process-worker.ts';
 import { nodeChildSpawnOptions } from '../builtins/node-entry-runtime-config.ts';
+import { engineHeapFields } from '../builtins/v8-heap-statistics.ts';
 import { resolveVmEngineName } from '../builtins/vm/engine-config.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { NO_COI_CHILD_NAME, openNoCoiChildRoute } from './no-coi-child-transport.ts';
@@ -140,6 +141,7 @@ export function spawnNoCoiChild(
               worker.postMessage(
                 {
                   type: 'no-coi-child-init',
+                  pageHeapSizeLimit: engineHeapFields().heap_size_limit,
                   transport,
                   pid: handle.pid,
                   ppid: parent.pid,

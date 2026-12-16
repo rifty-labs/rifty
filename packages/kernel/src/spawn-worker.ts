@@ -16,7 +16,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
-import { markWorkerSpawned } from './shared-globals.ts';
+import { markWorkerSpawned, readPageHeapSizeLimit } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerInitMessage,
@@ -412,6 +412,7 @@ export function spawnKernelWorker(
       ipc: ipcCh.port2,
     };
     fullSpec = {
+      pageHeapSizeLimit: readPageHeapSizeLimit(),
       entry,
       argv: spec.argv,
       env: spec.env,

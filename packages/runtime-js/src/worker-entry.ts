@@ -21,6 +21,7 @@ import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
+import { installEngineHeapStatistics } from './builtins/v8-heap-statistics.ts';
 import { resolveVmEngineName, setVmEngineOverride } from './builtins/vm/engine-config.ts';
 import { ensureVmEngineReady } from './builtins/vm/quickjs-loader.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
@@ -48,6 +49,9 @@ import { handleWorkerFsRequest, serializeRuntimeError } from './worker-fs-rpc.ts
 declare const self: DedicatedWorkerGlobalScope;
 
 const startup = runtimeWorkerOptionsFromName(self.name);
+const { pageHeapSizeLimit } = startup;
+if (pageHeapSizeLimit !== undefined)
+  installEngineHeapStatistics(() => ({ heap_size_limit: pageHeapSizeLimit }));
 const selectedVmEngine = startup.vmEngine;
 if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 

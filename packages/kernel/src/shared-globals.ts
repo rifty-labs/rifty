@@ -75,6 +75,8 @@ export interface KernelProcessStdioPorts {
  * `process.stdout` / `process.stderr` into.
  */
 export interface KernelProcessSpec {
+  /** Inherited browser page reading. Usage belongs to each realm. */
+  readonly pageHeapSizeLimit?: number;
   readonly pid: number;
   readonly ppid: number;
   readonly argv: readonly string[];
@@ -214,6 +216,17 @@ export function publishKernelProcessSpec(spec: KernelProcessSpec): void {
  */
 export function readKernelProcessSpec(): KernelProcessSpec | null {
   return asGlobal()[KERNEL_PROCESS_SPEC_KEY] ?? null;
+}
+
+/** Only the page has performance.memory. Nested Workers forward its boot snapshot. */
+export function readPageHeapSizeLimit(): number | undefined {
+  const spec = readKernelProcessSpec();
+  if (spec !== null) return spec.pageHeapSizeLimit;
+  const performance = globalThis.performance as
+    | { memory?: { jsHeapSizeLimit?: number } }
+    | undefined;
+  const limit = performance?.memory?.jsHeapSizeLimit;
+  return typeof limit === 'number' && Number.isFinite(limit) && limit > 0 ? limit : undefined;
 }
 
 /**

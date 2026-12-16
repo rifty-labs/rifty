@@ -3,11 +3,13 @@
  * reading, AGENTS §Fidelity): a host may install its engine's reading (the
  * parity harness: `node:v8`; the isolate host installs none yet); with none, Chromium's
  * `performance.memory` supplies `heap_size_limit`, `total_heap_size` and
- * `used_heap_size`. A field with no source is a getter that throws, never a
+ * `used_heap_size`. Workers inherit only the page limit.
+ * A field with no source is a getter that throws, never a
  * made-up number.
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import { readKernelProcessSpec } from '@riftydev/kernel';
 
 /** Node 24's fields, in its order. */
 export const HEAP_STATISTICS_FIELDS = [
@@ -89,9 +91,15 @@ export function heapStatisticsOf(
   return statistics;
 }
 
-export function getHeapStatistics(): Record<HeapStatisticsField, number> {
+export function engineHeapFields(): Partial<Record<HeapStatisticsField, number>> {
   const installed = (globalThis as { [SOURCE]?: EngineHeapReading | null })[SOURCE];
-  if (installed != null) return heapStatisticsOf(installed());
+  if (installed != null) return installed();
+  const limit = readKernelProcessSpec()?.pageHeapSizeLimit;
+  if (limit !== undefined) return { heap_size_limit: limit };
   const performance = globalThis.performance as { memory?: ChromiumMemory } | undefined;
-  return heapStatisticsOf(chromiumHeapFields(performance?.memory));
+  return chromiumHeapFields(performance?.memory);
+}
+
+export function getHeapStatistics(): Record<HeapStatisticsField, number> {
+  return heapStatisticsOf(engineHeapFields());
 }

@@ -1,3 +1,4 @@
+import { readPageHeapSizeLimit } from '@riftydev/kernel';
 import { type VfsStorageOptions, captureVfsStorageOptions } from '@riftydev/vfs';
 import type { VmEngineName } from '../protocol.ts';
 import { vmEngineFromWorkerName, vmEngineWorkerName } from './worker-vm-engine.ts';
@@ -35,11 +36,25 @@ export function captureRuntimeStartupOptions(
 }
 
 export function runtimeWorkerName(options: RuntimeStartupOptions): string | undefined {
-  if (options.storage === undefined) return vmEngineWorkerName(options.vmEngine);
-  return CONFIG_PREFIX + JSON.stringify({ vmEngine: options.vmEngine, storage: options.storage });
+  const pageHeapSizeLimit = readPageHeapSizeLimit();
+  if (options.storage === undefined && pageHeapSizeLimit === undefined)
+    return vmEngineWorkerName(options.vmEngine);
+  return (
+    CONFIG_PREFIX +
+    JSON.stringify({ vmEngine: options.vmEngine, storage: options.storage, pageHeapSizeLimit })
+  );
 }
 
-export function runtimeWorkerOptionsFromName(name: string): RuntimeStartupOptions {
+export function runtimeWorkerOptionsFromName(
+  name: string,
+): RuntimeStartupOptions & { readonly pageHeapSizeLimit?: number } {
   if (!name.startsWith(CONFIG_PREFIX)) return { vmEngine: vmEngineFromWorkerName(name) };
-  return captureRuntimeStartupOptions(JSON.parse(name.slice(CONFIG_PREFIX.length)));
+  const config = JSON.parse(name.slice(CONFIG_PREFIX.length));
+  const pageHeapSizeLimit: unknown = config.pageHeapSizeLimit;
+  const options = captureRuntimeStartupOptions(config);
+  return typeof pageHeapSizeLimit === 'number' &&
+    Number.isFinite(pageHeapSizeLimit) &&
+    pageHeapSizeLimit > 0
+    ? { ...options, pageHeapSizeLimit }
+    : options;
 }
