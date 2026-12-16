@@ -22,7 +22,8 @@ pause, await a microtask, push 3, await another, resume and push EOF.
 | paused-no-read | 1,2,3,end,close | 1,2,3,end | ERR_METHOD_NOT_IMPLEMENTED,close |
 | paused-read | 1,2,3,end,close | 1,2,3,end | 1,2,3,end,close |
 
-Both the in-process runner and installed kernel Worker give these results.
+The runner and installed kernel Worker give these results. Workbench and
+the no-COI SDK also give the generated-core column against live Node.
 Under R2 Node waits for the microtasks to finish before the first resume
 tick. Here the tick asks for more input before EOF. Without a read method
 that request fails. See `process/next-tick-order.test.ts` and the shared
@@ -38,7 +39,8 @@ but pipeline completion (`done`) got earlier and further from Node.
 | Event | Node 24.16.0 | main 650a7269c | Generated core |
 |---|---|---|---|
 | map m1 / m2 / done | c1 / c11 / c11 | c3 / c7 / c11 | c1 / c10 / c11 |
-| pipeline got / done | before c0 / c11 | c1 / c5 | c0 / c3 |
+| pipeline got / done (runner and kernel eval) | before c0 / c11 | c1 / c5 | c0 / c3 |
+| pipeline got / done (Workbench and SDK files) | before c0 / c11 | c1 / c4 | c0 / c2 |
 
 ### Node's rule (v24.16.0, `lib/internal/process/task_queues.js`, `src/api/callback.cc`)
 

@@ -47,6 +47,25 @@ Both builds close the child with exit 0 and empty stdout. The free timer bypasse
 the child's tracked timers. On `121a39b6d` both `globalThis.setTimeout` and
 `require('timers').setTimeout` keep the child alive and print `wasm32`.
 
+### Sequential file reads after await
+
+2026-12-16, Node v24.16.0. In-process parity runner with `stdin: []`, spawn
+`node child.cjs` with a file `f` containing `x`. Collect stdout until close.
+
+```js
+(async () => {
+  const { readFile } = require('fs/promises')
+  for (let i = 0; i < 3; i++) process.stdout.write(await readFile('f', 'utf8'))
+  process.stdout.write('done')
+})()
+```
+
+Node printed `xxxdone`. Main `650a7269c` printed nothing in five runs.
+On `23edf2d7d` four runs printed `x` and one printed `xx`. All returned 0
+with empty stderr. The child can close successfully before printing all three results.
+Putting `return` before the async call kept both rifty builds alive for
+`xxxdone` in five runs each. Node printed the same output with either form.
+
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.
