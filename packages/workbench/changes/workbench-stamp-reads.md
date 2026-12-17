@@ -1,0 +1,1 @@
+- Workbench skips install stamp reads for projects a write cannot affect. Removing or renaming a tracked file or symlink no longer scans the whole path index.

@@ -1,12 +1,15 @@
 import { NotImplementedError } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import { LinkResolvingFsSync, MemoryFsSync, linkView } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HostCommitRequest } from '../glue/owner-vfs-protocol.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
-import { createOwnerVfsAuthority } from './owner-vfs-authority.ts';
+import {
+  createOwnerVfsAuthority,
+  createOwnerVfsAuthorityComposition,
+} from './owner-vfs-authority.ts';
 
 const root = '/p';
 const enc = new TextEncoder();
@@ -68,6 +71,36 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     expect(
       authority.versionOf(`${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo/package.json`),
     ).not.toBeNull();
+  });
+
+  it('unlinks only the directory link and preserves target versions without scanning the index', () => {
+    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(installed());
+    const cursor = appliedMutations.openCursor();
+    const link = `${root}/node_modules/foo`;
+    const target = `${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo`;
+    const file = `${target}/package.json`;
+    const versions = [authority.versionOf(target), authority.versionOf(file)];
+    expect(versions).not.toContain(null);
+
+    // Observe the real path index only during each synchronous removal.
+    const scans = (path: string) => {
+      const keys = vi.spyOn(Map.prototype, 'keys');
+      try {
+        authority.rmSync(path, { recursive: true });
+        return keys.mock.contexts.filter((map) => map instanceof Map && map.has(target)).length;
+      } finally {
+        keys.mockRestore();
+      }
+    };
+    expect(scans(link)).toBe(0);
+    expect(authority.versionOf(link)).toBeNull();
+    expect([authority.versionOf(target), authority.versionOf(file)]).toEqual(versions);
+    expect(cursor.peek()).toMatchObject([
+      { paths: [link], mutations: [{ kind: 'remove', path: link, recursive: false }] },
+    ]);
+    cursor.close();
+    expect(scans(file)).toBe(0);
+    expect(authority.versionOf(file)).toBeNull();
   });
 
   it('copies a tree like Node cpSync: links as links, directories and files with their modes', () => {

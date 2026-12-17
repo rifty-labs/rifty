@@ -390,33 +390,22 @@ export function discoverPackageMutationTransitions(
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
   }
-  // Only roots whose impact is non-'none' can produce a transition (known or invalid).
-  const relevantRoots = new Set<string>();
+  const invalidRoots: string[] = [];
   for (const root of candidateRoots) {
-    if (classifyVfsMutationIntentsPackageImpact(intents, root) !== 'none') {
-      relevantRoots.add(root);
+    // Neither a known project nor an invalid claim can transition on an unrelated write.
+    if (classifyVfsMutationIntentsPackageImpact(intents, root) === 'none') {
+      projects.delete(root);
+      continue;
     }
-  }
-  const physicalRoots = physicalStampRoots(fs, relevantRoots);
-  const invalidRoots = new Set<string>();
-  for (const root of relevantRoots) {
     const stamped = stampedProjectAt(fs, root);
     if (stamped) projects.set(root, stamped);
-    else if (physicalRoots.has(root)) {
+    else if (fs.existsSync(installStampPath(root))) {
       projects.delete(root);
-      invalidRoots.add(root);
+      invalidRoots.push(root);
     }
   }
   const transitions = packageMutationTransitionsForProjects(intents, [...projects.values()]);
-  const transitionedRoots = new Set(transitions.map(transitionRoot));
-  for (const root of invalidRoots) {
-    if (
-      !transitionedRoots.has(root) &&
-      classifyVfsMutationIntentsPackageImpact(intents, root) !== 'none'
-    ) {
-      transitions.push({ mode: 'revoke', root });
-    }
-  }
+  for (const root of invalidRoots) transitions.push({ mode: 'revoke', root });
   return sortTransitions(transitions);
 }
 
