@@ -30,6 +30,8 @@ own by import side effect. What a worker carried could be read nowhere.
 5. A host that names no list keeps everything: `.`, `./loader`, `./install-process` and
    `./builtins/node-entry` register all at load and again in their factories, as a bundler may drop
    the load-time call. `./internal` registers nothing now: it is the repo's own seam.
+   Only `./install-process` adds the QuickJS loader: the isolate guest takes the others, and the
+   engine it cannot run would ship in it.
    `check:arch` (`worker-entry-lists-its-builtins`) keeps worker code off the registering entries.
 6. The order of a list is `module.builtinModules`' order. A group may hold a place in it for
    another's name (`child_process: undefined` in base).

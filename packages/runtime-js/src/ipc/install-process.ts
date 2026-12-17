@@ -10,6 +10,8 @@
  */
 import { setKernelPreEntryHook } from '@riftydev/kernel';
 import { ensureRuntimeJsBuiltinsRegistered } from '../builtins/index.ts';
+import { ensureVmEngineReady } from '../builtins/vm/quickjs-loader.ts';
+import { groupHooks } from '../internal/group-hooks.ts';
 import { installNodeRuntime as install } from './node-runtime.ts';
 
 /** Host bootstrap key for the QuickJS asset consumed by this pre-entry installer. */
@@ -21,6 +23,7 @@ export function installNodeRuntime(
   ...args: Parameters<typeof install>
 ): ReturnType<typeof install> {
   ensureRuntimeJsBuiltinsRegistered();
+  groupHooks.loadQuickjs = ensureVmEngineReady;
   return install(...args);
 }
 

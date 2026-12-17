@@ -11,12 +11,12 @@
  *
  * The registry itself is `@riftydev/io/builtin-registry.ts` (ADR-0035).
  */
-import { registerBuiltins } from '@riftydev/io';
+import { type BuiltinGroup, registerBuiltins } from '@riftydev/io';
 import { baseBuiltins } from './groups/base.ts';
 import { childProcessBuiltins } from './groups/child-process.ts';
-import { vmBuiltins } from './groups/vm.ts';
 import { wasiBuiltins } from './groups/wasi.ts';
 import { workerThreadsBuiltins } from './groups/worker-threads.ts';
+import vm from './vm/index.ts';
 
 export {
   isBuiltinSpecifier,
@@ -26,6 +26,9 @@ export {
   type BuiltinFactory,
 } from '@riftydev/io';
 export { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
+
+/** `groups/vm.ts` without the QuickJS loader: `./install-process` adds it, an isolate guest has none. */
+const vmBuiltins: BuiltinGroup = { builtins: { vm: () => vm } };
 
 /** The public factories call it too: a bundler may drop this module's load, never a call it needs. */
 export function ensureRuntimeJsBuiltinsRegistered(): void {
