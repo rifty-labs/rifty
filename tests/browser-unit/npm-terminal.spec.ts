@@ -59,6 +59,21 @@ test('Workbench terminal and nested scripts use the mounted npm and npx', async 
     expect(probe.exit, probe.out).toBe(0);
     expect(probe.out).toContain('11.21.3\n11.21.3');
     expect(requests).toBe(1);
+
+    // SQLite and fs name the same file under /usr/local, whose parents come from the image.
+    await page.evaluate(async (url) => {
+      const f = await import(/* @vite-ignore */ url);
+      await f.writeProjectText(
+        '/scratch/db.cjs',
+        `const { DatabaseSync } = require('node:sqlite');
+const db = new DatabaseSync('/usr/local/lib/app.db');
+if (process.argv[2]) db.exec('create table t(x); insert into t values(42)');
+console.log(db.prepare('select x from t').get().x, require('node:fs').statSync('/usr/local/lib/app.db').size);
+db.close();`,
+      );
+    }, sealedWorkbenchFixtureUrl);
+    for (const line of ['node db.cjs create', 'node db.cjs'])
+      expect(await execLine(page, line)).toEqual({ exit: 0, out: '42 8192\n' });
   } finally {
     await closeOwner(page);
   }
