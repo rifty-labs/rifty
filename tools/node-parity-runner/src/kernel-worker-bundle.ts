@@ -55,7 +55,7 @@ const BUNDLE_BANNER = [
 const LOCATION_BOUND: Readonly<Record<string, string>> = {
   // emscripten glue: `new URL('emscripten-module.wasm', import.meta.url)` — the wasm beside it.
   'pkg:@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.mjs': 'import.meta.url',
-  // `createRequire(import.meta.url).resolve('sql.js/dist/…')` from packages/net (Node branch).
+  // `createRequire(import.meta.url).resolve('@riftydev/net/sql.wasm')` from packages/net (Node branch).
   'packages/net/src/sqlite/engine.ts': 'import.meta.url',
   // CommonJS glue: `typeof __filename`, `__dirname + '/'` locate sql-wasm.wasm.
   'pkg:sql.js/dist/sql-wasm.js': '__dirname/__filename',

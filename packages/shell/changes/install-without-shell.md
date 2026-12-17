@@ -1,0 +1,1 @@
+- `shellCommandExitCode`, `ProcessExit` and `ProcessExitSignal` are re-exported from `@riftydev/io`; same names, same behavior.

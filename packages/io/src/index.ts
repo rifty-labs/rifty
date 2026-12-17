@@ -13,6 +13,7 @@
  *   - Preview-protocol addressing primitives (`PREVIEW_PREFIX_RE`,
  *     `PREVIEW_LOCAL_HOST`, `synthesizePreviewUrl`, `parsePreviewPath`) —
  *     see ADR-0036.
+ *   - `ProcessExit` and its numeric shell status (`shellCommandExitCode`).
  *
  * Higher layers re-export these through their Node-shape adapters (e.g.
  * `runtime-js/src/builtins/{events,buffer,stream}.ts`).
@@ -137,6 +138,7 @@ export {
   synthesizePreviewUrl,
   parsePreviewPath,
 } from './preview-protocol.ts';
+export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
 export { HOST_BROADCAST_CHANNEL, openHostBroadcastChannel } from './host-broadcast-channel.ts';
 export {
   inheritPageHeapSizeLimit,

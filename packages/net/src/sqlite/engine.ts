@@ -16,9 +16,7 @@
  * {@link setSqliteEngineSyncProvider} seam lets a host realm hand bytes lazily
  * so the builtin factory can self-initialize on first `require('node:sqlite')`.
  *
- * Engine choice (sql.js, in-memory) and deferral of OPFS persistence are
- * ratified in ADR-0065. Owns only the engine handle, NOT any `DatabaseSync`
- * surface — facade and builtin registration live on top.
+ * ADR-0615 pairs the existing sql.js glue with our VFS-capable binary.
  */
 import initSqlJs from 'sql.js';
 import type { SqlJsConfig, SqlJsStatic } from 'sql.js';
@@ -64,8 +62,8 @@ const nodeGetBuiltinModule: GetBuiltinModule | undefined = (() => {
  * `import.meta.resolve` URL for the glue to `fetch` (bundled worker realms
  * should pass `wasmBinary`/`locateFile` explicitly instead).
  */
-function defaultLocateFile(file: string): string {
-  const spec = `sql.js/dist/${file}`;
+function defaultLocateFile(): string {
+  const spec = '@riftydev/net/sql.wasm';
   if (nodeGetBuiltinModule) {
     const { createRequire } = nodeGetBuiltinModule('node:module');
     return createRequire(import.meta.url).resolve(spec);

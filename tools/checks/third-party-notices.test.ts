@@ -573,6 +573,19 @@ describe('review 4', () => {
 });
 
 describe('repo manifest', () => {
+  it('preserves the musl math notices in the SQLite asset attribution', () => {
+    const { entries, violations } = collect(process.cwd(), 'packages/net', undefined, {
+      'vendor/sql-wasm.wasm': ['packages/net/vendor/sql-wasm.wasm'],
+    });
+    expect(violations).toEqual([]);
+    const text = render('@riftydev/net', entries);
+    expect(text).toContain('Developed at SunSoft');
+    expect(text).toContain('Developed at SunPro');
+    expect(text).toContain('Copyright 2004 Sun Microsystems');
+    expect(text.match(/provided that this notice/gu)).toHaveLength(3);
+    expect(text).toContain('SunPro AND LicenseRef-Sun-2004');
+  });
+
   it("non-npm upstream: Node's url-legacy record yields node@v24.16.0 with Node's LICENSE", () => {
     const real = JSON.parse(readFileSync('tools/publishing/third-party-manifest.json', 'utf8'));
     const { entries, violations } = collect(process.cwd(), 'packages/runtime-js', real, {

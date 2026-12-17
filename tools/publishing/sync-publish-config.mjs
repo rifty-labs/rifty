@@ -85,6 +85,9 @@ const SPEC = {
   },
   '@riftydev/net': {
     dir: 'packages/net',
+    dropExports: ['./sql.wasm'], // static asset, excluded from tsup entries
+    assetExports: { './sql.wasm': './vendor/sql-wasm.wasm' },
+    extraFiles: ['vendor'],
     sideEffects: ['./dist/register-builtins.js', './dist/sqlite/register-builtins.js'],
     keywords: ['http', 'net', 'websocket', 'sqlite'],
   },

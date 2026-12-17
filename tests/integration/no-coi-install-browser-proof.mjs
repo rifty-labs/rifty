@@ -12,6 +12,7 @@ export async function provePackedInstallLoading(root, report) {
   await withClientServer(root, async (browser, base) => {
     const host = report.rows.find((row) => row.name === 'toolchainHost').entry;
     await provePendingImport(browser, base, host, worker);
+    await proveShellLoadsOnCommand(browser, base, host, worker);
     for (const operation of ['install', 'restore'])
       for (const fault of [false, true]) {
         const context = await browser.newContext();
@@ -122,6 +123,67 @@ export async function provePackedInstallLoading(root, report) {
         }
       }
   });
+}
+
+/** install and runBin fetch neither shell nor git; the first command fetches them and runs. */
+async function proveShellLoadsOnCommand(browser, base, host, worker) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const requests = [];
+    page.on('request', (request) => requests.push(new URL(request.url()).pathname));
+    const shellRequests = () => requests.filter((path) => worker.shell.includes(path));
+    await page.goto(base);
+    const bin = await page.evaluate(
+      async ({ host, worker, registryUrl }) => {
+        const { spawnToolchainRuntime } = await import(host);
+        const runtime = spawnToolchainRuntime({ workerUrl: worker });
+        globalThis.shellProof = { runtime };
+        await runtime.toolchainReady;
+        await runtime.fs.writeFile(
+          '/workspace/package.json',
+          '{"name":"lazy-shell-probe","version":"1.0.0"}',
+        );
+        await runtime.toolchain.install({ cwd: '/workspace', registryUrl });
+        const binPath = '/workspace/node_modules/.bin/probe';
+        await runtime.fs.writeFile('/workspace/bin.js', 'process.exitCode = 7;');
+        await runtime.fs.writeFile(binPath, "import('../../bin.js')");
+        return await runtime.toolchain.runBin({ cwd: '/workspace', binPath, args: [] });
+      },
+      { host, worker: worker.entry, registryUrl: `${base}/registry` },
+    );
+    assert.equal(bin.exitCode, 7);
+    assert.deepEqual(shellRequests(), [], 'boot, install or runBin fetched the shell or git');
+    const runs = await page.evaluate(async () => {
+      const { runtime } = globalThis.shellProof;
+      const results = [];
+      for (const command of ['echo one && git init && git status --porcelain', 'no-such-program']) {
+        let output = '';
+        const { result } = runtime.command(
+          { project: { root: '/workspace' }, command, cwd: '/workspace', env: {} },
+          {
+            started() {},
+            output(chunk) {
+              output += chunk;
+            },
+          },
+        );
+        const { status, exitCode } = await result;
+        results.push({ status, exitCode, output });
+      }
+      runtime.dispose();
+      return results;
+    });
+    assert(shellRequests().length > 0, 'the first command fetched no shell');
+    assert.equal(runs[0].exitCode, 0, runs[0].output);
+    assert.match(runs[0].output, /^one\nInitialized empty Git repository\n/u);
+    assert.match(runs[0].output, /^\?\? package\.json$/mu);
+    assert.equal(runs[1].status, 'exited');
+    assert.equal(runs[1].exitCode, 127);
+    assert.match(runs[1].output, /no-such-program: command not found/u);
+  } finally {
+    await context.close();
+  }
 }
 
 async function provePendingImport(browser, base, host, worker) {

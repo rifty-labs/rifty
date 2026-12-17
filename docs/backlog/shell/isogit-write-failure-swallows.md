@@ -22,7 +22,7 @@ undefined)`, restore/reset unlink `.catch(() => undefined)`, clone-cleanup
 (EDQUOT/EIO with no prior read failure) vanishes; the inventory must include
 them. Axis: quota-perm-fail → torn-state at the same VFS→isomorphic-git
 boundary, write direction (the read direction — including the clone
-gitdir-existence probe — is closed by ADR-0357). Reachable: OPFS quota
+gitdir-existence probe — has ADR-0357 coverage, with the reset exception below). Reachable: OPFS quota
 exhaustion mid-checkout/clone. Same axis, attribution direction: a write
 ISSUED inside an abandoned parallel branch (Promise.all sibling of a failed
 read) that reaches the fs AFTER its operation window settled cannot be
@@ -34,3 +34,14 @@ belongs to this inventory. Needs its own fault inventory (which write
 verbs can lie to which facade ops) before a mechanism — likely the same
 carrier latching write rejections that isomorphic-git converts into
 "success".
+
+## Reset removal (PR #854, 2026-12-17)
+
+The facade also swallows a **read** failure inside an index mutation.
+On fe4c5439d, Node 24.16.0, Memory VFS via `makeGit`: commit `a`, stage
+`extra`, inject EIO once at the second `lstat('/r/.git/index')` during
+`reset({ mode: 'mixed', target: 'HEAD' })`. Reset resolved and `listFiles()`
+returned `['a', 'extra']`. Shell `git reset --mixed HEAD` calls this path.
+`resetIndexTo` catches every `git.remove` rejection. ADR-0357 covers
+`readFile` and `readdir`, not this index probe. Include it in the shell Git
+fault inventory above (quota-perm-fail → provenance-lie).

@@ -22,7 +22,7 @@ function recordings() {
   return responses;
 }
 
-async function setup(page: Page, dir: string) {
+export async function setup(page: Page, dir: string) {
   const files = new Map<string, Buffer>();
   const exec: string[] = [];
   const root = join(dir, 'package');

@@ -53,16 +53,18 @@ export function readResolvedModule(
   const scope = findScope(filePath);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
-  while (
-    twinHook &&
-    owner &&
-    owner.dir !== '/' &&
-    owner.pkg.name === undefined &&
-    (owner.pkg.type === 'module' || owner.pkg.type === 'commonjs')
-  ) {
+  let target: string | undefined;
+  while (!redirected && owner && twinHook?.matches(filePath, owner.pkg.name)) {
+    if (
+      owner.dir === '/' ||
+      owner.pkg.name !== undefined ||
+      (owner.pkg.type !== 'module' && owner.pkg.type !== 'commonjs')
+    ) {
+      target = twinHook.redirect(filePath, owner, bytes);
+      break;
+    }
     owner = findScope(owner.dir);
   }
-  const target = redirected ? undefined : twinHook?.redirect(filePath, owner);
   if (target !== undefined) {
     return readResolvedModule(vfs, target, findScope, twinHook, true);
   }
