@@ -445,12 +445,12 @@ it.each(
     });
     let close = open();
     full = true;
-    await expect(load()).rejects.toThrow(/twin cache .*persistence failed/);
+    await expect(load()).rejects.toThrow(/^twin cache persistence failed$/);
     if (mode === 'reopen') {
       await close();
       close = open();
     }
-    await expect(load()).rejects.toThrow(/twin cache .*persistence failed/);
+    await expect(load()).rejects.toThrow(/^twin cache persistence failed$/);
     expect(hits).toEqual([]);
     await fs.syncFile(`${tree}/data.db`);
     expect(fs.isPersistenceClean(`${tree}/node_modules`)).toBe(true);
@@ -459,9 +459,15 @@ it.each(
     full = false;
     const guest = new ProjectTerminalFsSync(fs, createGuestLayout('/home/project', tree));
     guest.writeFileSync('/tmp/guest-data', new Uint8Array([42]));
-    await fs.flush();
+    const report = await fs.flush();
+    const failedDir = report.failures[0]?.path;
+    expect(report.total).toBe(1);
+    expect(report.anyFailure?.((path) => path !== failedDir)).toBe(false);
+    await guest.syncFile('/tmp/guest-data');
+    expect(fs.isPersistenceClean(`${root}/guest/tmp`)).toBe(true);
     batches.length = 0;
     const path = await load();
+    expect(dirname(path)).toBe(failedDir);
     await guest.syncFile('/tmp/guest-data');
     expect(guest.readFileBytesSync('/tmp/guest-data')).toEqual(new Uint8Array([42]));
     expect((await fs.flush()).total).toBe(0);
