@@ -100,6 +100,10 @@ function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
  * guest path, so a link may cross mounts).
  */
 export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
+  // The guest cannot remove a mount point. Its backing directory lives outside
+  // the project tree and outlasts this view, unlike a colliding project entry.
+  private readonly ensuredPrivateMounts = new Set<string>();
+
   constructor(
     private readonly inner: FsSync,
     private layout: GuestLayout,
@@ -126,9 +130,11 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     }
     if (resolved.kind === 'mount' && resolved.mount.area !== 'project') {
       assertNoCollision(this.layout, this.inner, resolved.mount);
-      // A project-owned mount exists from its first use (no publication at open).
-      if (lstatOrNull(this.inner, resolved.mount.owner) === null) {
-        this.inner.mkdirSync(resolved.mount.owner, { recursive: true });
+      const root = resolved.mount.owner;
+      if (!this.ensuredPrivateMounts.has(root)) {
+        const existing = lstatOrNull(this.inner, root);
+        if (existing === null) this.inner.mkdirSync(root, { recursive: true });
+        if (existing === null || existing.isDirectory) this.ensuredPrivateMounts.add(root);
       }
     }
     return resolved;
