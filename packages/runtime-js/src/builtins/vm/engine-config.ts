@@ -11,7 +11,7 @@
  */
 
 import { isSandboxToolchainRealm } from '../../internal/sandbox-toolchain-realm.ts';
-import { quickjsEngine } from './quickjs-engine.ts';
+import { quickjsEngine } from './quickjs-realm.ts';
 import { rewriteEngine } from './rewrite-engine.ts';
 import type { VmEngine } from './types.ts';
 

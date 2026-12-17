@@ -6,6 +6,7 @@ import {
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { getKernelDispatcher } from '@riftydev/kernel';
+import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { syncMirror } from '@riftydev/vfs';
 import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import {
@@ -57,7 +58,10 @@ import {
 } from './playground-project-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
-import { createWorkbenchOwnerChildVfsMutationGuard } from './workbench-owner-child-vfs.ts';
+import {
+  createWorkbenchOwnerChildVfsMutationGuard,
+  installProjectTwins,
+} from './workbench-owner-child-vfs.ts';
 import {
   type WorkbenchOwnerProjectRuntime,
   type WorkbenchOwnerProjectRuntimeOutput,
@@ -333,6 +337,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   );
   let projectOpenOperation: string | undefined;
   const packageState = createOwnerPackageState({
+    captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,
     fsSync: followingOwnerAuthority(authority, ownerLinks),
     installStampClaims,
@@ -438,9 +443,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
-  installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
-    packageState.reserveChildAdmission(root),
+  getKernelDispatcher().register(
+    'twin.catalogue',
+    async () => (await loadTwinDelivery()).BROWSER_TWINS,
   );
+  installInheritedNodeSpawn(getKernelDispatcher(), packageState.reserveChildAdmission);
   const childGuard = createWorkbenchOwnerChildVfsMutationGuard({
     activeProject: () =>
       activeProjectRoot === null || activeProjectVfs === null
@@ -458,7 +465,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       config.deployment.workers.node,
       nodeWorkerRuntimeEnv,
       () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
-      (root) => packageState.reserveChildAdmission(root),
+      packageState.reserveChildAdmission,
     ),
   });
 
@@ -600,16 +607,14 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         }
       }
       activeProjectVfs = projectVfs;
+      const closeTwins = installProjectTwins(
+        getKernelDispatcher(),
+        projectRoot,
+        authority,
+        acquisition,
+      );
       return Object.freeze({
-        ...(playgroundTools === undefined
-          ? {}
-          : {
-              playgroundTools: Object.freeze({
-                initialScmSnapshot: playgroundTools.initialScmSnapshot,
-                handle: (frame: Parameters<typeof playgroundTools.handle>[0]) =>
-                  playgroundTools.handle(frame),
-              }),
-            }),
+        playgroundTools,
         handleFrame(message: Parameters<WorkbenchOwnerProjectRuntime['handleFrame']>[0]) {
           return message.type === 'vfs'
             ? projectVfs.handleFrame(message.frame)
@@ -617,6 +622,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         },
         async close() {
           const failures: unknown[] = [];
+          await closeTwins();
           if (playgroundTools !== undefined) {
             try {
               await playgroundTools.close();

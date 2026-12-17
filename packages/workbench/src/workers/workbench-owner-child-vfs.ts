@@ -1,9 +1,21 @@
-import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
-import { guestPrivateRoot } from './guest-layout.ts';
+import type { SyncRpcDispatcher } from '@riftydev/kernel';
+import type { Fetcher } from '@riftydev/npm-client';
+import { type TwinDelivery, loadTwinDelivery } from '@riftydev/npm-client/internal';
+import {
+  VfsError,
+  type VfsMutationGuard,
+  type VfsMutationIntent,
+  dirname,
+  normalizePath,
+} from '@riftydev/vfs';
+import { reportHasFailure } from '../glue/install-stamp.ts';
+import { twinRegistry } from '../glue/registry-fetch.ts';
+import type { NormalizedWorkbenchPackageAcquisition } from '../workbench/internal/workbench-package-acquisition.ts';
+import { TWIN_PREFIX, contains, guestPrivateRoot } from './guest-layout.ts';
+import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
-const within = (root: string, path: string): boolean =>
-  path === root || path.startsWith(`${root}/`);
+const twinPrefix = (root: string) => normalizePath(`${dirname(root)}/${TWIN_PREFIX}`);
 
 /**
  * The project-publication intent for one child intent, or `null` when it writes
@@ -11,9 +23,20 @@ const within = (root: string, path: string): boolean =>
  * owner authority, never published as project files).
  */
 function projectIntent(privateRoot: string, intent: VfsMutationIntent): VfsMutationIntent | null {
-  if ('path' in intent) return within(privateRoot, intent.path) ? null : intent;
-  if (within(privateRoot, intent.targetPath)) return null;
-  return intent.kind === 'copy' && within(privateRoot, intent.sourcePath)
+  const cache = twinPrefix(privateRoot);
+  const check = (raw: string, destructive: boolean) => {
+    const path = normalizePath(raw);
+    if (path.startsWith(cache) || (destructive && contains(path, cache)))
+      throw new VfsError('EROFS', '/.rifty/twins');
+  };
+  if ('path' in intent) {
+    check(intent.path, intent.kind === 'rm' || intent.kind === 'replace');
+    return contains(privateRoot, intent.path) ? null : intent;
+  }
+  check(intent.targetPath, true);
+  if (intent.kind === 'rename') check(intent.sourcePath, true);
+  if (contains(privateRoot, intent.targetPath)) return null;
+  return intent.kind === 'copy' && contains(privateRoot, intent.sourcePath)
     ? { kind: 'write', path: intent.targetPath }
     : intent;
 }
@@ -61,5 +84,42 @@ export function createWorkbenchOwnerChildVfsMutationGuard(options: {
       }
       return result;
     })();
+  };
+}
+
+// Private writes have no project publication. The dispatcher admits requests only
+// while this project is open, including when the next project reuses its path.
+export function installProjectTwins(
+  dispatcher: SyncRpcDispatcher,
+  projectRoot: string,
+  authority: OwnerVfsAuthority,
+  acquisition: NormalizedWorkbenchPackageAcquisition,
+  fetcher?: Fetcher,
+) {
+  let delivery: Promise<TwinDelivery> | undefined;
+  dispatcher.register('twin.ensure', async (request) => {
+    if (acquisition.mode !== 'registry' || !acquisition.registryOrigin)
+      throw Error('no connected HTTP registry');
+    const { registryOrigin, registryUrl } = acquisition;
+    delivery ??= loadTwinDelivery().then(({ createTwinDelivery }) =>
+      createTwinDelivery({
+        fs: authority,
+        cachePrefix: twinPrefix(projectRoot),
+        flush: async (dir) => {
+          const report = await authority.flush();
+          return !report || !reportHasFailure(report, (path) => contains(dir, path));
+        },
+        registry: twinRegistry(registryOrigin, registryUrl, fetcher),
+        registryKey: JSON.stringify([registryOrigin, registryUrl]),
+      }),
+    );
+    return (await delivery).ensure(request);
+  });
+  return async () => {
+    dispatcher.unregister('twin.ensure');
+    await delivery?.then(
+      (session) => session.close(),
+      () => {},
+    );
   };
 }

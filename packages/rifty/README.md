@@ -224,7 +224,7 @@ Only valid lock facts grant adapters; missing/corrupt dependencies or adapter
 bytes fail at actual use. Explicit install/apply is optional recovery after
 interruption, never an admission requirement or automatic retry.
 
-Update SDK and copied Worker together (protocol v6). Older Workers reject during
+Update SDK and copied Worker together (protocol v9). Older Workers reject during
 handshake. Errors retain ordinary Error receipts; `sandboxErrorKind(error)` from
 the SDK root discriminates known outcomes across Worker/package boundaries.
 Unknown failures return undefined; preserve their original name/message/cause.
@@ -274,7 +274,49 @@ means no flush-count event; failures never synthesize completion. These are sepa
 operation counts, not a percentage of the whole opening. Dispose/restart cancels
 old requests; their late frames cannot update the replacement operation.
 
-### Registry connection for shell installs
+### Original npm and npx (provisional, no COI)
+
+For a **new sandbox**, serve the matching Workbench `dist/assets/npm-11.21.3.bin`
+unchanged on the page origin as `application/octet-stream`. The file is already
+gzip-compressed. Omit HTTP `Content-Encoding` so the browser delivers those gzip bytes.
+Use matching SDK and Worker assets.
+
+```ts
+const sandbox = await createSandbox({
+  requireCrossOriginIsolation: false,
+  serviceWorkerUrl: '/sw.js',
+  storage: { namespace: 'new-app', persistence: 'required' },
+  toolchain: {
+    workerUrl: '/assets/no-coi-toolchain-worker.js',
+    npmImageUrl: '/assets/npm-11.21.3.bin',
+    registryUrl: '/npm-registry',
+    registryOrigin, // public upstream origin served by the proxy
+  },
+})
+await sandbox.fs.writeFile('/app/package.json', '{"name":"app","private":true}')
+const app = sandbox.project({ root: '/app' })
+const result = await app.run('npm install express').completion
+```
+
+The first project command in each Worker loads and verifies the image (~3 MB transfer,
+12 MB decoded). Missing, corrupt or cancelled loads report an error without running
+the command. The next command can try again. Omit `npmImageUrl` to keep the default
+commands and fetch no image. The login environment sets `npm_config_registry` to
+the upstream origin (or the registry URL without mapping). Without a registry the
+login default is npm's offline mode. Loopback addresses belong to the guest.
+For a proxy on localhost, set `registryOrigin` to the public upstream origin. Explicit `env` replaces the login environment,
+including PATH. Normal npm configuration applies. These defaults do not restrict network access.
+
+`/usr/local/bin/npm` and `npx` link to the unmodified CLI. npm's files and links are
+read-only. Global installs share the sandbox's writable prefix. Lifecycle scripts run
+with guest permissions. Use the controlling Service Worker for child processes.
+The built-in client's native package substitutions do not apply.
+
+Use separate storage for client installations and snapshots. Original npm mode
+rejects `toolchain.install` (npm-client). Before mounting, the Worker refuses a
+sandbox with any client install stamp because `npm ci` could partially erase a protected tree.
+
+### Registry connection for default shell installs
 
 Set `toolchain.registryOrigin` beside `registryUrl` to route guest
 HTTP(S) requests for one public origin through that base, resolved on the page.
@@ -343,9 +385,8 @@ cwd and readonly paths resolve from root; absolute paths retain their VFS
 meaning. Root is a path origin, not a filesystem jail. Optional allowedCommands
 permits only exact names at Shell dispatch, including nested npm scripts.
 Background jobs are rejected before launch. Policy covers ordinary Node and
-installed-tool writes, not hostile JS. `npm install`/`add` inside `run` throws
-`NotImplementedError('sandbox.project.npm-install')`: install through
-`toolchain.install`; `npm run` reuses the installed tree.
+installed-tool writes, not hostile JS. By default, `npm install` uses the connected
+client registry described above. With `npmImageUrl`, npm and npx run from PATH.
 
 Completion reports exited/cancelled/failed, captured stdout/stderr, exitCode
 (null when unavailable), effects and Worker state. Output subscriptions do not

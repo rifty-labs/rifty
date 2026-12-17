@@ -13,10 +13,12 @@
  *   FULLY cleared on ANY invalidate, NEVER caching not-found or the
  *   ERR_PACKAGE_PATH_NOT_EXPORTED throw.
  */
+import type { FsSync } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { ModuleLoadError } from './errors.ts';
 import { createModuleLoader } from './loader.ts';
+import { createResolver } from './resolver.ts';
 
 /**
  * Wrap a `MemoryFsSync` and count `readFileBytesSync` + `statSyncOrNull` calls
@@ -274,5 +276,85 @@ describe('resolver resolution cache (#15, Q-2026-06-06-321)', () => {
     expect(() =>
       loader.resolver.resolve('pkg/secret', { fromFile: '/app/entry.js', esm: false }),
     ).toThrow(/not defined by 'exports'/);
+  });
+});
+
+function countAllFsCalls(backing: MemoryFsSync): { fs: FsSync; calls: string[] } {
+  const calls: string[] = [];
+  const fs = new Proxy(backing, {
+    get(target, prop, receiver) {
+      const value = Reflect.get(target, prop, receiver);
+      if (typeof value !== 'function') return value;
+      return (...args: unknown[]) => {
+        calls.push(`${String(prop)}(${String(args[0] ?? '')})`);
+        return Reflect.apply(value, target, args);
+      };
+    },
+  });
+  return { fs, calls };
+}
+
+describe('resolver builtin resolution makes zero VFS calls', () => {
+  it.each([
+    ['ESM', true],
+    ['CJS', false],
+  ])('resolving prefixed, bare, and unknown builtins makes zero VFS calls in %s', (_, esm) => {
+    const backing = new MemoryFsSync();
+    backing.loadFixture({ '/app/entry.mjs': 'export const ok = 1;\n' });
+    const { fs, calls } = countAllFsCalls(backing);
+    const resolver = createResolver(fs);
+
+    for (const specifier of ['node:path', 'node:fs', 'node:url', 'path', 'fs', 'util']) {
+      const resolved = resolver.resolve(specifier, { fromFile: '/app/entry.mjs', esm });
+      expect(resolved.kind).toBe('builtin');
+      expect(resolved.id).toBe(specifier.startsWith('node:') ? specifier : `node:${specifier}`);
+    }
+    expect(() =>
+      resolver.resolve('node:definitely-not-a-builtin', { fromFile: '/app/entry.mjs', esm }),
+    ).toThrow(ModuleLoadError);
+
+    expect(calls).toStrictEqual([]);
+  });
+
+  it('loading ESM and CJS modules with builtin imports/requires adds zero VFS calls', async () => {
+    const runPair = async (esm: boolean) => {
+      const measure = async (source: string) => {
+        const backing = new MemoryFsSync();
+        const entry = esm ? '/app/entry.mjs' : '/app/entry.cjs';
+        backing.loadFixture({ [entry]: source });
+        const { fs, calls } = countAllFsCalls(backing);
+        const loader = createModuleLoader(fs);
+        if (esm) await loader.import(entry, entry);
+        else loader.require(entry, entry);
+        return calls.length;
+      };
+      const bare = await measure(esm ? 'export const v = 1;\n' : 'module.exports = 1;\n');
+      const withBuiltins = await measure(
+        esm
+          ? [
+              "import path from 'node:path';",
+              "import fs from 'node:fs';",
+              "import url from 'node:url';",
+              "import util from 'util';",
+              "import events from 'events';",
+              'export const v = [path, fs, url, util, events].length;',
+            ].join('\n')
+          : [
+              "const path = require('node:path');",
+              "const fs = require('node:fs');",
+              "const url = require('node:url');",
+              "const util = require('util');",
+              "const events = require('events');",
+              'module.exports = [path, fs, url, util, events].length;',
+            ].join('\n'),
+      );
+      return { bare, withBuiltins };
+    };
+
+    const esm = await runPair(true);
+    expect(esm.withBuiltins).toBe(esm.bare);
+
+    const cjs = await runPair(false);
+    expect(cjs.withBuiltins).toBe(cjs.bare);
   });
 });

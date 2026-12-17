@@ -660,3 +660,56 @@ describe('ProjectContentTransport', () => {
     );
   });
 });
+
+describe('corrupt directory version updates', () => {
+  const dir = { path: `${ROOT}/src`, kind: 'dir' as const, size: 0, version: 'dir-v2' };
+  const nested = { ...dir, path: `${dir.path}/nested` };
+  it.each([
+    ['empty', []],
+    ['missing parent', [nested]],
+    ['absent child', [dir, nested]],
+    ['duplicate', [dir, dir]],
+    ['excluded', [dir, { ...dir, path: `${dir.path}/dist` }]],
+    ['file', snapshot(2).entries],
+    ['unchanged', [{ ...dir, version: 'dir-v1' }]],
+    ['wrong kind', [dir, { ...dir, path: `${dir.path}/main.ts` }]],
+    ['stale revision', [dir]],
+    ['wrong baseline', [dir]],
+    ['reset', [dir]],
+    ['visible removal', [dir]],
+    ['missing rename target ancestor', [dir]],
+  ] as const)('disconnects before reflecting a partial change for %s', async (fault, entries) => {
+    const h = harness();
+    h.acceptSnapshot();
+    const { files } = await h.transport.ready;
+    const seen: number[] = [];
+    files.subscribe((snapshot) => seen.push(snapshot.entries.length));
+    const mutations: ProjectVfsAppliedMutation[] = [];
+    if (fault === 'reset') mutations.push({ kind: 'reset', treeRevision: 2, rootPath: ROOT });
+    if (fault === 'visible removal')
+      mutations.push({ kind: 'remove', treeRevision: 2, path: dir.path, recursive: true });
+    if (fault === 'missing rename target ancestor')
+      mutations.push({
+        kind: 'rename',
+        treeRevision: 2,
+        sourcePath: `${dir.path}/dist/a`,
+        targetPath: `${nested.path}/dist/b`,
+      });
+    expect(() =>
+      h.transport.accept({
+        type: 'workbench:project-vfs-state',
+        fromTreeRevision: fault === 'wrong baseline' ? 0 : 1,
+        mutations,
+        frame: {
+          type: 'dir-versions',
+          root: ROOT,
+          ownerEpoch: OWNER,
+          treeRevision: fault === 'stale revision' ? 1 : 2,
+          entries,
+        },
+      }),
+    ).toThrow(VfsCommitProtocolError);
+    expect(seen).toEqual([2, 0]);
+    await expect(files.readFile('/src/main.ts')).rejects.toBeInstanceOf(ProjectFileOperationError);
+  });
+});

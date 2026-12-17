@@ -1,0 +1,27 @@
+{
+  "name": "rifty-no-coi-build-bench",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@gravity-ui/icons": "2.22.0",
+    "@gravity-ui/uikit": "7.48.1",
+    "@tanstack/react-query": "5.90.2",
+    "clsx": "2.1.1",
+    "date-fns": "4.4.0",
+    "react": "19.2.8",
+    "react-dom": "19.2.8",
+    "react-router": "7.9.4",
+    "zustand": "5.0.8"
+  },
+  "devDependencies": {
+    "@types/react": "19.2.2",
+    "@types/react-dom": "19.2.2",
+    "@vitejs/plugin-react": "5.1.0",
+    "typescript": "5.9.3",
+    "vite": "7.3.6"
+  }
+}

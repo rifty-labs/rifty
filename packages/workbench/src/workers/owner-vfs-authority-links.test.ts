@@ -1,12 +1,15 @@
 import { NotImplementedError } from '@riftydev/io';
 import { VfsError } from '@riftydev/vfs';
 import { LinkResolvingFsSync, MemoryFsSync, linkView } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { HostCommitRequest } from '../glue/owner-vfs-protocol.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { ownerLinkRealm } from './owner-link-realm.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
-import { createOwnerVfsAuthority } from './owner-vfs-authority.ts';
+import {
+  createOwnerVfsAuthority,
+  createOwnerVfsAuthorityComposition,
+} from './owner-vfs-authority.ts';
 
 const root = '/p';
 const enc = new TextEncoder();
@@ -30,6 +33,17 @@ function installed(): MemoryFsSync {
 
 const authorityOver = (store: MemoryFsSync) =>
   createOwnerVfsAuthority(store, { ownerEpoch: 'epoch' });
+
+// The project root remains in the index across all measured operations.
+function indexScans(mutate: () => void): number {
+  const keys = vi.spyOn(Map.prototype, 'keys');
+  try {
+    mutate();
+    return keys.mock.contexts.filter((map) => map instanceof Map && map.has(root)).length;
+  } finally {
+    keys.mockRestore();
+  }
+}
 
 describe('owner VFS authority links and modes (ADR-0596)', () => {
   it('tracks a link as a link: snapshot carries its target, never what it points at', () => {
@@ -68,6 +82,65 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     expect(
       authority.versionOf(`${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo/package.json`),
     ).not.toBeNull();
+  });
+
+  it('unlinks only the directory link and preserves target versions without scanning the index', () => {
+    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(installed());
+    const cursor = appliedMutations.openCursor();
+    const link = `${root}/node_modules/foo`;
+    const target = `${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo`;
+    const file = `${target}/package.json`;
+    const versions = [authority.versionOf(target), authority.versionOf(file)];
+    expect(versions).not.toContain(null);
+
+    expect(indexScans(() => authority.rmSync(link, { recursive: true }))).toBe(0);
+    expect(authority.versionOf(link)).toBeNull();
+    expect([authority.versionOf(target), authority.versionOf(file)]).toEqual(versions);
+    expect(cursor.peek()).toMatchObject([
+      { paths: [link], mutations: [{ kind: 'remove', path: link, recursive: false }] },
+    ]);
+    cursor.close();
+    expect(indexScans(() => authority.rmSync(file, {}))).toBe(0);
+    expect(authority.versionOf(file)).toBeNull();
+  });
+
+  it.each(['foo', 'x/cli.js'])('renames %s to a fresh name without scanning the index', (name) => {
+    const { authority, appliedMutations } = createOwnerVfsAuthorityComposition(installed());
+    const cursor = appliedMutations.openCursor();
+    const sourcePath = `${root}/node_modules/${name}`;
+    const targetPath = `${root}/node_modules/moved`;
+    const target = `${root}/node_modules/.pnpm/foo@1.0.0/node_modules/foo/package.json`;
+    const version = authority.versionOf(target);
+    expect(version).not.toBeNull();
+    expect(indexScans(() => authority.renameSync(sourcePath, targetPath))).toBe(0);
+    expect(authority.versionOf(sourcePath)).toBeNull();
+    expect(authority.versionOf(targetPath)).not.toBeNull();
+    expect(authority.versionOf(target)).toBe(version);
+    expect(cursor.peek()).toMatchObject([
+      { paths: [sourcePath, targetPath], mutations: [{ kind: 'rename', sourcePath, targetPath }] },
+    ]);
+    cursor.close();
+    // Positive control: a directory still enumerates its tracked descendants.
+    expect(
+      indexScans(() => authority.rmSync(`${root}/node_modules/.pnpm`, { recursive: true })),
+    ).toBeGreaterThan(0);
+    expect(authority.versionOf(target)).toBeNull();
+  });
+
+  it('refreshes the overwritten entry when renaming a file over a link', () => {
+    const owner = authorityOver(installed());
+    const file = `${root}/node_modules/x/cli.js`;
+    const link = `${root}/node_modules/foo`;
+    const previous = owner.versionOf(link);
+    expect(previous).not.toBeNull();
+    expect(indexScans(() => owner.renameSync(file, link))).toBe(0);
+    expect(owner.versionOf(file)).toBeNull();
+    expect(owner.versionOf(link)).not.toBe(previous);
+    expect(owner.snapshot().entries.find((entry) => entry.path === link)).toMatchObject({
+      kind: 'file',
+      version: owner.versionOf(link),
+      content: enc.encode('cli'),
+    });
   });
 
   it('copies a tree like Node cpSync: links as links, directories and files with their modes', () => {

@@ -11,6 +11,7 @@ export interface OwnerChildRuntimeBindingSession {
 }
 
 export interface OwnerChildAdmissionReservation {
+  readonly assertProjectOpen?: () => void;
   readonly snapshot: OwnerChildRuntimeBindingSession;
   commit(): void;
   abortBeforeSpawn(error: unknown): void;
@@ -18,6 +19,15 @@ export interface OwnerChildAdmissionReservation {
 }
 
 export type ReserveOwnerChildAdmission = (root: string) => Promise<OwnerChildAdmissionReservation>;
+
+// Run inside the launcher's abortBeforeSpawn boundary, with no further package waits.
+export function admitOwnerChild(
+  reservation: OwnerChildAdmissionReservation,
+  signal?: AbortSignal,
+): void {
+  signal?.throwIfAborted();
+  reservation.assertProjectOpen?.();
+}
 
 /** Project physical owner paths into the child's guest namespace. */
 export function projectOwnerChildRuntimeBindings(

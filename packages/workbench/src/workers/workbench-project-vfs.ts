@@ -272,7 +272,7 @@ export function createWorkbenchProjectVfs(
     }
   };
 
-  const publishThroughCurrent = async (admitted: boolean): Promise<void> => {
+  const publishThroughCurrent = async (admitted: boolean, guardStart?: number) => {
     if (admitted) {
       if (fatalError !== null) throw fatalError;
     } else {
@@ -281,7 +281,7 @@ export function createWorkbenchProjectVfs(
     const targetRevision = options.authority.treeRevision;
     if (consumedRevision !== null && consumedRevision >= targetRevision) return;
     try {
-      rawPublishCurrent(admitted ? 'guarded' : 'background');
+      rawPublishCurrent(guardStart === publishedRevision ? 'guarded' : 'background');
     } catch (error) {
       throw failOwnerPreserving(error);
     }
@@ -443,7 +443,7 @@ export function createWorkbenchProjectVfs(
       if (mutationKind !== null) {
         await recordAppliedMutation(mutationKind, priorTreeRevision, intents);
       }
-      await publishThroughCurrent(true);
+      await publishThroughCurrent(true, priorTreeRevision);
     }
     return scoped;
   };
