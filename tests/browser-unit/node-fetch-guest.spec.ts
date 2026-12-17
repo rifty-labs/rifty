@@ -271,9 +271,7 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       await writeOwnerFile(page, '/scratch/locked-override.cjs', lockedOverrideSource);
       const lockedOverride = await runOwnerCommand(page, 'node locked-override.cjs', 20_000);
       expect(lockedOverride.exit, lockedOverride.out).toBe(0);
-      expect(rows(lockedOverride.out)).toEqual([
-        'FETCH|locked-override=["NotImplementedError","fetch.abortBodyState",0,true,65]',
-      ]);
+      expect(rows(lockedOverride.out)).toEqual(rows(lockedOracle.stdout));
       // User-approved browser transport ceiling, deliberately distinct from Node's wire behavior.
       await writeOwnerFile(
         page,

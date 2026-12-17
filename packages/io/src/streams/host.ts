@@ -5,6 +5,7 @@ import { primordials } from '../primordials/node-primordials.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
 import { coreBindings, createNodeStreamCore } from './node/index.ts';
+import { createWebStreams } from './node/web.ts';
 import { zlibConstants } from './node/zlib-constants.ts';
 
 export type {
@@ -30,52 +31,18 @@ type Namespace = Record<string, unknown>;
 type Core = typeof standalone.default &
   Namespace & { promises: Namespace & { pipeline: typeof standalone.pipelinePromise } };
 
-/** Host web streams have no Node-internal closed promise. Keep the public refusal. */
-function guardWebStreams(core: Core, bindings: ReturnType<typeof coreBindings>): void {
-  const { isReadableStream } = bindings.bind('internal/webstreams/readablestream') as {
-    isReadableStream(value: unknown): boolean;
-  };
-  const { isWritableStream } = bindings.bind('internal/webstreams/writablestream') as {
-    isWritableStream(value: unknown): boolean;
-  };
-  const { CompressionStream, DecompressionStream, TransformStream } = globalThis;
-  const isWeb = (value: unknown) => isReadableStream(value) || isWritableStream(value);
-  const compression = (value: unknown) =>
-    (typeof CompressionStream === 'function' && value instanceof CompressionStream) ||
-    (typeof DecompressionStream === 'function' && value instanceof DecompressionStream);
-  // Chromium's compression transforms wait for a pull before accepting the
-  // first write. Fill the adapter's own readable buffer, without consuming it.
-  core.Duplex.fromWeb = new Proxy(core.Duplex.fromWeb, {
-    apply(target, receiver, args) {
-      const result = Reflect.apply(target, receiver, args);
-      if (compression(args[0])) result.read(0);
-      return result;
-    },
-  });
-  for (const api of [core, core.promises]) {
-    for (const name of ['finished', 'pipeline'] as const) {
-      const fn = api[name] as (...args: unknown[]) => unknown;
-      (api as Namespace)[name] = new Proxy(fn, {
-        apply(target, receiver, args) {
-          const webStage = (stage: unknown) =>
-            isWeb(stage) || stage instanceof TransformStream || compression(stage);
-          // pipeline([stages], callback) and promises.pipeline([stages], options)
-          // unwrap a stage array. An iterable followed by a sink stays a source.
-          const array =
-            Array.isArray(args[0]) &&
-            (args.length === 1 || (args.length === 2 && (api === core || !webStage(args[1]))));
-          const refused =
-            name === 'finished' ? isWeb(args[0]) : (array ? args[0] : args).some(webStage);
-          if (refused) {
-            const error = new NotImplementedError(`stream.${name}.webStream`);
-            if (api === core) throw error;
-            return Promise.reject(error);
-          }
-          return Reflect.apply(target, receiver, args);
-        },
-      });
-    }
+let web: ReturnType<typeof createWebStreams> | undefined;
+export function browserWebStreams(transfer: object) {
+  web ??= createWebStreams(rootCore.load, streamProcess(), transfer);
+  const classes = web('stream/web');
+  for (const name of primordials.ObjectKeys(classes)) {
+    const ctor = classes[name] as { prototype: object };
+    preserveName(ctor, name);
+    // Node snapshots the class name into the tag during module evaluation.
+    if (primordials.ObjectGetOwnPropertyDescriptor(ctor.prototype, Symbol.toStringTag))
+      primordials.ObjectDefineProperty(ctor.prototype, Symbol.toStringTag, { value: name });
   }
+  return web;
 }
 
 interface Files {
@@ -100,6 +67,7 @@ export function createHostStreams(
 ) {
   const bindings = coreBindings();
   const bind = (id: string) => {
+    if (web && id.startsWith('internal/webstreams/')) return web(id);
     if (id === 'url') return { fileURLToPath: files().fileURLToPath };
     if (id === 'fs') return files().fs;
     if (id === 'internal/fs/promises') return files().filePromises;
@@ -128,10 +96,17 @@ export function createHostStreams(
   preserveName(stream.PassThrough, 'PassThrough');
   preserveName((stream.Readable as unknown as Namespace).ReadableState, 'ReadableState');
   preserveName((stream.Writable as unknown as Namespace).WritableState, 'WritableState');
-  guardWebStreams(stream, bindings);
+
   let classes: Namespace | undefined;
   return {
     stream,
+    load,
+    childWebStreams(getZlib: () => object) {
+      if (!web) return;
+      const classes = web.compression(load, getZlib);
+      for (const name of primordials.ObjectKeys(classes)) preserveName(classes[name], name);
+      return { ...web('stream/web'), ...classes };
+    },
     loadZlib(binding: object) {
       zlibBinding = binding;
       // The SDK reuses the root stream core across commands. Only the process

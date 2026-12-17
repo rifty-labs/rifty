@@ -116,8 +116,6 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('fs', () => fsModule);
   registerBuiltin('fs/promises', () => fsPromises);
   registerBuiltin('stream/consumers', () => streamConsumers);
-  // `node:stream/web` re-exports the host WHATWG globals (Node's impl IS the
-  // WHATWG API). Registered beside `stream`/`stream/promises`/`stream/consumers`.
   registerBuiltin('stream/web', () => streamWebModule);
   // #26 PART B: install the execSync SAB handler on first require, not at startup.
   registerBuiltin('child_process', () => {

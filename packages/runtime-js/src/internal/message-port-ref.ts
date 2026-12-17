@@ -1,3 +1,4 @@
+import type { SameRealmCallbacks } from '../builtins/process-bootstrap-identity.ts';
 import { runtimeProxy } from './proxy-identity.ts';
 /**
  * ADR-0447: Node's manual `MessagePort` reference API (`ref`/`unref`/`hasRef`)
@@ -13,6 +14,7 @@ import { ref as keepaliveRef, unref as keepaliveUnref } from './event-loop-keepa
 import { markUncountedSource } from './pending-imports.ts';
 
 interface PortRecord {
+  readonly owner: SameRealmCallbacks | undefined;
   referenced: boolean;
   closed: boolean;
   /** This end was transferred away; its copy lives elsewhere. */
@@ -24,6 +26,7 @@ interface MessagePortRefState {
   readonly channel: typeof MessageChannel;
   /** The realm's `structuredClone` with this module's transfer bookkeeping, as installed. */
   readonly structuredClone: typeof structuredClone;
+  readonly owner: (port: object) => SameRealmCallbacks | undefined;
   /** A port closed by its own `close()`, or a recorded port moved away. */
   readonly detached: (port: object) => boolean;
 }
@@ -190,6 +193,11 @@ export function cloneTransferring(value: unknown, transfer: readonly unknown[]):
   });
 }
 
+/** Delivery runs after the creating child's synchronous process scope. */
+export function messagePortOwner(port: object) {
+  return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.owner(port);
+}
+
 /** Node's "already detached" port: its own `close()` ran, or (recorded ports) an earlier transfer moved it. */
 export function isDetachedMessagePort(port: object): boolean {
   return (globalThis as { [STATE]?: MessagePortRefState })[STATE]?.detached(port) === true;
@@ -199,7 +207,9 @@ export function isDetachedMessagePort(port: object): boolean {
  * Install ADR-0447 in this realm (Node child realms, pre-entry). Skipped where
  * ports already have `ref` (the Node host, or a second bundle in the realm).
  */
-export function installMessagePortReference(): void {
+export function installMessagePortReference(
+  readOwner?: () => SameRealmCallbacks | undefined,
+): void {
   const realm = globalThis as typeof globalThis & { [STATE]?: MessagePortRefState };
   const Port = realm.MessagePort;
   const Channel = realm.MessageChannel;
@@ -230,8 +240,15 @@ export function installMessagePortReference(): void {
     construct(target, args, newTarget) {
       const created = Reflect.construct(target, args, newTarget) as MessageChannel;
       markUncountedSource();
-      const first = { referenced: false, closed: false, moved: false } as PortRecord;
-      const second: PortRecord = { referenced: false, closed: false, moved: false, peer: first };
+      const owner = readOwner?.();
+      const first = { owner, referenced: false, closed: false, moved: false } as PortRecord;
+      const second: PortRecord = {
+        owner,
+        referenced: false,
+        closed: false,
+        moved: false,
+        peer: first,
+      };
       first.peer = second;
       records.set(Reflect.apply(port1, created, []) as object, first);
       records.set(Reflect.apply(port2, created, []) as object, second);
@@ -373,6 +390,7 @@ export function installMessagePortReference(): void {
       channel,
       structuredClone: realm.structuredClone,
       detached,
+      owner: (port) => records.get(port)?.owner,
     } satisfies MessagePortRefState,
   });
 }

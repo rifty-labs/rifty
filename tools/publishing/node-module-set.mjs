@@ -235,19 +235,20 @@ export async function buildModuleSet({
         if (entry === header) continue;
         for (const m of entry.names) take.add(m);
         pull(entry.st);
-        // Statements that finish a taken binding: `x.y… = …` / ObjectDefineProperty(ies)(x, …).
-        // Any other top-level call on it (`ObjectFreeze(x)`, `ObjectSetPrototypeOf(x, …)`) refuses:
+        // Statements that finish a taken binding: `x.y… = …`, ObjectDefineProperty(ies), ObjectFreeze.
+        // Any other top-level call on it (`ObjectSetPrototypeOf(x, …)`) refuses:
         // dropped, the selection would differ from Node's module without a word.
         for (const o of others) {
           if (o.taken) continue;
           const e = o.st.expression;
           const assigned = e?.type === 'AssignmentExpression' ? rootName(e.left) : undefined;
           const called = e?.type === 'CallExpression' ? e.arguments[0]?.name : undefined;
-          const target =
-            assigned ??
-            (/^ObjectDefineProperties?$/.test(e?.callee?.name)
-              ? (called ?? rootName(e.arguments[0]))
-              : undefined);
+          // internal/util freezes kEnumerableProperty with the primordial. A
+          // same-named global or local function can have arbitrary effects.
+          const completes =
+            /^ObjectDefinePropert(?:y|ies)$/.test(e?.callee?.name) ||
+            (e?.callee?.name === 'ObjectFreeze' && primNames.has('ObjectFreeze'));
+          const target = assigned ?? (completes ? (called ?? rootName(e.arguments[0])) : undefined);
           if (target && entry.names.includes(target)) {
             o.taken = true;
             pull(o.st);

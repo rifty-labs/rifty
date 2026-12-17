@@ -1,0 +1,1 @@
+- Decode `\u` escapes once per module source (instead of once per generated helper name) when picking collision-free helper identifiers across `transformEsm`, ESM Function-routing guard preparation, and `cjsHelperNames`, keeping transformed output byte-identical while dropping the decoded string once names are chosen.
