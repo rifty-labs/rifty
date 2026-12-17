@@ -10,18 +10,20 @@
  * User accepted this rebaseline 2026-12-09; size reduction is the user's, later (sandbox
  * capability atomicity) — no trimming or size mechanism now.
  * artifact    cleaned min/gzip    reintroduced io/compiler leak min/gzip
- * main        96062/30047       204107/62717
+ * main        50543/17144       278888/90484
  * sw          17339/6094        125502/38769
  * generic     1084915/333426    4637393/1354725
  * toolchain   1219763/379215    4772082/1400345
  * Ceilings: cleaned ×1.5 rounded up to 1000 B; every remeasured leak crosses both.
+ * 2026-12-17, main only: the page's eager graph lost the VFS backends (114301/35707 B at 1051f1db3 →
+ * 50543/17144 B at 1ff23ebdc); the old ceiling would have let them back in.
  * Previous rebaseline 2026-09-13 @db50e46b2 (PR #299 follow-up); lazy default-vfs entry kept.
  * Bumps require remeasurement + cause here in the same PR. Absolute caps:
  * cumulative small growth can cross one; this is not a shrink-only ratchet.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
-  main: { min: 145_000, gzip: 46_000 },
+  main: { min: 76_000, gzip: 26_000 },
   sw: { min: 27_000, gzip: 10_000 },
   generic: { min: 1_628_000, gzip: 501_000 },
   toolchain: { min: 1_830_000, gzip: 569_000 },

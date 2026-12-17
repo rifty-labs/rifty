@@ -1,0 +1,1 @@
+- Client bundle budget: the page (`main`) ceiling is 76 / 26 KB min / gzip, was 145 / 46 KB.

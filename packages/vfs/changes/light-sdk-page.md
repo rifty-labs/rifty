@@ -1,0 +1,1 @@
+- `@riftydev/vfs/internal/pure` (unstable, like `/internal`): path helpers and storage-option validation without the backends, for code a page loads eagerly.
