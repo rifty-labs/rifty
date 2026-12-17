@@ -1,0 +1,16 @@
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 24px;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.done {
+  text-decoration: line-through;
+  opacity: 0.6;
+}
