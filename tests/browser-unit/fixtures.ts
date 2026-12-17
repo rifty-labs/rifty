@@ -14,6 +14,7 @@ export interface BootOwnerOptions {
   readonly persistence?: 'required' | 'preferred' | 'ephemeral';
   readonly snapshotOnly?: boolean;
   readonly registryOrigin?: string;
+  readonly npmImageUrl?: string;
   readonly namespace?: string;
   /** #255: host budget of owner durability-progress SILENCE; unset = shipped 60 s. */
   readonly ownerOperationSilenceTimeoutMs?: number;

@@ -1,0 +1,1 @@
+- Terminal command discovery and completion include files on PATH, including linked CLIs.

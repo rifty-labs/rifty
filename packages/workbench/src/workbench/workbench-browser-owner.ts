@@ -199,7 +199,7 @@ export function startBrowserWorkspaceOwner(
   });
   const silenceBudgetMs =
     deployment.ownerOperationSilenceTimeoutMs ?? OWNER_OPERATION_SILENCE_TIMEOUT_MS;
-  const { legacyWorkspacePrefix, publicProjectRoot, playgroundUrlContext } = input;
+  const { legacyWorkspacePrefix, publicProjectRoot, playgroundUrlContext, npmImageUrl } = input;
   const companionMode = playgroundUrlContext !== undefined;
   const readyState = deferred<void>();
   const closedState = deferred<void>();
@@ -559,6 +559,7 @@ export function startBrowserWorkspaceOwner(
     packageAcquisition: input.packageAcquisition,
     storage: input.storage,
     ...(legacyWorkspacePrefix === undefined ? {} : { legacyWorkspacePrefix }),
+    ...(npmImageUrl && { npmImageUrl }),
     ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     ...(playgroundUrlContext === undefined ? {} : { playgroundUrlContext }),
   });
@@ -906,9 +907,11 @@ export function startBrowserWorkspaceOwner(
         terminal,
         ownerToken: transport.token,
         createPreviewReadiness: previewReadiness,
-        ...(companion === undefined
-          ? {}
-          : { acquisition: companion.acquisition, decision: companion.runtime }),
+        ...(companion
+          ? { acquisition: companion.acquisition, decision: companion.runtime }
+          : npmImageUrl
+            ? { acquisition: { kind: 'install' as const, snapshotFailures: [] } }
+            : {}),
       }),
       terminal,
       createTerminal: openTerminal,

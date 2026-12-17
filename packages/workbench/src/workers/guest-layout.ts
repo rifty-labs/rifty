@@ -11,7 +11,7 @@ export const TWIN_PREFIX = '.twin+';
 export const GUEST_TMP = '/tmp';
 export const GUEST_HOME = '/home/rifty';
 
-export type GuestArea = 'project' | 'tmp' | 'home' | 'twin';
+export type GuestArea = 'project' | 'tmp' | 'home' | 'twin' | 'local';
 
 export interface GuestMount {
   readonly guest: string;
@@ -34,8 +34,11 @@ export interface GuestRoots {
   readonly publicRoot: string;
 }
 
-export function guestRootsLayout(roots: GuestRoots): GuestLayout {
-  return createGuestLayout(roots.publicRoot, roots.remoteFsRoot);
+export function guestRootsLayout(
+  roots: GuestRoots,
+  hostRuntime?: Readonly<Record<string, string>>,
+): GuestLayout {
+  return createGuestLayout(roots.publicRoot, roots.remoteFsRoot, !!hostRuntime?.RIFTY_NPM_IMAGE);
 }
 
 export type GuestResolution =
@@ -81,7 +84,11 @@ export function guestPrivateRoot(projectRoot: string): string {
   return `${dirname(projectRoot)}/guest`;
 }
 
-export function createGuestLayout(publicRoot: string, projectRoot: string): GuestLayout {
+export function createGuestLayout(
+  publicRoot: string,
+  projectRoot: string,
+  originalNpm = false,
+): GuestLayout {
   const root = assertPublicProjectRoot(publicRoot);
   const owner = canonical(projectRoot, 'Workbench owner project root');
   if (owner === '/') throw new TypeError('Workbench owner project root cannot be /');
@@ -91,6 +98,11 @@ export function createGuestLayout(publicRoot: string, projectRoot: string): Gues
     { guest: GUEST_TMP, owner: `${privateRoot}/tmp`, area: 'tmp' },
     { guest: GUEST_HOME, owner: `${privateRoot}/home`, area: 'home' },
   ];
+  if (originalNpm) {
+    if (contains('/usr/local', root))
+      throw new TypeError('publicProjectRoot overlaps the npm prefix');
+    mounts.push({ guest: '/usr/local', owner: `${privateRoot}/usr/local`, area: 'local' });
+  }
   mounts.sort((left, right) => right.guest.length - left.guest.length);
   return Object.freeze({
     publicRoot: root,

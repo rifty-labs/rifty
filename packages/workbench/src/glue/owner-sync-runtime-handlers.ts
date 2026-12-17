@@ -93,7 +93,7 @@ export function installInheritedNodeSpawn(
         const roots = { remoteFsRoot, publicRoot };
         let runtimeBindings = launch.runtimeBindings;
         if (reserve) {
-          const resolved = resolveGuestPath(guestRootsLayout(roots), entryPath);
+          const resolved = resolveGuestPath(guestRootsLayout(roots, hostRuntime), entryPath);
           // Even a missing module outside the mounts starts Node. Its loader owns the diagnostic.
           admission = await reserve(resolved.kind === 'mount' ? resolved.owner : remoteFsRoot);
           runtimeBindings = projectOwnerChildRuntimeBindings(

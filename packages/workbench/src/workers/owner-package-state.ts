@@ -151,7 +151,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   };
 
   const primePrefetch = (config: OwnerPackageConfig): void => {
-    if (registry === undefined) return;
+    if (registry === undefined || options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE) return;
     const url = resolverUrl?.();
     const identity = JSON.stringify([
       config.templateId,
@@ -328,6 +328,8 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         }
       },
       install: async (request, execution) => {
+        if (options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE)
+          throw new Error('npm-client install is disabled with original npm');
         const parsed = parseNpmInstallRequest(
           request.type === 'terminal-install' ? request.argv : [],
         );

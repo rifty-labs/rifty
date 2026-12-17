@@ -210,6 +210,28 @@ retained storage remains intact. Preservation copies files independently of
 these export allocation limits. See ADR-0406/0407.
 
 
+## Original npm and npx (provisional)
+
+For a fresh project in Chromium, pass `npmImageUrl: '/assets/npm-11.21.3.bin'`
+to `openWorkbench` or `openPlaygroundWorkbench`. Serve the matching
+`dist/assets/npm-11.21.3.bin` as binary on the same origin. The first command
+or completion in a project session downloads and verifies it for all terminals.
+A failed or cancelled download runs no command. The next invocation can retry. Omission keeps the built-ins and
+requests no image.
+
+The terminal and child shells resolve npm and npx on PATH. The image and its
+links are read-only. Other globals under `/usr/local` live in the project's
+private storage. Keep `publicProjectRoot` outside that prefix. Set
+`packageAcquisition.registryOrigin` and `registryUrl` for proxied registry
+traffic. For offline use, serve the asset locally and use npm’s `--offline` option.
+
+Plain Workbench defers installation from project open to the terminal used by
+`project.run()`. You can also type `npm install express` yourself. The host
+installer is disabled in this mode. Project open refuses npm-client install
+stamps, including those from snapshots, because `npm ci` could partially remove
+a protected tree. Use a new project without a snapshot. Original npm does no
+native package substitution.
+
 ## Registry policy
 
 Both Workbench entrypoints accept `packageAcquisition: { mode: 'snapshot-only' }`.

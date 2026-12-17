@@ -144,6 +144,8 @@ export interface PtyServerDeps {
     slug: string;
     setup: 'instant' | 'from-scratch';
   }) => void | Promise<void>;
+  /** Make command files available for lookup by either launch or completion. */
+  readonly prepareShell?: (signal: AbortSignal) => Promise<void>;
   /** Await owner-side state publication after command settlement, before `pty:exit`. */
   readonly beforeExit?: () => void | Promise<void>;
 }
@@ -184,6 +186,7 @@ class PtySessionActor {
   #dimensions: TerminalSize = { cols: 80, rows: 24 };
   #active: RunState | null = null;
   #state: 'open' | 'closing' | 'closed' = 'open';
+  readonly #lifetime = new AbortController();
   #shutdownPromise: Promise<void> | undefined;
 
   constructor(sid: string, shell: Shell, deps: PtyServerDeps) {
@@ -355,6 +358,7 @@ class PtySessionActor {
       return Promise.resolve();
     }
     return Promise.resolve()
+      .then(() => this.#deps.prepareShell?.(this.#lifetime.signal))
       .then(() => this.#shell.complete(frame.line, frame.cursor))
       .then(
         (result) =>
@@ -413,6 +417,7 @@ class PtySessionActor {
           terminal: run.terminal,
           awaitAbortSettlement: true,
         };
+        if (this.#deps.prepareShell) await this.#deps.prepareShell(run.controller.signal);
         const result = await this.#shell.run(frame.line, options);
         code = result.exitCode;
         exit = result.exit;
@@ -482,6 +487,7 @@ class PtySessionActor {
   #shutdown(): Promise<void> {
     if (this.#shutdownPromise) return this.#shutdownPromise;
     this.#state = 'closing';
+    this.#lifetime.abort();
     const run = this.#active;
     run?.controller.abort();
     this.#shutdownPromise = (async () => {

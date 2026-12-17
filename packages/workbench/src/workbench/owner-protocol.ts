@@ -71,6 +71,8 @@ export interface WorkbenchOwnerBootConfig {
   readonly legacyWorkspacePrefix?: string;
   /** Guest mount point of the active project (ADR-0531); omission = `/home/project`. */
   readonly publicProjectRoot?: string;
+  /** Provisional. Serve original npm and npx from the matching same-origin asset. */
+  readonly npmImageUrl?: string;
   readonly playgroundUrlContext?: {
     readonly apiBaseUrl: string;
     readonly clientUrl: string;
@@ -234,7 +236,7 @@ function inspectBootConfig(value: unknown): WorkbenchOwnerBootConfig {
     optionalKeys(
       config,
       ['deployment', 'packageAcquisition', 'storage'],
-      ['legacyWorkspacePrefix', 'publicProjectRoot', 'playgroundUrlContext'],
+      ['legacyWorkspacePrefix', 'publicProjectRoot', 'npmImageUrl', 'playgroundUrlContext'],
     ),
     'owner boot config',
   );
@@ -342,6 +344,9 @@ function inspectBootConfig(value: unknown): WorkbenchOwnerBootConfig {
       ...(namespace === undefined ? {} : { namespace }),
     }),
     ...(legacyWorkspacePrefix === undefined ? {} : { legacyWorkspacePrefix }),
+    ...(own(config, 'npmImageUrl')
+      ? { npmImageUrl: absoluteHttpUrl(config.npmImageUrl, 'owner npm image URL') }
+      : {}),
     ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     ...(playgroundUrlContext === undefined ? {} : { playgroundUrlContext }),
   });

@@ -24,6 +24,7 @@ export interface SealedWorkbenchBootOptions {
   readonly persistence?: 'required' | 'preferred' | 'ephemeral';
   readonly snapshotOnly?: boolean;
   readonly registryOrigin?: string;
+  readonly npmImageUrl?: string;
   readonly namespace?: string;
   /** #255: host budget of owner durability-progress SILENCE; unset = shipped 60 s. */
   readonly ownerOperationSilenceTimeoutMs?: number;
@@ -252,6 +253,7 @@ export async function openSealedWorkbenchFixture(
   let project: ProjectSession<unknown> | null = null;
   try {
     workbench = await openPlaygroundWorkbench({
+      npmImageUrl: options.npmImageUrl,
       deployment: {
         workers: { ...assets.workers, owner: ownerWorkerReference },
         serviceWorker: { url: '/sw.js', scope: '/' },

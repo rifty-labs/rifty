@@ -286,13 +286,13 @@ export class Shell {
   }
 
   commandNames(): readonly string[] {
-    return this.commandResolver.names(this._cwd);
+    return this.commandResolver.names(this._cwd, this.env.PATH);
   }
 
   complete(line: string, cursor: number): ShellCompletionResult | null {
     return createShellCompleter({
       mode: () => 'dev',
-      commandNames: () => this.commandResolver.names(this._cwd),
+      commandNames: () => this.commandNames(),
       cwd: () => this._cwd,
       readdirSync: (path) => this.activeFileSystem().readdirSync(path),
     })(line, cursor);
