@@ -2378,3 +2378,129 @@ it('keeps two terminals serialized after a conflicting merge', async () => {
   expect(fs.readFileBytesSync(`${cwd}/file`)).toEqual(encoder.encode('main\n'));
   expect((await second.run('git branch')).stdout).toContain('* main');
 });
+
+it('checks an alias below a directory also named in the tree union', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  const first = `${cwd}/00-first`;
+  const dir = `${cwd}/a`;
+  const child = `${dir}/b`;
+  const stamp = '.rifty-install-stamp.json';
+  const run = async (line: string) => {
+    const result = await shell.run(line);
+    expect(result.exitCode, result.stderr).toBe(0);
+  };
+  await run('git init');
+  fs.writeFileSync(first, encoder.encode('target'));
+  fs.writeFileSync(dir, encoder.encode('file'));
+  await run('git add 00-first a');
+  await run('git commit -m base');
+  await run('git checkout -b current');
+  await run('git rm a');
+  fs.mkdirSync(child, { recursive: true });
+  fs.writeFileSync(`${child}/${stamp}`, encoder.encode('tracked'));
+  fs.writeFileSync(first, encoder.encode('current'));
+  await run(`git add 00-first a/b/${stamp}`);
+  await run('git commit -m current');
+  fs.rmSync(child, { recursive: true });
+  fs.mkdirSync(`${cwd}/node_modules`, {});
+  fs.symlinkSync('../node_modules', child);
+  h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+  const index = fs.readFileBytesSync(`${cwd}/.git/index`).slice();
+  const result = await shell.run('git reset --hard main');
+  expect(result.stderr).toContain(`${cwd}/node_modules/${stamp}`);
+  expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('current'));
+  expect(fs.readFileBytesSync(`${cwd}/.git/index`)).toEqual(index);
+  expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('stamp'));
+});
+
+it.each(['file', 'dangling', 'loop'])(
+  'unstages a missing addition behind a %s without disturbing its parent',
+  async (kind) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    for (const cmd of [
+      'git init',
+      'git add src/main.ts',
+      'git commit -m base',
+      'git add src/nested/child.ts',
+    ]) {
+      const result = await shell.run(cmd);
+      expect(result.exitCode, result.stderr).toBe(0);
+    }
+    const dir = `${cwd}/src/nested`;
+    fs.rmSync(dir, { recursive: true });
+    if (kind === 'file') fs.writeFileSync(dir, encoder.encode('other'));
+    else fs.symlinkSync(kind === 'loop' ? 'nested' : 'gone', dir);
+    const result = await shell.run('git restore -S -W -- .');
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(fs.lstatSync(dir).isDirectory).toBe(false);
+    expect((await shell.run('git show :src/nested/child.ts')).exitCode).not.toBe(0);
+  },
+);
+
+it('a nested contents operation cannot write the enclosing project before preflight', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  await expect(
+    h.vfs.mutationGuard([{ kind: 'replace-contents', path: `${ROOT}/src` }], () => {
+      h.authority.writeFileSync(`${ROOT}/package.json`, encoder.encode('{}'));
+    }),
+  ).rejects.toThrow(/preflight/);
+  expect(h.authority.existsSync(`${ROOT}/package.json`)).toBe(false);
+});
+
+it('reset treats --hard after the delimiter as an index path', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  fs.writeFileSync(`${cwd}/--hard`, encoder.encode('staged'));
+  for (const cmd of [
+    'git init',
+    'git add src/main.ts',
+    'git commit -m base',
+    'git add -- --hard',
+    'git reset -- --hard',
+  ]) {
+    const result = await shell.run(cmd);
+    expect(result.exitCode, cmd + result.stderr).toBe(0);
+  }
+  expect((await shell.run('git show :--hard')).exitCode).not.toBe(0);
+});
+
+it('removes the index entry behind an obstructing file on forced git rm', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  for (const cmd of ['git init', 'git add src/nested/child.ts', 'git commit -m base']) {
+    const result = await shell.run(cmd);
+    expect(result.exitCode, result.stderr).toBe(0);
+  }
+  const dir = `${cwd}/src/nested`;
+  fs.rmSync(dir, { recursive: true });
+  fs.writeFileSync(dir, encoder.encode('other'));
+  const result = await shell.run('git rm -f src/nested/child.ts');
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(fs.readFileBytesSync(dir)).toEqual(encoder.encode('other'));
+  expect((await shell.run('git show :src/nested/child.ts')).exitCode).not.toBe(0);
+});
+
+it('publishes physical replacement facts for a repository opened through a link', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  fs.symlinkSync('src', `${cwd}/alias`);
+  for (const command of ['cd alias', 'git init', 'git add main.ts', 'git commit -m base']) {
+    const result = await shell.run(command);
+    expect(result.exitCode, result.stderr).toBe(0);
+  }
+  fs.writeFileSync(`${cwd}/src/main.ts`, encoder.encode('edit'));
+  const result = await shell.run('git restore .');
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(h.emitted.at(-1)).toMatchObject({
+    type: 'workbench:project-vfs-state',
+    mutations: [{ kind: 'reset', rootPath: `${ROOT}/src/main.ts` }],
+  });
+});

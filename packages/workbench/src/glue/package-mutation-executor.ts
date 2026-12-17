@@ -112,7 +112,9 @@ export function createPackageMutationExecutor(
           ...(check ? { preflight: () => preflight(check, settle) } : {}),
           resolveTransitions: () => {
             const batch = typeof intents === 'function' ? intents() : intents;
-            scope = batch.find((i) => i.kind === 'replace-contents');
+            const scopes = batch.filter((i) => i.kind === 'replace-contents');
+            if (scopes.length > 1) throw new Error('multiple contents scopes in one mutation');
+            scope = scopes[0];
             if (!scope) return transitions(batch);
             // Pathspecs are journal candidates. Only the resolved batch can change claims.
             assertPortableVfsMutationIntents(options.assertPortablePaths, batch);
@@ -122,6 +124,7 @@ export function createPackageMutationExecutor(
             if (!scope) return settle(await mutate());
             settle(
               await options.fs.withPathPreflight(
+                options.activeProject().root,
                 scope,
                 async (paths) => {
                   await admit(transitions(paths.map((path) => ({ kind: 'replace', path }))));

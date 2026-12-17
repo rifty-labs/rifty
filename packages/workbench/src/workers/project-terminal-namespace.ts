@@ -555,6 +555,28 @@ function guestPhysical(
   return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
 }
 
+/** Only a non-directory being replaced cuts off the current link walk. An index
+ * removal can name an unreachable leaf, which still needs the lexical policy check. */
+function worktreeEndpoint(
+  fs: LinkResolvingFsSync,
+  path: string,
+  entries: ReadonlySet<string>,
+): string {
+  try {
+    for (let end = path.indexOf('/', 1); end !== -1; end = path.indexOf('/', end + 1)) {
+      const parent = path.slice(0, end);
+      if (!entries.has(parent)) continue;
+      const stat = lstatOrNull(fs, parent);
+      if (stat && !stat.isDirectory) return fs.canonical(parent, false, true) + path.slice(end);
+    }
+    return fs.canonical(path, false, true);
+  } catch (error) {
+    if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
+      return path;
+    throw error;
+  }
+}
+
 export interface ProjectTerminalNamespace {
   readonly layout: GuestLayout;
   /** The guest namespace, links followed in it (ADR-0596). */
@@ -617,14 +639,7 @@ export function createProjectTerminalNamespace(options: {
                   const targets = new Set<string>();
                   const entries = new Set(paths);
                   for (const path of paths) {
-                    // A planned parent entry is replaced before its children are created.
-                    let end = path.indexOf('/', 1);
-                    while (end !== -1 && !entries.has(path.slice(0, end)))
-                      end = path.indexOf('/', end + 1);
-                    const physical =
-                      end === -1
-                        ? fileSystem.canonical(path, false, true)
-                        : fileSystem.canonical(path.slice(0, end), false, true) + path.slice(end);
+                    const physical = worktreeEndpoint(fileSystem, path, entries);
                     const target = projectIntent(layout, { kind: 'replace', path: physical });
                     if (target && 'path' in target) targets.add(target.path);
                   }

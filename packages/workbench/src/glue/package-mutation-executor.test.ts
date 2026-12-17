@@ -931,3 +931,18 @@ it('fences a producer that writes a manifest without submitting its contents pla
   ).rejects.toThrow(/preflight/i);
   expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe(PACKAGE_JSON);
 });
+
+it('refuses ambiguous contents scopes before entering a producer', async () => {
+  const { mutations } = await harness();
+  await expect(
+    mutations.guardedMutation(
+      [
+        { kind: 'replace-contents', path: ROOT },
+        { kind: 'replace-contents', path: `${ROOT}/other` },
+      ],
+      async () => {
+        throw new Error('entered producer');
+      },
+    ),
+  ).rejects.toThrow(/multiple contents scopes/);
+});

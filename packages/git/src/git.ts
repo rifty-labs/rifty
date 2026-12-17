@@ -56,7 +56,7 @@ import type {
   StatusEntry,
   TagInput,
 } from './types.ts';
-import { type BlobRef, writeWorktreeEntry } from './worktree-entry.ts';
+import { type BlobRef, planCombinedRestore, writeWorktreeEntry } from './worktree-entry.ts';
 
 /** Args for {@link Git.commit} — committer defaults to author; `amend` replaces HEAD. */
 export interface CommitArgs {
@@ -622,33 +622,30 @@ export function makeGit(opts: MakeGitOptions): Git {
       : [];
     assertAllMatched(pathspecs, [...restored, ...remove]);
 
-    // Combined restore replaces obstructing parents, never their link targets.
-    const blockers = new Set<string>();
-    const unlink = new Set<string>();
-    if (input.removeMissing) {
-      for (const path of [...restored, ...remove]) {
-        let parent = '';
-        let reachable = true;
-        for (const part of path.split('/').slice(0, -1)) {
-          parent = parent ? `${parent}/${part}` : part;
-          const entry = await gatedFs.lstat(abs(parent)).catch(absentOnProbe);
-          if (entry !== false && entry.isDirectory()) continue;
-          if (entry && target.has(path)) blockers.add(parent);
-          reachable = false;
-          break;
-        }
-        if (reachable && !target.has(path)) {
-          const entry = await gatedFs.lstat(abs(path)).catch(absentOnProbe);
-          if (entry && !entry.isDirectory()) unlink.add(path);
-        }
-      }
+    const plan = input.removeMissing
+      ? await planCombinedRestore(gatedFs, abs, target, remove)
+      : undefined;
+    const blockers = plan?.blockers ?? new Set<string>();
+    await assertPortableWorktreePaths([
+      ...restored,
+      ...remove,
+      ...blockers,
+      ...(plan?.directories ?? []),
+    ]);
+    // Read the replacements before discarding staged descendants or their index entries.
+    const blobs = new Map<string, Uint8Array>();
+    if (remove.length) {
+      for (const { oid } of matched)
+        if (!blobs.has(oid)) blobs.set(oid, (await git.readBlob({ fs, dir, oid })).blob);
     }
-    await assertPortableWorktreePaths([...restored, ...remove, ...blockers]);
-    for (const path of unlink) if (!blockers.has(path)) await gatedFs.unlink(abs(path));
+    if (plan) {
+      for (const path of plan.unlink) if (!blockers.has(path)) await gatedFs.unlink(abs(path));
+      for (const path of plan.directories) await gatedFs.rmdir(abs(path));
+      for (const filepath of remove) await git.remove({ fs, dir, filepath });
+    }
     const blockedPaths = new Set([...blockers].map(abs));
-    for (const filepath of remove) await git.remove({ fs, dir, filepath });
     for (const { filepath, oid, mode } of matched) {
-      const { blob } = await git.readBlob({ fs, dir, oid });
+      const blob = blobs.get(oid) ?? (await git.readBlob({ fs, dir, oid })).blob;
       await ensureParentDirs(filepath, blockedPaths);
       await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
       if (input.removeMissing) await git.resetIndex({ fs, dir, filepath });

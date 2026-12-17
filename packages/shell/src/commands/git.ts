@@ -22,6 +22,7 @@ import {
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import {
+  VfsError,
   type VfsMutationIntent,
   asyncVfs,
   guardVfsMutations,
@@ -1290,7 +1291,13 @@ async function doGitRm(
     return 128;
   }
   for (const p of removals) {
-    if (!cached) await vfs.rm(normalizePath(joinPath(root, p)), { force: true });
+    if (!cached) {
+      try {
+        await vfs.rm(joinPath(root, p), { force: true });
+      } catch (e) {
+        if (!(e instanceof VfsError && e.code === 'ENOTDIR')) throw e;
+      }
+    }
     await g.remove(p);
     ctx.stdout.write(`rm '${p}'\n`);
   }
@@ -2468,13 +2475,6 @@ async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
 }
 
 /**
- * `git <subcommand> ...` — version control over `@riftydev/git` (isomorphic-git)
- * on the ambient VFS. Local verbs (init/status/add/commit/log/diff/branch) run;
- * network verbs (clone/fetch/pull/push) drive smart-HTTP and surface any failure
- * (unsupported transport, CORS wall, network error) as exit 128. Unknown/missing
- * subcommand → exit 1.
- */
-/**
  * Real git subcommands rifty does NOT implement (browser git subset, ADR-0167).
  * These throw a directed "not implemented" (exit 128) — never silently absent and
  * never mislabeled as a typo. A subcommand outside both this set and the dispatch
@@ -2678,7 +2678,8 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   }
   if (sub === 'reset') {
     if (args.slice(1).includes('')) return null;
-    return args.includes('--hard') ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
+    const flags = args.slice(1, args.includes('--') ? args.indexOf('--') : undefined);
+    return flags.includes('--hard') ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
   }
   if (sub === 'rm') {
     let cached = false;
@@ -2748,16 +2749,18 @@ async function gitMutationPlan(
       expectedRepoRoot: null,
     };
   }
+  // Journal candidates must cover the physical writes even when cwd names a link.
+  const physicalRoot = commandFileSystem(ctx).realpathSync(root);
   const metadata: VfsMutationIntent = {
     kind: 'write',
-    path: normalizePath(joinPath(root, '.git')),
+    path: joinPath(physicalRoot, '.git'),
   };
   const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
   const worktreeContents: VfsMutationIntent[] = [
     metadata,
     {
       kind: 'replace-contents',
-      path: root,
+      path: physicalRoot,
       ...(sub === 'pull'
         ? {
             prepare: [
@@ -2777,7 +2780,7 @@ async function gitMutationPlan(
       .filter((spec) => spec !== '.' && !hasGlobMeta(spec))
       .map((spec) => ({
         kind,
-        path: mappedRepoPath(root, spec),
+        path: mappedRepoPath(physicalRoot, spec),
       })),
   ];
 

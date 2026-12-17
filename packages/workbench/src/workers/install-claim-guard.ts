@@ -50,6 +50,7 @@ export class InstallClaimGuard {
 
   /** Own the write fence for the same FIFO slot as the late claim transitions. */
   async withPreflight<T>(
+    projectRoot: string,
     scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }>,
     admit: VfsPathPreflight,
     apply: (check: VfsPathPreflight) => Promise<T>,
@@ -58,7 +59,8 @@ export class InstallClaimGuard {
     let available = true;
     let pending: Promise<void> | undefined;
     this.#pending = (path) =>
-      contains(scope.path, path) && !early.some((root) => contains(root, path));
+      (contains(projectRoot, path) || contains(scope.path, path)) &&
+      !early.some((root) => contains(root, path));
     try {
       return await apply(async (paths) => {
         if (!available) throw new Error('contents preflight already used or outside its FIFO slot');
