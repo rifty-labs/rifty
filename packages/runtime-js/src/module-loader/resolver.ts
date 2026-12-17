@@ -23,7 +23,7 @@ import {
 } from './resolver-profile.ts';
 import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
-import { type TwinSubstitutionOptions, createTwinSubstitutionHook } from './twin-substitution.ts';
+import type { TwinSubstitution } from './twin-substitution.ts';
 
 const objectCreate = Object.create;
 const safeReflectApply = Reflect.apply.bind(Reflect);
@@ -68,7 +68,7 @@ export interface ResolverOptions {
    */
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
-  readonly twinSubstitution?: TwinSubstitutionOptions;
+  readonly twinSubstitution?: TwinSubstitution;
 }
 
 // Declaration files (`.d.ts`/`.d.cts`/`.d.mts`) are types-only — no runnable JS;
@@ -125,9 +125,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
   let canonicalPathCache = objectCreate(null) as Record<string, string>;
   const nearestTsconfigCache = new Map<string, string | null>();
   const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
-  const twinHook = resolverOpts.twinSubstitution
-    ? createTwinSubstitutionHook(vfs, resolverOpts.twinSubstitution)
-    : undefined;
+  const twinHook = resolverOpts.twinSubstitution?.(vfs);
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string, esm = false): ResolvedModule => {
     const resolved = readResolvedModule(vfs, p, findScope, twinHook);

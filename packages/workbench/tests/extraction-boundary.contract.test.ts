@@ -390,7 +390,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 187 → 188 (ADR-0612): workers/npm-image.ts, loaded by the opted-in no-COI owner.
     // 188 → 189 (ADR-0615): glue/sqlite-owner.ts owns SQLite handles across Workers.
     // 189 → 190 (ADR-0615): glue/sqlite-files.ts maps SQLite paths to the owner.
-    expect(packageProductionFiles).toHaveLength(190);
+    // 190 → 191: workers/no-coi-install-claims.ts, what only an install fetches.
+    expect(packageProductionFiles).toHaveLength(191);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

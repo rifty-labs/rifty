@@ -2810,6 +2810,10 @@ describe('npm-shell-command — background durability with authority-held FIFO',
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/node_modules', { recursive: true });
     const events: string[] = [];
+    let markInstallAStarted!: () => void;
+    const installAStarted = new Promise<void>((resolve) => {
+      markInstallAStarted = resolve;
+    });
     let releaseInstallA!: () => void;
     const installAGate = new Promise<void>((r) => {
       releaseInstallA = r;
@@ -2827,6 +2831,7 @@ describe('npm-shell-command — background durability with authority-held FIFO',
         installCalls += 1;
         if (installCalls === 1) {
           events.push('installA:start');
+          markInstallAStarted();
           await installAGate;
           events.push('installA:end');
         } else {
@@ -2842,7 +2847,7 @@ describe('npm-shell-command — background durability with authority-held FIFO',
 
     const a = runShell(shellA, 'npm install debug@^4.4.1');
     const b = runShell(shellB, 'npm install');
-    await new Promise((r) => setTimeout(r, 20));
+    await installAStarted;
     expect(events).toEqual(['installA:start']); // B's PREPARE waits for A's phase too
 
     releaseInstallA();
@@ -2924,6 +2929,10 @@ describe('npm-shell-command — background durability with authority-held FIFO',
     // foreground install phases must not interleave tree writes either.
     const vfs = new MemoryVfs();
     await vfs.mkdir('/proj/node_modules', { recursive: true });
+    let markInstallAStarted!: () => void;
+    const installAStarted = new Promise<void>((resolve) => {
+      markInstallAStarted = resolve;
+    });
     let releaseInstallA!: () => void;
     const installAGate = new Promise<void>((r) => {
       releaseInstallA = r;
@@ -2939,6 +2948,7 @@ describe('npm-shell-command — background durability with authority-held FIFO',
         installCalls += 1;
         if (installCalls === 1) {
           events.push('installA:start');
+          markInstallAStarted();
           await installAGate; // A's install phase hangs mid-write
           events.push('installA:end');
         } else {
@@ -2955,7 +2965,7 @@ describe('npm-shell-command — background durability with authority-held FIFO',
 
     const a = runShell(shellA, 'npm install debug@^4.4.1');
     const b = runShell(shellB, 'npm install ms@^2.1.3');
-    await new Promise((r) => setTimeout(r, 20));
+    await installAStarted;
     expect(events).toEqual(['installA:start']); // B's install phase WAITS for A's
 
     releaseInstallA();

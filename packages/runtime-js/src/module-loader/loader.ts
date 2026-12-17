@@ -45,7 +45,7 @@ import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.t
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
-import type { TwinSubstitutionOptions } from './twin-substitution.ts';
+import type { TwinSubstitution } from './twin-substitution.ts';
 import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export type { TransformSourceHook } from './esm-job.ts';
@@ -76,7 +76,7 @@ export interface ModuleLoaderOptions {
   /** Nearest tsconfig discovery; requires await preloadTsconfigPaths() first (ADR-0382). */
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
-  readonly twinSubstitution?: TwinSubstitutionOptions;
+  readonly twinSubstitution?: TwinSubstitution;
 }
 
 export interface ModuleLoader {
@@ -576,7 +576,7 @@ export function createNodeEvalScriptRunner(opts: {
   readonly cwd: string;
   readonly explicitCommonJs: boolean;
   readonly compiler?: NodeEvalCompiler;
-  readonly twinSubstitution?: TwinSubstitutionOptions;
+  readonly twinSubstitution?: TwinSubstitution;
 }): NodeEvalScriptRunner {
   const core = createModuleLoaderCore(opts.vfs, {
     cwd: opts.cwd,

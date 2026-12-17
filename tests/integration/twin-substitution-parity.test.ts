@@ -8,7 +8,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { NotImplementedError } from '../../packages/io/src/index.ts';
 import {
   type TwinRedirectEvent,
+  type TwinSubstitution,
+  type TwinSubstitutionOptions,
   createModuleLoader,
+  createTwinSubstitutionHook,
 } from '../../packages/runtime-js/src/module-loader/index.ts';
 import {
   MemoryFsSync,
@@ -23,6 +26,11 @@ import { twinHost } from './fixtures/twin-host.ts';
 import oracleFixture from './fixtures/twin-substitution-node-oracle.json';
 
 const encoder = new TextEncoder();
+
+const twins =
+  (options: TwinSubstitutionOptions): TwinSubstitution =>
+  (vfs) =>
+    createTwinSubstitutionHook(vfs, options);
 
 const TARBALLS = {
   'esbuild@0.28.0': fileURLToPath(
@@ -189,11 +197,11 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         const events: TwinRedirectEvent[] = [];
         const loader = createModuleLoader(vfs, {
           cwd: '/project',
-          twinSubstitution: {
+          twinSubstitution: twins({
             catalogue: TWIN_CATALOGUE,
             ensureTwin,
             onRedirect: (ev) => events.push(ev),
-          },
+          }),
         });
 
         writeText(
@@ -264,11 +272,11 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         const esmEvents: TwinRedirectEvent[] = [];
         const esmLoader = createModuleLoader(vfs, {
           cwd: '/project',
-          twinSubstitution: {
+          twinSubstitution: twins({
             catalogue: TWIN_CATALOGUE,
             ensureTwin,
             onRedirect: (ev) => esmEvents.push(ev),
-          },
+          }),
         });
         writeText(
           vfs,
@@ -327,11 +335,11 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         const events: TwinRedirectEvent[] = [];
         const loader = createModuleLoader(vfs, {
           cwd: '/project',
-          twinSubstitution: {
+          twinSubstitution: twins({
             catalogue: TWIN_CATALOGUE,
             ensureTwin,
             onRedirect: (ev) => events.push(ev),
-          },
+          }),
         });
 
         writeText(
@@ -445,11 +453,11 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         const events: TwinRedirectEvent[] = [];
         const loader = createModuleLoader(vfs, {
           cwd: '/project',
-          twinSubstitution: {
+          twinSubstitution: twins({
             catalogue: TWIN_CATALOGUE,
             ensureTwin,
             onRedirect: (ev) => events.push(ev),
-          },
+          }),
         });
 
         writeText(
@@ -589,7 +597,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     setSyncMirror(vfs);
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin },
+      twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin }),
     });
     const redirected = loader.require('lightningcss');
     vfs.renameSync('/.rifty/twins', '/.rifty/old');
@@ -620,7 +628,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
         setSyncMirror(vfs);
         const loader = createModuleLoader(vfs, {
           cwd: '/project',
-          twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin },
+          twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin }),
         });
         const probe = loader.require('/project/overlap.cjs') as (
           css: unknown,
@@ -653,7 +661,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
 
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin },
+      twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin }),
     });
 
     const { parseAst } = (await loader.import('rollup/parseAst', '/project/package.json')) as {
@@ -706,11 +714,11 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     const events: TwinRedirectEvent[] = [];
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: {
+      twinSubstitution: twins({
         catalogue: TWIN_CATALOGUE,
         ensureTwin,
         onRedirect: (event) => events.push(event),
-      },
+      }),
     });
     for (const [from, version] of [
       ['/project', '0.28.0'],
@@ -743,12 +751,12 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     const events: TwinRedirectEvent[] = [];
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: {
+      twinSubstitution: twins({
         catalogue: TWIN_CATALOGUE,
         ensureTwin: (name, version) =>
           name === 'esbuild-wasm' && version === '0.28.2' ? wasm : null,
         onRedirect: (event) => events.push(event),
-      },
+      }),
     });
     const original = loader.require('esbuild');
     expect(events).toHaveLength(0);
@@ -777,12 +785,12 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     setSyncMirror(vfs);
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: {
+      twinSubstitution: twins({
         catalogue: BROWSER_TWINS,
         ensureTwin: () => {
           throw Error('unexpected acquisition');
         },
-      },
+      }),
     });
     const api = loader.require('rollup/parseAst') as {
       parseAst: (code: string) => { type: string };
@@ -795,7 +803,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     mountTarball(vfs, 'esbuild-wasm@0.28.2', '/project/node_modules/esbuild');
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => null },
+      twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin: () => null }),
     });
     expect(loader.resolver.resolve('esbuild', { fromFile: '/project', esm: false }).id).toBe(
       '/project/node_modules/esbuild/lib/main.js',
@@ -814,7 +822,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
       );
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
-        twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => null },
+        twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin: () => null }),
       });
       expect(() => loader.require('esbuild')).toThrowError(
         expect.objectContaining({ feature: `twin-catalogue.esbuild@${version}.range` }),
@@ -830,7 +838,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     writeText(vfs, `${pkg}/lib/package.json`, '{"type":"commonjs"}');
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => '/twin' },
+      twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin: () => '/twin' }),
     });
     const resolve = () =>
       loader.resolver.resolve('compiler', { fromFile: '/project', esm: false }).id;
@@ -852,11 +860,11 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
       let calls = 0;
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
-        twinSubstitution: {
+        twinSubstitution: twins({
           catalogue: TWIN_CATALOGUE,
           ensureTwin: () => (++calls === 1 ? '/a' : '/b'),
           onRedirect: ({ to }) => events.push(to),
-        },
+        }),
       });
       const resolve = () =>
         loader.resolver.resolve('esbuild', { fromFile: '/project', esm: false }).id;
@@ -888,7 +896,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     let root = native;
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => root },
+      twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin: () => root }),
     });
     const resolve = () =>
       loader.resolver.resolve('esbuild', { fromFile: '/project', esm: false }).id;
@@ -927,7 +935,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     const plain = createModuleLoader(vfs, { cwd: '/project' });
     const hooked = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => '/twin' },
+      twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin: () => '/twin' }),
     });
     writeText(
       vfs,
@@ -972,7 +980,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
 
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
-        twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => null },
+        twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin: () => null }),
       });
       let err: unknown;
       try {
@@ -992,7 +1000,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
       installPackageLayout(vfs, 'npm', 'lightningcss', '1.33.0', 'lightningcss@1.33.0');
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
-        twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => null },
+        twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin: () => null }),
       });
       let err: unknown;
       try {
@@ -1019,7 +1027,7 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
       );
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
-        twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => twinRoot },
+        twinSubstitution: twins({ catalogue: TWIN_CATALOGUE, ensureTwin: () => twinRoot }),
       });
       let err: unknown;
       try {

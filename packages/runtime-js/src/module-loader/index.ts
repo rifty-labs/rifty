@@ -24,10 +24,12 @@ export function createModuleLoader(vfs: FsSync, opts?: ModuleLoaderOptions): Mod
 }
 export type { ModuleLoader, ModuleLoaderOptions, TransformSourceHook } from './loader.ts';
 export type { PathAliases, ResolvedModule, ModuleKind } from './resolver.ts';
+export { createTwinSubstitutionHook } from './twin-substitution.ts';
 export type {
   EnsureTwinFn,
   TwinRedirectEvent,
   TwinRedirectRule,
+  TwinSubstitution,
   TwinSubstitutionOptions,
 } from './twin-substitution.ts';
 export { ModuleLoadError } from './errors.ts';

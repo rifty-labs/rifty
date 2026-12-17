@@ -112,6 +112,10 @@ export { ownForwardedStdin } from '../builtins/process-stdin-inherit.ts';
 // For realms that list their builtins (`../builtins/groups`): the public entries register them all.
 export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';
+export {
+  type TwinSubstitution,
+  createTwinSubstitutionHook,
+} from '../module-loader/twin-substitution.ts';
 export { installChildCommandExecutor } from '../builtins/child_process-commands.ts';
 export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';

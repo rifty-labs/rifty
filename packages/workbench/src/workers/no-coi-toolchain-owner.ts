@@ -128,7 +128,11 @@ async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
   npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
 ) {
-  const { installToolchainPackages } = await import('./no-coi-toolchain-install.ts');
+  // One wait for both, before the first write: a chunk that fails to load leaves nothing behind.
+  const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
+    import('./no-coi-toolchain-install.ts'),
+    installContext.installClaims(),
+  ]);
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
@@ -151,15 +155,15 @@ async function installManifest(
   for (const root of ancestors) {
     const prior = await readInstallStamp(new SyncMirrorVfs(), root);
     if (prior === null) continue;
-    const ancestorClaim = await installContext.stamps.demote({ root, slug: prior.slug }, { flush });
-    await installContext.stamps.prepareTreeMutation(ancestorClaim);
+    const ancestorClaim = await stamps.demote({ root, slug: prior.slug }, { flush });
+    await stamps.prepareTreeMutation(ancestorClaim);
   }
-  const claim = await installContext.stamps.demote(identity, { flush });
-  await installContext.stamps.prepareTreeMutation(claim);
-  const result = await installToolchainPackages(input, installContext.installerVfs, npm);
+  const claim = await stamps.demote(identity, { flush });
+  await stamps.prepareTreeMutation(claim);
+  const result = await installToolchainPackages(input, installerVfs, npm);
   if (result.packageJsonText !== undefined) identity.packageJsonText = result.packageJsonText;
   await flushMirror();
-  const promotion = await installContext.stamps.promote(identity, {
+  const promotion = await stamps.promote(identity, {
     epoch: claim.epoch,
     packages: result.packages,
     flush,
