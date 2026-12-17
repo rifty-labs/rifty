@@ -22,16 +22,15 @@ const roots = [`${modules}/npm`, `${bin}/npm`, `${bin}/npx`];
 
 export async function fetchNpmImage(url: string, signal: AbortSignal): Promise<FsSync> {
   try {
-    signal.throwIfAborted();
     const compressed = await fetchAssetBytesBounded(url, {
       label,
+      signal,
       maxBytes: 4 * 1024 * 1024,
       fetchImpl: (path, init) =>
         fetchHost(path, {
           ...init,
           mode: 'same-origin',
           redirect: 'error',
-          signal: init?.signal ? AbortSignal.any([signal, init.signal]) : signal,
         }),
     });
     const bytes = await drainByteStreamBounded(

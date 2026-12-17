@@ -10,7 +10,7 @@ export const npmSource = 'tools/node-parity-runner/fixtures/npm/npm-11.21.3.tgz'
 export const npmAsset = 'npm-11.21.3.bin';
 
 // An index of [absolute path, mode, length or link target], then contiguous file bytes.
-// Pin the uncompressed image in the Worker so compressors needn't produce identical streams.
+// The Worker verifies the decoded bytes. ADR-0391 pins the shipped gzip separately.
 export function buildNpmImage() {
   const input = readFileSync(new URL(`../../${npmSource}`, import.meta.url));
   assert.equal(
