@@ -1,26 +1,79 @@
-/**
- * Unit tests for the `node:perf_hooks` stub. Mirrors ADR-0010's
- * "import-time OK, use-time loud" pattern: tools like Vite construct a
- * `PerformanceObserver` defensively at module-load time to track compile
- * timings, so the constructor must not throw. The *actual observation* is
- * the unimplemented feature — `observe(...)` must throw `NotImplementedError`
- * so any code that genuinely depends on the observation channel fails loudly
- * (CLAUDE.md "no silent stubs").
- */
 import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
-import perfHooks from './perf_hooks.ts';
+import perfHooks, { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 
 describe('perf_hooks.PerformanceObserver', () => {
   it('constructor is callable (import-time defensive construction must not throw)', () => {
     expect(() => new perfHooks.PerformanceObserver(() => {})).not.toThrow();
   });
 
-  it('observe() throws NotImplementedError with the documented feature key', () => {
+  it('delivers measures through the same observer as resources', () => {
     const obs = new perfHooks.PerformanceObserver(() => {});
-    expect(() => obs.observe({ entryTypes: ['measure'] })).toThrow(NotImplementedError);
-    expect(() => obs.observe({ entryTypes: ['measure'] })).toThrow(
+    obs.observe({ entryTypes: ['measure', 'resource'] });
+    const measure = perfHooks.performance.measure('example');
+    expect(obs.takeRecords()).toEqual([measure]);
+    obs.disconnect();
+  });
+
+  it('native observer types still throw with the documented feature key', () => {
+    const obs = new perfHooks.PerformanceObserver(() => {});
+    expect(() => obs.observe({ entryTypes: ['gc'] })).toThrow(NotImplementedError);
+    expect(() => obs.observe({ entryTypes: ['gc'] })).toThrow(
       /perf_hooks\.PerformanceObserver\.observe/,
     );
   });
 });
+
+it('a refused native observation leaves resource observation usable', () => {
+  const obs = new perfHooks.PerformanceObserver(() => {});
+  expect(() => obs.observe({ type: 'gc' })).toThrow(NotImplementedError);
+  obs.observe({ entryTypes: ['resource'] });
+  expect(() => obs.observe({ entryTypes: ['gc', 'resource'] })).toThrow(NotImplementedError);
+  const p = perfHooks.performance;
+  const mark = Reflect.get(p, 'markResourceTiming');
+  const entry = mark({}, 'observed', 'fetch', globalThis, '');
+  expect(obs.takeRecords()).toEqual([entry]);
+  obs.disconnect();
+  p.clearResourceTimings();
+});
+
+it('does not read the embedding Node process’s engine timings', () => {
+  const p = perfHooks.performance;
+  for (const read of [
+    () => Reflect.get(p, 'nodeTiming'),
+    () => Reflect.get(p, 'eventLoopUtilization')(),
+    () => Reflect.get(p, 'timerify')(() => {}),
+    () => p.measure('m', 'nodeStart'),
+  ])
+    expect(read).toThrow(NotImplementedError);
+});
+
+it('guest changes to event globals cannot break the next timeline', () => {
+  const target = globalThis.EventTarget;
+  try {
+    Reflect.deleteProperty(globalThis, 'EventTarget');
+    const next = createPerfHooks(setImmediate, process);
+    expect(next.globals.performance).toBeInstanceOf(target);
+  } finally {
+    globalThis.EventTarget = target;
+  }
+});
+
+it.each(['get', 'set', 'value', 'writable', 'configurable', 'enumerable'])(
+  'creates and publishes a fresh timeline with inherited Object.prototype.%s',
+  (key) => {
+    const target = Object.create(null);
+    const before = Object.getOwnPropertyDescriptor(Object.prototype, key);
+    try {
+      Object.defineProperty(Object.prototype, key, { value: 1, configurable: true });
+      const { globals } = createPerfHooks(setImmediate, process);
+      publishPerformance(target, globals);
+      target.performance.markResourceTiming({}, 'test', 'fetch', globalThis, '');
+    } finally {
+      Reflect.deleteProperty(Object.prototype, key);
+      if (before) Object.defineProperty(Object.prototype, key, before);
+    }
+    expect(target.performance.getEntriesByType('resource')[0].name).toBe('test');
+    expect(target.performance.onresourcetimingbufferfull).toBeNull();
+  },
+);

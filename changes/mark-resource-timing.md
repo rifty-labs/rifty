@@ -1,0 +1,1 @@
+- Give each Node guest a private performance timeline. Undici can report fetch completion through `performance.markResourceTiming` without exposing browser requests.
