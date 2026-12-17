@@ -10,7 +10,7 @@
  * one-shot `console.warn` on writable instantiation.
  *
  * net.connect can open a local HTTP exchange or a registry Duplex.
- * Socket.prototype.connect reports the unsupported raw connection asynchronously.
+ * Socket.prototype.connect throws for raw connections.
  */
 
 import {
@@ -30,8 +30,6 @@ import {
   loopTask,
   peerEOF,
   responseTick,
-  socketClosedBeforeConnectionError,
-  socketClosedError,
 } from './http/client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
 import { isLoopbackHost } from './http/loopback.ts';
@@ -56,21 +54,15 @@ const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder();
 
 export class HttpFramedSocket extends Duplex {
-  remoteAddress?: string;
-  localAddress?: string;
-  remotePort?: number;
-  localPort?: number;
+  remoteAddress = '127.0.0.1';
+  localAddress = '127.0.0.1';
+  remotePort = 0;
+  localPort = 0;
   private chunks: Uint8Array[] = [];
 
   constructor(writable = true) {
     const options = { allowHalfOpen: false, emitClose: false, writable };
     super(options);
-    if (!(this instanceof Socket)) {
-      this.remoteAddress = '127.0.0.1';
-      this.localAddress = '127.0.0.1';
-      this.remotePort = 0;
-      this.localPort = 0;
-    }
     this.read(0);
   }
 
@@ -94,29 +86,19 @@ export class HttpFramedSocket extends Duplex {
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     cb(err);
     // Node closes a socket without a handle on the next tick.
-    if (this instanceof Socket) {
-      const connecting = this.connecting;
-      this.connecting = false;
-      responseTick(() => (connecting ? this.emit('close', !!err) : this.emit('close')));
-    } else responseTick(() => deferTask(() => this.emit('close', !!err)));
+    if (this instanceof Socket) responseTick(() => this.emit('close'));
+    else responseTick(() => deferTask(() => this.emit('close', !!err)));
   }
 
   /**
    * Raw TCP connect is not supported — the port registry routes via HTTP
    * `Request`/`Response`, not byte streams. Use `fetch()` for client traffic.
    */
-  connect(..._args: unknown[]): this {
-    const error = new NotImplementedError(
+  connect(..._args: unknown[]): never {
+    throw new NotImplementedError(
       'net.Socket.connect',
       'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
     );
-    if (!(this instanceof Socket)) throw error;
-    // A transport failure arrives after connect returns. A client (e.g. socks)
-    // may only then attach its error listener and release its timeout.
-    if (this.destroyed) this._undestroy();
-    this.connecting = true;
-    loopTask(() => this.destroy(error));
-    return this;
   }
 
   collected(): Uint8Array {
@@ -134,20 +116,14 @@ export class HttpFramedSocket extends Duplex {
  */
 let socketDeprecationWarned = false;
 export class Socket extends HttpFramedSocket {
-  // Node stream core, used by net.js initSocketHandle on reconnect.
-  declare _undestroy: () => void;
-  connecting = false;
+  readonly connecting = false;
 
   override _final(cb: () => void): void {
     cb();
   }
 
   override _write(_chunk: unknown, _encoding: string, cb: (err?: Error) => void): void {
-    if (this.connecting) {
-      this.once('close', () => cb(socketClosedBeforeConnectionError()));
-      return;
-    }
-    cb(socketClosedError());
+    cb(Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' }));
   }
 
   constructor(options?: { writable?: boolean }) {

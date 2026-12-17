@@ -190,6 +190,11 @@ export const httpMatrix = {
       'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No net.Socket or tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket. A throw in a flowing `data` listener can become a socket error (backlog `net/http-objects-stream-lifecycle`).',
     ],
     [
+      'Retained registry `tls.connect`',
+      '⚠️',
+      'A retained TLS module can read another loader’s `NODE_TLS_REJECT_UNAUTHORIZED` and miss a named refusal. Fetch still verifies certificates (backlog `net/registry-tls-loader-env`).',
+    ],
+    [
       'Other registry socket protocols',
       '❌',
       'Raw TCP, CONNECT, upgrade, HTTP/2, non-HTTP/1.1 ALPN lists, pipelining, Expect, chunk extensions and trailers refuse by name.',
@@ -227,7 +232,7 @@ export const httpMatrix = {
     [
       '`net.Socket`',
       '⚠️',
-      'Unconnected Duplex. Calling `new net.Socket().connect()` reports `NotImplementedError` on the socket, then closes. The registry client uses the module-level connect functions.',
+      'Unconnected Duplex. `new net.Socket().connect()` throws `NotImplementedError` synchronously. Only the module-level connect functions open a registry client.',
     ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
@@ -241,6 +246,7 @@ export const httpMatrix = {
     '`packages/net/src/http/direct-connect.test.ts`',
     '`packages/net/src/http/registry-socket.fault.test.ts`',
     '`tests/integration/registry-socket.fault.test.ts`',
+    '`tests/integration/registry-socket-tls.fault.test.ts`',
     '`tools/node-parity-runner/cases/http/npm-direct.test.ts`',
     '`tests/no-coi/npm-direct.spec.ts`',
     '`tests/browser-unit/npm-registry.spec.ts`',

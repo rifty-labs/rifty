@@ -225,10 +225,9 @@ const RULES: readonly Rule[] = [
   },
   {
     match: /^request\/loopback\/package\/socks-proxy-agent$/,
-    verdict: 'declared',
-    why: 'socks wraps the asynchronous net.Socket.connect refusal, as it wraps ECONNREFUSED on Node. No proxy request.',
-    rifty: () =>
-      'error Error:Not implemented: net.Socket.connect (browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports) || saw ',
+    verdict: 'refused',
+    why: "socks-proxy-agent's own connect runs, as in Node, and reaches rifty's net.Socket, which has no socket to open (backlog net/http-agent-connect-intent)",
+    feature: () => 'net.Socket.connect',
   },
   {
     match: /^request\/egress\/package\/socks-proxy-agent$/,

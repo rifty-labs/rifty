@@ -207,6 +207,7 @@ export class RegistrySocket extends Duplex {
   }
 
   override _write(chunk: Buffer, _encoding: string, cb: (error?: Error) => void) {
+    if (chunk.length === 0) return cb();
     // net.js _writeGeneric: Writable queues subsequent writes behind this one.
     // _construct would fail them all before the connection's close event.
     if (this.connecting) {

@@ -4,7 +4,7 @@ import tls from 'node:tls';
 import { Client } from 'undici-pnpm';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { NODE_NETWORK_FETCH, connectHttpTls } from '../../packages/io/src/index.ts';
-import { Socket, installHttpRegistry } from '../../packages/net/src/index.ts';
+import { installHttpRegistry } from '../../packages/net/src/index.ts';
 import '../../packages/net/src/register-builtins.ts';
 import { createNodeNetworkTransport } from '../../packages/runtime-js/src/builtins/fetch/install.ts';
 import { activeRefs } from '../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
@@ -181,34 +181,6 @@ it('a paused reader can resume a large response under backpressure', async () =>
   expect(await read(registry({ host, port: 443, highWaterMark: 1 }))).toBe(expected);
 });
 
-it('a pending write preserves the connection failure and observes no peer', async () => {
-  const listener = net.createServer();
-  await new Promise<void>((r) => listener.listen(0, local, r));
-  const addr = listener.address();
-  if (!addr || typeof addr === 'string') throw Error('missing port');
-  await new Promise<void>((r) => listener.close(() => r()));
-  async function run(s: net.Socket) {
-    s.connect(addr.port, local);
-    const out: unknown[] = [s.remoteAddress, s.remotePort, s.localAddress, s.localPort];
-    s.on('error', (err: NodeJS.ErrnoException & { feature?: string }) =>
-      out.push(
-        err.code === 'ECONNREFUSED' || err.feature === 'net.Socket.connect' ? 'refusal' : err.code,
-      ),
-    );
-    s.on('close', (hadError) => out.push(['close', hadError]));
-    await new Promise<void>((resolve) =>
-      s.write('x', (err) => {
-        out.push((err as NodeJS.ErrnoException)?.code);
-        resolve();
-      }),
-    );
-    await new Promise<void>((resolve) => setImmediate(resolve));
-    return out;
-  }
-  const expected = await run(new net.Socket());
-  expect(await run(new Socket() as unknown as net.Socket)).toEqual(expected);
-});
-
 it('Undici consumes a 205 before the next response on the same socket', async () => {
   async function run(client: Client) {
     let connections = 0;
@@ -277,28 +249,40 @@ it.each(['abort', 'destroy', 'end then destroy', 'connect', 'ready'])(
   },
 );
 
-it('a refused socket can reconnect after close and report the second refusal', async () => {
-  const listener = net.createServer();
-  await new Promise<void>((resolve) => listener.listen(0, local, resolve));
-  const address = listener.address();
-  if (!address || typeof address === 'string') throw Error('missing port');
-  await new Promise<void>((resolve) => listener.close(() => resolve()));
+it.each([
+  'write-buffer',
+  'write-string',
+  'write-view',
+  'end-buffer',
+  'end-string',
+  'end-callback',
+  'end',
+])('empty %s during a GET adds no request', async (kind) => {
   async function run(s: net.Socket) {
-    const events: unknown[] = [];
-    s.on('error', (e: NodeJS.ErrnoException & { feature?: string }) =>
-      events.push(
-        e.code === 'ECONNREFUSED' || e.feature === 'net.Socket.connect' ? 'refused' : e.code,
-      ),
-    );
-    for (let i = 0; i < 2; i++) {
-      const closed = new Promise<boolean>((resolve) => s.once('close', resolve));
-      s.connect(address.port, local);
-      events.push([s.connecting, s.destroyed]);
-      if (s.destroyed) break;
-      events.push(await closed);
-    }
-    return events;
+    const callbacks: string[] = [];
+    const chunks: Buffer[] = [];
+    const closed = new Promise<void>((resolve, reject) => {
+      s.on('data', (chunk) => chunks.push(chunk));
+      s.on('error', reject);
+      s.on('close', () => resolve());
+    });
+    const done = (e?: Error | null) => callbacks.push(e?.message ?? 'ok');
+    s.write(get('/one'));
+    if (kind.startsWith('write-')) {
+      s.write(
+        kind === 'write-string' ? '' : kind === 'write-view' ? new Uint8Array(0) : Buffer.alloc(0),
+        done,
+      );
+      s.end();
+    } else if (kind === 'end-callback') s.end(done);
+    else if (kind === 'end') s.end();
+    else s.end(kind === 'end-string' ? '' : Buffer.alloc(0), done);
+    await closed;
+    return [callbacks, Buffer.concat(chunks).toString().split('\r\n\r\n').slice(1)];
   }
-  const expected = await run(new net.Socket());
-  expect(await run(new Socket() as unknown as net.Socket)).toEqual(expected);
+  const expected = await run(net.connect(port, local));
+  expect(expected[1]).toEqual(['/one']);
+  const before = signals.length;
+  expect(await run(registry(443, host))).toEqual(expected);
+  expect(signals).toHaveLength(before + 1);
 });
