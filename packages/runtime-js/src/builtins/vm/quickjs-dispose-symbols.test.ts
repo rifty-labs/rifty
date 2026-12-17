@@ -1,8 +1,9 @@
 import * as vm from 'node:vm';
 import { beforeAll, expect, it } from 'vitest';
+import { membraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
-import { quickjsEngine } from './quickjs-engine.ts';
 import { ensureVmEngineReady, getQuickJsModuleSync } from './quickjs-loader.ts';
+import { quickjsEngine } from './quickjs-realm.ts';
 
 beforeAll(async () => {
   await ensureVmEngineReady();
@@ -286,7 +287,7 @@ it('does not serialize guest-created receiver data during disposal', () => {
 
 it('propagates a throwing method name and recovers on both slot refresh and defineProperty', () => {
   const ctx = getQuickJsModuleSync().newContext();
-  const membrane = new Membrane(ctx);
+  const membrane = new Membrane(ctx, membraneHost);
   const failure = new Error('method name');
   const method = Object.defineProperty(() => 17, 'name', {
     get() {
