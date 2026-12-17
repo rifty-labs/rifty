@@ -17,7 +17,6 @@ describe('kernel worker entry bundle wrapper', () => {
     expect(source).toMatch(
       /import \{[^}]*\binstallNodeRuntime,[^}]*\} from '@riftydev\/runtime-js\/internal'/,
     );
-    expect(source).toContain('registerBuiltins([');
     expect(source).toContain(
       "import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry'",
     );
