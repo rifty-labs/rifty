@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
+import { type VfsMutationIntent, dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
 
 /**
  * ADR-0531 guest layout: the active project is mounted at a public root beside
@@ -78,6 +78,20 @@ export function assertPublicProjectRoot(value: unknown): string {
 /** Project-owned private storage beside the visible tree. */
 export function guestPrivateRoot(projectRoot: string): string {
   return `${dirname(projectRoot)}/guest`;
+}
+
+/** A private source informs cp -r's stamp check, never project dirty state (ADR-0531). */
+export function publishedIntents(
+  root: string,
+  intents: readonly VfsMutationIntent[],
+): readonly VfsMutationIntent[] {
+  if (!intents.some((intent) => intent.kind === 'copy' && intent.preserveLinks)) return intents;
+  const privateRoot = guestPrivateRoot(root);
+  return intents.map((intent) =>
+    intent.kind === 'copy' && contains(privateRoot, intent.sourcePath)
+      ? { kind: 'write', path: intent.targetPath }
+      : intent,
+  );
 }
 
 export function createGuestLayout(publicRoot: string, projectRoot: string): GuestLayout {

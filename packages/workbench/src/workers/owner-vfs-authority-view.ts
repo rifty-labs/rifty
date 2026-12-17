@@ -1,7 +1,11 @@
-import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
+import { NotImplementedError } from '@riftydev/vfs';
+import { type LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
+import type { MutationView } from '../glue/package-mutation-executor.ts';
+import { type GuestLayout, ownerToGuestPath, resolveGuestPath } from './guest-layout.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
+import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 
-type FollowingOwnerAuthority = OwnerVfsAuthority & { readonly linkView: LinkResolvingFsSync };
+type FollowingOwnerAuthority = OwnerVfsAuthority & { readonly mutationView: MutationView };
 
 /**
  * `authority` whose FsSync members follow links through `view` (a link view over it that reads a
@@ -12,9 +16,34 @@ type FollowingOwnerAuthority = OwnerVfsAuthority & { readonly linkView: LinkReso
 export function followingOwnerAuthority(
   authority: OwnerVfsAuthority,
   view: LinkResolvingFsSync,
+  currentLayout?: () => GuestLayout | null,
 ): FollowingOwnerAuthority {
   return Object.freeze({
-    linkView: view,
+    mutationView: {
+      lstatSync: (path) => authority.lstatSync(path),
+      canonical(path, follow, missingTail) {
+        try {
+          return view.canonical(path, follow, missingTail);
+        } catch (error) {
+          // The owner cannot translate a walk across a virtual ancestor or a mapped '..'.
+          // Walk in the guest itself and map the landing back (ADR-0596 §2).
+          if (
+            !(error instanceof NotImplementedError) ||
+            (error.feature !== 'vfs.links.realm-target-dotdot' &&
+              error.feature !== 'vfs.links.realm-target-unbacked')
+          )
+            throw error;
+          const layout = currentLayout?.();
+          if (!layout) throw error;
+          const guest = ownerToGuestPath(layout, path);
+          if (guest === null) throw error;
+          const links = linkView(new ProjectTerminalFsSync(authority, layout));
+          const landed = resolveGuestPath(layout, links.canonical(guest, follow, missingTail));
+          if (landed.kind !== 'mount') throw error;
+          return landed.owner;
+        }
+      },
+    },
     get ownerEpoch() {
       return authority.ownerEpoch;
     },

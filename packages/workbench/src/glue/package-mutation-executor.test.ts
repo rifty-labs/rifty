@@ -854,6 +854,7 @@ describe('physical install stamp discovery', () => {
     const view = followingOwnerAuthority(
       owner,
       linkView(owner, { realm: ownerLinkRealm(() => layout) }),
+      () => layout,
     );
     const manifest = `${ROOT}/manifest`;
     const deps = `${ROOT}/deps`;
@@ -897,6 +898,7 @@ describe('physical install stamp discovery', () => {
     const owner = followingOwnerAuthority(
       authority,
       linkView(authority, { realm: ownerLinkRealm(() => layout) }),
+      () => layout,
     );
     const discover = (path: string) =>
       discoverPackageMutationTransitions(owner, [PROJECT], [{ kind: 'write', path }]);
@@ -957,6 +959,12 @@ describe('package mutation routing over links (ADR-0596)', () => {
     ['cp -r link package.json', '/outside', 'pending', '/outside'],
     ['cp -r link package.json', '/home', 'pending', '/home'],
     ['cp link out', '/home/project/input', 'pending', 'new'],
+    ['cp link package.json', 'sub/../input', 'pending', 'new'],
+    ['cp input link', 'sub/../package.json', 'pending', 'new'],
+    ['cp -r link/input out', 'sub/..', 'pending', 'new'],
+    ['cp -r /tmp/link package.json', '/outside', 'pending', '/outside'],
+    ['cp -r /tmp/input out', '/outside', 'pending', 'new'],
+    ['cp -r /tmp/changing out', '/outside', 'pending', 'new'],
     ['cp -r link out', '/home/project/input', 'trusted', PACKAGE_JSON],
     ['cp -r input out', '/home/project/input', 'pending', 'new'],
     ['cp -r /tmp/link out', '/home/project/input', 'trusted', PACKAGE_JSON],
@@ -970,6 +978,7 @@ describe('package mutation routing over links (ADR-0596)', () => {
         fs: followingOwnerAuthority(
           owner,
           linkView(owner, { realm: ownerLinkRealm(() => layout) }),
+          () => layout,
         ),
         assertPortablePaths: (paths) => owner.assertPortablePaths(paths),
         activeProject: () => PROJECT,
@@ -977,16 +986,23 @@ describe('package mutation routing over links (ADR-0596)', () => {
       const ns = createProjectTerminalNamespace({
         layout,
         fileSystem: owner,
-        mutationGuard: (intents, apply) =>
-          mutations.guardedMutation(intents, async () => {
+        mutationGuard: (intents, apply) => {
+          if (command.includes('/tmp/changing')) {
+            // Earlier work replaces a private link after cp planned but before discovery.
+            ns.fileSystem.rmSync('/tmp/changing', {});
+            ns.fileSystem.writeFileSync('/tmp/changing', enc.encode('new'));
+          }
+          return mutations.guardedMutation(intents, async () => {
             await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status });
             return apply();
-          }),
+          });
+        },
       });
-      ns.fileSystem.symlinkSync(
-        body,
-        command.includes('/tmp/link') ? '/tmp/link' : '/home/project/link',
-      );
+      owner.mkdirSync(`${ROOT}/sub`, {});
+      ns.fileSystem.symlinkSync(body, '/home/project/link');
+      ns.fileSystem.symlinkSync(body, '/tmp/link');
+      ns.fileSystem.symlinkSync(body, '/tmp/changing');
+      ns.fileSystem.writeFileSync('/tmp/input', enc.encode('new'));
       owner.symlinkSync('/home/project/package.json', `${ROOT}/out`);
       owner.writeFileSync(`${ROOT}/input`, enc.encode('new'));
       const shell = new Shell({
@@ -1004,6 +1020,33 @@ describe('package mutation routing over links (ADR-0596)', () => {
       if (status === 'trusted') expect(owner.readlinkSync(`${ROOT}/out`)).toBe(body);
     },
   );
+
+  it('copies a slashed guest directory link without probing its virtual source in the owner', async () => {
+    const { owner } = await harness();
+    const layout = createGuestLayout('/work', ROOT);
+    const view = followingOwnerAuthority(
+      owner,
+      linkView(owner, { realm: ownerLinkRealm(() => layout) }),
+      () => layout,
+    );
+    const ns = createProjectTerminalNamespace({
+      layout,
+      fileSystem: owner,
+      mutationGuard: (intents, apply) => {
+        expect(discoverPackageMutationTransitions(view, [PROJECT], intents)).toEqual([]);
+        return apply();
+      },
+    });
+    ns.fileSystem.symlinkSync('/home', '/work/link');
+    ns.fileSystem.writeFileSync('/home/rifty/input', enc.encode('ok'));
+    const shell = new Shell({
+      cwd: '/work',
+      fileSystem: ns.fileSystem,
+      mutationGuard: ns.mutationGuard,
+    });
+    expect(await shell.run('cp -r link/ copy')).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(dec.decode(owner.readFileBytesSync(`${ROOT}/copy/rifty/input`))).toBe('ok');
+  });
 
   it('demotes before a write through a final link to package.json', async () => {
     const { owner, stamps, mutations } = await harness();

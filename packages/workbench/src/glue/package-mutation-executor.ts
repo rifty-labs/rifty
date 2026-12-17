@@ -330,6 +330,8 @@ function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {
   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
 }
 
+export type MutationView = Pick<LinkResolvingFsSync, 'canonical' | 'lstatSync'>;
+
 /**
  * The entry a mutation of `path` reaches: links before its final name followed and a `..` after
  * a name taken physically (ADR-0596), so claims are found where the bytes live (`node_modules/y/x`
@@ -337,7 +339,7 @@ function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {
  * name the call creates stays as written; a walk that fails (dangling, loop, a file as a
  * directory) is `null`: the call fails the same, nothing to route.
  */
-function physicalPath(fs: LinkResolvingFsSync, path: string, follow: boolean): string | null {
+function physicalPath(fs: MutationView, path: string, follow: boolean): string | null {
   if (normalizePath(path) === '/') return '/';
   try {
     // `fs`'s own walk (a guest's link read where it was written, ADR-0596 §2).
@@ -358,28 +360,28 @@ const FOLLOWS_FINAL: ReadonlySet<VfsMutationIntent['kind']> = new Set([
 ]);
 
 /** `intent` at the entries it reaches, or `null` when a path's walk fails. */
-function physicalIntent(
-  fs: LinkResolvingFsSync,
-  intent: VfsMutationIntent,
-): VfsMutationIntent | null {
+function physicalIntent(fs: MutationView, intent: VfsMutationIntent): VfsMutationIntent | null {
   const follow = FOLLOWS_FINAL.has(intent.kind);
   if ('path' in intent) {
     const path = physicalPath(fs, intent.path, follow);
     return path === null ? null : { ...intent, path };
   }
-  // cp -r copies a link itself, replacing the destination entry. A regular file
-  // still writes through a destination link. Resolve the kind at the FIFO head.
-  const preserve = intent.kind === 'copy' && intent.preserveLinks;
-  const sourcePath = physicalPath(fs, intent.sourcePath, follow && !preserve);
+  // Only a rename moves the source. cp -r needs its entry kind to decide
+  // whether to replace the destination link or write through it.
+  const sourcePath =
+    intent.kind === 'rename' || intent.preserveLinks
+      ? physicalPath(fs, intent.sourcePath, false)
+      : intent.sourcePath;
   if (sourcePath === null) return null;
-  const link = preserve && lstatOrNull(fs, sourcePath)?.isSymbolicLink;
+  const link =
+    intent.kind === 'copy' && intent.preserveLinks && lstatOrNull(fs, sourcePath)?.isSymbolicLink;
   const targetPath = physicalPath(fs, intent.targetPath, follow && !link);
   return targetPath === null ? null : { ...intent, sourcePath, targetPath };
 }
 
 /** Discover current claims from known live projects plus markers in affected scopes. */
 export function discoverPackageMutationTransitions(
-  fs: FsSync & { readonly linkView?: LinkResolvingFsSync },
+  fs: FsSync & { readonly mutationView?: MutationView },
   knownProjects: readonly PackageAcquisitionProject[],
   requested: readonly VfsMutationIntent[],
 ): PackageMutationTransition[] {
@@ -391,7 +393,7 @@ export function discoverPackageMutationTransitions(
     candidateRoots.add(root);
   }
   // A following owner wraps an existing guest-aware view. Wrapping it again loses the realm.
-  const view = fs.linkView ?? linkView(fs);
+  const view = fs.mutationView ?? linkView(fs);
   const intents = requested
     .map((intent) => physicalIntent(view, intent))
     .filter((intent): intent is VfsMutationIntent => intent !== null);

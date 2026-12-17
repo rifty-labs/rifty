@@ -439,11 +439,7 @@ const MOUNT_POINT = (guest: string, operation: string): VfsError =>
  * the FS operation itself refuses virtual or absent targets). Mount points and
  * cross-mount renames refuse before any filesystem or package-state effect.
  */
-function projectIntent(
-  layout: GuestLayout,
-  fs: FsSync,
-  intent: VfsMutationIntent,
-): VfsMutationIntent | null {
+function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutationIntent | null {
   const at = (path: string): MountResolution | null => {
     const guest = normalizePath(path);
     const resolved = resolveGuestPath(layout, guest);
@@ -506,14 +502,10 @@ function projectIntent(
         }
       }
       if (target.mount.area !== 'project') return null;
-      // A copy from a private area publishes only its project target.
-      if (source.mount.area === 'project')
-        return { ...intent, sourcePath: source.owner, targetPath: target.owner };
-      const link =
-        intent.kind === 'copy' &&
-        intent.preserveLinks &&
-        lstatOrNull(fs, intent.sourcePath)?.isSymbolicLink;
-      return { kind: link ? 'symlink' : 'write', path: target.owner };
+      // cp -r needs the source kind at the FIFO head. Only its target is published.
+      return source.mount.area === 'project' || (intent.kind === 'copy' && intent.preserveLinks)
+        ? { ...intent, sourcePath: source.owner, targetPath: target.owner }
+        : { kind: 'write', path: target.owner };
     }
   }
 }
@@ -596,7 +588,7 @@ export function createProjectTerminalNamespace(options: {
           try {
             const project = intents
               .map((intent) => guestPhysical(fileSystem, intent))
-              .map((intent) => (intent === null ? null : projectIntent(layout, fileSystem, intent)))
+              .map((intent) => (intent === null ? null : projectIntent(layout, intent)))
               .filter((intent): intent is VfsMutationIntent => intent !== null);
             // Private areas persist in the owner authority without project publication.
             if (project.length === 0) return apply();
