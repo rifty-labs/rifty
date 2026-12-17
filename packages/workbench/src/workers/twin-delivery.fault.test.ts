@@ -597,3 +597,62 @@ it.each(
     }
   },
 );
+
+it.each(['stall', 'metadata', 'tarball'] as const)(
+  'bounds twin %s waits by progress and npm fetch-timeout per request',
+  async (phase) => {
+    vi.useFakeTimers();
+    let begin!: () => void;
+    const started = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const { fs, fetcher } = registry();
+    const session = createTwinDelivery({
+      fs,
+      cachePrefix: `${root}/.twin+`,
+      flush: async () => true,
+      registryKey: base,
+      registry: twinRegistry(origin, base, async (url, init) => {
+        if (phase === 'tarball' && !url.endsWith('.tgz')) {
+          const body = await fetcher(url, init);
+          begin();
+          await new Promise((resolve) => setTimeout(resolve, 20_000));
+          return body;
+        }
+        begin();
+        let tick: ReturnType<typeof setInterval>;
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1]));
+              if (phase !== 'stall')
+                tick = setInterval(() => controller.enqueue(new Uint8Array([1])), 20_000);
+            },
+            cancel() {
+              clearInterval(tick);
+            },
+          }),
+        );
+      }),
+    });
+    try {
+      let settled = false;
+      const attempt = session.ensure(request).catch((error: unknown) => {
+        settled = true;
+        return String(error);
+      });
+      await started;
+      const end = phase === 'stall' ? 30_000 : phase === 'metadata' ? 300_000 : 320_000;
+      await vi.advanceTimersByTimeAsync(end - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      expect(await attempt).toContain(
+        phase === 'stall' ? 'no body progress for 30000ms' : 'twin download timed out',
+      );
+    } finally {
+      await session.close();
+      vi.useRealTimers();
+    }
+  },
+);

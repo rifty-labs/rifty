@@ -1,5 +1,6 @@
 import type { FsSync } from '@riftydev/vfs';
 import type { ShadowRuntimeTier } from '../internal/recipe-selection.ts';
+import { ROLLUP_NATIVE_SHIM } from '../rollup-shim.ts';
 import { clearRuntimeEsbuild, publishRuntimeEsbuildFailure } from './realm.ts';
 import {
   ESBUILD_RUNTIME_ADAPTER_ID,
@@ -71,10 +72,22 @@ export async function preparePackageEntryRuntime(
 
 // Only the trigger paths ship in Node Workers. The owner supplies rules on first use.
 // A type-only manifest may defer the name check to the parent package scope.
+const triggers = new Map([
+  ['rollup', ['dist/native.js']],
+  ['lightningcss', ['node/index.js', 'node/index.mjs']],
+]);
+export const isBrowserTwinPackage = (name: string) => triggers.has(name);
+
 export function matchesBrowserTwin(path: string, name: string | undefined) {
+  for (const [key, paths] of triggers)
+    if ((name === undefined || key === name) && paths.some((p) => path.endsWith(`/${p}`)))
+      return true;
+  return false;
+}
+
+export function needsBrowserTwin(name: string, subpath: string, bytes: Uint8Array) {
   return (
-    ((name === undefined || name === 'rollup') && path.endsWith('/dist/native.js')) ||
-    ((name === undefined || name === 'lightningcss') &&
-      (path.endsWith('/node/index.js') || path.endsWith('/node/index.mjs')))
+    triggers.get(name)?.includes(subpath) &&
+    !(name === 'rollup' && new TextDecoder().decode(bytes) === ROLLUP_NATIVE_SHIM)
   );
 }

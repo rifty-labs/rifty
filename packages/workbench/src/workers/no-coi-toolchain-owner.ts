@@ -1,3 +1,4 @@
+import { getKernelDispatcher } from '@riftydev/kernel';
 import type { CommandContext } from '@riftydev/shell';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
@@ -48,8 +49,8 @@ import { dirname, syncMirror } from '@riftydev/vfs';
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
-import { createNoCoiInstallContext } from './no-coi-install-context.ts';
-import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
+import { createNoCoiInstallContext, createTwinPreparation } from './no-coi-install-context.ts';
+import { invocationTwins, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
@@ -59,8 +60,35 @@ import {
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
-installNoCoiChildFsOwner(self, installHttpRegistry);
+let httpRegistry: string | undefined;
+installNoCoiChildFsOwner(self, (config) => {
+  installHttpRegistry(config);
+  httpRegistry = config;
+});
+let prepare: ReturnType<typeof createTwinPreparation>;
+async function prepareTwins(cwd: string, entry?: string) {
+  return invocationTwins(await prepare(cwd, entry));
+}
 
+// Reply inside the SW's 30 s deadline. A repeat joins the owner's pending delivery.
+const schedule = globalThis.setTimeout.bind(globalThis);
+const unschedule = globalThis.clearTimeout.bind(globalThis);
+getKernelDispatcher().register('twin.prepare', async (request) => {
+  const { cwd, entry, resume } = request as { cwd: string; entry?: string; resume?: boolean };
+  if (typeof cwd !== 'string' || (entry !== undefined && typeof entry !== 'string'))
+    throw Error('invalid twin preparation request');
+  let timer: ReturnType<typeof schedule> | undefined;
+  try {
+    return await Promise.race([
+      prepare(cwd, entry, resume === true),
+      new Promise<null>((resolve) => {
+        timer = schedule(() => resolve(null), 20_000);
+      }),
+    ]);
+  } finally {
+    unschedule(timer);
+  }
+});
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
   value: true,
@@ -87,6 +115,12 @@ setRuntimeWorkerFsComposition(() => {
   installContext = createNoCoiInstallContext();
   projectContext = createNoCoiProjectFs(installContext.fs);
   setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
+  prepare = createTwinPreparation(
+    syncMirror(),
+    installContext.fs,
+    () => installContext.fs.flush(),
+    () => httpRegistry,
+  );
 });
 
 function installationSlug(registryUrl: string): string {
@@ -173,6 +207,7 @@ async function applySnapshot(
   input: Extract<ToolchainRequest, { op: 'apply-snapshot' }>['input'],
   id: number,
 ) {
+  projectContext.assertWritable(input.cwd);
   const { applyNoCoiSnapshot } = await import('./no-coi-snapshot-application.ts');
   const bindings = await applyNoCoiSnapshot(input, {
     fs: installContext.applicationFs,
@@ -200,6 +235,7 @@ async function runInstalledBin(
 ): Promise<ToolchainResultValue> {
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   await prepareSavedToolchain(input.cwd);
+  const twinSubstitution = await prepareTwins(input.cwd, input.binPath);
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
   let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
   let exitCode = 0;
@@ -220,6 +256,7 @@ async function runInstalledBin(
       entryPath: input.binPath,
       cwd: input.cwd,
       bin: true,
+      twinSubstitution,
     });
     await awaitDrain({ capMs: 600_000 });
     // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
@@ -279,6 +316,7 @@ async function startInstalledBin(
       cwd: input.cwd,
       args: input.args,
       requestedPort: input.port,
+      twinSubstitution: await prepareTwins(input.cwd, input.binPath),
     });
     residentPort = started.port;
     serveCrossRealmPreview(started.port, (request) => dispatchToPort(started.port, request));
@@ -299,7 +337,8 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   if (runtimeBackend === 'memory' || runtimeBackend !== state.vfsBackend) {
-    const fs = syncMirror();
+    // The trusted recovery image includes the owner's read-only twin cache.
+    const fs = installContext.fs;
     const suffix = `/node_modules/${INSTALL_STAMP_BASENAME}`;
     const claims = state.files.filter((file) => file.path.endsWith(suffix));
     // A retained host snapshot owns these claims. Revoke old disk markers
@@ -378,6 +417,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       command = await runNoCoiProjectCommand(input, controller.signal, {
         fs: projectContext.fs,
         retirement,
+        prepareTwins,
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },

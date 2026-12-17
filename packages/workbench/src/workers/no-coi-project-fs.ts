@@ -7,6 +7,9 @@ import {
   normalizePath,
 } from '@riftydev/vfs';
 
+// One top-level owner namespace. In particular the receipt cannot have a guest-created parent link.
+export const TWIN_CACHE_PREFIX = '/.rifty-twins+';
+
 export interface NoCoiProjectFsPolicy {
   readonly root: string;
   readonly readonlyPaths?: readonly string[];
@@ -52,6 +55,8 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
   function writable(path: string, destructive = false): string {
     const normalized = absolute(path);
     if (
+      normalized.startsWith(TWIN_CACHE_PREFIX) ||
+      (destructive && contains(normalized, TWIN_CACHE_PREFIX)) ||
       active?.some(
         (readonlyPath) =>
           contains(readonlyPath, normalized) || (destructive && contains(normalized, readonlyPath)),

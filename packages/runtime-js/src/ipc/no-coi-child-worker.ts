@@ -1,6 +1,7 @@
 import { inheritPageHeapSizeLimit } from '@riftydev/io';
 import {
   type KernelProcessSpec,
+  type KernelSyncApi,
   globalProcessManager,
   publishKernelEntryBootstrap,
   publishKernelProcessSpec,
@@ -21,6 +22,7 @@ import {
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
+import type { TwinSubstitutionOptions } from '../module-loader/twin-substitution.ts';
 import { installConsole } from '../repl/console.ts';
 import { installNodeRuntime } from './install-process.ts';
 import {
@@ -50,7 +52,14 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
-export function installNoCoiChildWorker(installRegistry?: (config: string) => void): void {
+export function installNoCoiChildWorker(
+  installRegistry?: (config: string) => void,
+  prepareTwins?: (
+    call: KernelSyncApi['call'],
+    cwd: string,
+    entry?: string,
+  ) => TwinSubstitutionOptions,
+): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
     if (event.data?.type !== 'no-coi-child-init') return;
@@ -124,9 +133,19 @@ export function installNoCoiChildWorker(installRegistry?: (config: string) => vo
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
+      const twins = prepareTwins
+        ? {
+            twinSubstitution: prepareTwins(
+              api.call,
+              init.cwd,
+              init.eval ? undefined : init.argv[1],
+            ),
+          }
+        : {};
       if (init.eval !== undefined) {
         await runNodeEntry({
           kind: 'eval',
+          ...twins,
           vfs,
           cwd: init.cwd,
           source: init.eval.source,
@@ -138,7 +157,7 @@ export function installNoCoiChildWorker(installRegistry?: (config: string) => vo
         const entryPath = init.argv[1];
         if (entryPath === undefined) throw new Error('child entry is missing');
         // ADR-0594: the drain runs from launch; a stalled ES module entry ends at it.
-        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd }), {
+        await drainProgramEntry(runNodeEntry({ vfs, entryPath, cwd: init.cwd, ...twins }), {
           capMs: 600_000,
         });
       }

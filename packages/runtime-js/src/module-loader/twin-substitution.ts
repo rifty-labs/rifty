@@ -27,6 +27,13 @@ export interface TwinRedirectEvent {
 export interface TwinSubstitutionOptions {
   /** Synchronous prefilter before type-marker traversal or lazy catalogue access. */
   readonly matches?: (path: string, name: string | undefined) => boolean;
+  /** Matched scope but no catalogue loaded for this invocation. */
+  readonly onMissingRule?: (
+    name: string,
+    version: string,
+    subpath: string,
+    bytes: Uint8Array,
+  ) => void;
   readonly catalogue: readonly TwinRedirectRule[];
   readonly ensureTwin: EnsureTwinFn;
   readonly onRedirect?: (event: TwinRedirectEvent) => void;
@@ -77,8 +84,11 @@ export function createTwinSubstitutionHook(
       const packageName = owner.pkg.name;
       rules ??= new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
       const rule = rules.get(packageName);
-      if (!rule) return;
       const subpath = realPath.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
+      if (!rule) {
+        options.onMissingRule?.(packageName, owner.pkg.version ?? 'unknown', subpath, bytes);
+        return;
+      }
       if (!Object.hasOwn(rule.redirects, subpath)) return;
       if (rule.installedSource !== undefined && utf8.decode(bytes) === rule.installedSource) return;
       const version = typeof owner.pkg.version === 'string' ? owner.pkg.version.trim() : '';

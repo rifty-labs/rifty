@@ -34,6 +34,10 @@ import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-in
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 
 interface CommandHooks {
+  prepareTwins?(
+    cwd: string,
+    entry?: string,
+  ): Promise<NonNullable<RunNodeEntryOptions['twinSubstitution']>>;
   readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
@@ -214,8 +218,14 @@ export async function runNoCoiProjectCommand(
         'no-coi.nodeAfterRetiredRealm',
         `an earlier node process in this command left ${lostSlot}, so its value cannot be put back; run this node as its own command`,
       );
+    const twinSubstitution = await hooks.prepareTwins?.(
+      ctx.cwd,
+      entry.kind === 'eval' ? undefined : entry.entryPath,
+    );
+    ctx.signal?.throwIfAborted();
+    const launch = twinSubstitution ? { ...entry, twinSubstitution } : entry;
     const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval', riftyProcess);
-    const settled = await runInPlace(entry, argv, execArgv, ctx).then(
+    const settled = await runInPlace(launch, argv, execArgv, ctx).then(
       (exitCode) => ({ ok: true as const, exitCode }),
       (error: unknown) => ({ ok: false as const, error }),
     );

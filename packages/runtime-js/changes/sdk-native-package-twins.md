@@ -1,0 +1,1 @@
+- No-COI children can request package preparation from their owner at startup. Loaders can report unprepared native entries by package and version.
