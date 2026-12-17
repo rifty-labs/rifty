@@ -586,7 +586,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
       }
       case 'guarded-mutation':
         if (command.preflight && !(await command.preflight())) return;
-        await this.#runGuardedMutation(command.resolveTransitions(), command.mutate);
+        await this.#applyMutationTransitions(command.resolveTransitions());
+        await command.mutate((targets) => this.#applyMutationTransitions(targets));
         return;
       case 'project-switch':
         if (command.from) this.#rememberProject(command.from);
