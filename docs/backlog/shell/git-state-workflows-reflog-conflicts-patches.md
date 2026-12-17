@@ -21,6 +21,14 @@ Implement only when the state model is real and parity-tested:
 
 - `git revert <commit>` supports the clean single-parent case only: clean worktree, touched paths still match the reverted commit's post-image, then an inverse `Revert "<subject>"` commit is written. Dirty worktrees, merge commits/mainline, multiple commits, `--no-commit`, sequencer modes, and content conflicts throw directed `NotImplementedError('git.revert.<x>')` before mutation.
 - `git apply <patch-file>` / `git apply -` supports clean text unified diffs for add/modify/delete hunks against the VFS worktree, all-or-nothing. Unsupported patch modes/features throw directed `NotImplementedError('git.apply.<x>')`; context conflicts leave every file untouched.
+- Stash conflict detection misses renames inferred from similar content. On
+  1eb6d5a58 with Node 24.16.0, commit `src/plain` containing four lines
+  (one, two, three, four, each LF-terminated). Delete it, run `git stash push`,
+  then `git mv src/plain src/new && echo five >> src/new && git add src/new`.
+  Git 2.43.0 reports rename/delete on `git stash pop` and keeps the stash.
+  Over Memory VFS use `makeGit`, remove the old file, write the five lines
+  at the new path, stage both paths with `g.add` and call `g.stash('pop')`.
+  Rifty silently drops the entry. Exact blob matches are a separate case.
 
 ## Non-Negotiables
 

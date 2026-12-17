@@ -220,3 +220,127 @@ it('add, stash and pop share a separate Git directory through a relative pointer
   await g.stash('pop');
   await compare();
 });
+
+it.each([
+  ['NEW', 'false', false],
+  ['NEW', 'true', true],
+  ['new', 'false', true],
+  ['src/', 'false', true],
+] as const)(
+  'pop checks %s with core.ignorecase=%s before replacing a local file',
+  async (rule, value, ignored) => {
+    const { native, g, write, stage, compare, link } = await pair(false);
+    native('config', 'core.ignorecase', value);
+    await g.setConfig('core.ignorecase', value);
+    write('.gitignore', `${rule}\n`);
+    await stage('.gitignore');
+    native('commit', '-qm', 'rules');
+    await g.commit({ author, message: 'rules' });
+    write('src/plain', 'also saved');
+    link('src/new', 'tool');
+    await stage('src/new');
+    native('stash', 'push');
+    await g.stash('push');
+    write('src/new', 'valuable');
+    if (ignored) {
+      native('stash', 'pop');
+      await g.stash('pop');
+    } else {
+      expect(() => native('stash', 'pop')).toThrow('untracked working tree files');
+      await expect(g.stash('pop')).rejects.toThrow('untracked working tree files');
+    }
+    await compare();
+  },
+);
+
+it.each(['missing', 'dirty'])(
+  'pop leaves a %s file alone when the index already includes the mode change',
+  async (state) => {
+    const { native, g, write, stage, compare, remove } = await pair(true);
+    write('src/plain', 'base\n', 0o755);
+    native('stash', 'push');
+    await g.stash('push');
+    write('src/plain', 'staged', 0o755);
+    await stage('src/plain');
+    if (state === 'missing') remove('src/plain');
+    else write('src/plain', 'dirty', 0o755);
+    native('stash', 'pop');
+    await g.stash('pop');
+    await compare();
+  },
+);
+
+it.each(['stash', 'index'])(
+  'pop refuses a link renamed in the %s and deleted on the other side',
+  async (side) => {
+    const { native, g, write, remove, link, stage, disk } = await pair(false);
+    write('src/plain', 'saved');
+    remove('src/link');
+    if (side === 'stash') {
+      link('src/new', 'tool');
+      await stage('src/new');
+    }
+    native('stash', 'push');
+    await g.stash('push');
+    remove('src/link');
+    await stage('src/link');
+    if (side === 'index') {
+      link('src/new', 'tool');
+      await stage('src/new');
+    }
+    const index = disk.readFileBytesSync('/r/.git/index').slice();
+    const stash = await g.resolveRef('refs/stash');
+    expect(() => native('stash', 'pop')).toThrow();
+    expect(native('ls-files', '-u')).toContain('src/new');
+    await expect(g.stash('pop')).rejects.toThrow('git.stash.conflict');
+    expect(await g.resolveRef('refs/stash')).toBe(stash);
+    expect(disk.readFileBytesSync('/r/.git/index')).toEqual(index);
+    expect(Buffer.from(disk.readFileBytesSync('/r/src/plain')).toString()).toBe('base\n');
+  },
+);
+
+it('pop protects a file inside a directory re-included by nested ignore rules', async () => {
+  const { native, g, cwd, disk, link, write, stage } = await pair(false);
+  write('.gitignore', '*.log/\n');
+  write('src/.gitignore', '!keep.log/\n');
+  await stage('.gitignore', 'src/.gitignore');
+  native('commit', '-qm', 'rules');
+  await g.commit({ author, message: 'rules' });
+  mkdirSync(join(cwd, 'src/keep.log'));
+  disk.mkdirSync('/r/src/keep.log', {});
+  link('src/keep.log/new', '../tool');
+  await stage('src/keep.log/new');
+  native('stash', 'push');
+  await g.stash('push');
+  mkdirSync(join(cwd, 'src/keep.log'), { recursive: true });
+  disk.mkdirSync('/r/src/keep.log', { recursive: true });
+  write('src/keep.log/new', 'valuable');
+  expect(() => native('stash', 'pop')).toThrow('untracked working tree files');
+  await expect(g.stash('pop')).rejects.toThrow('untracked working tree files');
+  expect(Buffer.from(disk.readFileBytesSync('/r/src/keep.log/new')).toString()).toBe('valuable');
+  expect(await g.stash('list')).toHaveLength(1);
+});
+
+it('pop refuses a saved mode change over a staged directory before writing', async () => {
+  const { native, g, write, stage, remove, cwd, disk } = await pair(false);
+  write('src/link-before', 'saved');
+  await stage('src/link-before');
+  write('src/plain', 'base\n', 0o755);
+  native('stash', 'push');
+  await g.stash('push');
+  remove('src/plain');
+  await stage('src/plain');
+  mkdirSync(join(cwd, 'src/plain'));
+  disk.mkdirSync('/r/src/plain', {});
+  write('src/plain/child', 'local');
+  await stage('src/plain/child');
+  const index = disk.readFileBytesSync('/r/.git/index').slice();
+  const stash = await g.resolveRef('refs/stash');
+  expect(() => native('stash', 'pop')).toThrow();
+  expect(native('ls-files', '-u')).toContain('src/plain');
+  await expect(g.stash('pop')).rejects.toThrow('git.stash.conflict');
+  expect(await g.resolveRef('refs/stash')).toBe(stash);
+  expect(disk.readFileBytesSync('/r/.git/index')).toEqual(index);
+  expect(disk.readdirSync('/r/src').map((e) => e.name)).not.toContain('link-before');
+  expect(Buffer.from(disk.readFileBytesSync('/r/src/plain/child')).toString()).toBe('local');
+});

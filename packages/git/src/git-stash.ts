@@ -1,9 +1,11 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, joinPath } from '@riftydev/vfs';
+import ignore from 'ignore';
 import git, { type TreeEntry, type WalkerEntry, type WalkerIterate } from 'isomorphic-git';
 import { GitStashManager } from 'isomorphic-git/managers';
 import { FileSystem } from 'isomorphic-git/models';
 import { StashRefusal, isGitNotFound } from './errors.ts';
+import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import { planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
 
@@ -19,6 +21,33 @@ const iterate: WalkerIterate = async (walk, children) => {
   for (const row of children) if (row[0] || row[1]) results.push(await walk(row));
   return results;
 };
+
+// git.isIgnored always folds case. An overwrite needs the repository's actual rule.
+async function ignoredCollision(repo: { fs: GitFs; dir: string; gitdir: string }, path: string) {
+  const ignorecase = Boolean(await git.getConfig({ ...repo, path: 'core.ignorecase' }));
+  const parts = path.split('/');
+  const scopes = [];
+  let dir = repo.dir;
+  for (const [i, name] of parts.entries()) {
+    const rules = await repo.fs.promises
+      .readFile(joinPath(dir, '.gitignore'), 'utf8')
+      .catch(absentOnProbe);
+    if (rules) scopes.push({ start: i, matcher: ignore({ ignorecase }).add(String(rules)) });
+    const directory = i < parts.length - 1;
+    let ignored = false;
+    for (const { start, matcher } of scopes) {
+      const relative = parts.slice(start, i + 1).join('/') + (directory ? '/' : '');
+      const match = matcher.test(relative);
+      if (match.ignored || match.unignored) ignored = match.ignored;
+      // A deeper rule can re-include this directory. Don't let this scope
+      // independently prune it again while testing the next component.
+      if (directory && match.ignored) matcher.add(`!${'/*'.repeat(i - start + 1)}/`);
+    }
+    if (ignored) return true;
+    dir = joinPath(dir, name);
+  }
+  return false;
+}
 
 interface Edit {
   path: string;
@@ -136,6 +165,7 @@ export async function stashChanges(
     await preflight([oid, ...commit.parent]);
     const parent = commit.parent[0];
     if (!parent) throw new StashRefusal('Not a stash-like commit');
+    const deletedByBoth = new Set<string>();
     const dirty: string[] = [];
     const untracked: string[] = [];
     const directories: string[] = [];
@@ -161,6 +191,7 @@ export async function stashChanges(
           }
           return;
         }
+        if (base && !target && !index) deletedByBoth.add(await base.oid());
         if (await same(target, index)) return null;
         let source = target;
         let mode = await target?.mode();
@@ -169,6 +200,7 @@ export async function stashChanges(
           if (
             !base ||
             !index ||
+            (await index.type()) !== 'blob' ||
             !target ||
             [await base.mode(), await index.mode(), mode].includes(0o120000)
           )
@@ -180,18 +212,35 @@ export async function stashChanges(
           )
             throw new NotImplementedError('git.stash.conflict');
           if (mode === (await base.mode())) mode = await index.mode();
+          if (mode === (await index.mode()) && (await source?.oid()) === (await index.oid()))
+            return null;
         }
         if (work && !(await same(work, index))) {
           if (index) dirty.push(path);
           else if ((await work.type()) === 'tree') {
             if ((await io.readdir(abs(path))).length) directories.push(path);
             else emptyDirs.push(path);
-          } else if (!(await git.isIgnored({ ...repo, filepath: path }))) untracked.push(path);
+          } else if (!(await ignoredCollision(repo, path))) untracked.push(path);
         }
         await plan(path, source, !base, mode);
         return null;
       },
     });
+    // An apparent shared deletion can be a rename/delete or rename/rename conflict.
+    // The index destination may be outside every subtree changed by the stash.
+    if (deletedByBoth.size) {
+      await git.walk({
+        ...repo,
+        trees: [git.STAGE(), git.TREE({ ref: oid }), git.TREE({ ref: parent })],
+        iterate,
+        map: async (_, [index, target, base]) => {
+          if (base || (target && index)) return;
+          const added = target ?? index;
+          if (added && (await added.type()) === 'blob' && deletedByBoth.has(await added.oid()))
+            throw new NotImplementedError('git.stash.conflict');
+        },
+      });
+    }
     const errors: string[] = [];
     const names = (paths: string[]) => paths.sort().join('\n\t');
     if (dirty.length)
