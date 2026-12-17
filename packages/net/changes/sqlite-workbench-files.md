@@ -1,0 +1,1 @@
+- Support SQLite rollback journals, busy timeouts and page I/O on host-provided guest files.

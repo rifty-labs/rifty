@@ -20,6 +20,30 @@
  */
 import initSqlJs from 'sql.js';
 import type { SqlJsConfig, SqlJsStatic } from 'sql.js';
+import { type SqliteFileHost, registerFileVfs } from './file-vfs.ts';
+export type { SqliteFileRequest } from './file-vfs.ts';
+
+let wasm: WebAssembly.Exports | undefined;
+let fileHost: SqliteFileHost | undefined;
+let openFile: ReturnType<typeof registerFileVfs> | undefined;
+
+export function setSqliteFileHost(host: SqliteFileHost): void {
+  fileHost = host;
+}
+
+export function openSqliteDatabase(path: string, timeout: number) {
+  const sql = getSqliteEngine();
+  if (!fileHost || path === ':memory:' || path === '') return new sql.Database();
+  if (!wasm) throw Error('SQLite files require the synchronous VFS engine');
+  if (!Number.isInteger(timeout) || timeout < -2147483648 || timeout > 2147483647)
+    throw Object.assign(new TypeError('The "options.timeout" argument must be an integer.'), {
+      code: 'ERR_INVALID_ARG_TYPE',
+    });
+  openFile ??= registerFileVfs(sql, wasm, fileHost);
+  const db = openFile(path);
+  if (timeout > 0) db.run(`PRAGMA busy_timeout = ${timeout}`);
+  return db;
+}
 
 /**
  * Memoised promise for the one-time WASM bring-up. Promise-level memoisation
@@ -140,6 +164,7 @@ export function initSqliteEngineSync(
       // wasm compile copies the bytes internally anyway.
       const module = new WebAssembly.Module(wasmBytes as BufferSource);
       const instance = new WebAssembly.Instance(module, imports);
+      wasm = instance.exports;
       receiveInstance(instance);
       return instance.exports;
     },

@@ -166,14 +166,7 @@ export class StatementSync {
    * @returns Rows; `[]` when none match.
    */
   all(...params: StatementParam[]): ResultRow[] {
-    this.#stmt.reset();
-    this.#stmt.bind(this.#bindParams(params));
-    const rows: ResultRow[] = [];
-    while (this.#stmt.step()) {
-      rows.push(this.#readRow());
-    }
-    this.#stmt.reset();
-    return rows;
+    return Array.from(this.iterate(...params));
   }
 
   /**
@@ -184,11 +177,9 @@ export class StatementSync {
    * @returns The first row, or `undefined`.
    */
   get(...params: StatementParam[]): ResultRow | undefined {
-    this.#stmt.reset();
-    this.#stmt.bind(this.#bindParams(params));
-    const row = this.#stmt.step() ? this.#readRow() : undefined;
-    this.#stmt.reset();
-    return row;
+    // Returning from the loop resets the cursor, including when row conversion throws.
+    for (const row of this.iterate(...params)) return row;
+    return undefined;
   }
 
   /**
@@ -227,8 +218,11 @@ export class StatementSync {
     this.#stmt.bind(this.#bindParams(params));
     // Step to completion, discarding rows: a single step suffices for DML, loop
     // defensively in case the statement yields rows.
-    while (this.#stmt.step()) {}
-    this.#stmt.reset();
+    try {
+      while (this.#stmt.step()) {}
+    } finally {
+      this.#stmt.reset();
+    }
     const changes = this.#db.getRowsModified();
     const rowidResult = this.#db.exec('SELECT last_insert_rowid()');
     const lastInsertRowid = Number(rowidResult[0]?.values[0]?.[0] ?? 0);

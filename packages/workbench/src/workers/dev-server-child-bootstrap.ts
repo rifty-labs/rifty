@@ -22,6 +22,7 @@ import {
 import { syncMirror } from '@riftydev/vfs';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import { installSqliteFiles } from '../glue/sqlite-files.ts';
 import { installSqliteRelay } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { bootDevServer } from './dev-server-boot.ts';
@@ -70,6 +71,7 @@ async function bootstrapDevServerChild(): Promise<void> {
       ? ownerRemoteFs
       : new ProjectTerminalFsSync(ownerRemoteFs, createGuestLayout(c.publicRoot, c.remoteFsRoot));
   setSyncMirror(remoteFs);
+  installSqliteFiles(syncApi.call, c.remoteFsRoot, c.publicRoot);
   await prepareNodeEntryRuntime({
     bin: false,
     root: c.cfg.root,

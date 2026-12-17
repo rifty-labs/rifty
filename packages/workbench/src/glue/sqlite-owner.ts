@@ -1,4 +1,5 @@
 import type { KernelSyncApi, SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
+import type { SqliteFileRequest as Request } from '@riftydev/net/sqlite/engine';
 import {
   type FsSync,
   type VfsMutationGuard,
@@ -7,13 +8,6 @@ import {
 } from '@riftydev/vfs';
 
 const METHOD = 'sqlite.file';
-type Request = { path: string } & (
-  | { op: 'open'; create: boolean; exclusive: boolean }
-  | { op: 'truncate'; id: number; size: number }
-  | { op: 'lock' | 'unlock'; id: number; level: number }
-  | { op: 'reserved' | 'close'; id: number }
-);
-
 // Per physical caller, remember only which upstream handles to close on exit.
 // A parent's own connection and its children share one upstream ring.
 export function sqliteControl(call: KernelSyncApi['call'], lifetime?: AbortSignal) {

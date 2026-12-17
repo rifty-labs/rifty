@@ -17,7 +17,7 @@
  * `docs/backlog/net/sqlite-unwired-members.md` entry, never a faked value (ADR-0065 D4).
  */
 import type { Database } from 'sql.js';
-import { getSqliteEngine } from './engine.ts';
+import { openSqliteDatabase } from './engine.ts';
 import { StatementSync } from './statement-sync.ts';
 
 /**
@@ -30,8 +30,8 @@ import { StatementSync } from './statement-sync.ts';
  *   `database is not open` error.
  * - `enableForeignKeyConstraints` (default `true` in Node): issues
  *   `PRAGMA foreign_keys = ON|OFF` on open. sql.js honours it.
- * - `readOnly` / `allowExtension` / `enableDoubleQuotedStringLiterals` /
- *   `timeout`: inert (see `docs/backlog/net/sqlite-options-and-dqs.md`). DQS cannot be toggled at
+ * - `timeout`: SQLite busy timeout in milliseconds for files.
+ * - `readOnly` / `allowExtension` / `enableDoubleQuotedStringLiterals`: inert (see `docs/backlog/net/sqlite-options-and-dqs.md`). DQS cannot be toggled at
  *   runtime in the prebuilt sql.js WASM, so it is a documented no-op.
  */
 export interface DatabaseSyncOptions {
@@ -55,17 +55,8 @@ function notOpenError(): Error {
   return err;
 }
 
-/**
- * Synchronous `node:sqlite` `DatabaseSync` shim backed by sql.js (ADR-0065,
- * in-memory first cut). Construction, {@link exec}, {@link close} implemented.
- *
- * `filename` is accepted for API parity but NOT used for persistence in the
- * first cut: every database is sql.js in-memory regardless of the path. OPFS
- * cross-reload durability is deferred (ADR-0065 D2 / Q-2026-05-31-301); the boot
- * path uses `OPENCODE_DB=:memory:`, which this matches exactly.
- */
 export class DatabaseSync {
-  /** Kept for parity; not used for I/O. */
+  readonly #timeout: number;
   readonly #filename: string;
 
   readonly #enableForeignKeyConstraints: boolean;
@@ -74,8 +65,7 @@ export class DatabaseSync {
   #db: Database | undefined;
 
   /**
-   * @param filename - Database path; any path maps to an sql.js in-memory db in
-   *   the first cut.
+   * @param filename - Guest database path or `:memory:`.
    * @param options - See {@link DatabaseSyncOptions}. Defaults match Node:
    *   `open: true`, `enableForeignKeyConstraints: true`.
    * @throws {Error} If the sql.js engine has not been brought up (no awaited
@@ -84,6 +74,7 @@ export class DatabaseSync {
    */
   constructor(filename: string, options?: DatabaseSyncOptions) {
     this.#filename = filename;
+    this.#timeout = options?.timeout === undefined ? 0 : options.timeout;
     this.#enableForeignKeyConstraints = options?.enableForeignKeyConstraints ?? true;
     if (options?.open ?? true) {
       this.open();
@@ -91,7 +82,7 @@ export class DatabaseSync {
   }
 
   /**
-   * Open the database: construct the sql.js in-memory db and apply the
+   * Open the database: construct the sql.js db and apply the
    * `PRAGMA foreign_keys` setting from the constructor options.
    *
    * Calling on an already-open database throws the Node-shaped
@@ -103,11 +94,7 @@ export class DatabaseSync {
       err.code = 'ERR_INVALID_STATE';
       throw err;
     }
-    const engine = getSqliteEngine();
-    // TODO(backlog: net/sqlite-opfs-persistence) — in-memory-first persistence scope. Fresh
-    // sql.js in-memory handle regardless of `#filename`; the OPFS-`SyncAccessHandle`
-    // durability follow-up (ADR-0065 D2) replaces this backing site.
-    this.#db = new engine.Database();
+    this.#db = openSqliteDatabase(this.#filename, this.#timeout);
     this.#db.run(`PRAGMA foreign_keys = ${this.#enableForeignKeyConstraints ? 'ON' : 'OFF'};`);
   }
 

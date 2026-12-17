@@ -8,6 +8,8 @@ user_story: As a dev passing `DatabaseSync` `readOnly`/`timeout` or expecting `I
 sources: [ADR-0065]
 ---
 ## Context
+COI Workbench file databases now enforce `timeout`. The timeout gap below remains for memory databases and other hosts.
+
 ⚠️ partial: `DatabaseSync` options `readOnly` / `allowExtension` / `timeout` are accepted (so a real opencode call isn't rejected) but inert in the first cut. `enableDoubleQuotedStringLiterals` is a no-op — the prebuilt sql.js WASM leaves DQS ON and exposes no runtime toggle (`PRAGMA legacy_double_quoted_strings` is inert), whereas Node's `node:sqlite` runs DQS OFF. Cross-engine divergence: `INSERT INTO t VALUES ("x",1)` throws on Node but is silently accepted as a string literal here. Workaround: use single-quoted SQL literals (canonical form) for parity.
 
 ## Options / Next
