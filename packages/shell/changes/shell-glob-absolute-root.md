@@ -1,0 +1,4 @@
+- Expand single-segment argument globs from the correct directory and keep the prefix, including `/*` and `"$UNSET"/*`. Match and sort Unicode names as GNU bash under `C.UTF-8`.
+- Honor quotes and escapes per character in patterns and assignment names. The public token shape stays unchanged.
+- Filter `*/` to directories and directory links. For a slashed link, `cp -r` copies the directory and `mv` refuses the move. `rm f/` preserves regular files.
+- Refuse glob words containing unquoted field separators before dispatch (`shell.word-splitting`). Quote the variable to keep its spaces literal.

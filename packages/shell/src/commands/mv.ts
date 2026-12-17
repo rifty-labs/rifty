@@ -181,17 +181,30 @@ export const mv: ShellCommand = async (args, ctx) => {
     if (opts.noClobber && dstStat !== null) {
       return { kind: 'error' as const, message: `mv: not replacing '${targetDisplay}'\n` };
     }
-    if (sameEntry(fs, sourcePath, targetPath, srcStat, dstStat, 'mv')) {
+    const slashedLink = srcStat.isSymbolicLink && source.endsWith('/');
+    if (slashedLink) {
+      // stat follows the slashed link, but rename cannot move the link as a directory.
+      try {
+        fs.statSync(`${sourcePath}/.`);
+      } catch (error) {
+        if (!(error instanceof VfsError)) throw error;
+        return {
+          kind: 'error' as const,
+          message: `mv: cannot stat '${source}': ${strerror(error)}\n`,
+        };
+      }
+    } else if (sameEntry(fs, sourcePath, targetPath, srcStat, dstStat, 'mv')) {
       return {
         kind: 'error' as const,
         message: `mv: '${source}' and '${targetDisplay}' are the same file\n`,
       };
     }
-    if (item.name === '.' || item.name === '..') {
+    if (slashedLink || item.name === '.' || item.name === '..') {
+      const reason = slashedLink ? 'Not a directory' : 'Device or resource busy';
       const message =
         dstStat && !dstStat.isDirectory
           ? `mv: cannot overwrite non-directory '${targetDisplay}' with directory '${source}'\n`
-          : `mv: cannot move '${source}' to '${targetDisplay}': Device or resource busy\n`;
+          : `mv: cannot move '${source}' to '${targetDisplay}': ${reason}\n`;
       return { kind: 'error' as const, message };
     }
     return {
