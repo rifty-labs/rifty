@@ -77,7 +77,7 @@ require('timers').setImmediate(() => {
 // pnpm 11.5.2 bundles Undici 7.26.0. A refused connection finishes a null body,
 // reaching the timing callback without finished(ReadableStream).
 export const fetchProgram = `
-const { fetch, MockAgent } = require('pnpm-undici');
+const { fetch, MockAgent } = require('undici-pnpm');
 const agent = new MockAgent();
 agent.disableNetConnect();
 agent.get('http://localhost').intercept({path:'/test',method:'HEAD'}).reply(204);
@@ -95,10 +95,10 @@ export function oracle(source: string) {
 }
 
 export function undiciFiles() {
-  const root = dirname(createRequire(import.meta.url).resolve('pnpm-undici'));
+  const root = dirname(createRequire(import.meta.url).resolve('undici-pnpm'));
   return Object.fromEntries(
     readdirSync(root, { recursive: true, encoding: 'utf8' })
       .filter((name) => /^(lib\/.*\.js|index\.js|package\.json)$/.test(name))
-      .map((name) => [`node_modules/pnpm-undici/${name}`, readFileSync(join(root, name), 'utf8')]),
+      .map((name) => [`node_modules/undici-pnpm/${name}`, readFileSync(join(root, name), 'utf8')]),
   );
 }

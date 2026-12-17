@@ -9,10 +9,8 @@
  * the type level — `net.Socket` remains as a deprecated alias that emits a
  * one-shot `console.warn` on writable instantiation.
  *
- * net.connect(options) can open a local HTTP exchange.
- * Calling `Socket.prototype.connect()` for a TCP socket throws
- * `NotImplementedError` — raw OS TCP sockets are a browser ceiling, not a
- * feature this package can faithfully emulate.
+ * net.connect can open a local HTTP exchange or a registry Duplex.
+ * Socket.prototype.connect throws for raw connections.
  */
 
 import {
@@ -27,7 +25,6 @@ import { claimPort, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
 import {
-  type ClientSocket,
   DirectSocket,
   handleCompletion,
   loopTask,
@@ -37,6 +34,7 @@ import {
 import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
 import { isLoopbackHost } from './http/loopback.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './http/proxy-config.ts';
+import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { localServer } from './port-registrations.ts';
 import {
@@ -289,14 +287,12 @@ export function createServer(handler?: (socket: HttpFramedSocket) => void): Serv
   return new Server(handler);
 }
 
-export function connect(...args: unknown[]): ClientSocket {
-  const [first, second] = args;
-  const options: Record<string, unknown> =
-    typeof first === 'number' || (typeof first === 'string' && Number(first) >= 0)
-      ? { port: first, host: typeof second === 'string' ? second : undefined }
-      : (first as Record<string, unknown>);
+export function connect(...args: unknown[]) {
+  const options = connectOptions(args, false);
   const host = options?.host || 'localhost';
   if (hasIntent(options)) return connectHttp(options, false);
+  const registry = registryConnect(options, false, args.at(-1));
+  if (registry) return registry;
   if (
     !options ||
     typeof options !== 'object' ||

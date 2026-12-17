@@ -1,5 +1,15 @@
 # Client budget proof
 
+2026-12-17, `main` only: `pnpm test:client-bundles --keep` at 1ff23ebdc, base 1051f1db3 (Node
+24.16.0, esbuild 0.28.0). The page's eager graph stopped linking the VFS backends, so its ceiling
+follows the same ×1.5 rule down. The base page (114301 / 35707 B) passed the old ceiling and
+crosses the new one on both metrics. `cleaned`/`leaked` carry the new `main` rows, each with its
+own `source`; the other artifacts' rows and ceilings stay as of 2026-12-09.
+
+| Artifact | cleaned min/gzip B | old ceiling min/gzip B | new ceiling min/gzip B | reintroduced leak min/gzip B |
+|---|---:|---:|---:|---:|
+| main | 50543 / 17144 | 145000 / 46000 | 76000 / 26000 | 278888 / 90484 |
+
 2026-12-09: `pnpm test:client-bundles --keep` on PR #735 head
 `9532cedce28b5b8d69657d65bf6c86afa9a4dc9b` (merged main `69a8785` + #735): 15 first-party
 tarballs, strict TypeScript, splitting/minification and fresh Chromium 148. Node 24.16.0 /

@@ -12,6 +12,7 @@ import {
   setKernelWorkerUrl,
 } from '@riftydev/kernel';
 import { wirePreviewBridge } from '../glue/preview-port-wiring.ts';
+import { OWNER_BOOTSTRAP } from '../workers/owner-page-ipc.ts';
 import type {
   ServiceWorkerControlContainer,
   ServiceWorkerControlTimers,
@@ -71,7 +72,11 @@ function spawnBrowserOwner(input: WorkbenchOwnerStartInput): WorkerProcessHandle
 /** Deployment chooses the entry; owner/project identity never enters guest env. */
 export function workbenchOwnerSpawnSpec(input: WorkbenchOwnerStartInput): SpawnWorkerSpec {
   return Object.freeze({
-    entry: Object.freeze({ kind: 'url' as const, url: input.deployment.workers.owner }),
+    entry: Object.freeze({
+      kind: 'url' as const,
+      url: input.deployment.workers.owner,
+      bootstrap: Object.freeze({ protocol: OWNER_BOOTSTRAP, payload: null }),
+    }),
     argv: Object.freeze(['rifty', 'workbench-owner']),
     env: Object.freeze({}),
     cwd: '/',

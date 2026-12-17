@@ -50,3 +50,24 @@ export interface VfsFileUpdate extends OwnerVfsRevisionFrame {
   readonly root: string;
   readonly entries: readonly VfsSnapshotEntry[];
 }
+
+/** Existing visible directory ancestors whose versions changed beneath excluded dirs. */
+export interface VfsDirVersionsUpdate extends OwnerVfsRevisionFrame {
+  readonly type: 'dir-versions';
+  readonly root: string;
+  readonly entries: readonly VfsSnapshotEntry[];
+}
+
+/** Visible ancestors for a strict descendant of an excluded directory, outermost first. */
+export function excludedPathAncestors(root: string, path: string): string[] | null {
+  if (!path.startsWith(`${root}/`)) return null;
+  const ancestors: string[] = [];
+  let parent = root;
+  const parts = path.slice(root.length + 1).split('/');
+  for (const name of parts.slice(0, -1)) {
+    if (SNAPSHOT_EXCLUDE_DIRS.includes(name)) return ancestors;
+    parent = `${parent}/${name}`;
+    ancestors.push(parent);
+  }
+  return null;
+}

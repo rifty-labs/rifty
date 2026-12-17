@@ -1,0 +1,1 @@
+- The host side (`spawnRuntime`, `spawnToolchainRuntime`) no longer links the VFS backends: 45.1 → 26.3 KB min under esbuild in a page that imports `spawnRuntime` alone.

@@ -16,12 +16,21 @@ export function installHttpRegistry(config: string | undefined): void {
   mapping = { origin: registryOrigin(origin), base: new URL(base).href };
 }
 
+export function isRegistryOrigin(origin: string): boolean {
+  return mapping?.origin === origin;
+}
+
 const privateHeaders = new Set(['authorization', 'proxy-authorization', 'cookie', 'npm-otp']);
 
 /** Only the host can opt a public origin into its registry route. */
-export async function fetchHttp(url: string, init: RequestInit): Promise<Response> {
+export async function fetchHttp(
+  url: string,
+  init: RequestInit,
+  lifetime?: 'socket',
+): Promise<Response> {
   const target = new URL(url);
   const mapped = mapping?.origin === target.origin ? mapping : undefined;
+  if (lifetime && !mapped) throw new NotImplementedError('http.registry.socket.origin');
   let destination = url;
   if (mapped) {
     const method = init.method ?? 'GET';
@@ -44,13 +53,13 @@ export async function fetchHttp(url: string, init: RequestInit): Promise<Respons
     base.search = target.search;
     destination = base.href;
     // Chromium cannot send a streaming body to an HTTP/1.1 registry proxy.
-    if (init.body != null) init.body = await new Response(init.body).arrayBuffer();
+    if (init.body != null && !lifetime) init.body = await new Response(init.body).arrayBuffer();
     init.credentials = 'omit';
     init.referrerPolicy = 'no-referrer';
     init.redirect = 'manual';
   }
   try {
-    const response = await fetchNodeNetwork(destination, init);
+    const response = await fetchNodeNetwork(destination, init, lifetime);
     if (
       mapped &&
       (response.type === 'opaqueredirect' || [301, 302, 303, 307, 308].includes(response.status))

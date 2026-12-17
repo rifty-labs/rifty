@@ -19,6 +19,7 @@
       "**/pnpm-lock.yaml",
       "perf/benchmarks.json",
       "perf/child-fs-*.json",
+      "perf/no-coi-build-*.json",
       "tools/perf/child-fs/scenario-lock.json",
       "tools/checks/test-oracles-pins.json",
       "**/examples/npm-pkg-fixtures/**/node_modules/**",

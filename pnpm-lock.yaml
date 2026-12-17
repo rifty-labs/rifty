@@ -617,15 +617,15 @@ importers:
         specifier: workspace:*
         version: link:../packages/workbench
     devDependencies:
-      pnpm-undici:
-        specifier: npm:undici@7.26.0
-        version: undici@7.26.0
       stackback:
         specifier: 0.0.2
         version: 0.0.2
       tar:
         specifier: 7.5.22
         version: 7.5.22
+      undici-pnpm:
+        specifier: npm:undici@7.26.0
+        version: undici@7.26.0
 
   tools/agent-bench:
     dependencies:
