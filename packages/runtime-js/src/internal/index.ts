@@ -116,6 +116,11 @@ export { installChildCommandExecutor } from '../builtins/child_process-commands.
 export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
 export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
 export {
+  FS_METHODS,
+  decodeFsWriteRangeRequest,
+  encodeFsWriteRangeRequest,
+} from '../ipc/fs-rpc-protocol.ts';
+export {
   type ReadFileHeadSource,
   SyncRpcFsSync,
   installRemoteSyncFs,
