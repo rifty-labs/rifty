@@ -219,6 +219,34 @@ describe('[fault: observable-order] preview request against a closing server', (
     expect(await outcome(h.fetch(5173))).toBe('200 other copy');
   });
 
+  it.each([
+    ['its own copy', false],
+    ['another package copy', true],
+  ])(
+    'lets a bridge that closes itself while serving a request answer it (%s)',
+    async (_name, copy) => {
+      const h = await harness();
+      if (copy) h.mount(answers('old'), { ports: [3000] })();
+      const setup = copy ? (await loadPackage()).setupPreviewBridge : h.mount;
+      let tearDown = (): void => {};
+      tearDown = setup(
+        async () => {
+          tearDown();
+          await new Promise((resolve) => setTimeout(resolve, 20));
+          return {
+            status: 200,
+            statusText: 'OK',
+            headers: {},
+            body: new TextEncoder().encode('last'),
+          };
+        },
+        { ports: [5173] },
+      );
+
+      expect(await outcome(h.fetch(5173))).toBe('200 last');
+    },
+  );
+
   it('serves every live port when a restarted Service Worker hears of one first', async () => {
     const h = await harness();
     h.toWorker.hold();
