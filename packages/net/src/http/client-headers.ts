@@ -190,3 +190,19 @@ export class OutgoingHeaders {
     return pairs;
   }
 }
+
+export function rawHeaderPairs(headers: readonly unknown[]): [string, string][] {
+  const probe = new OutgoingHeaders();
+  const pairs: [string, string][] = [];
+  const add = (name: unknown, value: unknown): void => {
+    probe.set(name, value);
+    for (const pair of probe.wire()) pairs.push(pair);
+    probe.remove(name);
+  };
+  if (headers.length > 0 && Array.isArray(headers[0])) {
+    for (const entry of headers as unknown[][]) add(entry[0], entry[1]);
+  } else {
+    for (let i = 0; i < headers.length; i += 2) add(headers[i], headers[i + 1]);
+  }
+  return pairs;
+}

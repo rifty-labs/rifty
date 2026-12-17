@@ -24,6 +24,7 @@ import { joinPath } from '@riftydev/vfs';
 import {
   SNAPSHOT_EXCLUDE_DIRS,
   SNAPSHOT_MAX_CONTENT_BYTES,
+  type VfsDirVersionsUpdate,
   type VfsFileUpdate,
   type VfsSnapshotEntry,
   type VfsSnapshotFrame,
@@ -159,6 +160,27 @@ export function collectFileUpdate(
     throw new Error('owner identity changed during file collection');
   }
   return { type: 'file-update', root, ownerEpoch, treeRevision, entries };
+}
+
+export function collectDirVersions(
+  fs: SnapshotSource,
+  root: string,
+  ancestors: ReadonlySet<string>,
+): VfsDirVersionsUpdate {
+  const { ownerEpoch, treeRevision } = fs;
+  const entries = Array.from(
+    ancestors,
+    (path): VfsSnapshotEntry => ({
+      path,
+      kind: 'dir',
+      size: 0,
+      version: requiredVersion(fs, path),
+    }),
+  );
+  if (fs.ownerEpoch !== ownerEpoch || fs.treeRevision !== treeRevision) {
+    throw new Error('owner identity changed during dir-versions collection');
+  }
+  return { type: 'dir-versions', root, ownerEpoch, treeRevision, entries };
 }
 
 function fileEntry(fs: SnapshotSource, path: string, maxContent: number): VfsSnapshotEntry {

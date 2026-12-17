@@ -18,6 +18,9 @@ const NODE_MODULE_KEYS = ['id', 'path', 'exports', 'filename', 'loaded', 'childr
 function setup() {
   const vfs = new MemoryFsSync();
   vfs.loadFixture({
+    '/workspace/accessor.js':
+      "Object.defineProperty(module, 'exports', { get() { return module.loaded } })",
+    '/workspace/read.js': "module.exports = [require('./accessor'), require('./accessor')]",
     '/workspace/keys.js': 'module.exports = Object.keys(module);',
     '/workspace/broken.js': 'throw new Error("load failed");',
     '/workspace/keys-after-failure.js': `
@@ -29,6 +32,10 @@ module.exports = Object.keys(module);
 }
 
 describe('CJS module object — Node shape, loader internals private', () => {
+  it('reads a getter-only module.exports after loading and on cache hits', async () => {
+    expect((await setup().import('/workspace/read.js')).default).toEqual([true, true]);
+  });
+
   it('exposes exactly the own enumerable keys Node exposes', async () => {
     const loader = setup();
 

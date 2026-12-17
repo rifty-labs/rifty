@@ -217,7 +217,6 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.redirect).toBe('/followed');
     const refusal = (request: string) => `Not implemented: http.registry.credentials (${request})`;
     const declared: Record<string, unknown> = {
-      positional: 'tls.connect',
       tlsPort: 'tls.connect',
       tlsFresh: 'tls.connect',
       tcpPort: 'net.connect',

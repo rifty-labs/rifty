@@ -1,0 +1,1 @@
+- Serve sequential HTTP/1.1 over a Duplex from `net.connect` and `tls.connect` to the configured public registry. Fetch owns physical connections. Other protocols and peer TLS observations remain unavailable.
