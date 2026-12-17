@@ -69,7 +69,7 @@ const use = `
 import {createRequire} from 'node:module';
 import fs from 'node:fs';
 const require=createRequire(import.meta.url);
-for (const [rollup,css] of [['rollup','lightningcss'],['other-rollup','other-css']]){
+for (const [rollup,css,version] of [['rollup','lightningcss','1.32.0'],['other-rollup','other-css','1.33.0']]){
  const r=await import(rollup);
  const bundle=await r.rollup({input:'x',plugins:[{name:'input',resolveId:()=> 'x',load:()=> 'export const x = 1 + 2;'}]});
  const js=(await bundle.generate({format:'es'})).output[0].code;
@@ -78,6 +78,9 @@ for (const [rollup,css] of [['rollup','lightningcss'],['other-rollup','other-css
  console.log(JSON.stringify([r.VERSION,js,style(require(css)),style(await import(css))]));
  const file=require.resolve(css);
  if(!file.startsWith('/.rifty/twins/'))throw Error(file);
+ const manifest=JSON.parse(fs.readFileSync(require('node:path').join(file,'..','package.json'),'utf8'));
+ if(manifest.name!=='lightningcss-wasm'||manifest.version!==version)throw Error(file+' '+manifest.version);
+ if(import.meta.resolve(css)!==require('node:url').pathToFileURL(file.replace(/cjs$/, 'mjs')).href)throw Error(css);
  try {fs.writeFileSync(file,'overwritten');throw Error('mutable twin')} catch(e){if(e.code!=='EROFS')throw e}
 }
 `;

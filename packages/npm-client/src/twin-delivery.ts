@@ -10,7 +10,8 @@ type TwinCatalogueEntry = (typeof BROWSER_TWINS)[number];
 
 interface Delivery {
   readonly fs: FsSync;
-  readonly flush: () => Promise<void>;
+  readonly cacheRoot: string;
+  readonly flush: (dir: string) => Promise<boolean>;
   readonly registry: RegistryClient;
   readonly registryKey: string;
 }
@@ -33,7 +34,7 @@ function checkEntries(
   }
 }
 
-// The marker is private to the owner. Recheck the entire tree once per owner lifetime,
+// The marker is private to the owner. Recheck the entire tree once per project session,
 // including additional files that would change resolution inside the package.
 async function receipt(files: Record<string, Uint8Array>, integrity: string) {
   const hashes = await Promise.all(
@@ -81,9 +82,14 @@ async function verified(fs: FsSync, dir: string, rule: TwinCatalogueEntry, versi
   }
 }
 
-async function fetchPackage({ registry }: Delivery, rule: TwinCatalogueEntry, version: string) {
+async function fetchPackage(
+  { registry }: Delivery,
+  rule: TwinCatalogueEntry,
+  version: string,
+  closed: AbortSignal,
+) {
   const name = rule.twin.packageName;
-  const signal = AbortSignal.timeout(30_000);
+  const signal = AbortSignal.any([closed, AbortSignal.timeout(30_000)]);
   const metadata = await registry.getPackument(name, { signal });
   const item = metadata.versions[version];
   if (!item) throw Error('missing-twin');
@@ -102,33 +108,42 @@ async function fetchPackage({ registry }: Delivery, rule: TwinCatalogueEntry, ve
   return { ...tree, record: await receipt(tree.files, integrity) };
 }
 
-export type TwinDelivery = (cacheRoot: string, input: unknown) => Promise<string>;
+export interface TwinDelivery {
+  ensure(input: unknown): Promise<string>;
+  close(): Promise<void>;
+}
 
 export function createTwinDelivery(options: Delivery): TwinDelivery {
-  const { fs, flush } = options;
+  const { fs, flush, cacheRoot } = options;
+  const session = new AbortController();
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
-  async function provide(cacheRoot: string, rule: TwinCatalogueEntry, version: string) {
+  async function provide(rule: TwinCatalogueEntry, version: string) {
     const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
     const dir = `${cacheRoot}/${scope.replaceAll('/', '_')}/${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (await verified(fs, dir, rule, version)) {
-      await flush();
-      return root;
+    if (!(await verified(fs, dir, rule, version))) {
+      const { files, modes, record } = await fetchPackage(options, rule, version, session.signal);
+      session.signal.throwIfAborted();
+      if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true });
+      for (const [path, bytes] of Object.entries(files)) {
+        const file = `${root}/${path}`;
+        fs.mkdirSync(dirname(file), { recursive: true });
+        fs.writeFileSync(file, bytes, modes[path]);
+      }
+      fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
     }
-    const { files, modes, record } = await fetchPackage(options, rule, version);
-    // No child sees this directory before the marker and durability barrier.
-    if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true });
-    for (const [path, bytes] of Object.entries(files)) {
-      const file = `${root}/${path}`;
-      fs.mkdirSync(dirname(file), { recursive: true });
-      fs.writeFileSync(file, bytes, modes[path]);
+    if (!(await flush(dir))) {
+      // OPFS retains a failed write until another mutation heals the path.
+      fs.rmSync(dir, { recursive: true });
+      await flush(dir);
+      throw Error('twin cache persistence failed');
     }
-    fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
-    await flush();
+    session.signal.throwIfAborted();
     return root;
   }
-  return async (cacheRoot: string, input: unknown) => {
+  async function ensure(input: unknown) {
+    session.signal.throwIfAborted();
     if (!input || typeof input !== 'object') throw Error('invalid twin request');
     const { name, version } = input as Record<string, unknown>;
     const rule = BROWSER_TWINS.find((candidate) => candidate.twin.packageName === name);
@@ -140,15 +155,23 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
       !matchesRange(version, rule.admittedRange)
     )
       throw Error('invalid twin request');
-    const key = JSON.stringify([cacheRoot, name, version]);
+    const key = `${name}@${version}`;
     let pending = roots.get(key);
     if (!pending) {
-      pending = provide(cacheRoot, rule, version).catch((error) => {
+      pending = provide(rule, version).catch((error) => {
         roots.delete(key);
         throw error;
       });
       roots.set(key, pending);
     }
     return pending;
+  }
+  return {
+    ensure,
+    async close() {
+      session.abort();
+      await Promise.allSettled(roots.values());
+      roots.clear();
+    },
   };
 }

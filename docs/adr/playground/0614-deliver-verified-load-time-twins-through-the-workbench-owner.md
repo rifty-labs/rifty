@@ -18,14 +18,16 @@ loads npm-client's delivery module at that point. Only an exact catalogue
 hit requests a root. Nested Workers relay both calls.
 The owner validates the rule and registry scope, verifies SHA-512 against
 the exact twin's metadata, extracts into private storage and records file
-digests last. Only a checked flush releases a read-only mount to the caller.
-On reopen verify the whole package against the owner's record.
+digests last. Check the full persistence ledger for this tree before
+mounting it read-only. Remove a failed publication so a retry can heal
+the failed writes. On reopen verify the whole package against the record.
 
 Mechanism sweep (fault classes, Class-kill) — npm-client installer-walk
 shares pending tarballs and installer-sources shares metadata for one install.
-Neither owns publication across running programs. One owner-local promise
-per project and twin covers the whole acquisition, including publication.
-A rejected promise is evicted. No secondary writer or lock.
+Neither owns publication across running programs. Private guest writes
+bypass project publication (ADR-0531). Each open project shares one promise
+per twin through publication and evicts failures. Close unregisters delivery,
+aborts downloads and joins those promises before project storage can change.
 
 ## Consequences
 

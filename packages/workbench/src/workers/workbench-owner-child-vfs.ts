@@ -1,10 +1,17 @@
+import type { SyncRpcDispatcher } from '@riftydev/kernel';
+import type { Fetcher } from '@riftydev/npm-client';
+import { type TwinDelivery, loadTwinDelivery } from '@riftydev/npm-client/internal';
 import {
   VfsError,
   type VfsMutationGuard,
   type VfsMutationIntent,
   normalizePath,
 } from '@riftydev/vfs';
+import { reportHasFailure } from '../glue/install-stamp.ts';
+import { twinRegistry } from '../glue/registry-fetch.ts';
+import type { NormalizedWorkbenchPackageAcquisition } from '../workbench/internal/workbench-package-acquisition.ts';
 import { guestPrivateRoot } from './guest-layout.ts';
+import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 const within = (root: string, path: string): boolean =>
@@ -77,5 +84,44 @@ export function createWorkbenchOwnerChildVfsMutationGuard(options: {
       }
       return result;
     })();
+  };
+}
+
+// Private writes have no project publication. The dispatcher admits requests only
+// while this project is open, including when the next project reuses its path.
+export function installProjectTwins(
+  dispatcher: SyncRpcDispatcher,
+  projectRoot: string,
+  authority: OwnerVfsAuthority,
+  acquisition: NormalizedWorkbenchPackageAcquisition,
+  fetcher?: Fetcher,
+) {
+  let delivery: Promise<TwinDelivery> | undefined;
+  dispatcher.register('twin.ensure', async (request) => {
+    if (acquisition.mode !== 'registry' || !acquisition.registryOrigin)
+      throw Error('no connected HTTP registry');
+    const { registryOrigin, registryUrl } = acquisition;
+    delivery ??= loadTwinDelivery().then(({ createTwinDelivery }) =>
+      createTwinDelivery({
+        fs: authority,
+        cacheRoot: `${guestPrivateRoot(projectRoot)}/twins`,
+        flush: async (dir) => {
+          const report = await authority.flush();
+          return (
+            !report || !reportHasFailure(report, (path) => within(dir, path) || within(path, dir))
+          );
+        },
+        registry: twinRegistry(registryOrigin, registryUrl, fetcher),
+        registryKey: JSON.stringify([registryOrigin, registryUrl]),
+      }),
+    );
+    return (await delivery).ensure(request);
+  });
+  return async () => {
+    dispatcher.unregister('twin.ensure');
+    await delivery?.then(
+      (session) => session.close(),
+      () => {},
+    );
   };
 }
