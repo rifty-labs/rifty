@@ -10,6 +10,7 @@ declare global {
 }
 
 export interface OwnerFrameTap {
+  readonly commits: string[];
   readonly counts: Record<string, number>;
   /** Digest of the last `workbench:project-vfs-state` frame, revisions removed. */
   lastStateDigest: string | null;
@@ -21,11 +22,13 @@ export interface OwnerFrameTap {
 export function installOwnerFrameTap(): void {
   const tap: OwnerFrameTap = {
     counts: {},
+    commits: [],
     lastStateDigest: null,
     stateDigests: [],
     mark() {
       for (const key of Object.keys(this.counts)) delete this.counts[key];
       this.stateDigests = [];
+      this.commits.length = 0;
     },
   };
   window.__ownerFrames = tap;
@@ -39,6 +42,9 @@ export function installOwnerFrameTap(): void {
     if (depth > 4 || typeof value !== 'object' || value === null || seen.has(value)) return;
     seen.add(value);
     const type = (value as { readonly type?: unknown }).type;
+    if (type === 'workbench:project-vfs-state' || type === 'rifty:owner-vfs-commit-ack') {
+      tap.commits.push(type);
+    }
     if (typeof type === 'string' && type.startsWith('workbench:')) {
       tap.counts[type] = (tap.counts[type] ?? 0) + 1;
       if (type === 'workbench:project-vfs-state') {
