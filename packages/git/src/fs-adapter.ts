@@ -15,7 +15,7 @@
  * instead of being silently trusted as unchanged. See ADR-0167 +
  * packages/vfs/src/mtime-monotonic.test.ts.
  */
-import { type FsStat, type FsSync, normalizePath } from '@riftydev/vfs';
+import { type FsStat, type FsSync, joinPath, normalizePath } from '@riftydev/vfs';
 
 /** Stat shape isomorphic-git consumes — POSIX fields + Node-style methods. */
 export interface GitStat {
@@ -163,10 +163,31 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
   const root = normalizePath(dir);
   const inside = root === '/' ? '/' : `${root}/`;
   const inner = fs.promises;
+  // statusMatrix discovers the gitdir for HEAD/index but probes info/exclude under .git.
+  const dotgit = joinPath(root, '.git');
+  const exclude = joinPath(dotgit, 'info/exclude');
+  const excludePath = async (): Promise<string> => {
+    if (!(await inner.stat(dotgit)).isFile()) return exclude;
+    const pointer = await inner.readFile(dotgit, 'utf8');
+    if (typeof pointer !== 'string' || !pointer.startsWith('gitdir: ')) {
+      throw makeError('Invalid gitdir file', 'EINVAL');
+    }
+    const target = pointer.trimEnd().slice(8);
+    return joinPath(target.startsWith('/') ? target : joinPath(root, target), 'info/exclude');
+  };
   // Verb-by-verb (never a spread): a prototype-carried GitFs stays valid.
   return {
     promises: {
-      readFile: (p, opts) => inner.readFile(p, opts),
+      async readFile(p, opts) {
+        // Only ignore-manager text reads. The index still records the link itself.
+        if (opts === 'utf8') {
+          if (p.endsWith('/.gitignore') && (await inner.lstat(p)).isSymbolicLink()) {
+            throw makeError('No worktree ignore file', 'ENOENT');
+          }
+          if (normalizePath(p) === exclude) return inner.readFile(await excludePath(), opts);
+        }
+        return inner.readFile(p, opts);
+      },
       writeFile: (p, data, opts) => inner.writeFile(p, data, opts),
       unlink: (p) => inner.unlink(p),
       async readdir(p) {
@@ -178,7 +199,7 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
       },
       mkdir: (p) => inner.mkdir(p),
       rmdir: (p) => inner.rmdir(p),
-      stat: (p) => inner.stat(p),
+      stat: async (p) => inner.stat(normalizePath(p) === exclude ? await excludePath() : p),
       lstat: (p) => (normalizePath(p) === root ? inner.stat(p) : inner.lstat(p)),
       readlink: (p) => inner.readlink(p),
       symlink: (target, p) => inner.symlink(target, p),

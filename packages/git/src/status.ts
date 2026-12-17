@@ -150,7 +150,7 @@ export function porcelainStatusLines(code: GitStatusMatrixCode): readonly GitPor
 export async function statusSkips(fs: GitFs, dir: string, path: string): Promise<boolean> {
   // Index and HEAD paths use canonical spelling. A trailing slash alone breaks both checks.
   if (path.split('/').some((part) => !part || part === '.' || part === '..')) return false;
-  // isIgnored follows a gitdir: file for info/exclude, statusMatrix reads .git/info/exclude.
+  // A gitdir: file or link can put ignore rules outside the watched worktree.
   const metadata = await fs.promises.lstat(joinPath(dir, '.git')).catch(absentOnProbe);
   if (!metadata || !metadata.isDirectory()) return false;
   if (!(await git.isIgnored({ fs, dir, filepath: path }))) return false;

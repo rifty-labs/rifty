@@ -22,7 +22,6 @@ Run `await s.quiesce()` after each step.
 Step 4 gives zero automatic refreshes. The panel retains only the staged and
 working `AD` rows for `/dist\f`. An explicit refresh also shows `?? /dist`.
 In `statusSkips`, the index check for `dist` or a `dist/` prefix misses this spelling.
-Separate from following a linked `.gitignore` (backlog `shell/git-gitignore-link-followed`).
 
 Without an intervening explicit refresh, writing an unrelated visible
 `neighbor` and settling repairs the omission on main.
