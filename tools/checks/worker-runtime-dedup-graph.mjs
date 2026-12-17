@@ -184,7 +184,7 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/kernel/src/kernel-worker.ts',
     kind: 'singleton',
     why: 'kernel Worker URL and the code that starts such Workers',
-    markers: ['kernelWorkerUrl not configured'],
+    markers: ['call setKernelWorkerUrl() at host boot'],
   },
   {
     id: 'kernel/kernel-hooks',
