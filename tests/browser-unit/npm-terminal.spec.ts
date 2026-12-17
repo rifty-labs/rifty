@@ -1,4 +1,3 @@
-import { readFileSync, readdirSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
@@ -12,7 +11,8 @@ import {
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
 import { expressTable, npmRecordings } from './fixtures/npm-express/scenario.ts';
-import { STEP_URL, UNPACK, serveSteps } from './fixtures/zlib-scenario.ts';
+import { serveWorkspaceTypeScript } from './fixtures/workspace-typescript.ts';
+import { UNPACK } from './fixtures/zlib-scenario.ts';
 
 const npmImageUrl = '/assets/npm.bin';
 const registryOrigin = new URL(registryUpstream({})).origin;
@@ -482,13 +482,7 @@ test('project reads and TypeScript follow a persisted link to a global package',
     npmImageUrl,
   };
   const declaration = 'export declare const value: number;';
-  const lib = 'node_modules/typescript/lib';
-  const files = new Map([['package.json', readFileSync('node_modules/typescript/package.json')]]);
-  for (const name of readdirSync(lib)) {
-    if (name === 'typescript.js' || name.endsWith('.d.ts'))
-      files.set(`lib/${name}`, readFileSync(`${lib}/${name}`));
-  }
-  await serveSteps(page, () => new Map([['ts', { files }]]));
+  const source = await serveWorkspaceTypeScript(page);
   await bootOwner(page, options);
   try {
     const setup = await execLine(
@@ -508,7 +502,7 @@ test('project reads and TypeScript follow a persisted link to a global package',
         const bytes = new Uint8Array(await (await fetch(source)).arrayBuffer());
         await f.currentProject().files.writeFile('/ts.bin', bytes, { expectedVersion: null });
       },
-      { url: sealedWorkbenchFixtureUrl, unpack: UNPACK, source: `${STEP_URL}ts` },
+      { url: sealedWorkbenchFixtureUrl, unpack: UNPACK, source },
     );
     const compiler = await execLine(page, 'node unpack.cjs ts.bin node_modules/typescript');
     expect(compiler.exit, compiler.out).toBe(0);
