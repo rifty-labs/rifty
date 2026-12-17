@@ -473,7 +473,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessIdentity(childProcess);
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
-    const { stream, fs, loadZlib } = withChildProcess(() =>
+    const { stream, fs, loadZlib, childWebStreams } = withChildProcess(() =>
       processStreams(childProcess, invokeGuest),
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
@@ -530,6 +530,12 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
       return bound;
     };
+    let zlib: Record<string, unknown> | undefined;
+    const getZlib = () => {
+      zlib ??= zlibModule(loadZlib, sameRealmCallbacks(childProcess));
+      return zlib;
+    };
+    const childWeb = childWebStreams(getZlib);
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
         ['node:stream', stream],
@@ -563,12 +569,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         });
         overrides.set('node:worker_threads', createWorkerThreadsModule(ctor));
       }
-      let zlib: Record<string, unknown> | undefined;
+      if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {
         get(id: string) {
-          if (id !== 'node:zlib') return overrides.get(id);
-          zlib ??= zlibModule(loadZlib, sameRealmCallbacks(childProcess));
-          return zlib;
+          return id === 'node:zlib' ? getZlib() : overrides.get(id);
         },
       };
       // Construct before entry, while the child's process and environment are active.
@@ -608,6 +612,8 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       setImmediate: { value: localSetImmediate, configurable: true },
       clearImmediate: { value: localClearImmediate, configurable: true },
     });
+    for (const [name, value] of Object.entries(childWeb ?? {}))
+      Object.defineProperty(childGlobal, name, { value, writable: true, configurable: true });
     const validatedFunction = new Function(
       '__stdout_write',
       '__stderr_write',
@@ -627,9 +633,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     ) as (...args: unknown[]) => unknown;
     const createChildFunction = new Function(
       'console',
+      '{ CompressionStream, DecompressionStream }',
       `return (${Function.prototype.toString.call(validatedFunction)});`,
-    ) as (console: Console) => (...args: unknown[]) => unknown;
-    const fn = createChildFunction(childConsole);
+    ) as (console: Console, globals: object) => (...args: unknown[]) => unknown;
+    const fn = createChildFunction(childConsole, childGlobal);
     let result: unknown;
     invokeGuest(() => {
       result = fn(

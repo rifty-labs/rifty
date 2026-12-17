@@ -26,6 +26,7 @@ import { ensureVmEngineReady } from './builtins/vm/quickjs-loader.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
 import { installCloneAdmission } from './internal/clone-admission.ts';
 import { installRealmStackHook } from './internal/error-stack-hook.ts';
+import { installMessagePortReference } from './internal/message-port-ref.ts';
 import {
   isSandboxToolchainRealm,
   isSandboxToolchainResidentTransitionActive,
@@ -57,6 +58,8 @@ installProcessGlobals();
 installTimerGlobals();
 installWebGlobals();
 installAbortSignalPatch();
+// Record closed/moved ports before web stream transfer admission, as in Node workers.
+installMessagePortReference();
 installCloneAdmission();
 (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
 

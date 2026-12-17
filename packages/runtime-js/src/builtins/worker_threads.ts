@@ -735,7 +735,6 @@ function cloneAtCall(
   transfer: readonly Transferable[],
   surface: string,
 ): KernelMessage {
-  assertCloneable(value, transfer);
   try {
     const moved = sendStreams(value, transfer, (value, transfer) =>
       cloneTransferring({ value, transfer }, transfer),

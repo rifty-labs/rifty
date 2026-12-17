@@ -11,9 +11,10 @@
  */
 
 import { installTransferGuard, isMarkedAsUntransferable } from '@riftydev/io';
+import { checkTransferList } from '../builtins/worker_threads-transfer-list.ts';
 import { assertCloneable } from './clone-marks.ts';
 import { copyList, ownerOf, readTransfer, setOwn, wrapMethod } from './message-port-ref.ts';
-import { receiveStreams, sendStreams } from './web-stream-transfer.ts';
+import { containsStream, receiveStreams, sendStreams } from './web-stream-transfer.ts';
 
 const INSTALLED = Symbol.for('rifty.runtime-js.clone-admission.v1');
 // Captured at load: the wrapper runs after guest code may have patched `Reflect`.
@@ -47,19 +48,25 @@ export function installCloneAdmission(): void {
         transfer !== null && args.length >= 2
           ? readTransfer(args[1], transfer === 'sequence')
           : null;
+      if (read && containsStream(read.list)) {
+        // Blink can reject a detached buffer or source port AFTER serializing
+        // the value. Check first, before a Node transfer hook locks a stream.
+        const list = checkTransferList(
+          read.list,
+          native.name,
+          receiver instanceof MessagePort ? receiver : undefined,
+        );
+        return sendStreams(args[0], list, (value, moved) => {
+          setOwn(forwarded, 0, value);
+          setOwn(forwarded, 1, read.forward(moved));
+          return receiveStreams(apply(native, receiver, forwarded));
+        });
+      }
       if (read !== null) {
         refuseUntransferable(read.list);
         setOwn(forwarded, 1, read.forward(read.list));
       }
-      assertCloneable(args[0], read?.list);
-      if (read?.list.length) {
-        return sendStreams(args[0], read.list as Transferable[], (value, list) => {
-          setOwn(forwarded, 0, value);
-          setOwn(forwarded, 1, read.forward(list));
-          const result = apply(native, receiver, forwarded);
-          return list === read.list ? result : receiveStreams(result);
-        });
-      }
+      assertCloneable(args[0]);
       return apply(native, receiver, forwarded);
     };
   for (const Ctor of [realm.MessagePort, realm.Worker]) {

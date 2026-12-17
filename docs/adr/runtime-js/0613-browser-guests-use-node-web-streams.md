@@ -28,7 +28,8 @@ of the message so a failed clone leaves the sender unlocked.
 
 ## Consequences
 
-Browser guests share one set of constructors, including same-realm children.
+Same-realm children share the realm's stream classes. Each child binds the two
+compression constructors to its own zlib so pending work holds that child open.
 Cross-realm transfer requires rifty at both ends. Native serialization still sees
 enumerable expandos. Clone admission has the same accessor ceiling as Fetch objects.
 The browser scheduler still differs from Node for ticks inside promise reactions.

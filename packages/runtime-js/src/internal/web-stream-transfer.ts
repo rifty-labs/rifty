@@ -1,10 +1,10 @@
 import { primordials as P, browserWebStreams } from '@riftydev/io';
+import { assertCloneable, isGuestStream, markGuestStream } from './clone-marks.ts';
 import { ref, unref } from './event-loop-keepalive.ts';
 
 const kTransfer = Symbol('messaging_transfer_symbol');
 const kTransferList = Symbol('messaging_transfer_list_symbol');
 const kDeserialize = Symbol('messaging_deserialize_symbol');
-const streams = new P.SafeWeakMap<object, boolean>();
 const Channel = globalThis.MessageChannel;
 const clone = globalThis.structuredClone;
 const {
@@ -17,10 +17,6 @@ const {
 } = Object;
 const marker = 'rifty.webstreams.transfer.v1';
 let load: ReturnType<typeof browserWebStreams> | undefined;
-let created = false;
-export const hasGuestStreams = () => created;
-export const isGuestStream = (v: unknown) => streams.has(v as object);
-
 // These ports are private to Node's cross-realm source/sink. The receiving
 // side refs on demand and releases on close, even after the pair split.
 function own(port: MessagePort) {
@@ -45,7 +41,11 @@ function own(port: MessagePort) {
       close();
     },
   });
-  port.addEventListener('close', release);
+  // Blink never reports peer close. Node's writable sink leaves the port
+  // open after its peer's terminal error, even after the writer rejects.
+  port.addEventListener('message', ({ data }) => {
+    if (data.type === 'error') release();
+  });
 }
 export function installWebStreams(module: Record<string, unknown>) {
   if (load) return;
@@ -56,10 +56,7 @@ export function installWebStreams(module: Record<string, unknown>) {
     kClone: Symbol('messaging_clone_symbol'),
     structuredClone: clone,
     markTransferMode(value: object, _clone: boolean, transfer: boolean) {
-      if (transfer) {
-        created = true;
-        streams.set(value, true);
-      }
+      if (transfer) markGuestStream(value);
     },
     MessageChannel: class extends Channel {
       constructor() {
@@ -110,8 +107,7 @@ interface Packet {
 // The native serializer preserves identity, cycles, Maps and accessor order.
 // Include the same object in the table and the value, then hydrate it in place.
 export function containsStream(transfer: readonly unknown[]) {
-  if (created)
-    for (let i = 0; i < transfer.length; i++) if (isGuestStream(transfer[i])) return true;
+  for (let i = 0; i < transfer.length; i++) if (isGuestStream(transfer[i])) return true;
   return false;
 }
 export function sendStreams<T>(
@@ -119,7 +115,10 @@ export function sendStreams<T>(
   transfer: readonly Transferable[],
   send: (value: unknown, list: readonly Transferable[]) => T,
 ): T {
-  if (!containsStream(transfer)) return send(value, transfer);
+  if (!containsStream(transfer)) {
+    assertCloneable(value);
+    return send(value, transfer);
+  }
   const sources: Movable[] = [];
   const moved: Transferable[] = [];
   const seen = new Set();
@@ -128,11 +127,7 @@ export function sendStreams<T>(
       moved.push(item);
       return;
     }
-    if (seen.has(item))
-      throw new DOMException(
-        `Transfer list contains duplicate ${item.constructor.name}`,
-        'DataCloneError',
-      );
+    if (seen.has(item)) throw new DOMException('The transfer list is invalid.', 'DataCloneError');
     seen.add(item);
     const stream = item as unknown as Movable;
     const more = stream[kTransferList]();
@@ -140,6 +135,8 @@ export function sendStreams<T>(
     for (const member of more) move(member);
   }
   for (const item of transfer) move(item);
+  // A transform implicitly transfers both ends, including aliases in the message.
+  assertCloneable(value, sources);
   // V8 serializes the message before invoking Node's transfer hooks.
   // A rejected message or duplicate transfer must leave its streams unlocked.
   const packet = {
@@ -188,7 +185,7 @@ export function receiveStreams(raw: unknown): unknown {
     const descriptors = getOwnPropertyDescriptors(model);
     defineProperties(stream, descriptors);
 
-    streams.set(stream, true);
+    markGuestStream(stream);
     if (data.port) own(data.port);
     stream[kDeserialize](data);
   }

@@ -35,7 +35,13 @@ let web: ReturnType<typeof createWebStreams> | undefined;
 export function browserWebStreams(transfer: object) {
   web ??= createWebStreams(rootCore.load, streamProcess(), transfer);
   const classes = web('stream/web');
-  for (const name of primordials.ObjectKeys(classes)) preserveName(classes[name], name);
+  for (const name of primordials.ObjectKeys(classes)) {
+    const ctor = classes[name] as { prototype: object };
+    preserveName(ctor, name);
+    // Node snapshots the class name into the tag during module evaluation.
+    if (primordials.ObjectGetOwnPropertyDescriptor(ctor.prototype, Symbol.toStringTag))
+      primordials.ObjectDefineProperty(ctor.prototype, Symbol.toStringTag, { value: name });
+  }
   return web;
 }
 
@@ -95,6 +101,12 @@ export function createHostStreams(
   return {
     stream,
     load,
+    childWebStreams(getZlib: () => object) {
+      if (!web) return;
+      const classes = web.compression(load, getZlib);
+      for (const name of primordials.ObjectKeys(classes)) preserveName(classes[name], name);
+      return { ...web('stream/web'), ...classes };
+    },
     loadZlib(binding: object) {
       zlibBinding = binding;
       // The SDK reuses the root stream core across commands. Only the process

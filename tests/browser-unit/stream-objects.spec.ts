@@ -588,3 +588,55 @@ test('web stream lifecycle and transfers vs Node', async ({ page }) => {
     await closeOwner(page);
   }
 });
+
+test('same-realm child drains web compression before exiting', async ({ page }) => {
+  const source = `
+    const web = require('node:stream/web');
+    const local = require('node:module').createRequire(process.argv[1]);
+    const path = require('node:path').join(require('node:path').dirname(process.argv[1]), 'codec.cjs');
+    require('node:fs').writeFileSync(path, 'module.exports = [CompressionStream, DecompressionStream]');
+    const [Compress, Decompress] = local('./codec.cjs');
+    const cs = new CompressionStream('gzip');
+    const ds = new Decompress('gzip');
+    const src = new ReadableStream({start(c) { c.enqueue(new Uint8Array(250000)); c.close(); }});
+    new Response(src.pipeThrough(cs).pipeThrough(ds)).arrayBuffer().then(b =>
+      console.log(JSON.stringify([cs instanceof web.CompressionStream, Compress === CompressionStream,
+        ds instanceof globalThis.DecompressionStream, Decompress === web.DecompressionStream, b.byteLength])));
+  `;
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout).toContain('250000');
+  await page.goto('/unit-harness.html');
+  const output = await page.evaluate(
+    async ({ root, source }) => {
+      const { spawnRuntime } = (await import(
+        /* @vite-ignore */ `/@fs${root}/packages/runtime-js/src/host.ts`
+      )) as typeof import('../../packages/runtime-js/src/host.ts');
+      const runtime = spawnRuntime({
+        workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
+      });
+      try {
+        await runtime.fs.writeFile('/compression.cjs', source);
+        const done = new Promise<string>((resolve) =>
+          runtime.on((event) => {
+            if (event.type === 'stdout' && event.chunk.startsWith('child:')) resolve(event.chunk);
+          }),
+        );
+        const result = await runtime.eval(`
+        const child = require('node:child_process').spawn('node', ['/compression.cjs']);
+        let output = '';
+        child.stdout.on('data', chunk => output += chunk);
+        child.stderr.on('data', chunk => output += chunk);
+        child.on('close', code => console.log('child:' + code + ':' + output.trim()));
+        child.stdin.end();
+      `);
+        if (!result.ok) throw new Error(JSON.stringify(result));
+        return await done;
+      } finally {
+        runtime.dispose();
+      }
+    },
+    { root: process.cwd(), source },
+  );
+  expect(output.trim()).toBe(`child:${oracle.code}:${oracle.stdout.trim()}`);
+});

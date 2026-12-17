@@ -8,10 +8,9 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { isMarkedAsUntransferable } from '../internal/clone-marks.ts';
+import { isGuestStream, isMarkedAsUntransferable } from '../internal/clone-marks.ts';
 import { isDetachedMessagePort } from '../internal/message-port-ref.ts';
 import { withCode } from '../internal/primordial-error.ts';
-import { isGuestStream } from '../internal/web-stream-transfer.ts';
 
 const DOMExceptionClass = globalThis.DOMException;
 const ArrayBufferClass = globalThis.ArrayBuffer;
@@ -83,12 +82,12 @@ export function readPostTransferList(
     throw notIterable('transferList');
   }
   const list = readIterable(argument);
-  if (list !== null) return checked(list, surface, source);
+  if (list !== null) return checkTransferList(list, surface, source);
   const transfer = (argument as { transfer?: unknown }).transfer;
   if (transfer === undefined) return [];
   const options = readIterable(transfer);
   if (options === null) throw notIterable('options.transfer');
-  return checked(options, surface, source);
+  return checkTransferList(options, surface, source);
 }
 
 /**
@@ -105,7 +104,7 @@ export function readConstructorTransferList(option: unknown): readonly Transfera
   const length = Math.min(Math.max(Math.trunc(Number(source.length)) || 0, 0), 2 ** 32 - 1);
   const list: unknown[] = [];
   for (let i = 0; i < length; i++) list.push(source[i]);
-  const transfer = checked(list, 'worker_threads.Worker');
+  const transfer = checkTransferList(list, 'worker_threads.Worker');
   if (MessagePortClass !== undefined && transfer.some((item) => item instanceof MessagePortClass)) {
     throw new NotImplementedError(
       'worker_threads.Worker.transferList.MessagePort',
@@ -116,7 +115,7 @@ export function readConstructorTransferList(option: unknown): readonly Transfera
 }
 
 /** Node's refusals first, in list order; then a kind Node moves and rifty does not, by name. */
-function checked(
+export function checkTransferList(
   list: readonly unknown[],
   surface: string,
   source?: object,
@@ -136,11 +135,16 @@ function checked(
       if (isDetachedMessagePort(item)) {
         throw refusal('MessagePort in transfer list is already detached');
       }
+    } else if (isGuestStream(item)) {
+      if (seen.has(item))
+        throw refusal(
+          `Transfer list contains duplicate ${(item as { [Symbol.toStringTag]: string })[Symbol.toStringTag]}`,
+        );
     } else {
-      const stream = isGuestStream(item) ? (item as object).constructor.name : streamKind(item);
+      const stream = streamKind(item);
       if (stream === undefined) throw refusal('Found invalid value in transferList.');
       if (seen.has(item)) throw refusal(`Transfer list contains duplicate ${stream}`);
-      if (!isGuestStream(item)) unsupported ??= stream;
+      unsupported ??= stream;
     }
     seen.add(item);
   }

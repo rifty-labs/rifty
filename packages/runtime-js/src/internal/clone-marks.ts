@@ -25,7 +25,6 @@
 
 import { isMarkedAsUntransferable, markAsUntransferable } from '@riftydev/io';
 import { installedProxyIdentity } from './proxy-identity.ts';
-import { hasGuestStreams, isGuestStream } from './web-stream-transfer.ts';
 
 // The untransferable mark is io's (the Buffer pool slab carries it).
 export { isMarkedAsUntransferable, markAsUntransferable };
@@ -51,6 +50,17 @@ function realmMarks(): CloneMarks {
 }
 
 const marks = realmMarks();
+const streams = new WeakSet<object>();
+let hasStreams = false;
+
+export function markGuestStream(value: object) {
+  hasStreams = true;
+  apply(weakAdd, streams, [value]);
+}
+
+export function isGuestStream(value: unknown): boolean {
+  return hasStreams && apply(weakHas, streams, [value]) === true;
+}
 
 // Primordials captured at load: the walk runs in a realm the guest may have
 // patched (`Set.prototype`, array iteration, `Object.prototype` accessors …) and
@@ -212,6 +222,6 @@ function walkOwnData(
  * no `markAsUncloneable` tag or guest streams.
  */
 export function assertCloneable(value: unknown, transfer?: readonly unknown[]): void {
-  if (!marks.state.any && !hasGuestStreams()) return;
+  if (!marks.state.any && !hasStreams) return;
   walk(value, new WeakSetCtor(), transfer);
 }

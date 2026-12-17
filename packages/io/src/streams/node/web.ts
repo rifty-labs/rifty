@@ -1,5 +1,6 @@
 import { loadBuiltin } from '../../builtin-registry.ts';
 import { primordials as P } from '../../primordials/node-primordials.ts';
+import { isMarkedAsUntransferable } from '../../untransferable.ts';
 import {
   isAsyncFunction,
   isDataView,
@@ -15,6 +16,9 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
   const Bytes = Uint8Array;
   const set = Bytes.prototype.set;
   const clone = globalThis.structuredClone;
+  const moveBuffer =
+    (P.ArrayBufferPrototypeTransfer as ((ab: ArrayBuffer) => ArrayBuffer) | undefined) ??
+    ((ab: ArrayBuffer) => clone(ab, { transfer: [ab] }));
   const internal: Record<string, unknown> = {
     buffer: {
       copyArrayBuffer(to: ArrayBuffer, i: number, from: ArrayBuffer, j: number, n: number) {
@@ -38,8 +42,12 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
           return true;
         }
       }),
-    ArrayBufferPrototypeTransfer:
-      P.ArrayBufferPrototypeTransfer ?? ((ab: ArrayBuffer) => clone(ab, { transfer: [ab] })),
+    // A byte source can mark the pending view after read(), before respond().
+    ArrayBufferPrototypeTransfer(ab: ArrayBuffer) {
+      if (isMarkedAsUntransferable(ab))
+        throw new P.TypeError('ArrayBuffer is not detachable and could not be cloned.');
+      return moveBuffer(ab);
+    },
     PromiseWithResolvers() {
       const { promise, resolve, reject } = P.PromiseWithResolvers();
       pending.set(promise, true);
@@ -75,7 +83,7 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
       },
     },
   );
-  return createNodeWebStreams(
+  const load = createNodeWebStreams(
     primordials,
     (id) => internal[id],
     (id) => {
@@ -88,4 +96,20 @@ export function createWebStreams(core: (id: string) => unknown, process: object,
     },
     process,
   );
+  // Only the compression module needs a child binding. Its adapters still
+  // create streams of the realm's shared readable and writable classes.
+  return Object.assign(load, {
+    compression(child: (id: string) => unknown, getZlib: () => object) {
+      return createNodeWebStreams(
+        primordials,
+        (id) => internal[id],
+        (id) => {
+          if (id === 'zlib') return getZlib();
+          if (id === 'internal/webstreams/adapters') return child(id);
+          return load(id);
+        },
+        process,
+      )('internal/webstreams/compression');
+    },
+  });
 }

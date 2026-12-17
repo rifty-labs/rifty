@@ -456,12 +456,75 @@ async function main() {
     await copy.r.cancel();
     return [errors, copy.r === copy.m.get(copy.r)];
   });
+  await run('web constructor identity and tags', async () =>
+    Object.entries(require('node:stream/web'))
+      .map(([name, ctor]) => [
+        name,
+        ctor === globalThis[name],
+        ctor.name,
+        ctor.prototype[Symbol.toStringTag],
+      ])
+      .sort(),
+  );
+  await run('transfer mixed with invalid entries', async () => {
+    const rs = new ReadableStream();
+    const { port1, port2 } = new MessageChannel();
+    rs.constructor = null;
+    const detached = new ArrayBuffer(8);
+    structuredClone(detached, { transfer: [detached] });
+    port2.close();
+    const result = [];
+    for (const send of [
+      () => structuredClone(rs, { transfer: [rs, rs] }),
+      () => structuredClone(rs, { transfer: [rs, detached] }),
+      () => structuredClone(rs, { transfer: [rs, port2] }),
+      () => port1.postMessage(rs, [rs, port1]),
+    ]) {
+      try {
+        send();
+      } catch (e) {
+        result.push([e.name, e.message, rs.locked]);
+      }
+    }
+    port1.close();
+    return result;
+  });
+  await run('transferred writable sink error releases the process', async () => {
+    const sink = new WritableStream({
+      write() {
+        throw new Error('sink failed');
+      },
+    });
+    const writer = structuredClone(sink, { transfer: [sink] }).getWriter();
+    const closed = writer.closed.catch((e) => e.message);
+    await writer.write(1);
+    return closed;
+  });
+  await run('BYOB newly marked buffer', async () => {
+    const { markAsUntransferable } = require('node:worker_threads');
+    let buf;
+    const rs = new ReadableStream({
+      type: 'bytes',
+      pull(c) {
+        const req = c.byobRequest;
+        buf = req.view.buffer;
+        markAsUntransferable(buf);
+        req.respond(1);
+      },
+    });
+    const reader = rs.getReader({ mode: 'byob' });
+    const outcome = await reader.read(new Uint8Array(4)).then(
+      () => 'read',
+      (e) => e.name,
+    );
+    return [outcome, buf.byteLength];
+  });
   await run('transform transfer', async () => {
     const ts = new TransformStream();
-    const pair = structuredClone(ts, { transfer: [ts] });
+    const [pair, r, w] = structuredClone([ts, ts.readable, ts.writable], { transfer: [ts] });
     const out = streamConsumers.text(pair.readable);
     await makeBytesRS(['ab', 'cd']).pipeTo(pair.writable);
-    return [pair instanceof TransformStream, await out];
+    return [pair instanceof TransformStream, pair.readable === r, pair.writable === w, await out];
   });
   await run('writer pending', async () => {
     const writer = new WritableStream().getWriter();

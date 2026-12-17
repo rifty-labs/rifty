@@ -57,7 +57,8 @@ export function applyEdits(source: string, edits: readonly Edit[]): string {
 }
 
 // Both compilers close over the child's own aliases outside the guest body.
-export const CHILD_GLOBALS = '{process,globalThis,global}';
+const aliases = '{process,globalThis,global}';
+export const CHILD_GLOBALS = '{process,globalThis,global,CompressionStream,DecompressionStream}';
 
 export function cjsHelperNames(
   source: string,
@@ -65,15 +66,17 @@ export function cjsHelperNames(
 ): [string, string, string, ...string[]] {
   let dynamic = uniqueHelperName(source, '__riftyDynamicImport');
   let key = uniqueHelperName(source, '__riftyGlobalKey');
-  // CJS line-one offsets are keyed by filename. Fit the extra parameter within
-  // the original prefix and keep the rewritten Function identifier eight columns.
+  // Parent and child share one line-one offset per filename. Only modules
+  // naming compression constructors need a wider prefix in both factories.
+  const globals = /(?:C|Dec)ompressionStream/.test(decodedNames(source)) ? CHILD_GLOBALS : aliases;
   if (child) {
-    const width = dynamic.length + key.length - CHILD_GLOBALS.length - 1;
+    const width = dynamic.length + key.length - aliases.length - 1;
     dynamic = sameLengthHelperName(source, Math.floor(width / 2));
     key = sameLengthHelperName(source, width - dynamic.length, new Set([dynamic]));
   }
   const routed = sameLengthHelperName(source, 'Function'.length, new Set([dynamic, key]));
   const names: [string, string, string, ...string[]] = [dynamic, routed, key, 'Function'];
-  if (child) names.push(CHILD_GLOBALS);
+  if (child) names.push(globals);
+  else names[3] += ' '.repeat(globals.length - aliases.length);
   return names;
 }
