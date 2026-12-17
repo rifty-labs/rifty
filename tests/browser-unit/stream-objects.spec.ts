@@ -728,7 +728,7 @@ test('same-realm child can exit with a full fetch queue after a partial read', a
     fetch('data:text/plain,' + 'x'.repeat(65537)).then(async res => {
       const reader = res.body.getReader({ mode: 'byob' });
       const { value } = await reader.read(new Uint8Array(1));
-      console.log(value[0]);
+      console.log(String(value[0]));
     });
   `;
   const oracle = await runNodeOracle(source);
