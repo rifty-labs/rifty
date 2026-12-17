@@ -97,40 +97,64 @@ test('guest placement under app/node_modules sends only the changed app version 
     persistence: 'ephemeral',
   });
   const count = 100;
+  const edits = [
+    "fs.writeFileSync(file, 'x')",
+    'fs.truncateSync(file, 1)',
+    'fs.chmodSync(file, 0o755)',
+    'fs.utimesSync(file, 1, 2)',
+    "fs.symlinkSync('0', dir + '/alias')",
+    "fs.lutimesSync(dir + '/alias', 1, 2)",
+  ];
   await writeOwnerFile(
     page,
     '/scratch/place.cjs',
     `
     const fs = require('node:fs');
     const dir = 'app/node_modules/pkg';
+    const file = dir + '/0';
     if (process.argv[2] === 'setup') fs.mkdirSync(dir, {recursive: true});
-    else for (let i = 0; i < ${count}; i++) fs.writeFileSync(dir + '/' + i, 'x');
+    else if (process.argv[2] === 'edit') {
+      ${edits.join(';\n')}
+      // Force a private revision before the rename, even if its virtual parents already exist.
+      fs.writeFileSync('/tmp/gap', 'private');
+      fs.renameSync(file, dir + '/moved');
+      fs.renameSync(dir + '/moved', file);
+    } else for (let i = 0; i < ${count}; i++) fs.writeFileSync(dir + '/' + i, 'x');
   `,
   );
   const setup = await execLine(page, 'node place.cjs setup');
   expect(setup.exit, setup.out).toBe(0);
-  await page.evaluate(() => window.__ownerFrames?.mark());
-  const run = await execLine(page, 'node place.cjs');
-  expect(run.exit, run.out).toBe(0);
-  const seen = await page.evaluate(async (url) => {
-    const fixture = await import(/* @vite-ignore */ url);
-    const files = fixture.currentProject().files;
-    const app = (entries: readonly { path: string; version: string }[]) =>
-      entries.find((entry) => entry.path === '/app')?.version;
-    const frames = window.__ownerFrames?.stateDigests.map((digest) => JSON.parse(digest).frame);
-    return {
-      updates: frames?.map((frame) => [
-        frame.type,
-        frame.entries.map((entry: { path: string }) => entry.path.slice(frame.root.length)),
-      ]),
-      versions: new Set(frames?.map((frame) => frame.entries[0].version)).size,
-      mirror: app(files.snapshot().entries),
-      owner: app(await files.readdir('/')),
-    };
-  }, sealedWorkbenchFixtureUrl);
-  expect(seen.updates).toEqual(Array.from({ length: count }, () => ['dir-versions', ['/app']]));
-  expect(seen.versions).toBe(count);
-  expect(seen.mirror).toBeTruthy();
-  expect(seen.mirror).toBe(seen.owner);
+  const delta = ['dir-versions', ['/app']];
+  for (const [command, expected] of [
+    ['node place.cjs', Array.from({ length: count }, () => delta)],
+    ['node place.cjs edit', [...edits.map(() => delta), 'snapshot', delta]],
+  ] as const) {
+    await page.evaluate(() => window.__ownerFrames?.mark());
+    const run = await execLine(page, command);
+    expect(run.exit, run.out).toBe(0);
+    const seen = await page.evaluate(async (url) => {
+      const fixture = await import(/* @vite-ignore */ url);
+      const files = fixture.currentProject().files;
+      const app = (entries: readonly { path: string; version: string }[], root = '') =>
+        entries.find((entry) => entry.path === `${root}/app`)?.version;
+      const frames = window.__ownerFrames?.stateDigests.map((digest) => JSON.parse(digest).frame);
+      return {
+        updates: frames?.map((frame) => {
+          if (frame.type === 'snapshot') return frame.type;
+          return [
+            frame.type,
+            frame.entries.map((entry: { path: string }) => entry.path.slice(frame.root.length)),
+          ];
+        }),
+        versions: new Set(frames?.map((frame) => app(frame.entries, frame.root))).size,
+        mirror: app(files.snapshot().entries),
+        owner: app(await files.readdir('/')),
+      };
+    }, sealedWorkbenchFixtureUrl);
+    expect(seen.updates).toEqual(expected);
+    expect(seen.versions).toBe(expected.length);
+    expect(seen.mirror).toBeTruthy();
+    expect(seen.mirror).toBe(seen.owner);
+  }
   await closeOwner(page);
 });

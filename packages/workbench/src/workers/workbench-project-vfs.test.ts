@@ -2095,11 +2095,17 @@ describe('nested excluded directory publication', () => {
     mirror.subscribeRevisions((frame) => {
       revision = frame.treeRevision;
     });
-    const apply = async (intents: readonly VfsMutationIntent[], mutate: () => void) => {
+    const apply = async (
+      intents: readonly VfsMutationIntent[],
+      mutate: () => void,
+      failure?: string,
+    ) => {
       const count = h.emitted.length;
       h.contentReads.length = 0;
       h.directoryReads.length = 0;
-      await h.vfs.mutationGuard(intents, mutate);
+      const result = h.vfs.mutationGuard(intents, mutate);
+      if (failure) await expect(result).rejects.toMatchObject({ code: failure });
+      else await result;
       expect(h.emitted).toHaveLength(count + 1);
       const state = inspectOwnerProjectVfsFrame(structuredClone(h.emitted[count]));
       if (state.type !== 'workbench:project-vfs-state') throw new Error('missing state');
@@ -2132,6 +2138,24 @@ describe('nested excluded directory publication', () => {
       `${app}/nested`,
       `${ROOT}/other`,
     ]);
+
+    // The failed removal must not contribute an unchanged /other to the applied copy.
+    const copied = `${dist}/copied`;
+    const missing = `${other}/missing`;
+    const partial = await apply(
+      [
+        { kind: 'copy', sourcePath: path, targetPath: copied },
+        { kind: 'rm', path: missing },
+      ],
+      () => {
+        fs.copyFileSync(path, copied);
+        fs.rmSync(missing, {});
+      },
+      'ENOENT',
+    );
+    expect(partial.type).toBe('dir-versions');
+    expect(partial.entries.map((entry) => entry.path)).toEqual([app, `${app}/nested`]);
+
     const remove = (path: string) =>
       apply([{ kind: 'rm', path }], () => fs.rmSync(path, { recursive: true }));
     const link = (path: string, target: string) =>
