@@ -135,12 +135,13 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     if (!esm && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
   };
-  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+  // Allocate once: tsx's function-name descriptor can inherit a guest's get/set.
+  const fileTarget = (p: string, esm: boolean): ResolvedPath => {
     // A first-seen spelling may be a symlink. Only the real filename keys require.cache.
-    const fileTarget = (p: string): ResolvedPath => {
-      const id = opts.esm ? undefined : canonicalPathCache[p];
-      return { kind: 'file', path: id ?? p, canonical: id !== undefined };
-    };
+    const id = esm ? undefined : canonicalPathCache[p];
+    return { kind: 'file', path: id ?? p, canonical: id !== undefined };
+  };
+  const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
     ensureRuntimeJsBuiltinsRegistered();
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
       const prefixed = specifier.startsWith('node:');
@@ -175,7 +176,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       if (resolved === null) {
         throw moduleNotFound(specifier, opts.fromFile, opts.esm);
       }
-      return fileTarget(resolved);
+      return fileTarget(resolved, opts.esm);
     }
 
     if (specifier.startsWith('#')) {
@@ -188,7 +189,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
           opts.fromFile,
         );
       }
-      return fileTarget(filePath);
+      return fileTarget(filePath, opts.esm);
     }
 
     // tsconfig-style path aliases (ADR-0066): only for bare specifiers and
@@ -202,7 +203,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
           tsconfigResolution.paths !== undefined
             ? resolvePathAlias(vfs, pkgCache, specifier, tsconfigResolution.paths)
             : { status: 'no-match' };
-        if (aliased.status === 'resolved') return fileTarget(aliased.path);
+        if (aliased.status === 'resolved') return fileTarget(aliased.path, opts.esm);
         if (
           aliased.status === 'no-match' &&
           tsconfigResolution.baseUrl !== undefined &&
@@ -214,7 +215,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
             joinPath(tsconfigResolution.baseUrl, specifier),
             TSCONFIG_RESOLUTION,
           );
-          if (baseUrlResolved !== null) return fileTarget(baseUrlResolved);
+          if (baseUrlResolved !== null) return fileTarget(baseUrlResolved, opts.esm);
         }
       }
     }
@@ -226,14 +227,14 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     // ERR_PACKAGE_PATH_NOT_EXPORTED propagates before any `set` is reached.
     const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
     const cached = resolveCache.get(resolveKey);
-    if (cached !== undefined) return fileTarget(cached);
+    if (cached !== undefined) return fileTarget(cached, opts.esm);
 
     const filePath = resolveSpecifierToFile(vfs, pkgCache, specifier, fromDir, opts.esm);
     if (filePath === null) {
       throw moduleNotFound(specifier, opts.fromFile, opts.esm);
     }
     resolveCache.set(resolveKey, filePath);
-    return fileTarget(filePath);
+    return fileTarget(filePath, opts.esm);
   };
   return {
     clearCaches() {

@@ -1884,14 +1884,14 @@ function detachFailedCjsChild(parent: CjsModule | undefined, child: CjsModule): 
   if (index !== -1) parent.children.splice(index, 1);
 }
 
+function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {
+  const entry = ownDescriptor(extensions, key);
+  return entry !== undefined && !objectHasOwn(entry, 'value');
+}
+
 function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   // Even a getter returning the default may rewrite the file before dispatch.
   let reuseSource = getPrototypeOf(deps.extensions) === null;
-  const lookup = (key: string) => {
-    const entry = ownDescriptor(deps.extensions, key);
-    if (entry && !objectHasOwn(entry, 'value')) reuseSource = false;
-    return deps.extensions[key];
-  };
   const name = stringSlice(filename, stringLastIndexOf(filename, '/') + 1);
   let registered: string | undefined;
   for (
@@ -1900,13 +1900,15 @@ function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
     index = stringIndexOf(name, '.', index + 1)
   ) {
     const suffix = stringSlice(name, index);
-    if (lookup(suffix)) {
+    reuseSource &&= !hasExtensionAccessor(deps.extensions, suffix);
+    if (deps.extensions[suffix]) {
       registered = suffix;
       break;
     }
   }
   const key = registered ?? '.js';
-  const hook = lookup(key);
+  if (registered === undefined) reuseSource &&= !hasExtensionAccessor(deps.extensions, key);
+  const hook = deps.extensions[key];
   return {
     key,
     hook,
