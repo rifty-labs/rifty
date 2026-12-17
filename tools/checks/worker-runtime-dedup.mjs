@@ -308,7 +308,8 @@ function createWorkspaceDistResolver(root) {
 const SDK_EXTERNALS = new Set([
   'acorn',
   'quickjs-emscripten-core',
-  '@jitl/quickjs-wasmfile-release-sync',
+  '@jitl/quickjs-wasmfile-release-sync/emscripten-module',
+  '@jitl/quickjs-wasmfile-release-sync/ffi',
   'cjs-module-lexer',
   'isomorphic-git',
   'semver/functions/satisfies.js',

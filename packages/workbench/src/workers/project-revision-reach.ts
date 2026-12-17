@@ -1,8 +1,11 @@
+import { isInstallStampPath } from '../glue/install-stamp.ts';
 import {
   SNAPSHOT_EXCLUDE_DIRS,
+  collectDirVersions,
   collectFileUpdate,
   collectSnapshot,
 } from '../glue/vfs-snapshot-port.ts';
+import { excludedPathAncestors } from '../workbench/project-vfs-contract.ts';
 import type {
   ProjectVfsAppliedMutation,
   ProjectVfsStateMessage,
@@ -77,8 +80,24 @@ function snapshotReads(projectRoot: string, path: string): boolean {
   return segments.length === 1 || !EXCLUDED.has(segments[0] as string);
 }
 
-/** ADR-0599 and ADR-0611. Only one applied path contiguous with the page can stand
- * for the entire change. A hidden or recovered revision breaks that proof. */
+/** Bounded journal reach proves every parent is a directory. Creating, moving or
+ * removing the excluded directory itself would name it (or a higher ancestor). */
+function changedAncestors(root: string, records: readonly OwnerVfsAppliedRevision[]) {
+  const ancestors = new Set<string>();
+  for (const record of records) {
+    if (record.paths === null) return null;
+    for (const path of record.paths) {
+      // Private claim revisions deliberately preserve ancestor versions.
+      if (isInstallStampPath(path)) return null;
+      const visible = excludedPathAncestors(root, path);
+      if (visible === null) return null;
+      for (const dir of visible) ancestors.add(dir);
+    }
+  }
+  return ancestors.size > 0 ? ancestors : null;
+}
+
+/** ADR-0599 and ADR-0611. Unpublished or recovered revisions break incremental delivery. */
 export function projectState(
   authority: OwnerVfsAuthority,
   projectRoot: string,
@@ -97,15 +116,21 @@ export function projectState(
   ) {
     return null;
   }
-  const record = records.length === 1 ? records[0] : undefined;
-  const path =
+  let update: ProjectVfsStateMessage['frame'] | null = null;
+  if (
     mode === 'guarded' &&
-    record?.treeRevision === fromTreeRevision + 1 &&
-    record.mutations.length === 0 &&
-    record.paths?.length === 1
-      ? record.paths[0]
-      : undefined;
-  const update = path === undefined ? null : collectFileUpdate(authority, projectRoot, path);
+    records.every((record, index) => record.treeRevision === fromTreeRevision + index + 1) &&
+    !mutations.some((mutation) => mutation.kind === 'reset')
+  ) {
+    const record = records.length === 1 ? records[0] : undefined;
+    if (record?.mutations.length === 0 && record.paths?.length === 1) {
+      update = collectFileUpdate(authority, projectRoot, record.paths[0] as string);
+    }
+    if (update === null) {
+      const ancestors = changedAncestors(projectRoot, records);
+      if (ancestors) update = collectDirVersions(authority, projectRoot, ancestors);
+    }
+  }
   return {
     type: 'workbench:project-vfs-state',
     fromTreeRevision,

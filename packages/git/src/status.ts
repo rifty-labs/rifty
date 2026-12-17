@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath } from '@riftydev/vfs';
+import { walkPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
@@ -150,7 +151,7 @@ export function porcelainStatusLines(code: GitStatusMatrixCode): readonly GitPor
 export async function statusSkips(fs: GitFs, dir: string, path: string): Promise<boolean> {
   // Index and HEAD paths use canonical spelling. A trailing slash alone breaks both checks.
   if (path.split('/').some((part) => !part || part === '.' || part === '..')) return false;
-  // isIgnored follows a gitdir: file for info/exclude, statusMatrix reads .git/info/exclude.
+  // A gitdir: file or link can put ignore rules outside the watched worktree.
   const metadata = await fs.promises.lstat(joinPath(dir, '.git')).catch(absentOnProbe);
   if (!metadata || !metadata.isDirectory()) return false;
   if (!(await git.isIgnored({ fs, dir, filepath: path }))) return false;
@@ -167,4 +168,45 @@ export async function statusSkips(fs: GitFs, dir: string, path: string): Promise
     },
   });
   return !inHead;
+}
+
+function oncePerPath<T>(read: (path: string) => Promise<T>) {
+  const pending = new Map<string, Promise<T>>();
+  return (path: string) => {
+    const key = walkPath(path);
+    let result = pending.get(key);
+    if (!result) {
+      result = read(path);
+      pending.set(key, result);
+    }
+    return result;
+  };
+}
+
+/** One read-only walk. Keep the original promises (including misses) above the ADR-0357 carrier. */
+export function statusMatrix(fs: GitFs, dir: string) {
+  const inner = fs.promises;
+  const rules = oncePerPath((path) => inner.readFile(path, 'utf8'));
+  const lstat = oncePerPath((path) => inner.lstat(path));
+  const leaf = Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' });
+  const scan: GitFs = {
+    promises: {
+      ...inner,
+      stat: oncePerPath((path) => inner.stat(path)),
+      lstat,
+      readFile(path, opts) {
+        // Leave the argless capability probe and binary blob reads alone.
+        return opts === 'utf8' && (path.endsWith('/.gitignore') || path.endsWith('/info/exclude'))
+          ? rules(path)
+          : inner.readFile(path, opts);
+      },
+      async readdir(path) {
+        // GitWalkerFs asks for children before it asks for the entry type.
+        // Leave link handling to worktreeLinksAsLeaves. External metadata can use links.
+        if ((await lstat(path)).isFile()) throw leaf;
+        return inner.readdir(path);
+      },
+    },
+  };
+  return git.statusMatrix({ fs: scan, dir, refresh: false });
 }

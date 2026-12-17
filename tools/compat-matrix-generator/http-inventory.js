@@ -157,12 +157,12 @@ export const httpMatrix = {
     [
       '`http.request({ createConnection })` without an agent',
       '⚠️',
-      'Node calls the factory once and accepts its callback or returned socket. So does rifty. Pass on the options (a spread or `Object.assign` works) for external requests, including real ws. Changing that port fails with `http.Agent.port`. Positional arguments and fresh options can reach a registered local HTTP server. External calls in those forms refuse with `net.connect` or `tls.connect`. With an agent the option is ignored. See `http/agent-matrix`.',
+      'Node calls the factory once and accepts its callback or returned socket. So does rifty. Pass on the options (a spread or `Object.assign` works) for external requests, including real ws. Changing that port fails with `http.Agent.port`. Positional arguments and fresh options can reach a registered local HTTP server. External sockets created in those forms cannot be assigned to a ClientRequest. With an agent the option is ignored. See `http/agent-matrix`.',
     ],
     [
       'Agent-owned HTTP(S) connections',
       '⚠️',
-      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. Raw writes throw. No fetch `connect` or `secureConnect` event. Standalone TLS calls and unassociated external connects throw. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
+      'An agent passing its request options to `net.connect`, `net.createConnection` or `tls.connect` can use fetch for the same scheme, host and port. A fresh exchange per request (`reusedSocket=false`), browser-owned pooling. Raw writes throw. No fetch `connect` or `secureConnect` event. Standalone connects outside the configured registry refuse. Tested with npm 11.21.3’s original agent and registry client, also in child processes and Workbench worker threads. The no-COI tier refuses `worker_threads.Worker`.',
     ],
     [
       'Agent DNS on fetch',
@@ -178,6 +178,26 @@ export const httpMatrix = {
       'HTTP, HTTPS and SOCKS proxy agents',
       '❌',
       'No proxy bypass. A rewritten absolute path, CONNECT bytes or proxy socket refuses by name (`http.ClientRequest._implicitHeader`, `http.request.path`, `net.Socket.write`, `net.connect`, `tls.connect` or `net.Socket.connect`).',
+    ],
+    [
+      'Registry `net.connect` / `net.createConnection` / `tls.connect`',
+      '⚠️',
+      'Only the configured public registry origin. A Duplex accepts sequential HTTP/1.1 requests with a matching Host. The mapped route applies its credential, method and redirect policy. At most 16 KiB of framing and 16 MiB of buffered audit data per request. The browser chooses request headers including User-Agent and Accept-Encoding. Response headers have Fetch normalization and visibility. Decoded or unknown-length bodies use chunked framing. HEAD and bodyless statuses send no body. A truncated response ends without completing its frame. Tested against Node 24.16.0 with Undici 7.26.0 in both Chromium hosts.',
+    ],
+    [
+      'Registry socket observations',
+      '⚠️',
+      'The connect and secureConnect events mean the virtual transport can accept HTTP bytes. Fetch opens the network connection on dispatch. Errors surface then, often as opaque TypeError. Keep-alive reuses the Duplex. Fetch controls physical pooling, DNS, TCP settings and TLS. No address, session, ALPN result, certificate, cipher or idle peer close is observable. No net.Socket or tls.TLSSocket instance identity. Destroy aborts fetch. The idle timeout resets on framed I/O and emits timeout without destroying the socket. A throw in a flowing `data` listener can become a socket error (backlog `net/http-objects-stream-lifecycle`).',
+    ],
+    [
+      'Retained registry `tls.connect`',
+      '⚠️',
+      'A retained TLS module can read another loader’s `NODE_TLS_REJECT_UNAUTHORIZED` and miss a named refusal. Fetch still verifies certificates (backlog `net/registry-tls-loader-env`).',
+    ],
+    [
+      'Other registry socket protocols',
+      '❌',
+      'Raw TCP, CONNECT, upgrade, HTTP/2, non-HTTP/1.1 ALPN lists, pipelining, Expect, chunk extensions and trailers refuse by name.',
     ],
     [
       'Public registry mapping',
@@ -212,7 +232,7 @@ export const httpMatrix = {
     [
       '`net.Socket`',
       '⚠️',
-      "HTTP-framed EventEmitter with no Duplex stream or `pause()`. After `net.Socket.connect` refuses, a long-lived guest using `socks-proxy-agent` can get an uncaught `TypeError: this.socket.pause is not a function` from the SOCKS client's 30 s timeout (backlog `net/net-socket-not-a-duplex`).",
+      'Unconnected Duplex. `new net.Socket().connect()` throws `NotImplementedError` synchronously. Only the module-level connect functions open a registry client.',
     ],
     ['Real OS sockets', '❌', 'Browser runtime uses port registry, not kernel TCP sockets'],
     ['HTTP/2 implementation', '❌', '`node:http2` is only a loud surface stub today'],
@@ -224,6 +244,9 @@ export const httpMatrix = {
     '`packages/net/src/https.test.ts`',
     '`packages/net/src/http/agent.test.ts`',
     '`packages/net/src/http/direct-connect.test.ts`',
+    '`packages/net/src/http/registry-socket.fault.test.ts`',
+    '`tests/integration/registry-socket.fault.test.ts`',
+    '`tests/integration/registry-socket-tls.fault.test.ts`',
     '`tools/node-parity-runner/cases/http/npm-direct.test.ts`',
     '`tests/no-coi/npm-direct.spec.ts`',
     '`tests/browser-unit/npm-registry.spec.ts`',

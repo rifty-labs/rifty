@@ -7,10 +7,11 @@ import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
  * next mount segment; every other guest path is absent.
  */
 export const DEFAULT_PUBLIC_PROJECT_ROOT = '/home/project';
+export const TWIN_PREFIX = '.twin+';
 export const GUEST_TMP = '/tmp';
 export const GUEST_HOME = '/home/rifty';
 
-export type GuestArea = 'project' | 'tmp' | 'home';
+export type GuestArea = 'project' | 'tmp' | 'home' | 'twin';
 
 export interface GuestMount {
   readonly guest: string;
@@ -48,7 +49,7 @@ export type GuestResolution =
     }
   | { readonly kind: 'absent' };
 
-function contains(ancestor: string, path: string): boolean {
+export function contains(ancestor: string, path: string): boolean {
   return ancestor === '/' || path === ancestor || path.startsWith(`${ancestor}/`);
 }
 

@@ -145,6 +145,26 @@ route. Never send credentials there or follow a redirect. Allow reads and audit 
 Buffer audit uploads for Chromium HTTP/1.1. Carry the mapping with worker startup outside guest env.
 The library has no default. See the Chromium npm registry table on both hosts.
 
+## Standalone registry clients
+
+Undici 7.26 writes HTTP/1.1 itself. Only a standalone connection to the exact
+host-mapped registry may do this. Attach neither an agent exchange nor a local
+port. Request intent still selects the agent path, including npm. A standalone
+registry socket cannot be assigned to a ClientRequest.
+
+Read one request at a time. Require origin form and the connected authority.
+The target comes from the connection, never from Host. Delegate to the same
+mapped fetch and response decoding policy. Bound framing to 16 KiB and audit
+uploads to 16 MiB. Chromium HTTP/1.1 needs a complete upload. Reject pipelining,
+ambiguous framing, tunnels, upgrades and HTTP/2. Resume response reads on
+Duplex demand. EOF before a frame completes leaves the truncation to the client
+parser. The socket owns the loop reference even between requests.
+
+The connect events advertise a writable virtual transport. Fetch owns the
+network and starts on dispatch. No TLS peer facts or physical connection identity.
+A relay would add an outbound network authority. The registry route needs none.
+See the two npm-registry browser suites and the registry socket fault tests.
+
 ## Consequences
 
 - Plain agents in got/axios/node-fetch work over real tarballs (acceptance `http/agent-clients`); real TLS

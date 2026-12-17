@@ -9,7 +9,7 @@ import { archive, cli, manifest, withRegistry } from './oracle.ts';
 const inspect = readFileSync(new URL('./inspect.cjs', import.meta.url), 'utf8');
 const serve = readFileSync(new URL('./serve.cjs', import.meta.url), 'utf8');
 
-function recordings() {
+export function npmRecordings() {
   const bytes = brotliDecompressSync(readFileSync(archive));
   let offset = bytes.indexOf(10) + 1;
   const index: [string, number][] = JSON.parse(bytes.toString('utf8', 0, offset));
@@ -22,7 +22,7 @@ function recordings() {
   return responses;
 }
 
-async function setup(page: Page, dir: string) {
+export async function setup(page: Page, dir: string) {
   const files = new Map<string, Buffer>();
   const exec: string[] = [];
   const root = join(dir, 'package');
@@ -35,6 +35,7 @@ async function setup(page: Page, dir: string) {
   await serveSteps(page, () => new Map([['npm', { files }]]));
   return {
     origin: new URL(registryUpstream({})).origin,
+    project: { manifest, serve, inspect },
     url: `${STEP_URL}npm`,
     unpack: `${UNPACK}
 for(const file of ${JSON.stringify(exec)}) fs.chmodSync(path.join(dir,file),0o755);
@@ -76,7 +77,7 @@ export async function expressTable(
   host: 'workbench' | 'sdk',
   run: (input: Awaited<ReturnType<typeof setup>>) => Promise<Result>,
 ) {
-  const responses = recordings();
+  const responses = npmRecordings();
   const hits: { command: string; key: string }[] = [];
   const audits: { command: string; encoding: string | undefined; chunks: Buffer[] }[] = [];
   function requests() {

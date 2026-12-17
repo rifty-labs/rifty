@@ -55,6 +55,7 @@ export interface FirstMaterializationOwnerPackageConfig extends OwnerPackageConf
 }
 
 export interface OwnerPackageStateOptions {
+  readonly captureChildAdmission?: () => () => void;
   readonly initial?: OwnerPackageConfig;
   readonly primeInitialPrefetch?: boolean;
   readonly vfs: Vfs;
@@ -101,4 +102,7 @@ export interface OwnerChildPackageAdmission {
   readonly runtimeBindings: readonly Readonly<{ adapterId: string; packagePath: string }>[];
 }
 
-export type OwnerChildPackageReservation = PackageFifoReservation<OwnerChildPackageAdmission>;
+export interface OwnerChildPackageReservation
+  extends PackageFifoReservation<OwnerChildPackageAdmission> {
+  readonly assertProjectOpen?: () => void;
+}

@@ -1,0 +1,1 @@
+- Workbench sends only changed directory versions for guest writes under nested excluded directories such as `app/node_modules`. Files and open documents still update before the guest receives its reply.

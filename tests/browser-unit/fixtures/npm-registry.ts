@@ -25,7 +25,7 @@ const archive = readFileSync(join(archives, 'npm-agents/packages/ms-2.1.3.tgz'))
 const index = JSON.stringify({ name: 'ms', version: '2.1.3' });
 
 function workspace(dir: string) {
-  const npm = join(archives, 'npm-11.21.3.tgz');
+  const npm = join(archives, 'vendor/npm-11.21.3.tgz');
   expect(createHash('sha512').update(readFileSync(npm)).digest('base64')).toBe(
     '5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg==',
   );
@@ -94,7 +94,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
       res.writeHead(200, { 'content-encoding': 'gzip', 'content-length': bytes.length });
       return res.end(bytes);
     }
-    if (url === '/npm.tgz') return res.end(readFileSync(join(archives, 'npm-11.21.3.tgz')));
+    if (url === '/npm.tgz') return res.end(readFileSync(join(archives, 'vendor/npm-11.21.3.tgz')));
     if (url === '/no-content') return res.writeHead(204).end();
     if (url.endsWith('.tgz')) return res.end(archive);
     if (url.startsWith('/parallel/')) return res.end(`${url}:${req.headers['x-id']}`);
@@ -171,7 +171,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.positional).toBe('ERR_TLS_INVALID_PROTOCOL_VERSION');
     expect(expected.slow).toBe(
       createHash('sha512')
-        .update(readFileSync(join(archives, 'npm-11.21.3.tgz')))
+        .update(readFileSync(join(archives, 'vendor/npm-11.21.3.tgz')))
         .digest('base64'),
     );
     expect(expected.noContent).toEqual([204, '']);
@@ -217,7 +217,6 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.redirect).toBe('/followed');
     const refusal = (request: string) => `Not implemented: http.registry.credentials (${request})`;
     const declared: Record<string, unknown> = {
-      positional: 'tls.connect',
       tlsPort: 'tls.connect',
       tlsFresh: 'tls.connect',
       tcpPort: 'net.connect',

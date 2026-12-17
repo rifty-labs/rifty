@@ -1,4 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setVmEngineOverride } from './engine-config.ts';
+import * as vm from './index.ts';
 import {
   ensureVmEngineReady,
   getQuickJsModuleSync,
@@ -41,14 +43,33 @@ describe('quickjs preload', () => {
     // instance. Vitest isolates module graph per test file, so this is the
     // first call in this process for this module.
     expect(isVmEngineReady()).toBe(false);
+    const script = new vm.Script('1 + 1');
+    const refused = /^QuickJS vm engine not preloaded\. Call await ensureVmEngineReady\(\)/;
+    expect(() => vm.createContext({})).toThrow(refused);
+    expect(() => vm.runInNewContext('1 + 1')).toThrow(refused);
+    expect(() => script.runInNewContext()).toThrow(refused);
+
     const a = await ensureVmEngineReady();
     const b = await ensureVmEngineReady();
     expect(a).toBe(b); // same module singleton
     expect(isVmEngineReady()).toBe(true);
+    // The script compiled before the load runs on the loaded engine.
+    expect(script.runInNewContext()).toBe(2);
     const mod = getQuickJsModuleSync();
     const ctx = mod.newContext();
     expect(ctx.dump(ctx.unwrapResult(ctx.evalCode('1+1')))).toBe(2);
     ctx.dispose();
+  });
+
+  it('a switch back from rewrite mid-program finds the engine still loaded', () => {
+    try {
+      setVmEngineOverride('rewrite');
+      expect(vm.runInNewContext('({})') instanceof Object).toBe(true);
+      setVmEngineOverride('quickjs');
+      expect(vm.runInNewContext('({})') instanceof Object).toBe(false);
+    } finally {
+      setVmEngineOverride(undefined);
+    }
   });
 
   it('throws a guiding error when not yet preloaded', () => {

@@ -351,3 +351,41 @@ describe('guest file publication', () => {
     await h.vfs.close();
   });
 });
+
+describe.each(STRUCTURAL_CASES)('guest $name under a nested excluded directory', (scenario) => {
+  it('invalidates the open document before Files and reflects the version before guard settlement', async () => {
+    const h = harness();
+    const { files, documents } = await h.transport.ready;
+    const dir = `${ROOT}/src/node_modules`;
+    const path = `${dir}/main.ts`;
+    const targetPath = `${dir}/moved.ts`;
+    h.authority.mkdirSync(dir, {});
+    h.authority.writeFileSync(path, encoder.encode('old'));
+    await h.vfs.publicationBarrier();
+    const doc = await documents.open('/src/node_modules/main.ts');
+    const seen: { version?: string; stale: ProjectDocumentInvalidation | null }[] = [];
+    const detach = files.subscribe((snapshot) =>
+      seen.push({
+        version: snapshot.entries.find((entry) => entry.path === '/src')?.version,
+        stale: doc.snapshot().staleReason,
+      }),
+    );
+    if (scenario.name === 'rename') {
+      await h.vfs.mutationGuard([{ kind: 'rename', sourcePath: path, targetPath }], () =>
+        h.authority.renameSync(path, targetPath),
+      );
+    } else {
+      await h.vfs.mutationGuard([{ kind: 'rm', path }], () => h.authority.rmSync(path, {}));
+    }
+    expect(h.emitted.at(-1)).toMatchObject({ frame: { type: 'dir-versions' } });
+    expect(seen).toHaveLength(2);
+    expect(seen[0]?.stale).toBeNull();
+    expect(seen[1]?.stale).toBe(scenario.staleReason);
+    expect(seen[1]?.version).not.toBe(seen[0]?.version);
+    expect(seen[1]?.version).toBe(
+      (await files.readdir('/')).find((entry) => entry.path === '/src')?.version,
+    );
+    detach();
+    await h.vfs.close();
+  });
+});

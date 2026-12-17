@@ -387,9 +387,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 184 → 186 (ADR-0599): workers/project-revision-reach.ts (Files frame reach, helpers moved out
     // of the ratcheted workbench-project-vfs.ts), workers/scm-revision-reach.ts.
     // 186 → 187 (PR #842): workers/owner-page-ipc.ts, shared by kernel and owner bootstrap.
-    // 187 → 188 (ADR-0615): glue/sqlite-owner.ts owns SQLite handles across Workers.
-    // 188 → 189 (ADR-0615): glue/sqlite-files.ts maps SQLite paths to the owner.
-    expect(packageProductionFiles).toHaveLength(189);
+    // 187 → 188 (ADR-0612): workers/npm-image.ts, loaded by the opted-in no-COI owner.
+    // 188 → 189 (ADR-0615): glue/sqlite-owner.ts owns SQLite handles across Workers.
+    // 189 → 190 (ADR-0615): glue/sqlite-files.ts maps SQLite paths to the owner.
+    expect(packageProductionFiles).toHaveLength(190);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

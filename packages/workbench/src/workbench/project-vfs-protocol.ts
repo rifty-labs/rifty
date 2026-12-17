@@ -21,9 +21,11 @@ import type {
 import {
   SNAPSHOT_EXCLUDE_DIRS,
   SNAPSHOT_MAX_CONTENT_BYTES,
+  type VfsDirVersionsUpdate,
   type VfsFileUpdate,
   type VfsSnapshotEntry,
   type VfsSnapshotFrame,
+  excludedPathAncestors,
 } from './project-vfs-contract.ts';
 
 export interface ProjectVfsSnapshotRequest {
@@ -70,7 +72,7 @@ export interface ProjectVfsStateMessage {
   readonly type: 'workbench:project-vfs-state';
   readonly fromTreeRevision: TreeRevision;
   readonly mutations: readonly ProjectVfsAppliedMutation[];
-  readonly frame: VfsSnapshotFrame | VfsFileUpdate;
+  readonly frame: VfsSnapshotFrame | VfsFileUpdate | VfsDirVersionsUpdate;
 }
 
 export interface ProjectVfsFatalMessage {
@@ -426,6 +428,45 @@ function inspectFileUpdate(body: Record<string, unknown>, from: number): void {
   }
 }
 
+function inspectDirVersionsUpdate(body: Record<string, unknown>, from: number) {
+  exact(
+    body,
+    ['type', 'root', 'ownerEpoch', 'treeRevision', 'entries'],
+    'owner project VFS dir versions',
+  );
+  inspectRevision(body);
+  const treeRevision = body.treeRevision as number;
+  if (treeRevision <= from || !Array.isArray(body.entries) || body.entries.length === 0) {
+    throw invalid('owner project VFS dir versions');
+  }
+  const root = absolutePath(body.root, 'owner project VFS dir versions root');
+  const seen = new Set<string>();
+  for (const value of body.entries) {
+    const entry = inspectSnapshotEntry(value);
+    const slash = entry.path.lastIndexOf('/');
+    const parent = entry.path.slice(0, slash);
+    const name = entry.path.slice(slash + 1);
+    if (
+      entry.kind !== 'dir' ||
+      seen.has(entry.path) ||
+      SNAPSHOT_EXCLUDE_DIRS.includes(name) ||
+      (parent !== root && !seen.has(parent))
+    ) {
+      throw invalid('owner project VFS dir versions entry');
+    }
+    seen.add(entry.path);
+  }
+  return {
+    treeRevision,
+    checkEndpoint(path: string) {
+      const ancestors = excludedPathAncestors(root, path);
+      if (ancestors === null || ancestors.some((dir) => !seen.has(dir))) {
+        throw invalid('owner project VFS dir versions mutation path');
+      }
+    },
+  };
+}
+
 function inspectState(frame: Record<string, unknown>): ProjectVfsStateMessage {
   exact(frame, ['type', 'fromTreeRevision', 'mutations', 'frame'], 'owner project VFS state');
   const fromTreeRevision = nonNegativeInteger(
@@ -440,8 +481,10 @@ function inspectState(frame: Record<string, unknown>): ProjectVfsStateMessage {
     inspectFileUpdate(body, fromTreeRevision);
     return frame as unknown as ProjectVfsStateMessage;
   }
-  const snapshot = inspectSnapshot(body);
-  if (snapshot.treeRevision < fromTreeRevision) throw invalid('owner project VFS state revision');
+  const dirs =
+    body.type === 'dir-versions' ? inspectDirVersionsUpdate(body, fromTreeRevision) : null;
+  const targetRevision = dirs?.treeRevision ?? inspectSnapshot(body).treeRevision;
+  if (targetRevision < fromTreeRevision) throw invalid('owner project VFS state revision');
   if (!Array.isArray(frame.mutations)) throw invalid('owner project VFS state mutations');
 
   let priorRevision = fromTreeRevision;
@@ -454,33 +497,45 @@ function inspectState(frame: Record<string, unknown>): ProjectVfsStateMessage {
     if (
       treeRevision <= fromTreeRevision ||
       treeRevision < priorRevision ||
-      treeRevision > snapshot.treeRevision
+      treeRevision > targetRevision
     ) {
       throw invalid('owner project VFS applied mutation revision');
     }
     priorRevision = treeRevision;
     switch (mutation.kind) {
-      case 'rename':
+      case 'rename': {
         exact(
           mutation,
           ['kind', 'treeRevision', 'sourcePath', 'targetPath'],
           'owner project VFS rename mutation',
         );
-        absolutePath(mutation.sourcePath, 'owner project VFS rename mutation source');
-        absolutePath(mutation.targetPath, 'owner project VFS rename mutation target');
+        const sourcePath = absolutePath(
+          mutation.sourcePath,
+          'owner project VFS rename mutation source',
+        );
+        const targetPath = absolutePath(
+          mutation.targetPath,
+          'owner project VFS rename mutation target',
+        );
+        dirs?.checkEndpoint(sourcePath);
+        dirs?.checkEndpoint(targetPath);
         break;
-      case 'remove':
+      }
+      case 'remove': {
         exact(
           mutation,
           ['kind', 'treeRevision', 'path', 'recursive'],
           'owner project VFS remove mutation',
         );
-        absolutePath(mutation.path, 'owner project VFS remove mutation path');
+        const path = absolutePath(mutation.path, 'owner project VFS remove mutation path');
         if (typeof mutation.recursive !== 'boolean') {
           throw invalid('owner project VFS remove mutation recursive');
         }
+        dirs?.checkEndpoint(path);
         break;
+      }
       case 'reset':
+        if (dirs) throw invalid('owner project VFS dir versions reset mutation');
         exact(mutation, ['kind', 'treeRevision', 'rootPath'], 'owner project VFS reset mutation');
         absolutePath(mutation.rootPath, 'owner project VFS reset mutation root');
         break;

@@ -1,6 +1,6 @@
 /** Stateful command dispatcher with POSIX short-circuit joins and byte-preserving pipes. */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
 import {
   type FsSync,
   VfsError,
@@ -49,12 +49,7 @@ export interface ShellOptions {
   env?: Record<string, string>;
   /** Instance-local file namespace; omitted calls resolve the ambient sync mirror. */
   fileSystem?: FsSync;
-  /**
-   * Injected by the host to run a resolved VFS Node entry (ADR-0137/0362).
-   * Execution needs a Worker realm the shell layer can't reach, so the
-   * playground wires it; absent ⇒ a found entry reports exit 126 rather than
-   * the 127 of a genuine miss.
-   */
+  /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
   execBin?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
@@ -71,6 +66,8 @@ export interface ShellOptions {
    * reports the first `PATH` hit's bad interpreter.
    */
   binSh?: boolean;
+  /** The host provides npx as a file on PATH. */
+  externalNpx?: boolean;
 }
 
 export interface RunResult {
@@ -149,50 +146,10 @@ interface BackgroundJob {
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
-const SIGTERM_EXIT = 143;
-
-function isProcessExit(value: ShellCommandResult): value is ProcessExit {
-  return typeof value === 'object' && value !== null;
-}
-
-function assertProcessExit(exit: ProcessExit): void {
-  const codeExit =
-    typeof exit.code === 'number' &&
-    Number.isSafeInteger(exit.code) &&
-    exit.code >= 0 &&
-    exit.signal === null;
-  const signalExit = exit.code === null && (exit.signal === 'SIGINT' || exit.signal === 'SIGTERM');
-  if (!codeExit && !signalExit) {
-    throw new TypeError('process exit must contain exactly one supported code or signal');
-  }
-}
-
-function assertShellStatus(status: number): void {
-  if (!Number.isSafeInteger(status) || status < 0) {
-    throw new TypeError(
-      `shell command status must be a non-negative safe integer; received ${status}`,
-    );
-  }
-}
-
-/** Numeric shell status for a builtin status or exact supported process exit. */
-export function shellCommandExitCode(result: ShellCommandResult): number {
-  if (!isProcessExit(result)) {
-    assertShellStatus(result);
-    return result;
-  }
-  assertProcessExit(result);
-  if (result.code !== null) return result.code;
-  return result.signal === 'SIGINT' ? SIGINT_EXIT : SIGTERM_EXIT;
-}
 
 function exactExit(result: ShellCommandResult): ProcessExit {
-  if (isProcessExit(result)) {
-    assertProcessExit(result);
-    return result;
-  }
-  assertShellStatus(result);
-  return { code: result, signal: null };
+  const code = shellCommandExitCode(result); // refuses a malformed result
+  return typeof result === 'number' ? { code, signal: null } : result;
 }
 
 function runResult(result: ShellCommandResult, stdout: string, stderr: string): RunResult {
@@ -290,14 +247,15 @@ export class Shell {
         assertCommand: this.assertCommand,
       }),
     );
-    this.commands.set(
-      'npx',
-      npx(
-        (name, cwd) => this.commandResolver.resolveBin(name, cwd),
-        this.execBin,
-        this.assertCommand,
-      ),
-    );
+    if (!options.externalNpx)
+      this.commands.set(
+        'npx',
+        npx(
+          (name, cwd) => this.commandResolver.resolveBin(name, cwd),
+          this.execBin,
+          this.assertCommand,
+        ),
+      );
   }
 
   get cwd(): string {
@@ -610,6 +568,7 @@ export class Shell {
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
       binSh: this.binSh,
+      externalNpx: !this.commands.has('npx'),
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;
@@ -897,7 +856,7 @@ export class Shell {
         if (options.awaitAbortSettlement) {
           const settled = await handlerPromise;
           shellCommandExitCode(settled);
-          commandResult = isProcessExit(settled) ? settled : { code: null, signal: 'SIGINT' };
+          commandResult = typeof settled !== 'number' ? settled : { code: null, signal: 'SIGINT' };
         } else {
           // Prompt-abort hosts detach from a non-cooperative handler; supervise
           // physical children with awaitAbortSettlement instead.

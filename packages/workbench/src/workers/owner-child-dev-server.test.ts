@@ -635,7 +635,7 @@ describe('createOwnerChildDevServer', () => {
     }
   });
 
-  it('unbinds resize immediately on pre-ready abort and never binds a pre-aborted run', async () => {
+  it('unbinds resize immediately on pre-ready abort and never binds a run aborted during spawn', async () => {
     const first = new FakeHandle();
     const firstTerminal = new MutableTerminalResizeSource(92, 30);
     const firstAbort = new AbortController();
@@ -665,15 +665,13 @@ describe('createOwnerChildDevServer', () => {
 
     const second = new FakeHandle();
     const secondTerminal = new MutableTerminalResizeSource(93, 31);
-    const preAborted = new AbortController();
-    preAborted.abort();
-    const secondDriver = createOwnerChildDevServer(
-      'blob:dev-url',
-      NODE_WORKER_RUNTIME_ENV,
-      () => second,
-    );
+    const duringSpawn = new AbortController();
+    const secondDriver = createOwnerChildDevServer('blob:dev-url', NODE_WORKER_RUNTIME_ENV, () => {
+      duringSpawn.abort();
+      return second;
+    });
     const secondBoot = secondDriver.boot({
-      signal: preAborted.signal,
+      signal: duringSpawn.signal,
       log: () => {},
       params: { ...params, isTTY: true, terminal: secondTerminal },
       onSnapshotDirty: () => {},
@@ -854,30 +852,20 @@ describe('createOwnerChildDevServer', () => {
     }
   });
 
-  it('kills and exactly settles a pre-aborted boot', async () => {
-    const fake = new FakeHandle();
+  it('rejects a pre-aborted boot without starting a Worker', async () => {
     const abort = new AbortController();
     abort.abort();
-    const driver = createOwnerChildDevServer('blob:dev-url', NODE_WORKER_RUNTIME_ENV, () => fake);
-    const boot = driver.boot({
-      signal: abort.signal,
-      log: () => {},
-      params,
-      onSnapshotDirty: () => {},
-    });
-    await waitForChildAdmission();
-
-    try {
-      expect(fake.killed).toBe('SIGTERM');
-      await expect(boot).rejects.toMatchObject({
-        exit: { code: null, signal: 'SIGTERM' },
-      });
-    } finally {
-      if (!fake.exited) {
-        fake.emitMessage({ type: 'rifty:dev-ready', port: 5174 });
-        await (await boot).stop();
-      }
-    }
+    const spawn = vi.fn(() => new FakeHandle());
+    const driver = createOwnerChildDevServer('blob:dev-url', NODE_WORKER_RUNTIME_ENV, spawn);
+    await expect(
+      driver.boot({
+        signal: abort.signal,
+        log: () => {},
+        params,
+        onSnapshotDirty: () => {},
+      }),
+    ).rejects.toMatchObject({ exit: { code: null, signal: 'SIGTERM' } });
+    expect(spawn).not.toHaveBeenCalled();
   });
 
   it.each([

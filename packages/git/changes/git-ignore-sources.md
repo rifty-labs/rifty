@@ -1,0 +1,1 @@
+- Git ignores rules from symlinked `.gitignore` files and reads `info/exclude` through relative and absolute `gitdir:` files during status.

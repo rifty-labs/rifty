@@ -12,16 +12,25 @@ each child reply.
 
 ## Decision
 
-Supersedes only ADR-0275's full snapshot **representation** for a single guarded
-file revision. Keep its cursor, state envelope, publication barrier and failure
-policy. After ADR-0599's reach check, one contiguous nonstructural revision
+Supersedes ADR-0275's full snapshot representation for two guarded changes.
+Keep its cursor, state envelope, publication barrier and failure policy.
+After ADR-0599's reach check, one contiguous nonstructural revision
 naming one visible regular file can carry that file and the complete chain of
 ancestor versions below the root. The owner uses the same inline limit and bytes
 as full collection. No other entry or excluded-directory marker can change.
 
-An uncertain reach, excluded ancestor, gap (including hidden or recovered
-revisions), batch or structural change uses full collection when published.
-Initial state, snapshot requests and host commit reflection remain full.
+For changes strictly below excluded directories, e.g. `app/node_modules/pkg/x`,
+`dir-versions` carries each changed visible ancestor once, parent first. Bounded
+journal reach proves the parents are directories. Creating, moving or removing
+the excluded directory itself names it or a higher path, forcing a full walk.
+Private install claims preserve ancestor versions and also fall back. Rename
+and remove facts still precede Files notification, with both endpoints checked
+against the excluded paths and the supplied ancestors.
+
+The guard must start at the page revision and cover every subsequent revision.
+Gaps (including suppressed or recovered writes), uncertain reach, resets and
+other batches use full collection when published. Initial state, snapshot
+requests, background publication and host commit reflection remain full.
 
 The page checks the chain against its bound mirror, applies it atomically and
 notifies the usual listeners of the complete state. Incomplete or mismatched
