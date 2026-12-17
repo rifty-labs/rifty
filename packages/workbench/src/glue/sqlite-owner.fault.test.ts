@@ -226,7 +226,7 @@ it.each(['write', 'delete'] as const)(
     const pending =
       op === 'write'
         ? a.control({ op, path, id, offset: 0, data: new Uint8Array([2]) })
-        : a.control({ op, path, ino: a.control({ op: 'close', path, id }) });
+        : a.control({ op, path });
     fs.renameSync(path, '/moved');
     fs.writeFileSync(path, new Uint8Array([3]));
     resume();

@@ -5,7 +5,7 @@ export type SqliteFileRequest = { path: string } & (
   | { op: 'open'; create: boolean; exclusive: boolean }
   | { op: 'read'; id: number; offset: number; length: number }
   | { op: 'write'; id: number; offset: number; data: Uint8Array }
-  | { op: 'delete'; ino: number }
+  | { op: 'delete' }
   | { op: 'truncate'; id: number; size: number }
   | { op: 'lock' | 'unlock'; id: number; level: number }
   | { op: 'size' | 'sync' | 'reserved' | 'close'; id: number }
@@ -18,7 +18,7 @@ export interface SqliteFileHost {
   canonical(path: string): string;
   control<R extends SqliteFileRequest>(req: R): SqliteReply<R>;
   fs: {
-    statSyncOrNull(path: string): { size?: number; metadata?: { ino?: number } } | null;
+    statSyncOrNull(path: string): { size?: number } | null;
     readFileRangeSync(path: string, position: number, length: number): Uint8Array;
   };
 }
@@ -120,14 +120,10 @@ export function registerFileVfs(
       }, sig),
     );
   }
-  // The inode the pager last closed or probed at a path. It may delete the
-  // journal much later: a connection that keeps reading holds its locks.
-  const removable = new Map<string, number>();
   method(io, 1, 'ii', (p) => {
     const f = file(p);
     files.delete(p);
-    removable.set(f.path, control({ ...f, op: 'close' }));
-    return 0;
+    return control({ ...f, op: 'close' });
   });
   method(io, 2, 'iiiij', (p, d, n, offset) => {
     const data = control({ ...file(p), op: 'read', offset: Number(offset), length: n });
@@ -177,17 +173,9 @@ export function registerFileVfs(
     put(p, io);
     return 0;
   });
-  method(vfs, 7, 'iiii', (_, z) => {
-    const path = sql.UTF8ToString(z);
-    const ino = removable.get(path);
-    if (ino === undefined) return IOERR;
-    removable.delete(path);
-    return control({ op: 'delete', path, ino });
-  });
+  method(vfs, 7, 'iiii', (_, z) => control({ op: 'delete', path: sql.UTF8ToString(z) }));
   method(vfs, 8, 'iiiii', (_, z, mode, d) => {
-    const path = sql.UTF8ToString(z);
-    const stat = fs.statSyncOrNull(path);
-    if (stat?.metadata?.ino !== undefined) removable.set(path, stat.metadata.ino);
+    const stat = fs.statSyncOrNull(sql.UTF8ToString(z));
     put(d, Number(!!stat && (mode !== 0 || stat.size !== 0)));
     return 0;
   });

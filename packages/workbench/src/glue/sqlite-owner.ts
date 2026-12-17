@@ -157,10 +157,11 @@ export function installSqliteOwner(
       return typeof ino === 'number' ? register(ino) : ino.then(register);
     }
     if (req.op === 'delete') {
+      // SQLite unlinks by path. Only our own wait for the guard needs the identity.
+      const { ino } = fs.lstatSync(path).metadata ?? {};
       return guardVfsMutations(guard, [{ kind: 'rm', path }], () => {
         signal.throwIfAborted();
-        if (!Number.isSafeInteger(req.ino) || fs.lstatSync(path).metadata?.ino !== req.ino)
-          throw Error('SQLite journal replaced');
+        if (fs.lstatSync(path).metadata?.ino !== ino) throw Error('SQLite journal replaced');
         fs.rmSync(path, { force: false });
         return fs.syncFile(path)?.then(() => 0) ?? 0;
       });
@@ -175,7 +176,7 @@ export function installSqliteOwner(
     switch (req.op) {
       case 'close':
         file.close();
-        return file.ino;
+        return 0;
       case 'read':
         current();
         return fs.readFileRangeSync(path, req.offset, req.length);

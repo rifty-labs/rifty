@@ -1,4 +1,12 @@
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -219,6 +227,50 @@ it('deletes a journal it closed before other databases were used, like live Node
     expected,
   );
 });
+
+it.each(['replaces', 'creates'])(
+  'deletes the journal another process %s while this one reads, like live Node',
+  (how) => {
+    const path = join(root, `foreign-${how}.db`);
+    const journal = `${path}-journal`;
+    function check(
+      DB: typeof Native | typeof DatabaseSync,
+      fs: {
+        write(p: string): void;
+        rename(from: string, to: string): void;
+        exists(p: string): boolean;
+      },
+    ) {
+      const db = new DB(path);
+      try {
+        if (how === 'replaces') db.exec('PRAGMA journal_mode=TRUNCATE');
+        db.exec('CREATE TABLE t(x);INSERT INTO t VALUES(1),(2);PRAGMA journal_mode=TRUNCATE');
+        const rows = db.prepare('SELECT x FROM t').iterate();
+        rows.next();
+        const before = fs.exists(journal);
+        fs.write(`${path}.new`);
+        fs.rename(`${path}.new`, journal);
+        const mode = db.prepare('PRAGMA journal_mode=DELETE').get();
+        return { before, mode, left: fs.exists(journal) };
+      } finally {
+        db.close();
+      }
+    }
+    const expected = check(Native, {
+      write: (p) => writeFileSync(p, ''),
+      rename: renameSync,
+      exists: existsSync,
+    });
+    expect(expected).toMatchObject({ before: how === 'replaces', left: false });
+    expect(
+      check(DatabaseSync, {
+        write: (p) => store.writeFileSync(p, new Uint8Array()),
+        rename: (from, to) => store.renameSync(from, to),
+        exists: (p) => store.existsSync(p),
+      }),
+    ).toEqual(expected);
+  },
+);
 
 it.each(['', 'stale bytes'])('treats journal %j of an empty database like live Node', (content) => {
   const path = join(root, `empty-${content.length}.db`);
