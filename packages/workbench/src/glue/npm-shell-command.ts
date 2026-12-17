@@ -15,7 +15,7 @@ import {
  * The package authority retains install admission through checked persistence.
  */
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
 import {
   type EddyPrefetchHandle,
   type EddyRequestBody,
@@ -30,12 +30,7 @@ import {
   type ShadowSubstitutionPlan,
   planAppliedShadowSubstitutions,
 } from '@riftydev/npm-client/internal';
-import {
-  type CommandContext,
-  type ShellCommand,
-  type ShellCommandResult,
-  shellCommandExitCode,
-} from '@riftydev/shell';
+import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev/shell';
 import { type PersistFailureReport, type Vfs, normalizePath } from '@riftydev/vfs';
 import intersects from 'semver/ranges/intersects.js';
 import {

@@ -1,3 +1,4 @@
+import type { ProcessExit, ProcessExitSignal } from '@riftydev/io';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 
 /**
@@ -37,13 +38,7 @@ export interface TerminalResizeSource {
   subscribe(listener: (size: TerminalSize) => void): () => void;
 }
 
-/** Process-control signals currently supported by shell-backed runtimes. */
-export type ProcessExitSignal = 'SIGINT' | 'SIGTERM';
-
-/** Exact Node-style process exit: code and signal are mutually exclusive. */
-export type ProcessExit =
-  | { readonly code: number; readonly signal: null }
-  | { readonly code: null; readonly signal: ProcessExitSignal };
+export type { ProcessExit, ProcessExitSignal };
 
 /** Built-ins return a status; process-backed commands preserve the exact exit. */
 export type ShellCommandResult = number | ProcessExit;
