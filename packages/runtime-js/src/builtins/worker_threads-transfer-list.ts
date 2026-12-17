@@ -11,6 +11,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { isMarkedAsUntransferable } from '../internal/clone-marks.ts';
 import { isDetachedMessagePort } from '../internal/message-port-ref.ts';
 import { withCode } from '../internal/primordial-error.ts';
+import { isGuestStream } from '../internal/web-stream-transfer.ts';
 
 const DOMExceptionClass = globalThis.DOMException;
 const ArrayBufferClass = globalThis.ArrayBuffer;
@@ -18,7 +19,7 @@ const MessagePortClass = globalThis.MessagePort;
 const TypeErrorClass = TypeError;
 const SymbolIterator: typeof Symbol.iterator = Symbol.iterator;
 const isArray = Array.isArray;
-/** Web streams: Node transfers them (and `FileHandle`, absent in rifty); rifty does not move them. */
+/** Fallback for hosts that retain platform streams. */
 const STREAM_KINDS = (['ReadableStream', 'WritableStream', 'TransformStream'] as const).flatMap(
   (name) => {
     const kind = (globalThis as Record<string, unknown>)[name];
@@ -136,10 +137,10 @@ function checked(
         throw refusal('MessagePort in transfer list is already detached');
       }
     } else {
-      const stream = streamKind(item);
+      const stream = isGuestStream(item) ? (item as object).constructor.name : streamKind(item);
       if (stream === undefined) throw refusal('Found invalid value in transferList.');
       if (seen.has(item)) throw refusal(`Transfer list contains duplicate ${stream}`);
-      unsupported ??= stream;
+      if (!isGuestStream(item)) unsupported ??= stream;
     }
     seen.add(item);
   }

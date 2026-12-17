@@ -1,0 +1,1 @@
+- Generate Node 24.16.0 web streams beside the stream core and use its native completion and pipeline paths.

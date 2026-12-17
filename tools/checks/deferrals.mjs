@@ -103,11 +103,6 @@ export const ALLOWED = [
     'Node’s `tracePromise` chains the caller’s promise',
   ],
   [
-    'packages/runtime-js/src/builtins/fetch/platform.ts',
-    2,
-    'WHATWG streams: undici’s own promise jobs',
-  ],
-  [
     'packages/runtime-js/src/builtins/fs.ts',
     1,
     'rethrows, as uncaught, a throw inside a completion already delivered',

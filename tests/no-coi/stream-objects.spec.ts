@@ -9,7 +9,7 @@
  *    host-specific objects:
  *      - SDK `process.stdout` & `process.stderr` (`no-coi-project-command.ts:117-125` monkey-patched
  *        `write` that drops its callback and encoding)
- *      - Chromium native `stream/web.{ReadableStream,WritableStream,TransformStream,CompressionStream,DecompressionStream}`
+ *      - Node `stream/web.{ReadableStream,WritableStream,TransformStream,CompressionStream,DecompressionStream}`
  *      - SDK no-COI child process `child.stdin` (`no-coi-child-process.ts`)
  *    Other `core` instances have no rows here, owner `runtime-js/stream-core-node-sources`.
  * 3. On-demand 3rd-column planning table (`Node core 8a over SDK today`) is NOT asserted in CI and
@@ -39,6 +39,7 @@ import {
   responseProgram,
   responseRows,
 } from '../integration/browser-stream-objects/response.ts';
+import { webStreamProgram } from '../integration/browser-stream-objects/web.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 import recordedOps from './stream-object-ops.json' with { type: 'json' };
 import recordedClasses from './stream-objects.json' with { type: 'json' };
@@ -63,11 +64,11 @@ const SDK_EXCLUDED_CORE_OBJECTS = [
 const SDK_OP_OWNERS: Readonly<Record<string, string>> = {
   'process.stdout (SDK)': 'runtime-js/stream-core-node-sources',
   'process.stderr (SDK)': 'runtime-js/stream-core-node-sources',
-  'stream/web.ReadableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.WritableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.TransformStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.CompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.DecompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
+  'stream/web.ReadableStream': 'ADR-0613',
+  'stream/web.WritableStream': 'ADR-0613',
+  'stream/web.TransformStream': 'ADR-0613',
+  'stream/web.CompressionStream': 'ADR-0613',
+  'stream/web.DecompressionStream': 'ADR-0613',
   'child.stdin (no-coi-child-process)': 'runtime-js/stream-core-node-sources',
 };
 
@@ -78,21 +79,21 @@ const SDK_OP_OWNERS: Readonly<Record<string, string>> = {
  * in the classify test so no SDK `other` object can slip through undocumented).
  */
 const SDK_OTHER_COVERAGE: Readonly<Record<string, string>> = {
-  'stream/web ReadableStream': 'measured here (Chromium WHATWG ReadableStream)',
+  'stream/web ReadableStream': 'measured here (Node WHATWG ReadableStream)',
   "new Blob(['hi']).stream()":
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
   'new Request(…).body':
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
   'new Response(…).body':
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
-  'stream/web WritableStream': 'measured here (Chromium WHATWG WritableStream)',
-  'stream/web TransformStream': 'measured here (Chromium WHATWG TransformStream)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+  'stream/web WritableStream': 'measured here (Node WHATWG WritableStream)',
+  'stream/web TransformStream': 'measured here (Node WHATWG TransformStream)',
   'stream/web TextEncoderStream':
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web TextDecoderStream':
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
-  'stream/web CompressionStream': 'measured here (Chromium WHATWG CompressionStream)',
-  'stream/web DecompressionStream': 'measured here (Chromium WHATWG DecompressionStream)',
+  'stream/web CompressionStream': 'measured here (Node WHATWG CompressionStream)',
+  'stream/web DecompressionStream': 'measured here (Node WHATWG DecompressionStream)',
   'crypto Hash': 'shared factory — measured in-process (`crypto.Hash`)',
   "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
   'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
@@ -431,7 +432,7 @@ test('No-COI SDK: classifies all live-Node stream entries + runtime objects', as
   expect(others).toEqual(Object.keys(SDK_OTHER_COVERAGE).sort());
 });
 
-test('No-COI SDK: Chromium WHATWG web streams + process.stdout/stderr × 26 ops (Node | today)', async ({
+test('No-COI SDK: Node WHATWG web streams + process.stdout/stderr × 26 ops (Node | today)', async ({
   page,
 }) => {
   test.setTimeout(240_000);
@@ -574,4 +575,15 @@ test('a shell pipe shares fd 0 with paused stdin iteration', async ({ page }) =>
   ]);
   expect(run?.exitCode, run?.stderr).toBe(0);
   expect(run?.stdout).toBe(expected);
+});
+
+test('web stream lifecycle and transfers vs Node', async ({ page }) => {
+  const source = webStreamProgram();
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout).toContain('WEB|');
+
+  const [result] = await runInSdk(page, { 'web.cjs': source }, [{ line: 'node web.cjs' }]);
+  expect(result?.exitCode, result?.stderr).toBe(0);
+  expect(result?.stdout).toBe(oracle.stdout);
 });

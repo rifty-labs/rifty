@@ -234,8 +234,8 @@ export async function buildModuleSet({
         if (entry === header) continue;
         for (const m of entry.names) take.add(m);
         pull(entry.st);
-        // Statements that finish a taken binding: `x.y… = …` / ObjectDefineProperty(ies)(x, …).
-        // Any other top-level call on it (`ObjectFreeze(x)`, `ObjectSetPrototypeOf(x, …)`) refuses:
+        // Statements that finish a taken binding: `x.y… = …`, ObjectDefineProperty(ies), ObjectFreeze.
+        // Any other top-level call on it (`ObjectSetPrototypeOf(x, …)`) refuses:
         // dropped, the selection would differ from Node's module without a word.
         for (const o of others) {
           if (o.taken) continue;
@@ -243,7 +243,10 @@ export async function buildModuleSet({
           const assigned = e?.type === 'AssignmentExpression' ? rootName(e.left) : undefined;
           const called = e?.type === 'CallExpression' ? e.arguments[0]?.name : undefined;
           const target =
-            assigned ?? (/^ObjectDefineProperties?$/.test(e?.callee?.name) ? called : undefined);
+            assigned ??
+            (/^(?:ObjectDefinePropert(?:y|ies)|ObjectFreeze)$/.test(e?.callee?.name)
+              ? called
+              : undefined);
           if (target && entry.names.includes(target)) {
             o.taken = true;
             pull(o.st);

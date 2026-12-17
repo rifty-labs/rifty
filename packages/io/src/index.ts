@@ -102,6 +102,7 @@ export {
   type TransformOptions,
   createHostStreams,
   bindRootStreams,
+  browserWebStreams,
 } from './streams/host.ts';
 export {
   admitPool,

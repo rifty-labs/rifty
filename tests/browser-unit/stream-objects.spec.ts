@@ -6,7 +6,7 @@
  *    file-backed `process.stdout` (`process-file-stdout.ts`).
  * 2. Blocking CI gate asserts two columns (`live Node v24.16.0` | `Workbench today`) for
  *    Workbench's host-specific objects:
- *      - Chromium native `stream/web.{ReadableStream,WritableStream,TransformStream,CompressionStream,DecompressionStream}`
+ *      - Node `stream/web.{ReadableStream,WritableStream,TransformStream,CompressionStream,DecompressionStream}`
  *      - Workbench file-backed `process.stdout` (`node … > out`, `process-file-stdout.ts`)
  *      - Workbench kernel `worker-stdin-writer` (`child_process.spawn('node', …).stdin`)
  *    Other `core` instances have no rows here, owner `runtime-js/stream-core-node-sources`.
@@ -42,6 +42,7 @@ import {
   responseRows,
 } from '../integration/browser-stream-objects/response.ts';
 import { socketObjects } from '../integration/browser-stream-objects/socket-ops.ts';
+import { webStreamProgram } from '../integration/browser-stream-objects/web.ts';
 import {
   bootOwner,
   closeOwner,
@@ -80,11 +81,11 @@ fs.writeFileSync('file-stdout-class.txt', isCore ? 'core' : 'other ' + (v?.const
 `;
 
 const WORKBENCH_OP_OWNERS: Readonly<Record<string, string>> = {
-  'stream/web.ReadableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.WritableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.TransformStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.CompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.DecompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
+  'stream/web.ReadableStream': 'ADR-0613',
+  'stream/web.WritableStream': 'ADR-0613',
+  'stream/web.TransformStream': 'ADR-0613',
+  'stream/web.CompressionStream': 'ADR-0613',
+  'stream/web.DecompressionStream': 'ADR-0613',
   'process.stdout (file)': 'runtime-js/stream-core-node-sources',
   'child.stdin (worker-stdin-writer)': 'runtime-js/stream-core-node-sources',
 };
@@ -96,21 +97,21 @@ const WORKBENCH_OP_OWNERS: Readonly<Record<string, string>> = {
  * so no Workbench `other` object can slip through undocumented).
  */
 const WORKBENCH_OTHER_COVERAGE: Readonly<Record<string, string>> = {
-  'stream/web ReadableStream': 'measured here (Chromium WHATWG ReadableStream)',
+  'stream/web ReadableStream': 'measured here (Node WHATWG ReadableStream)',
   "new Blob(['hi']).stream()":
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
   'new Request(…).body':
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
   'new Response(…).body':
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
-  'stream/web WritableStream': 'measured here (Chromium WHATWG WritableStream)',
-  'stream/web TransformStream': 'measured here (Chromium WHATWG TransformStream)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+  'stream/web WritableStream': 'measured here (Node WHATWG WritableStream)',
+  'stream/web TransformStream': 'measured here (Node WHATWG TransformStream)',
   'stream/web TextEncoderStream':
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web TextDecoderStream':
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
-  'stream/web CompressionStream': 'measured here (Chromium WHATWG CompressionStream)',
-  'stream/web DecompressionStream': 'measured here (Chromium WHATWG DecompressionStream)',
+  'stream/web CompressionStream': 'measured here (Node WHATWG CompressionStream)',
+  'stream/web DecompressionStream': 'measured here (Node WHATWG DecompressionStream)',
   'crypto Hash': 'shared factory — measured in-process (`crypto.Hash`)',
   "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
   'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
@@ -401,7 +402,7 @@ test('COI Workbench: classifies all live-Node stream entries + runtime objects +
   }
 });
 
-test('COI Workbench: Chromium WHATWG web streams × 26 ops (Node | today)', async ({ page }) => {
+test('COI Workbench: Node WHATWG web streams × 26 ops (Node | today)', async ({ page }) => {
   test.setTimeout(180_000);
   const webObjects = [
     'stream/web.ReadableStream',
@@ -567,6 +568,22 @@ test('COI Workbench: socket operations and programs on the installed stream core
         expect.soft(rows[op], cell).toBe(pin.today);
       }
     }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('web stream lifecycle and transfers vs Node', async ({ page }) => {
+  const source = webStreamProgram();
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout).toContain('WEB|');
+
+  await bootWithFiles(page, 'bu-web-lifecycle', { '/ops.cjs': source });
+  try {
+    const result = await execLine(page, 'node ops.cjs');
+    expect(result.exit, result.out).toBe(0);
+    expect(result.out.replaceAll('\r', '')).toContain(oracle.stdout.trim());
   } finally {
     await closeOwner(page);
   }

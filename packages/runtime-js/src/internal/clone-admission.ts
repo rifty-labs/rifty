@@ -13,6 +13,7 @@
 import { installTransferGuard, isMarkedAsUntransferable } from '@riftydev/io';
 import { assertCloneable } from './clone-marks.ts';
 import { copyList, ownerOf, readTransfer, setOwn, wrapMethod } from './message-port-ref.ts';
+import { receiveStreams, sendStreams } from './web-stream-transfer.ts';
 
 const INSTALLED = Symbol.for('rifty.runtime-js.clone-admission.v1');
 // Captured at load: the wrapper runs after guest code may have patched `Reflect`.
@@ -50,7 +51,15 @@ export function installCloneAdmission(): void {
         refuseUntransferable(read.list);
         setOwn(forwarded, 1, read.forward(read.list));
       }
-      assertCloneable(args[0]);
+      assertCloneable(args[0], read?.list);
+      if (read?.list.length) {
+        return sendStreams(args[0], read.list as Transferable[], (value, list) => {
+          setOwn(forwarded, 0, value);
+          setOwn(forwarded, 1, read.forward(list));
+          const result = apply(native, receiver, forwarded);
+          return list === read.list ? result : receiveStreams(result);
+        });
+      }
       return apply(native, receiver, forwarded);
     };
   for (const Ctor of [realm.MessagePort, realm.Worker]) {

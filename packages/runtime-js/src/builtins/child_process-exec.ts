@@ -394,6 +394,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       platform: NODE_PROCESS_IDENTITY.platform,
       arch: NODE_PROCESS_IDENTITY.arch,
       // Own mutable copy (ADR-0150), read with the brand by Node detectors (ADR-0345).
+      version: NODE_PROCESS_IDENTITY.version,
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,

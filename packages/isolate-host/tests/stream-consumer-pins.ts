@@ -189,18 +189,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
         tail: 'net/http-objects-stream-lifecycle',
       },
     },
-    'g-web-streams': {
-      outcome: {
-        stdout:
-          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw NotImplementedError stream.pipeline.webStream\nfinished(webReadable): cb => threw NotImplementedError stream.finished.webStream\na Readable as a Fetch body: Response => text "ab"\na Readable as a Fetch body: Request => text "q"\na Readable as a Fetch body: disturbed => fresh false, read true\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
-      },
-      rows: {
-        'finished(webReadable): cb':
-          "runtime-js/stream-web-streams-in-finished-pipeline (loud NotImplementedError until Node's web streams)",
-        'pipeline(webReadable, sink): cb':
-          "runtime-js/stream-web-streams-in-finished-pipeline (loud NotImplementedError until Node's web streams)",
-      },
-    },
     'g-child-release': {
       outcome: {
         stdout:
@@ -990,21 +978,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'net/net-socket-not-a-duplex',
       },
     },
-    'g-web-streams': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw NotImplementedError stream.pipeline.webStream\nfinished(webReadable): cb => threw NotImplementedError stream.finished.webStream\na Readable as a Fetch body: Response => text "ab"\na Readable as a Fetch body: Request => text "q"\na Readable as a Fetch body: disturbed => fresh false, read true\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
-        stderr: '',
-        output: null,
-      },
-      rows: {
-        'finished(webReadable): cb':
-          "runtime-js/stream-web-streams-in-finished-pipeline (loud NotImplementedError until Node's web streams)",
-        'pipeline(webReadable, sink): cb':
-          "runtime-js/stream-web-streams-in-finished-pipeline (loud NotImplementedError until Node's web streams)",
-      },
-    },
   },
   sdk: {
     'g-child-stdio': {
@@ -1227,25 +1200,6 @@ export const CONSUMER_PINS: Readonly<Record<Host, Readonly<Record<string, Consum
           'follows the owned row keys of this program (rows added, missing or moved)',
         'stderr: raw: [rifty/net] `net.Socket` is a deprecated alias for `HttpFramedSocket`. The class carries HTTP/1.1-framed bytes, not raw TCP. Update imports to `HttpFramedSocket` or use `fetch()` for client traffic.':
           'net/net-socket-not-a-duplex',
-      },
-    },
-    'g-web-streams': {
-      outcome: {
-        exitCode: 0,
-        stdout:
-          'Readable.fromWeb(new Response(...).body): values => "response body" chunks Buffer\nReadable.fromWeb(blob.stream()): values => "blob body" chunks Buffer\nReadable.fromWeb: a reader error: events => error Error:werr, close\nReadable.toWeb: values => "toweb" chunks Buffer\nWritable.fromWeb: events => finish, close\nWritable.fromWeb: sink => close "ab" chunks Buffer\npipeline(webReadable, sink): cb => threw NotImplementedError stream.pipeline.webStream\nfinished(webReadable): cb => threw NotImplementedError stream.finished.webStream\na Readable as a Fetch body: Response => text "ab"\na Readable as a Fetch body: Request => text "q"\na Readable as a Fetch body: disturbed => fresh false, read true\nfinished(a Readable that errors): cb => args=1 Error:ferr\nfinished(a Readable that errors): events => error Error:ferr, close\ntail => done\n',
-        stderr: '',
-        output: null,
-        status: 'exited',
-        worker: 'retained',
-        effects: { applied: 'no', persistence: 'flushed' },
-        failure: null,
-      },
-      rows: {
-        'finished(webReadable): cb':
-          "runtime-js/stream-web-streams-in-finished-pipeline (loud NotImplementedError until Node's web streams)",
-        'pipeline(webReadable, sink): cb':
-          "runtime-js/stream-web-streams-in-finished-pipeline (loud NotImplementedError until Node's web streams)",
       },
     },
   },

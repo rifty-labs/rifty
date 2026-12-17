@@ -1,7 +1,10 @@
 import { HOST_FETCH, NODE_NETWORK_FETCH, type NodeNetworkFetch } from '@riftydev/io';
+import { installWebStreams } from '../../internal/web-stream-transfer.ts';
 import { Buffer } from '../buffer.ts';
+import { installBlobKeepalive } from '../host-async-keepalive.ts';
 import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from '../index.ts';
 import { publicNodeProcess } from '../process-public.ts';
+import streamWeb from '../stream-web.ts';
 import createFetchClasses, { type FetchClasses } from './generated/classes.js';
 import { createGuestFetch, createNodeNetworkFetch } from './network.ts';
 import { installFetchPlatformBindings } from './platform.ts';
@@ -56,6 +59,11 @@ export function installNodeFetch(target: FetchTarget = globalThis): void {
       : target.fetch.bind(target);
   if (target === globalThis && !Object.hasOwn(realm, HOST_FETCH))
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });
+  if (target === globalThis && typeof WorkerGlobalScope !== 'undefined') {
+    ensureRuntimeJsBuiltinsRegistered();
+    installWebStreams(streamWeb);
+    installBlobKeepalive(globalThis);
+  }
   const classes = nodeFetchClasses();
   Object.assign(target, {
     Request: classes.Request,

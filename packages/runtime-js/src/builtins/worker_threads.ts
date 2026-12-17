@@ -35,6 +35,7 @@ import { markUncountedSource } from '../internal/pending-imports.ts';
 import { fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';
 import { sameRealmLoader } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
+import { containsStream, receiveStreams, sendStreams } from '../internal/web-stream-transfer.ts';
 import {
   type WorkerReferences,
   attachWorkerReferences,
@@ -440,7 +441,7 @@ export class Worker extends EventEmitter {
   }
 
   private emitWorkerMessage(msg: unknown): void {
-    this.emitToOwner('message', msg);
+    this.emitToOwner('message', receiveStreams(msg));
   }
 
   private flushKernelMessages(handle: Extract<ProcessHandle, { kind: 'worker' }>): void {
@@ -696,11 +697,11 @@ function readProcessWorkerContext(): WorkerThreadContext | null {
   referenceParentPort(parentPort);
   const context: WorkerThreadContext = {
     parentPort,
-    workerData: launch.workerData,
+    workerData: receiveStreams(launch.workerData),
     threadId: launch.threadId,
   };
   ipc.onMessage((msg) => {
-    withSameRealmWorkerContextSync(context, () => deliverToPort(parentPort, msg));
+    withSameRealmWorkerContextSync(context, () => deliverToPort(parentPort, receiveStreams(msg)));
   });
   cachedProcessWorkerContext = context;
   return context;
@@ -717,6 +718,10 @@ function sendKernelMessage(
   transfer: readonly Transferable[],
   surface: string,
 ): boolean {
+  if (containsStream(transfer)) {
+    const moved = cloneAtCall(message, transfer, surface);
+    return channel.send(moved.message, moved.transfer);
+  }
   assertCloneable(message);
   try {
     return channel.send(message, transfer);
@@ -725,18 +730,16 @@ function sendKernelMessage(
   }
 }
 
-/**
- * Node's clone at the call (`workerData` at `new Worker`, a post before the thread starts): the
- * list moves now — a buffer detaches, a port leaves — and travels on as the clone's own transfer.
- */
 function cloneAtCall(
   value: unknown,
   transfer: readonly Transferable[],
   surface: string,
 ): KernelMessage {
-  assertCloneable(value);
+  assertCloneable(value, transfer);
   try {
-    const moved = cloneTransferring({ value, transfer }, transfer) as {
+    const moved = sendStreams(value, transfer, (value, transfer) =>
+      cloneTransferring({ value, transfer }, transfer),
+    ) as {
       value: unknown;
       transfer: Transferable[];
     };
