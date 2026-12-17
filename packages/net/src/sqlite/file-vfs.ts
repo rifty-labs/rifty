@@ -163,14 +163,19 @@ export function registerFileVfs(
   });
   if (api.sqlite3_vfs_register(vfs, 0)) throw Error('SQLite VFS registration failed');
 
-  return (path: string): Database => {
+  return (path: string, readOnly: boolean): Database => {
     if (typeof path !== 'string' || path.includes('\0'))
       throw Object.assign(new TypeError('Invalid SQLite path'), { code: 'ERR_INVALID_ARG_TYPE' });
+    // SQLite lets a URI replace even an explicitly named VFS with private MEMFS.
+    const query = /^file:[^?#]*\?([^#]*)/.exec(path)?.[1];
+    if (query && new URLSearchParams(query).has('vfs'))
+      throw new NotImplementedError('node:sqlite URI VFS override');
     const z = sql.stringToNewUTF8(path);
     const out = api.malloc(4);
     failure = undefined;
     try {
-      const rc = api.sqlite3_open_v2(z, out, 6, name); // READWRITE | CREATE
+      // SQLITE_OPEN_URI plus READONLY or READWRITE | CREATE. SQLite parses mode and escapes.
+      const rc = api.sqlite3_open_v2(z, out, 0x40 | (readOnly ? 1 : 6), name);
       const ptr = word(out);
       if (rc) {
         if (ptr) api.sqlite3_close_v2(ptr);
@@ -187,6 +192,7 @@ export function registerFileVfs(
       const check = db.handleError.bind(db);
       db.handleError = (rc) => {
         if (rc === 5) throw sqliteError('database is locked', rc);
+        if (rc === 8) throw sqliteError('attempt to write a readonly database', rc);
         try {
           check(rc);
         } catch (e) {

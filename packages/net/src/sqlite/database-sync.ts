@@ -16,6 +16,7 @@
  * when added they throw a directed `NotImplementedError` with a
  * `docs/backlog/net/sqlite-unwired-members.md` entry, never a faked value (ADR-0065 D4).
  */
+import { bytesToString } from '@riftydev/io';
 import type { Database } from 'sql.js';
 import { openSqliteDatabase } from './engine.ts';
 import { StatementSync } from './statement-sync.ts';
@@ -31,7 +32,8 @@ import { StatementSync } from './statement-sync.ts';
  * - `enableForeignKeyConstraints` (default `true` in Node): issues
  *   `PRAGMA foreign_keys = ON|OFF` on open. sql.js honours it.
  * - `timeout`: SQLite busy timeout in milliseconds for files.
- * - `readOnly` / `allowExtension` / `enableDoubleQuotedStringLiterals`: inert (see `docs/backlog/net/sqlite-options-and-dqs.md`). DQS cannot be toggled at
+ * - `readOnly`: file must exist and SQLite refuses writes.
+ * - `allowExtension` / `enableDoubleQuotedStringLiterals`: inert (see `docs/backlog/net/sqlite-options-and-dqs.md`). DQS cannot be toggled at
  *   runtime in the prebuilt sql.js WASM, so it is a documented no-op.
  */
 export interface DatabaseSyncOptions {
@@ -57,6 +59,7 @@ function notOpenError(): Error {
 
 export class DatabaseSync {
   readonly #timeout: number;
+  readonly #readOnly: boolean;
   readonly #filename: string;
 
   readonly #enableForeignKeyConstraints: boolean;
@@ -72,8 +75,22 @@ export class DatabaseSync {
    *   `initSqliteEngine()`, no sync bring-up, no provider seam). Synchronous
    *   half of the engine-bridge (ADR-0065 D1).
    */
-  constructor(filename: string, options?: DatabaseSyncOptions) {
-    this.#filename = filename;
+  constructor(filename: string | URL | Uint8Array, options?: DatabaseSyncOptions) {
+    if (filename instanceof URL && filename.protocol !== 'file:')
+      throw Object.assign(new TypeError('The URL must be of scheme file:'), {
+        code: 'ERR_INVALID_URL_SCHEME',
+      });
+    if (options?.readOnly !== undefined && typeof options.readOnly !== 'boolean')
+      throw Object.assign(new TypeError('The "options.readOnly" argument must be a boolean.'), {
+        code: 'ERR_INVALID_ARG_TYPE',
+      });
+    this.#readOnly = options?.readOnly ?? false;
+    this.#filename =
+      filename instanceof URL
+        ? filename.href
+        : filename instanceof Uint8Array
+          ? bytesToString(filename, 'utf8')
+          : filename;
     this.#timeout = options?.timeout === undefined ? 0 : options.timeout;
     this.#enableForeignKeyConstraints = options?.enableForeignKeyConstraints ?? true;
     if (options?.open ?? true) {
@@ -94,7 +111,7 @@ export class DatabaseSync {
       err.code = 'ERR_INVALID_STATE';
       throw err;
     }
-    this.#db = openSqliteDatabase(this.#filename, this.#timeout);
+    this.#db = openSqliteDatabase(this.#filename, this.#timeout, this.#readOnly);
     this.#db.run(`PRAGMA foreign_keys = ${this.#enableForeignKeyConstraints ? 'ON' : 'OFF'};`);
   }
 

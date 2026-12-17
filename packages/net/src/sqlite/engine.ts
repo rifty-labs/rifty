@@ -31,7 +31,7 @@ export function setSqliteFileHost(host: SqliteFileHost): void {
   fileHost = host;
 }
 
-export function openSqliteDatabase(path: string, timeout: number) {
+export function openSqliteDatabase(path: string, timeout: number, readOnly: boolean) {
   const sql = getSqliteEngine();
   if (!fileHost || path === ':memory:' || path === '') return new sql.Database();
   if (!wasm) throw Error('SQLite files require the synchronous VFS engine');
@@ -40,7 +40,7 @@ export function openSqliteDatabase(path: string, timeout: number) {
       code: 'ERR_INVALID_ARG_TYPE',
     });
   openFile ??= registerFileVfs(sql, wasm, fileHost);
-  const db = openFile(path);
+  const db = openFile(path, readOnly);
   if (timeout > 0) db.run(`PRAGMA busy_timeout = ${timeout}`);
   return db;
 }

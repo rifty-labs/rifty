@@ -1,19 +1,23 @@
 ---
 area: net
 status: draft
-title: node:sqlite inert options (readOnly/allowExtension/timeout) + DQS toggle made effective
+title: node:sqlite remaining open options and double-quoted string literals
 created: 2026-06-08
-why: Options accepted-but-inert and DQS can't be toggled in prebuilt sql.js WASM — needs custom rebuild
-user_story: As a dev passing `DatabaseSync` `readOnly`/`timeout` or expecting `INSERT INTO t VALUES ("x",1)` to throw like Node, I want those enforced, but today the options are accepted-but-inert and DQS stays ON since prebuilt sql.js exposes no runtime toggle — so the double-quoted string is silently accepted.
-sources: [ADR-0065]
+why: In-memory options remain incomplete and double-quoted strings are accepted by default
+user_story: As a developer running SQLite migrations, I want SQL and open options to behave as in Node, but double-quoted string literals can succeed where Node rejects them.
+sources: [ADR-0065, ADR-0615]
 ---
 ## Context
-COI Workbench file databases now enforce `timeout`. The timeout gap below remains for memory databases and other hosts.
 
-⚠️ partial: `DatabaseSync` options `readOnly` / `allowExtension` / `timeout` are accepted (so a real opencode call isn't rejected) but inert in the first cut. `enableDoubleQuotedStringLiterals` is a no-op — the prebuilt sql.js WASM leaves DQS ON and exposes no runtime toggle (`PRAGMA legacy_double_quoted_strings` is inert), whereas Node's `node:sqlite` runs DQS OFF. Cross-engine divergence: `INSERT INTO t VALUES ("x",1)` throws on Node but is silently accepted as a string literal here. Workaround: use single-quoted SQL literals (canonical form) for parity.
+COI Workbench files honor `readOnly` and `timeout`. A read-only open requires an
+existing file. SQLite returns code 14 for a missing file and 8 on write.
+String and Buffer paths, file URLs and `file:` URIs use the same store.
+The URI `vfs` override is unsupported to keep files on the guest filesystem.
+See `packages/workbench/src/glue/sqlite-files.test.ts` for the live Node comparison.
 
-## Options / Next
-Making `readOnly`/`timeout`/DQS effective needs a custom sql.js WASM rebuild (runtime DQS toggle, read-only/timeout enforcement); out of scope for the in-memory first cut. Next (gated): only when a consumer needs an enforced option; until then documented as accepted-but-inert with the DQS caveat in docs/backlog/net/ (this item).
-
-## Reversibility
-IRREVERSIBLE when pursued (custom WASM rebuild for DQS/readOnly/timeout). Parked behind verified need; accepted-but-inert + documented caveat is the recorded scope.
+The private `:memory:` path and hosts without the file binding still ignore
+`readOnly` and `timeout`. All hosts still ignore `allowExtension` and
+`enableDoubleQuotedStringLiterals`. The sql.js build leaves double-quoted
+string literals enabled. Node defaults to disabled. For example,
+`INSERT INTO t VALUES ("x",1)` may silently insert a string where Node throws.
+Use single quotes for string literals.
