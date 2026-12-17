@@ -72,3 +72,31 @@ it('host spawn uses the mirror even after two unrelated guest loaders', async ()
   expect([code, out]).toEqual([0, 'child']);
   expect(readRuntimeGlobal('createRequireImpl')).toBe(last);
 });
+
+it('root and child CJS dependencies keep the original first-line stack column', async () => {
+  const mirror = syncMirror();
+  const encode = (code: string) => new TextEncoder().encode(code);
+  mirror.writeFileSync('/trace.cjs', encode('throw new Error("trace");'));
+  mirror.writeFileSync(
+    '/entry.cjs',
+    encode(`
+    try { require('module').createRequire(process.argv[1])('./trace.cjs'); }
+    catch (error) { process.stdout.write(error.stack); }
+  `),
+  );
+  const loader = createModuleLoader(mirror);
+  const frame = '/trace.cjs:1:135';
+  let stack = '';
+  try {
+    loader.require('/trace.cjs');
+  } catch (error) {
+    stack = (error as Error).stack ?? '';
+  }
+  const child = childProcess.spawn('node', ['/entry.cjs']);
+  let out = '';
+  child.stdout.on('data', (chunk) => {
+    out += String(chunk);
+  });
+  expect(await new Promise((resolve) => child.once('close', resolve))).toBe(0);
+  expect([stack, out]).toEqual([expect.stringContaining(frame), expect.stringContaining(frame)]);
+});

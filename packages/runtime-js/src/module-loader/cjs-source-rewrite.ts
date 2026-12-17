@@ -60,14 +60,9 @@ export function applyEdits(source: string, edits: readonly Edit[]): string {
 export const CHILD_GLOBALS =
   '{process,globalThis,global,CompressionStream,DecompressionStream,structuredClone,MessageChannel}';
 
-export function cjsHelperNames(
-  source: string,
-  child: boolean,
-): [string, string, string, ...string[]] {
+export function cjsHelperNames(source: string): [string, string, string, string] {
   const dynamic = uniqueHelperName(source, '__riftyDynamicImport');
   const key = uniqueHelperName(source, '__riftyGlobalKey');
   const routed = sameLengthHelperName(source, 'Function'.length, new Set([dynamic, key]));
-  // Line-one offsets are keyed by filename. Keep both wrappers the same width.
-  const scope = child ? `,${CHILD_GLOBALS}` : ' '.repeat(CHILD_GLOBALS.length + 1);
-  return [dynamic, routed, key, `Function${scope}`];
+  return [dynamic, routed, key, 'Function'];
 }

@@ -1,3 +1,5 @@
+import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
+
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
 const indirectEval = eval;
 const objectDefineProperty = Object.defineProperty;
@@ -44,6 +46,7 @@ export function compileCjsFactory(
   helpers: readonly string[],
   source: string,
   filename: string,
+  childGlobal?: object,
 ): (...helperValues: unknown[]) => Factory {
   const sourceURL = `\n//# sourceURL=${filename}`;
   // The source alone must be a function body (Node compileFunction): only
@@ -52,15 +55,26 @@ export function compileCjsFactory(
   new Function(...NODE_PARAMS, `${source}${sourceURL}`);
   const body = asWrappedBody(source);
   if (/[\r\n\u2028\u2029]/.test(filename)) {
-    return new Function(...helpers, `return function(${NODE_WRAPPER}){${body}\n}${sourceURL}`) as (
-      ...helperValues: unknown[]
-    ) => Factory;
+    const params = childGlobal ? [CHILD_GLOBALS, ...helpers] : helpers;
+    const outer = new Function(
+      ...params,
+      `return function(${NODE_WRAPPER}){${body}\n}${sourceURL}`,
+    ) as (...helperValues: unknown[]) => Factory;
+    return childGlobal ? outer.bind(undefined, childGlobal) : outer;
   }
   // Anonymous + strict keeps function-name bindings and callee reflection out.
   const prefix = `(function(${helpers.join(',')}){return function(${NODE_WRAPPER}){`;
-  const outer = indirectEval(`${prefix}${body}\n}})${sourceURL}`) as (
-    ...helperValues: unknown[]
-  ) => Factory;
+  // Direct eval closes over the child's aliases without adding columns to the guest source.
+  const text = `${prefix}${body}\n}})${sourceURL}`;
+  const outer = (
+    childGlobal
+      ? new Function('eval', CHILD_GLOBALS, 'return eval(arguments[2])')(
+          indirectEval,
+          childGlobal,
+          text,
+        )
+      : indirectEval(text)
+  ) as (...helperValues: unknown[]) => Factory;
   lineOnePrefix.set(filename, prefix.length);
   return (...helperValues) => {
     const factory = outer(...helperValues);
