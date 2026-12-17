@@ -390,9 +390,16 @@ export function discoverPackageMutationTransitions(
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
   }
-  const physicalRoots = physicalStampRoots(fs, candidateRoots);
-  const invalidRoots = new Set<string>();
+  // Only roots whose impact is non-'none' can produce a transition (known or invalid).
+  const relevantRoots = new Set<string>();
   for (const root of candidateRoots) {
+    if (classifyVfsMutationIntentsPackageImpact(intents, root) !== 'none') {
+      relevantRoots.add(root);
+    }
+  }
+  const physicalRoots = physicalStampRoots(fs, relevantRoots);
+  const invalidRoots = new Set<string>();
+  for (const root of relevantRoots) {
     const stamped = stampedProjectAt(fs, root);
     if (stamped) projects.set(root, stamped);
     else if (physicalRoots.has(root)) {
