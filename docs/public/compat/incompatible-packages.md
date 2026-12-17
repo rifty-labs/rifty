@@ -74,16 +74,16 @@ Run `npm install` or start the program from the project directory.
 See `tests/no-coi/npm-twins.spec.ts`.
 
 ⚠️ Original npm in both browser hosts uses a rifty adaptation for esbuild
-`>=0.21.5 <0.29.0` (ADR-0614). A recognized upstream `install.js` run as
-main checks the recognized package launcher in a child and verifies its version.
-The SDK also checks the launcher's manifest before npm writes its hidden
-lock. Only recognized CLI and `lib/main.js` sources load matching
-`esbuild-wasm` bytes. Edits and new source shapes run as written.
-Imports of the installer, edited installers and an explicit
-`ESBUILD_BINARY_PATH` retain upstream behavior. An unrecognized installer
-can still refuse `rifty wasm32 LE`. The original tree and public lock stay
-free of the twin. Run `npm ci` on the destination machine to restore its
-own native binaries.
+`>=0.21.5 <0.29.0` (ADR-0614). A CommonJS `install.js` main checks the
+package CLI in a child. The SDK can discover it before npm writes the hidden
+lock. The CLI and `lib/main.js` load the exact-version `esbuild-wasm`.
+Through 0.28.2, edited installers, launchers and API files run as written.
+**Newer in-range releases use the twin without detecting edits** until
+fingerprinted. The API's persisted binary override still takes precedence.
+Imports of the installer and an explicit `ESBUILD_BINARY_PATH` keep upstream
+behavior. A missing twin fails installation by name and version.
+The original tree and public lock stay free of the twin. Run `npm ci` on
+the destination machine to restore its own native binaries.
 
 For standalone loaders the caller opts into `@riftydev/shadow-registry/twins` and supplies
 `ensureTwin(name, version)` with preinstalled VFS roots. Separate loaders,

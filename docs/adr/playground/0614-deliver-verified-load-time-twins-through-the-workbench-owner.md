@@ -75,14 +75,17 @@ Recovery images include the cache. Reopening rechecks the digests.
 
 npm runs the package’s postinstall before publishing its hidden lock. The
 upstream script has no `rifty wasm32 LE` platform. Keep that identity and
-npm’s dependency selection. Both hosts admit a separate CommonJS main
-program only for an admitted release with the upstream installer and launcher.
-Imports, edited installers and an explicit `ESBUILD_BINARY_PATH` bypass it.
-Check the launcher and API against their release's SHA-256 after normalizing
-the embedded version. Edits, including persisted binary overrides, run as written.
+npm’s dependency selection. Both hosts adapt only a CommonJS installer main.
+Imports and an explicit `ESBUILD_BINARY_PATH` bypass the adaptation.
+
+Through 0.28.2, check SHA-256 of the installer, launcher and API at their
+entry points. Normalize the embedded version in the latter two. A new
+in-range patch can change all three before fingerprints exist. Assume
+upstream bytes there to keep Vite's range installable. This misses edits
+except the override upstream persists at the start of `lib/main.js`.
 
 The program starts `node <package>/bin/esbuild --version` in a child, the
-same launcher npm links. Resolution verifies the launcher and delivers
+same launcher npm links. Resolution delivers
 `esbuild-wasm` of the exact package version. Require exit zero and exact
 trimmed output. The SDK can read the manifest above this launcher as a
 discovery hint before the hidden lock exists. Delivery shares concurrent

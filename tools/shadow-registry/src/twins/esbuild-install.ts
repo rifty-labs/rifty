@@ -1,7 +1,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { shadowSha256 } from '../internal/sync-sha256.ts';
 
-// SHA-256 of package/install.js across the admitted npm releases. Never consume an edit.
+// SHA-256 of package/install.js through the last fingerprinted release.
 const installers = [
   '97427508f98287d50b8001d36954fa547cdf73705d699c85de9f87c1c5ca909f',
   '7591ca18fd0c82508fd14175c90354ff3728be090c97fd7ef4997b9c99459149',
@@ -42,15 +42,31 @@ function release(version: string) {
   if (!match) return;
   const minor = Number(match[1]);
   const patch = Number(match[2]);
+  const [lastMinor, lastPatch] = releases.at(-1)!;
+  if (minor > lastMinor || (minor === lastMinor && patch > lastPatch)) return 'newer';
   return releases.findLast(([m, p]) => minor > m || (minor === m && patch >= p));
 }
 
-export function esbuildEntry(path: string, bytes: Uint8Array, version: string) {
+export function esbuildEntry(
+  path: string,
+  bytes: Uint8Array,
+  version: string,
+  fs: FsSync,
+  dir: string,
+) {
   if (!version || (path !== 'lib/main.js' && path !== 'bin/esbuild')) return false;
+  const row = release(version);
+  if (row === 'newer') {
+    // A new patch must work before fingerprinting. Preserve upstream's persisted override
+    // and the npm-client companion, which has lib/main.cjs instead of lib/main.js.
+    const api = `${dir}/lib/main.js`;
+    if (path !== 'lib/main.js' && !fs.statSyncOrNull(api)?.isFile) return false;
+    const library = path === 'lib/main.js' ? bytes : fs.readFileBytesSync(api);
+    return !new TextDecoder().decode(library).startsWith('var ESBUILD_BINARY_PATH = "');
+  }
   const source = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
   if (source.includes('@version')) return false;
   const digest = shadowSha256(source.replaceAll(version, '@version'));
-  const row = release(version);
   // Known sources outside the interval still get the catalogue's range diagnostic.
   if (!row)
     return path === 'lib/main.js'
@@ -69,7 +85,7 @@ function esbuildPackage(fs: FsSync, dir: string) {
     ) {
       const version: string = pkg.version;
       const row = release(version);
-      if (row) return { version, installer: installers[row[2]] };
+      if (row) return { version, installer: row === 'newer' ? undefined : installers[row[2]] };
     }
   } catch {
     // An unreadable hint leaves resolution and diagnostics to Node.
@@ -86,12 +102,12 @@ export function browserTwinLauncher(fs: FsSync, path: string) {
 export function esbuildInstallMain(fs: FsSync, id: string, dir: string | null) {
   if (!dir || id !== `${dir}/install.js`) return;
   const pkg = esbuildPackage(fs, dir);
-  if (!pkg || shadowSha256(fs.readFileBytesSync(id)) !== pkg.installer) return;
+  if (!pkg || (pkg.installer && shadowSha256(fs.readFileBytesSync(id)) !== pkg.installer)) return;
   const bin = `${dir}/bin/esbuild`;
   if (
     !fs.statSyncOrNull(bin)?.isFile ||
     fs.realpathSync(bin) !== bin ||
-    !esbuildEntry('bin/esbuild', fs.readFileBytesSync(bin), pkg.version)
+    !esbuildEntry('bin/esbuild', fs.readFileBytesSync(bin), pkg.version, fs, dir)
   )
     return;
   return checkVersion;

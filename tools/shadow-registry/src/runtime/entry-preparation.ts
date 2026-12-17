@@ -100,10 +100,11 @@ export const browserTwinHooks = {
     if (id.endsWith('/install.js') && globalThis.process.env.ESBUILD_BINARY_PATH === undefined)
       return esbuildInstallMain(fs, id, dir);
   },
-  accepts(name: string, version: string, path: string, bytes: Uint8Array) {
+  accepts(name: string, version: string, path: string, bytes: Uint8Array, fs: FsSync, dir: string) {
     if (name !== 'esbuild') return true;
     return (
-      globalThis.process.env.ESBUILD_BINARY_PATH === undefined && esbuildEntry(path, bytes, version)
+      globalThis.process.env.ESBUILD_BINARY_PATH === undefined &&
+      esbuildEntry(path, bytes, version, fs, dir)
     );
   },
 };

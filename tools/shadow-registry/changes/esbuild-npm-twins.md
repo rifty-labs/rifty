@@ -1,1 +1,1 @@
-- Admit exact-version esbuild browser twins and recognize upstream postinstall scripts by digest.
+- Use exact-version esbuild browser twins, check fingerprints through 0.28.2 and admit newer 0.28 patches with a real CLI version check.
