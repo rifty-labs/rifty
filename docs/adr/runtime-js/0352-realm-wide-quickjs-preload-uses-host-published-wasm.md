@@ -55,12 +55,12 @@ visible to the later dev-server or Node-entry copy.
 > override; neither Node path owner-fetches. QuickJS therefore stays on the
 > tracked fetch Body path despite the realm-wide WebAssembly streaming ceiling.
 
-> **Added (2026-12-17):** the engine's code (membrane + upstream packages) is one lazy
-> chunk: `quickjs-loader.ts`, in every worker, `import()`s `quickjs-engine.ts` and
+> **Added (2026-12-17):** the engine's code (membrane + upstream packages) is loaded
+> lazily: `quickjs-loader.ts`, in every worker, `import()`s `quickjs-engine.ts` and
 > fetches the WASM together, so a realm that selected rewrite gets no QuickJS code and
-> no WASM. The chunk imports upstream's FFI and Emscripten module statically and
+> no WASM. The engine imports upstream's FFI and Emscripten module statically and
 > constructs `QuickJSWASMModule` itself: upstream's factory `import()`s them, one more
-> request in sequence. The chunk imports no eager module (`membrane-host.ts` is passed
+> request in sequence. The engine imports no eager module (`membrane-host.ts` is passed
 > in): esbuild would move a shared one into the page's eager code. The loaded engine
 > joins D3's realm table (`quickjsEngine`) beside its module: a duplicate copy that
 > never ran the import still finds it. Selection stays per operation (ADR-0142 D1); the
