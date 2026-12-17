@@ -216,3 +216,23 @@ it('adding an ignored indexed path does not stage the target of a replacement pa
   await expect(facade.add('src/a')).rejects.toThrow('beyond a symbolic link');
   expect(await facade.diff({ kind: 'staged' })).toEqual([]);
 });
+
+it('forced directory add excludes ignored files that share its name prefix', async () => {
+  const { cwd, write, compareAdd } = await pair('src*\n');
+  write('src.log', 'other');
+  mkdirSync(join(cwd, 'src2'));
+  syncMirror().mkdirSync('/r/src2', {});
+  write('src2/b', 'other');
+  await compareAdd('-f', 'src');
+});
+
+it('recursive facade add leaves a missing indexed sibling with a shared prefix alone', async () => {
+  const { facade, native, write, both, cwd } = await pair('src/a\nsrc/other\n');
+  write('src-old', 'keep indexed');
+  await both('add', '-f', 'src-old');
+  rmSync(join(cwd, 'src-old'));
+  syncMirror().rmSync('/r/src-old', {});
+  native('add', 'src');
+  await facade.add('src');
+  expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
+});

@@ -2,6 +2,7 @@ import { joinPath, normalizePath } from '@riftydev/vfs';
 import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
+import { pathspecMatch } from './pathspec.ts';
 
 // isomorphic-git checks ignore rules before index membership. Force only leaves.
 export async function addPath(fs: GitFs, dir: string, spec: string, force = false): Promise<void> {
@@ -30,7 +31,7 @@ export async function addPath(fs: GitFs, dir: string, spec: string, force = fals
     filepaths: [filepath],
     refresh: false,
     ignored: force,
-    filter: (path) => !path.split('/').includes('.git'),
+    filter: (path) => pathspecMatch(path, filepath) && !path.split('/').includes('.git'),
   });
   for (const [path, , workdir, stage] of entries) {
     if (workdir) await git.add({ ...args, filepath: path, force: force || stage !== 0 });
