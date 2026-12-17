@@ -4,7 +4,7 @@ status: ready
 title: Preview dispatch termination chokepoint — settle on every terminal event
 created: 2026-07-05
 why: the SW reply-await is unbounded and hop deaths (worker kill, channel close, socket destroy) can park a request forever; parity-first error UX needs ONE place that turns «no response will ever come» into a diagnosable reply
-user_story: As a developer, I want any preview or loopback request whose upstream died to settle with a diagnosable error promptly, but today `route-preview.ts:108` awaits the reply forever and mid-request worker-death semantics are untested
+user_story: As a developer, I want any preview or loopback request whose upstream died to settle with a diagnosable error promptly, but today `route-preview.ts:120` awaits the reply forever and mid-request worker-death semantics are untested
 epic: fault-honest-sw-preview
 blocked_by: [service-worker/preview-blocked-host-hang]
 code: [packages/service-worker/src/route-preview.ts, packages/net/src/cross-realm/preview-port.ts, packages/net/src/registry.ts]
@@ -12,7 +12,7 @@ code: [packages/service-worker/src/route-preview.ts, packages/net/src/cross-real
 
 ## Context
 
-Chain: SW `routePreview` (MessageChannel reply-await — UNBOUNDED, `route-preview.ts:108-164`) → page `bridgeCrossRealmPreview` (30s no-progress timer, 502 on dispose) → worker `serveCrossRealmPreview` (accept frame) → `dispatchToPort` → vite/user server. Loopback `http.request` (ADR-0180) rides the same broker. Some terminal events are already honest (owner-departed 503, bridge-disposed 502) — pin them; the rest park. Blocked by the hang diagnosis: its evidence decides where terminal events are observable.
+Chain: SW `routePreview` (MessageChannel reply-await — UNBOUNDED, `route-preview.ts:120-176`) → page `bridgeCrossRealmPreview` (30s no-progress timer, 502 on dispose) → worker `serveCrossRealmPreview` (accept frame) → `dispatchToPort` → vite/user server. Loopback `http.request` (ADR-0180) rides the same broker. Some terminal events are already honest (owner-departed 503, bridge-disposed 502, bridge torn down before the request arrives 503 — ADR-0271 §Correction) — pin them; the rest park. Blocked by the hang diagnosis: its evidence decides where terminal events are observable.
 
 ## Acceptance
 

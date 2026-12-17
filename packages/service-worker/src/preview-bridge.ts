@@ -63,6 +63,7 @@ import {
   type SerializedRequest,
   type SerializedResponse,
   type SwProtocolVersionMismatchError,
+  noPreviewClientMessage,
 } from './protocol.ts';
 import { routePreview } from './route-preview.ts';
 
@@ -384,12 +385,39 @@ export function installPreviewInterceptor(
   return () => handle.teardown();
 }
 
+type PortClaim = ReadonlySet<number> | null; // null = every port
+const claims = (claim: PortClaim, port: number): boolean => claim === null || claim.has(port);
+
+/** This page's live bridges, and the ports (or all of them) its torn-down bridges served. */
+const liveClaims = new Set<{ readonly ports: PortClaim }>();
+const retiredPorts = new Set<number>();
+let everyPortRetired = false;
+
+/**
+ * The SW sends by its own view of readiness, so a request can arrive after its bridge is gone:
+ * the goodbye is still queued, or the request was already on its way. Nobody else can settle it.
+ */
+function answerRetiredPort(event: MessageEvent): void {
+  const data = event.data as { type?: string; request?: SerializedRequest };
+  if (data?.type !== SW_PREVIEW_REQUEST || !data.request) return;
+  const { port } = data.request;
+  if (!everyPortRetired && !retiredPorts.has(port)) return;
+  for (const live of liveClaims) if (claims(live.ports, port)) return;
+  event.ports[0]?.postMessage({
+    status: 503,
+    statusText: '',
+    headers: { 'content-type': 'text/plain;charset=UTF-8' },
+    body: new TextEncoder().encode(noPreviewClientMessage(port)),
+  } satisfies SerializedResponse);
+}
+
 /**
  * Main-thread side. Listens for `rifty:preview:request` messages from the SW
  * and dispatches each to the given handler. Posts the
  * `rifty:preview:ready` handshake to the active SW on init so the SW knows
  * this client is subscribed; posts `rifty:preview:goodbye` on teardown.
- * Returns a teardown function.
+ * Returns a teardown function; after it the page still answers requests for the
+ * bridge's ports with 503 unless another live bridge serves them.
  */
 export function setupPreviewBridge(
   handler: PreviewHandler,
@@ -397,6 +425,7 @@ export function setupPreviewBridge(
 ): () => void {
   if (!('serviceWorker' in navigator)) return (): void => {};
   const ownedPorts = opts.ports && opts.ports.length > 0 ? new Set(opts.ports) : null;
+  const claim = { ports: ownedPorts };
   const announceReady = (): void => {
     postHandshake(SW_PREVIEW_READY, opts);
   };
@@ -409,7 +438,7 @@ export function setupPreviewBridge(
       request?: SerializedRequest;
     };
     if (data?.type !== SW_PREVIEW_REQUEST || !data.request) return;
-    if (ownedPorts && !ownedPorts.has(data.request.port)) return;
+    if (!claims(ownedPorts, data.request.port)) return;
     const replyPort = event.ports[0];
     if (!replyPort) return;
     // ADR-0031 / ADR-0040 — every data frame carries both `frameVersion` and
@@ -450,6 +479,7 @@ export function setupPreviewBridge(
       replyPort.postMessage({ error: (err as Error).message });
     }
   };
+  liveClaims.add(claim);
   navigator.serviceWorker.addEventListener('message', listener);
   navigator.serviceWorker.addEventListener('controllerchange', announceReady);
   announceReady();
@@ -460,6 +490,11 @@ export function setupPreviewBridge(
       clearInterval(readyHeartbeat);
       navigator.serviceWorker.removeEventListener('controllerchange', announceReady);
       navigator.serviceWorker.removeEventListener('message', listener);
+      liveClaims.delete(claim);
+      if (ownedPorts === null) everyPortRetired = true;
+      else for (const port of ownedPorts) retiredPorts.add(port);
+      // One per page: the same function registers once.
+      navigator.serviceWorker.addEventListener('message', answerRetiredPort);
     }
   };
 }

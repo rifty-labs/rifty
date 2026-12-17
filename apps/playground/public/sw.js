@@ -9,6 +9,9 @@
   var SW_PREVIEW_READY = "rifty:preview:ready";
   var SW_PREVIEW_GOODBYE = "rifty:preview:goodbye";
   var SW_PREVIEW_REQUEST = "rifty:preview:request";
+  function noPreviewClientMessage(port) {
+    return `No client to serve preview port ${String(port)}`;
+  }
   var SW_ERROR_PROTOCOL_VERSION_MISMATCH = "PROTOCOL_VERSION_MISMATCH";
 
   // ../../packages/service-worker/src/control-ping.ts
@@ -656,13 +659,14 @@
     return new Response(body, { status, headers });
   }
   async function routePreview(scope, request, match, readiness, timeoutMs, clientId, binding) {
-    const client = await binding.resolveOwner(scope, request, clientId, match.port);
+    let client = await binding.resolveOwner(scope, request, clientId, match.port);
     if (!client) {
-      return previewErrorResponse(`No client to serve preview port ${match.port}`, 503);
+      return previewErrorResponse(noPreviewClientMessage(match.port), 503);
     }
     if (readiness.isMismatched(client.id)) {
       return previewErrorResponse("protocol version mismatch", 503);
     }
+    const waited = !readiness.isReady(client.id);
     const outcome = await readiness.waitForReady(client.id, timeoutMs);
     if (outcome === "mismatch") {
       return previewErrorResponse("protocol version mismatch", 503);
@@ -676,6 +680,13 @@
       }
       return previewErrorResponse(`preview-bridge not ready within ${timeoutMs}ms`, 503);
     }
+    if (waited) {
+      client = await binding.resolveOwner(scope, request, clientId, match.port);
+      if (!client || !readiness.isReady(client.id)) {
+        return previewErrorResponse(noPreviewClientMessage(match.port), 503);
+      }
+    }
+    const owner = client;
     const channel = new MessageChannel();
     const bodyBytes = request.method === "GET" || request.method === "HEAD" ? null : new Uint8Array(await request.arrayBuffer());
     const requestId = readiness.nextRequestId();
@@ -726,7 +737,7 @@
         }
         resolve(new Response(body, { status: data.status, statusText: data.statusText, headers: headers2 }));
       };
-      client.postMessage(
+      owner.postMessage(
         {
           type: SW_PREVIEW_REQUEST,
           requestId,

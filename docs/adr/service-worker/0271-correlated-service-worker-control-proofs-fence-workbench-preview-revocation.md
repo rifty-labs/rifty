@@ -52,3 +52,20 @@ could satisfy a later close barrier before the SW processed GOODBYE.
   bounded control round-trip; controller/protocol loss rejects close visibly.
 - Already-dispatched requests and arbitrary lost replies remain outside this
   barrier and inside the existing generic termination-chokepoint backlog.
+
+## Correction — 2026-12-17 (#907)
+
+The barrier had a hole and covered only fetches made after close settles.
+
+- Project close aborted the withdrawal's own proof, saw no mounted route and settled with
+  GOODBYE unproven. Now a proof is owed from any route change until a later proof succeeds:
+  close, and the next reconcile, run it. A project whose last proof failed pays it at close too.
+- A request the SW sent before it read GOODBYE reached a page without a listener. Now the page
+  answers for the ports of its torn-down bridges: 503 `No client to serve preview port <port>`,
+  the SW's own answer, unless a live bridge serves the port. A port the page never served stays
+  silent.
+- A request that waited for readiness chooses its owner again after the wait: the page may have
+  come up with another port.
+
+Still in `preview-dispatch-termination-chokepoint`: the page or Worker owner dies after the request
+was sent, and a reply frame that is lost or unreadable.

@@ -164,6 +164,11 @@ export interface SerializedResponse {
   body?: ReadableStream<Uint8Array> | Uint8Array | null;
 }
 
+/** The one answer for a preview port without a server, whichever side finds out (503). */
+export function noPreviewClientMessage(port: number): string {
+  return `No client to serve preview port ${String(port)}`;
+}
+
 /**
  * Discriminator for the protocol-version-mismatch error posted from the main
  * thread back to the SW when it receives a {@link SW_PREVIEW_REQUEST} frame
