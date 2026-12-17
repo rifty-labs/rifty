@@ -1,0 +1,1 @@
+- Children, threads and blocking calls of `child_process` and `worker_threads` in kernel Workers come with `configureNodeEntryWorker(...)` / `setNodeEntryWorkerUrl(...)`. `./worker` no longer ships them; a realm with kernel Workers whose entry brought no such code gets an error that names the call (ADR-0617).

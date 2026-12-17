@@ -9,11 +9,16 @@ describe('kernel Workers come with their URL', () => {
     const { kernelWorker } = await import('../src/kernel-worker.ts');
     const manager = new ProcessManager();
     expect(kernelWorker.processes).toBeNull();
-    const first = manager.spawn('a', [], { start: () => {} });
+    const first = manager.spawn('a', () => {});
     expect(() =>
-      manager.spawnWorker('node', { entry: { kind: 'url', url: '/a.js' }, argv: [], env: {} }),
+      manager.spawnWorker('node', {
+        entry: { kind: 'url', url: '/a.js' },
+        argv: [],
+        env: {},
+        cwd: '/',
+      }),
     ).toThrow(/kernel\.spawnWorker.*setKernelWorkerUrl\(\)/su);
-    const second = manager.spawn('b', [], { start: () => {} });
+    const second = manager.spawn('b', () => {});
     expect(second.pid).toBe(first.pid + 1);
   });
 

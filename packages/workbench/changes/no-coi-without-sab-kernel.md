@@ -1,0 +1,1 @@
+- `./no-coi-toolchain-worker` no longer carries code that only runs with SharedArrayBuffer (ADR-0617).
