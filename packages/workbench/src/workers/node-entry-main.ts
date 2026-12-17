@@ -53,6 +53,7 @@ import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
+import { installSqliteRelay } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { installNodeEntryRemoteFs } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
@@ -117,6 +118,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // without double-applying remoteFsRoot. execSync's local ENOENT preflight
     // receives project-logical paths, so only its resolver uses the scoped mirror.
     installInheritedNodeSpawn(getKernelDispatcher());
+    installSqliteRelay(getKernelDispatcher(), syncApi.call);
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
       getVfs: () => syncMirror(),
     });

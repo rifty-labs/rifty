@@ -22,6 +22,7 @@ import {
 import { syncMirror } from '@riftydev/vfs';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
+import { installSqliteRelay } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { bootDevServer } from './dev-server-boot.ts';
 import { readDevServerChildConfig } from './dev-server-child-config.ts';
@@ -83,6 +84,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   // (single-writer is the owner), so register the fs handlers backed by our own
   // remote view: the child becomes a fs RELAY that forwards a nested worker's
   // `fs.statOrNull`/reads to the owner store.
+  installSqliteRelay(getKernelDispatcher(), syncApi.call);
   installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
 
   setProcessCwd(c.cfg.root);

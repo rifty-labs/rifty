@@ -52,6 +52,8 @@ const hostClearInterval = globalThis.clearInterval.bind(globalThis);
  */
 export interface SyncRpcCallerContext {
   readonly callerPid?: number;
+  /** Ends with this physical attachment, including Worker exit and forced termination. */
+  readonly detached?: AbortSignal;
   /** An accepted kill fences async replies before the descendant barrier retires the Worker. */
   readonly canResume?: () => boolean;
 }
@@ -119,7 +121,10 @@ export class SyncRpcDispatcher {
   private readonly handlers = new Map<string, SyncRpcRegistration>();
   private readonly pollIntervalMs: number;
   private readonly attachments = new Set<SabRing>();
-  private readonly callerContexts = new WeakMap<SabRing, SyncRpcCallerContext>();
+  private readonly callerContexts = new WeakMap<
+    SabRing,
+    { caller: SyncRpcCallerContext; lifetime: AbortController }
+  >();
   private timer: ReturnType<typeof setInterval> | null = null;
   /** ADR-0084 #17: event-driven when `Atomics.waitAsync` exists; else busy-poll. */
   private readonly eventDriven: boolean;
@@ -195,10 +200,11 @@ export class SyncRpcDispatcher {
    */
   attach(ring: SabRing, context: SyncRpcCallerContext = {}): SyncRpcCallerContext {
     const current = this.callerContexts.get(ring);
-    if (current !== undefined) return current;
-    const trustedContext = Object.freeze({ ...context });
+    if (current !== undefined) return current.caller;
+    const lifetime = new AbortController();
+    const trustedContext = Object.freeze({ ...context, detached: lifetime.signal });
     this.attachments.add(ring);
-    this.callerContexts.set(ring, trustedContext);
+    this.callerContexts.set(ring, { caller: trustedContext, lifetime });
     this.ensureTimer();
     if (this.eventDriven) this.arm(ring);
     return trustedContext;
@@ -207,23 +213,19 @@ export class SyncRpcDispatcher {
   /** Stop watching `ring`. Safe to call when not attached (no-op). */
   detach(ring: SabRing): void {
     if (!this.attachments.delete(ring)) return;
+    const attachment = this.callerContexts.get(ring);
     this.callerContexts.delete(ring);
     // Bump the generation so the still-parked waitAsync promise no-ops on settle,
     // and drop the arm guard so a later re-attach can arm fresh.
     this.armGeneration.set(ring, (this.armGeneration.get(ring) ?? 0) + 1);
     this.pendingArm.delete(ring);
     if (this.attachments.size === 0) this.stopTimer();
+    attachment?.lifetime.abort();
   }
 
   /** Detach every ring. Useful for shutdown / test cleanup. */
   detachAll(): void {
-    for (const ring of [...this.attachments]) {
-      this.callerContexts.delete(ring);
-      this.armGeneration.set(ring, (this.armGeneration.get(ring) ?? 0) + 1);
-      this.pendingArm.delete(ring);
-    }
-    this.attachments.clear();
-    this.stopTimer();
+    for (const ring of [...this.attachments]) this.detach(ring);
   }
 
   private ensureTimer(): void {
@@ -318,7 +320,7 @@ export class SyncRpcDispatcher {
       this.writeError(ring, err, '<decodeRequest>');
       return;
     }
-    const caller = this.callerContexts.get(ring);
+    const caller = this.callerContexts.get(ring)?.caller;
     let result: unknown;
     try {
       result = this.dispatch(req, caller);
@@ -328,7 +330,7 @@ export class SyncRpcDispatcher {
     }
     if (isThenable(result)) {
       const live = () =>
-        this.callerContexts.get(ring) === caller && caller?.canResume?.() !== false;
+        this.callerContexts.get(ring)?.caller === caller && caller?.canResume?.() !== false;
       result.then(
         (value) => {
           if (live()) this.writeValue(ring, value, req.method);
