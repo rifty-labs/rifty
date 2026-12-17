@@ -1,0 +1,1 @@
+- Keep same-realm children alive through pending Blob stream and Fetch body reads.

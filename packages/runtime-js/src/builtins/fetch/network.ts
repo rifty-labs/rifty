@@ -1,5 +1,7 @@
 import { type NodeNetworkFetch, NotImplementedError } from '@riftydev/io';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
+import { holdHostIo } from '../host-async-hold.ts';
+import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
 import type { BodyState, FetchClasses, RequestState } from './generated/classes.js';
 import { installFetchPlatformBindings } from './platform.ts';
 
@@ -218,14 +220,14 @@ function holdNetwork(
   request?: Request,
   lifetime?: 'socket',
 ): Promise<Response> {
-  if (!lifetime) ref();
+  const done = lifetime ? undefined : holdHostIo(sameRealmCallbacks());
   if (request) activeRequests.add(request);
   let released = false;
   const release = (): void => {
     if (!released) {
       released = true;
       if (request) activeRequests.delete(request);
-      if (!lifetime) unref();
+      done?.();
     }
   };
   return run(release).catch((error) => {

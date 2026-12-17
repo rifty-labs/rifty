@@ -6,6 +6,7 @@
 import { primordials } from '@riftydev/io';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
+import type { SameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 export type AnyFunction = (...args: unknown[]) => unknown;
 
@@ -28,6 +29,21 @@ const originals = new WeakMap<object, object>();
 export const isObject = (value: unknown): value is object =>
   (typeof value === 'object' || typeof value === 'function') && value !== null;
 
+const { add, delete: remove } = Set.prototype;
+
+/** A logical child drains its own submitted work, independently of the root. */
+export function holdHostIo(owner?: SameRealmCallbacks): () => void {
+  if (!owner) {
+    keepaliveRef();
+    return keepaliveUnref;
+  }
+  const release = () => {
+    if (reflectApply(remove, owner.submitted, [release])) owner.wake();
+  };
+  if (!owner.retired()) reflectApply(add, owner.submitted, [release]);
+  return release;
+}
+
 /**
  * One ref until the native promise settles; returns the tracked copy (rejection stays unhandled
  * if unobserved). `plain`: the Node counterpart returns a plain `%Promise%`, so the
@@ -35,17 +51,17 @@ export const isObject = (value: unknown): value is object =>
  * promise (never handed out) makes `then`'s SpeciesConstructor take `%Promise%` without a lookup.
  * Captured primordials only, no syntax through a prototype (`async-wasm.test.ts` poison rows).
  */
-export function hold<T>(value: T, plain: boolean): T {
+export function hold<T>(value: T, plain: boolean, owner?: SameRealmCallbacks): T {
   let tracked: T;
   try {
     if (plain) defineProperty(value, 'constructor', OWN_UNDEFINED);
     tracked = reflectApply(promiseThen, value, [
       (result: unknown) => {
-        keepaliveUnref();
+        release();
         return result;
       },
       (error: unknown) => {
-        keepaliveUnref();
+        release();
         throw error;
       },
     ]) as T;
@@ -54,7 +70,7 @@ export function hold<T>(value: T, plain: boolean): T {
     // `text`/`bytes` would throw it synchronously (`backlog/runtime-js/post-guest-paths-use-replaceable-intrinsics`).
     return value;
   }
-  keepaliveRef();
+  const release = holdHostIo(owner);
   return tracked;
 }
 
