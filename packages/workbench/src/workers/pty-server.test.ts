@@ -2018,3 +2018,32 @@ describe('pty-server', () => {
     );
   });
 });
+
+it('a cold completion sends no late reply after terminal close', async () => {
+  const out: OwnerToPageFrame[] = [];
+  const started = deferred();
+  const released = deferred();
+  const server = createPtyServer({
+    makeShell: () => new Shell(),
+    send: (frame) => out.push(frame),
+    prepareShell: async (signal) => {
+      started.resolve();
+      await released.promise;
+      signal.throwIfAborted();
+    },
+  });
+  const sid = 'cold';
+  server.handleFrame({ type: 'pty:open', sid });
+  const completion = server.handleFrame({
+    type: 'pty:complete',
+    sid,
+    opId: 'one',
+    line: 'np',
+    cursor: 2,
+  });
+  await started.promise;
+  await server.handleFrame({ type: 'pty:close', sid, opId: 'close' });
+  released.resolve();
+  await completion;
+  expect(out.map((frame) => frame.type)).toEqual(['pty:ready', 'pty:close-ack']);
+});

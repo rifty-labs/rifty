@@ -114,6 +114,34 @@ function esbuildShadowPlan() {
 }
 
 describe('package-acquisition authority faults', () => {
+  it('withdraws queued image preparation without releasing an active admission', async () => {
+    const vfs = await vfsHarness();
+    const authority = createPackageAcquisitionAuthority({
+      stamps: createInstallStampAuthority({ vfs }),
+      adapter: adapterWith({}),
+    });
+    const head = await authority.reserveChildAdmission(ROOT);
+    const controller = new AbortController();
+    const reason = new Error('stopped');
+    let applied = false;
+    const queued = authority
+      .dispatch({
+        type: 'guarded-mutation',
+        context: { signal: controller.signal },
+        resolveTransitions: () => [],
+        mutate: async () => {
+          applied = true;
+        },
+      })
+      .catch((error) => error);
+    controller.abort(reason);
+    const beforeRelease = await Promise.race([queued, flushMicrotasks()]);
+    head.commit();
+    await authority.quiesce();
+    expect(beforeRelease).toBe(reason);
+    expect(applied).toBe(false);
+  });
+
   it('aborts a queued terminal waiter before the FIFO head releases', async () => {
     const vfs = await vfsHarness();
     const stamps = createInstallStampAuthority({ vfs });

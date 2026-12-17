@@ -46,9 +46,9 @@ await sh.run('hello rifty'); // stdout: "hello rifty\n"
   `mkdir`, `ls`, `cat`, `echo`, `rm`, …), `&&` chaining, and `> file`
   redirection. `run(line, { onChunk? })` → `Promise<RunResult>` (`{ exitCode,
   stdout, stderr }`). `registerCommand(name, fn)` adds your own. Bare programs
-  resolve from the nearest ancestor `node_modules/.bin`; explicit relative and
+  search `PATH` then ancestor `node_modules/.bin` directories. Relative and
   absolute VFS files resolve as Node entries. `commandNames()` discovers live
-  installed bins, and `complete(line, cursor)` completes against the same live
+  PATH files and installed bins, and `complete(line, cursor)` completes against the same live
   cwd and VFS.
 - **`BinExecutor`** — historical public name for the host callback passed as
   `execBin`; it receives the normalized absolute path of any resolved VFS Node

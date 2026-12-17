@@ -30,15 +30,15 @@ import {
   type OwnerVfsAppliedRevision,
   unionReach,
 } from './owner-vfs-applied-journal.ts';
-import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import { projectState } from './project-revision-reach.ts';
-import { atomicDirectory, atomicFile, projectReads } from './workbench-project-vfs-reads.ts';
+import {
+  type ProjectReadOptions,
+  atomicDirectory,
+  atomicFile,
+  projectReads,
+} from './workbench-project-vfs-reads.ts';
 
-export interface WorkbenchProjectVfsOptions {
-  readonly projectRoot: string;
-  /** The guest's path of `projectRoot`: a link the guest wrote is read in its namespace. */
-  readonly publicRoot: string;
-  readonly authority: OwnerVfsAuthority;
+export interface WorkbenchProjectVfsOptions extends ProjectReadOptions {
   readonly appliedMutations: OwnerVfsAppliedMutations;
   readonly packageMutations: PackageMutationExecutor;
   readonly durability: OwnerVfsDurabilityReceipt['durability'];
@@ -156,7 +156,7 @@ export function createWorkbenchProjectVfs(
   options: WorkbenchProjectVfsOptions,
 ): WorkbenchProjectVfs {
   const projectRoot = assertProjectRoot(options);
-  const reads = projectReads(options.authority, options.publicRoot, projectRoot);
+  const reads = projectReads(options);
   const cursor = options.appliedMutations.openCursor();
   const pending = new Set<Promise<void>>();
   let accepting = true;

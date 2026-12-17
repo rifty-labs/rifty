@@ -92,3 +92,10 @@ export class InstallClaimGuard {
     );
   }
 }
+
+// Every project can reach the entire sandbox through absolute paths, --prefix or a script.
+export function assertFreshSandbox(fs: FsSync, root = '/'): void {
+  const stamp = new InstallClaimGuard(fs).firstInSubtree(root);
+  if (stamp)
+    throw new Error(`Original npm requires a new sandbox: npm-client installation at ${stamp}`);
+}
