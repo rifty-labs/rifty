@@ -234,6 +234,32 @@ and existing npm-client install stamps because `npm ci` could partially
 remove a protected tree. Use a new project without a snapshot. Original npm does no
 native package substitution.
 
+### Use pnpm in the terminal
+
+With original npm enabled and a registry configured, run this once per persistent
+Chromium Workbench project.
+
+```sh
+npm install -g pnpm@11.5.2
+```
+
+You can now type `pnpm add express`. The global install and project dependencies
+survive closing and reopening the project.
+
+**Package commands fail with pnpm’s default launchers.** Before installing
+project dependencies, put this setting in `pnpm-workspace.yaml`.
+
+```yaml
+preferSymlinkedExecutables: true
+```
+
+pnpm then links Node executables directly. For example, with semver 7.8.4
+installed, both a package script containing `semver 1.2.3` and
+`pnpm exec semver 1.2.3` print `1.2.3`
+([terminal test](../../tests/browser-unit/pnpm-terminal.spec.ts)).
+Keep this setting until the shell runs `#!/bin/sh` files. It does not enable
+shell scripts themselves. The no-COI SDK cannot run pnpm yet.
+
 ## Registry policy
 
 Both Workbench entrypoints accept `packageAcquisition: { mode: 'snapshot-only' }`.

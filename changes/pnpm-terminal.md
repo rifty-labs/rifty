@@ -1,0 +1,1 @@
+- Check a global pnpm install, Express, package scripts and persistent reopen against live Node in the Workbench browser gate.

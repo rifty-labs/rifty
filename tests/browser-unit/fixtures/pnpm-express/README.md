@@ -29,3 +29,9 @@ repeated. The gate derives eligibility from the recorded graph. It requires
 all 131 unconditional GETs exactly once on each host, allows at most one
 matching revalidation per shared dependency and requires zero requests
 on repeat, stale refusal and frozen restore.
+
+The terminal test also serves the existing npm update response, semver
+7.8.4 fixture and the verified pnpm tarball from the lane cache
+(`tests/registry-locks/bu-pnpm`). The semver packument includes its
+publication time from the full public registry response on 2026-12-17
+so pnpm can check minimum release age.

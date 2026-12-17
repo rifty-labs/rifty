@@ -1,22 +1,14 @@
 import { execFile } from 'node:child_process';
-import {
-  copyFileSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { unpack } from 'msgpackr/unpack';
-import { buildWorkbenchWorkerGraph } from '../../tools/publishing/build-workbench-assets.mjs';
 import { manifest } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, serve, setup } from './fixtures/npm-express/scenario.ts';
 import { inWorkbench } from './fixtures/npm-express/workbench.ts';
+import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
 const inspect = readFileSync(
@@ -106,30 +98,6 @@ async function sequence(dir: string, node: Run, cli: string, takeRequests: () =>
   const frozen = await install('frozen', restore);
   const { stdout, stderr } = await test.step('serve', () => node(['serve.cjs']));
   return { cold, repeat, stale, frozen, answer: { stdout, stderr } };
-}
-
-// The Vite dev graph loads thousands of modules for each pnpm Worker.
-// Serve the production ESM graph from a fresh, Vite-ignored directory.
-async function assets(outdir: string) {
-  const { workerResult, entryOutputs, wasmSources } = await buildWorkbenchWorkerGraph({
-    outdir,
-    includeNoCoiToolchain: false,
-    footer: '',
-  });
-  for (const file of workerResult.outputFiles) writeFileSync(file.path, file.contents);
-  for (const [name, source] of Object.entries(wasmSources))
-    copyFileSync(source, join(outdir, name));
-  const base = `/@fs${outdir.replaceAll('\\', '/')}/`;
-  return {
-    workers: {
-      owner: base + entryOutputs['owner-worker'],
-      kernel: base + entryOutputs['kernel-worker'],
-      node: base + entryOutputs['node-worker'],
-      devServer: base + entryOutputs['dev-server-worker'],
-      typescript: base + entryOutputs['typescript-worker'],
-    },
-    wasm: { sqlite: `${base}sql-wasm.wasm` },
-  };
 }
 
 test('only one conditional refetch of shared pnpm metadata may vary between hosts', async () => {

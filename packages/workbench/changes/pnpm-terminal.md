@@ -1,0 +1,1 @@
+- Document installing pnpm 11.5.2 through original npm and running Node package commands with symlinked executables in the Chromium Workbench terminal.
