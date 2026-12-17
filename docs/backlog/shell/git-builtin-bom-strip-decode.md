@@ -13,6 +13,7 @@ code: [packages/git/src/fs-adapter.ts, packages/git/src/git.ts, packages/shell/s
 REV-12 discovery of the UTF-8 BOM decode fix (2026-11-17), outside its io/runtime-js scope.
 Default `new TextDecoder()` strips leading `EF BB BF` at:
 
+- `git/src/worktree-entry.ts` — retarget a tracked symlink to U+FEFF followed by `target`, then `git stash push` and `git stash pop`. Git 2.43.0 keeps the prefix. On cf674b2a0 the Memory VFS link reads `target`.
 - `git/src/fs-adapter.ts:112` — iso-git `fs.promises.readFile(p,'utf8')` emulation (Node keeps BOM). BOM'd `.git/config` + `git config foo.bar baz` → rifty file starts `5b636f72655d0a09`, real git keeps `efbbbf5b636f7265`. Same read-modify-write: packed-refs, stash reflog append.
 - `shell/src/commands/git.ts:1102` — `git show HEAD:f.txt` → rifty `6c696e6531…`, real git `efbbbf6c696e6531…`; non-UTF-8 blob → U+FFFD.
 - `git/src/git.ts:337`/`:406` → `lineDiff` — BOM-only change → `modify` with `hunks: []` (`git diff` prints headers, no `@@`); BOM in both versions → context ` line1` (BOM lost). Real git: `-\357\273\277line1` / `+line1`, context keeps BOM.
