@@ -74,8 +74,8 @@ const duration = (s: string) => s.replace(/ in \d+(?:\.\d+)?(?:ms|s|m)\n/, ' in 
 
 export async function expressTable(
   page: Page,
-  host: 'workbench' | 'workbench-terminal' | 'sdk',
-  run: (input: Awaited<ReturnType<typeof setup>>) => Promise<Result>,
+  host: 'workbench' | 'workbench-ci' | 'sdk',
+  run: (input: Awaited<ReturnType<typeof setup>> & { lockfile?: string }) => Promise<Result>,
 ) {
   const responses = npmRecordings();
   const hits: { command: string; key: string }[] = [];
@@ -133,14 +133,30 @@ export async function expressTable(
         expect(tree.stderr).toBe('');
         return { command, tree: JSON.parse(tree.stdout) };
       };
-      const install = await oracle(['install', 'express']);
+      // A separate persistent project starts with real lock bytes and a cold cache.
+      const replay = host === 'workbench-ci';
+      let lockfile: string | undefined;
+      if (replay) {
+        await node([cli, 'install', 'express']);
+        input.project.manifest = readFileSync(join(dir, 'app/package.json'), 'utf8');
+        lockfile = readFileSync(join(dir, 'app/package-lock.json'), 'utf8');
+        writeFileSync(join(dir, 'app/node_modules/stale'), 'stale');
+        hits.length = 0;
+        audits.length = 0;
+      }
+      const install = await oracle(
+        replay ? ['ci', '--cache', join(dir, 'cold')] : ['install', 'express'],
+      );
       const answer = await node(['serve.cjs']);
       expect(answer).toMatchObject({ stdout: '200 hello express\n', stderr: '' });
       // A no-op cannot pass as ci. Both projects start it with this extra file.
-      if (host !== 'workbench') writeFileSync(join(dir, 'app/node_modules/stale'), 'stale');
-      const ci = host !== 'workbench' ? await oracle(['ci']) : undefined;
+      if (host === 'sdk') writeFileSync(join(dir, 'app/node_modules/stale'), 'stale');
+      const ci = host === 'sdk' ? await oracle(['ci']) : undefined;
       const expectedRequests = requests();
-      expect(new Set(hits.map(({ key }) => key))).toEqual(new Set(responses.keys()));
+      const expectedKeys = [...responses.keys()].filter(
+        (key) => !replay || key.endsWith('.tgz') || key.startsWith('POST ') || key === 'GET /npm',
+      );
+      expect(new Set(hits.map(({ key }) => key))).toEqual(new Set(expectedKeys));
       hits.length = 0;
       audits.length = 0;
       await page.context().route('**/npm-registry/**', (route) => {
@@ -156,7 +172,7 @@ export async function expressTable(
           return route.abort();
         },
       );
-      const actual = await run(input);
+      const actual = await run({ ...input, lockfile });
       expect(external).toEqual([]);
       expect(await page.evaluate(() => crossOriginIsolated)).toBe(host !== 'sdk');
       function compare(guest: Install, expected: typeof install, allowedStderr: string[]) {

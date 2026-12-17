@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
@@ -6,11 +6,11 @@ import {
   bootOwner,
   closeOwner,
   execLine,
+  execLineUntil,
   gotoHarness,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
-
-import { expressTable } from './fixtures/npm-express/scenario.ts';
+import { expressTable, npmRecordings } from './fixtures/npm-express/scenario.ts';
 
 const npmImageUrl = '/assets/npm.bin';
 test('Workbench terminal and nested scripts use the mounted npm and npx', async ({ page }) => {
@@ -46,27 +46,45 @@ test('Workbench terminal and nested scripts use the mounted npm and npx', async 
 
 test('typed npm install express matches Node and serves a request', async ({ page }) => {
   test.setTimeout(240_000);
-  await expressTable(page, 'workbench-terminal', async ({ origin, project }) => {
+  await checkExpress(page, 'workbench');
+});
+
+test('npm ci after persistent reopen matches Node and serves Express', async ({ page }) => {
+  test.setTimeout(240_000);
+  await checkExpress(page, 'workbench-ci');
+});
+
+async function checkExpress(page: Page, host: 'workbench' | 'workbench-ci') {
+  await expressTable(page, host, async ({ origin, project, lockfile }) => {
     await gotoHarness(page);
     await page
       .context()
       .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
     const options = {
-      workspaceId: 'npm-install',
-      persistence: 'required' as const,
-      namespace: 'npm-install',
+      workspaceId: host,
+      persistence: host === 'workbench-ci' ? ('required' as const) : ('ephemeral' as const),
+      namespace: host,
       registryOrigin: origin,
       npmImageUrl,
     };
     await bootOwner(page, options);
     try {
       return await page.evaluate(
-        async ({ url, project, options }) => {
+        async ({ url, project, options, lockfile }) => {
           const f = await import(/* @vite-ignore */ url);
           await f.writeProjectText('/scratch/app/package.json', project.manifest);
           await f.writeProjectText('/scratch/app/serve.cjs', project.serve);
           await f.writeProjectText('/scratch/inspect.cjs', project.inspect);
-          let terminal = f.currentProject().terminals.open();
+          if (options.workspaceId === 'workbench-ci') {
+            if (!lockfile) throw Error('missing Node lockfile');
+            await f.writeProjectText('/scratch/app/package-lock.json', lockfile);
+            await f.writeProjectText('/scratch/app/node_modules/stale', 'stale');
+            await f.closeSealedWorkbenchFixture();
+            await f.openSealedWorkbenchFixture(options);
+            const marker = await f.readProjectText('/scratch/app/node_modules/stale');
+            if (marker.text !== 'stale') throw Error('missing saved tree before npm ci');
+          }
+          const terminal = f.currentProject().terminals.open();
           const run = async (line: string) => {
             const output = { stdout: '', stderr: '' };
             const detach = terminal.attach((s: string, stream: 'stdout' | 'stderr') => {
@@ -87,43 +105,68 @@ test('typed npm install express matches Node and serves a request', async ({ pag
           await run('echo color=false > /home/rifty/.npmrc');
           await run('echo progress=false >> /home/rifty/.npmrc');
           await run('cd app');
-          const install = async (line: string) => ({
-            command: await run(line),
-            inspect: await run('node ../inspect.cjs'),
-          });
-          const first = await install('npm install express');
-          await f.closeSealedWorkbenchFixture();
-          await f.openSealedWorkbenchFixture(options);
-          terminal = f.currentProject().terminals.open();
-          await run('cd app');
-          const serve = await run('node serve.cjs');
-          await f.writeProjectText('/scratch/app/node_modules/stale', 'stale');
-          const ci = await install('npm ci');
-          await f.writeProjectText(
-            '/scratch/app/hold.cjs',
-            "require('express')().listen(3613,()=>console.log('started on 3613'))",
-          );
-          await f.writeProjectText(
-            '/scratch/app/package.json',
-            JSON.stringify({ name: 'app', scripts: { start: 'node hold.cjs' } }),
-          );
-          for (let i = 0; i < 2; i++) {
-            const stopped = await f.executeProjectLineUntil(
-              'npm --prefix app --offline --no-update-notifier run start',
-              'started on 3613',
-            );
-            // ADR-0341 exposes the supervised child's physical exit, distinct from shell status 130.
-            if (stopped.exit.signal !== 'SIGTERM' || stopped.exit.code !== null)
-              throw Error(JSON.stringify(stopped));
-          }
-          return { install: first, serve, ci };
+          const command = await run(lockfile ? 'npm ci' : 'npm install express');
+          const inspect = await run('node ../inspect.cjs');
+          return { install: { command, inspect }, serve: await run('node serve.cjs') };
         },
-        { url: sealedWorkbenchFixtureUrl, project, options },
+        { url: sealedWorkbenchFixtureUrl, project, options, lockfile },
       );
     } finally {
       await closeOwner(page);
     }
   });
+}
+
+test('npm run starts, stops and restarts Express on the same port', async ({ page }) => {
+  test.setTimeout(240_000);
+  const responses = npmRecordings();
+  await gotoHarness(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await page.context().route('**/npm-registry/**', (route) => {
+    const req = route.request();
+    const { pathname, search } = new URL(req.url());
+    const key = `${req.method()} ${pathname.slice('/npm-registry'.length)}${search}`;
+    const body = responses.get(key);
+    return body
+      ? route.fulfill({
+          body,
+          contentType: key.endsWith('.tgz') ? 'application/octet-stream' : 'application/json',
+        })
+      : route.fulfill({ status: 404 });
+  });
+  await bootOwner(page, {
+    workspaceId: 'npm-restart',
+    registryOrigin: new URL(registryUpstream({})).origin,
+    npmImageUrl,
+  });
+  try {
+    await page.evaluate(async (url) => {
+      const f = await import(/* @vite-ignore */ url);
+      await f.writeProjectText(
+        '/scratch/hold.cjs',
+        "require('express')().listen(3613,()=>console.log('started on 3613'))",
+      );
+      await f.writeProjectText(
+        '/scratch/package.json',
+        JSON.stringify({ name: 'app', private: true, scripts: { start: 'node hold.cjs' } }),
+      );
+    }, sealedWorkbenchFixtureUrl);
+    const install = await execLine(page, 'npm install express --no-update-notifier');
+    expect(install.exit, install.out).toBe(0);
+    for (let i = 0; i < 2; i++) {
+      const stopped = await execLineUntil(
+        page,
+        'npm --offline --no-update-notifier run start',
+        'started on 3613',
+      );
+      // ADR-0341 exposes the supervised child's physical exit, distinct from shell status 130.
+      expect(stopped.exit, stopped.out).toEqual({ code: null, signal: 'SIGTERM' });
+    }
+  } finally {
+    await closeOwner(page);
+  }
 });
 
 test('image faults stop the command and leave the terminal usable', async ({ page }) => {
