@@ -29,6 +29,7 @@ import {
   pinOf,
 } from '../../packages/isolate-host/tests/zlib-scenario.ts';
 import { STEP_URL, UNPACK, serveSteps } from '../browser-unit/fixtures/zlib-scenario.ts';
+import { LOCKED_GLOBAL_PROBE, workerFromProbe } from './fixtures/locked-global.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 // node-streams goal carrier (backlog epics/node-streams-as-in-node/map.md item 0), no-COI SDK host
@@ -249,18 +250,9 @@ async function inSdk(
 async function expectedWorker(p: Program, args: string[]) {
   if (!CARRIER.includes(p)) return 'retained';
   const program = new TextDecoder().decode(workspace(p).get(programFile(p)));
-  const source = `{
-    const before = new Set(Reflect.ownKeys(globalThis));
-    process.once('exit', () => {
-      const locked = Reflect.ownKeys(globalThis).some(key =>
-        !before.has(key) && !Object.getOwnPropertyDescriptor(globalThis,key).configurable);
-      console.error('new locked global:', locked);
-    });
-  }
-  ${program}`;
+  const source = `${LOCKED_GLOBAL_PROBE}\n${program}`;
   const probe = await inNode({ ...p, source }, args);
-  expect(probe.stderr).toMatch(/new locked global: (true|false)\n$/u);
-  return probe.stderr.endsWith('new locked global: true\n') ? 'replaced' : 'retained';
+  return workerFromProbe(probe.stderr);
 }
 
 test.describe('node-streams goal scenario vs Node (no-COI SDK)', () => {
