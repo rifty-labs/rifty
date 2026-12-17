@@ -205,6 +205,9 @@ importers:
       '@riftydev/vfs':
         specifier: workspace:*
         version: link:../vfs
+      ignore:
+        specifier: 7.0.5
+        version: 7.0.5
       isomorphic-git:
         specifier: ^1.38.5
         version: 1.38.5

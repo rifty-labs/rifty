@@ -99,7 +99,10 @@ export function createOwnerExecSyncRunner(
 ): OwnerExecSyncRunner {
   return async (spec, context) => {
     const guestRoots = getActiveGuestRoots();
-    const entry = resolveGuestPath(guestRootsLayout(guestRoots), spec.entryPath);
+    const entry = resolveGuestPath(
+      guestRootsLayout(guestRoots, nodeWorkerRuntimeEnv),
+      spec.entryPath,
+    );
     if (entry.kind !== 'mount') throw new TypeError('execSync entry is outside the guest mounts');
     const reservation = await reserveAdmission(entry.owner);
     let child: OwnerExecSyncChild;

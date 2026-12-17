@@ -131,6 +131,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0594 | An import job holds the event loop only through its host work; a drained loop ends an unsettled ES module entry as Node |
 | 0595 | child_process commands run by the host's executor |
 | 0601 | Report guest architecture as wasm32 |
+| 0613 | Browser guests use Node web streams |
 | 0616 | A worker entry lists its builtin groups |
 
 ### runtime-wasi
@@ -631,6 +632,7 @@ superseded.
 | 0278 terminal-state public cwd and archive root `/` | 0531 / note 2026-10-16 | both mean the project root; a persisted cwd outside the project falls back to it |
 | 0281 package-private durability operation clause | 0282 / note 2026-07-16 | `awaitDurability()` is public but exposes no backend, report, path, owner, or transport |
 | 0276 exact-preplan-or-loud-throw Git clause | 0276 note 2026-07-15 | opaque lower-level worktree plans may use a repo replacement candidate; applied owner endpoints remain the only reset evidence |
+| 0276 Git replacement scope | 0276 note 2026-12-17 | Workbench admits one resolved batch inside the mount before claims and writes |
 | 0010 every-method-throws / terminal-state clause | 0181 | client `request`/`get` route over host `fetch()`; `createServer`/`Agent`/TLS options still loud-throw |
 | 0142 D1 no-COI toolchain default | 0383 | Tier defaults to rewrite with explicit quickjs opt-in; generic default and engine limits unchanged |
 | 0380 D1 discovery removal | 0382 | Missed example consumer retained; explicit compiler preload prepares synchronous discovery |

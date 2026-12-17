@@ -1,0 +1,1 @@
+- Allow the dispatcher to service only selected relay methods during a synchronous wait.

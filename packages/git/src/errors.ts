@@ -33,6 +33,17 @@ export class BranchExistsError extends Error {
   }
 }
 
+/** Git stash diagnostic and command status. */
+export class StashRefusal extends Error {
+  constructor(
+    message: string,
+    readonly exitCode = 1,
+    readonly kept = false,
+  ) {
+    super(message);
+  }
+}
+
 /** A restore pathspec matched no known file. */
 export class PathspecError extends Error {
   readonly pathspec: string;

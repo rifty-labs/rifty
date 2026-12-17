@@ -1,16 +1,4 @@
-/**
- * `node:stream/web` — Node's implementation of this module IS the WHATWG
- * Streams API, so we re-export the host (Chromium) WHATWG globals: each named
- * export is `=== globalThis.<Name>` where the platform provides it. No
- * reimplementation (ADR-0154 leaves the surface unclaimed; this claims it as a
- * pure re-export over the platform globals).
- *
- * Fidelity (no-silent-stub): a genuinely-absent member is NOT exported as
- * `undefined` (which would lie that the constructor exists and is `undefined`).
- * It is installed as a getter that throws `NotImplementedError('stream/web.<Name>')`
- * on access — a loud throw at use, never a silent `undefined`-export.
- */
-
+// Host constructors until browser guest bootstrap. Missing isolate globals stay loud.
 import { NotImplementedError } from '@riftydev/io';
 
 /**
@@ -25,6 +13,9 @@ const WHATWG_NAMES = [
   'CountQueuingStrategy',
   'ReadableStreamDefaultReader',
   'ReadableStreamBYOBReader',
+  'ReadableStreamBYOBRequest',
+  'CompressionStream',
+  'DecompressionStream',
   'ReadableStreamDefaultController',
   'ReadableByteStreamController',
   'WritableStreamDefaultWriter',

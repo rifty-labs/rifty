@@ -28,7 +28,7 @@ import moduleModule from '../module.ts';
 import { dgram, dns, readline, tls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
-import perfHooksModule from '../perf_hooks.ts';
+import { defaultPerfHooks } from '../perf_hooks.ts';
 import { bindFileStdoutFactory } from '../process-file-stdout.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { installRootStreams } from '../process-streams.ts';
@@ -87,7 +87,6 @@ export const baseBuiltins: BuiltinGroup = {
     fs: () => fsModule,
     'fs/promises': () => fsPromises,
     'stream/consumers': () => streamConsumers,
-    // The host WHATWG globals (Node's impl IS the WHATWG API).
     'stream/web': () => streamWebModule,
     child_process: undefined,
     worker_threads: undefined,
@@ -96,7 +95,7 @@ export const baseBuiltins: BuiltinGroup = {
     console: () => consoleModule,
     diagnostics_channel: () => diagnosticsChannelModule,
     module: () => moduleModule,
-    perf_hooks: () => perfHooksModule,
+    perf_hooks: defaultPerfHooks,
     tty: () => ttyModule,
     string_decoder: () => stringDecoderModule,
     dns: () => dns,

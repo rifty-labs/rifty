@@ -1,26 +1,16 @@
-import { fetchHost } from '@riftydev/io';
+import { decompressHost, fetchHost } from '@riftydev/io';
 import { type FsSync, VfsError, dirname } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from '../glue/bounded-asset-fetch.ts';
 import { sha256Identity } from '../glue/dep-snapshot.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
-import { InstallClaimGuard } from './install-claim-guard.ts';
-
-// Every project can reach the entire sandbox through absolute paths, --prefix or a script.
-export function assertFreshSandbox(fs: FsSync): void {
-  const stamp = new InstallClaimGuard(fs).firstInSubtree('/');
-  if (stamp)
-    throw new Error(`Original npm requires a new sandbox: npm-client installation at ${stamp}`);
-}
+export { assertFreshSandbox } from './install-claim-guard.ts';
 
 const decodedSize = 12_473_222;
 const digest = 'sha256:33ca454d2e11f7f48f3e5985ed217cc07fe8b1ab5ccb3c0e55dc4d6f13a18dfc';
 const label = 'npm 11.21.3 image';
-const bin = '/usr/local/bin';
-const modules = '/usr/local/lib/node_modules';
-const roots = [`${modules}/npm`, `${bin}/npm`, `${bin}/npx`];
 
-export async function fetchNpmImage(url: string, signal: AbortSignal): Promise<FsSync> {
+export async function fetchNpmImage(url: string, signal: AbortSignal, base = ''): Promise<FsSync> {
   try {
     const compressed = await fetchAssetBytesBounded(url, {
       label,
@@ -33,10 +23,10 @@ export async function fetchNpmImage(url: string, signal: AbortSignal): Promise<F
           redirect: 'error',
         }),
     });
-    const bytes = await drainByteStreamBounded(
-      new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip')),
-      { label, maxBytes: decodedSize },
-    );
+    const bytes = await drainByteStreamBounded(decompressHost(compressed, 'gzip'), {
+      label,
+      maxBytes: decodedSize,
+    });
     if ((await sha256Identity(bytes)) !== digest) throw new Error('digest mismatch');
     signal.throwIfAborted();
     // Only the build-pinned index reaches the parser. Memory nodes reference slices of one buffer.
@@ -46,7 +36,8 @@ export async function fetchNpmImage(url: string, signal: AbortSignal): Promise<F
     );
     const fs = new MemoryFsSync();
     let at = end + 1;
-    for (const [path, mode, value] of rows) {
+    for (const [guest, mode, value] of rows) {
+      const path = base + guest;
       fs.mkdirSync(dirname(path), { recursive: true });
       if (typeof value === 'string') fs.symlinkSync(value, path);
       else {
@@ -61,9 +52,19 @@ export async function fetchNpmImage(url: string, signal: AbortSignal): Promise<F
 }
 
 // Below the link view: ELINK retries through the same policy at the physical target.
-export function npmMount(store: FsSync, image: FsSync) {
+export function npmMount(store: FsSync, image: FsSync, base = '') {
+  const bin = `${base}/usr/local/bin`;
+  const modules = `${base}/usr/local/lib/node_modules`;
+  const roots = [`${modules}/npm`, `${bin}/npm`, `${bin}/npx`];
   // Missing ancestors belong to the image until a guest writes a global sibling.
-  const parents = new Set(['/', '/usr', '/usr/local', bin, '/usr/local/lib', modules]);
+  const parents = new Set([
+    base || '/',
+    `${base}/usr`,
+    `${base}/usr/local`,
+    bin,
+    `${base}/usr/local/lib`,
+    modules,
+  ]);
   for (const path of parents) {
     const prior = lstatOrNull(store, path);
     if (prior && !prior.isDirectory) throw new Error(`${label}: not a directory: ${path}`);

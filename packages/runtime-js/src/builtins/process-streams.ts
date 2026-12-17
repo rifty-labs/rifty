@@ -12,6 +12,7 @@ type ProcessStreams = ReturnType<typeof createHostStreams>['stream'];
 type Class = new (path: unknown, options?: unknown) => object;
 interface ProcessCore {
   child: boolean;
+  childWebStreams: ReturnType<typeof createHostStreams>['childWebStreams'];
   loadZlib: ReturnType<typeof createHostStreams>['loadZlib'];
   stream: ProcessStreams;
   fs: Namespace;
@@ -47,7 +48,8 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
   const files = { fs: streamsFs(fs), filePromises, fileURLToPath: fileURLToPathPosix };
   const root = invoke ? undefined : bindRootStreams(process, files);
   if (previous) return previous;
-  const { stream, classes, loadZlib } = root ?? createHostStreams(process, () => files, invoke);
+  const { stream, classes, loadZlib, childWebStreams } =
+    root ?? createHostStreams(process, () => files, invoke);
   let ReadStream = classes.ReadStream as Class;
   let WriteStream = classes.WriteStream as Class;
   let FileReadStream = ReadStream;
@@ -104,6 +106,7 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
   const core = {
     child: !!invoke,
     loadZlib,
+    childWebStreams,
     stream,
     fs,
     descriptors,

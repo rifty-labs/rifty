@@ -103,6 +103,7 @@ export {
   type TransformOptions,
   createHostStreams,
   bindRootStreams,
+  browserWebStreams,
 } from './streams/host.ts';
 export {
   admitPool,
@@ -150,7 +151,11 @@ export {
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,
+  bindHostFetch,
+  createHostResponse,
+  decompressHost,
   fetchHost,
+  gzipHost,
   fetchNodeNetwork,
   nodeNetworkLoop,
   type NodeNetworkFetch,

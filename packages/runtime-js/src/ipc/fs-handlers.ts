@@ -137,11 +137,13 @@ export function installRuntimeJsFsHandlers(
   // ADR-0576 §2: one positional store call per exchange; replies the offset after the bytes.
   dispatcher.register(
     FS_METHODS.writeRange,
-    (p): number | Promise<number> => {
+    (p, caller): number | Promise<number> => {
       const { path, position, data } = p as ReturnType<typeof decodeFsWriteRangeRequest>;
-      return guardVfsMutations(mutationGuard, [{ kind: 'write', path }], () =>
-        getVfs().writeFileRangeSync(path, data, position),
-      );
+      return guardVfsMutations(mutationGuard, [{ kind: 'write', path }], () => {
+        // Detach releases SQLite locks. A delayed page or journal removal must not outlive them.
+        caller?.detached?.throwIfAborted();
+        return getVfs().writeFileRangeSync(path, data, position);
+      });
     },
     { decodeBinaryRequest: decodeFsWriteRangeRequest },
   );
@@ -149,10 +151,11 @@ export function installRuntimeJsFsHandlers(
   // `fsync`: the caller blocks until the store's durability promise settles (a rejection is its error).
   dispatcher.register(
     FS_METHODS.fsync,
-    async (p): Promise<null> => {
-      await getVfs().syncFile(str(obj(p), 'path'));
-      return null;
-    },
+    // No promise without one from the store: a relaying parent may have no event loop to spare.
+    (p): null | Promise<null> =>
+      getVfs()
+        .syncFile(str(obj(p), 'path'))
+        ?.then(() => null) ?? null,
     { decodeBinaryRequest: decodeFsPathRequest },
   );
 
@@ -165,12 +168,13 @@ export function installRuntimeJsFsHandlers(
       getVfs().mkdirSync(path, { recursive, mode });
     });
   });
-  dispatcher.register(FS_METHODS.rm, (p): null | Promise<null> => {
+  dispatcher.register(FS_METHODS.rm, (p, caller): null | Promise<null> => {
     const r = obj(p);
     const path = str(r, 'path');
     const recursive = r.recursive === true;
     const force = r.force === true;
     return applyMutation(mutationGuard, { kind: 'rm', path }, () => {
+      caller?.detached?.throwIfAborted();
       getVfs().rmSync(path, { recursive, force });
     });
   });

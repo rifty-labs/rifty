@@ -616,8 +616,8 @@ Not available. Each of these throws `NotImplementedError` naming the API:
   throws when used), `node:tls`/`dgram`/`http2`;
 - web streams, `Request`/`Response`/`Headers`/`FormData`,
   `MessageChannel`/`MessagePort`/`BroadcastChannel`, the other web-stream,
-  `Performance*`, `Crypto*` and event classes, `URLPattern`, `navigator.locks`,
-  `crypto.subtle`, `performance.mark`/`measure`/`nodeTiming`/…. Static members of these (`Response.json`,
+  `Crypto*` and event classes, `URLPattern`, `navigator.locks`,
+  `crypto.subtle`, `performance.nodeTiming`/`timerify`/`eventLoopUtilization`. Static members of these (`Response.json`,
   `ReadableStream.from`, …) are missing and give a plain `TypeError`;
 - ESM syntax in the code (`import … from`, top-level `await`). Node runs such
   input as a module; this host evaluates CommonJS only, so use `require()`.

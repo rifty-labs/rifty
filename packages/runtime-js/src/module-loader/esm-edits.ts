@@ -40,7 +40,8 @@ interface Ranked {
   readonly seq: number;
 }
 
-const isWrap = (edit: EsmEdit): edit is EsmWrap => 'open' in edit;
+const objectHasOwn = Object.hasOwn;
+const isWrap = (edit: EsmEdit): edit is EsmWrap => objectHasOwn(edit, 'open');
 
 function describe(edit: EsmEdit): string {
   return `[${edit.start}, ${edit.end}) ${JSON.stringify(isWrap(edit) ? [edit.open, edit.close] : edit.text)}`;

@@ -143,7 +143,6 @@ function networkBody(
     },
     { highWaterMark: 65536 },
   );
-  installFetchPlatformBindings().trackBody(stream);
   return stream;
 }
 

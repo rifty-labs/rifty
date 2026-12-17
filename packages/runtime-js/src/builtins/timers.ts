@@ -104,6 +104,11 @@ export function createTimerScope(child?: ChildTimers) {
 
 type Scope = ReturnType<typeof createTimerScope>;
 
+/** The reused SDK process can reset its exit flag before a final microtask. */
+export function currentTimerBoundary(): { readonly retired: boolean } | undefined {
+  return root.boundary;
+}
+
 export function captureTimerBoundary(): number {
   const id = root.nextId++;
   root.boundary = { id, retired: false, parent: root.boundary };

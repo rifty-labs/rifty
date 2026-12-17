@@ -8,11 +8,13 @@
 
 import { proxyIdentity } from '../internal/proxy-identity.ts';
 import { installNodeFetch } from './fetch/install.ts';
+import { installPerformance } from './perf_hooks.ts';
 
 /** Install the Node global alias and Fetch classes before guest entry. */
 export function installWebGlobals(target: Record<string, unknown> = globalThis): void {
   // Before any guest `Proxy`: `util.types.isProxy` answers from what this records.
   if (target === globalThis) proxyIdentity();
+  if (target === globalThis) installPerformance();
   target.global = target;
   if (typeof target.fetch === 'function') installNodeFetch(target as { fetch: typeof fetch });
 }

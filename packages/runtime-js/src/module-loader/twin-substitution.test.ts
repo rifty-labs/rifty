@@ -2,10 +2,21 @@ import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { createModuleLoader } from './loader.ts';
-import type { TwinRedirectEvent, TwinRedirectRule } from './twin-substitution.ts';
+import {
+  type TwinRedirectEvent,
+  type TwinRedirectRule,
+  type TwinSubstitution,
+  type TwinSubstitutionOptions,
+  createTwinSubstitutionHook,
+} from './twin-substitution.ts';
 import '../builtins/index.ts';
 
 const encoder = new TextEncoder();
+
+const twins =
+  (options: TwinSubstitutionOptions): TwinSubstitution =>
+  (vfs) =>
+    createTwinSubstitutionHook(vfs, options);
 
 function writeText(vfs: MemoryFsSync, path: string, content: string): void {
   const idx = path.lastIndexOf('/');
@@ -172,7 +183,7 @@ describe('generic load-time twin substitution hook', () => {
         const ensureCalls: string[] = [];
         const loader = createModuleLoader(vfs, {
           cwd: '/project',
-          twinSubstitution: {
+          twinSubstitution: twins({
             catalogue: CATALOGUE,
             ensureTwin(pkg, ver) {
               ensureCalls.push(`${pkg}@${ver}`);
@@ -181,7 +192,7 @@ describe('generic load-time twin substitution hook', () => {
             onRedirect(event) {
               events.push(event);
             },
-          },
+          }),
         });
 
         writeText(
@@ -280,11 +291,11 @@ describe('generic load-time twin substitution hook', () => {
         const events: TwinRedirectEvent[] = [];
         const loader = createModuleLoader(vfs, {
           cwd: '/project',
-          twinSubstitution: {
+          twinSubstitution: twins({
             catalogue: CATALOGUE,
             ensureTwin: twinRootFor,
             onRedirect: (ev) => events.push(ev),
-          },
+          }),
         });
 
         const viaAlias = loader.require('/project/alias-entry.js', '/project') as { kind: string };
@@ -302,11 +313,11 @@ describe('generic load-time twin substitution hook', () => {
         const events: TwinRedirectEvent[] = [];
         const loader = createModuleLoader(vfs, {
           cwd: '/project',
-          twinSubstitution: {
+          twinSubstitution: twins({
             catalogue: CATALOGUE,
             ensureTwin: twinRootFor,
             onRedirect: (ev) => events.push(ev),
-          },
+          }),
         });
 
         // Only pure-JS file → 0 redirects
@@ -332,7 +343,7 @@ describe('generic load-time twin substitution hook', () => {
       const { vfs, twinRootFor } = createTrees('npm', badVersion);
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
-        twinSubstitution: { catalogue: CATALOGUE, ensureTwin: twinRootFor },
+        twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
       });
       let caught: unknown;
       try {
@@ -351,7 +362,7 @@ describe('generic load-time twin substitution hook', () => {
     const { vfs } = createTrees('npm', '1.5.0');
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: CATALOGUE, ensureTwin: () => null },
+      twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: () => null }),
     });
     let caught: unknown;
     try {
@@ -372,7 +383,7 @@ describe('generic load-time twin substitution hook', () => {
     });
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: CATALOGUE, ensureTwin: twinRootFor },
+      twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
     });
     let caught: unknown;
     try {
@@ -400,7 +411,7 @@ describe('generic load-time twin substitution hook', () => {
     const baseLoader = createModuleLoader(vfs, { cwd: '/project' });
     const hookLoader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: { catalogue: CATALOGUE, ensureTwin: twinRootFor },
+      twinSubstitution: twins({ catalogue: CATALOGUE, ensureTwin: twinRootFor }),
     });
 
     let baseErr: unknown;
@@ -426,13 +437,13 @@ describe('generic load-time twin substitution hook', () => {
     let calls = 0;
     const loader = createModuleLoader(vfs, {
       cwd: '/project',
-      twinSubstitution: {
+      twinSubstitution: twins({
         catalogue: CATALOGUE,
         ensureTwin(pkg, ver) {
           calls += 1;
           return twinRootFor(pkg, ver);
         },
-      },
+      }),
     });
     loader.require('pkg-native', '/project');
     expect(calls).toBe(1);
@@ -448,14 +459,14 @@ it('does not read a lazy catalogue for unrelated modules, even behind a type mar
   let reads = 0;
   const loader = createModuleLoader(vfs, {
     cwd: '/project',
-    twinSubstitution: {
+    twinSubstitution: twins({
       get catalogue() {
         reads++;
         return CATALOGUE;
       },
       matches: (file) => file.endsWith('/lib/main.js'),
       ensureTwin: twinRootFor,
-    },
+    }),
   });
   writeText(vfs, '/project/plain.cjs', 'module.exports = require("./nested/other.cjs")');
   writeText(vfs, '/project/nested/package.json', '{"type":"commonjs"}');

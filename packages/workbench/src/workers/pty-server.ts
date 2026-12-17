@@ -3,6 +3,7 @@
 import type {
   ProcessExit,
   Shell,
+  ShellCompletionResult,
   StdinReader,
   TerminalResizeSource,
   TerminalSize,
@@ -144,6 +145,8 @@ export interface PtyServerDeps {
     slug: string;
     setup: 'instant' | 'from-scratch';
   }) => void | Promise<void>;
+  /** Make command files available for lookup by either launch or completion. */
+  readonly prepareShell?: (signal: AbortSignal) => Promise<void>;
   /** Await owner-side state publication after command settlement, before `pty:exit`. */
   readonly beforeExit?: () => void | Promise<void>;
 }
@@ -184,6 +187,7 @@ class PtySessionActor {
   #dimensions: TerminalSize = { cols: 80, rows: 24 };
   #active: RunState | null = null;
   #state: 'open' | 'closing' | 'closed' = 'open';
+  readonly #lifetime = new AbortController();
   #shutdownPromise: Promise<void> | undefined;
 
   constructor(sid: string, shell: Shell, deps: PtyServerDeps) {
@@ -348,25 +352,30 @@ class PtySessionActor {
     this.#run(rid)?.controller.abort();
   }
 
-  complete(frame: Extract<PageToOwnerFrame, { type: 'pty:complete' }>): Promise<void> {
+  async complete(frame: Extract<PageToOwnerFrame, { type: 'pty:complete' }>): Promise<void> {
     const unavailable = this.openError();
     if (unavailable !== undefined) {
       sendCompletionError(this.#deps, frame, unavailable);
-      return Promise.resolve();
+      return;
     }
-    return Promise.resolve()
-      .then(() => this.#shell.complete(frame.line, frame.cursor))
-      .then(
-        (result) =>
-          this.#deps.send({
-            type: 'pty:complete-result',
-            sid: this.#sid,
-            opId: frame.opId,
-            ok: true,
-            result,
-          }),
-        (error: unknown) => sendCompletionError(this.#deps, frame, error),
-      );
+    const { signal } = this.#lifetime;
+    let result: ShellCompletionResult | null;
+    try {
+      await this.#deps.prepareShell?.(signal);
+      // closeSession already rejected this request on the page.
+      if (signal.aborted) return;
+      result = this.#shell.complete(frame.line, frame.cursor);
+    } catch (error) {
+      if (!signal.aborted) sendCompletionError(this.#deps, frame, error);
+      return;
+    }
+    this.#deps.send({
+      type: 'pty:complete-result',
+      sid: this.#sid,
+      opId: frame.opId,
+      ok: true,
+      result,
+    });
   }
 
   close(opId: string): Promise<void> {
@@ -413,6 +422,7 @@ class PtySessionActor {
           terminal: run.terminal,
           awaitAbortSettlement: true,
         };
+        if (this.#deps.prepareShell) await this.#deps.prepareShell(run.controller.signal);
         const result = await this.#shell.run(frame.line, options);
         code = result.exitCode;
         exit = result.exit;
@@ -482,6 +492,7 @@ class PtySessionActor {
   #shutdown(): Promise<void> {
     if (this.#shutdownPromise) return this.#shutdownPromise;
     this.#state = 'closing';
+    this.#lifetime.abort();
     const run = this.#active;
     run?.controller.abort();
     this.#shutdownPromise = (async () => {

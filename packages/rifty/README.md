@@ -163,6 +163,12 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
+a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`) → `no-cache`, or an
+upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
+the hashed files as well makes each child process wait for one more round trip.
+
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root
 files. Empty, dot, slash, backslash and NUL components reject before effects.
@@ -181,6 +187,19 @@ including restart. Expiry or Worker close rejects startup and terminates the
 Worker. Service-worker registration, guest execution and snapshot/install work
 have separate lifetimes. Startup configuration is captured before effects;
 restart retains it.
+
+The Worker fetches the installer and the project command's code when first used. A
+file that fails to load stops the call before it writes, with the browser's reason:
+
+- an installer file: `toolchain.install` rejects; `npm install` in a project command
+  exits 1 with the reason on stderr. `open`, `runBin` and `startBin` read the saved
+  lockfile through one of these files and can reject too.
+- the project command's code: every `project.run` settles as `failed`.
+
+Chromium keeps the failure for the life of the Worker, so retry after
+`await sandbox.restart({ preview: { src: '' } })` (or your preview iframe). In memory
+storage, a sandbox that has not finished an install, open or command restarts empty:
+write its files again in `beforeStart`.
 
 For CI-baked dependencies, use published `produceDependencySnapshot` from
 `@riftydev/workbench`, serve its archive and apply explicitly:

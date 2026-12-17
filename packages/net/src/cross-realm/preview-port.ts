@@ -17,7 +17,12 @@
  * SW_FRAME_VERSION independently owns the SW↔page hop.
  */
 
-import { DEFAULT_PREVIEW_PREFIX, NotImplementedError, normalizePreviewPrefix } from '@riftydev/io';
+import {
+  DEFAULT_PREVIEW_PREFIX,
+  NotImplementedError,
+  decompressHost,
+  normalizePreviewPrefix,
+} from '@riftydev/io';
 import { type PortHandler, kPreviewBridge } from '../port-registrations.ts';
 import { channelNameFor, openHostBroadcastChannel } from '../ws/bridge.ts';
 import { injectPreviewWebSocketBridge } from './preview-html-inject.ts';
@@ -241,10 +246,7 @@ async function decompressBody(
   format: 'gzip' | 'deflate',
   timeoutMs: number,
 ): Promise<Uint8Array> {
-  const stream = new Blob([bytes as unknown as BlobPart])
-    .stream()
-    .pipeThrough(new DecompressionStream(format));
-  return drainBodyWithDeadline(stream, timeoutMs);
+  return drainBodyWithDeadline(decompressHost(bytes, format), timeoutMs);
 }
 
 let counter = 0;

@@ -41,7 +41,9 @@ import {
   postNodeProcessListeningControl,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  type TwinSubstitution,
   awaitDrain,
+  createTwinSubstitutionHook,
   drainProgramEntry,
   exitNodeProcessNaturally,
   installChildCommandExecutor,
@@ -54,6 +56,8 @@ import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
+import { installSqliteFiles } from '../glue/sqlite-files.ts';
+import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
@@ -104,7 +108,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // ADR-0150: a supervised child that reads the owner fs over sync-RPC makes the
   // owner store this realm's sync mirror — both the module loader AND node:fs read it.
-  let twins: { twinSubstitution?: NonNullable<ReturnType<typeof nodeEntryTwins>> } = {};
+  let twins: { twinSubstitution?: TwinSubstitution } = {};
   if (launch.remoteFs) {
     const syncApi = readKernelSyncApi();
     if (syncApi === null) {
@@ -115,17 +119,25 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       syncApi.callBinary,
       launch.remoteFsRoot,
       launch.publicRoot,
+      !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
 
     // This realm owns the dispatcher for every kernel Worker it creates. Relay
     // the upstream-authoritative mirror so a nested Worker can load its entry/fs
     // without double-applying remoteFsRoot. execSync's local ENOENT preflight
     // receives project-logical paths, so only its resolver uses the scoped mirror.
-    const twinSubstitution = nodeEntryTwins(syncApi.call);
-    if (twinSubstitution) twins = { twinSubstitution };
+    const options = nodeEntryTwins(syncApi.call);
+    if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
     for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
+    installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
+    installSqliteFiles(
+      sqliteCall(syncApi),
+      launch.remoteFsRoot,
+      launch.publicRoot,
+      !!nodeWorkerRuntimeConfig.npmImageUrl,
+    );
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
       getVfs: () => syncMirror(),
     });
@@ -133,7 +145,9 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
-  installChildCommandExecutor(createShellChildCommands());
+  installChildCommandExecutor(
+    createShellChildCommands({ externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl }),
+  );
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.
   // Install before Vite prep and both run/serve branches: user code may require
