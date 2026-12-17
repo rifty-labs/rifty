@@ -61,6 +61,8 @@ export async function socketTable(
       cut!.destroy();
       return res.end();
     }
+    if (path === '/reset-content') return res.writeHead(205).end();
+    if (path === '/zero') return res.writeHead(200, { 'content-length': '00' }).end();
     if (path === '/404') return res.writeHead(404).end('missing');
     if (path.endsWith('/bulk')) {
       const chunks = [];
@@ -97,11 +99,10 @@ export async function socketTable(
     expect(expected.abort).toEqual(['partial', 20]);
     expect(expected.reset).toEqual(['partial', 'UND_ERR_SOCKET']);
     const sent = hits.splice(0);
-    await page.context().route('**/npm-registry/**', (r) =>
-      r.continue({
-        url: local + new URL(r.request().url()).pathname.slice('/npm-registry'.length),
-      }),
-    );
+    await page.context().route('**/npm-registry/**', (r) => {
+      const { pathname, search } = new URL(r.request().url());
+      return r.continue({ url: local + pathname.slice('/npm-registry'.length) + search });
+    });
     await serveSteps(page, () => new Map([['npm', { files: files() }]]));
     expect(read(await run(page, `${scheme}://registry.test`))).toEqual(expected);
     expect(hits.sort()).toEqual(sent.sort());

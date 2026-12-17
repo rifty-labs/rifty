@@ -10,7 +10,7 @@ import { registerBuiltin, registerHttpBuiltinFactory, registerHttpTls } from '@r
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { requestWithAgent } from './http/client.ts';
 import http from './http/index.ts';
-import { registryConnect } from './http/registry-socket.ts';
+import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import {
   HttpServer as BaseHttpServer,
   type RequestListener,
@@ -36,9 +36,9 @@ export function registerNetBuiltins(): void {
   registerBuiltin('net', () => net);
   registerHttpBuiltinFactory(guestHttpBuiltins);
   registerHttpTls((...args) => {
-    const options = args[0] as Record<string, unknown>;
+    const options = connectOptions(args, true);
     if (!hasIntent(options)) {
-      const socket = registryConnect(args, true);
+      const socket = registryConnect(options, true, args.at(-1));
       if (socket) return socket;
     }
     return connectHttp(options, true);

@@ -43,6 +43,7 @@ import {
   assertNoDelay,
   closedByPeer,
   loopTask,
+  socketClosedBeforeConnectionError,
   socketRefusal,
   systemCause,
   timerDuration,
@@ -148,12 +149,6 @@ function streamWriteAfterEndError(): Error {
 function streamDestroyedError(method: string): Error {
   return Object.assign(new Error(`Cannot call ${method} after a stream was destroyed`), {
     code: 'ERR_STREAM_DESTROYED',
-  });
-}
-
-function socketClosedBeforeConnectionError(): Error {
-  return Object.assign(new Error('Socket closed before the connection was established'), {
-    code: 'ERR_SOCKET_CLOSED_BEFORE_CONNECTION',
   });
 }
 

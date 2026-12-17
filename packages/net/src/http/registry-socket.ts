@@ -25,15 +25,22 @@ import { fetchHttp, isRegistryOrigin } from './registry-route.ts';
 
 type Options = Record<string, unknown>;
 
-export function registryConnect(args: unknown[], tls: boolean) {
+// net._normalizeArgs, then internal/tls/wrap.js normalizeConnectArgs.
+// TLS spreads the caller's options over the positional host and port.
+export function connectOptions(args: unknown[], tls: boolean): Options {
   const [first, second, third] = args;
-  const opts =
-    typeof first === 'object'
+  const base =
+    first && typeof first === 'object'
       ? (first as Options)
-      : typeof second === 'string'
-        ? { ...(typeof third === 'object' ? third : {}), host: second, port: first }
-        : undefined;
-  if (!opts) return;
+      : typeof first === 'string' && !(Number(first) >= 0)
+        ? { path: first }
+        : { port: first, host: typeof second === 'string' ? second : undefined };
+  if (!tls) return base;
+  const options = second && typeof second === 'object' ? second : third;
+  return { ...base, ...(options as Options) };
+}
+
+export function registryConnect(opts: Options, tls: boolean, listener: unknown) {
   const host = opts.host;
   const port = Number(opts.port);
   if (
@@ -53,33 +60,16 @@ export function registryConnect(args: unknown[], tls: boolean) {
   if (!isRegistryOrigin(target.origin) || isLoopbackHost(target.hostname)) return;
   if (opts.protocol && opts.protocol !== scheme) unsupported('protocol');
   if (opts.proxyEnv) unsupported('proxyEnv');
-  if (
+  const checked =
     tls &&
-    !('rejectUnauthorized' in opts) &&
     (loadBuiltin('process')?.env as Options | undefined)?.NODE_TLS_REJECT_UNAUTHORIZED === '0'
-  )
-    throw new NotImplementedError('node:https.rejectUnauthorized');
-  const alpn = opts.ALPNProtocols;
-  if (alpn != null && (!Array.isArray(alpn) || alpn.length !== 1 || alpn[0] !== 'http/1.1'))
-    unsupported('ALPNProtocols');
-  const highWaterMark = opts.highWaterMark;
-  if (highWaterMark != null && (!Number.isSafeInteger(highWaterMark) || Number(highWaterMark) < 0))
-    throw new TypeError('Invalid highWaterMark');
-  const signal = opts.signal;
-  if (signal != null && !(signal instanceof AbortSignal)) throw new TypeError('Invalid signal');
-  // Applied by the Duplex or by the HTTP/1.1 framer. Validate all other options on the agent path.
-  const checked = Object.create(opts, {
-    ALPNProtocols: { value: undefined },
-    highWaterMark: { value: undefined },
-    signal: { value: undefined },
-  });
-  const err = connectRefusal(checked, { host, port }, tls);
+      ? { rejectUnauthorized: false, ...opts }
+      : opts;
+  const err = connectRefusal(checked, { host, port }, tls, 'registry');
   if (err) throw err;
-  const socket = tls
-    ? new SecureRegistrySocket(target, highWaterMark as number, signal)
-    : new RegistrySocket(target, highWaterMark as number, signal);
+  const Socket = tls ? SecureRegistrySocket : RegistrySocket;
+  const socket = new Socket(target, opts.highWaterMark as number, opts.signal as AbortSignal);
   if (opts.timeout) socket.setTimeout(opts.timeout);
-  const listener = args.at(-1);
   if (typeof listener === 'function')
     socket.once(tls ? 'secureConnect' : 'connect', listener as never);
   return socket;
@@ -101,13 +91,43 @@ const token = (headers: Headers, key: string) =>
     .split(',')
     .map((t) => t.trim()) ?? [];
 
+class Exchange {
+  readonly controller = new AbortController();
+  readonly request: RegistryRequest;
+  constructor(request: RegistryRequest) {
+    this.request = request;
+  }
+
+  frame(response: Response) {
+    const { method } = this.request;
+    const shown = transportDecodedHeaders(method, response) ?? response.headers;
+    const connection = token(shown, 'connection');
+    const close = this.request.close || connection.includes('close');
+    let head = `HTTP/1.1 ${response.status} ${response.statusText}\r\n`;
+    for (const [key, value] of shown) {
+      if (key !== 'content-length' && !hop.has(key) && !connection.includes(key))
+        head += `${key}: ${value}\r\n`;
+    }
+    const raw = connection.includes('content-length') ? null : shown.get('content-length');
+    const length = raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
+    const empty = bodyless(method, response.status) || !response.body || length === 0;
+    // HTTP/1.1 parsers still need an explicit end for 205. HEAD and 304 may
+    // describe the representation's length without transferring it.
+    if (method !== 'HEAD' && response.status === 205) head += 'content-length: 0\r\n';
+    else if (length !== null) head += `content-length: ${raw}\r\n`;
+    else if (!empty) head += 'transfer-encoding: chunked\r\n';
+    else if (!bodyless(method, response.status)) head += 'content-length: 0\r\n';
+    head += close ? 'connection: close\r\n' : 'connection: keep-alive\r\n';
+    return { first: Buffer.from(`${head}\r\n`, 'latin1'), close, empty, length };
+  }
+}
+
 export class RegistrySocket extends Duplex {
   readonly #target: URL;
   readonly #loop = nodeNetworkLoop();
-  readonly #abort = new AbortController();
+  #exchange?: Exchange;
   readonly #preAborted: boolean;
   #decoder = new RequestDecoder();
-  #busy = false;
   #closing = false;
   #held = false;
   #resume: (() => void) | undefined;
@@ -124,9 +144,9 @@ export class RegistrySocket extends Duplex {
     super(options);
     this.#target = target;
     this.#preAborted = signal?.aborted === true;
-    this.ref();
     // A pre-aborted signal can destroy synchronously. Install after private fields exist.
     if (signal) addAbortSignal(signal, this);
+    this.ref();
   }
 
   // Readiness means that the virtual HTTP transport is bound. Fetch connects on the first request.
@@ -136,7 +156,7 @@ export class RegistrySocket extends Duplex {
         this.connecting = false;
         this.emit('connect');
         this.emit('ready');
-        if (this instanceof SecureRegistrySocket) {
+        if (!this.destroyed && this instanceof SecureRegistrySocket) {
           this.secureConnecting = false;
           this.emit('secureConnect');
         }
@@ -187,12 +207,12 @@ export class RegistrySocket extends Duplex {
   override _write(chunk: Buffer, _encoding: string, cb: (error?: Error) => void) {
     try {
       this.#activity();
-      if (this.#busy || this.#closing) unsupported('pipelining');
-      const request = this.#decoder.write(chunk, this.#target.host);
+      if (this.#exchange || this.#closing) unsupported('pipelining');
+      const request = this.#decoder.write(chunk, this.#target);
       if (request) {
         this.#decoder = new RequestDecoder();
-        this.#busy = true;
-        void this.#send(request).catch((err) => this.destroy(systemCause(err) ?? err));
+        this.#exchange = new Exchange(request);
+        void this.#send(this.#exchange).catch((err) => this.destroy(systemCause(err) ?? err));
       }
     } catch (error) {
       cb(error as Error);
@@ -215,57 +235,42 @@ export class RegistrySocket extends Duplex {
       });
   }
 
-  async #send(req: RegistryRequest) {
-    const { method, path, headers, body } = req;
+  async #send(exchange: Exchange) {
+    const { method, path, headers, body } = exchange.request;
     const response = await fetchHttp(
       this.#target.origin + path,
-      { method, headers, body, signal: this.#abort.signal },
+      { method, headers, body, signal: exchange.controller.signal },
       'socket',
     );
     if (this.destroyed) {
       await response.body?.cancel();
       return;
     }
-    const shown = transportDecodedHeaders(method, response) ?? response.headers;
-    const connection = token(shown, 'connection');
-    this.#closing = req.close || connection.includes('close');
-    let head = `HTTP/1.1 ${response.status} ${response.statusText}\r\n`;
-    for (const [key, value] of shown) {
-      if (!hop.has(key) && !connection.includes(key)) head += `${key}: ${value}\r\n`;
-    }
-    const length = connection.includes('content-length') ? null : shown.get('content-length');
-    const noBody = bodyless(method, response.status);
-    const chunked = !noBody && response.body !== null && length === null;
-    if (!noBody && !response.body && length === null) head += 'content-length: 0\r\n';
-    if (chunked) head += 'transfer-encoding: chunked\r\n';
-    head += this.#closing ? 'connection: close\r\n' : 'connection: keep-alive\r\n';
-    const first = Buffer.from(`${head}\r\n`, 'latin1');
-    if (noBody || !response.body || length === '0') {
+    const { first, close, empty, length } = exchange.frame(response);
+    if (empty || !response.body) {
       await response.body?.cancel();
-      this.#finish(first);
+      this.#finish(first, close);
       return;
     }
     await this.#push(first);
+    if (this.destroyed) return;
     const reader = response.body.getReader();
-    let left = Number(length);
+    let left = length;
+    // Hold the final fixed-length bytes until Fetch confirms clean completion.
+    let last: Uint8Array | undefined;
     try {
       while (!this.destroyed) {
-        // Fetch cannot distinguish a reset from a truncated response. Leave
-        // the frame incomplete and let the client's parser observe EOF.
         const part = await reader.read().catch(() => null);
         if (this.destroyed) return;
-        if (!part) {
-          this.#eof();
+        if (!part || part.done) {
+          if (part && left === null) this.#finish(Buffer.from('0\r\n\r\n'), close);
+          else if (part && last) this.#finish(last, close);
+          else this.#eof(); // Leave a truncated frame incomplete for the client parser.
           return;
         }
-        const { done, value } = part;
-        if (done) {
-          if (chunked) this.#finish(Buffer.from('0\r\n\r\n'));
-          else this.#eof();
-          return;
-        }
+        const { value } = part;
         if (!value.length) continue;
-        if (chunked) {
+        if (left === null) {
           await this.#push(
             unpooledConcat([
               Buffer.from(`${value.length.toString(16)}\r\n`),
@@ -276,17 +281,8 @@ export class RegistrySocket extends Duplex {
         } else {
           left -= value.length;
           if (left < 0) unsupported('responseLength');
-          if (left === 0) {
-            const last = await reader.read().catch(() => null);
-            if (!last) {
-              this.#eof();
-              return;
-            }
-            if (!last.done) unsupported('responseLength');
-            this.#finish(value);
-            return;
-          }
-          await this.#push(value);
+          if (left === 0) last = value;
+          else await this.#push(value);
         }
       }
     } finally {
@@ -294,13 +290,15 @@ export class RegistrySocket extends Duplex {
     }
   }
 
-  #finish(bytes: Uint8Array) {
-    // The parser may write its next request synchronously from the final push.
+  #finish(bytes: Uint8Array, close: boolean) {
     if (this.destroyed) return;
-    this.#busy = false;
+    // A synchronous write or end from push belongs to the next exchange.
+    const eof = close || this.writableEnded;
+    this.#closing = eof;
+    this.#exchange = undefined;
     this.#activity();
     this.push(bytes);
-    if (this.#closing || this.writableEnded) this.#eof();
+    if (eof && !this.destroyed) this.#eof();
   }
   #eof() {
     this.#closing = true;
@@ -312,14 +310,15 @@ export class RegistrySocket extends Duplex {
       cb(new NotImplementedError('http.registry.socket.incomplete'));
       return;
     }
-    if (!this.#busy) this.#eof();
+    if (!this.#exchange) this.#eof();
     cb();
   }
   _destroy(err: Error | null, cb: (e: Error | null) => void) {
     this.connecting = false;
     this.unref();
     clearTimeout(this.#timer);
-    this.#abort.abort();
+    this.#exchange?.controller.abort();
+    this.#exchange = undefined;
     this.#resume?.();
     cb(err);
     // Node 24.16 closes both the unconnected stream and the opening handle in this case.

@@ -47,6 +47,9 @@ async function main() {
   out.get = await text(client, '/ms');
   out.gzip = await text(client, '/gzip');
   out.conditional = await text(client, '/ms', { headers: { 'if-none-match': out.get[1] } });
+  out.resetContent = await text(client, '/reset-content');
+  out.zero = await text(client, '/zero');
+  out.query = await text(client, '/many/query?version=1%2B2&v=3');
   out.missing = await text(client, '/404');
   const [status, , tar] = await request(client, '/npm.tgz');
   out.tar = [status, tar.length, createHash('sha256').update(tar).digest('hex')];

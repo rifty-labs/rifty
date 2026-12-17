@@ -9,10 +9,8 @@
  * the type level — `net.Socket` remains as a deprecated alias that emits a
  * one-shot `console.warn` on writable instantiation.
  *
- * net.connect(options) can open a local HTTP exchange.
- * Calling `Socket.prototype.connect()` for a TCP socket throws
- * `NotImplementedError` — raw OS TCP sockets are a browser ceiling, not a
- * feature this package can faithfully emulate.
+ * net.connect can open a local HTTP exchange or a registry Duplex.
+ * Socket.prototype.connect reports the unsupported raw connection asynchronously.
  */
 
 import {
@@ -32,11 +30,12 @@ import {
   loopTask,
   peerEOF,
   responseTick,
+  socketClosedBeforeConnectionError,
 } from './http/client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
 import { isLoopbackHost } from './http/loopback.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './http/proxy-config.ts';
-import { registryConnect } from './http/registry-socket.ts';
+import { connectOptions, registryConnect } from './http/registry-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { localServer } from './port-registrations.ts';
 import {
@@ -56,15 +55,21 @@ const UTF8_ENCODER = new TextEncoder();
 const UTF8_DECODER = new TextDecoder();
 
 export class HttpFramedSocket extends Duplex {
-  remoteAddress = '127.0.0.1';
-  localAddress = '127.0.0.1';
-  remotePort = 0;
-  localPort = 0;
+  remoteAddress?: string;
+  localAddress?: string;
+  remotePort?: number;
+  localPort?: number;
   private chunks: Uint8Array[] = [];
 
   constructor(writable = true) {
     const options = { allowHalfOpen: false, emitClose: false, writable };
     super(options);
+    if (!(this instanceof Socket)) {
+      this.remoteAddress = '127.0.0.1';
+      this.localAddress = '127.0.0.1';
+      this.remotePort = 0;
+      this.localPort = 0;
+    }
     this.read(0);
   }
 
@@ -134,6 +139,10 @@ export class Socket extends HttpFramedSocket {
   }
 
   override _write(_chunk: unknown, _encoding: string, cb: (err?: Error) => void): void {
+    if (this.connecting) {
+      this.once('close', () => cb(socketClosedBeforeConnectionError()));
+      return;
+    }
     cb(Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' }));
   }
 
@@ -299,14 +308,10 @@ export function createServer(handler?: (socket: HttpFramedSocket) => void): Serv
 }
 
 export function connect(...args: unknown[]) {
-  const [first, second] = args;
-  const options: Record<string, unknown> =
-    typeof first === 'number' || (typeof first === 'string' && Number(first) >= 0)
-      ? { port: first, host: typeof second === 'string' ? second : undefined }
-      : (first as Record<string, unknown>);
+  const options = connectOptions(args, false);
   const host = options?.host || 'localhost';
   if (hasIntent(options)) return connectHttp(options, false);
-  const registry = registryConnect(args, false);
+  const registry = registryConnect(options, false, args.at(-1));
   if (registry) return registry;
   if (
     !options ||

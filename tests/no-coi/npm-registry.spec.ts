@@ -37,6 +37,7 @@ async function run(page: Page, args: string) {
         if (ready.exitCode !== 0) throw Error(ready.stderr);
         const result = await sandbox.project({ root: '/ss/npm' }).run(`node probe.cjs ${args}`)
           .completion;
+        if (result.exitCode !== 0) throw Error(result.stderr || result.stdout);
         return result.stdout + result.stderr;
       } finally {
         sandbox.dispose();

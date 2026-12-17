@@ -73,6 +73,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 - `packages/net/src/http/agent.test.ts`
 - `packages/net/src/http/direct-connect.test.ts`
 - `packages/net/src/http/registry-socket.fault.test.ts`
+- `tests/integration/registry-socket.fault.test.ts`
 - `tools/node-parity-runner/cases/http/npm-direct.test.ts`
 - `tests/no-coi/npm-direct.spec.ts`
 - `tests/browser-unit/npm-registry.spec.ts`

@@ -27,11 +27,7 @@ function requestLine(line: string) {
   if (path.startsWith('//') || /[#\\]/.test(path)) unsupported('target');
   return { method, path };
 }
-function requestHead(
-  request: { method: string; path: string },
-  fields: string[],
-  authority: string,
-) {
+function requestHead(request: { method: string; path: string }, fields: string[], authority: URL) {
   const { method, path } = request;
   const headers = new Headers();
   for (const field of fields) {
@@ -42,7 +38,13 @@ function requestHead(
       unsupported('headers');
     headers.append(name, value);
   }
-  if (headers.get('host')?.toLowerCase() !== authority) unsupported('host');
+  const host = headers.get('host')?.toLowerCase();
+  const defaultPort = authority.protocol === 'https:' ? 443 : 80;
+  if (
+    host !== authority.host &&
+    (authority.port || host !== `${authority.hostname}:${defaultPort}`)
+  )
+    unsupported('host');
   const connection = (headers.get('connection') ?? '')
     .toLowerCase()
     .split(',')
@@ -92,7 +94,7 @@ export class RequestDecoder {
     return this.#bytes !== 0;
   }
 
-  write(chunk: Buffer, authority: string): RegistryRequest | undefined {
+  write(chunk: Buffer, authority: URL): RegistryRequest | undefined {
     let pos = 0;
     while (pos < chunk.length) {
       if (this.#state === 'complete') unsupported('pipelining');
@@ -137,7 +139,7 @@ export class RequestDecoder {
     return req;
   }
 
-  #accept(line: string, authority: string) {
+  #accept(line: string, authority: URL) {
     if (this.#state === 'head') {
       if (!this.#request) {
         this.#request = requestLine(line);

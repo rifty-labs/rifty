@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { connectHttpTls } from '@riftydev/io';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import '../register-builtins.ts';
+import https from '../https.ts';
 import net from '../net.ts';
 import { installHttpRegistry } from './registry-route.ts';
 import { RegistrySocket } from './registry-socket.ts';
@@ -54,6 +55,8 @@ it.each([
   ['HTTP2', `PRI * HTTP/2.0${end}`],
   ['HTTP1.1', 'SSH-2.0-client\r\n'],
   ['host', `${start.replace(host, 'other.test')}\r\n`],
+  ['host', `${start.replace(host, 'registry.test:8443')}\r\n`],
+  ['host', `${start}Host: registry.test:443${end}`],
   ['upgrade', `${start}Connection: upgrade${end}`],
   ['expect', `${post}Expect: 100-continue${end}`],
   ['pipelining', `${start}\r\n${start}\r\n`],
@@ -160,5 +163,16 @@ it('the end of an incomplete request cannot dispatch', async () => {
   const failed = new Promise((resolve) => s.once('error', resolve));
   s.end(`${post}Content-Length: 8${end}partial`);
   expect(await failed).toMatchObject({ feature: 'http.registry.socket.incomplete' });
+  expect(hits).toHaveLength(before);
+});
+
+it('a ClientRequest cannot adopt a standalone socket', async () => {
+  const before = hits.length;
+  const socket = open();
+  const closed = new Promise((resolve) => socket.once('close', resolve));
+  const request = https.get({ host, port: 443, createConnection: () => socket });
+  const refused = new Promise((resolve) => request.once('error', resolve));
+  expect(await refused).toMatchObject({ feature: 'tls.connect' });
+  expect(await closed).toBe(false);
   expect(hits).toHaveLength(before);
 });
