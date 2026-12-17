@@ -139,6 +139,9 @@ export function captureTwinHost() {
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
     Promise,
     AbortController,
+    // installHostAsyncKeepalive wraps both prototypes in place.
+    digest: crypto.subtle?.digest.bind(crypto.subtle),
+    blobStream: Blob.prototype.stream,
     Blob,
     Response,
     DecompressionStream: globalThis.DecompressionStream,

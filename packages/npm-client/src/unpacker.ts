@@ -45,9 +45,9 @@ function npmFileMode(tarMode: number): number {
 async function gunzip(bytes: Uint8Array, maxBytes?: number, host?: FetchHost): Promise<Uint8Array> {
   const { Blob, Response, DecompressionStream } = host ?? globalThis;
   if (typeof DecompressionStream === 'function') {
-    const stream = new Blob([bytes as unknown as BlobPart])
-      .stream()
-      .pipeThrough(new DecompressionStream('gzip'));
+    const blob = new Blob([bytes as unknown as BlobPart]);
+    const source = host ? host.blobStream.call(blob) : blob.stream();
+    const stream = source.pipeThrough(new DecompressionStream('gzip'));
     if (maxBytes !== undefined)
       return drainBodyBounded(new Response(stream), { maxBytes, label: 'expanded package', host });
     const ab = await new Response(stream).arrayBuffer();

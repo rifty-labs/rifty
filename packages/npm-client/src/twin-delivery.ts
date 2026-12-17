@@ -45,7 +45,10 @@ async function receipt(files: Record<string, Uint8Array>, integrity: string, hos
   const hashes = await (host?.settle ?? Promise).all(
     Object.keys(files)
       .sort()
-      .map(async (path) => [path, await computeIntegrity(files[path] as Uint8Array)]),
+      .map(async (path) => [
+        path,
+        await computeIntegrity(files[path] as Uint8Array, 'sha512', host),
+      ]),
   );
   return JSON.stringify({ integrity, hashes });
 }
@@ -130,7 +133,7 @@ async function fetchPackage(
   const bytes = await download((signal) =>
     registry.getTarball(item.dist.tarball, { signal, host, maxBytes: limit }),
   );
-  if ((await computeIntegrity(bytes)) !== integrity) throw Error('EINTEGRITY');
+  if ((await computeIntegrity(bytes, 'sha512', host)) !== integrity) throw Error('EINTEGRITY');
   const tree = await extractPackageTarGz(bytes, limit, host);
   checkEntries(tree.files, rule, version);
   return { ...tree, record: await receipt(tree.files, integrity, host) };
@@ -158,7 +161,11 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
   const roots = new Map<string, Promise<string>>();
   async function provide(rule: TwinCatalogueEntry, version: string) {
     session.signal.throwIfAborted();
-    const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
+    const scope = await computeIntegrity(
+      encode.encode(options.registryKey),
+      'sha256',
+      options.host,
+    );
     const dir = `${cachePrefix}${scope.replaceAll('/', '_')}+${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
     if (!(await verified(options, dir, rule, version)) || !(await flush(dir))) {
