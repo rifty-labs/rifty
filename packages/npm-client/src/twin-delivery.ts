@@ -107,12 +107,19 @@ async function fetchPackage(
   return { ...tree, record: await receipt(tree.files, integrity) };
 }
 
-// Replacing the whole version emits the replica subtree deletion even when the
-// preceding cleanup failed. Recreating the empty directory also persists the
-// ancestor chain touched by recursive mkdir. No sibling is part of the reset.
+// A recursive mkdir also charges existing ancestors to a failed OPFS batch.
+function makeMissingDirs(fs: FsSync, path: string) {
+  const missing: string[] = [];
+  for (let dir = path; dir !== '/' && !fs.existsSync(dir); dir = dirname(dir)) missing.push(dir);
+  for (const dir of missing.reverse()) fs.mkdirSync(dir, {});
+  return missing.length > 0;
+}
+
+// Keep an empty directory after cleanup so even a failed deletion is replayed
+// as a whole-subtree replacement on the next attempt.
 function resetVersion(fs: FsSync, dir: string) {
   if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true });
-  fs.mkdirSync(dir, { recursive: true });
+  fs.mkdirSync(dir, {});
 }
 
 export interface TwinDelivery {
@@ -125,6 +132,15 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
   const session = new AbortController();
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
+  let cache: Promise<string> | undefined;
+  async function prepareCache() {
+    const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
+    session.signal.throwIfAborted();
+    const path = `${cacheRoot}/${scope.replaceAll('/', '_')}`;
+    if (makeMissingDirs(fs, path) && !(await flush(path)))
+      throw Error('twin cache root persistence failed');
+    return path;
+  }
   async function download(rule: TwinCatalogueEntry, version: string) {
     session.signal.throwIfAborted();
     const request = new AbortController();
@@ -139,8 +155,8 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     }
   }
   async function provide(rule: TwinCatalogueEntry, version: string) {
-    const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
-    const dir = `${cacheRoot}/${scope.replaceAll('/', '_')}/${rule.twin.packageName.replace('/', '+')}@${version}`;
+    cache ??= prepareCache();
+    const dir = `${await cache}/${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
     if (!(await verified(fs, dir, rule, version)) || !(await flush(dir))) {
       const { files, modes, record } = await download(rule, version);
@@ -148,7 +164,7 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
       resetVersion(fs, dir);
       for (const [path, bytes] of Object.entries(files)) {
         const file = `${root}/${path}`;
-        fs.mkdirSync(dirname(file), { recursive: true });
+        makeMissingDirs(fs, dirname(file));
         fs.writeFileSync(file, bytes, modes[path]);
       }
       fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
