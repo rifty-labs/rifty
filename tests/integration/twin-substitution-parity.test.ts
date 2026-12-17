@@ -1,6 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -1041,6 +1050,31 @@ describe('real kernel worker twin entry points', () => {
     host = await twinHost();
   }, 30000);
   afterAll(() => host?.close());
+
+  it.each(['mjs', 'cjs'])(
+    'reports the original main kind after a failing .%s removes itself',
+    async (ext) => {
+      const file = `entry.${ext}`;
+      const source = `${ext === 'mjs' ? "import fs from 'node:fs';" : "const fs=require('node:fs');"}
+      process.on('uncaughtException', (error,origin)=>console.log(error.message,origin));
+      fs.unlinkSync(process.argv[1]);
+      throw Error('entry failed');`;
+      const cwd = mkdtempSync(join(tmpdir(), 'twin-main-'));
+      const path = join(cwd, file);
+      try {
+        writeFileSync(path, source);
+        const stdout = execFileSync(process.execPath, [path], { cwd, encoding: 'utf8' }).trim();
+        const fs = new MemoryFsSync();
+        writeText(fs, `/project/${file}`, source);
+        expect(await host.run(fs, `/project/${file}`)).toEqual({ code: 0, stdout, stderr: '' });
+        expect(fs.existsSync(`/project/${file}`)).toBe(false);
+      } finally {
+        rmSync(path, { force: true });
+        rmdirSync(cwd);
+      }
+    },
+    30000,
+  );
 
   it('preserves the SDK client’s installed CLI companion without a cold request', async () => {
     const vfs = new MemoryFsSync();

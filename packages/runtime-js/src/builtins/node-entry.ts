@@ -319,14 +319,16 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     cwd: opts.cwd,
     ...(opts.twinSubstitution === undefined ? {} : { twinSubstitution: opts.twinSubstitution }),
   });
-  let entrySpecifier = opts.entryPath;
-  let preloading = true;
+  // Use the original resolution. Looking up a failed entry again can retry a download.
+  let origin: UncaughtOrigin = 'uncaughtException';
+  const onEsm = () => {
+    origin = 'unhandledRejection';
+  };
   try {
     // ADR-0449 §5: `--require` preloads, in order, from the cwd, before the entry.
     for (const preload of nodeStartupOptions().preloads) {
       requirePreload(loader, preload, opts.cwd);
     }
-    preloading = false;
     if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {
       const shim = utf8.decode(linkView(opts.vfs).readFileBytesSync(opts.entryPath));
       const target = parseBinLauncherTarget(shim);
@@ -337,14 +339,19 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
           `unrecognized node_modules/.bin launcher shim: ${opts.entryPath}`,
         );
       }
-      entrySpecifier = target;
       // Resolve the launcher target against the shim's own path, then run it.
-      const { namespace } = await importNodeMain(loader, target, opts.entryPath, publishMainModule);
+      const { namespace } = await importNodeMain(
+        loader,
+        target,
+        opts.entryPath,
+        publishMainModule,
+        onEsm,
+      );
       const pending = exportedPromise(namespace);
       if (pending) await pending;
       return;
     }
-    await importNodeMain(loader, opts.entryPath, opts.entryPath, publishMainModule);
+    await importNodeMain(loader, opts.entryPath, opts.entryPath, publishMainModule, onEsm);
   } catch (err) {
     // A missing entry (`node ./nope.js`) or an uncaught nested-require miss
     // surfaces real Node's `Error: Cannot find module … { code, requireStack }`
@@ -356,9 +363,6 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
     const printed = nodeFatalReportInstalled() ? err : asNodePrintedError(err);
     // ADR-0445: Node delivers an entry throw to `uncaughtException`; a handled
     // one leaves the loop running.
-    const origin = preloading
-      ? 'uncaughtException'
-      : entryOrigin(loader, entrySpecifier, opts.entryPath);
     const outcome = dispatchUncaughtException(printed, origin);
     if (outcome.kind === 'handled') return;
     if (outcome.kind === 'exited') throw outcome.signal;
@@ -386,15 +390,5 @@ function requirePreload(loader: ModuleLoader, preload: string, cwd: string): voi
       'internal/preload',
       ['internal/preload'],
     );
-  }
-}
-
-/** Node reports an ES module entry's evaluation error with origin `unhandledRejection`. */
-function entryOrigin(loader: ModuleLoader, specifier: string, from: string): UncaughtOrigin {
-  try {
-    const kind = loader.resolver.resolve(specifier, { fromFile: from, esm: true }).kind;
-    return kind === 'esm' ? 'unhandledRejection' : 'uncaughtException';
-  } catch {
-    return 'uncaughtException';
   }
 }

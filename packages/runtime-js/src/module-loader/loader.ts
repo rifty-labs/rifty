@@ -692,13 +692,16 @@ function createModuleLoaderCore(
 
   // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's
   // warnings and 13; the entry is a pending import until it settles, as before.
-  nodeMainImports.set(loader, (specifier, from, onMain) => {
+  nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     importStarted();
     try {
       const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain };
-      if (resolved.kind === 'esm') mainEsm = resolved.id;
+      if (resolved.kind === 'esm') {
+        mainEsm = resolved.id;
+        onEsm?.();
+      }
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
       if (resolved.kind === 'esm') {
