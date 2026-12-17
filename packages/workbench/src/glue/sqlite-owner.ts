@@ -158,7 +158,9 @@ export function installSqliteOwner(
     }
     if (req.op === 'delete') {
       // SQLite unlinks by path. Only our own wait for the guard needs the identity.
-      const { ino } = fs.lstatSync(path).metadata ?? {};
+      const stat = fs.lstatSync(path);
+      const ino = stat.metadata?.ino;
+      if (stat.isDirectory || ino === undefined) throw Error('Cannot unlink SQLite journal');
       return guardVfsMutations(guard, [{ kind: 'rm', path }], () => {
         signal.throwIfAborted();
         if (fs.lstatSync(path).metadata?.ino !== ino) throw Error('SQLite journal replaced');

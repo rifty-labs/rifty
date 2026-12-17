@@ -210,31 +210,27 @@ it('a quota failure after create publishes no handle, and denied resizes leave b
   a.kill();
 });
 
-it.each(['write', 'delete'] as const)(
-  'rechecks the opened inode after a delayed %s guard',
-  async (op) => {
-    let resume!: () => void;
-    const { owner, fs } = setup(async (_, apply) => {
-      await new Promise<void>((resolve) => {
-        resume = resolve;
-      });
-      return apply();
+it.each(['write', 'delete'] as const)('rechecks the inode after a delayed %s guard', async (op) => {
+  let resume!: () => void;
+  const { owner, fs } = setup(async (_, apply) => {
+    await new Promise<void>((resolve) => {
+      resume = resolve;
     });
-    fs.writeFileSync(path, new Uint8Array([1]));
-    const a = connect(owner);
-    const id = a.control(open);
-    const pending =
-      op === 'write'
-        ? a.control({ op, path, id, offset: 0, data: new Uint8Array([2]) })
-        : a.control({ op, path });
-    fs.renameSync(path, '/moved');
-    fs.writeFileSync(path, new Uint8Array([3]));
-    resume();
-    await expect(pending).rejects.toThrow(/replaced/);
-    expect([...fs.readFileBytesSync(path)]).toEqual([3]);
-    a.kill();
-  },
-);
+    return apply();
+  });
+  fs.writeFileSync(path, new Uint8Array([1]));
+  const a = connect(owner);
+  const pending =
+    op === 'write'
+      ? a.control({ op, path, id: a.control(open), offset: 0, data: new Uint8Array([2]) })
+      : a.control({ op, path });
+  fs.renameSync(path, '/moved');
+  fs.writeFileSync(path, new Uint8Array([3]));
+  resume();
+  await expect(pending).rejects.toThrow(/replaced/);
+  expect([...fs.readFileBytesSync(path)]).toEqual([3]);
+  a.kill();
+});
 
 it('keeps each owner inode check and page transfer in a single request through a relay', () => {
   const { owner, fs } = setup();

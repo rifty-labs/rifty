@@ -1,5 +1,6 @@
 import {
   existsSync,
+  mkdirSync,
   mkdtempSync,
   readFileSync,
   readdirSync,
@@ -271,6 +272,31 @@ it.each(['replaces', 'creates'])(
     ).toEqual(expected);
   },
 );
+
+it('keeps a directory at the journal path, like live Node', () => {
+  const path = join(root, 'directory.db');
+  const journal = `${path}-journal`;
+  function check(
+    DB: typeof Native | typeof DatabaseSync,
+    fs: Pick<typeof store, 'rmSync' | 'mkdirSync' | 'existsSync'>,
+  ) {
+    const db = new DB(path);
+    try {
+      db.exec('PRAGMA journal_mode=TRUNCATE;CREATE TABLE t(x);INSERT INTO t VALUES(1),(2)');
+      const rows = db.prepare('SELECT x FROM t').iterate();
+      rows.next();
+      fs.rmSync(journal, { force: false });
+      fs.mkdirSync(journal, {});
+      const mode = db.prepare('PRAGMA journal_mode=DELETE').get();
+      return { mode, kept: fs.existsSync(journal) };
+    } finally {
+      db.close();
+    }
+  }
+  const expected = check(Native, { rmSync, mkdirSync, existsSync } as never);
+  expect(expected.kept).toBe(true);
+  expect(check(DatabaseSync, store)).toEqual(expected);
+});
 
 it.each(['', 'stale bytes'])('treats journal %j of an empty database like live Node', (content) => {
   const path = join(root, `empty-${content.length}.db`);
