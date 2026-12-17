@@ -11,12 +11,20 @@ registerNetBuiltins();
 // Owner and child alike: `/bin/sh` is the rifty shell over the realm's sync mirror (ADR-0595).
 installChildCommandExecutor(createShellChildCommands());
 if (self.name === NO_COI_CHILD_NAME)
-  installNoCoiChildWorker(installHttpRegistry, (call, cwd, entry) => {
-    let resume = false;
-    for (;;) {
-      const ready = call('twin.prepare', { cwd, entry, resume }) as PreparedTwins | null;
-      if (ready !== null) return invocationTwins(ready);
-      resume = true;
-    }
-  });
+  installNoCoiChildWorker(installHttpRegistry, (call, cwd, entry) =>
+    invocationTwins((name, version) => {
+      let resume = false;
+      for (;;) {
+        const ready = call('twin.prepare', {
+          cwd,
+          entry,
+          name,
+          version,
+          resume,
+        }) as PreparedTwins | null;
+        if (ready !== null) return ready;
+        resume = true;
+      }
+    }),
+  );
 else void import('./no-coi-toolchain-owner.ts');

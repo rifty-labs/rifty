@@ -48,6 +48,7 @@ interface Trigger {
   name: string;
   version: string;
   last?: Promise<PreparedTwins['results'][number]>;
+  failure?: PreparedTwins['results'][number];
 }
 
 function parseTriggers(bytes: Uint8Array): Trigger[] {
@@ -130,14 +131,28 @@ export function createTwinPreparation(
   flush: () => Promise<PersistFailureReport | undefined>,
   registry: () => string | undefined,
 ) {
-  const lookup = createTwinLookup(fs);
+  let lookup = createTwinLookup(fs);
+  let configured = registry();
   let deliver: TwinDelivery | undefined;
-  return async (cwd: string, entry?: string, resume = false): Promise<PreparedTwins> => {
-    const hints = lookup(cwd, entry);
+  return async (
+    cwd: string,
+    entry?: string,
+    child?: { name: string; version: string; resume: boolean },
+  ): Promise<PreparedTwins> => {
+    const config = registry();
+    if (config !== configured) {
+      configured = config;
+      lookup = createTwinLookup(fs);
+      const prior = deliver;
+      deliver = undefined;
+      await prior?.close();
+    }
+    const hints = lookup(cwd, entry).filter(
+      (item) => !child || (item.name === child.name && item.version === child.version),
+    );
     if (!hints.length) return { catalogue: [], results: [] };
     const { loadTwinDelivery } = await import('@riftydev/npm-client/internal');
     const { BROWSER_TWINS: catalogue, createTwinDelivery } = await loadTwinDelivery();
-    const config = registry();
     if (!deliver && config) {
       const { twinRegistry } = await import('../glue/registry-fetch.ts');
       const { origin, base } = JSON.parse(config);
@@ -167,11 +182,26 @@ export function createTwinPreparation(
         return { ...request, error: String(error) };
       }
     }
-    // A failure may settle between SW asks. Retry it on a new launch only.
     const results = await Promise.all(
-      hints.map((trigger) => {
-        if (!resume || !trigger.last) trigger.last = acquire(trigger);
-        return trigger.last;
+      hints.map(async (trigger) => {
+        if (child) {
+          // Only an actual load asks. A repeat after the SW deadline joins that attempt.
+          trigger.failure = undefined;
+          if (!child.resume || !trigger.last) trigger.last = acquire(trigger);
+          return trigger.last;
+        }
+        if (trigger.failure) return trigger.failure;
+        const result = await acquire(trigger);
+        if (!('error' in result)) return result;
+        // An unrelated launch must not spend another stall timeout. A consumer releases this error.
+        const failure = {
+          ...result,
+          retry() {
+            if (trigger.failure === failure) trigger.failure = undefined;
+          },
+        };
+        trigger.failure = failure;
+        return failure;
       }),
     );
     return { catalogue, results };

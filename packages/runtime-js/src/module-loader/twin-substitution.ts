@@ -27,13 +27,13 @@ export interface TwinRedirectEvent {
 export interface TwinSubstitutionOptions {
   /** Synchronous prefilter before type-marker traversal or lazy catalogue access. */
   readonly matches?: (path: string, name: string | undefined) => boolean;
-  /** Matched scope but no catalogue loaded for this invocation. */
+  /** A child can obtain the provider synchronously on first use. */
   readonly onMissingRule?: (
     name: string,
     version: string,
     subpath: string,
     bytes: Uint8Array,
-  ) => void;
+  ) => TwinSubstitutionOptions | undefined;
   readonly catalogue: readonly TwinRedirectRule[];
   readonly ensureTwin: EnsureTwinFn;
   readonly onRedirect?: (event: TwinRedirectEvent) => void;
@@ -83,15 +83,18 @@ export function createTwinSubstitutionHook(
       if (!owner || typeof owner.pkg.name !== 'string') return;
       const packageName = owner.pkg.name;
       rules ??= new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
-      const rule = rules.get(packageName);
       const subpath = realPath.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
-      if (!rule) {
-        options.onMissingRule?.(packageName, owner.pkg.version ?? 'unknown', subpath, bytes);
-        return;
-      }
-      if (!Object.hasOwn(rule.redirects, subpath)) return;
-      if (rule.installedSource !== undefined && utf8.decode(bytes) === rule.installedSource) return;
       const version = typeof owner.pkg.version === 'string' ? owner.pkg.version.trim() : '';
+      let rule = rules.get(packageName);
+      let provider = options;
+      if (!rule) {
+        const loaded = options.onMissingRule?.(packageName, version || 'unknown', subpath, bytes);
+        if (!loaded) return;
+        provider = loaded;
+        rule = loaded.catalogue.find((item) => item.packageName === packageName);
+      }
+      if (!rule || !Object.hasOwn(rule.redirects, subpath)) return;
+      if (rule.installedSource !== undefined && utf8.decode(bytes) === rule.installedSource) return;
       const feature = `twin-catalogue.${packageName}@${version || 'unknown'}`;
       if (!satisfies(version, rule.admittedRange)) {
         throw new NotImplementedError(
@@ -115,7 +118,7 @@ export function createTwinSubstitutionHook(
       let entry = inspect(roots.get(key)?.root);
       if (typeof entry === 'string') {
         roots.delete(key);
-        entry = inspect(options.ensureTwin(twin, version));
+        entry = inspect(provider.ensureTwin(twin, version));
         if (typeof entry === 'string') {
           throw new NotImplementedError(
             `${feature}.${entry}`,

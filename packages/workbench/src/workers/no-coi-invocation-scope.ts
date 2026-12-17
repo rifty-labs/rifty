@@ -46,7 +46,7 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
 
 export interface PreparedTwins {
   catalogue: TwinSubstitutionOptions['catalogue'];
-  results: { name: string; version: string; root?: string; error?: string }[];
+  results: { name: string; version: string; root?: string; error?: string; retry?: () => void }[];
 }
 
 function unseen(name: string, version: string): never {
@@ -57,22 +57,33 @@ function unseen(name: string, version: string): never {
 }
 
 // Only this launch's roots are visible to resolution, even after a warm launch in another project.
-export function invocationTwins({ catalogue, results }: PreparedTwins): TwinSubstitutionOptions {
+export function invocationTwins(
+  source: PreparedTwins | ((name: string, version: string) => PreparedTwins),
+): TwinSubstitutionOptions {
+  const { catalogue, results } =
+    typeof source === 'function' ? { catalogue: [], results: [] } : source;
   return {
     catalogue,
     matches: matchesBrowserTwin,
     onMissingRule(name, version, subpath, bytes) {
-      if (needsBrowserTwin(name, subpath, bytes)) unseen(name, version);
+      if (!needsBrowserTwin(name, subpath, bytes)) return;
+      if (typeof source === 'function') {
+        const ready = source(name, version);
+        if (ready.catalogue.length) return invocationTwins(ready);
+      }
+      unseen(name, version);
     },
     ensureTwin(name, version) {
       const trigger = catalogue.find((rule) => rule.twin.packageName === name)?.packageName ?? name;
       const result = results.find((item) => item.name === name && item.version === version);
       if (!result) unseen(trigger, version);
-      if (result.error)
+      if (result.error) {
+        result.retry?.();
         throw new NotImplementedError(
           `twin-catalogue.${trigger}@${version}.delivery`,
-          `${name}@${version}: ${result.error}`,
+          `${name}@${version}: ${result.error}. Run the command again to retry.`,
         );
+      }
       return result.root;
     },
   };

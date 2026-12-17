@@ -290,3 +290,75 @@ test('a child and a grandchild share one progressing 31 s download across SW req
     },
   );
 });
+
+test('an SDK eval child requests only the twin it resolves, and only at use', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Chromium transport');
+  const hits: string[] = [];
+  await withRegistry(
+    (req, res) => {
+      hits.push(decodeURIComponent(req.url ?? ''));
+      res.setHeader('Access-Control-Allow-Origin', '*');
+      res.writeHead(404).end();
+    },
+    async (_dir, base) => {
+      await page.goto('/no-coi-harness.html');
+      const session = await page.evaluateHandle(
+        async ({ root, origin, base, files }) => {
+          const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+          const s = await createSandbox({
+            requireCrossOriginIsolation: false,
+            serviceWorkerUrl: '/sw.js',
+            toolchain: {
+              registryOrigin: origin,
+              registryUrl: base,
+              workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+            },
+          });
+          for (const [path, body] of Object.entries(files))
+            await s.fs.writeFile(`/ss/app/${path}`, body);
+          await s.fs.writeFile(
+            '/ss/child.cjs',
+            `require('child_process').spawn(process.execPath,['-e',process.argv[2]],{cwd:'/ss/app',stdio:'inherit'}).on('close',code=>process.exitCode=code)`,
+          );
+          const project = s.project({ root: '/ss' });
+          return {
+            s,
+            run: (source: string) => project.run(`node child.cjs '${source}'`).completion,
+          };
+        },
+        {
+          root: process.cwd(),
+          base,
+          origin: new URL(registryUpstream({})).origin,
+          files: {
+            ...rollupFiles(),
+            'node_modules/.package-lock.json': JSON.stringify({
+              packages: {
+                'node_modules/rollup': { version: '4.63.1' },
+                'node_modules/other': { name: 'rollup', version: '4.63.2' },
+              },
+            }),
+          },
+        },
+      );
+      try {
+        expect(await session.evaluate(({ run }) => run('1'))).toMatchObject({
+          exitCode: 0,
+          stderr: '',
+        });
+        expect(hits).toEqual([]);
+        const failed = await session.evaluate(({ run }) =>
+          run('require("./node_modules/rollup/dist/native.js")'),
+        );
+        expect(failed.exitCode).toBe(1);
+        expect(failed.stderr).toContain('rollup@4.63.1');
+        expect(hits).toEqual(['/@rollup/wasm-node']);
+      } finally {
+        await session.evaluate(({ s }) => s.dispose());
+      }
+    },
+  );
+});

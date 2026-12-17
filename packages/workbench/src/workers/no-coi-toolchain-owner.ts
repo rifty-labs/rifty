@@ -74,13 +74,25 @@ async function prepareTwins(cwd: string, entry?: string) {
 const schedule = globalThis.setTimeout.bind(globalThis);
 const unschedule = globalThis.clearTimeout.bind(globalThis);
 getKernelDispatcher().register('twin.prepare', async (request) => {
-  const { cwd, entry, resume } = request as { cwd: string; entry?: string; resume?: boolean };
-  if (typeof cwd !== 'string' || (entry !== undefined && typeof entry !== 'string'))
+  const { cwd, entry, name, version, resume } = request as {
+    cwd: string;
+    entry?: string;
+    name: string;
+    version: string;
+    resume: boolean;
+  };
+  if (
+    typeof cwd !== 'string' ||
+    (entry !== undefined && typeof entry !== 'string') ||
+    typeof name !== 'string' ||
+    typeof version !== 'string' ||
+    typeof resume !== 'boolean'
+  )
     throw Error('invalid twin preparation request');
   let timer: ReturnType<typeof schedule> | undefined;
   try {
     return await Promise.race([
-      prepare(cwd, entry, resume === true),
+      prepare(cwd, entry, { name, version, resume }),
       new Promise<null>((resolve) => {
         timer = schedule(() => resolve(null), 20_000);
       }),

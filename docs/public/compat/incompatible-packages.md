@@ -59,9 +59,14 @@ version. Chromium coverage in `tests/browser-unit/npm-twins.spec.ts`
 includes Rollup 4.63.1/4.63.2 and Lightning CSS 1.32.0/1.33.0.
 
 ⚠️ In the no-COI SDK set `toolchain.registryOrigin` and `toolchain.registryUrl`.
-Each Node launch prepares these same packages from `node_modules/.package-lock.json`
-in the entry directory, working directory and their ancestors. This includes
-children, linked bins and resident servers. The SDK reserves the `/.rifty-twins+` prefix
+The SDK finds versions in `node_modules/.package-lock.json` in the entry
+directory, working directory and their ancestors. Children request only the
+binding they load. In-place commands, linked bins and resident servers prepare
+all matching hints before startup. Even `node -e 1` can wait 30 seconds for a
+cold binding if the registry stalls. Unrelated launches reuse a failure until
+the lock or registry changes. Loading the binding reports the error and lets
+the next launch retry. See `backlog/distribution/nocoi-twin-delivery-and-w3`.
+The SDK reserves the `/.rifty-twins+` prefix
 for its read-only cache. Verified hits work offline with the same registry
 configuration. A package outside those locks fails by name and version.
 Run `npm install` or start the program from the project directory.

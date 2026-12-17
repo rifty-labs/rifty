@@ -1,9 +1,13 @@
+import { readFileSync } from 'node:fs';
+import { computeIntegrity } from '@riftydev/npm-client';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
+import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
-import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
+import { MemoryFsSync, linkView, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
 import { createTwinLookup, createTwinPreparation } from './no-coi-install-context.ts';
 import { invocationTwins } from './no-coi-invocation-scope.ts';
+import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 
 it('only stats unique Node lookup roots and rereads changed hidden locks', () => {
@@ -119,7 +123,10 @@ it('a repeat ask sees the original failure even if delivery settled between SW r
   const fs = new MemoryFsSync();
   fs.loadFixture({
     '/app/node_modules/.package-lock.json': JSON.stringify({
-      packages: { 'node_modules/rollup': { version: '4.63.1' } },
+      packages: {
+        'node_modules/rollup': { version: '4.63.1' },
+        'node_modules/second': { name: 'rollup', version: '4.63.2' },
+      },
     }),
   });
   const config = JSON.stringify({
@@ -138,13 +145,122 @@ it('a repeat ask sees the original failure even if delivery settled between SW r
     return new Response(null, { status: 404 });
   });
   try {
-    const failed = await prepare('/app');
+    const child = { name: 'rollup', version: '4.63.1', resume: false };
+    const failed = await prepare('/app', undefined, child);
+    expect(failed.results).toHaveLength(1);
     expect(failed.results[0]?.error).toContain('missing-twin');
-    expect(await prepare('/app', undefined, true)).toEqual(failed);
+    expect(await prepare('/app', undefined, { ...child, resume: true })).toEqual(failed);
     expect(attempts).toBe(1);
-    await prepare('/app');
+    await prepare('/app', undefined, child);
     expect(attempts).toBe(2);
+    await prepare('/app');
+    await prepare('/app');
+    expect(attempts).toBe(4);
+    const lock = '/app/node_modules/.package-lock.json';
+    fs.writeFileSync(lock, fs.readFileBytesSync(lock));
+    await prepare('/app');
+    expect(attempts).toBe(6);
   } finally {
     vi.unstubAllGlobals();
+  }
+});
+
+it('waits once for a stalled hint, reports it at use and recovers on the next launch', async () => {
+  const fs = new MemoryFsSync();
+  const lock = '/app/node_modules/.package-lock.json';
+  const version = '4.70.1';
+  const native = '/app/node_modules/rollup/dist/native.js';
+  fs.loadFixture({
+    [lock]: JSON.stringify({ packages: { 'node_modules/rollup': { version } } }),
+    '/app/node_modules/rollup/package.json': JSON.stringify({ name: 'rollup', version }),
+    [native]: 'throw Error("unexpected native load")',
+  });
+  const name = '@rollup/wasm-node';
+  const origin = 'https://registry.test';
+  let base = 'https://proxy.test/npm';
+  const bytes = new Uint8Array(
+    readFileSync(
+      new URL(
+        '../../../../tests/integration/fixtures/registry/vite-trees/wasm-node-4.70.1.tgz',
+        import.meta.url,
+      ),
+    ),
+  );
+  const integrity = await computeIntegrity(bytes);
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    async () => undefined,
+    () => JSON.stringify({ origin, base }),
+  );
+  let attempts = 0;
+  let held!: () => void;
+  const requested = new Promise<void>((resolve) => {
+    held = resolve;
+  });
+  vi.stubGlobal('fetch', async (url: string) => {
+    attempts++;
+    if (attempts === 1) {
+      held();
+      return new Promise<Response>(() => {});
+    }
+    if (url.endsWith('.tgz')) return new Response(bytes);
+    return Response.json({
+      name,
+      versions: {
+        [version]: { name, version, dist: { integrity, tarball: `${origin}/rollup.tgz` } },
+      },
+    });
+  });
+  const project = { root: '/app' };
+  const run = (command: string) =>
+    runNoCoiProjectCommand(
+      { project, cwd: project.root, command, env: {} },
+      new AbortController().signal,
+      {
+        fs,
+        flush: async () => 'memory',
+        effects: () => 'no',
+        onOutput: () => {},
+        prepareTwins: async (cwd, entry) => invocationTwins(await prepare(cwd, entry)),
+      },
+    );
+  const loader = async () =>
+    createModuleLoader(fs, {
+      cwd: '/app',
+      twinSubstitution: invocationTwins(await prepare('/app')),
+    });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'process');
+  try {
+    setSyncMirror(fs);
+    Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const first = run('node -e 1');
+    await requested;
+    await vi.advanceTimersByTimeAsync(30000);
+    vi.useRealTimers();
+    expect(await first).toMatchObject({ status: 'exited', exitCode: 0 });
+    expect(await run('node -e 1')).toMatchObject({ status: 'exited', exitCode: 0 });
+    expect(attempts).toBe(1);
+    const stale = await loader();
+    expect(() => stale.require(native)).toThrow(/rollup@4.70.1.*30000ms.*run the command again/i);
+    expect(attempts).toBe(1);
+    const ready = await loader();
+    expect(ready.resolver.resolve(native, { fromFile: '/app', esm: false }).id).toContain(
+      '@rollup+wasm-node@4.70.1/package/dist/native.js',
+    );
+    const binding = ready.require(native) as { xxhashBase16(data: Uint8Array): string };
+    expect(binding.xxhashBase16(new TextEncoder().encode('rifty'))).toBe(
+      'cdc72e389be743ab9706abc892db74a1',
+    );
+    expect(attempts).toBe(3);
+    base = 'https://alternate.test/npm';
+    await prepare('/app');
+    expect(attempts).toBe(5);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    if (original) Object.defineProperty(globalThis, 'process', original);
+    resetSyncMirror();
   }
 });

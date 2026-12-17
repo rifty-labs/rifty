@@ -45,16 +45,21 @@ aborts downloads and joins those promises before project storage can change.
 ## No-COI SDK
 
 The owner also runs guest code, so synchronous resolution cannot wait on
-that owner. Before each Node invocation, including each side of a shell
+that owner. Before each in-place Node invocation, including each side of a shell
 chain, inspect npm's hidden locks above the entry and cwd up to VFS root.
 Read changed locks only. Alias names come from the lock record. No directory
 scan. A project may pay for an installed binding the program never loads.
 Delivery failures surface only on use. Resolution still checks the actual
 package, version and subpath. Only this launch's discoveries can redirect.
 
-Children use the existing SW bridge. At 20 s the owner replies pending,
-inside the bridge's 30 s limit. Asking again reuses the lock entry’s result,
-including a failure between asks. A fresh launch retries failures.
+Remember in-place failures on the parsed hint until a load reports the
+failure or the lock or registry changes. The first unrelated launch can
+still wait for a cold binding.
+
+Children ask over the SW bridge only on a matching load, for that version.
+The first ask attempts delivery even after a failure. At 20 s the owner
+replies pending, inside the bridge's 30 s limit. A repeat joins that attempt
+even when a failure settles between asks.
 Both hosts allow 30 s without progress and npm's 5 min per HTTP request.
 The installer semaphore bounds parallel downloads across distinct versions.
 Each cached version gets a top-level directory with the reserved `/.rifty-twins+` prefix.
