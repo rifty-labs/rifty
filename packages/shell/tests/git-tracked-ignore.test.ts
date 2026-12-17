@@ -380,14 +380,18 @@ it('force-adding a child removes its conflicting indexed ancestor', async () => 
   );
 });
 
-it('commit -a records an executable-only change under an ignored directory', async () => {
-  const { cwd, write, both, native, facade } = await pair();
-  write('src/a', 'first\none\nlast\n');
-  chmodSync(join(cwd, 'src/a'), 0o755);
-  syncMirror().chmodSync('/r/src/a', 0o755);
-  await both('commit', '-am', 'executable');
-  expect((await facade.log({ depth: 1 }))[0]?.tree).toBe(native('write-tree').trim());
-});
+it.each(['-am', '-m'])(
+  'commit %s records an executable-only change under an ignored directory',
+  async (flag) => {
+    const { cwd, write, both, native, facade } = await pair();
+    write('src/a', 'first\none\nlast\n');
+    chmodSync(join(cwd, 'src/a'), 0o755);
+    syncMirror().chmodSync('/r/src/a', 0o755);
+    if (flag === '-m') await both('add', '-A');
+    await both('commit', flag, 'executable');
+    expect((await facade.log({ depth: 1 }))[0]?.tree).toBe(native('write-tree').trim());
+  },
+);
 
 it('add -f src/ stages deleted descendants without adding a replacement file', async () => {
   const { cwd, write, compareAdd } = await pair();
@@ -414,3 +418,53 @@ it('a trailing slash on a symlink cannot stage the link or its target', async ()
   await expect(facade.add('link/')).rejects.toThrow('beyond a symbolic link');
   expect(await facade.diff({ kind: 'staged' })).toEqual([]);
 });
+
+it.each(['file', 'directory'])(
+  'checkout from a tree replaces a conflicting indexed %s only',
+  async (shape) => {
+    const { cwd, both, native, facade, write } = await pair('src/\n');
+    const disk = syncMirror();
+    const moveAside = (name: string) => {
+      renameSync(join(cwd, 'src/a'), join(cwd, name));
+      disk.renameSync('/r/src/a', `/r/${name}`);
+    };
+    moveAside('old');
+    mkdirSync(join(cwd, 'src/a'));
+    disk.mkdirSync('/r/src/a', {});
+    write('src/a/b', 'child');
+    await both('add', '-f', 'src/a/b');
+    moveAside('nested');
+    if (shape === 'file') {
+      await both('commit', '-m', 'nested');
+      write('src/a', 'replacement');
+      await both('add', '-f', 'src/a');
+      moveAside('replacement');
+    }
+    await both('checkout', 'HEAD', '--', 'src/a');
+    expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
+    expect(await facade.diff({ kind: 'staged' })).toEqual([]);
+  },
+);
+
+it.each(['link', 'file'])(
+  'checkout replaces an obstructing parent %s before writing the tracked leaf',
+  async (kind) => {
+    const { cwd, both, write, native, facade } = await pair('src/\n');
+    const disk = syncMirror();
+    renameSync(join(cwd, 'src'), join(cwd, 'target'));
+    disk.renameSync('/r/src', '/r/target');
+    if (kind === 'link') {
+      symlinkSync('target', join(cwd, 'src'));
+      disk.symlinkSync('target', '/r/src');
+    } else {
+      write('src', 'obstruction');
+    }
+    await both('checkout', 'HEAD', '--', 'src/a');
+    for (const name of ['src/a', 'target/a', 'target/other']) {
+      expect(new TextDecoder().decode(disk.readFileBytesSync(`/r/${name}`))).toBe(
+        readFileSync(join(cwd, name), 'utf8'),
+      );
+    }
+    expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
+  },
+);

@@ -1,1 +1,1 @@
-- Diff, staging and checkout retain tracked changes under ignored paths. Recursive add stages deletions, skips ignored untracked siblings and keeps Git metadata private even with force.
+- Diff, staging and checkout retain tracked changes under ignored paths. Recursive add stages deletions, skips ignored untracked siblings and keeps Git metadata private even with force. Checkout replaces obstructing parent links without writing through them and removes conflicting index entries.

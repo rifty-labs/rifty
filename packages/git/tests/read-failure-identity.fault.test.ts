@@ -821,6 +821,104 @@ it('[fault: provenance-lie] add stops before probing later siblings on failure',
   expect(probes).not.toHaveBeenCalledWith('/r/src');
 });
 
+it.each(['unstaged', 'head-workdir'] as const)(
+  '[fault: provenance-lie] %s diff never lists a directory replacing an indexed file',
+  async (kind) => {
+    const { fs, g, vfs } = await seededRepo();
+    await vfs.writeFile('/r/src/a', 'tracked');
+    await g.add('src/a');
+    await g.commit({ message: 'two', author: ID });
+    await vfs.writeFile('/r/.gitignore', 'src/\n');
+    await vfs.writeFile('/r/src/main.js', 'changed');
+    await fs.promises.unlink('/r/src/a');
+    await vfs.mkdir('/r/src/a', {});
+    const failure = new VfsError('EACCES', '/r/src/a', 'unreadable replacement');
+    const { readdir } = fs.promises;
+    const reads = vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
+      if (path === failure.path) throw failure;
+      return readdir(path);
+    });
+    expect(await g.diff({ kind })).toMatchObject([
+      { filepath: 'src/a', change: 'delete' },
+      { filepath: 'src/main.js', change: 'modify' },
+    ]);
+    expect(reads).not.toHaveBeenCalledWith(failure.path);
+  },
+);
+
+it('[fault: provenance-lie] abandoned commit preflight cannot poison the next operation', async () => {
+  const { fs, g, vfs } = await seededRepo();
+  await vfs.mkdir('/r/b/deep', { recursive: true });
+  await vfs.writeFile('/r/b/deep/y', 'nested');
+  await g.add('b');
+  await g.commit({ message: 'nested', author: ID });
+  const child = async (oid: string, name: string) => {
+    const tree = await g.show(oid);
+    const entry = tree.type === 'tree' && tree.entries.find((e) => e.path === name);
+    if (!entry) throw new Error(`expected tree child ${name}`);
+    return entry.oid;
+  };
+  const root = (await g.log())[0]?.tree;
+  if (!root) throw new Error('expected head tree');
+  const first = new VfsError('EIO', looseObjectPath('/r', await child(root, 'src')), 'failed tree');
+  const b = await child(root, 'b');
+  const late = new VfsError('EIO', looseObjectPath('/r', await child(b, 'deep')), 'late tree');
+  const { readFile } = fs.promises;
+  let resume!: () => void;
+  let resumed!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const issued = new Promise<void>((resolve) => {
+    resumed = resolve;
+  });
+  let next = false;
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+    if (path === first.path) throw first;
+    if (path === looseObjectPath('/r', b)) await hold;
+    if (path === late.path) {
+      resumed();
+      throw late;
+    }
+    if (next && path === '/r/.git/HEAD') {
+      resume();
+      await issued;
+    }
+    return readFile(path, opts);
+  });
+  await expect(g.hasStagedChanges()).rejects.toBe(first);
+  next = true;
+  await expect(g.currentBranch()).resolves.toBe('main');
+});
+
+it('[fault: provenance-lie] restore preserves a parent creation failure', async () => {
+  const { vfs, g, fs } = await seededRepo();
+  syncOf(vfs).renameSync('/r/src', '/r/old');
+  const failure = new VfsError('EIO', '/r/src', 'cannot create parent');
+  const { mkdir } = fs.promises;
+  vi.spyOn(fs.promises, 'mkdir').mockImplementation(async (path) => {
+    if (path === failure.path) throw failure;
+    return mkdir(path);
+  });
+  await expect(
+    g.checkout({ op: 'restore', source: 'HEAD', pathspecs: ['src/main.js'] }),
+  ).rejects.toBe(failure);
+});
+
+it('[fault: provenance-lie] restore reads the selected blob before removing an obstructing link', async () => {
+  const { vfs, g, fs } = await seededRepo();
+  const disk = syncOf(vfs);
+  disk.renameSync('/r/src', '/r/target');
+  disk.symlinkSync('target', '/r/src');
+  const oid = await g.hashBlob('console.log("one");\n');
+  const failure = new VfsError('EIO', looseObjectPath('/r', oid), 'unreadable restore blob');
+  failReadsOf(fs, failure);
+  await expect(
+    g.checkout({ op: 'restore', source: 'HEAD', pathspecs: ['src/main.js'] }),
+  ).rejects.toBe(failure);
+  expect(await fs.promises.readlink('/r/src')).toBe('target');
+});
+
 it('[fault: provenance-lie] an abandoned diff subtree cannot poison the next operation', async () => {
   const { fs, vfs, g } = await seededRepo();
   await vfs.writeFile('/r/.gitignore', 'src\n');

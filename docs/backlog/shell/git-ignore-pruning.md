@@ -1,11 +1,11 @@
 ---
 area: shell
 status: draft
-title: Git status lists a negated child of an excluded directory
+title: Git status and add disagree with Git on nested ignore negations
 created: 2026-12-17
-why: Git status shows an ignored build artifact as untracked.
+why: Status lists an ignored build artifact and add misses a re-included file.
 sources: [Git 2.43.0 on Linux, Node 24.16.0, PR 856, PR 867, docs/public/compat/git.md]
-code: [packages/git/src/status.ts, packages/git/src/fs-adapter.ts, packages/git/tests/ignore-sources.test.ts]
+code: [packages/git/src/status.ts, packages/git/src/add.ts, packages/git/src/fs-adapter.ts, packages/git/tests/ignore-sources.test.ts]
 ---
 
 ## Context
@@ -32,3 +32,18 @@ keeps it out of the index but `g.status()` still lists it at `020` both
 before and after the add. Git never
 consults rules inside an excluded parent. Moving the root rule to
 `.git/info/exclude` with an empty root `.gitignore` gives the same results.
+
+A separate staging case on both #856 and #867 uses a negation *above*
+the excluded directory. In a fresh repository with no global excludes,
+
+```sh
+mkdir -p src/keep.log
+printf '*.log/\n' > .gitignore
+printf '!keep.log/\n' > src/.gitignore
+printf 1 > src/keep.log/visible
+git add .
+git ls-files
+```
+
+Git 2.43.0 stages both ignore files and `src/keep.log/visible`. The same
+files with `g.add('.')` and `g.listFiles()` yield only the two ignore files.

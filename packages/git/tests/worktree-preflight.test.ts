@@ -216,3 +216,33 @@ it('stash apply preflights the selected older reflog entry, not only refs/stash'
   expect(await vfs.readFileText('/r/a.txt')).toBe('clean\n');
   expect(await vfs.exists(`/r/${CLAIM}`)).toBe(false);
 });
+
+it('tree restore preflights an obstructing parent before changing other files or the index', async () => {
+  const vfs = memoryVfs();
+  await vfs.mkdir('/r/src', { recursive: true });
+  const fs = gitFsOf(vfs);
+  const g = makeGit({
+    fs,
+    dir: '/r',
+    assertPortablePaths(paths) {
+      if (paths.includes('/r/src')) throw eperm('/r/src');
+    },
+  });
+  await g.init();
+  await vfs.writeFile('/r/a', 'base');
+  await vfs.writeFile('/r/src/a', 'child');
+  await g.add('.');
+  await g.commit({ message: 'base', author: AUTHOR });
+  await fs.promises.unlink('/r/src/a');
+  await fs.promises.rmdir('/r/src');
+  await vfs.writeFile('/r/src', 'obstruction');
+  await vfs.writeFile('/r/a', 'staged');
+  await g.add('.');
+  await expect(
+    g.checkout({ op: 'restore', source: 'HEAD', pathspecs: ['.'] }),
+  ).rejects.toMatchObject({ code: 'EPERM' });
+  expect(await vfs.readFileText('/r/a')).toBe('staged');
+  expect(await vfs.readFileText('/r/src')).toBe('obstruction');
+  expect(await g.listFiles()).toEqual(['a', 'src']);
+  expect(await g.diff()).toEqual([]);
+});

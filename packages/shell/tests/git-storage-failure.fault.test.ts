@@ -221,9 +221,14 @@ for (const scenario of PROBE_CASES) {
   });
 }
 
-it.each(['.gitignore', 'cache'])(
-  '[fault: provenance-lie] commit -a needs no ignored %s beside the tracked edit',
-  async (name) => {
+it.each([
+  ['-am', '.gitignore'],
+  ['-am', 'cache'],
+  ['-m', '.gitignore'],
+  ['-m', 'cache'],
+] as const)(
+  '[fault: provenance-lie] commit %s needs no ignored %s beside the tracked edit',
+  async (flag, name) => {
     const vfs = vfsOrThrow();
     await vfs.mkdir('/repo/src', { recursive: true });
     await vfs.writeFile('/repo/.gitignore', 'src/\n');
@@ -247,7 +252,8 @@ it.each(['.gitignore', 'cache'])(
         return list(p);
       });
     }
-    expect(await run(['commit', '-am', 'edited'])).toBe(0);
+    if (flag === '-m') expect(await run(['add', '-u'])).toBe(0);
+    expect(await run(['commit', flag, 'edited'])).toBe(0);
     expect(await headOid(vfs)).not.toBe(before);
     for (const ref of [':src/a', 'HEAD:src/a']) {
       const { ctx, out } = makeCtx({ cwd: '/repo', env: ENV });

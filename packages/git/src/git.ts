@@ -14,6 +14,7 @@ import git, {
   type MergeResult,
   type ServerRef,
   type TreeEntry,
+  type Walker,
   type WalkerEntry,
 } from 'isomorphic-git';
 import { type AddOptions, addPath, isIgnoredForAdd } from './add.ts';
@@ -280,12 +281,12 @@ export function makeGit(opts: MakeGitOptions): Git {
     return rev.search(/[~^]/) === -1 ? resolvePlain(rev) : resolveRevision(rev);
   };
 
-  const allTreeBlobs = async (ref: string): Promise<BlobRef[]> => {
+  const blobsOf = async (tree: Walker): Promise<BlobRef[]> => {
     const blobs: BlobRef[] = [];
     await git.walk({
-      fs,
+      fs: carrier.statusFs(),
       dir,
-      trees: [git.TREE({ ref })],
+      trees: [tree],
       map: async (filepath, [entry]): Promise<void> => {
         if (filepath === '.' || !entry || (await entry.type()) !== 'blob') return;
         blobs.push({ filepath, oid: await entry.oid(), mode: await entry.mode() });
@@ -294,19 +295,8 @@ export function makeGit(opts: MakeGitOptions): Git {
     return blobs;
   };
 
-  const allStageBlobs = async (): Promise<BlobRef[]> => {
-    const blobs: BlobRef[] = [];
-    await git.walk({
-      fs,
-      dir,
-      trees: [git.STAGE()],
-      map: async (filepath, [entry]): Promise<void> => {
-        if (filepath === '.' || !entry || (await entry.type()) !== 'blob') return;
-        blobs.push({ filepath, oid: await entry.oid(), mode: await entry.mode() });
-      },
-    });
-    return blobs;
-  };
+  const allTreeBlobs = (ref: string) => blobsOf(git.TREE({ ref }));
+  const allStageBlobs = () => blobsOf(git.STAGE());
 
   const stageBlob = async (
     filepath: string,
@@ -382,19 +372,32 @@ export function makeGit(opts: MakeGitOptions): Git {
     return entries;
   };
 
-  const ensureParentDirs = async (filepath: string): Promise<void> => {
-    const full = abs(filepath);
-    const parts = full.split('/').filter((p) => p.length > 0);
-    let cur = '';
-    for (const part of parts.slice(0, -1)) {
-      cur = `${cur}/${part}`;
-      await gatedFs.mkdir(cur).catch(() => undefined);
+  function* parentPaths(filepath: string) {
+    let end = filepath.indexOf('/');
+    while (end !== -1) {
+      yield filepath.slice(0, end);
+      end = filepath.indexOf('/', end + 1);
+    }
+  }
+
+  const ensureParentDirs = async (filepath: string, blockers?: Set<string>): Promise<void> => {
+    for (const parent of parentPaths(filepath)) {
+      const path = abs(parent);
+      if (blockers?.delete(parent)) await gatedFs.unlink(path);
+      const entry = await gatedFs.lstat(path).catch(absentOnProbe);
+      if (!entry || !entry.isDirectory()) await gatedFs.mkdir(path);
     }
   };
 
   const diffWalk = async (pathspecs: string[] = [], ref?: string): Promise<DiffEntry[]> => {
     // As in status, abandoned siblings can issue reads after the next command starts.
     const walkFs = carrier.statusFs();
+    const cache = {};
+    // An indexed leaf has no tracked children, even when replaced by a directory.
+    // Keep the worktree type probe, but do not list the replacement.
+    const leaves = new Set((await git.listFiles({ fs: walkFs, dir, cache })).map(abs));
+    const { readdir } = walkFs.promises;
+    walkFs.promises.readdir = async (path) => (leaves.has(path) ? [] : readdir(path));
     const entryBytes = async (entry: WalkerEntry): Promise<Uint8Array> => {
       const content = await entry.content();
       if (content !== undefined) return content;
@@ -408,6 +411,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     const entries = await git.walk({
       fs: walkFs,
       dir,
+      cache,
       trees,
       // walk lists children before map. Admit indexed paths and ref-only deletions first.
       iterate: (walk, children) => {
@@ -611,53 +615,35 @@ export function makeGit(opts: MakeGitOptions): Git {
     input: Extract<CheckoutInput, { op: 'restore' }>,
   ): Promise<CheckoutResult> {
     const { pathspecs, source } = input;
-    if (source !== undefined) {
-      // From a tree-ish: resolve the SYMBOLIC source (branch/tag/HEAD) to an oid —
-      // readBlob doesn't resolve refs, only resolveRef does. Validate every
-      // pathspec matched (all-or-nothing) BEFORE writing, then write + sync index.
-      const oid = await resolveRevision(source);
-      const treeBlobs = await allTreeBlobs(oid);
-      assertAllMatched(
-        pathspecs,
-        treeBlobs.map((b) => b.filepath),
-      );
-      const matched = treeBlobs.filter((b) => specMatches(b.filepath, pathspecs));
-      const restored = matched.map((b) => b.filepath);
-      assertPortableWorktreePaths(restored);
-      for (const { filepath, oid: blobOid, mode } of matched) {
-        const { blob } = await git.readBlob({ fs, dir, oid: blobOid });
-        await ensureParentDirs(filepath);
-        await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
-        await git.add({ fs, dir, filepath, force: true });
+    const blobs =
+      source === undefined
+        ? await allStageBlobs()
+        : await allTreeBlobs(await resolveRevision(source));
+    const matched = blobs.filter((b) => specMatches(b.filepath, pathspecs));
+    const restored = matched.map((b) => b.filepath);
+    assertAllMatched(pathspecs, restored);
+
+    // Never write through a parent link. Include any obstructing file or link
+    // in the same preflight as the restored paths, before touching the index.
+    const blockers = new Set<string>();
+    for (const path of restored) {
+      for (const parent of parentPaths(path)) {
+        const entry = await gatedFs.lstat(abs(parent)).catch(absentOnProbe);
+        if (!entry) break;
+        if (!entry.isDirectory()) {
+          blockers.add(parent);
+          break;
+        }
       }
-      return { op: 'restore', restored };
     }
-    // From the INDEX (no iso-git primitive): walk STAGE for matched BLOBs (a dir
-    // pathspec descends into the tree, restoring each child). Two passes —
-    // collect+validate (all-or-nothing) BEFORE writing. HEAD + index untouched.
-    const staged: BlobRef[] = [];
-    await git.walk({
-      fs,
-      dir,
-      trees: [git.STAGE()],
-      map: async (filepath, [entry]): Promise<void> => {
-        // Non-blob (tree) → return undefined to DESCEND; blob children match via
-        // the `<spec>/` dir-prefix rule. Only blobs carry an oid to restore.
-        if (!entry || (await entry.type()) !== 'blob' || !specMatches(filepath, pathspecs)) return;
-        staged.push({ filepath, oid: await entry.oid(), mode: await entry.mode() });
-      },
-    });
-    assertAllMatched(
-      pathspecs,
-      staged.map((s) => s.filepath),
-    );
-    assertPortableWorktreePaths(staged.map(({ filepath }) => filepath));
-    for (const { filepath, oid, mode } of staged) {
+    await assertPortableWorktreePaths([...restored, ...blockers]);
+    for (const { filepath, oid, mode } of matched) {
       const { blob } = await git.readBlob({ fs, dir, oid });
-      await ensureParentDirs(filepath);
+      await ensureParentDirs(filepath, blockers);
       await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
+      if (source !== undefined) await addPath(carrier.fs, dir, filepath, { force: true });
     }
-    return { op: 'restore', restored: staged.map((s) => s.filepath) };
+    return { op: 'restore', restored };
   }
 
   const selectedStashOid = async (refIdx: number): Promise<string | undefined> => {

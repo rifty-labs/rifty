@@ -525,8 +525,8 @@ async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<nu
     }
     // `--amend` with no `-m` reuses the previous commit's message.
     if (message === null) message = prior.message;
-  } else if (!plan.all || !(await g.hasStagedChanges())) {
-    // After -a, only an empty index delta needs worktree refusal diagnostics.
+  } else if (!(await g.hasStagedChanges())) {
+    // Only an empty index delta needs worktree refusal diagnostics.
     const refusal = await commitRefusal(g);
     if (refusal !== null) {
       ctx.stdout.write(`${refusal}\n`);
