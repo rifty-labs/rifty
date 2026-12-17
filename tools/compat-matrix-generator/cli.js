@@ -468,7 +468,7 @@ const matrices = [
       [
         '`.gitignore` honored',
         '⚠️',
-        "Ignored paths (`node_modules/`, build output, `*.log`) are excluded from `git status`, `git add .`, and `git diff` — the fs-adapter reads `.gitignore` via the string-encoding `readFile` form iso-git's ignore manager uses. A `.gitignore` that is a symbolic link is read through it; Git ≥ 2.32 ignores such a file (backlog `shell/git-gitignore-link-followed`)",
+        'Ignored paths are excluded from `git status`, `git add .` and `git diff`. A symlinked `.gitignore` is staged as a link and supplies no rules. Status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',

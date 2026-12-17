@@ -12,7 +12,7 @@ import { commitRefusal } from '../src/commit-refusal.ts';
 import { carryExactReadFailures } from '../src/exact-read-failures.ts';
 import type { GitFs } from '../src/fs-adapter.ts';
 import { makeGit } from '../src/git.ts';
-import { gitFsOf, memoryVfs } from './memory-fs.ts';
+import { gitFsOf, memoryVfs, syncOf } from './memory-fs.ts';
 
 const ID = { name: 'T', email: 't@e.com', timestamp: 1_600_000_000, timezoneOffset: 0 };
 
@@ -187,6 +187,33 @@ it('[fault: quota-perm-fail][fault: provenance-lie] show surfaces the exact tree
   failReadsOf(fs, failure);
 
   expect(await rejectedValue(g.show(tree))).toBe(failure);
+});
+
+it('[fault: provenance-lie] a pointer read for excludes preserves a frozen storage failure', async () => {
+  const { vfs, fs, g } = await seededRepo();
+  syncOf(vfs).renameSync('/r/.git', '/metadata');
+  await vfs.writeFile('/r/.git', 'gitdir: ../metadata\n');
+  await vfs.writeFile('/r/other', 'x');
+  const failure = Object.freeze(new VfsError('EIO', '/r/.git', 'unreadable pointer'));
+  const read = fs.promises.readFile.bind(fs.promises);
+  let reads = 0;
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+    if (path === failure.path && ++reads === 2) throw failure;
+    return read(path, opts);
+  });
+  await expect(g.status()).rejects.toBe(failure);
+});
+
+it('[fault: quota-perm-fail] status preserves a read error in a separate Git directory', async () => {
+  const { vfs, fs, g } = await seededRepo();
+  syncOf(vfs).renameSync('/r/.git', '/metadata');
+  await vfs.writeFile('/r/.git', 'gitdir: ../metadata\n');
+  await vfs.mkdir('/metadata/info', { recursive: true });
+  await vfs.writeFile('/metadata/info/exclude', 'hidden\n');
+  await vfs.writeFile('/r/hidden', 'x');
+  const failure = new VfsError('EIO', '/metadata/info/exclude', 'unreadable excludes');
+  failReadsOf(fs, failure);
+  await expect(g.status()).rejects.toBe(failure);
 });
 
 it('[fault: quota-perm-fail][fault: provenance-lie] status surfaces a workdir readdir failure instead of reporting the subtree deleted', async () => {

@@ -370,6 +370,23 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
   return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
 }
 
+// A canonical path unchanged by the walk has no linked parent. mkdir and rm
+// may still name a final link. Only a creation can lack its last entry.
+function plainPath(fs: FsSync, op: VfsMutationIntent, actual?: VfsMutationIntent) {
+  if (!('path' in op) || !actual || !('path' in actual)) return;
+  const { kind, path } = op;
+  if (path !== actual.path || path !== normalizePath(path) || path === '/') return;
+  if (!['write', 'mkdir', 'chmod', 'utimes', 'rm'].includes(kind)) return;
+  try {
+    const entry = lstatOrNull(fs, path);
+    if (entry) return !entry.isSymbolicLink && (kind !== 'rm' || entry.isFile) ? path : undefined;
+    if ((kind === 'write' || kind === 'mkdir') && fs.lstatSync(dirname(path)).isDirectory)
+      return path;
+  } catch {
+    // An inconclusive probe keeps full discovery.
+  }
+}
+
 /** Discover current claims from known live projects plus markers in affected scopes. */
 export function discoverPackageMutationTransitions(
   fs: FsSync,
@@ -389,6 +406,13 @@ export function discoverPackageMutationTransitions(
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
+  }
+  const only = requested.length === 1 && requested[0];
+  const path = only && plainPath(fs, only, intents[0]);
+  if (path) {
+    for (const root of candidateRoots) {
+      if (packageMutationImpactForPath(path, root) === 'none') candidateRoots.delete(root);
+    }
   }
   const physicalRoots = physicalStampRoots(fs, candidateRoots);
   const invalidRoots = new Set<string>();

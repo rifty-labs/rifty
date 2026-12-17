@@ -273,10 +273,24 @@ describe('owner-resident SCM reaction reach', () => {
 });
 
 // SCM truth: after each sequence the automatic answer equals an explicit refresh.
-// (A `.gitignore` that is a link: Git ≥ 2.32 never follows it, isomorphic-git does —
-// backlog shell/git-gitignore-link-followed; no row here.)
 describe('owner-resident SCM reaction reach: sequences across the memo', () => {
   const NM = `${ROOT}/node_modules/pkg`;
+  it('a linked .gitignore cannot hide writes or import rules from outside the repo', async () => {
+    const s = await session();
+    s.write(`${PRIVATE}/rules`, 'visible.js\n');
+    s.links.symlinkSync(`${PRIVATE}/rules`, `${ROOT}/src/.gitignore`);
+    s.write(`${ROOT}/src/visible.js`, 'x');
+    await s.automaticIsTruth();
+    expect(s.lastAutomatic()).toMatchObject({
+      snapshot: {
+        changes: expect.arrayContaining([expect.objectContaining({ path: '/src/visible.js' })]),
+      },
+    });
+    s.write(`${PRIVATE}/rules`, '');
+    await s.automaticIsTruth();
+    await s.close();
+  });
+
   it('.git/info/exclude ignores, then stops ignoring', async () => {
     const s = await session();
     s.write(`${ROOT}/.gitignore`, 'dist\n');
@@ -381,7 +395,7 @@ describe('owner-resident SCM reaction reach: sequences across the memo', () => {
     await s.automaticIsTruth();
     s.write(`${PRIVATE}/gitdir/info/exclude`, 'scratch.txt\n');
     await s.automaticIsTruth();
-    // statusMatrix may ignore external info/exclude. Both layouts read the external HEAD.
+    expect((await s.git.status()).map((entry) => entry.filepath)).not.toContain('scratch.txt');
     s.write(`${PRIVATE}/gitdir/refs/heads/switched`, `${head}\n`);
     s.write(`${PRIVATE}/gitdir/HEAD`, 'ref: refs/heads/switched\n');
     await s.quiesce();

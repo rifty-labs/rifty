@@ -1,0 +1,1 @@
+- The Git panel shows files previously hidden by a symlinked `.gitignore` and honors excludes in a separate Git directory.
