@@ -189,6 +189,21 @@ it('[fault: quota-perm-fail][fault: provenance-lie] show surfaces the exact tree
   expect(await rejectedValue(g.show(tree))).toBe(failure);
 });
 
+it('[fault: provenance-lie] a pointer read for excludes preserves a frozen storage failure', async () => {
+  const { vfs, fs, g } = await seededRepo();
+  syncOf(vfs).renameSync('/r/.git', '/metadata');
+  await vfs.writeFile('/r/.git', 'gitdir: ../metadata\n');
+  await vfs.writeFile('/r/other', 'x');
+  const failure = Object.freeze(new VfsError('EIO', '/r/.git', 'unreadable pointer'));
+  const read = fs.promises.readFile.bind(fs.promises);
+  let reads = 0;
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+    if (path === failure.path && ++reads === 2) throw failure;
+    return read(path, opts);
+  });
+  await expect(g.status()).rejects.toBe(failure);
+});
+
 it('[fault: quota-perm-fail] status preserves a read error in a separate Git directory', async () => {
   const { vfs, fs, g } = await seededRepo();
   syncOf(vfs).renameSync('/r/.git', '/metadata');

@@ -76,3 +76,77 @@ it.each(['relative', 'absolute'])(
     await compare();
   },
 );
+
+it.each(['file', 'link', 'absent'])(
+  'external excludes stay at root scope with root .gitignore %s',
+  async (kind) => {
+    const { disk, cwd, git, g, write, compare } = await pair();
+    disk.mkdirSync('/r/.git/info', { recursive: true });
+    write('.git/info/exclude', '/hidden\n*.txt');
+    renameSync(join(cwd, '.git'), join(cwd, '../meta'));
+    disk.renameSync('/r/.git', '/meta');
+    write('.git', 'gitdir: ../meta\n');
+    mkdirSync(join(cwd, 'src'));
+    disk.mkdirSync('/r/src', {});
+    if (kind === 'file') write('.gitignore', '!src/a.txt\n');
+    if (kind === 'link') {
+      write('../rules', '!src/a.txt\n');
+      symlinkSync('../rules', join(cwd, '.gitignore'));
+      disk.symlinkSync('../rules', '/r/.gitignore');
+    }
+    write('src/.gitignore', '!b.txt\n');
+    for (const path of ['hidden', 'src/hidden', 'src/a.txt', 'src/b.txt', 'src/c.txt'])
+      write(path, 'x');
+    await compare();
+    git('add', '.');
+    await g.add('.');
+    await compare();
+  },
+);
+
+it.each(['relative', 'absolute', 'trailing space'])(
+  'the %s gitdir pointer selects one physical directory for index and rules',
+  async (kind) => {
+    const { disk, cwd, git, g, write, compare } = await pair();
+    write('base', 'x');
+    git('add', 'base');
+    await g.add('base');
+    disk.mkdirSync('/r/.git/info', { recursive: true });
+    write('.git/info/exclude', 'hidden\n');
+    const home = join(cwd, '..');
+    const space = kind === 'trailing space';
+    const actual = space ? '/meta ' : '/real/meta';
+    for (const path of ['/real/d', '/meta/info']) {
+      mkdirSync(home + path, { recursive: true });
+      disk.mkdirSync(path, { recursive: true });
+    }
+    write('../meta/info/exclude', 'visible\n');
+    symlinkSync('real/d', join(home, 'hop'));
+    disk.symlinkSync('real/d', '/hop');
+    renameSync(join(cwd, '.git'), home + actual);
+    disk.renameSync('/r/.git', actual);
+    const pointer = (root: string) =>
+      `gitdir: ${kind === 'absolute' ? root : '..'}${space ? actual : '/hop/../meta'}\r\n`;
+    writeFileSync(join(cwd, '.git'), pointer(home));
+    disk.writeFileSync('/r/.git', new TextEncoder().encode(pointer('')));
+    write('hidden', 'x');
+    write('visible', 'y');
+    await compare();
+    git('add', '.');
+    await g.add('.');
+    await compare();
+  },
+);
+
+it('an empty gitdir pointer cannot import worktree info/exclude', async () => {
+  const { disk, cwd, git, g, write } = await pair();
+  renameSync(join(cwd, '.git'), join(cwd, '../meta'));
+  disk.renameSync('/r/.git', '/meta');
+  write('.git', 'gitdir: \n');
+  mkdirSync(join(cwd, 'info'));
+  disk.mkdirSync('/r/info', {});
+  write('info/exclude', 'visible\n');
+  write('visible', 'x');
+  expect(() => git('status', '--porcelain=v1')).toThrow();
+  await expect(g.status()).rejects.toMatchObject({ code: 'EINVAL' });
+});
