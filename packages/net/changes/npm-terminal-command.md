@@ -1,0 +1,1 @@
+- Expose the HTTP loopback classifier for SDK registry validation.

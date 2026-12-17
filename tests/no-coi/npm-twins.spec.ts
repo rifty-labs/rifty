@@ -1,3 +1,4 @@
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import { withRegistry } from '../browser-unit/fixtures/npm-express/oracle.ts';
 import { setup } from '../browser-unit/fixtures/npm-express/scenario.ts';
@@ -361,4 +362,82 @@ test('an SDK eval child requests only the twin it resolves, and only at use', as
       }
     },
   );
+});
+
+test('original npm script sh enforces allowedCommands and its Node child loads a cold Rollup twin', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'Chromium transport');
+  const image = buildNpmImage();
+  const origin = new URL(registryUpstream({})).origin;
+  const bodies = await archives(origin);
+  const hits: string[] = [];
+  await page.goto('/no-coi-harness.html');
+  await page.context().route('**/npm.bin', (r) => r.fulfill({ body: image }));
+  await page.context().route('**/npm-registry/**', async (route) => {
+    const path = decodeURIComponent(
+      new URL(route.request().url()).pathname.slice('/npm-registry'.length),
+    );
+    const body = bodies.get(path);
+    if (path.includes('wasm')) hits.push(path);
+    await route.fulfill(
+      body
+        ? {
+            body,
+            contentType: path.endsWith('.tgz') ? 'application/octet-stream' : 'application/json',
+          }
+        : { status: 404 },
+    );
+  });
+  const result = await page.evaluate(
+    async ({ root, origin }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const s = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        toolchain: {
+          npmImageUrl: '/npm.bin',
+          registryOrigin: origin,
+          registryUrl: '/npm-registry',
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await s.fs.writeFile(
+          '/ss/package.json',
+          JSON.stringify({ name: 'root', private: true, scripts: { build: 'node app/build.cjs' } }),
+        );
+        await s.fs.writeFile('/ss/app/package.json', '{"name":"app","private":true}');
+        await s.fs.writeFile(
+          '/ss/app/build.cjs',
+          `
+const fs=require('node:fs');
+const api=require('rollup/parseAst');
+const binding=require.resolve('./node_modules/rollup/dist/native.js');
+if(!binding.startsWith('/.rifty-twins+'))throw Error(binding);
+console.log(process.env.npm_lifecycle_event,api.parseAst('export const x=1').body[0].type);
+for(const path of [binding,'/usr/local/bin/npm']){
+ try{fs.writeFileSync(path,'overwrite');throw Error('mutable '+path)}catch(error){if(error.code!=='EROFS')throw error}
+}`,
+        );
+        const project = s.project({ root: '/ss', allowedCommands: ['npm', 'node'] });
+        const install = await project.run('npm install --prefix app rollup@4.63.1').completion;
+        if (install.exitCode !== 0) throw Error(JSON.stringify(install));
+        const denied = await s
+          .project({ root: '/ss', allowedCommands: ['npm'] })
+          .run('npm run build').completion;
+        const build = await project.run('npm run build').completion;
+        return { denied, build };
+      } finally {
+        s.dispose();
+      }
+    },
+    { root: process.cwd(), origin },
+  );
+  expect(result.denied.exitCode).toBe(1);
+  expect(result.denied.stderr).toContain('Command is prohibited: node');
+  expect(result.build.exitCode, result.build.stderr).toBe(0);
+  expect(result.build.stdout).toContain('build ExportNamedDeclaration');
+  expect(hits).toEqual(['/@rollup/wasm-node', '/@rollup/wasm-node/-/wasm-node-4.63.1.tgz']);
 });
