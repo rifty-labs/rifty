@@ -399,6 +399,9 @@ test('project root `/`: project files plus mounts; a project `tmp` collides loud
     publicProjectRoot: '/',
   });
   try {
+    const warm = await execLine(page, 'echo private > /tmp/first && cat /tmp/first');
+    expect(warm.exit, warm.out).toBe(0);
+    expect(lines(warm.out)).toContain('private');
     await writeOwnerFile(page, '/scratch/tmp/own.txt', 'project tmp');
     for (const line of ['ls /tmp', 'ls /']) {
       const collided = await execLine(page, line);
