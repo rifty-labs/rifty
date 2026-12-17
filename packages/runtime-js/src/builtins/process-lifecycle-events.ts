@@ -638,7 +638,7 @@ interface UndispatchedRethrowSlot {
   pending: { readonly error: unknown } | null;
 }
 
-function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
+export function undispatchedRethrowSlot(): UndispatchedRethrowSlot {
   const realm = globalThis as typeof globalThis & {
     [UNDISPATCHED_RETHROW]?: UndispatchedRethrowSlot;
   };

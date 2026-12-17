@@ -319,10 +319,25 @@ await project.fs.rm('src/message.txt');
 `project` is immutable configuration. Each run gets fresh Shell cwd/env: the
 given `env` exactly, or without one the login env (`HOME=/home/rifty`,
 `USER=rifty`, `SHELL=/bin/sh`, `PATH=/usr/local/bin:/usr/bin:/bin`); cd
-changes subsequent segments of that call. Files persist. Every `node` shares the
-Worker's one JS realm: globals, builtin-module patches and state, intrinsics and
-`process` properties an earlier run left persist, and rifty's `__rifty` /
-`__riftyImport` globals are visible (compat process.md, "Shared realm across
+changes subsequent segments of that call. Files persist. Each `node` and
+`runBin` gets fresh stdout and stderr and restores own `process` properties
+on exit. Project commands get fresh stdin. In a retained Worker, `runBin`
+keeps the host stream fed by `runtime.writeStdin`. Replacing `process.stdin`
+lasts one invocation. Ending or destroying that stream affects later bins.
+
+A property that cannot
+be restored or a new or changed non-configurable global replaces the Worker
+after a successful flush. For example, loading `graceful-fs` directly or via
+ExcelJS installs a non-configurable queue. Subscribers to `sandbox.runtime.on`
+see `exit` with reason `reset`, then `ready`, before `project.run` completes
+with `worker: 'replaced'`. The exit code, output and flushed files stand.
+Processes in one shell line still share the realm. If a flush fails or
+`runBin` throws before flushing, the live Worker keeps unsaved files and
+any locked changes until a command or `runBin` flushes successfully. The
+existing retirement rules for lost process identity and Error stack slots
+still apply (ADR-0601, ADR-0581).
+Configurable globals, builtin patches, intrinsics and nested state can persist
+across commands. Rifty's `__rifty` / `__riftyImport` globals are visible (compat process.md, "Shared realm across
 no-COI `node` invocations"). Relative file paths,
 cwd and readonly paths resolve from root; absolute paths retain their VFS
 meaning. Root is a path origin, not a filesystem jail. Optional allowedCommands

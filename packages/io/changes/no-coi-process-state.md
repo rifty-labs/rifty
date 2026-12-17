@@ -1,0 +1,1 @@
+- Draining invocation listeners on a frozen process preserves the program’s exit status.

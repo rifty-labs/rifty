@@ -73,6 +73,8 @@ const SPEC = {
   '@riftydev/vfs': {
     dir: 'packages/vfs',
     sideEffects: false,
+    // The SDK page's eager graph: it must not name an entry that links the backends.
+    addExports: { './internal/pure': './src/pure.ts' },
     keywords: ['vfs', 'opfs', 'filesystem'],
   },
   '@riftydev/kernel': {
