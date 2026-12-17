@@ -55,6 +55,8 @@
       "packages/io/src/streams/node/generated/**",
       "packages/isolate-guest/src/guest/node-blob/generated/**",
       "packages/isolate-guest/src/guest/structured-clone/generated/**",
+      "tools/publishing/node-perf/vendor/**",
+      "packages/runtime-js/src/builtins/perf/generated/**",
       "tools/publishing/node-events/vendor/**",
       "packages/io/src/events/generated/**",
       "tools/publishing/node-primordials/vendor/**",

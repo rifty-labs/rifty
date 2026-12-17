@@ -57,23 +57,17 @@ export function applyEdits(source: string, edits: readonly Edit[]): string {
 }
 
 // Both compilers close over the child's own aliases outside the guest body.
-export const CHILD_GLOBALS = '{process,globalThis,global}';
+export const CHILD_GLOBALS =
+  '{process,globalThis,global,performance,Performance,PerformanceEntry,PerformanceMark,PerformanceMeasure,PerformanceObserver,PerformanceObserverEntryList,PerformanceResourceTiming}';
 
 export function cjsHelperNames(
   source: string,
   child: boolean,
 ): [string, string, string, ...string[]] {
-  let dynamic = uniqueHelperName(source, '__riftyDynamicImport');
-  let key = uniqueHelperName(source, '__riftyGlobalKey');
-  // CJS line-one offsets are keyed by filename. Fit the extra parameter within
-  // the original prefix and keep the rewritten Function identifier eight columns.
-  if (child) {
-    const width = dynamic.length + key.length - CHILD_GLOBALS.length - 1;
-    dynamic = sameLengthHelperName(source, Math.floor(width / 2));
-    key = sameLengthHelperName(source, width - dynamic.length, new Set([dynamic]));
-  }
+  const dynamic = uniqueHelperName(source, '__riftyDynamicImport');
+  const key = uniqueHelperName(source, '__riftyGlobalKey');
   const routed = sameLengthHelperName(source, 'Function'.length, new Set([dynamic, key]));
-  const names: [string, string, string, ...string[]] = [dynamic, routed, key, 'Function'];
-  if (child) names.push(CHILD_GLOBALS);
-  return names;
+  // Line-one offsets are keyed by filename. Keep both wrappers the same width.
+  const scope = child ? `,${CHILD_GLOBALS}` : ' '.repeat(CHILD_GLOBALS.length + 1);
+  return [dynamic, routed, key, `Function${scope}`];
 }

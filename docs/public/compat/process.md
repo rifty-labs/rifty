@@ -12,6 +12,10 @@ never drain-reaped (kept alive by its own ports). Backing tests:
 
 | Feature | Status | Notes |
 |---|---|---|
+| `performance.markResourceTiming`, `PerformanceResourceTiming`, `getEntries*`, `clearResourceTimings`, `setResourceTimingBufferSize` | ✅ | One timeline per guest, shared with `node:perf_hooks`. Host requests stay out. |
+| `PerformanceObserver` | ⚠️ | Resource, mark and measure entries. Native observation types throw `NotImplementedError('perf_hooks.PerformanceObserver.observe')`. |
+| `resourcetimingbufferfull` | ⚠️ | Host EventTarget dispatch. Synthetic events have `isTrusted === false`. |
+| `performance.nodeTiming`, `eventLoopUtilization`, `timerify`, `monitorEventLoopDelay` | ❌ | Missing engine readings and function timing throw. `performance.toJSON()` retains the host's time origin only. |
 | `process.emitWarning()` / `'warning'` | ✅ | String/Error overloads, type/code/detail validation, nextTick delivery, default stderr, `NODE_NO_WARNINGS` and deprecation/trace properties. Lowercase Request `patch` warns once; live-Node browser differential cases. ADR-0541. |
 | Warning-file redirection | ❌ | `NODE_REDIRECT_WARNINGS` reaches `NotImplementedError('process.emitWarning.redirect')` in the default sink; application-owned warning listeners still work. `backlog/runtime-js/process-module-loader-surface`. |
 | `WebAssembly.Memory` in no-COI toolchain | ✅ | Native constructor, namespace identity, descriptor evaluation and grow behavior; shared allocation may succeed without COI (ADR-0470). This does not provide threads. |

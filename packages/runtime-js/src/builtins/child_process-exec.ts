@@ -34,6 +34,7 @@ import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import osModule, { childOsModule } from './os.ts';
+import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
   attachNodeProcessBootstrapIdentity,
   sameRealmCallbacks,
@@ -529,8 +530,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
       return bound;
     };
+    const perf = createPerfHooks(localSetImmediate, childProcess);
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
+        ['node:perf_hooks', perf.builtin],
         ['node:stream', stream],
         ['node:stream/promises', stream.promises],
         ['node:fs', fs],
@@ -589,6 +592,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       };
     }
     const childGlobal = Object.create(globalThis) as Record<PropertyKey, unknown>;
+    publishPerformance(childGlobal, perf.globals);
     Object.defineProperties(childGlobal, {
       process: {
         value: childProcess,
@@ -626,9 +630,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     ) as (...args: unknown[]) => unknown;
     const createChildFunction = new Function(
       'console',
+      `{${Object.keys(perf.globals).join(',')}}`,
       `return (${Function.prototype.toString.call(validatedFunction)});`,
-    ) as (console: Console) => (...args: unknown[]) => unknown;
-    const fn = createChildFunction(childConsole);
+    ) as (console: Console, perf: object) => (...args: unknown[]) => unknown;
+    const fn = createChildFunction(childConsole, perf.globals);
     let result: unknown;
     invokeGuest(() => {
       result = fn(

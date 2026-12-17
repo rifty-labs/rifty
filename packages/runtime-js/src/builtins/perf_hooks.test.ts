@@ -1,12 +1,3 @@
-/**
- * Unit tests for the `node:perf_hooks` stub. Mirrors ADR-0010's
- * "import-time OK, use-time loud" pattern: tools like Vite construct a
- * `PerformanceObserver` defensively at module-load time to track compile
- * timings, so the constructor must not throw. The *actual observation* is
- * the unimplemented feature — `observe(...)` must throw `NotImplementedError`
- * so any code that genuinely depends on the observation channel fails loudly
- * (CLAUDE.md "no silent stubs").
- */
 import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
 import perfHooks from './perf_hooks.ts';
@@ -16,10 +7,18 @@ describe('perf_hooks.PerformanceObserver', () => {
     expect(() => new perfHooks.PerformanceObserver(() => {})).not.toThrow();
   });
 
-  it('observe() throws NotImplementedError with the documented feature key', () => {
+  it('delivers measures through the same observer as resources', () => {
     const obs = new perfHooks.PerformanceObserver(() => {});
-    expect(() => obs.observe({ entryTypes: ['measure'] })).toThrow(NotImplementedError);
-    expect(() => obs.observe({ entryTypes: ['measure'] })).toThrow(
+    obs.observe({ entryTypes: ['measure', 'resource'] });
+    const measure = perfHooks.performance.measure('example');
+    expect(obs.takeRecords()).toEqual([measure]);
+    obs.disconnect();
+  });
+
+  it('native observer types still throw with the documented feature key', () => {
+    const obs = new perfHooks.PerformanceObserver(() => {});
+    expect(() => obs.observe({ entryTypes: ['gc'] })).toThrow(NotImplementedError);
+    expect(() => obs.observe({ entryTypes: ['gc'] })).toThrow(
       /perf_hooks\.PerformanceObserver\.observe/,
     );
   });

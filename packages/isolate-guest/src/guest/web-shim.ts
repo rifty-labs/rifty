@@ -497,17 +497,7 @@ const performance: Record<string, unknown> = {
   timeOrigin: bridge.timeOrigin,
   toJSON: () => ({ timeOrigin: bridge.timeOrigin }),
 };
-for (const member of [
-  'mark',
-  'measure',
-  'getEntries',
-  'getEntriesByName',
-  'getEntriesByType',
-  'clearMarks',
-  'clearMeasures',
-  'eventLoopUtilization',
-  'timerify',
-]) {
+for (const member of ['eventLoopUtilization', 'timerify']) {
   performance[member] = loud(`performance.${member}`);
 }
 define('performance', performance);
@@ -592,13 +582,6 @@ export const CEILING_GLOBALS = [
   'Crypto',
   'CryptoKey',
   'SubtleCrypto',
-  'Performance',
-  'PerformanceEntry',
-  'PerformanceMark',
-  'PerformanceMeasure',
-  'PerformanceObserver',
-  'PerformanceObserverEntryList',
-  'PerformanceResourceTiming',
 ] as const;
 
 /** A promise-returning ceiling: rejects with the gap, as Node's async APIs reject. */

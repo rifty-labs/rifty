@@ -84,6 +84,8 @@
     "node-blob:generate": "node tools/publishing/generate-node-blob.mjs --write",
     "check:node-blob-drift": "node tools/publishing/generate-node-blob.mjs --check",
     "check:node-streams-drift": "node tools/publishing/generate-node-streams.mjs --check",
+    "node-perf:generate": "node tools/publishing/generate-node-perf.mjs --write",
+    "check:node-perf-drift": "node tools/publishing/generate-node-perf.mjs --check",
     "node-events:generate": "node tools/publishing/generate-node-events.mjs --write",
     "check:node-events-drift": "node tools/publishing/generate-node-events.mjs --check",
     "node-primordials:generate": "node tools/publishing/generate-node-primordials.mjs --write",
