@@ -26,6 +26,8 @@ export type FetchHost = Pick<
   | 'Response'
   | 'DecompressionStream'
 > & {
+  readonly digest: SubtleCrypto['digest'];
+  readonly blobStream: Blob['stream'];
   readonly settle: Pick<PromiseConstructor, 'race' | 'all' | 'allSettled'>;
 };
 
