@@ -47,9 +47,15 @@ interface PackageScope {
 export interface TwinSubstitutionHook {
   matches(path: string, name: string | undefined): boolean;
   redirect(realPath: string, owner: PackageScope | null, bytes: Uint8Array): string | undefined;
-  owns(scope: PackageScope): boolean;
-  clearCaches(): void;
+  owns?(scope: PackageScope): boolean;
+  clearCaches?(): void;
 }
+
+/**
+ * A loader's hook, made over its resolver's view. The caller builds it with
+ * {@link createTwinSubstitutionHook}: a loader without twins carries neither the hook nor `semver`.
+ */
+export type TwinSubstitution = (vfs: FsSync) => TwinSubstitutionHook;
 
 const utf8 = new TextDecoder();
 

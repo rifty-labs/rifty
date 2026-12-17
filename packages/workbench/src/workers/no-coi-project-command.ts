@@ -38,10 +38,7 @@ import { resolveNodeEntry } from './node-entry-resolve.ts';
 interface CommandHooks {
   readonly externalNpm?: boolean;
   cancelTwins?(): Promise<void>;
-  prepareTwins?(
-    cwd: string,
-    entry?: string,
-  ): Promise<NonNullable<RunNodeEntryOptions['twinSubstitution']>>;
+  prepareTwins?(cwd: string, entry?: string): Promise<RunNodeEntryOptions['twinSubstitution']>;
   readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;

@@ -20,6 +20,7 @@ import type { CjsRequire } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { createModuleLoader } from './loader.ts';
 import { createResolver } from './resolver.ts';
+import { createTwinSubstitutionHook } from './twin-substitution.ts';
 
 /**
  * Wrap a `MemoryFsSync` and count `readFileBytesSync` + `statSyncOrNull` calls
@@ -692,19 +693,20 @@ describe('CJS require cache hit skips re-reading bytes and first-load double rea
     const redirects: string[] = [];
     const loader = createModuleLoader(fs, {
       cwd: '/app',
-      twinSubstitution: {
-        matches: (path, name) => name === 'app' && path.endsWith('/native.js'),
-        catalogue: [
-          {
-            packageName: 'app',
-            admittedRange: '^1',
-            redirects: { 'native.js': 'entry.js' },
-            twin: { packageName: 'twin', version: 'same-as-trigger' },
-          },
-        ],
-        ensureTwin: () => '/twin',
-        onRedirect: ({ from }) => redirects.push(from),
-      },
+      twinSubstitution: (view) =>
+        createTwinSubstitutionHook(view, {
+          matches: (path, name) => name === 'app' && path.endsWith('/native.js'),
+          catalogue: [
+            {
+              packageName: 'app',
+              admittedRange: '^1',
+              redirects: { 'native.js': 'entry.js' },
+              twin: { packageName: 'twin', version: 'same-as-trigger' },
+            },
+          ],
+          ensureTwin: () => '/twin',
+          onRedirect: ({ from }) => redirects.push(from),
+        }),
     });
     for (let i = 0; i < 2; i++) {
       expect(loader.require('./plain.js')).toBe(1);
@@ -748,19 +750,20 @@ describe('CJS require cache hit skips re-reading bytes and first-load double rea
     const redirects: string[] = [];
     const loader = createModuleLoader(fs, {
       cwd: '/app',
-      twinSubstitution: {
-        catalogue: ['one', 'two'].map((packageName) => ({
-          packageName,
-          admittedRange: '^1',
-          redirects: { 'index.js': 'index.js' },
-          twin: {
-            packageName: packageName === 'one' ? 'two' : 'three',
-            version: 'same-as-trigger',
-          },
-        })),
-        ensureTwin: (name) => `/app/node_modules/${name}`,
-        onRedirect: ({ packageName }) => redirects.push(packageName),
-      },
+      twinSubstitution: (view) =>
+        createTwinSubstitutionHook(view, {
+          catalogue: ['one', 'two'].map((packageName) => ({
+            packageName,
+            admittedRange: '^1',
+            redirects: { 'index.js': 'index.js' },
+            twin: {
+              packageName: packageName === 'one' ? 'two' : 'three',
+              version: 'same-as-trigger',
+            },
+          })),
+          ensureTwin: (name) => `/app/node_modules/${name}`,
+          onRedirect: ({ packageName }) => redirects.push(packageName),
+        }),
     });
     expect(loader.require('one')).toBe('three');
     expect(loader.require('one')).toBe('three');

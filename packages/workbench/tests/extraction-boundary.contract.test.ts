@@ -390,8 +390,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 187 → 188 (ADR-0612): workers/npm-image.ts, loaded by the opted-in no-COI owner.
     // 188 → 189 (ADR-0615): glue/sqlite-owner.ts owns SQLite handles across Workers.
     // 189 → 190 (ADR-0615): glue/sqlite-files.ts maps SQLite paths to the owner.
-    // 190 → 191 (ADR-0614): workers/no-coi-twin-rules.ts defers shadow-registry until Node launch.
-    expect(packageProductionFiles).toHaveLength(191);
+    // 190 → 191: workers/no-coi-install-claims.ts, what only an install fetches.
+    // 191 → 193 (ADR-0614): no-COI twin preparation in the owner and rules shared with children.
+    expect(packageProductionFiles).toHaveLength(193);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

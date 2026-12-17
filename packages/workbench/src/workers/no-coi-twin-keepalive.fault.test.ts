@@ -7,12 +7,9 @@ import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { activeRefs } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
-import {
-  captureTwinHost,
-  childTwinHandler,
-  createTwinPreparation,
-} from './no-coi-install-context.ts';
+import { captureTwinHost } from './no-coi-install-context.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { childTwinHandler, createTwinPreparation } from './no-coi-twin-preparation.ts';
 import { invocationTwins } from './no-coi-twin-rules.ts';
 
 it('a child archive arriving at parent exit cannot hold the guest loop or lose exit 7', async () => {

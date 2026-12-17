@@ -7,14 +7,15 @@ import { activeRefs } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync, linkView, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
-import {
-  captureTwinHost,
-  childTwinHandler,
-  createTwinPreparation,
-} from './no-coi-install-context.ts';
+import { captureTwinHost } from './no-coi-install-context.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
-import { createTwinLookup, invocationTwins } from './no-coi-twin-rules.ts';
+import {
+  childTwinHandler,
+  createTwinLookup,
+  createTwinPreparation,
+} from './no-coi-twin-preparation.ts';
+import { invocationTwins, twinOptions } from './no-coi-twin-rules.ts';
 
 class ObservedFs extends MemoryFsSync {
   stats: string[] = [];
@@ -110,7 +111,7 @@ it('defers registry refusal to the exact entry, preserves the installed shim and
     () => undefined,
   );
   const loader = async (cwd: string) =>
-    createModuleLoader(fs, { cwd, twinSubstitution: invocationTwins(await prepare(cwd)) });
+    createModuleLoader(fs, { cwd, twinSubstitution: await invocationTwins(await prepare(cwd)) });
   const active = await loader('/app');
   expect(active.require(`${root}/nested/dist/native.js`)).toBe(42);
   expect(() => active.require(script)).toThrow(
@@ -165,7 +166,7 @@ it('only a fresh child load, consumption or a changed lock retries delivery', as
     const saved = await prepare('/app');
     await prepare('/app');
     expect(attempts).toBe(3);
-    expect(() => invocationTwins(saved).ensureTwin('@rollup/wasm-node', child.version)).toThrow(
+    expect(() => twinOptions(saved).ensureTwin('@rollup/wasm-node', child.version)).toThrow(
       /Run the command again/,
     );
     await prepare('/app');
@@ -242,7 +243,7 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
   const loader = async () =>
     createModuleLoader(fs, {
       cwd: '/app',
-      twinSubstitution: invocationTwins(await prepare('/app')),
+      twinSubstitution: await invocationTwins(await prepare('/app')),
     });
   const original = Object.getOwnPropertyDescriptor(globalThis, 'process');
   try {
@@ -272,7 +273,7 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
     let asks = 0;
     const child = createModuleLoader(fs, {
       cwd: '/app',
-      twinSubstitution: invocationTwins(() => {
+      twinSubstitution: await invocationTwins(() => {
         asks++;
         return delivered;
       }),
@@ -460,7 +461,7 @@ it('an ordinary main still costs two main stats and one source read plus failed 
   );
   const loader = createModuleLoader(fs, {
     cwd: '/ss',
-    twinSubstitution: invocationTwins(await prepare('/ss', file)),
+    twinSubstitution: await invocationTwins(await prepare('/ss', file)),
   });
   expect(loader.resolver.resolve(file, { fromFile: file, esm: true }).id).toBe(file);
   expect(stats.filter((path) => path === file)).toEqual([file, file]);

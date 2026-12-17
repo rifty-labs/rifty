@@ -22,7 +22,7 @@ import {
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
-import type { TwinSubstitutionOptions } from '../module-loader/twin-substitution.ts';
+import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { installConsole } from '../repl/console.ts';
 import { installNodeRuntime } from './install-process.ts';
 import {
@@ -58,7 +58,7 @@ export function installNoCoiChildWorker(
     call: KernelSyncApi['call'],
     cwd: string,
     entry?: string,
-  ) => Promise<TwinSubstitutionOptions>,
+  ) => Promise<TwinSubstitution>,
 ): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {

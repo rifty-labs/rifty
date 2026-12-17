@@ -1,0 +1,1 @@
+- No-COI: the install stamp authority is fetched by an install, no longer before ready; the `npm` command's code by the first command, no longer by `toolchain.install`.

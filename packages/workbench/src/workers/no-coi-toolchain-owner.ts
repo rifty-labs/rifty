@@ -50,12 +50,7 @@ import { dirname, syncMirror } from '@riftydev/vfs';
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
-import {
-  captureTwinHost,
-  childTwinHandler,
-  createNoCoiInstallContext,
-  createTwinPreparation,
-} from './no-coi-install-context.ts';
+import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import {
   type ToolchainRecoveryState,
@@ -63,6 +58,7 @@ import {
   applyRecoveryLinksAndModes,
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
+import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -76,16 +72,22 @@ installNoCoiChildFsOwner(
   () => activeCommand?.allowedCommands,
 );
 const twinHost = captureTwinHost();
-let prepare: ReturnType<typeof createTwinPreparation>;
-async function prepareTwins(cwd: string, entry?: string) {
-  const ready = await prepare(cwd, entry);
-  const { invocationTwins } = await import('./no-coi-twin-rules.ts');
-  return invocationTwins(ready);
+let twins: ReturnType<typeof createTwinPreparation> | undefined;
+async function ownerTwins() {
+  if (twins) return twins;
+  const { createTwinPreparation } = await import('./no-coi-twin-preparation.ts');
+  twins ??= createTwinPreparation(
+    syncMirror(),
+    installContext.fs,
+    () => installContext.fs.flush(),
+    () => httpRegistry,
+    twinHost,
+  );
+  return twins;
 }
 
-getKernelDispatcher().register(
-  'twin.prepare',
-  childTwinHandler((...args) => prepare(...args), twinHost),
+getKernelDispatcher().register('twin.prepare', async (request, caller) =>
+  (twins ?? (await ownerTwins())).child(request, caller),
 );
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
@@ -117,13 +119,6 @@ setRuntimeWorkerFsComposition(() => {
   installContext = createNoCoiInstallContext();
   projectContext = createNoCoiProjectFs(installContext.fs);
   setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
-  prepare = createTwinPreparation(
-    syncMirror(),
-    installContext.fs,
-    () => installContext.fs.flush(),
-    () => httpRegistry,
-    twinHost,
-  );
 });
 
 // One link view for the lifetime of an opted-in sandbox, including before first mount.
@@ -163,7 +158,11 @@ async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
   npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
 ) {
-  const { installToolchainPackages } = await import('./no-coi-toolchain-install.ts');
+  // One wait for both, before the first write: a chunk that fails to load leaves nothing behind.
+  const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
+    import('./no-coi-toolchain-install.ts'),
+    installContext.installClaims(),
+  ]);
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
@@ -186,15 +185,15 @@ async function installManifest(
   for (const root of ancestors) {
     const prior = await readInstallStamp(new SyncMirrorVfs(), root);
     if (prior === null) continue;
-    const ancestorClaim = await installContext.stamps.demote({ root, slug: prior.slug }, { flush });
-    await installContext.stamps.prepareTreeMutation(ancestorClaim);
+    const ancestorClaim = await stamps.demote({ root, slug: prior.slug }, { flush });
+    await stamps.prepareTreeMutation(ancestorClaim);
   }
-  const claim = await installContext.stamps.demote(identity, { flush });
-  await installContext.stamps.prepareTreeMutation(claim);
-  const result = await installToolchainPackages(input, installContext.installerVfs, npm);
+  const claim = await stamps.demote(identity, { flush });
+  await stamps.prepareTreeMutation(claim);
+  const result = await installToolchainPackages(input, installerVfs, npm);
   if (result.packageJsonText !== undefined) identity.packageJsonText = result.packageJsonText;
   await flushMirror();
-  const promotion = await installContext.stamps.promote(identity, {
+  const promotion = await stamps.promote(identity, {
     epoch: claim.epoch,
     packages: result.packages,
     flush,
@@ -244,7 +243,7 @@ async function runInstalledBin(
 ): Promise<ToolchainResultValue> {
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   await prepareSavedToolchain(input.cwd);
-  const twinSubstitution = await prepareTwins(input.cwd, input.binPath);
+  const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
   let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
   let exitCode = 0;
@@ -284,7 +283,7 @@ async function runInstalledBin(
   } finally {
     try {
       invocation?.end();
-      await prepare.cancel();
+      await twins?.cancel();
     } finally {
       const restored = restoreIdentity();
       // Only a lost ADR-0601 identity discards a failed run's live mirror.
@@ -326,7 +325,7 @@ async function startInstalledBin(
       cwd: input.cwd,
       args: input.args,
       requestedPort: input.port,
-      twinSubstitution: await prepareTwins(input.cwd, input.binPath),
+      twinSubstitution: await (await ownerTwins()).launch(input.cwd, input.binPath),
     });
     residentPort = started.port;
     serveCrossRealmPreview(started.port, (request) => dispatchToPort(started.port, request));
@@ -439,8 +438,11 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         fs: projectFs(),
         externalNpm: imageUrl !== undefined,
         retirement,
-        prepareTwins,
-        cancelTwins: prepare.cancel,
+        async prepareTwins(cwd, entry) {
+          const owner = await ownerTwins();
+          if (!controller.signal.aborted) return owner.launch(cwd, entry);
+        },
+        cancelTwins: async () => twins?.cancel(),
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },

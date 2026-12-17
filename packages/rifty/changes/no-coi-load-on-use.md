@@ -1,0 +1,1 @@
+- README: what a failed load of the installer or the project command leaves, and how to retry.
