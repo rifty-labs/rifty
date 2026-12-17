@@ -156,12 +156,10 @@ export class CommandResolver {
     }
   }
 
-  names(cwd: string): readonly string[] {
+  names(cwd: string, path?: string): readonly string[] {
     const names = new Set(this.registered.keys());
     const fs = this.fileSystem();
-    let dir = normalizePath(cwd);
-    for (;;) {
-      const binDir = joinPath(dir, 'node_modules', '.bin');
+    const discover = (binDir: string) => {
       try {
         for (const entry of fs.readdirSync(binDir)) {
           const file =
@@ -174,6 +172,11 @@ export class CommandResolver {
         const code = errorCode(error);
         if (code !== 'ENOENT' && code !== 'ENOTDIR') throw error;
       }
+    };
+    if (path !== undefined) for (const dir of pathDirectories(path, cwd)) discover(dir);
+    let dir = normalizePath(cwd);
+    for (;;) {
+      discover(joinPath(dir, 'node_modules', '.bin'));
       if (dir === '/') return [...names].sort();
       dir = parentPath(dir);
     }

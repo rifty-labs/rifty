@@ -10,6 +10,27 @@ code: [packages/io/src/builtin-registry.ts, packages/io/src/event-emitter.ts, pa
 
 ## Context
 
+**Warm CommonJS require** (PR #869, reproduced on base `cbd0b7bcc`).
+With `dep.cjs` containing `module.exports = 42;`, run `node main.cjs`:
+
+```js
+const first = require('./dep.cjs');
+const iterator = Array.prototype[Symbol.iterator];
+let second;
+try {
+  Array.prototype[Symbol.iterator] = () => { throw Error('guest iterator'); };
+  second = require('./dep.cjs');
+} finally {
+  Array.prototype[Symbol.iterator] = iterator;
+}
+console.log(first, second);
+```
+
+Node v24.16.0 prints `42 42`. Rifty's parity runner (same code, `patchesSharedRealm: true`,
+`dep.cjs` in `setup.files`) throws `Error: guest iterator` on the second require.
+Before the cache lookup, the caller stat reaches `MemoryFsSync.statSyncOrNull` →
+`normalizeAbsolute` → `packages/vfs/src/path.ts:19` (`normalizePath` iterates the split path).
+
 COI (#825, Chromium 148): a guest wrapper of `Atomics.wait` installed in `'exit'` can broadcast from `awaitWorkerTermination` on natural exit of a direct guest leaf, as on explicit exit before #825.
 
 **A silently lost run** (PR #471 review round 2, S3; 2026-11-29, Node v24.16.0, in-process, the
@@ -317,6 +338,19 @@ equal Node run from a timer; `TextEncoder.prototype.encode`, `%TypedArray%.proto
 promise is pending, rifty's loader also reads live intrinsics: `String.prototype.slice/indexOf/charCodeAt`,
 `RegExp.prototype.exec`, `Object.create` (acorn, the CJS lexer), `Map.prototype.get/set`, `Set.prototype.add` (module registry,
 static names), `Promise.prototype.then/finally` (`runNodeEntry`).
+
+ESM job preparation (2026-12-17, #891 review). With `m.mjs` containing `export default 42;`,
+`node entry.mjs` (v24.16.0) prints `42`. Shared-realm `createModuleLoader` over MemoryFsSync
+at both `791a4661d` and `3f772e3bd` throws `prepared getter` in `esm-job.ts:gatherDependencies`.
+`createEsmJob` leaves `prepared` inherited. Entry source:
+
+```js
+Object.defineProperty(Object.prototype, 'prepared', {
+  configurable: true, get() { throw Error('prepared getter'); }
+});
+try { console.log((await import('./m.mjs')).default); }
+finally { delete Object.prototype.prepared; }
+```
 
 Isolate, unit 9-i (2026-12-01): `p1` runs its `fs.ReadStream` there too; 15 rows differ, each loud: the three of io's `Buffer`, and rifty's
 `fs` and store reading `Array.prototype.slice`, `Map.prototype.get/set/delete`, `Math.min`, `Number.isInteger`, `Promise.prototype.then`,

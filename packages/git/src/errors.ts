@@ -33,6 +33,9 @@ export class BranchExistsError extends Error {
   }
 }
 
+/** Selected stash does not exist. */
+export class StashRefusal extends Error {}
+
 /** A restore pathspec matched no known file. */
 export class PathspecError extends Error {
   readonly pathspec: string;

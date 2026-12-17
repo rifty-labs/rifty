@@ -34,11 +34,14 @@ import {
   seedTemplateNodeModulesFiles,
   templateNodeModulesSeedMutationIntents,
 } from '../glue/project-deps.ts';
+import { lstatOrNull } from '../glue/vfs-entries.ts';
 import {
   type ProjectAcquisitionPlan,
   type ProjectSnapshotAdmission,
   normalizeProjectSnapshotApplication,
 } from '../workbench/project-materialization.ts';
+import { guestPrivateRoot } from './guest-layout.ts';
+import { assertFreshSandbox } from './install-claim-guard.ts';
 import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
@@ -112,6 +115,7 @@ function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
 
 export function createOwnerPackageState(options: OwnerPackageStateOptions): OwnerPackageState {
   const registry = options.registry;
+  const originalNpm = !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE;
   if (
     registry === undefined &&
     (options.resolverUrl || options.resolverBundleBaseUrl || options.resolverPin)
@@ -151,7 +155,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   };
 
   const primePrefetch = (config: OwnerPackageConfig): void => {
-    if (registry === undefined) return;
+    if (registry === undefined || originalNpm) return;
     const url = resolverUrl?.();
     const identity = JSON.stringify([
       config.templateId,
@@ -249,6 +253,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       }
     },
     adapter: {
+      originalNpm,
       planSnapshotApplication: (input) => planOwnerSnapshotApplication(options, input),
       snapshotManifestApplied: (project, packageJsonText) => {
         const updated = snapshotManifestConfig(configFor(project), packageJsonText);
@@ -258,10 +263,24 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       },
       readPackageLock: async (project) => packageLockValue(options.fsSync, project.root),
       writeFirstInstallLockfile: async ({ project, lockfile }) => {
-        options.fsSync.writeFileSync(
-          normalizePath(`${project.root}/package-lock.json`),
-          enc.encode(lockfile),
-        );
+        const path = normalizePath(`${project.root}/package-lock.json`);
+        const bytes = enc.encode(lockfile);
+        const fs = options.fsSync;
+        // A retry before npm runs can reuse identical input. Never overwrite a saved lock or link.
+        const prior = originalNpm && lstatOrNull(fs, path);
+        if (originalNpm && lstatOrNull(fs, `${project.root}/node_modules/.package-lock.json`))
+          throw new Error("The supplied lockfile applies only to a project's first install");
+        if (prior) {
+          const current = prior.isFile && fs.readFileBytesSync(path);
+          if (
+            !current ||
+            current.length !== bytes.length ||
+            !current.every((b, i) => b === bytes[i])
+          )
+            throw new Error(
+              'A first install lockfile cannot replace an existing package-lock.json',
+            );
+        } else fs.writeFileSync(path, bytes);
         const report = await options.flush();
         if (report !== undefined && report.total > 0) {
           const detail = report.failures.map((failure) => failure.message).join('; ');
@@ -328,6 +347,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         }
       },
       install: async (request, execution) => {
+        if (originalNpm) throw new Error('npm-client install is disabled with original npm');
         const parsed = parseNpmInstallRequest(
           request.type === 'terminal-install' ? request.argv : [],
         );
@@ -478,12 +498,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
 
   const reserveChildAdmission = async (root: string): Promise<OwnerChildPackageReservation> => {
     const canonicalRoot = normalizePath(root);
+    const assertProjectOpen = options.captureChildAdmission?.();
     const reservation = await packages.reserveChildAdmission(canonicalRoot);
     const snapshot: OwnerChildPackageAdmission = Object.freeze({
       root: reservation.snapshot.root,
       runtimeBindings: reservation.snapshot.runtimeBindings,
     });
-    return Object.freeze({ ...reservation, snapshot });
+    return Object.freeze({ ...reservation, snapshot, assertProjectOpen });
   };
 
   const mutations = createPackageMutationExecutor({
@@ -527,6 +548,11 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config: OwnerPackageConfig,
     snapshotAdmission = false,
   ): { readonly manifestChanged: boolean; readonly restore?: () => void } => {
+    if (originalNpm) {
+      // Before the package FIFO writes any first-install inputs, even for saved projects.
+      assertFreshSandbox(options.fsSync, config.cfg.root);
+      assertFreshSandbox(options.fsSync, guestPrivateRoot(config.cfg.root));
+    }
     const key = configKey(config.cfg.root, config.slug);
     const previous = configs.get(key);
     const priorConfigured = configured;
@@ -572,6 +598,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     }
 
     const materialization = config.firstMaterialization;
+    // A saved project ignores its descriptor. Applying it would commit a client claim before open.
+    if (originalNpm && materialization.kind === 'snapshot' && snapshotAdmission?.mode !== 'saved')
+      return Promise.reject(new Error('Original npm cannot apply an npm-client snapshot'));
     const application =
       materialization.kind === 'snapshot'
         ? normalizeProjectSnapshotApplication(materialization.application)
@@ -641,6 +670,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
 
   return {
     mutations,
+    prepareNpmImage: (signal, mount) =>
+      packages.dispatch({
+        type: 'guarded-mutation',
+        context: { signal },
+        resolveTransitions: () => [],
+        mutate: mount,
+      }),
     activateAndEnsure,
     quiesce: () => packages.quiesce(),
     projectSave: (input, operation) => packages.projectSave(input, operation),
