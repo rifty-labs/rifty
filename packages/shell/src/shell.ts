@@ -562,6 +562,7 @@ export class Shell {
       }
     }
 
+    prepareStage(tokens); // Refuse before announcing a job.
     const job: BackgroundJob = {
       id: ++this.backgroundSeq,
       command: line,
@@ -640,7 +641,8 @@ export class Shell {
 
     // Split into pipeline stages on `|`. One stage is the common path; a
     // multi-stage pipeline BUFFERS each stage's stdout into the next's stdin.
-    const stages = splitOnPipe(segmentTokens);
+    // Validate the whole selected pipeline before any stage can write.
+    const stages = splitOnPipe(segmentTokens).map(prepareStage);
     if (stages.length === 1) {
       return this.runSimpleCommand(stages[0]!, options.stdin, true, options, signal, abortPromise);
     }
@@ -677,14 +679,14 @@ export class Shell {
   }
 
   /**
-   * Run one simple command (a single pipeline stage): env-prefix popping,
+   * Run one prepared pipeline stage:
    * `< file` input redirect + trailing `>`/`>>` output redirect extraction,
    * command lookup and execution. `stdin` feeds `ctx.stdin` (a `< file` overrides
    * it); `streamStdout` gates whether stdout chunks reach `onChunk` — false for a
    * non-final pipe stage, whose stdout is captured for the next stage.
    */
   private async runSimpleCommand(
-    segmentTokens: Token[],
+    { overrides, rest }: ReturnType<typeof prepareStage>,
     stdin: StdinReader | undefined,
     streamStdout: boolean,
     options: RunOptions,
@@ -699,29 +701,11 @@ export class Shell {
       stderr: '',
       stdoutBytes: new Uint8Array(),
     });
-    if (segmentTokens.length === 0) return empty();
-
-    // Pop leading KEY=value env assignments (an operator ends the run).
-    let i = 0;
-    const overrides: Record<string, string> = {};
-    while (i < segmentTokens.length) {
-      const t = segmentTokens[i]!;
-      if (isOp(t)) break;
-      if (t.assignment) {
-        const eq = t.value.indexOf('=');
-        overrides[t.value.slice(0, eq)] = t.value.slice(eq + 1);
-        i++;
-      } else break;
-    }
-    const rest = segmentTokens.slice(i);
     if (rest.length === 0) {
       // A pipeline stage is a subshell: its assignment does not persist (bash).
       if (!pipelineStage) Object.assign(this.env, overrides);
       return empty();
     }
-
-    // Check redirect targets as well as arguments, before any command or redirect runs.
-    for (const token of rest) if (!isOp(token)) assertUnsplitGlob(token);
 
     // Pull off `> path` / `>> path` redirection. bash removes redirections from
     // ANYWHERE in a simple command, not just the tail — scan right-to-left so the
@@ -1017,6 +1001,21 @@ function splitOnJoiners(tokens: readonly Token[]): Segment[] {
   }
   segments.push({ tokens: current, joiner: null });
   return segments;
+}
+
+function prepareStage(tokens: readonly Token[]) {
+  const overrides: Record<string, string> = {};
+  let i = 0;
+  for (const token of tokens) {
+    if (isOp(token) || !token.assignment) break;
+    const eq = token.value.indexOf('=');
+    overrides[token.value.slice(0, eq)] = token.value.slice(eq + 1);
+    i++;
+  }
+  const rest = tokens.slice(i);
+  // Redirect targets are still present and need the same check as arguments.
+  for (const token of rest) if (!isOp(token)) assertUnsplitGlob(token);
+  return { overrides, rest };
 }
 
 /** Split a segment's tokens on `|` into pipeline stages (each a `Token[]`). */

@@ -290,6 +290,9 @@ describe('globs requiring field splitting', () => {
     'echo hi > "p"$X*',
     'rm pa < "p"$X*',
     'echo "p"$X* > pa',
+    'rm pa | echo "p"$X*',
+    'echo hi > pa | cat | echo "p"$X*',
+    'rm -f "p"$X* &',
   ]) {
     it(`refuses before dispatch or writes: ${command}`, async () => {
       const fs = new MemoryFsSync();
@@ -302,6 +305,44 @@ describe('globs requiring field splitting', () => {
       expect(entries(fs)).toEqual(before);
     });
   }
+
+  for (const [line, code] of [
+    ['true || echo "p"$X*', 0],
+    ['false && rm "p"$X*', 1],
+    ['true || echo "p"$X* &', 0],
+  ] as const) {
+    it(`leaves skipped pipelines unchecked: ${line}`, async () => {
+      const sh = new Shell({ fileSystem: new MemoryFsSync(), env: { X: 'a b' } });
+      expect(await sh.run(line)).toMatchObject({ exitCode: code, stdout: '', stderr: '' });
+    });
+  }
+
+  it('keeps earlier effects and rejects a job before announcing it', async () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/t/pa': 'KEEP' });
+    const sh = new Shell({ cwd: '/t', fileSystem: fs });
+    const chunks: string[] = [];
+    await expect(
+      sh.run(`X='a b'; echo done > out && rm pa "p"$X* &`, {
+        onChunk: (c) => chunks.push(c),
+      }),
+    ).rejects.toThrow(error);
+    expect(chunks).toEqual([]);
+    expect(dec.decode(fs.readFileBytesSync('/t/out'))).toBe('done\n');
+    expect(dec.decode(fs.readFileBytesSync('/t/pa'))).toBe('KEEP');
+  });
+
+  it('checks the current expansion, excluding assignment prefixes and completed commands', async () => {
+    const sh = new Shell({ fileSystem: new MemoryFsSync(), env: { X: 'a b' } });
+    expect((await sh.run(`X=a; echo $X*; X='a b'; echo ok | Y=$X* cat`)).stdout).toBe('a*\nok\n');
+    await expect(sh.run('echo Y=$X*')).rejects.toThrow('shell.word-splitting');
+  });
+
+  it('treats brackets on different sides of a slash as ordinary text', async () => {
+    const sh = new Shell({ fileSystem: new MemoryFsSync(), env: { X: 'a b' } });
+    expect((await sh.run(`printf '[%s]' [a/$X]`)).stdout).toBe('[[a/a b]]');
+    expect((await sh.run(`X='a [b'; printf '[%s]' $X/c]`)).stdout).toBe('[a [b/c]]');
+  });
 
   it('keeps ordinary arguments and quoted wildcards without splitting', async () => {
     const fs = new MemoryFsSync();
@@ -316,6 +357,11 @@ describe('other token consumers: find -name, grep patterns, and language-service
     ['echo "$UNSET"/* /\\* l*/', 0, '/1 /a /ab /rd /rld /rlf /t /* ld/\n'],
     [
       `X='a b'; echo $X*`,
+      1,
+      'sh: Not implemented: shell.word-splitting ("a b*": quote the variable)\n',
+    ],
+    [
+      `X='a b'; rm f | echo $X*`,
       1,
       'sh: Not implemented: shell.word-splitting ("a b*": quote the variable)\n',
     ],
@@ -341,6 +387,7 @@ describe('other token consumers: find -name, grep patterns, and language-service
         },
       });
       expect(exit).toEqual({ code, signal: null });
+      expect(dumpTree(fs)).toBe(TREE);
       expect(output).toEqual({ stdout: code === 0 ? text : '', stderr: code === 0 ? '' : text });
     });
   }

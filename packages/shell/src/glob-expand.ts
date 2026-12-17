@@ -57,7 +57,7 @@ function globPattern({ value, quotedChars }: ShellWordToken): string {
 export function assertUnsplitGlob(token: ShellWordToken): void {
   if (
     token.quotedChars.some((quoted, i) => !quoted && /[ \t\n]/.test(token.value[i]!)) &&
-    hasGlobMeta(globPattern(token))
+    globPattern(token).split('/').some(hasGlobMeta)
   ) {
     throw new NotImplementedError(
       'shell.word-splitting',

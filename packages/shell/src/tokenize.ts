@@ -30,7 +30,7 @@
  *
  * Deliberately NOT supported:
  *   glob (`*`, `?`, `[abc]`) is NOT expanded here — the dispatcher expands it
- *   AFTER tokenize, using the `quoted` flag (ADR-0091). Command substitution
+ *   AFTER tokenize, using the internal quote mask (ADR-0091). Command substitution
  *   `$(…)` / `` `…` `` and arithmetic `$((…))` THROW here (loud — they used to
  *   pass through as a silent literal, a Fidelity bug); single-quoted forms stay
  *   literal (bash suppresses substitution in `'…'`). Heredoc, here-string, fd
@@ -38,9 +38,8 @@
  *   before any body is lexed or any neighbour token is checked.
  *
  * Expansion uses the optional `env`; unknown variables expand to '' (POSIX).
- * Word splitting after expansion is NOT done — `"$x"` and unquoted `$x` both
- * stay one token. Deliberate: bash splits unquoted expansions on `IFS`, but
- * every playground call-site passes already-tokenised values.
+ * Each expansion stays in its word. The dispatcher refuses glob words that
+ * require field splitting (backlog shell/word-splitting).
  */
 
 import { NotImplementedError } from '@riftydev/io';
