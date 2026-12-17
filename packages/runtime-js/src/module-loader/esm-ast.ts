@@ -81,32 +81,10 @@ function createHelperNames(names: SourceHelperNames): TransformHelperNames {
   };
 }
 
-export interface TransformEsmPrepared {
-  readonly program?: Program;
-  readonly helperNames?: SourceHelperNames;
-  readonly extraEdits?: readonly EsmEdit[];
-}
-
-export function parseEsmProgram(source: string, id: string): Program {
-  try {
-    return acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'module',
-      allowAwaitOutsideFunction: true,
-      allowHashBang: true,
-      allowImportExportEverywhere: false,
-      locations: false,
-    });
-  } catch (err) {
-    const msg = (err as Error).message ?? String(err);
-    throw new ModuleLoadError(
-      'SYNTAX_ERROR',
-      id,
-      `Failed to parse ESM source for ${id}: ${msg}`,
-      id,
-    );
-  }
-}
+export type TransformEsmOnParsed = (
+  program: Program,
+  helperNames: SourceHelperNames,
+) => readonly EsmEdit[];
 
 function planWithHelperNames(
   program: Program,
@@ -128,11 +106,30 @@ export function transformEsm(
   source: string,
   id: string,
   markTopLevelAwaits = true,
-  prepared?: TransformEsmPrepared,
+  onParsed?: TransformEsmOnParsed,
 ): TransformResult {
-  const program = prepared?.program ?? parseEsmProgram(source, id);
-  const helperNames = prepared?.helperNames ?? createSourceHelperNames(source);
+  let program: Program;
+  try {
+    program = acornParse(source, {
+      ecmaVersion: 'latest',
+      sourceType: 'module',
+      allowAwaitOutsideFunction: true,
+      allowHashBang: true,
+      allowImportExportEverywhere: false,
+      locations: false,
+    });
+  } catch (err) {
+    const msg = (err as Error).message ?? String(err);
+    throw new ModuleLoadError(
+      'SYNTAX_ERROR',
+      id,
+      `Failed to parse ESM source for ${id}: ${msg}`,
+      id,
+    );
+  }
 
+  const helperNames = createSourceHelperNames(source);
+  const extraEdits = onParsed?.(program, helperNames);
   const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
   const references = collectImportReferenceRewrites(
     program,
@@ -144,7 +141,6 @@ export function transformEsm(
     declarationPlan.hasTopLevelAwait && markTopLevelAwaits
       ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
       : [];
-  const extraEdits = prepared?.extraEdits;
   const producers =
     extraEdits !== undefined && extraEdits.length > 0
       ? [declarationPlan.edits, extraEdits, references, awaitSites]

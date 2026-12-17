@@ -10,8 +10,8 @@
  * dying with an opaque SYNTAX_ERROR (no silent stub, no opaque parse failure).
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { Parser } from 'acorn';
 import { describe, expect, it, vi } from 'vitest';
-import * as esmAst from './esm-ast.ts';
 import { assertNoEsmFunctionRoutingCeiling } from './esm.ts';
 import { routeFunctionConstructSites } from './function-construct-sites.ts';
 import { createModuleLoader } from './loader.ts';
@@ -353,38 +353,67 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       ].join('\n'),
       '/work/entry.mjs': [
         "import { safeKey, badKey, getSafeKey } from './keys.mjs';",
-        'globalThis[safeKey] = new Function("return 41")() + 1;',
+        'export const runFn = () => new Function("return 41")() + 1;',
+        'globalThis[safeKey] = 42;',
         'globalThis[await getSafeKey()] = 7;',
         'export const values = [globalThis[safeKey], globalThis.__rifty4bAsyncKey];',
         'export const tryBad = () => { globalThis[badKey] = 1; };',
       ].join('\n'),
     });
 
-    const parseSpy = vi.spyOn(esmAst, 'parseEsmProgram');
+    const parseSpy = vi.spyOn(Parser.prototype, 'parse');
     const proto = Object.prototype as Record<string, unknown>;
     proto.open = 'polluted';
     try {
       const loader = createModuleLoader(vfs, { cwd: '/work' });
       const first = (await loader.import('/work/entry.mjs', '/work/__entry__.mjs')) as {
         values: number[];
+        runFn: () => number;
         tryBad: () => void;
       };
       expect(first.values).toEqual([42, 7]);
-      // Imported key wrapped in globalKeyCheck still throws the Function-write ceiling at runtime.
-      expect(() => first.tryBad()).toThrow(/esm-global-function-assignment/);
-      // Exactly 1 parse for entry.mjs + 1 parse for keys.mjs (was 2 each = 4).
+      // Exactly 1 acorn parse for entry.mjs + 1 for keys.mjs (was 2 for entry.mjs + 1 for keys.mjs = 3).
       expect(parseSpy).toHaveBeenCalledTimes(2);
+      // Routed Function site still executes cleanly; imported key wrap still throws the Function-write ceiling.
+      expect(first.runFn()).toBe(42);
+      expect(() => first.tryBad()).toThrow(/esm-global-function-assignment/);
 
       // Registry-only invalidation re-executes entry.mjs via esmAstCache with 0 new parses.
+      const beforeReload = parseSpy.mock.calls.length;
       loader.registry.invalidate('/work/entry.mjs');
       const again = (await loader.loadById('/work/entry.mjs', true)) as { values: number[] };
       expect(again.values).toEqual([42, 7]);
-      expect(parseSpy).toHaveBeenCalledTimes(2);
+      expect(parseSpy).toHaveBeenCalledTimes(beforeReload);
     } finally {
       Reflect.deleteProperty(proto, 'open');
       Reflect.deleteProperty(globalThis, '__rifty4bTestKey');
       Reflect.deleteProperty(globalThis, '__rifty4bAsyncKey');
       parseSpy.mockRestore();
     }
+  });
+
+  it('keeps the ESM syntax-error stack frames unchanged through cachedTransformEsm', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/bad.mjs': 'export const x = 1;\nexport const = ;\n',
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    let caught: Error | undefined;
+    try {
+      await loader.import('/work/bad.mjs', '/work/__entry__.mjs');
+    } catch (error) {
+      caught = error as Error;
+    }
+    expect(caught).toBeDefined();
+    const frames = (caught?.stack ?? '')
+      .split('\n')
+      .slice(1, 4)
+      .map((line) =>
+        line
+          .trim()
+          .split(' (')[0]
+          ?.replace(/^at Module\./, 'at '),
+      );
+    expect(frames).toEqual(['at transformEsm', 'at cachedTransformEsm', 'at finishPreparation']);
   });
 });

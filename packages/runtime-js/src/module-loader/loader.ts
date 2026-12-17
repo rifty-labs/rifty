@@ -27,7 +27,6 @@ import {
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
-import { guardAndTransformEsm } from './esm-job-preparation.ts';
 import { currentJob } from './esm-job-state.ts';
 import type { PreparedEsmTransform } from './esm-job-types.ts';
 import {
@@ -37,6 +36,7 @@ import {
   requireEsm,
 } from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
+import { collectEsmFunctionRoutingEdits } from './esm.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
@@ -509,12 +509,17 @@ function createModuleLoaderCore(
     string,
     { readonly source: string; readonly prepared: PreparedEsmTransform }
   >();
-  const cachedPrepareEsmTransform = (source: string, id: string): PreparedEsmTransform => {
+  const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
     if (hit?.source === source) return hit.prepared;
-    const prepared = guardAndTransformEsm(source, id, (src, modId, pre) =>
-      transformEsm(src, modId, !isSharedRealm(), pre),
-    );
+    let globalKeyCheck = '';
+    let functionHelper = '';
+    const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
+      globalKeyCheck = helperNames.unique('__riftyGlobalKey');
+      functionHelper = helperNames.sameLength('Function'.length);
+      return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
+    });
+    const prepared: PreparedEsmTransform = { transformed, globalKeyCheck, functionHelper };
     esmAstCache.set(id, { source, prepared });
     return prepared;
   };
@@ -530,7 +535,7 @@ function createModuleLoaderCore(
     workspace,
     sourceMaps,
     transformSource: cachedTransform,
-    prepareEsmTransform: cachedPrepareEsmTransform,
+    prepareEsmTransform: cachedTransformEsm,
     staticImportNames: cjsInterop.staticImportNames,
     resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule {
       return resolver.resolve(specifier, { fromFile, esm });
