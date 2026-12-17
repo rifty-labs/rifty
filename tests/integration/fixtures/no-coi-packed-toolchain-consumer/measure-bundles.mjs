@@ -44,7 +44,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     twinHook: /\/src\/module-loader\/twin-substitution\.ts$/u,
   };
   async function partsOf(input) {
-    if (input.includes('/node_modules/semver/')) return ['twinHook'];
+    if (`/${input}`.includes('/node_modules/semver/')) return ['semver'];
     if (!/\/@riftydev\/(?:workbench|runtime-js)\/dist\/.*\.js$/u.test(input)) return [];
     const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
     return Object.keys(PARTS).filter((part) =>
@@ -212,7 +212,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       .map(([path]) => servedPath(path));
     if (name === 'toolchain' && shell.length === 0)
       throw new Error('Missing shell and git provenance');
-    const parts = { claims: [], npmCommand: [], twinHook: [] };
+    const parts = { claims: [], npmCommand: [], semver: [], twinHook: [] };
     const inputParts = new Map();
     for (const input of Object.keys(result.metafile.inputs))
       inputParts.set(input, await partsOf(input));
@@ -224,7 +224,10 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
           )
         )
           parts[part].push(servedPath(path));
-    if (name === 'toolchain' && (parts.claims.length === 0 || parts.npmCommand.length === 0))
+    if (
+      name === 'toolchain' &&
+      ['claims', 'npmCommand', 'semver'].some((part) => !parts[part].length)
+    )
       throw new Error('Missing provenance of the install parts');
     rows.push({
       install,

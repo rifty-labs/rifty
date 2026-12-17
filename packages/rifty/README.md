@@ -182,6 +182,14 @@ Worker. Service-worker registration, guest execution and snapshot/install work
 have separate lifetimes. Startup configuration is captured before effects;
 restart retains it.
 
+The Worker fetches the installer and the project command's code when first used. If
+such a file fails to load, that install rejects, or that command settles as `failed`,
+with the browser's reason and before its first write; other work goes on. Chromium
+keeps the failure for the life of the Worker, so retry after
+`await sandbox.restart({ preview: { src: '' } })` (or your preview iframe). In memory
+storage, a sandbox that has not finished an install, open or command restarts empty:
+write its files again in `beforeStart`.
+
 For CI-baked dependencies, use published `produceDependencySnapshot` from
 `@riftydev/workbench`, serve its archive and apply explicitly:
 

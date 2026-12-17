@@ -188,9 +188,9 @@ async function proveShellLoadsOnCommand(browser, base, host, worker) {
 }
 
 /**
- * The stamp authority and the npm command are fetched by the run that uses them; the twin hook with
- * its `semver` by none of these. A failed load names the file, leaves no install, and a new Worker
- * installs: a realm keeps a failed `import()` (html#6768), so it cannot retry itself.
+ * An install fetches the stamp authority, the first project command the npm command with its
+ * `semver`, none of these the twin hook. A failed load names the file, leaves no install, and a new
+ * Worker installs: a realm keeps a failed `import()` (html#6768), so it cannot retry itself.
  */
 async function provePartsLoadOnUse(browser, base, host, worker) {
   for (const [part, paths] of Object.entries(worker.parts))
@@ -276,30 +276,35 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     });
     assert.equal(exitCode, 7);
     assert.deepEqual(saved.fetched(), [], 'a saved project: open and runBin');
-    const command = await saved.run(
-      async ({ registryUrl }) => {
-        let output = '';
-        const { result } = globalThis.partsProof.runtime.command(
-          {
-            project: { root: '/workspace' },
-            command: 'npm install',
-            cwd: '/workspace',
-            env: {},
-            registryUrl,
+    const exec = async ({ command, registryUrl }) => {
+      let output = '';
+      const { result } = globalThis.partsProof.runtime.command(
+        {
+          project: { root: '/workspace' },
+          command,
+          cwd: '/workspace',
+          env: {},
+          registryUrl,
+        },
+        {
+          started() {},
+          output(chunk) {
+            output += chunk;
           },
-          {
-            started() {},
-            output(chunk) {
-              output += chunk;
-            },
-          },
-        );
-        return { exitCode: (await result).exitCode, output };
-      },
-      { registryUrl },
-    );
+        },
+      );
+      return { exitCode: (await result).exitCode, output };
+    };
+    const plain = await saved.run(exec, { command: 'node bin.js', registryUrl });
+    assert.equal(plain.exitCode, 7, plain.output);
+    assert.deepEqual(saved.fetched(), ['npmCommand', 'semver'], 'a command that installs nothing');
+    const command = await saved.run(exec, { command: 'npm install', registryUrl });
     assert.equal(command.exitCode, 0, command.output);
-    assert.deepEqual(saved.fetched(), ['claims', 'npmCommand'], '`npm install` as a command');
+    assert.deepEqual(
+      saved.fetched(),
+      ['claims', 'npmCommand', 'semver'],
+      '`npm install` as a command',
+    );
     await saved.close();
   } finally {
     await context.close();
