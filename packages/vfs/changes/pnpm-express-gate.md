@@ -1,0 +1,1 @@
+- Apply single-owner chown metadata changes in one store operation through symbolic links and worker relays.

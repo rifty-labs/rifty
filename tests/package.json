@@ -18,6 +18,7 @@
     "@riftydev/workbench": "workspace:*"
   },
   "devDependencies": {
+    "pnpm": "11.5.2",
     "stackback": "0.0.2",
     "tar": "7.5.22",
     "undici-pnpm": "npm:undici@7.26.0"

@@ -7,10 +7,10 @@ import { STEP_URL, UNPACK, serveSteps } from '../zlib-scenario.ts';
 import { archive, cli, manifest, withRegistry } from './oracle.ts';
 
 const inspect = readFileSync(new URL('./inspect.cjs', import.meta.url), 'utf8');
-const serve = readFileSync(new URL('./serve.cjs', import.meta.url), 'utf8');
+export const serve = readFileSync(new URL('./serve.cjs', import.meta.url), 'utf8');
 
-export function npmRecordings() {
-  const bytes = brotliDecompressSync(readFileSync(archive));
+export function npmRecordings(source = archive) {
+  const bytes = brotliDecompressSync(readFileSync(source));
   let offset = bytes.indexOf(10) + 1;
   const index: [string, number][] = JSON.parse(bytes.toString('utf8', 0, offset));
   const responses = new Map<string, Buffer>();
@@ -22,7 +22,7 @@ export function npmRecordings() {
   return responses;
 }
 
-export async function setup(page: Page, dir: string) {
+export async function setup(page: Page, dir: string, inspection=inspect) {
   const files = new Map<string, Buffer>();
   const exec: string[] = [];
   const root = join(dir, 'package');
@@ -35,14 +35,14 @@ export async function setup(page: Page, dir: string) {
   await serveSteps(page, () => new Map([['npm', { files }]]));
   return {
     origin: new URL(registryUpstream({})).origin,
-    project: { manifest, serve, inspect },
+    project: { manifest, serve, inspect: inspection },
     url: `${STEP_URL}npm`,
     unpack: `${UNPACK}
 for(const file of ${JSON.stringify(exec)}) fs.chmodSync(path.join(dir,file),0o755);
 fs.mkdirSync('app');
 fs.writeFileSync('app/package.json',${JSON.stringify(manifest)});
 fs.writeFileSync('app/serve.cjs',${JSON.stringify(serve)});
-fs.writeFileSync('inspect.cjs',${JSON.stringify(inspect)});
+fs.writeFileSync('inspect.cjs',${JSON.stringify(inspection)});
 `,
   };
 }

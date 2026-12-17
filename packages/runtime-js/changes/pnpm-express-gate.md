@@ -1,0 +1,1 @@
+- Report the guest login as file owner. Support path-based chown retaining that owner and refuse a change of user or group.

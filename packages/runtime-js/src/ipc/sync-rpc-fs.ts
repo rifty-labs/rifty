@@ -302,6 +302,10 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
     this.callFs(FS_METHODS.symlink, { target, path });
   }
 
+  retainOwnerSync(path: string): void {
+    this.callFs(FS_METHODS.retainOwner, { path });
+  }
+
   chmodSync(path: string, mode: number): void {
     this.callFs(FS_METHODS.chmod, { path, mode });
   }
