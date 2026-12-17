@@ -236,7 +236,7 @@ describe('Shell command resolution and discovery', () => {
     },
   );
 
-  it('reports an existing direct file without an executor as found but not executable', async () => {
+  it('classifies an existing direct file before requiring a Node executor', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({
       '/proj/scripts/tool.mjs': 'console.log("tool");\n',
@@ -248,6 +248,11 @@ describe('Shell command resolution and discovery', () => {
       exitCode: 0,
       stdout: './scripts/tool.mjs\n',
     });
+    expect(await shell.run('./scripts/tool.mjs')).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('shell.script.syntax'),
+    });
+    fileSystem.loadFixture({ '/proj/scripts/tool.mjs': '#!/usr/bin/node\nconsole.log("tool");\n' });
     expect(await shell.run('./scripts/tool.mjs')).toMatchObject({
       exitCode: 126,
       stderr:

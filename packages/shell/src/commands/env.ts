@@ -47,12 +47,8 @@ async function execvp(
   programs.assertCommand?.(name, args);
   const fs = programs.fileSystem();
   const run = (path: string): Promise<ShellCommandResult> => {
-    if (programs.execBin) {
-      const node = programs.host('node') ?? programs.shell('node');
-      return runFile(fs, programs.execBin, node, name, path, args, ctx, !programs.shell('npx'));
-    }
-    ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
-    return Promise.resolve(126);
+    const node = programs.host('node') ?? programs.shell('node');
+    return runFile(fs, programs.execBin, node, name, path, args, ctx, !programs.shell('npx'));
   };
   const program = (file: string): ShellCommand | undefined =>
     programs.host(file) ?? (SHELL_RUN_PROGRAM_NAMES.has(file) ? programs.shell(file) : undefined);

@@ -94,8 +94,20 @@ test('a direct workspace module runs in the real owner child with argv and exit 
   await writeOwnerFile(page, '/scratch/scripts/plain.mjs', "console.log('PLAIN_RAN');\n");
   const plain = await execLine(page, '/home/project/scripts/plain.mjs');
   expect(plain.exit, plain.out).not.toBe(0);
-  expect(plain.out).toContain('shell.script-file');
+  expect(plain.out).toContain('shell.script.syntax');
   expect(plain.out).not.toContain('PLAIN_RAN');
+
+  await writeOwnerFile(
+    page,
+    '/scratch/scripts/example',
+    '#!/bin/sh\necho SCRIPT_RAN\nif false; then echo $((1)); fi\n',
+  );
+  for (const line of ['./scripts/example', 'sh scripts/example arg']) {
+    const refused = await execLine(page, line);
+    expect(refused.exit, refused.out).toBe(1);
+    expect(refused.out).toContain('shell.script.arithmetic');
+    expect(refused.out).not.toContain('SCRIPT_RAN');
+  }
 });
 
 test('an explicitly addressed installed .bin launcher runs in the owner child', async ({

@@ -1,0 +1,1 @@
+- Preflight shell files reached by path, command lookup, local `npx` or `sh file`. Report malformed syntax or the unsupported construct before effects. Parsed scripts still stop at `shell.script.execute`.

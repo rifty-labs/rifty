@@ -9,6 +9,7 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
@@ -16,8 +17,10 @@ import {
   isProgramDir,
   pathDirectories,
   programDirName,
+  scriptOperandRefusal,
   startFile,
 } from './executable-file.ts';
+import { ScriptSyntaxError } from './script-syntax.ts';
 import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
 
 export interface ChildCommandOutput {
@@ -164,15 +167,19 @@ function shellProgram(
 }
 
 function shellLookup(
+  fs: FsSync,
+  cwd: string,
   args: readonly string[],
   options: ShellChildCommandOptions,
 ): ChildCommandLookup {
+  const error = scriptOperandRefusal(fs, cwd, args);
+  if (error) return { kind: 'refusal', error };
   if (args[0] !== '-c' || args.length > 2) {
     return {
       kind: 'refusal',
       error: new NotImplementedError(
         'child_process.sh.invocation',
-        `sh ${args.join(' ')}: rifty's sh runs 'sh -c <line>' only (no options, script files or positional parameters)`,
+        `sh ${args.join(' ')}: rifty's sh runs 'sh -c <line>' only (no options or positional parameters)`,
       ),
     };
   }
@@ -190,7 +197,8 @@ function fileLookup(
   try {
     started = startFile(fs, path, args, at, externalNpx);
   } catch (error) {
-    if (error instanceof NotImplementedError) return { kind: 'refusal', error };
+    if (error instanceof NotImplementedError || error instanceof ScriptSyntaxError)
+      return { kind: 'refusal', error };
     throw error;
   }
   switch (started.kind) {
@@ -255,10 +263,10 @@ export function createShellChildCommands(
       const externalNpx = options.externalNpx?.() ?? false;
       const programAt = (name: string) =>
         name === 'npx' && externalNpx ? null : programLookup(name, at.programs);
-      const fs = fileSystem?.() ?? syncMirror();
+      const fs = linkView(fileSystem?.() ?? syncMirror());
       if (file.includes('/')) {
         const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
-        if (SH_PATHS.has(path)) return shellLookup(args, options);
+        if (SH_PATHS.has(path)) return shellLookup(fs, at.cwd, args, options);
         const stat = statLookup(fs, path);
         if (stat === 'file') return fileLookup(fs, path, args, at, externalNpx);
         const program = stat === 'ENOENT' ? programDirName(path) : undefined;
@@ -269,7 +277,7 @@ export function createShellChildCommands(
       // execvp, in PATH order: a file, or this machine's program in a program dir.
       for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
         const path = joinPath(dir, file);
-        if (SH_PATHS.has(path)) return shellLookup(args, options);
+        if (SH_PATHS.has(path)) return shellLookup(fs, at.cwd, args, options);
         const stat = statLookup(fs, path);
         if (stat === 'file') {
           const found = fileLookup(fs, path, args, at, externalNpx);

@@ -5,12 +5,13 @@
  *
  * The machine has `node` (any absolute `…/node`; declared), `sh` at `/bin/sh`
  * and `/usr/bin/sh`, `env` at `/usr/bin/env` and `/bin/env`. No executable bit
- * exists in the VFS yet: every regular file counts as executable (declared).
+ * check yet: every regular file counts as executable (declared).
  */
 
 import { NotImplementedError } from '@riftydev/io';
 import {
   type FsSync,
+  VfsError,
   isAbsolute,
   isNodeInterpreter,
   joinPath,
@@ -18,7 +19,10 @@ import {
   parseInterpreterLine,
   splitEnvArguments,
 } from '@riftydev/vfs';
+import { linkView } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
+import { readPath } from './commands/_shared.ts';
+import { ScriptSyntaxError, parseScript } from './script-syntax.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
 export type ExecutableKind =
@@ -85,12 +89,54 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   return { kind: 'bad-interpreter', interpreter };
 }
 
-/** The refusal for a shell script file: the rifty shell runs lines, not script files. */
-export function shellScriptFileRefusal(path: string): NotImplementedError {
+function scriptRefusal(path: string, bytes: Uint8Array): Error {
+  let source: string;
+  try {
+    source = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
+  } catch {
+    return new NotImplementedError('shell.script.encoding', path);
+  }
+  if (source.includes('\0')) return new NotImplementedError('shell.script.encoding', path);
+  try {
+    parseScript(source, path);
+  } catch (error) {
+    if (error instanceof ScriptSyntaxError || error instanceof NotImplementedError) return error;
+    throw error;
+  }
   return new NotImplementedError(
-    'shell.script-file',
-    `${path} is a shell script; rifty's sh runs typed lines and 'sh -c', not script files (no positional parameters)`,
+    'shell.script.execute',
+    `${path}: parsed shell program, no script executor`,
   );
+}
+
+// Local npx starts its Node bin directly even without node on PATH.
+// Only interpose on scripts that actually name a shell interpreter.
+export function isShellBin(fs: FsSync, path: string): boolean {
+  const head = parseInterpreterLine(fs.readFileRangeSync(path, 0, 256));
+  if (!head) return false;
+  if (SH.has(head.interpreter)) return true;
+  if (!ENV.has(head.interpreter)) return false;
+  const program = head.argument?.startsWith('-S')
+    ? splitEnvArguments(head.argument.slice(2))[0]
+    : head.argument;
+  return program === 'sh' || (!!program && SH.has(program));
+}
+
+/** An explicit sh operand is read as shell input regardless of its interpreter line. */
+export function scriptOperandRefusal(
+  fs: FsSync,
+  cwd: string,
+  args: readonly string[],
+): Error | undefined {
+  const file = args[0] === '--' ? args[1] : args[0]?.startsWith('-') ? undefined : args[0];
+  if (file === undefined) return;
+  try {
+    const path = readPath(cwd, file);
+    return scriptRefusal(path, linkView(fs).readFileBytesSync(path));
+  } catch (error) {
+    if (error instanceof VfsError) return error;
+    throw error;
+  }
 }
 
 /** `PATH` entries as absolute directories; an empty entry is the cwd (POSIX). */
@@ -173,12 +219,13 @@ export function startFile(
       `${path}: more than ${MAX_INTERPRETERS} '#!/usr/bin/env' interpreters in one start`,
     );
   }
-  const kind = classifyExecutable(fs.readFileBytesSync(path));
+  const bytes = fs.readFileBytesSync(path);
+  const kind = classifyExecutable(bytes);
   switch (kind.kind) {
     case 'node':
       return { kind: 'node', options: [], argv: [path, ...args] };
     case 'sh-script':
-      throw shellScriptFileRefusal(path);
+      throw scriptRefusal(path, bytes);
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
     case 'env': {
@@ -187,7 +234,7 @@ export function startFile(
       // This machine's program of that name (no file there).
       const machine = (name: string): FileStart | null => {
         if (name === 'node') return { kind: 'node', options: words, argv: [path, ...args] };
-        if (name === 'sh') throw shellScriptFileRefusal(path);
+        if (name === 'sh') throw scriptRefusal(path, bytes);
         if (externalNpx && name === 'npx') return null;
         if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
         return null;
@@ -291,7 +338,9 @@ function quoteName(name: string): string {
  */
 export async function runFile(
   fs: FsSync,
-  execBin: (path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>,
+  execBin:
+    | ((path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>)
+    | undefined,
   node: ShellCommand | undefined,
   cmd: string,
   path: string,
@@ -303,6 +352,10 @@ export async function runFile(
   switch (started.kind) {
     case 'node':
       if (started.options.length === 0) {
+        if (!execBin) {
+          ctx.stderr.write(`${cmd}: cannot execute ${path}: no Node executor configured\n`);
+          return 126;
+        }
         return execBin(started.argv[0]!, started.argv.slice(1), ctx);
       }
       if (node === undefined) {

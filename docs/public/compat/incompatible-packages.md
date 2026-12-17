@@ -81,7 +81,7 @@ and pnpm links. Only redirected files resolve to twin paths. For example,
   Vite starter builds matched Node hashes. The optimizeDeps probes compared lengths and markers.
   Inlined wrappers can fail at execution. Keep native dependencies external
   to route loads through the hook. See `backlog/runtime-js/load-time-substitution-disk-readers-ceiling`.
-- ❌ pnpm shell launchers fail before the Node target (`runtime-js.bin-launcher`,
+- ❌ pnpm shell launchers stop at `shell.script.execute` (direct Node loader `runtime-js.bin-launcher`,
   `backlog/shell/shell-script-support-surface`). A Node bin target can redirect.
 - ❌ Vite 8.4.2 `build().then(...)` without await exited 0 with no files in
   the npm kernel Worker probe. Awaited builds matched Node on both layouts

@@ -18,7 +18,7 @@ import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
-import { runFile } from './executable-file.ts';
+import { runFile, scriptOperandRefusal } from './executable-file.ts';
 import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
@@ -49,7 +49,7 @@ export interface ShellOptions {
   env?: Record<string, string>;
   /** Instance-local file namespace; omitted calls resolve the ambient sync mirror. */
   fileSystem?: FsSync;
-  /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
+  /** Host Node executor (ADR-0137/0362). Without it a resolved Node file exits 126. */
   execBin?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
@@ -801,6 +801,13 @@ export class Shell {
     };
 
     if (resolution.kind === 'miss') {
+      if (!this.binSh && (cmd === 'sh' || cmd === '/bin/sh' || cmd === '/usr/bin/sh')) {
+        const refusal = scriptOperandRefusal(this.activeFileSystem(), this._cwd, args);
+        if (refusal) {
+          emit(`${cmd}: ${refusal.message}\n`, 'stderr');
+          return result(1);
+        }
+      }
       if (resolution.reason === 'missing-path') {
         emit(`${cmd}: No such file or directory\n`, 'stderr');
         return result(127);
@@ -826,11 +833,6 @@ export class Shell {
       return result(127);
     }
 
-    if (resolution.kind === 'file' && !this.execBin) {
-      emit(`${cmd}: cannot execute ${resolution.path}: no Node executor configured\n`, 'stderr');
-      return result(126);
-    }
-
     // VFS programs share the normal handler path, inheriting SIGINT and
     // redirect behavior. File resolutions always carry a normalized absolute.
     const handler: ShellCommand =
@@ -839,7 +841,7 @@ export class Shell {
         : (a, c) =>
             runFile(
               this.activeFileSystem(),
-              this.execBin!,
+              this.execBin,
               this.commands.get('node'),
               cmd,
               resolution.path,
