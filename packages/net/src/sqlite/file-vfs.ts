@@ -49,13 +49,30 @@ const CANTOPEN = 14;
 const IOERR = 10;
 const SHORT_READ = 522;
 const WAL_MAGIC = 'SQLite format 3\0';
-// sqlite3_errstr, which the binary does not export, for the codes an open or a lock returns.
+// sqlite3_errstr, which the binary does not export.
 const ERRSTR: Record<number, string> = {
   1: 'SQL logic error',
+  3: 'access permission denied',
+  4: 'query aborted',
   5: 'database is locked',
+  6: 'database table is locked',
+  7: 'out of memory',
   8: 'attempt to write a readonly database',
+  9: 'interrupted',
   10: 'disk I/O error',
+  11: 'database disk image is malformed',
+  12: 'unknown operation',
+  13: 'database or disk is full',
   14: 'unable to open database file',
+  15: 'locking protocol',
+  17: 'database schema has changed',
+  18: 'string or blob too big',
+  19: 'constraint failed',
+  20: 'datatype mismatch',
+  21: 'bad parameter or other API misuse',
+  23: 'authorization denied',
+  25: 'column index out of range',
+  26: 'file is not a database',
 };
 
 // ADR-0615. Public wasm32 sqlite3_vfs v3 and sqlite3_io_methods v1 word slots.
@@ -103,14 +120,13 @@ export function registerFileVfs(
       }, sig),
     );
   }
-  // The pager closes a journal immediately before xDelete. For the empty
-  // database cleanup path SQLite only probes it with xAccess. Nothing runs in
-  // between in this realm, so one slot serves every connection.
-  let removable: { path: string; ino: number } | undefined;
+  // The inode the pager last closed or probed at a path. It may delete the
+  // journal much later: a connection that keeps reading holds its locks.
+  const removable = new Map<string, number>();
   method(io, 1, 'ii', (p) => {
     const f = file(p);
     files.delete(p);
-    removable = { path: f.path, ino: control({ ...f, op: 'close' }) };
+    removable.set(f.path, control({ ...f, op: 'close' }));
     return 0;
   });
   method(io, 2, 'iiiij', (p, d, n, offset) => {
@@ -163,15 +179,15 @@ export function registerFileVfs(
   });
   method(vfs, 7, 'iiii', (_, z) => {
     const path = sql.UTF8ToString(z);
-    if (removable?.path !== path) return IOERR;
-    const { ino } = removable;
-    removable = undefined;
+    const ino = removable.get(path);
+    if (ino === undefined) return IOERR;
+    removable.delete(path);
     return control({ op: 'delete', path, ino });
   });
   method(vfs, 8, 'iiiii', (_, z, mode, d) => {
     const path = sql.UTF8ToString(z);
     const stat = fs.statSyncOrNull(path);
-    if (stat?.metadata?.ino !== undefined) removable = { path, ino: stat.metadata.ino };
+    if (stat?.metadata?.ino !== undefined) removable.set(path, stat.metadata.ino);
     put(d, Number(!!stat && (mode !== 0 || stat.size !== 0)));
     return 0;
   });

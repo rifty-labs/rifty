@@ -16,8 +16,7 @@ URI `vfs=unix` names the guest filesystem. Node's other VFS names fail with
 `no such vfs`.
 See `packages/workbench/src/glue/sqlite-files.test.ts` for the live Node comparison.
 
-The private `:memory:` path and hosts without the file binding still ignore
-`readOnly` and `timeout`. All hosts still ignore `allowExtension` and
+Hosts without the file binding still ignore `readOnly` and `timeout`. All hosts still ignore `allowExtension` and
 `enableDoubleQuotedStringLiterals`. The sql.js build leaves double-quoted
 string literals enabled. Node defaults to disabled. For example,
 `INSERT INTO t VALUES ("x",1)` may silently insert a string where Node throws.

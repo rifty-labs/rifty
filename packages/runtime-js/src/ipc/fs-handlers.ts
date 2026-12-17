@@ -151,10 +151,11 @@ export function installRuntimeJsFsHandlers(
   // `fsync`: the caller blocks until the store's durability promise settles (a rejection is its error).
   dispatcher.register(
     FS_METHODS.fsync,
-    async (p): Promise<null> => {
-      await getVfs().syncFile(str(obj(p), 'path'));
-      return null;
-    },
+    // No promise without one from the store: a relaying parent may have no event loop to spare.
+    (p): null | Promise<null> =>
+      getVfs()
+        .syncFile(str(obj(p), 'path'))
+        ?.then(() => null) ?? null,
     { decodeBinaryRequest: decodeFsPathRequest },
   );
 

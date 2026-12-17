@@ -200,7 +200,7 @@ test('WAL inputs fail on open without changing the bytes and a failed read relea
 const waitWriter = `
 import {parentPort,workerData as flag} from 'node:worker_threads';
 import {DatabaseSync} from 'node:sqlite';
-import {existsSync,readFileSync,readdirSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
+import {closeSync,existsSync,fsyncSync,openSync,readFileSync,readdirSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
 const db=new DatabaseSync('./wait.db');
 db.exec('BEGIN IMMEDIATE;INSERT INTO t VALUES(9)');
 parentPort.postMessage('locked');
@@ -211,6 +211,7 @@ while(Atomics.load(flag,0)===1){
 }
 // The parent now blocks in its busy wait. Any file work must still reach the owner.
 writeFileSync('work.txt','x');
+const fd=openSync('work.txt','r+');fsyncSync(fd);closeSync(fd);
 renameSync('work.txt','done.txt');
 if(readFileSync('done.txt','utf8')!=='x'||!readdirSync('.').includes('done.txt'))throw Error('work');
 rmSync('done.txt');

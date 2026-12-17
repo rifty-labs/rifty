@@ -197,6 +197,57 @@ it('commits across attached files and leaves no journal, like live Node', () => 
   );
 });
 
+it('deletes a journal it closed before other databases were used, like live Node', () => {
+  function check(DB: typeof Native | typeof DatabaseSync, list: () => string[]) {
+    const path = join(root, 'paused.db');
+    const a = new DB(path);
+    try {
+      a.exec('PRAGMA journal_mode=TRUNCATE;CREATE TABLE t(x);INSERT INTO t VALUES(1),(2)');
+      a.exec(`ATTACH '${join(root, 'paused-other.db')}' AS o;CREATE TABLE o.u(x)`);
+      const rows = a.prepare('SELECT x FROM t').iterate();
+      rows.next();
+      a.exec('INSERT INTO o.u VALUES(9)');
+      const mode = a.prepare('PRAGMA main.journal_mode=DELETE').get();
+      return { mode, left: list(), next: rows.next().value };
+    } finally {
+      a.close();
+    }
+  }
+  const names = (all: readonly string[]) => all.filter((n) => n.startsWith('paused')).sort();
+  const expected = check(Native, () => names(readdirSync(root)));
+  expect(check(DatabaseSync, () => names(store.readdirSync(root).map((e) => e.name)))).toEqual(
+    expected,
+  );
+});
+
+it.each(['', 'stale bytes'])('treats journal %j of an empty database like live Node', (content) => {
+  const path = join(root, `empty-${content.length}.db`);
+  for (const [file, data] of [
+    [path, ''],
+    [`${path}-journal`, content],
+  ] as const) {
+    writeFileSync(file, data);
+    store.writeFileSync(file, Buffer.from(data));
+  }
+  function check(DB: typeof Native | typeof DatabaseSync, exists: (p: string) => boolean) {
+    const db = new DB(path);
+    const rows = db.prepare('SELECT * FROM sqlite_schema').all();
+    db.close();
+    return { rows, left: exists(`${path}-journal`) };
+  }
+  const expected = check(Native, existsSync);
+  expect(expected.left).toBe(content === '');
+  expect(check(DatabaseSync, (p) => store.existsSync(p))).toEqual(expected);
+});
+
+it.each(['mode=rw', 'mode=rwc'])('refuses %s of a read-only open like live Node', (query) => {
+  const path = join(root, 'ro-uri.db');
+  for (const DB of [Native, DatabaseSync]) new DB(path).close();
+  const open = (DB: typeof Native | typeof DatabaseSync) =>
+    errorOf(() => new DB(`${pathToFileURL(path).href}?${query}`, { readOnly: true }));
+  expect(open(DatabaseSync)).toEqual(open(Native));
+});
+
 it('names the missing WAL support through ATTACH, and only for a SQLite header', () => {
   const wal = join(root, 'wal.db');
   const native = new Native(wal);
@@ -205,6 +256,7 @@ it('names the missing WAL support through ATTACH, and only for a SQLite header',
   store.writeFileSync(wal, readFileSync(wal));
   const db = new DatabaseSync(':memory:');
   expect(() => db.exec(`ATTACH '${wal}' AS w`)).toThrow(/WAL database/);
+  expect(() => db.prepare('SELECT * FROM no_such_table')).toThrow(/no such table/);
   expect(() => db.exec(`ATTACH '${join(root, 'none', 'x.db')}' AS w`)).toThrow(
     /unable to open database/,
   );
@@ -216,8 +268,7 @@ it('names the missing WAL support through ATTACH, and only for a SQLite header',
   writeFileSync(junk, bytes);
   store.writeFileSync(junk, bytes);
   const read = (DB: typeof Native | typeof DatabaseSync) => {
-    const { message, errcode } = errorOf(() => new DB(junk).prepare('SELECT * FROM t'));
-    return { message, errcode };
+    return errorOf(() => new DB(junk).prepare('SELECT * FROM t'));
   };
   expect(read(DatabaseSync)).toEqual(read(Native));
 });

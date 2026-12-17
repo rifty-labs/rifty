@@ -8,9 +8,7 @@ import { sqliteControl } from './sqlite-owner.ts';
 
 // Upstream file relays: the child holding the lock may do any file work before it commits. No
 // spawn, guest callbacks or SQLite execution in this realm while SQLite's busy handler is on stack.
-// `fs.fsync` answers asynchronously, so it waits for the event loop.
 const relays = new Set<string>(['sqlite.file', ...Object.values(FS_METHODS)]);
-relays.delete(FS_METHODS.fsync);
 
 export function installSqliteFiles(
   call: KernelSyncApi['call'],
