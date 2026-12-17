@@ -2,12 +2,15 @@ import { readFileSync } from 'node:fs';
 import { SyncRpcDispatcher } from '@riftydev/kernel';
 import { computeIntegrity } from '@riftydev/npm-client';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
+import { checkedRuntimeFsFlush, handleWorkerFsRequest } from '@riftydev/runtime-js/internal';
 import { matchesBrowserTwin } from '@riftydev/shadow-registry/runtime';
 import { type FsSync, OpfsFsSync, dirname } from '@riftydev/vfs';
 import { MemoryFsSync, installOpfsFs, linkView, resetSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import { createGuestLayout } from './guest-layout.ts';
+import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import { installProjectTwins } from './workbench-owner-child-vfs.ts';
@@ -662,3 +665,30 @@ it.each(['stall', 'metadata', 'tarball'] as const)(
     }
   },
 );
+
+it('keeps private SDK quota failures out of guest receipts and sees guest failures beyond the sample', async () => {
+  let full = true;
+  const raw = perFileOpfs(() => full);
+  const { fs } = createNoCoiProjectFs(raw);
+  const flush = fs.flush;
+  try {
+    for (let i = 0; i < 21; i++) raw.mkdirSync(TWIN_CACHE_PREFIX + i, {});
+    expect((await raw.flush()).total).toBe(21);
+    full = false;
+    const command = await runNoCoiProjectCommand(
+      { project: { root: '/' }, cwd: '/', command: 'echo hello', env: {} },
+      new AbortController().signal,
+      { fs, flush: () => checkedRuntimeFsFlush(flush), effects: () => 'no', onOutput: () => {} },
+    );
+    expect.soft(command).toMatchObject({ status: 'exited', exitCode: 0 });
+    const mkdir = (path: string) =>
+      handleWorkerFsRequest({ op: 'mkdir', id: 1, path }, { fs, flush, invalidate: () => {} });
+    expect.soft((await mkdir('/good')).ok).toBe(true);
+    full = true;
+    expect((await mkdir('/bad')).ok).toBe(false);
+    expect((await raw.flush()).total).toBe(22);
+  } finally {
+    raw.closeAll();
+    vi.unstubAllGlobals();
+  }
+});

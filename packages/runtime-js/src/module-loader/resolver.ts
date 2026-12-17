@@ -147,7 +147,10 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       twinHook?.clearCaches();
     },
     resolve(specifier, opts) {
-      const fromFileStat = vfs.statSyncOrNull(opts.fromFile);
+      const fromFileStat =
+        specifier === opts.fromFile && isAbsolute(specifier)
+          ? null
+          : vfs.statSyncOrNull(opts.fromFile);
       const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
 
       ensureRuntimeJsBuiltinsRegistered();
@@ -225,11 +228,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
         }
       }
 
-      // Resolution memo (perf #15): key by (esm,fromDir,specifier). A HIT skips
-      // the full node_modules walk; `readResolved` still re-reads source fresh.
-      // Only SUCCESSFUL (non-null) resolutions are cached — a miss leaves the
-      // memo untouched so a later-created file resolves, and the
-      // ERR_PACKAGE_PATH_NOT_EXPORTED throw propagates before any `set` is reached.
+      // Memoize successful walks only. Always reread source (perf #15).
       const resolveKey = `${opts.esm ? 1 : 0}\0${fromDir}\0${specifier}`;
       const cached = resolveCache.get(resolveKey);
       if (cached !== undefined) return finish(cached);
@@ -458,7 +457,7 @@ function matchAliasPattern(paths: PathAliases, specifier: string): AliasMatch | 
   return { targets, star: bestStar };
 }
 
-function resolveAsFileOrDir(
+export function resolveAsFileOrDir(
   vfs: FsSync,
   pkgCache: PkgCache,
   base: string,

@@ -1,4 +1,6 @@
+import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
+import { resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
 import { isBrowserTwinPackage } from '@riftydev/shadow-registry/runtime';
 import {
   type FsSync,
@@ -10,7 +12,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs';
-import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import { linkView, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { InstallMirrorVfs } from '../glue/install-mirror-vfs.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
 import { reportHasFailure } from '../glue/install-stamp.ts';
@@ -44,11 +46,9 @@ export function createNoCoiInstallContext() {
   });
 }
 
-interface Trigger {
-  name: string;
-  version: string;
-  last?: Promise<PreparedTwins['results'][number]>;
-  failure?: PreparedTwins['results'][number];
+type TwinRequest = { name: string; version: string };
+interface Trigger extends TwinRequest {
+  attempt?: Promise<PreparedTwins['results'][number]>;
 }
 
 function parseTriggers(bytes: Uint8Array): Trigger[] {
@@ -112,8 +112,10 @@ export function createTwinLookup(fs: FsSync) {
       while (!seen.has(dir)) {
         seen.add(dir);
         if (!dir.endsWith('/node_modules')) {
-          for (const item of read(joinPath(dir, 'node_modules/.package-lock.json')))
-            found.set(`${item.name}@${item.version}`, item);
+          for (const item of read(joinPath(dir, 'node_modules/.package-lock.json'))) {
+            const key = `${item.name}@${item.version}`;
+            if (!found.has(key)) found.set(key, item);
+          }
         }
         if (dir === '/') break;
         dir = dirname(dir);
@@ -134,11 +136,13 @@ export function createTwinPreparation(
   let lookup = createTwinLookup(fs);
   let configured = registry();
   let deliver: TwinDelivery | undefined;
-  return async (
+  let pending = new Set<Promise<PreparedTwins>>();
+  async function load(
     cwd: string,
-    entry?: string,
-    child?: { name: string; version: string; resume: boolean },
-  ): Promise<PreparedTwins> => {
+    entry: string | undefined,
+    child: TwinRequest | undefined,
+    group: typeof pending,
+  ): Promise<PreparedTwins> {
     const config = registry();
     if (config !== configured) {
       configured = config;
@@ -147,7 +151,22 @@ export function createTwinPreparation(
       deliver = undefined;
       await prior?.close();
     }
-    const hints = lookup(cwd, entry).filter(
+    let main = entry;
+    if (entry) {
+      try {
+        const view = linkView(fs);
+        const path = isAbsolute(entry) ? entry : joinPath(cwd, entry);
+        const real = view.statReal(path);
+        if (real.stat?.isFile) main = real.path;
+        else {
+          const resolved = resolveAsFileOrDir(view, new Map(), path);
+          if (resolved) main = view.realpathSync(resolved);
+        }
+      } catch {
+        // The Node loader owns main resolution errors.
+      }
+    }
+    const hints = lookup(cwd, main).filter(
       (item) => !child || (item.name === child.name && item.version === child.version),
     );
     if (!hints.length) return { catalogue: [], results: [] };
@@ -155,6 +174,7 @@ export function createTwinPreparation(
     const { BROWSER_TWINS: catalogue, createTwinDelivery } = await loadTwinDelivery();
     if (!deliver && config) {
       const { twinRegistry } = await import('../glue/registry-fetch.ts');
+      if (group !== pending || config !== configured) return { catalogue, results: [] };
       const { origin, base } = JSON.parse(config);
       deliver ??= createTwinDelivery({
         fs: store,
@@ -170,6 +190,7 @@ export function createTwinPreparation(
         registryKey: JSON.stringify([origin, base]),
       });
     }
+    if (group !== pending || config !== configured) return { catalogue, results: [] };
     async function acquire(trigger: Trigger) {
       const rule = catalogue.find((rule) => rule.packageName === trigger.name);
       if (!rule) throw Error('unknown twin trigger');
@@ -184,26 +205,82 @@ export function createTwinPreparation(
     }
     const results = await Promise.all(
       hints.map(async (trigger) => {
-        if (child) {
-          // Only an actual load asks. A repeat after the SW deadline joins that attempt.
-          trigger.failure = undefined;
-          if (!child.resume || !trigger.last) trigger.last = acquire(trigger);
-          return trigger.last;
-        }
-        if (trigger.failure) return trigger.failure;
-        const result = await acquire(trigger);
-        if (!('error' in result)) return result;
-        // An unrelated launch must not spend another stall timeout. A consumer releases this error.
-        const failure = {
-          ...result,
-          retry() {
-            if (trigger.failure === failure) trigger.failure = undefined;
-          },
+        if (child || !trigger.attempt) trigger.attempt = acquire(trigger);
+        const attempt = trigger.attempt;
+        const result = await attempt;
+        if (!result.error) return result;
+        const retry = () => {
+          if (trigger.attempt === attempt) trigger.attempt = undefined;
         };
-        trigger.failure = failure;
-        return failure;
+        if (group !== pending) retry();
+        return child ? result : { ...result, retry };
       }),
     );
     return { catalogue, results };
+  }
+  function prepare(cwd: string, entry?: string, child?: TwinRequest) {
+    const group = pending;
+    const work = load(cwd, entry, child, group).finally(() => group.delete(work));
+    group.add(work);
+    return work;
+  }
+  // Stop and parent exit join child writes before the next invocation or recovery snapshot.
+  prepare.cancel = async () => {
+    if (!pending.size) return;
+    const group = pending;
+    pending = new Set();
+    const prior = deliver;
+    deliver = undefined;
+    await Promise.allSettled([...group, prior?.close()]);
+  };
+  return prepare;
+}
+
+// Descendants share a caller route. Only an outstanding SW reply retains its own attempt.
+export function childTwinHandler(
+  prepare: (cwd: string, entry: string | undefined, child: TwinRequest) => Promise<PreparedTwins>,
+): SyncRpcHandler {
+  const routes = new WeakMap<SyncRpcCallerContext, Map<number, Promise<PreparedTwins>>>();
+  let next = 0;
+  const schedule = globalThis.setTimeout.bind(globalThis);
+  const unschedule = globalThis.clearTimeout.bind(globalThis);
+  return async (request, caller) => {
+    if (!caller) throw Error('missing child route');
+    let waiting = routes.get(caller);
+    if (!waiting) {
+      waiting = new Map();
+      routes.set(caller, waiting);
+    }
+    let work: Promise<PreparedTwins>;
+    if (typeof request === 'number') {
+      const prior = waiting.get(request);
+      if (!prior) throw Error('unknown twin preparation');
+      waiting.delete(request);
+      work = prior;
+    } else {
+      const { cwd, entry, name, version } = request as Record<string, unknown>;
+      if (
+        typeof cwd !== 'string' ||
+        (entry !== undefined && typeof entry !== 'string') ||
+        typeof name !== 'string' ||
+        typeof version !== 'string'
+      )
+        throw Error('invalid twin preparation request');
+      work = prepare(cwd, entry, { name, version });
+    }
+    let timer: ReturnType<typeof schedule> | undefined;
+    try {
+      return await Promise.race([
+        work,
+        new Promise<number>((resolve) => {
+          timer = schedule(() => {
+            waiting.set(++next, work);
+            resolve(next);
+          }, 20_000);
+        }),
+      ]);
+    } finally {
+      unschedule(timer);
+    }
   };
 }

@@ -6,6 +6,7 @@ import {
   dirname,
   normalizePath,
 } from '@riftydev/vfs';
+import { reportHasFailure } from '../glue/install-stamp.ts';
 import type { npmMount } from './npm-image.ts';
 
 // One top-level owner namespace. In particular the receipt cannot have a guest-created parent link.
@@ -23,6 +24,7 @@ export interface NoCoiProjectFsInner extends FsSync {
 }
 
 export interface NoCoiProjectFs extends NoCoiProjectFsInner {
+  flush(options?: FlushOptions): Promise<PersistFailureReport | undefined>;
   loadFixture(files: Readonly<Record<string, string>>): void;
 }
 
@@ -201,7 +203,13 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
         }
       });
     },
-    ...(inner.flush === undefined ? {} : { flush: inner.flush.bind(inner) }),
+    async flush(options) {
+      const report = await inner.flush?.(options);
+      // Only delivery judges private cache persistence. The guest gate queries the full ledger.
+      if (report?.total && !reportHasFailure(report, (path) => !path.startsWith(TWIN_CACHE_PREFIX)))
+        return { total: 0, failures: [] };
+      return report;
+    },
     ...(inner.fence === undefined ? {} : { fence: inner.fence.bind(inner) }),
   };
 

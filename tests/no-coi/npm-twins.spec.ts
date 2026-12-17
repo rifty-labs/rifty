@@ -96,6 +96,10 @@ console.log(r,css);module.exports=r+' '+css;`,
               `node -e 'require("child_process").spawn(process.execPath,["child.cjs"],{stdio:"inherit"}).on("close",code=>process.exitCode=code)'`,
             );
             const nested = await run('cd app && node build.cjs');
+            await s.fs.writeFile('/ss/app/index.js', 'require("./build.cjs")');
+            const directory = await run('node app');
+            await run(`node -e 'require("fs").symlinkSync("app/build.cjs","linked.cjs")'`);
+            const linked = await run('node linked.cjs');
             await s.fs.writeFile('/ss/app/input.js', 'export const x=1;');
             const bin = await s.toolchain.runBin({
               cwd,
@@ -124,6 +128,8 @@ console.log(r,css);module.exports=r+' '+css;`,
               child,
               grandchild,
               nested,
+              directory,
+              linked,
               exit: bin.exitCode,
               output,
               status: reply.status,
@@ -144,6 +150,8 @@ console.log(r,css);module.exports=r+' '+css;`,
         child: expected,
         grandchild: expected,
         nested: expected,
+        directory: expected,
+        linked: expected,
         exit: 0,
         status: 200,
         body: expected,
@@ -192,7 +200,9 @@ test('stopping an SDK command cancels it while twin metadata is held', async ({
             s,
             run: s
               .project({ root: '/ss' })
-              .run(`node -e 'require("./node_modules/rollup/dist/native.js")'`),
+              .run(
+                `echo saved > before && node -e 'require("./node_modules/rollup/dist/native.js")'`,
+              ),
           };
         },
         {
@@ -205,7 +215,14 @@ test('stopping an SDK command cancels it while twin metadata is held', async ({
       try {
         await held.promise;
         const result = await session.evaluate(({ run }) => run.stop());
-        expect(result.status).toBe('cancelled');
+        expect(result).toMatchObject({
+          status: 'cancelled',
+          worker: 'retained',
+          effects: { applied: 'yes' },
+        });
+        expect(await session.evaluate(({ s }) => s.fs.readFile('/ss/before', 'utf8'))).toBe(
+          'saved\n',
+        );
         expect(result.stderr).toBe('');
       } finally {
         await session.evaluate(({ s }) => s.dispose());

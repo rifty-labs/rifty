@@ -37,6 +37,7 @@ import { resolveNodeEntry } from './node-entry-resolve.ts';
 
 interface CommandHooks {
   readonly externalNpm?: boolean;
+  cancelTwins?(): Promise<void>;
   prepareTwins?(
     cwd: string,
     entry?: string,
@@ -194,6 +195,7 @@ export async function runNoCoiProjectCommand(
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
         invocation.end();
+        await hooks.cancelTwins?.();
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
         resetNodeProcessExit(riftyProcess);
@@ -219,11 +221,12 @@ export async function runNoCoiProjectCommand(
         'no-coi.nodeAfterRetiredRealm',
         `an earlier node process in this command left ${lostSlot}, so its value cannot be put back; run this node as its own command`,
       );
+    if (ctx.signal?.aborted) return 130;
     const twinSubstitution = await hooks.prepareTwins?.(
       ctx.cwd,
       entry.kind === 'eval' ? undefined : entry.entryPath,
     );
-    ctx.signal?.throwIfAborted();
+    if (ctx.signal?.aborted) return 130;
     const launch = twinSubstitution ? { ...entry, twinSubstitution } : entry;
     const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval', riftyProcess);
     const settled = await runInPlace(launch, argv, execArgv, ctx).then(
@@ -362,6 +365,11 @@ export async function runNoCoiProjectCommand(
 
   const shell = makeShell(input.cwd, { ...input.env });
   let exitCode: number | null = null;
+  let stopping: Promise<void> | undefined;
+  const cancel = () => {
+    stopping = hooks.cancelTwins?.();
+  };
+  signal.addEventListener('abort', cancel, { once: true });
   try {
     const result = await shell.run(input.command, {
       signal,
@@ -377,6 +385,8 @@ export async function runNoCoiProjectCommand(
     failed = true;
     failure ??= error;
   } finally {
+    signal.removeEventListener('abort', cancel);
+    await stopping;
     await shell.dispose();
   }
   if (requiresTermination) {
