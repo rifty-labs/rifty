@@ -1,1 +1,1 @@
-- Keep same-realm children alive through pending Blob stream and Fetch body reads.
+- Keep same-realm children alive through pending reads when they call `blob.stream()` or `fetch()` synchronously at entry. Calls started after `await` can still lose output.

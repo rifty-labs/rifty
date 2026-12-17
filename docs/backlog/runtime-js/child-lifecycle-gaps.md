@@ -127,6 +127,61 @@ with empty stderr. The child can close successfully before printing all three re
 Putting `return` before the async call kept both rifty builds alive for
 `xxxdone` in five runs each. Node printed the same output with either form.
 
+### Child ownership after await
+
+2026-12-17, in-process same-realm spawn. Node 24.16.0 prints
+`hello-worldhello-world`. The child closes with code 0 and empty stdout
+on main `f254b874a`, with only `hello-world` on `331eb8fa7`. The second
+fetch starts after the first body resolves, outside the synchronous
+`inProcess` binding. Prepend `await Promise.resolve()` inside the async
+function and both rifty builds print nothing.
+
+From the repo root, compare stdout at close. The server stays available
+to requests that outlive the child.
+
+```sh
+node --import tsx --input-type=module <<'JS'
+import { execFile } from 'node:child_process'
+import { createServer } from 'node:http'
+import { promisify } from 'node:util'
+import './packages/runtime-js/src/builtins/index.ts'
+import { spawn } from './packages/runtime-js/src/builtins/child_process.ts'
+import { writeFileSync } from './packages/runtime-js/src/builtins/fs.ts'
+import { installNodeFetch } from './packages/runtime-js/src/builtins/fetch/install.ts'
+const server = createServer((_, res) => {
+  res.write('hello-')
+  setTimeout(() => res.end('world'), 50)
+})
+await new Promise(r => server.listen(0, '127.0.0.1', r))
+const url = 'http://127.0.0.1:' + server.address().port
+const source = `(async () => {
+  for (let i = 0; i < 2; i++)
+    process.stdout.write(await (await fetch('${url}')).text())
+})()`
+console.log('Node', (await promisify(execFile)(process.execPath, ['-e', source])).stdout)
+installNodeFetch()
+writeFileSync('/child.cjs', source)
+const child = spawn('node', ['/child.cjs'])
+let output = ''
+child.stdout.on('data', chunk => output += chunk)
+child.stdin.end()
+console.log('rifty', await new Promise(r => child.once('close', r)), JSON.stringify(output))
+server.unref()
+JS
+```
+
+On both builds, after `await Promise.resolve()`, a file-backed 16 MiB
+Blob stream and a chain of 100 callback `fs.readFile` calls on a one-byte
+file can also lose their final output. Each left one root ref at child
+close. Global and `node:timers` callback timeouts (30 ms) still printed.
+`node:timers/promises` lost output even with a synchronous start.
+
+Explicit exit is separate. With the same server, start `r.text()` in
+the fetch reaction, chain a request to `/late` on success and schedule
+`setTimeout(() => process.exit(7), 0)`. Keep a 1 s fallback timer at
+entry. Both builds exit 7 and still send `/late`. Node exits 7 without
+the second request.
+
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.
