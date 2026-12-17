@@ -508,8 +508,8 @@ const matrices = [
       ],
       [
         '`checkout [--] <pathspec>` / `<tree-ish> -- <pathspec>` (restore)',
-        '✅',
-        'Restore worktree from the index (or from a tree-ish, +index); HEAD untouched; silent like git',
+        '⚠️',
+        'Restore the worktree from the index or restore both from a tree-ish. HEAD stays unchanged. Restoring a regular file over an existing directory fails with `EISDIR` (backlog `shell/git-checkout-replacement-directory`).',
       ],
       [
         'checkout `--orphan` / `-B` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',

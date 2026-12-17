@@ -22,6 +22,8 @@ import {
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import {
+  type FsStat,
+  VfsError,
   type VfsMutationIntent,
   asyncVfs,
   guardVfsMutations,
@@ -50,7 +52,7 @@ import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-rest
 import { doSwitch } from './_git-switch.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
-import { commandFileSystem, lstatOrNull, present } from './_shared.ts';
+import { commandFileSystem, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
@@ -447,8 +449,14 @@ async function doAdd(
     let exists = false;
     for (const part of spec.split('/')) {
       prefix = joinPath(prefix, part);
-      const entry = lstatOrNull(namespace, joinPath(root, prefix));
-      if (!entry) break;
+      let entry: FsStat;
+      try {
+        entry = namespace.lstatSync(joinPath(root, prefix));
+      } catch (error) {
+        if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
+          break;
+        throw error;
+      }
       exists = prefix === spec && (!directory || entry.isDirectory);
       if (entry.isSymbolicLink && !exists) {
         ctx.stderr.write(`fatal: pathspec '${raw}' is beyond a symbolic link\n`);

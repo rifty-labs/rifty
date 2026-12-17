@@ -262,3 +262,42 @@ it.each([
     }
   },
 );
+
+it.each([
+  ['src', 'src/a'],
+  ['src/a', 'src/a'],
+  ['src/other', 'src/other'],
+] as const)(
+  '[fault: provenance-lie] add preserves a single EACCES on %s while checking %s',
+  async (path, operand) => {
+    const vfs = vfsOrThrow();
+    await vfs.mkdir('/repo/src', { recursive: true });
+    await vfs.writeFile('/repo/.gitignore', 'src/\n');
+    await vfs.writeFile('/repo/src/a', 'base');
+    await run(['init']);
+    await run(['add', '-f', '.gitignore', 'src/a']);
+    await run(['commit', '-m', 'base']);
+    await vfs.writeFile('/repo/src/a', 'edit');
+    await vfs.writeFile('/repo/src/other', 'untracked');
+    const before = await snapshotRepo(vfs);
+    const fs = syncMirror();
+    const lstat = fs.lstatSync.bind(fs);
+    const failure = new VfsError('EACCES', `/repo/${path}`, 'could not find path');
+    let failed = false;
+    vi.spyOn(fs, 'lstatSync').mockImplementation((p) => {
+      if (p === failure.path && !failed) {
+        failed = true;
+        throw failure;
+      }
+      return lstat(p);
+    });
+    const { ctx, out, err } = makeCtx({ cwd: '/repo', env: ENV });
+    const result = await settlement(git(['add', operand], ctx));
+    vi.restoreAllMocks();
+    expect.soft(result.rejected).toBe(true);
+    expect.soft(result.value).toBe(failure);
+    expect.soft(out()).toBe('');
+    expect.soft(err()).toBe('');
+    expect(await snapshotRepo(vfs)).toEqual(before);
+  },
+);
