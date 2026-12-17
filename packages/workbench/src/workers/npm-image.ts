@@ -64,7 +64,14 @@ export function npmMount(store: FsSync, image: FsSync, base = '') {
   const modules = `${base}/usr/local/lib/node_modules`;
   const roots = [`${modules}/npm`, `${bin}/npm`, `${bin}/npx`];
   // Missing ancestors belong to the image until a guest writes a global sibling.
-  const parents = new Set([base || '/', `${base}/usr`, `${base}/usr/local`, bin, `${base}/usr/local/lib`, modules]);
+  const parents = new Set([
+    base || '/',
+    `${base}/usr`,
+    `${base}/usr/local`,
+    bin,
+    `${base}/usr/local/lib`,
+    modules,
+  ]);
   for (const path of parents) {
     const prior = lstatOrNull(store, path);
     if (prior && !prior.isDirectory) throw new Error(`${label}: not a directory: ${path}`);

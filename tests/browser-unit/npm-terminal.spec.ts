@@ -13,21 +13,39 @@ import {
 import { expressTable, npmRecordings } from './fixtures/npm-express/scenario.ts';
 
 const npmImageUrl = '/assets/npm.bin';
+const registryOrigin = new URL(registryUpstream({})).origin;
+
+// npm's background update check uses the recorded packument, even for script runs.
+async function serveUpdateCheck(page: Page) {
+  await page
+    .context()
+    .route('**/npm-registry/npm', (route) =>
+      route.fulfill({ body: npmRecordings().get('GET /npm'), contentType: 'application/json' }),
+    );
+}
+
 test('Workbench terminal and nested scripts use the mounted npm and npx', async ({ page }) => {
   await gotoHarness(page);
+  await serveUpdateCheck(page);
   const image = buildNpmImage();
   let requests = 0;
   await page.context().route('**/assets/npm.bin', (route) => {
     requests++;
     return route.fulfill({ body: image, contentType: 'application/octet-stream' });
   });
-  await bootOwner(page, { workspaceId: 'npm-path', template: 'hidden-empty', npmImageUrl });
+  await bootOwner(page, {
+    workspaceId: 'npm-path',
+    template: 'hidden-empty',
+    registryOrigin,
+    npmImageUrl,
+  });
   try {
     expect(requests).toBe(0);
     expect(await execLine(page, 'which npm npx')).toEqual({
       exit: 0,
       out: '/usr/local/bin/npm\n/usr/local/bin/npx\n',
     });
+    expect(await execLine(page, 'PATH=/bin which npm npx')).toEqual({ exit: 1, out: '' });
     await page.evaluate(async (url) => {
       const f = await import(/* @vite-ignore */ url);
       await f.writeProjectText(
@@ -138,7 +156,7 @@ test('npm run starts, stops and restarts Express on the same port', async ({ pag
   });
   await bootOwner(page, {
     workspaceId: 'npm-restart',
-    registryOrigin: new URL(registryUpstream({})).origin,
+    registryOrigin,
     npmImageUrl,
   });
   try {
@@ -183,7 +201,7 @@ test('image faults stop the command and leave the terminal usable', async ({ pag
     }
     await route.fulfill({ body: image });
   });
-  await bootOwner(page, { workspaceId: 'npm-faults', npmImageUrl });
+  await bootOwner(page, { workspaceId: 'npm-faults', registryOrigin, npmImageUrl });
   try {
     const results = await page.evaluate(async (url) => {
       const f = await import(/* @vite-ignore */ url);
@@ -251,7 +269,7 @@ test('the default terminal loads no image and original npm refuses a client tree
   } finally {
     await closeOwner(page);
   }
-  await expect(bootOwner(page, { ...options, npmImageUrl })).rejects.toThrow(
+  await expect(bootOwner(page, { ...options, registryOrigin, npmImageUrl })).rejects.toThrow(
     /npm-client installation/i,
   );
   expect(requests).toBe(0);
@@ -282,10 +300,11 @@ test('an installed global sibling runs beside the protected npm image', async ({
     return route.fulfill({ status: 404 });
   });
 
+  await serveUpdateCheck(page);
   await bootOwner(page, {
     workspaceId: 'npm-global',
     npmImageUrl,
-    registryOrigin: new URL(registryUpstream({})).origin,
+    registryOrigin,
   });
   try {
     const install = await execLine(page, 'npm install -g semver');
@@ -307,7 +326,8 @@ test('a synchronous child can run Node with npm as its entry', async ({ page }) 
   await page
     .context()
     .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
-  await bootOwner(page, { workspaceId: 'npm-sync', npmImageUrl });
+  await serveUpdateCheck(page);
+  await bootOwner(page, { workspaceId: 'npm-sync', registryOrigin, npmImageUrl });
   try {
     const child = await execLine(
       page,
@@ -331,6 +351,7 @@ test('concurrent terminals share cold npm discovery with a custom project root',
   await bootOwner(page, {
     workspaceId: 'npm-complete',
     publicProjectRoot: '/workspace',
+    registryOrigin,
     npmImageUrl,
   });
   try {
@@ -363,34 +384,37 @@ test('plain openWorkbench defers acquisition to original npm and never starts np
   await page
     .context()
     .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
-  const result = await page.evaluate(async (npmImageUrl) => {
-    const api = '/src/browser-unit/workbench-public-entry.ts';
-    const host = '/src/browser-unit/workbench-vite-host-assets.ts';
-    const { openWorkbench, projects } = await import(/* @vite-ignore */ api);
-    const { workbenchViteHostAssets: assets } = await import(/* @vite-ignore */ host);
-    const workbench = await openWorkbench({
-      deployment: { workers: assets.workers, serviceWorker: { url: '/sw.js', scope: '/' } },
-      packageAcquisition: { registryUrl: '/npm-registry' },
-      storage: { persistence: 'ephemeral' },
-      npmImageUrl,
-    });
-    try {
-      const project = await workbench.openProject(
-        projects.vite({ id: 'bare', files: { '/index.html': 'ok' } }),
-      );
-      const terminal = project.terminals.open();
-      let out = '';
-      terminal.attach((s: string) => {
-        out += s;
+  const result = await page.evaluate(
+    async ({ npmImageUrl, registryOrigin }) => {
+      const api = '/src/browser-unit/workbench-public-entry.ts';
+      const host = '/src/browser-unit/workbench-vite-host-assets.ts';
+      const { openWorkbench, projects } = await import(/* @vite-ignore */ api);
+      const { workbenchViteHostAssets: assets } = await import(/* @vite-ignore */ host);
+      const workbench = await openWorkbench({
+        deployment: { workers: assets.workers, serviceWorker: { url: '/sw.js', scope: '/' } },
+        packageAcquisition: { registryUrl: '/npm-registry', registryOrigin },
+        storage: { persistence: 'ephemeral' },
+        npmImageUrl,
       });
-      const command = terminal.run('which npm');
-      await command.exited;
-      await command.close();
-      return out;
-    } finally {
-      await workbench.close();
-    }
-  }, npmImageUrl);
+      try {
+        const project = await workbench.openProject(
+          projects.vite({ id: 'bare', files: { '/index.html': 'ok' } }),
+        );
+        const terminal = project.terminals.open();
+        let out = '';
+        terminal.attach((s: string) => {
+          out += s;
+        });
+        const command = terminal.run('which npm');
+        await command.exited;
+        await command.close();
+        return out;
+      } finally {
+        await workbench.close();
+      }
+    },
+    { npmImageUrl, registryOrigin },
+  );
   expect(result).toBe('/usr/local/bin/npm\n');
   expect(registry).toEqual([]);
 });

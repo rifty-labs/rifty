@@ -5,6 +5,7 @@
  * keeps a second, drifting option parser from appearing beside it.
  */
 import { normalizePreviewPrefix } from '@riftydev/io';
+import { isLoopbackHost } from '@riftydev/net';
 import {
   DEFAULT_READY_TIMEOUT_MS,
   configurePreviewServiceWorkerUrl,
@@ -148,6 +149,14 @@ export function validateWorkbenchOptions(
       npmImageUrl.password)
   ) {
     throw new TypeError('npmImageUrl must be a same-origin HTTP(S) URL without credentials');
+  }
+  if (npmImageUrl && packageAcquisition.mode === 'registry') {
+    const registry = packageAcquisition.registryOrigin ?? packageAcquisition.registryUrl;
+    if (isLoopbackHost(new URL(registry).hostname)) {
+      throw new TypeError(
+        'Original npm needs a non-loopback packageAcquisition.registryOrigin for a loopback proxy',
+      );
+    }
   }
   const publicProjectRoot =
     root.publicProjectRoot === undefined

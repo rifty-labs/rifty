@@ -231,7 +231,7 @@ export class Shell {
         this._cwd = p;
       },
       // `which` projects the same live result used by execution and discovery.
-      (n) => this.commandResolver.resolve(n, this._cwd, this.vars()),
+      (n, ctx) => this.commandResolver.resolve(n, ctx.cwd, ctx.env),
       () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
@@ -845,6 +845,7 @@ export class Shell {
               resolution.path,
               a,
               c,
+              !this.commands.has('npx'),
             );
 
     let commandResult: ShellCommandResult = 0;

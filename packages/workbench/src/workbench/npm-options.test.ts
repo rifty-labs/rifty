@@ -40,3 +40,18 @@ it.each([
 ])('refuses a malformed or foreign npm image %j', (url) => {
   expect(() => input(url)).toThrow(/npmImageUrl/);
 });
+
+it('requires an upstream origin when the image uses a loopback registry proxy', () => {
+  const options = {
+    deployment: {
+      workers: { owner: '/owner', kernel: '/kernel', node: '/node', devServer: '/server' },
+      serviceWorker: { url: '/sw.js', scope: '/' },
+    },
+    storage: { persistence: 'ephemeral' },
+    packageAcquisition: { registryUrl: 'http://localhost:5299/proxy' },
+  };
+  expect(() => validateWorkbenchOptions(options, context)).not.toThrow();
+  expect(() => validateWorkbenchOptions({ ...options, npmImageUrl: '/npm.bin' }, context)).toThrow(
+    /registryOrigin/,
+  );
+});
