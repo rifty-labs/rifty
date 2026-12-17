@@ -116,7 +116,6 @@ export interface WorkbenchOwnerControllerDependencies {
 
 export interface WorkbenchOwnerController {
   childAdmissionToken(): OwnerProjectToken | null;
-  /** Strict physical IPC ingress. Operational failures are returned as protocol replies. */
   handle(message: unknown): Promise<void>;
   /** Physical bootstrap awaits this barrier before its owner entry returns. */
   readonly lifetime: Promise<void>;
