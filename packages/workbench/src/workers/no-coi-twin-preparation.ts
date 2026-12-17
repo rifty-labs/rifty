@@ -12,8 +12,7 @@ import {
 } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { reportHasFailure } from '../glue/install-stamp.ts';
-import { captureTwinHost } from './no-coi-install-context.ts';
-import { TWIN_CACHE_PREFIX } from './no-coi-project-fs.ts';
+import type { captureTwinHost } from './no-coi-install-context.ts';
 import { type PreparedTwins, invocationTwins } from './no-coi-twin-rules.ts';
 
 type TwinRequest = { name: string; version: string };
@@ -104,6 +103,7 @@ export function createTwinLookup(fs: FsSync) {
 export function createTwinPreparation(
   fs: FsSync,
   store: FsSync,
+  cachePrefix: string,
   flush: () => Promise<PersistFailureReport | undefined>,
   registry: () => string | undefined,
   host?: ReturnType<typeof captureTwinHost>,
@@ -154,7 +154,7 @@ export function createTwinPreparation(
       deliver ??= createTwinDelivery({
         fs: store,
         host,
-        cachePrefix: TWIN_CACHE_PREFIX,
+        cachePrefix,
         flush: async (dir) => {
           const report = await flush();
           return (
@@ -218,7 +218,7 @@ export function createTwinPreparation(
 // Descendants share a caller route. Only an outstanding SW reply retains its own attempt.
 export function childTwinHandler(
   prepare: (cwd: string, entry: string | undefined, child: TwinRequest) => Promise<PreparedTwins>,
-  host = captureTwinHost(),
+  host?: ReturnType<typeof captureTwinHost>,
 ): SyncRpcHandler {
   const routes = new WeakMap<SyncRpcCallerContext, Map<number, Promise<PreparedTwins>>>();
   let next = 0;
@@ -247,19 +247,20 @@ export function childTwinHandler(
         throw Error('invalid twin preparation request');
       work = prepare(cwd, entry, { name, version });
     }
-    let timer: ReturnType<typeof host.setTimeout> | undefined;
+    const clock = host ?? globalThis;
+    let timer: ReturnType<typeof clock.setTimeout> | undefined;
     try {
-      return await host.settle.race([
+      return await (host?.settle ?? Promise).race([
         work,
-        new host.Promise<number>((resolve) => {
-          timer = host.setTimeout(() => {
+        new clock.Promise<number>((resolve) => {
+          timer = clock.setTimeout(() => {
             waiting.set(++next, work);
             resolve(next);
           }, 20_000);
         }),
       ]);
     } finally {
-      host.clearTimeout(timer);
+      clock.clearTimeout(timer);
     }
   };
 }

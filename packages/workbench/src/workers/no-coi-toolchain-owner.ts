@@ -2,7 +2,7 @@ import { getKernelDispatcher } from '@riftydev/kernel';
 import type { CommandContext } from '@riftydev/shell';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
-import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
 
 import { NotImplementedError } from '@riftydev/io';
@@ -79,6 +79,7 @@ async function ownerTwins() {
   twins ??= createTwinPreparation(
     syncMirror(),
     installContext.fs,
+    TWIN_CACHE_PREFIX,
     () => installContext.fs.flush(),
     () => httpRegistry,
     twinHost,

@@ -107,6 +107,7 @@ it('defers registry refusal to the exact entry, preserves the installed shim and
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => undefined,
   );
@@ -148,6 +149,7 @@ it('only a fresh child load, consumption or a changed lock retries delivery', as
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => config,
   );
@@ -205,6 +207,7 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => JSON.stringify({ origin, base }),
   );
@@ -312,6 +315,7 @@ it('discovers a directory main and a linked entry from the main file’s real di
   const prepare = createTwinPreparation(
     view,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => undefined,
   );
@@ -353,6 +357,7 @@ function rollupProject() {
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => config,
   );
@@ -456,6 +461,7 @@ it('an ordinary main still costs two main stats and one source read plus failed 
   const prepare = createTwinPreparation(
     linkView(fs),
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => undefined,
   );
@@ -526,6 +532,7 @@ it('one physical hidden lock retains its failure through linked and direct launc
   const prepare = createTwinPreparation(
     linkView(fs),
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => config,
   );
@@ -568,6 +575,7 @@ it('owner deadlines survive installed guest timers without holding the parent lo
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => config,
     host,

@@ -10,6 +10,7 @@ import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/inte
 import { expect, it, vi } from 'vitest';
 import { captureTwinHost } from './no-coi-install-context.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { TWIN_CACHE_PREFIX } from './no-coi-project-fs.ts';
 import { childTwinHandler, createTwinPreparation } from './no-coi-twin-preparation.ts';
 import { invocationTwins } from './no-coi-twin-rules.ts';
 
@@ -53,6 +54,7 @@ it('a child archive arriving at parent exit cannot hold the guest loop or lose e
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => JSON.stringify({ origin, base }),
     host,

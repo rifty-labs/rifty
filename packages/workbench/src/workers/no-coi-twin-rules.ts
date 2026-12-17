@@ -1,5 +1,6 @@
 // Load at Node launch only. Boot, eval and filesystem operations must not fetch shadow-registry.
 import { NotImplementedError } from '@riftydev/io';
+import { loadTwinSubstitution } from '@riftydev/runtime-js/internal';
 import type { TwinSubstitution, TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
 import { matchesBrowserTwin, needsBrowserTwin } from '@riftydev/shadow-registry/runtime';
 
@@ -65,7 +66,7 @@ export async function invocationTwins(
       },
     });
   }
-  const { createTwinSubstitutionHook } = await import('@riftydev/runtime-js/loader');
+  const { createTwinSubstitutionHook } = await loadTwinSubstitution();
   const options = twinOptions(source);
   return (vfs) => createTwinSubstitutionHook(vfs, options);
 }

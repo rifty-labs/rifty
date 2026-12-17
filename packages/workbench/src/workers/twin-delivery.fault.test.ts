@@ -707,6 +707,7 @@ it('uses the owner clock and fetch through archive extraction after guest global
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => JSON.stringify({ origin, base }),
     host,
