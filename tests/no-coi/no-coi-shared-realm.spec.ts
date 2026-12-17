@@ -159,6 +159,8 @@ port1.close();
   'guest-oracle.mjs': "import './set-guest.mjs';\nimport './get-guest.mjs';\n",
   'counter.cjs': 'let n = 0;\nmodule.exports = { inc: () => ++n };\n',
   'counter.mjs': 'let n = 0;\nexport const inc = () => ++n;\n',
+  'save-timer.cjs': `globalThis.savedTimer = setTimeout(() => console.log('L|timer'), 1);`,
+  'refresh-timer.cjs': `globalThis.savedTimer?.refresh(); setTimeout(() => console.log('L|next'), 15);`,
   'set-state.cjs': `globalThis.__sharedGlobal = 42;
 const fs = require('node:fs');
 fs.__sharedProp = 'set';
@@ -440,6 +442,18 @@ const SHARED: Readonly<Record<string, string>> = {
   consoleImport: 'function',
   riftyNamespace: 'object',
 };
+
+test('a later node cannot refresh a timer of an ended command', async ({ page }) => {
+  const steps = [file('save-timer.cjs'), file('refresh-timer.cjs')];
+  const native = await nativeOracle(steps);
+  const rifty = await runRifty(page, steps);
+  const label = JSON.stringify({ native, rifty });
+  expectSameRealm(rifty, label);
+  steps.forEach((step, index) => {
+    expectSameStatus(rifty[index]!, native[index]!, step, label);
+    expect(rows(rifty[index]!.stdout), label).toEqual(rows(native[index]!.stdout));
+  });
+});
 
 test('declared shared realm: what an earlier node leaves for the next', async ({ page }) => {
   test.setTimeout(120_000);

@@ -10,6 +10,7 @@ import {
 } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
+import { twinEntrySource } from './lightningcss-twin.ts';
 import {
   type FileDirResolutionOrder,
   IMPORT_RESOLUTION,
@@ -889,6 +890,7 @@ function readResolved(
   pkgCache: PkgCache,
   resolvedPath: string,
   twinHook?: TwinSubstitutionHook,
+  redirected = false,
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
   const { bytes, path: filePath } = vfs.readFileReal(resolvedPath);
@@ -904,10 +906,9 @@ function readResolved(
   ) {
     owner = findPackageScope(vfs, pkgCache, owner.dir);
   }
-  const redirected = twinHook?.redirect(filePath, owner);
-  if (redirected !== undefined) return readResolved(vfs, pkgCache, redirected);
-  // Node's CJS loader reads the file as is: a BOM stays (whitespace to V8, so
-  // `\uFEFF#!` is a SyntaxError); JSON and the ESM loader strip it.
+  const target = redirected ? undefined : twinHook?.redirect(filePath, owner);
+  if (target !== undefined) return readResolved(vfs, pkgCache, target, twinHook, true);
+  // CJS keeps a BOM (so `\uFEFF#!` is a SyntaxError). JSON and ESM strip it.
   const kept = utf8KeepingBom.decode(bytes);
   const raw = kept.charCodeAt(0) === 0xfeff ? kept.slice(1) : kept;
   const withoutShebang = (text: string) =>
@@ -916,12 +917,11 @@ function readResolved(
       : text;
   const compiledSource = withoutShebang(raw);
   const kind = detectKind(filePath, scope?.pkg.type, compiledSource);
-  // Strip the shebang from compiled JS only, preserving its newline (ADR-0137).
   const source = kind === 'cjs' ? withoutShebang(kept) : kind === 'esm' ? compiledSource : raw;
   return {
     id: filePath,
     kind,
-    source,
+    source: scope ? twinEntrySource(scope, filePath, source, twinHook) : source,
     packageRoot: scope ? scope.dir : null,
   };
 }

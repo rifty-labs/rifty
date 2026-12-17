@@ -164,16 +164,23 @@ it('an object with a captured stack is inspected, not reported as an Error', asy
   expect(rifty).toBe(node.split('\n').slice(4).join('\n'));
 });
 
-it("a nested error's frames are projected like the report's own, its props and braces kept", () => {
-  const report = riftyFiles({ 'main.js': "throw { inner: new Error('x'), code: 7 };\n" });
-  expect(report).not.toMatch(/\/src\/|compileCjsSource|loader\.ts/u);
-  expect(report).toContain('at Object.<anonymous> (/p/main.js:1:16)');
-  expect(report).toMatch(/code: 7 \}\n\nNode\.js/u);
-  const limited = riftyFiles({
-    'main.js': "Error.stackTraceLimit = 1;\nthrow { inner: new Error('x'), code: 7 };\n",
-  });
-  Error.stackTraceLimit = 10;
-  expect(limited).toMatch(/code: 7 \}\n\nNode\.js/u);
+it.each([
+  ['first', "{ inner: new Error('x'), code: 7 }"],
+  ['middle', "{ a: 1, inner: new Error('x'), code: 7 }"],
+  ['last', "{ code: 7, inner: new Error('x') }"],
+  ['two deep', "{ outer: { inner: new Error('x'), code: 7 }, b: 2 }"],
+])('a nested error %s keeps its guest frames, properties and braces', async (_, value) => {
+  const previous = Error.stackTraceLimit;
+  try {
+    for (const prefix of ['', 'Error.stackTraceLimit = 1;\n']) {
+      const source = `${prefix}throw ${value};\n`;
+      const { node, rifty } = await againstNode(source);
+      // A non-Error throw has a four-line location header only in Node.
+      expect(rifty, source).toBe(node.split('\n').slice(4).join('\n'));
+    }
+  } finally {
+    Error.stackTraceLimit = previous;
+  }
 });
 
 it('a rejection held by a promise reaction: Node bytes but the header', async () => {

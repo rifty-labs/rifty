@@ -134,6 +134,20 @@ const FAITHFUL: readonly { readonly label: string; readonly code: string }[] = [
     code: `${ITERATOR} it.next = () => { throw new Error('boom') }; setTimeout(() => { throw new Error('x') }, 1)`,
   },
   {
+    label: 'array iterator replaced before a timer with arguments fires',
+    code: "setTimeout((a) => { process.stdout.write(String(a) + '\\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}",
+  },
+  // A throw in the host's argument spread used to strand the pending timer ref.
+  {
+    label: 'a throwing array iterator cannot prevent timer dispatch or natural exit',
+    code: `const original = Array.prototype[Symbol.iterator];
+setTimeout(a => {
+  Array.prototype[Symbol.iterator] = original;
+  process.stdout.write(a + '\\n');
+}, 1, 'fired');
+Array.prototype[Symbol.iterator] = () => { throw new Error('iterator') };`,
+  },
+  {
     label: 'array iterator ends early',
     code: `${ITERATOR} it.next = () => ({ done: true }); throw new Error('x')`,
   },
@@ -292,12 +306,6 @@ const BROKEN_RUNTIME: readonly {
     code: "Promise.prototype.constructor = 0; Promise.prototype.then = (f) => f(); Promise.reject(new Error('x'))",
     reads: { exitCode: 1, stderr: '' },
   },
-  // The runtime's timer wrapper spreads the arguments through the iterator.
-  {
-    label: 'array iterator replaced before a timer with arguments fires',
-    code: "setTimeout((a) => { process.stdout.write(String(a) + '\\n') }, 5, 'arg'); Array.prototype[Symbol.iterator] = function* () {}",
-    reads: { exitCode: 0, stdout: 'undefined\n' },
-  },
 ];
 
 describe('post-guest paths: what the host owes whatever the guest replaced', () => {
@@ -309,6 +317,7 @@ describe('post-guest paths: what the host owes whatever the guest replaced', () 
       }));
       // Never an infrastructure failure of the host's, and never a hung call.
       expect(result).not.toHaveProperty('rejected');
+      // physical: observed 286 ms, margin 13× (max of 51 rows, linux-x64, Node v24.16.0, 2026-12-16)
       expect(Date.now() - started).toBeLessThan(SETTLE_BY_MS);
       expect(JSON.stringify(result)).not.toMatch(/child\.js|dist\/|file:/);
     }, 10_000);

@@ -1,0 +1,1 @@
+- Verify unmodified npm 11.21.3 installing Express 5.3.0 in Chromium against Node 24.16.0 in Workbench and the no-COI SDK. The test supplies npm and the registry responses.

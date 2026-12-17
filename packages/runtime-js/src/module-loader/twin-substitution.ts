@@ -36,6 +36,7 @@ interface PackageScope {
 
 export interface TwinSubstitutionHook {
   redirect(realPath: string, owner: PackageScope | null): string | undefined;
+  owns(scope: PackageScope): boolean;
   clearCaches(): void;
 }
 
@@ -58,10 +59,13 @@ export function createTwinSubstitutionHook(
   options: TwinSubstitutionOptions,
 ): TwinSubstitutionHook {
   const rules = new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
-  const roots = new Map<string, string>();
+  const roots = new Map<string, { root: string; realRoot: string }>();
 
   return {
     clearCaches: () => roots.clear(),
+    owns({ dir, pkg }) {
+      return roots.get(`${pkg.name}@${pkg.version}`)?.realRoot === dir;
+    },
     redirect(realPath, owner) {
       // The resolver already found the real file's scope, including links and npm aliases.
       if (!owner || typeof owner.pkg.name !== 'string') return;
@@ -83,14 +87,15 @@ export function createTwinSubstitutionHook(
       const key = `${twin}@${version}`;
       const inspect = (root: ReturnType<EnsureTwinFn>) => {
         if (!root || !matchesTwin(vfs, root, twin, version)) return 'missing-twin' as const;
-        const target = joinPath(vfs.realpathSync(root), rule.redirects[subpath] as string);
+        const realRoot = vfs.realpathSync(root);
+        const target = joinPath(realRoot, rule.redirects[subpath] as string);
         if (!vfs.statSyncOrNull(target)?.isFile || vfs.realpathSync(target) !== target) {
           return 'entry-drift' as const;
         }
-        return { root, target };
+        return { root, realRoot, target };
       };
       // Consult the provider once on a miss or if a previously verified root changed.
-      let entry = inspect(roots.get(key));
+      let entry = inspect(roots.get(key)?.root);
       if (typeof entry === 'string') {
         roots.delete(key);
         entry = inspect(options.ensureTwin(twin, version));
@@ -100,8 +105,8 @@ export function createTwinSubstitutionHook(
             `expected ${key}/${rule.redirects[subpath]}`,
           );
         }
-        roots.set(key, entry.root);
       }
+      roots.set(key, entry);
       const { target } = entry;
       options.onRedirect?.({
         from: realPath,

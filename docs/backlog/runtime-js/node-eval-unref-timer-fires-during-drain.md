@@ -5,7 +5,7 @@ title: node -e unref'd timer fires while the drain confirms the loop is idle
 created: 2026-11-18
 why: Node exits as soon as only unref'd handles remain; rifty's drain keeps the realm alive a few ms and runs them.
 sources: [docs/public/compat/isolate-host.md]
-code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts]
+code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/builtins/timers.ts, packages/runtime-js/src/builtins/child_process-exec.ts]
 ---
 
 ## Context
@@ -19,6 +19,10 @@ the isolate-host Final+GREEN review; the drain's macrotask idle confirmation is
 the owner.
 `docs/public/compat/process.md` claims `unref` ✅. Reproduce on the browser
 `node -e` path to scope it.
+
+Same-realm child (2026-12-16): `setTimeout(() => process.exit(42), 0).unref()`
+exits 42 on 339e55efb and #830, 0 on Node v24.16.0. The child's
+`drainGuestMicrotasks()` gives the timer a turn.
 
 ### ES module entries (2026-12-09, ADR-0594)
 

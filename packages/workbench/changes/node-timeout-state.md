@@ -1,0 +1,1 @@
+- A `watchFile` listener added during a shared poll is removed when its no-COI command ends.
