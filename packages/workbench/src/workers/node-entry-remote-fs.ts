@@ -17,10 +17,13 @@ export function installNodeEntryRemoteFs(
   callBinary: SyncBinaryCall,
   remoteFsRoot?: string,
   publicRoot?: string,
+  originalNpm = false,
 ): SyncRpcFsSync {
   const relay = installRemoteSyncFs(call, callBinary);
   if (remoteFsRoot !== undefined && publicRoot !== undefined) {
-    setSyncMirror(new ProjectTerminalFsSync(relay, createGuestLayout(publicRoot, remoteFsRoot)));
+    setSyncMirror(
+      new ProjectTerminalFsSync(relay, createGuestLayout(publicRoot, remoteFsRoot, originalNpm)),
+    );
   }
   return relay;
 }

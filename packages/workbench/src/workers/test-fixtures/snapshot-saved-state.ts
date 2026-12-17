@@ -157,6 +157,7 @@ export async function openSavedSnapshotOwner(
   network: ReturnType<typeof installSnapshotNetwork>,
   fs = new DurableOwnerFs(),
   legacyWorkspacePrefix?: string,
+  nodeWorkerRuntimeEnv: Readonly<Record<string, string>> = {},
 ) {
   const composition = createOwnerVfsAuthorityComposition(fs, {
     ownerEpoch: 'snapshot-saved-state-owner',
@@ -169,7 +170,7 @@ export async function openSavedSnapshotOwner(
     fsSync: composition.authority,
     installStampClaims: composition.installStampClaims,
     flush: () => composition.authority.flush(),
-    nodeWorkerRuntimeEnv: {},
+    nodeWorkerRuntimeEnv,
     log: () => {},
     registry: new RegistryClient({ baseUrl: registryUrl, maxRetries: 0, fetch: network.fetch }),
     resolverUrl: () => undefined,

@@ -159,6 +159,8 @@ export type PackageMutationTransition =
 
 export interface GuardedPackageMutationCommand {
   readonly type: 'guarded-mutation';
+  /** Only while queued. Once admitted, the operation owns cancellation and settlement. */
+  readonly context?: Pick<CommandContext, 'signal'>;
   /** Runs at the FIFO head before target discovery or any trust transition. */
   readonly preflight?: () => Promise<boolean>;
   /** Discovers every touched claim from current owner/disk state at the FIFO head. */
@@ -235,6 +237,8 @@ export interface SnapshotApplicationPlan {
 
 /** Internal seam. Production composition and fault adapters share this shape. */
 export interface PackageAcquisitionAdapter {
+  /** Original npm opens claim-free. Demoting a manifest would create a protected client stamp. */
+  readonly originalNpm?: boolean;
   planSnapshotApplication?(input: {
     readonly project: PackageAcquisitionProject;
     readonly snapshot: PackageSnapshotCandidate;

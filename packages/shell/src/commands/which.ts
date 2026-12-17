@@ -13,10 +13,10 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import type { CommandResolution } from '../command-resolver.ts';
-import type { ShellCommand } from '../types.ts';
+import type { CommandContext, ShellCommand } from '../types.ts';
 
 export const which =
-  (resolveCommand: (name: string) => CommandResolution): ShellCommand =>
+  (resolveCommand: (name: string, ctx: CommandContext) => CommandResolution): ShellCommand =>
   async (args, ctx) => {
     const names: string[] = [];
     for (const arg of args) {
@@ -36,7 +36,7 @@ export const which =
     }
     let allFound = true;
     for (const name of names) {
-      const resolution = resolveCommand(name);
+      const resolution = resolveCommand(name, ctx);
       switch (resolution.kind) {
         case 'registered':
           ctx.stdout.write(`${name}\n`);
