@@ -33,13 +33,14 @@ I1 — false only as the scenario states it: nothing composes a frontend-build s
 sandbox the rest holds today, 22 of 22 runs (memory and OPFS): install and `vite build` finish,
 `dist/` is byte-equal to Node's. Node's side ran esbuild 0.28.2 from the lockfile, rifty its
 substitute 0.28.0 (no-COI recipe): equal here, no proof for other projects.
-I2 — false: no set exists. The build fetches code it has no use for by name: isomorphic-git +
-@riftydev/git 174.0 KB min, shell 132.0, vm + QuickJS glue 81.5, WASI 16.8, worker_threads 14.0.
-Whether a capability is needed is proven only by taking it out.
+I2 — false: no set exists. The worker fetches, until the build ends, KB min: isomorphic-git +
+@riftydev/git 174.0, shell 132.0, vm + QuickJS glue 82.5, WASI 16.8, worker_threads 14.0.
+Whether the build needs one of them is proven only by taking it out.
 I3 — nothing to compare yet; the full sandbox's side (localhost medians, ms, memory / OPFS): boot
 306 / 359, install 3889 / 5308, build 6216 / 5641.
-I4 — false: `no-coi-toolchain-worker.ts` imports every capability for its side effects
-(`registerNetBuiltins()`, runtime-js `builtins/index.ts`); no composition to be equal to.
+I4 — false: no composition to be equal to. Importing runtime-js registers every builtin it has
+(`builtins/index.ts` calls `ensureRuntimeJsBuiltinsRegistered()` at load) and the worker entry calls
+`registerNetBuiltins()`, so all of them are linked statically.
 I5 — false: a builtin left unregistered fails on import, not on use. runtime-js module loader without
 `@riftydev/net/register-builtins`: `require('node:http')` → `ModuleLoadError` MODULE_NOT_FOUND
 "Built-in 'node:http' is not implemented"; `require('http')` → "Cannot find module 'http'".
@@ -58,6 +59,28 @@ ready, 2286.9 / 734.5 until the build ends. -->
   capability to add. No read of it ever yields a value Node would not give.
 - I6. The set has its own byte budget in CI: bytes before ready, and all rifty bytes
   fetched until the build ends.
+
+## Challenge
+
+challenge: 2026-12-17 — 7 problems (one fresh read-only critic over goal, map and the bench's
+evidence, not the user's full conversation; the facts below were checked against the code)
+
+1. user — cheaper route not considered, load on first use: shell + git (306.0 KB min) arrive at
+   install because `glue/npm-shell-command.ts` takes `shellCommandExitCode` from the shell barrel;
+   moving that import plus lazy QuickJS "should remove about 387 KB for every embedder with no
+   composition API" (read from the import graph, not built). Does «минимальный размер» mean bytes
+   fetched, or also bytes shipped? Open: map.
+2. user — does the set survive a page reload? The scenario passes in memory too, so I2 forces OPFS
+   out of the set; then a reload reinstalls (25–30 s, 21.2 MB on `fast-4g`). Open: map.
+3. user — does `npm run build` work in the set? `project.run()` goes through `Shell`, which I2 drops
+   while the scenario uses `runBin`. Open: map.
+4. agent — I3 compares only with the full sandbox on the same commit: a slowdown common to both
+   passes, and no noise rule is named (five identical runs spread 1.3–1.7×). Open: map.
+5. agent — I5 also meets ADR-0443 §1 ("cannot supply"; rifty supplies `http`) and ADR-0348 §2 (no
+   speculative export table); Vite links `STATUS_CODES, createServer, get` from `node:http` by
+   name, so an absent module needs its export names. For the ADR of map item 4.
+6. agent — the I4 evidence was overstated: fixed above.
+7. agent — the I2 figure for vm + QuickJS left out two groups: fixed above.
 
 ## Decisions
 
