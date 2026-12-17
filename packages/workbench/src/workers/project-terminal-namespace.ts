@@ -10,7 +10,7 @@ import {
   normalizePath,
 } from '@riftydev/vfs';
 import { LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
-import { lstatOrNull } from '../glue/vfs-entries.ts';
+import { lstatOrNull, replacedParent } from '../glue/vfs-entries.ts';
 import {
   type GuestLayout,
   type GuestMount,
@@ -159,7 +159,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   }
 
   /** A path whose entry may be removed or replaced: never a mount point or ancestor. */
-  private removable(path: string): MountResolution {
+  removable(path: string): MountResolution {
     const guest = normalizePath(path);
     const resolved = this.resolve(guest, true);
     if (
@@ -563,13 +563,10 @@ function worktreeEndpoint(
   entries: ReadonlySet<string>,
 ): string {
   try {
-    for (let end = path.indexOf('/', 1); end !== -1; end = path.indexOf('/', end + 1)) {
-      const parent = path.slice(0, end);
-      if (!entries.has(parent)) continue;
-      const stat = lstatOrNull(fs, parent);
-      if (stat && !stat.isDirectory) return fs.canonical(parent, false, true) + path.slice(end);
-    }
-    return fs.canonical(path, false, true);
+    const parent = replacedParent(fs, path, entries);
+    return parent === null
+      ? fs.canonical(path, false, true)
+      : fs.canonical(parent, false, true) + path.slice(parent.length);
   } catch (error) {
     if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
       return path;
@@ -616,7 +613,8 @@ export function createProjectTerminalNamespace(options: {
     if (guest === null) throw new TypeError('Owner entry is outside the guest namespace');
     return guest;
   };
-  const fileSystem = linkView(new ProjectTerminalFsSync(options.fileSystem, layout));
+  const store = new ProjectTerminalFsSync(options.fileSystem, layout);
+  const fileSystem = linkView(store);
   const ownerFileSystem = new LinkResolvingFsSync(options.fileSystem, {
     realm: ownerLinkRealm(() => layout),
   });
@@ -640,8 +638,8 @@ export function createProjectTerminalNamespace(options: {
                   const entries = new Set(paths);
                   for (const path of paths) {
                     const physical = worktreeEndpoint(fileSystem, path, entries);
-                    const target = projectIntent(layout, { kind: 'replace', path: physical });
-                    if (target && 'path' in target) targets.add(target.path);
+                    // Every mount enforces the write policy, including private aliases.
+                    targets.add(store.removable(physical).owner);
                   }
                   await preflight([...targets]);
                 } catch (error) {

@@ -510,3 +510,28 @@ it.each(['file', 'link'])(
     );
   },
 );
+
+it('rejects an alias to a read-only twin before submitting any worktree targets', async () => {
+  const fs = seededProject();
+  const twin = '/cache/package';
+  fs.mkdirSync(twin, { recursive: true });
+  const layout = createGuestLayout('/home/project', ROOT);
+  const ns = createProjectTerminalNamespace({
+    layout: {
+      ...layout,
+      mounts: [{ area: 'twin', guest: '/.rifty/twins/pkg', owner: twin }, ...layout.mounts],
+    },
+    fileSystem: fs,
+    mutationGuard: async (_, apply) =>
+      apply(async () => {
+        throw new Error('unexpected admission');
+      }),
+  });
+  ns.fileSystem.symlinkSync('/.rifty/twins/pkg', '/home/project/lib');
+  await expect(
+    ns.mutationGuard?.([{ kind: 'replace-contents', path: '/home/project' }], async (check) => {
+      if (!check) throw new Error('missing preflight');
+      await check(['/home/project/first', '/home/project/lib/x']);
+    }),
+  ).rejects.toMatchObject({ code: 'EROFS', path: '/.rifty/twins/pkg/x' });
+});

@@ -44,8 +44,8 @@ export async function writeWorktreeEntry(
   if (Boolean(existing.mode & 0o100) !== exec) await fs.chmod(path, exec ? 0o755 : 0o644);
 }
 
-/** Combined restore removes index-only files and replaces obstructing parents, never link targets. */
-export async function planCombinedRestore(
+/** Plan removals without traversing obstructing links. Restore also replaces the blockers. */
+export async function planWorktreeChanges(
   fs: GitFs['promises'],
   abs: (path: string) => string,
   target: ReadonlySet<string>,

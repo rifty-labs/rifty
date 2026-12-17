@@ -12,6 +12,7 @@
  */
 import {
   EMPTY_COMMIT_MESSAGE_ERROR,
+  StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
   commitRefusal,
@@ -2092,6 +2093,10 @@ async function doStash(
     }
     return 0;
   } catch (e) {
+    if (e instanceof StashRefusal) {
+      ctx.stderr.write(`${e.message}\n`);
+      return 1;
+    }
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }
@@ -2474,12 +2479,7 @@ async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
   }
 }
 
-/**
- * Real git subcommands rifty does NOT implement (browser git subset, ADR-0167).
- * These throw a directed "not implemented" (exit 128) — never silently absent and
- * never mislabeled as a typo. A subcommand outside both this set and the dispatch
- * below is a genuine "not a git command" (exit 1, matching real git's wording).
- */
+/** Known but unsupported verbs give a directed diagnostic (ADR-0167). */
 const UNIMPLEMENTED_SUBCOMMANDS = new Set([
   'rebase',
   'reflog',
@@ -2679,7 +2679,8 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   if (sub === 'reset') {
     if (args.slice(1).includes('')) return null;
     const flags = args.slice(1, args.includes('--') ? args.indexOf('--') : undefined);
-    return flags.includes('--hard') ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
+    const mode = flags.findLast((t) => t === '--hard' || t === '--soft' || t === '--mixed');
+    return mode === '--hard' ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
   }
   if (sub === 'rm') {
     let cached = false;
@@ -2777,7 +2778,7 @@ async function gitMutationPlan(
   const pathIntents = (specs: readonly string[], kind: 'replace' | 'rm'): VfsMutationIntent[] => [
     ...worktreeContents,
     ...specs
-      .filter((spec) => spec !== '.' && !hasGlobMeta(spec))
+      .filter((spec) => spec !== '.' && spec !== '.git' && !hasGlobMeta(spec))
       .map((spec) => ({
         kind,
         path: mappedRepoPath(physicalRoot, spec),

@@ -56,6 +56,8 @@ export class InstallClaimGuard {
     apply: (check: VfsPathPreflight) => Promise<T>,
   ): Promise<T> {
     const early = scope.prepare?.map((path) => joinPath(scope.path, path)) ?? [];
+    if (early.some((path) => path === scope.path || !contains(scope.path, path)))
+      throw new Error('preflight preparation must be below the contents scope');
     let available = true;
     let pending: Promise<void> | undefined;
     this.#pending = (path) =>

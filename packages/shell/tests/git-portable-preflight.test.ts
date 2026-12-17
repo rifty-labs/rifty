@@ -466,3 +466,15 @@ it('keeps a combined restore obstruction if the required blob is missing', async
   expect(result.exitCode).not.toBe(0);
   expect(fs.readlinkSync('/repo/src')).toBe('other');
 });
+
+it('preserves an empty directory when the blob replacing it is missing', async () => {
+  await seedBranchWithClaim();
+  const fs = syncMirror();
+  const oid = await (await client()).hashBlob('main\n');
+  fs.rmSync(`/repo/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`, {});
+  fs.rmSync('/repo/a.txt', {});
+  fs.mkdirSync('/repo/a.txt', {});
+  const result = await rejectingShell().shell.run('git restore -S -W -- a.txt');
+  expect(result.exitCode).not.toBe(0);
+  expect(fs.lstatSync('/repo/a.txt').isDirectory).toBe(true);
+});

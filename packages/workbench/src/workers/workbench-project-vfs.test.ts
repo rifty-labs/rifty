@@ -2504,3 +2504,112 @@ it('publishes physical replacement facts for a repository opened through a link'
     mutations: [{ kind: 'reset', rootPath: `${ROOT}/src/main.ts` }],
   });
 });
+
+it('hard reset never unlinks a removed child through an obstructing parent link', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  const run = async (command: string) => {
+    const result = await shell.run(`git ${command}`);
+    expect(result.exitCode, result.stderr).toBe(0);
+  };
+  await run('init');
+  fs.writeFileSync(`${cwd}/a`, encoder.encode('base'));
+  await run('add a');
+  await run('commit -m base');
+  await run('checkout -b current');
+  await run('rm a');
+  fs.mkdirSync(`${cwd}/a`, {});
+  fs.writeFileSync(`${cwd}/a/package.json`, encoder.encode('tracked'));
+  await run('add a/package.json');
+  await run('commit -m current');
+  fs.rmSync(`${cwd}/a`, { recursive: true });
+  fs.writeFileSync(`${cwd}/package.json`, encoder.encode('protected'));
+  fs.symlinkSync('.', `${cwd}/a`);
+  fs.mkdirSync(`${cwd}/node_modules`, {});
+  h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+  await run('reset --hard main');
+  expect(fs.readFileBytesSync(`${cwd}/package.json`)).toEqual(encoder.encode('protected'));
+  expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('stamp'));
+  expect(fs.readFileBytesSync(`${cwd}/a`)).toEqual(encoder.encode('base'));
+});
+
+it.each(['/tmp', '/home/rifty'])(
+  'checks private stamp aliases in %s before the first file',
+  async (mount) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    const stamp = '.rifty-install-stamp.json';
+    const first = `${cwd}/00-first`;
+    const dir = `${cwd}/sub`;
+    fs.writeFileSync(first, encoder.encode('base'));
+    fs.mkdirSync(dir, {});
+    fs.writeFileSync(`${dir}/${stamp}`, encoder.encode('foreign'));
+    for (const command of ['git init', 'git add 00-first sub', 'git commit -m base']) {
+      const result = await shell.run(command);
+      expect(result.exitCode, result.stderr).toBe(0);
+    }
+    fs.writeFileSync(first, encoder.encode('edit'));
+    fs.rmSync(dir, { recursive: true });
+    fs.mkdirSync(`${mount}/node_modules`, { recursive: true });
+    fs.symlinkSync(`${mount}/node_modules`, dir);
+    const before = fs.readFileBytesSync(`${cwd}/.git/index`).slice();
+    const result = await shell.run('git reset --hard HEAD');
+    expect(result.stderr).toContain(`${mount}/node_modules/${stamp}`);
+    expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('edit'));
+    expect(fs.readFileBytesSync(`${cwd}/.git/index`)).toEqual(before);
+  },
+);
+
+it.each(['apply', 'pop'])(
+  'empty stash %s returns the Git error without starting background log writes',
+  async (op) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    for (const command of ['git init', 'git add src/main.ts', 'git commit -m base']) {
+      const result = await shell.run(command);
+      expect(result.exitCode, result.stderr).toBe(0);
+    }
+    const before = h.authority.treeRevision;
+    const unhandled: unknown[] = [];
+    const capture = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', capture);
+    try {
+      const result = await shell.run(`git stash ${op}`);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toBe('No stash entries found.\n');
+    } finally {
+      process.off('unhandledRejection', capture);
+    }
+    expect(h.authority.treeRevision).toBe(before);
+    expect(fs.existsSync(`${cwd}/.git/logs`)).toBe(false);
+  },
+);
+
+it.each(['mixed', 'soft'])('reset --hard --%s uses the final mode for admission', async (mode) => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell } = gitTerminal(h);
+  for (const cmd of [
+    'git init',
+    'git add src/main.ts',
+    'git commit -m base',
+    `git reset --hard --${mode} HEAD`,
+  ]) {
+    const result = await shell.run(cmd);
+    expect(result.exitCode, result.stderr).toBe(0);
+  }
+});
+
+it('a metadata pathspec misses before touching the worktree', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell } = gitTerminal(h);
+  expect((await shell.run('git init')).exitCode).toBe(0);
+  const result = await shell.run('git restore -- .git');
+  expect(result.stderr).toContain("pathspec '.git'");
+});

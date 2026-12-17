@@ -946,3 +946,14 @@ it('refuses ambiguous contents scopes before entering a producer', async () => {
     ),
   ).rejects.toThrow(/multiple contents scopes/);
 });
+
+it('does not allow preparation outside a nested contents scope', async () => {
+  const { mutations, owner } = await harness();
+  await expect(
+    mutations.guardedMutation(
+      [{ kind: 'replace-contents', path: `${ROOT}/sub`, prepare: ['../package.json'] }],
+      async () => owner.writeFileSync(`${ROOT}/package.json`, enc.encode('bad')),
+    ),
+  ).rejects.toThrow(/preflight/);
+  expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe(PACKAGE_JSON);
+});

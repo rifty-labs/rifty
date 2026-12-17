@@ -22,6 +22,7 @@ import {
   BranchExistsError,
   CheckoutConflictError,
   PathspecError,
+  StashRefusal,
   assertCorsReachable,
   assertSupportedTransport,
   mapGitNetworkError,
@@ -56,7 +57,7 @@ import type {
   StatusEntry,
   TagInput,
 } from './types.ts';
-import { type BlobRef, planCombinedRestore, writeWorktreeEntry } from './worktree-entry.ts';
+import { type BlobRef, planWorktreeChanges, writeWorktreeEntry } from './worktree-entry.ts';
 
 /** Args for {@link Git.commit} — committer defaults to author; `amend` replaces HEAD. */
 export interface CommitArgs {
@@ -132,9 +133,7 @@ export function makeGit(opts: MakeGitOptions): Git {
   // No facade operation settles while hiding a non-absence storage read
   // failure — reads funnel through the exact-read-failure carrier (ADR-0357).
   const carrier = carryExactReadFailures(worktreeLinksAsLeaves(opts.fs, opts.dir));
-  // GitFs is a structural PromiseFsClient; isomorphic-git's FsClient is a union
-  // of callback/promise shapes its public types don't narrow on. Cast once here
-  // (internal), keeping `opts.fs: GitFs` type-safe at the package boundary.
+  // isomorphic-git types fs as a union of callback and promise clients.
   const fs = carrier.fs as unknown as FsClient;
   // Facade-issued workdir mutations honor the same fail-stop gate; only the
   // clone-failure cleanup (removeTree) stays raw — cleanup must not be blocked.
@@ -482,11 +481,9 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const applyWorkdirPlan = async ({ current, target }: WorktreePlan): Promise<void> => {
     const targetPaths = new Set(target.map((b) => b.filepath));
-    for (const filepath of current) {
-      if (!targetPaths.has(filepath)) {
-        await gatedFs.unlink(abs(filepath)).catch(() => undefined);
-      }
-    }
+    const removed = current.filter((path) => !targetPaths.has(path));
+    const { unlink } = await planWorktreeChanges(gatedFs, abs, new Set(), removed);
+    for (const path of unlink) await gatedFs.unlink(abs(path));
     for (const { filepath, oid, mode } of target) {
       const { blob } = await git.readBlob({ fs, dir, oid });
       await ensureParentDirs(filepath);
@@ -623,7 +620,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     assertAllMatched(pathspecs, [...restored, ...remove]);
 
     const plan = input.removeMissing
-      ? await planCombinedRestore(gatedFs, abs, target, remove)
+      ? await planWorktreeChanges(gatedFs, abs, target, remove)
       : undefined;
     const blockers = plan?.blockers ?? new Set<string>();
     await assertPortableWorktreePaths([
@@ -634,7 +631,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     ]);
     // Read the replacements before discarding staged descendants or their index entries.
     const blobs = new Map<string, Uint8Array>();
-    if (remove.length) {
+    if (remove.length || plan?.directories.length) {
       for (const { oid } of matched)
         if (!blobs.has(oid)) blobs.set(oid, (await git.readBlob({ fs, dir, oid })).blob);
     }
@@ -668,10 +665,15 @@ export function makeGit(opts: MakeGitOptions): Git {
     return oid !== undefined && /^[0-9a-f]{40}$/i.test(oid) ? oid : undefined;
   };
 
-  const preflightStashApply = async (refIdx: number): Promise<void> => {
+  const preflightStashApply = async (refIdx?: number): Promise<void> => {
+    const oid = await selectedStashOid(refIdx ?? 0);
+    if (oid === undefined)
+      throw new StashRefusal(
+        refIdx === undefined
+          ? 'No stash entries found.'
+          : `error: stash@{${refIdx}} is not a valid reference`,
+      );
     if (opts.assertPortablePaths === undefined) return;
-    const oid = await selectedStashOid(refIdx);
-    if (oid === undefined) return;
     const commit = await readCommit(oid);
     await preflightTreeUnion([oid, ...commit.parents]);
   };
@@ -942,7 +944,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     async stash(op, message, refIdx) {
       if (op === 'push') await preflightTreeUnion(['HEAD']);
-      if (op === 'apply' || op === 'pop') await preflightStashApply(refIdx ?? 0);
+      if (op === 'apply' || op === 'pop') await preflightStashApply(refIdx);
       const result: unknown = await git.stash({
         fs,
         dir,

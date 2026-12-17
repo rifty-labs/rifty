@@ -17,7 +17,7 @@ import type {
 } from '../workers/package-acquisition-authority.ts';
 import { installStampPath, installTreeDir, readInstallStampSync } from './install-stamp.ts';
 import type { HostCommitAck, HostCommitRequest } from './owner-vfs-protocol.ts';
-import { lstatOrNull } from './vfs-entries.ts';
+import { lstatOrNull, replacedParent } from './vfs-entries.ts';
 
 export interface PackageMutationTarget {
   readonly root: string;
@@ -67,12 +67,19 @@ export interface PackageMutationExecutorOptions {
 export function createPackageMutationExecutor(
   options: PackageMutationExecutorOptions,
 ): PackageMutationExecutor {
-  const transitions = (intents: readonly VfsMutationIntent[]): PackageMutationTransition[] => {
+  const transitions = (
+    intents: readonly VfsMutationIntent[],
+    entries?: ReadonlySet<string>,
+  ): PackageMutationTransition[] => {
     assertPortableVfsMutationIntents(options.assertPortablePaths, intents);
+    // A replaced parent already covers the claim. Never scan into its old link target.
+    const reachable = entries
+      ? intents.filter((i) => i.kind !== 'replace' || !replacedParent(options.fs, i.path, entries))
+      : intents;
     return discoverPackageMutationTransitions(
       options.fs,
       options.packages.knownProjects?.() ?? [],
-      intents,
+      reachable,
     );
   };
   const preflight = async <T>(
@@ -127,7 +134,10 @@ export function createPackageMutationExecutor(
                 options.activeProject().root,
                 scope,
                 async (paths) => {
-                  await admit(transitions(paths.map((path) => ({ kind: 'replace', path }))));
+                  const targets = paths.map(
+                    (path): VfsMutationIntent => ({ kind: 'replace', path }),
+                  );
+                  await admit(transitions(targets, new Set(paths)));
                 },
                 mutate,
               ),
