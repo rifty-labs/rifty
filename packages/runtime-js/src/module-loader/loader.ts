@@ -13,16 +13,15 @@ import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
-  CJS_CACHE_MISS,
   type CjsExtensionHook,
   type CjsExtensions,
   type CjsRequire,
   createRequireParent,
   executeCjs,
   initialiseDetachedCjsRecord,
-  tryLoadCachedCjs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type TransformResult, transformEsm } from './esm-ast.ts';

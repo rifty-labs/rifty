@@ -49,12 +49,7 @@ export interface ShellOptions {
   env?: Record<string, string>;
   /** Instance-local file namespace; omitted calls resolve the ambient sync mirror. */
   fileSystem?: FsSync;
-  /**
-   * Injected by the host to run a resolved VFS Node entry (ADR-0137/0362).
-   * Execution needs a Worker realm the shell layer can't reach, so the
-   * playground wires it; absent ⇒ a found entry reports exit 126 rather than
-   * the 127 of a genuine miss.
-   */
+  /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
   execBin?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
@@ -71,6 +66,8 @@ export interface ShellOptions {
    * reports the first `PATH` hit's bad interpreter.
    */
   binSh?: boolean;
+  /** The host provides npx as a file on PATH. */
+  externalNpx?: boolean;
 }
 
 export interface RunResult {
@@ -250,14 +247,15 @@ export class Shell {
         assertCommand: this.assertCommand,
       }),
     );
-    this.commands.set(
-      'npx',
-      npx(
-        (name, cwd) => this.commandResolver.resolveBin(name, cwd),
-        this.execBin,
-        this.assertCommand,
-      ),
-    );
+    if (!options.externalNpx)
+      this.commands.set(
+        'npx',
+        npx(
+          (name, cwd) => this.commandResolver.resolveBin(name, cwd),
+          this.execBin,
+          this.assertCommand,
+        ),
+      );
   }
 
   get cwd(): string {
@@ -570,6 +568,7 @@ export class Shell {
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
       binSh: this.binSh,
+      externalNpx: !this.commands.has('npx'),
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;

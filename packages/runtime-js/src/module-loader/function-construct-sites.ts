@@ -50,6 +50,40 @@ export const ROUTED_FORMS: readonly (readonly [name: string, site: SiteMatcher])
   ['Function(…)', (n) => (n.type === 'CallExpression' ? n.callee : undefined)],
 ];
 
+/** Cheap superset pre-filter over `ROUTED_FORMS` so non-matching calls skip shadow lookups. */
+function mayMatchRoutedForm(node: SiteNode): boolean {
+  if (node.type === 'CallExpression') {
+    const callee = node.callee as SiteNode | undefined;
+    if (callee?.type === 'Identifier') return callee.name === 'Function';
+    if (callee?.type === 'CallExpression') return true;
+    if (callee?.type === 'MemberExpression' && callee.computed !== true) {
+      const method = (callee.property as { name?: unknown }).name;
+      if (method !== 'call' && method !== 'apply' && method !== 'construct') return false;
+      const obj = callee.object as SiteNode | undefined;
+      if (obj?.type === 'Identifier') {
+        return (
+          (obj.name === 'Function' && method !== 'construct') ||
+          (obj.name === 'Reflect' && method !== 'call')
+        );
+      }
+      return obj?.type === 'CallExpression' && method !== 'construct';
+    }
+    return false;
+  }
+  if (node.type === 'NewExpression') {
+    const callee = node.callee as SiteNode | undefined;
+    return (
+      (callee?.type === 'Identifier' && callee.name === 'Function') ||
+      callee?.type === 'CallExpression'
+    );
+  }
+  if (node.type === 'TaggedTemplateExpression') {
+    const tag = node.tag as SiteNode | undefined;
+    return tag?.type === 'Identifier' && tag.name === 'Function';
+  }
+  return false;
+}
+
 /** Renames `node`'s routed `Function` to `helper` (this module's constructor, same length). */
 export function routeFunctionConstructSites(
   node: SiteNode,
@@ -57,8 +91,12 @@ export function routeFunctionConstructSites(
   helper: string,
   edits: Edit[],
 ): void {
+  if (!mayMatchRoutedForm(node)) return;
   if (isShadowed('Function')) return;
-  const reflectShadowed = isShadowed('Reflect');
+  const callee = node.type === 'CallExpression' ? (node.callee as SiteNode | undefined) : undefined;
+  const object = callee?.type === 'MemberExpression' ? (callee.object as SiteNode) : undefined;
+  const reflectShadowed =
+    object?.type === 'Identifier' && object.name === 'Reflect' && isShadowed('Reflect');
   for (const [, match] of ROUTED_FORMS) {
     const site = match(node, reflectShadowed) as SiteNode | undefined;
     if (site === undefined) continue;

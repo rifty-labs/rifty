@@ -1,3 +1,4 @@
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { expressTable } from '../browser-unit/fixtures/npm-express/scenario.ts';
 import { test } from './fixtures/test.ts';
 
@@ -7,10 +8,16 @@ test('original npm installs express, serves a request and replays the lock with 
 }) => {
   test.skip(browserName !== 'chromium', 'Chromium transport');
   test.setTimeout(180_000);
+  const image = buildNpmImage();
+  await page
+    .context()
+    .route('**/npm.bin', (r) =>
+      r.fulfill({ body: image, contentType: 'application/octet-stream' }),
+    );
   await expressTable(page, 'sdk', async (input) => {
     await page.goto('/no-coi-harness.html');
     return page.evaluate(
-      async ({ root, origin, url, unpack }) => {
+      async ({ root, origin, project }) => {
         const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
         const open = () =>
           createSandbox({
@@ -18,6 +25,7 @@ test('original npm installs express, serves a request and replays the lock with 
             serviceWorkerUrl: '/sw.js',
             storage: { namespace: 'npm-express', persistence: 'required' },
             toolchain: {
+              npmImageUrl: '/npm.bin',
               registryOrigin: origin,
               registryUrl: '/npm-registry',
               workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
@@ -25,18 +33,17 @@ test('original npm installs express, serves a request and replays the lock with 
           });
         let s = await open();
         try {
-          const body = new Uint8Array(await (await fetch(url)).arrayBuffer());
-          await s.fs.writeFile('/ss/npm.bin', body);
-          await s.fs.writeFile('/ss/unpack.cjs', unpack);
-          const run = async (line: string, root = '/ss/app') => {
-            const result = await s.project({ root }).run(line).completion;
+          await s.fs.writeFile('/ss/app/package.json', project.manifest);
+          await s.fs.writeFile('/ss/app/serve.cjs', project.serve);
+          await s.fs.writeFile('/ss/inspect.cjs', project.inspect);
+          const run = async (line: string) => {
+            const result = await s.project({ root: '/ss/app' }).run(line).completion;
             if (result.status !== 'exited' || result.exitCode !== 0)
               throw Error(JSON.stringify(result));
             return result;
           };
-          await run('node unpack.cjs npm.bin npm', '/ss');
           const install = async (args: string) => {
-            const command = await run(`node ../npm/bin/npm-cli.js ${args}`);
+            const command = await run(`npm ${args}`);
             const inspect = await run('node ../inspect.cjs');
             return { command, inspect };
           };

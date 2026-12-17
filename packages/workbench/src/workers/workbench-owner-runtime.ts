@@ -336,6 +336,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   );
   let projectOpenOperation: string | undefined;
   const packageState = createOwnerPackageState({
+    captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,
     fsSync: followingOwnerAuthority(authority, ownerLinks),
     installStampClaims,
@@ -445,9 +446,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     'twin.catalogue',
     async () => (await loadTwinDelivery()).BROWSER_TWINS,
   );
-  installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
-    packageState.reserveChildAdmission(root),
-  );
+  installInheritedNodeSpawn(getKernelDispatcher(), packageState.reserveChildAdmission);
   installOwnerSyncRuntimeHandlers(
     getKernelDispatcher(),
     () => authority,
@@ -467,7 +466,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         config.deployment.workers.node,
         nodeWorkerRuntimeEnv,
         () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
-        (root) => packageState.reserveChildAdmission(root),
+        packageState.reserveChildAdmission,
       ),
     },
   );
@@ -617,15 +616,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         acquisition,
       );
       return Object.freeze({
-        ...(playgroundTools === undefined
-          ? {}
-          : {
-              playgroundTools: Object.freeze({
-                initialScmSnapshot: playgroundTools.initialScmSnapshot,
-                handle: (frame: Parameters<typeof playgroundTools.handle>[0]) =>
-                  playgroundTools.handle(frame),
-              }),
-            }),
+        playgroundTools,
         handleFrame(message: Parameters<WorkbenchOwnerProjectRuntime['handleFrame']>[0]) {
           return message.type === 'vfs'
             ? projectVfs.handleFrame(message.frame)

@@ -3,7 +3,12 @@ export const HOST_FETCH: unique symbol = Symbol.for('rifty.host.fetch');
 export const NODE_NETWORK_FETCH: unique symbol = Symbol.for('rifty.node.networkFetch');
 export interface NodeNetworkFetch {
   (url: string, init: RequestInit, lifetime?: 'socket'): Promise<Response>;
-  readonly loop?: { ref(): void; unref(): void };
+  readonly loop?: {
+    ref(): void;
+    unref(): void;
+    /** Capture at socket creation in a reused command realm. */
+    readonly processEnd?: AbortSignal;
+  };
 }
 
 export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> {
