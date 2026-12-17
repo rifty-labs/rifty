@@ -297,6 +297,30 @@ describe('project terminal namespace', () => {
     },
   );
 
+  it('rejects the mount itself in a resolved contents batch before admitting any target', async () => {
+    const fsSync = seededProject();
+    const batches: string[][] = [];
+    const namespace = createProjectTerminalNamespace({
+      layout: createGuestLayout('/home/project', ROOT),
+      fileSystem: fsSync,
+      mutationGuard: (_, apply) =>
+        apply(async (paths) => {
+          batches.push([...paths]);
+        }),
+    });
+    const result = namespace.mutationGuard?.(
+      [{ kind: 'replace-contents', path: '/home/project' }],
+      async (check) => {
+        if (!check) throw new Error('Missing preflight');
+        await check(['/home/project/keep.txt', '/home/project']);
+        fsSync.writeFileSync(`${ROOT}/keep.txt`, bytes('changed'));
+      },
+    );
+    await expect(result).rejects.toMatchObject({ code: 'EPERM', path: '/home/project' });
+    expect(batches).toEqual([]);
+    expect(text(fsSync.readFileBytesSync(`${ROOT}/keep.txt`))).toBe('project bytes');
+  });
+
   const guardedRootIntents: readonly [string, readonly VfsMutationIntent[], string][] = [
     ['write', [{ kind: 'write', path: '/' }], 'EISDIR'],
     ['rm', [{ kind: 'rm', path: '/' }], 'EPERM'],

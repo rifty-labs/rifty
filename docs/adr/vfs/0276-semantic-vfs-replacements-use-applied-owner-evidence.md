@@ -90,3 +90,15 @@ prior conservative package classification and must replace the old ordinary
   failed/no-op operations do not invent resets.
 - Every classifier and mutation producer must handle the closed `replace` kind;
   Git planners must expose exact prepared actions rather than broad heuristics.
+
+## Correction — 2026-12-17
+
+With ADR-0531 a repository can coincide with the public project mount.
+Git replaces entries below it. Declaring the mount itself replaceable
+wrongly trips the namespace guard. `replace-contents` gives the journal
+a candidate scope while preserving the directory entry. The same FIFO
+slot admits metadata first, then the facade's single path batch before
+worktree writes. This lets pull fetch into `.git` before naming targets.
+Tree merges still use the conservative union of index and input trees.
+Only the resolved paths enter package claim checks and transitions.
+A reserved endpoint rejects the whole batch before those transitions.

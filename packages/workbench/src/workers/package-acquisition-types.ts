@@ -163,8 +163,10 @@ export interface GuardedPackageMutationCommand {
   readonly preflight?: () => Promise<boolean>;
   /** Discovers every touched claim from current owner/disk state at the FIFO head. */
   readonly resolveTransitions: () => readonly PackageMutationTransition[];
-  /** Runs only after every distinct transition is durably established. */
-  readonly mutate: () => Promise<void>;
+  /** Late worktree targets use the same FIFO slot and durable transition boundary. */
+  readonly mutate: (
+    admit: (transitions: readonly PackageMutationTransition[]) => Promise<void>,
+  ) => Promise<void>;
 }
 
 export type PackageAcquisitionCommand =

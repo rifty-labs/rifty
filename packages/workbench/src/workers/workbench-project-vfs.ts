@@ -1,6 +1,7 @@
 import {
   type VfsMutationGuard,
   type VfsMutationIntent,
+  type VfsPathPreflight,
   isAbsolute,
   normalizePath,
 } from '@riftydev/vfs';
@@ -56,8 +57,7 @@ export interface WorkbenchProjectVfsOptions {
 export interface WorkbenchProjectVfs {
   handleFrame(frame: PageProjectVfsFrame): void | Promise<void>;
   publishSnapshot(): void;
-  /** Every consumed owner revision, published or not, with its reach (`unionReach`); no
-   * private journal cursor escapes. A state frame, when one is due, precedes the call. */
+  /** Every consumed revision, with its reach, after any corresponding state frame. */
   subscribeRevisions(listener: RevisionListener): () => void;
   /** Package FIFO + applied semantic evidence + publication before settlement. */
   readonly mutationGuard: VfsMutationGuard;
@@ -461,14 +461,14 @@ export function createWorkbenchProjectVfs(
   const admitMutation = <T>(
     intents: readonly VfsMutationIntent[],
     mutationKind: 'guest' | null,
-    apply: () => MutationOutcome<T> | Promise<MutationOutcome<T>>,
+    apply: (preflight?: VfsPathPreflight) => MutationOutcome<T> | Promise<MutationOutcome<T>>,
   ): Promise<T> => {
     if (fatalError !== null) return Promise.reject(fatalError);
     const operation = (async () => {
       await startPublicationAdmission();
       try {
-        const outcome = await activePackageMutations.guardedMutation(intents, () =>
-          applyMutation(intents, mutationKind, apply),
+        const outcome = await activePackageMutations.guardedMutation(intents, (preflight) =>
+          applyMutation(intents, mutationKind, () => apply(preflight)),
         );
         return settleMutationOutcome(outcome);
       } finally {
@@ -480,9 +480,9 @@ export function createWorkbenchProjectVfs(
   };
 
   const mutationGuard: VfsMutationGuard = (intents, apply) => {
-    return admitMutation(intents, 'guest', async () => {
+    return admitMutation(intents, 'guest', async (preflight) => {
       try {
-        return { kind: 'publish-success', value: await apply() };
+        return { kind: 'publish-success', value: await apply(preflight) };
       } catch (error) {
         return { kind: 'publish-failure', error };
       }

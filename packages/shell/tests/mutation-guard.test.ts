@@ -332,7 +332,7 @@ describe('Shell VFS mutation guard', () => {
       expect(batches).toEqual([
         [
           { kind: 'write', path: '/repo/.git' },
-          { kind: 'replace', path: '/repo' },
+          { kind: 'replace-contents', path: '/repo' },
         ],
       ]);
     },
@@ -558,7 +558,7 @@ describe('Shell VFS mutation guard', () => {
     const repoReplacement: VfsMutationIntent[][] = [
       [
         { kind: 'write', path: '/repo/.git' },
-        { kind: 'replace', path: '/repo' },
+        { kind: 'replace-contents', path: '/repo' },
       ],
     ];
     for (const [command, expected] of [
@@ -627,7 +627,7 @@ describe('Shell VFS mutation guard', () => {
     expect(rejected).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
-        { kind: 'replace', path: '/repo' },
+        { kind: 'replace-contents', path: '/repo' },
       ],
     ]);
 
@@ -640,7 +640,7 @@ describe('Shell VFS mutation guard', () => {
     expect(applied).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
-        { kind: 'replace', path: '/repo' },
+        { kind: 'replace-contents', path: '/repo' },
       ],
     ]);
   });

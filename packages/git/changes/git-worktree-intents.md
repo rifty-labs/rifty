@@ -1,0 +1,1 @@
+- Git awaits the host’s worktree path checks before writing, including after a pull fetches its target.

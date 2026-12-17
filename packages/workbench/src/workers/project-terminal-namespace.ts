@@ -488,12 +488,13 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
       return target.mount.area === 'project' ? { kind: intent.kind, path: target.owner } : null;
     }
     case 'rm':
+    case 'replace-contents':
     case 'replace': {
       const virtual = ancestor(intent.path);
       if (virtual !== null) throw MOUNT_POINT(virtual, 'replaced or removed');
       const target = at(intent.path);
       if (target === null) return null;
-      if (isMountPoint(intent.path, target))
+      if (intent.kind !== 'replace-contents' && isMountPoint(intent.path, target))
         throw MOUNT_POINT(target.mount.guest, 'replaced or removed');
       return target.mount.area === 'project' ? { kind: intent.kind, path: target.owner } : null;
     }
@@ -607,7 +608,17 @@ export function createProjectTerminalNamespace(options: {
               .filter((intent): intent is VfsMutationIntent => intent !== null);
             // Private areas persist in the owner authority without project publication.
             if (project.length === 0) return apply();
-            const guarded = ownerMutationGuard(project, apply);
+            const guarded = ownerMutationGuard(project, (preflight) => {
+              if (!preflight) return apply();
+              return apply(async (paths) => {
+                const targets: string[] = [];
+                for (const path of paths) {
+                  const target = projectIntent(layout, { kind: 'replace', path });
+                  if (target && 'path' in target) targets.push(target.path);
+                }
+                await preflight(targets);
+              });
+            });
             return guarded instanceof Promise
               ? guarded.catch((error: unknown) => rethrowNamespaceError(layout, error))
               : guarded;

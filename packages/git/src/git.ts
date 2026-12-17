@@ -158,10 +158,10 @@ export function makeGit(opts: MakeGitOptions): Git {
   const abs = (path: string): string => `${dir}/${path}`.replace(/\/+/g, '/');
 
   /** Publish one complete, deterministic worktree plan to the host policy. */
-  const assertPortableWorktreePaths = (paths: Iterable<string>): void => {
+  const assertPortableWorktreePaths = async (paths: Iterable<string>) => {
     if (opts.assertPortablePaths === undefined) return;
     const absolute = [...new Set(paths)].sort().map(abs);
-    if (absolute.length > 0) opts.assertPortablePaths(absolute);
+    if (absolute.length > 0) await opts.assertPortablePaths(absolute);
   };
 
   /** `path` matches any of `specs` (exact or directory-prefix). */
@@ -496,7 +496,7 @@ export function makeGit(opts: MakeGitOptions): Git {
   const resetWorkdirTo = async (ref: string, preflight = true): Promise<void> => {
     const plan = await planWorkdirTo(ref);
     if (preflight) {
-      assertPortableWorktreePaths([
+      await assertPortableWorktreePaths([
         ...plan.current,
         ...plan.target.map(({ filepath }) => filepath),
       ]);
@@ -511,7 +511,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       git.listFiles({ fs, dir }),
       ...refs.map((ref) => allTreeBlobs(ref)),
     ]);
-    assertPortableWorktreePaths([
+    await assertPortableWorktreePaths([
       ...current,
       ...trees.flatMap((tree) => tree.map(({ filepath }) => filepath)),
     ]);
@@ -621,7 +621,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       );
       const matched = treeBlobs.filter((b) => specMatches(b.filepath, pathspecs));
       const restored = matched.map((b) => b.filepath);
-      assertPortableWorktreePaths(restored);
+      await assertPortableWorktreePaths(restored);
       for (const { filepath, oid: blobOid, mode } of matched) {
         const { blob } = await git.readBlob({ fs, dir, oid: blobOid });
         await ensureParentDirs(filepath);
@@ -649,7 +649,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       pathspecs,
       staged.map((s) => s.filepath),
     );
-    assertPortableWorktreePaths(staged.map(({ filepath }) => filepath));
+    await assertPortableWorktreePaths(staged.map(({ filepath }) => filepath));
     for (const { filepath, oid, mode } of staged) {
       const { blob } = await git.readBlob({ fs, dir, oid });
       await ensureParentDirs(filepath);

@@ -2,6 +2,7 @@ import {
   type FsSync,
   VfsError,
   type VfsMutationIntent,
+  type VfsPathPreflight,
   basename,
   dirname,
   joinPath,
@@ -43,7 +44,7 @@ export interface PackageMutationExecutor {
   /** Every writer enters the package FIFO; claim discovery runs at its head. */
   guardedMutation<T>(
     intents: PackageMutationIntents,
-    mutate: () => Promise<T>,
+    mutate: (preflight?: VfsPathPreflight) => Promise<T>,
     preflight?: PackageEditPreflight<T>,
   ): Promise<T>;
   reset(target: PackageMutationTarget, prepare: PackageResetPreparation): Promise<void>;
@@ -100,20 +101,29 @@ export function createPackageMutationExecutor(
   return {
     guardedMutation: <T>(
       intents: PackageMutationIntents,
-      mutate: () => Promise<T>,
+      mutate: (preflight?: VfsPathPreflight) => Promise<T>,
       check?: PackageEditPreflight<T>,
     ) =>
-      settled<T>(
-        (settle) =>
-          options.packages.dispatch({
-            type: 'guarded-mutation',
-            ...(check ? { preflight: () => preflight(check, settle) } : {}),
-            resolveTransitions: () =>
-              transitions(typeof intents === 'function' ? intents() : intents),
-            mutate: async () => settle(await mutate()),
-          }),
-        'guarded package mutation did not settle',
-      ),
+      settled<T>((settle) => {
+        // The directory is a journal scope. Only resolved child paths affect package trust.
+        let contents = false;
+        return options.packages.dispatch({
+          type: 'guarded-mutation',
+          ...(check ? { preflight: () => preflight(check, settle) } : {}),
+          resolveTransitions: () => {
+            const batch = typeof intents === 'function' ? intents() : intents;
+            contents = batch.some((i) => i.kind === 'replace-contents');
+            return transitions(
+              contents ? batch.filter((i) => i.kind !== 'replace-contents') : batch,
+            );
+          },
+          mutate: async (admit) => {
+            const preflight: VfsPathPreflight = (paths) =>
+              admit(transitions(paths.map((path) => ({ kind: 'replace', path }))));
+            settle(await mutate(contents ? preflight : undefined));
+          },
+        });
+      }, 'guarded package mutation did not settle'),
     reset: (target, prepare) =>
       options.packages.dispatch({
         type: 'reset',

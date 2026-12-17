@@ -17,7 +17,7 @@ const CLAIM = 'node_modules/.rifty-install-stamp.json';
 const REPO_REPLACEMENT_BATCH: VfsMutationIntent[][] = [
   [
     { kind: 'write', path: '/repo/.git' },
-    { kind: 'replace', path: '/repo' },
+    { kind: 'replace-contents', path: '/repo' },
   ],
 ];
 
@@ -280,12 +280,7 @@ it('git rm expands a recursive pathspec and rejects before worktree or index mut
   expect(result.stderr).toContain('EPERM');
   expect(result.stdout).toBe('');
   expect(calls).toEqual([['/repo/a.txt', `/repo/${CLAIM}`]]);
-  expect(batches).toEqual([
-    [
-      { kind: 'write', path: '/repo/.git' },
-      { kind: 'rm', path: '/repo' },
-    ],
-  ]);
+  expect(batches).toEqual(REPO_REPLACEMENT_BATCH);
   expect(await vfs.readFileText('/repo/a.txt')).toBe('feature\n');
   expect(await vfs.readFileText(`/repo/${CLAIM}`)).toBe('foreign claim\n');
   expect(await git.status()).toEqual(before);
@@ -313,4 +308,30 @@ it('git mv preflights its exact source and resolved destination before writing',
   expect(await vfs.readFileText('/repo/a.txt')).toBe('main\n');
   expect(await vfs.exists(`/repo/${CLAIM}`)).toBe(false);
   expect(await git.status()).toEqual(before);
+});
+
+it('awaits one owner preflight for an entire branch switch before moving HEAD or writing', async () => {
+  await seedBranchWithClaim('ordinary/other.txt');
+  const repo = await client();
+  const head = await repo.resolveRef('HEAD');
+  const batches: VfsMutationIntent[][] = [];
+  const plans: string[][] = [];
+  const shell = new Shell({
+    cwd: '/repo',
+    env: ENV,
+    mutationGuard: async (intents, apply) => {
+      batches.push([...intents]);
+      return apply(async (paths) => {
+        plans.push([...paths]);
+        await Promise.resolve();
+        throw new Error('claim transition failed');
+      });
+    },
+  });
+  const result = await shell.run('git switch feature');
+  expect(result.stderr).toContain('claim transition failed');
+  expect(result.exitCode).toBe(128);
+  expect(batches).toEqual(REPO_REPLACEMENT_BATCH);
+  expect(plans).toEqual([['/repo/a.txt', '/repo/ordinary/other.txt']]);
+  await expectMainUnchanged(head, 'ordinary/other.txt');
 });

@@ -856,3 +856,28 @@ describe('package mutation routing over links (ADR-0596)', () => {
     ).toEqual([]);
   });
 });
+
+it('checks the full resolved contents batch before changing any install claim', async () => {
+  const { mutations, stamps, owner } = await harness();
+  const scope = [{ kind: 'replace-contents', path: ROOT }] as const;
+  const path = installStampPath(ROOT);
+  const original = owner.readFileBytesSync(path).slice();
+  await expect(
+    mutations.guardedMutation(scope, async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      await check([`${ROOT}/package.json`, path]);
+    }),
+  ).rejects.toMatchObject({ code: 'EPERM', path });
+  expect(owner.readFileBytesSync(path)).toEqual(original);
+  await mutations.guardedMutation(scope, async (check) => {
+    if (!check) throw new Error('Missing preflight');
+    await check([`${ROOT}/a`]);
+    expect(owner.readFileBytesSync(path)).toEqual(original);
+  });
+  await mutations.guardedMutation(scope, async (check) => {
+    if (!check) throw new Error('Missing preflight');
+    await check([`${ROOT}/package.json`]);
+    expect(owner.readFileBytesSync(path)).not.toEqual(original);
+    expect((await stamps.check({ root: ROOT, slug: PROJECT.slug })).status).not.toBe('trusted');
+  });
+});
