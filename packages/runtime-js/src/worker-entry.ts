@@ -19,6 +19,7 @@ import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
+import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
 import { resolveVmEngineName, setVmEngineOverride } from './builtins/vm/engine-config.ts';
@@ -59,7 +60,7 @@ installTimerGlobals();
 installWebGlobals();
 installAbortSignalPatch();
 // Record closed/moved ports before web stream transfer admission, as in Node workers.
-installMessagePortReference();
+installMessagePortReference(sameRealmCallbacks);
 installCloneAdmission();
 (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
 

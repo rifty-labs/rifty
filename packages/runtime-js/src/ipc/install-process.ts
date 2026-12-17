@@ -36,7 +36,10 @@ import {
 } from '@riftydev/kernel';
 import { Buffer } from '../builtins/buffer.ts';
 import { readNodeEntryBootstrapIfPresent } from '../builtins/node-entry-runtime-config.ts';
-import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
+import {
+  sameRealmCallbacks,
+  setActiveNodeProcessBootstrap,
+} from '../builtins/process-bootstrap-identity.ts';
 import {
   NodeProcess,
   bindNodeProcessDescendantAuthority,
@@ -136,7 +139,7 @@ export function installNodeRuntime(
     installWorkerRealmCompat();
     // Node's `MessagePort#ref` as a counted keepalive handle (ADR-0447): emnapi
     // holds the loop for pending napi async work through it.
-    installMessagePortReference();
+    installMessagePortReference(sameRealmCallbacks);
     // Node's DataCloneError for markAsUncloneable graphs (Fetch instances) on every clone surface.
     installCloneAdmission();
     if (resolveVmEngineName() === 'quickjs') return ensureVmEngineReady().then(() => undefined);

@@ -1,7 +1,4 @@
-import {
-  type SameRealmCallbacks,
-  sameRealmCallbacks,
-} from '../builtins/process-bootstrap-identity.ts';
+import type { SameRealmCallbacks } from '../builtins/process-bootstrap-identity.ts';
 import { runtimeProxy } from './proxy-identity.ts';
 /**
  * ADR-0447: Node's manual `MessagePort` reference API (`ref`/`unref`/`hasRef`)
@@ -210,7 +207,9 @@ export function isDetachedMessagePort(port: object): boolean {
  * Install ADR-0447 in this realm (Node child realms, pre-entry). Skipped where
  * ports already have `ref` (the Node host, or a second bundle in the realm).
  */
-export function installMessagePortReference(): void {
+export function installMessagePortReference(
+  readOwner?: () => SameRealmCallbacks | undefined,
+): void {
   const realm = globalThis as typeof globalThis & { [STATE]?: MessagePortRefState };
   const Port = realm.MessagePort;
   const Channel = realm.MessageChannel;
@@ -241,7 +240,7 @@ export function installMessagePortReference(): void {
     construct(target, args, newTarget) {
       const created = Reflect.construct(target, args, newTarget) as MessageChannel;
       markUncountedSource();
-      const owner = sameRealmCallbacks();
+      const owner = readOwner?.();
       const first = { owner, referenced: false, closed: false, moved: false } as PortRecord;
       const second: PortRecord = {
         owner,
