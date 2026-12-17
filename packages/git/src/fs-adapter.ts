@@ -227,3 +227,22 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
     },
   };
 }
+
+/**
+ * isomorphic-git's stash walks only index/commit paths but still asks for ignore
+ * rules. None apply in that walk. Preserve blob reads, including .gitignore itself.
+ */
+export function trackedOnlyFs({ promises }: GitFs, dir: string): GitFs {
+  const root = joinPath(dir, '.git');
+  const noRules = makeError('Ignore rules do not apply to tracked paths', 'ENOENT');
+  return {
+    promises: {
+      ...promises,
+      stat: (p) => (p === `${root}/info/exclude` ? Promise.reject(noRules) : promises.stat(p)),
+      readFile: (p, opts) =>
+        opts === 'utf8' && p.endsWith('/.gitignore')
+          ? Promise.reject(noRules)
+          : promises.readFile(p, opts),
+    },
+  };
+}

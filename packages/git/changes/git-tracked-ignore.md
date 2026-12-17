@@ -1,0 +1,1 @@
+- Diff, staging, checkout and stash retain tracked edits under ignored paths. Ignored untracked siblings stay out of the index.

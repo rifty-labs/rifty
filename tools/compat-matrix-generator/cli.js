@@ -468,7 +468,7 @@ const matrices = [
       [
         '`.gitignore` honored',
         '⚠️',
-        'Ignored paths are excluded from `git status`, `git add .` and `git diff`. A symlinked `.gitignore` is staged as a link and supplies no rules. Status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
+        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff, staging and stash. A nested negation can still expose a file under an ignored directory (backlog `shell/git-ignore-pruning`). A symlinked `.gitignore` is staged as a link and supplies no rules. Status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',

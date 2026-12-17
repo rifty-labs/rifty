@@ -1,0 +1,1 @@
+- `git add -u` and `git commit -a` include edits and deletions of force-added files before their first commit.

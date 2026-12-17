@@ -153,9 +153,9 @@ export async function statusSkips(fs: GitFs, dir: string, path: string): Promise
   // A gitdir: file or link can put ignore rules outside the watched worktree.
   const metadata = await fs.promises.lstat(joinPath(dir, '.git')).catch(absentOnProbe);
   if (!metadata || !metadata.isDirectory()) return false;
-  if (!(await git.isIgnored({ fs, dir, filepath: path }))) return false;
   const within = (tracked: string): boolean => tracked === path || tracked.startsWith(`${path}/`);
   if ((await git.listFiles({ fs, dir })).some(within)) return false;
+  if (!(await git.isIgnored({ fs, dir, filepath: path }))) return false;
   let inHead = false;
   await git.walk({
     fs,
