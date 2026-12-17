@@ -66,10 +66,11 @@ async function bootstrapDevServerChild(): Promise<void> {
     );
   }
   const ownerRemoteFs = installRemoteSyncFs(syncApi.call, syncApi.callBinary);
-  const remoteFs =
+  const layout =
     c.remoteFsRoot === undefined || c.publicRoot === undefined
-      ? ownerRemoteFs
-      : new ProjectTerminalFsSync(ownerRemoteFs, createGuestLayout(c.publicRoot, c.remoteFsRoot));
+      ? undefined
+      : createGuestLayout(c.publicRoot, c.remoteFsRoot);
+  const remoteFs = layout ? new ProjectTerminalFsSync(ownerRemoteFs, layout) : ownerRemoteFs;
   setSyncMirror(remoteFs);
   installSqliteFiles(sqliteCall(syncApi), c.remoteFsRoot, c.publicRoot);
   await prepareNodeEntryRuntime({
@@ -86,7 +87,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   // (single-writer is the owner), so register the fs handlers backed by our own
   // remote view: the child becomes a fs RELAY that forwards a nested worker's
   // `fs.statOrNull`/reads to the owner store.
-  installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
+  installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi), layout);
   installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
 
   setProcessCwd(c.cfg.root);
