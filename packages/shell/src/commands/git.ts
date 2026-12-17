@@ -433,11 +433,13 @@ async function doAdd(
   }
 
   // Validate every operand before staging. Git metadata is never a worktree path.
-  const selected = new Set<string>();
+  const selected = new Map<string, boolean>();
   const tracked = await g.listFiles();
   const namespace = commandFileSystem(ctx);
   const ignored = new Set<string>();
-  for (const spec of pathspecs) {
+  for (const [i, spec] of pathspecs.entries()) {
+    const raw = plan.pathspecs[i] ?? spec;
+    const directory = raw.endsWith('/') || raw.endsWith('/.');
     const metadata = spec.split('/').includes('.git');
     // An explicit ignored directory still stages its tracked children before warning.
     let prefix = '.';
@@ -447,9 +449,9 @@ async function doAdd(
       prefix = joinPath(prefix, part);
       const entry = lstatOrNull(namespace, joinPath(root, prefix));
       if (!entry) break;
-      exists = prefix === spec;
+      exists = prefix === spec && (!directory || entry.isDirectory);
       if (entry.isSymbolicLink && !exists) {
-        ctx.stderr.write(`fatal: pathspec '${spec}' is beyond a symbolic link\n`);
+        ctx.stderr.write(`fatal: pathspec '${raw}' is beyond a symbolic link\n`);
         return 128;
       }
       if (
@@ -467,20 +469,16 @@ async function doAdd(
       }
     }
     if (metadata && exists) continue;
-    const isTracked = tracked.some((p) => pathspecMatch(p, spec));
-    if (!metadata && plan.update && !isTracked) {
-      ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
-      return 128;
-    }
+    const isTracked = tracked.some((p) => (!directory || p !== spec) && pathspecMatch(p, spec));
     if (!exists && !isTracked) {
-      ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
+      ctx.stderr.write(`fatal: pathspec '${raw}' did not match any files\n`);
       return 128;
     }
-    selected.add(spec);
+    if (!plan.update || isTracked) selected.set(spec, directory && selected.get(spec) !== false);
   }
-  for (const spec of selected) {
+  for (const [spec, directory] of selected) {
     if (pathspecs.some((parent) => parent !== spec && pathspecMatch(spec, parent))) continue;
-    await g.add(spec, selection);
+    await g.add(directory ? `${spec}/` : spec, selection);
   }
   if (ignored.size) {
     ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
@@ -527,8 +525,8 @@ async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<nu
     }
     // `--amend` with no `-m` reuses the previous commit's message.
     if (message === null) message = prior.message;
-  } else {
-    // Never fabricate an empty commit — real git refuses (exit 1, summary to stdout).
+  } else if (!plan.all || !(await g.hasStagedChanges())) {
+    // After -a, only an empty index delta needs worktree refusal diagnostics.
     const refusal = await commitRefusal(g);
     if (refusal !== null) {
       ctx.stdout.write(`${refusal}\n`);

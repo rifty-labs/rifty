@@ -86,6 +86,8 @@ export interface Git {
   add(filepath: string, opts?: AddOptions): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
+  /** Compare HEAD and the index, including modes, without walking the worktree. */
+  hasStagedChanges(): Promise<boolean>;
   commit(args: CommitArgs): Promise<string>;
   log(args?: LogOptions): Promise<LogEntry[]>;
   /** Read a local git config value (`getConfig`), undefined if unset. */
@@ -689,6 +691,17 @@ export function makeGit(opts: MakeGitOptions): Git {
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
+    },
+    async hasStagedChanges() {
+      const head = new Map((await allTreeBlobs('HEAD')).map((b) => [b.filepath, b]));
+      const index = await allStageBlobs();
+      return (
+        head.size !== index.length ||
+        index.some(({ filepath, mode, oid }) => {
+          const prior = head.get(filepath);
+          return prior?.mode !== mode || prior.oid !== oid;
+        })
+      );
     },
     async status() {
       const matrix = await git.statusMatrix({ fs, dir, refresh: false });

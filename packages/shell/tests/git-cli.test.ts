@@ -833,7 +833,7 @@ it('git add -u <pathspec> stages only tracked changes under that pathspec', asyn
   expect(status.out()).not.toContain('A  dir/untracked.txt');
 });
 
-it('git add -u refuses untracked pathspecs even when -f is present', async () => {
+it('git add -u skips existing untracked pathspecs even when -f is present', async () => {
   await seedCommittedRepo();
   await writeFile('/repo/.gitignore', '*.log\n');
   await git(['add', '.gitignore'], makeCtx({ cwd: '/repo', env: ENV }).ctx);
@@ -841,8 +841,8 @@ it('git add -u refuses untracked pathspecs even when -f is present', async () =>
   await writeFile('/repo/ignored.log', 'hidden\n');
 
   const add = makeCtx({ cwd: '/repo', env: ENV });
-  expect(await git(['add', '-u', '-f', 'ignored.log'], add.ctx)).toBe(128);
-  expect(add.err()).toContain("pathspec 'ignored.log' did not match any file(s) known to git");
+  expect(await git(['add', '-u', '-f', 'ignored.log'], add.ctx)).toBe(0);
+  expect(add.err()).toBe('');
 
   const status = makeCtx({ cwd: '/repo', env: ENV });
   await git(['status', '--porcelain'], status.ctx);

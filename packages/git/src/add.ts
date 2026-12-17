@@ -1,6 +1,7 @@
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs';
 import ignore, { type Ignore } from 'ignore';
 import git from 'isomorphic-git';
+import { PathspecError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs, GitStat } from './fs-adapter.ts';
 import { pathspecMatch } from './pathspec.ts';
@@ -46,6 +47,7 @@ export async function addPath(
   spec: string,
   { force, update }: AddOptions,
 ): Promise<void> {
+  const directoryOnly = spec.endsWith('/') || spec.endsWith('/.');
   const filepath = spec === '.' ? '.' : normalizePath(spec);
   const parts = filepath.split('/');
   if (parts.includes('.git') || parts.includes('..') || filepath.startsWith('/'))
@@ -59,9 +61,16 @@ export async function addPath(
   }
 
   const args = { fs, dir, cache: {} };
-  const missing = new Set((await git.listFiles(args)).filter((p) => pathspecMatch(p, filepath)));
+  const index = await git.listFiles(args);
+  const missing = new Set(
+    index.filter((p) => (!directoryOnly || p !== filepath) && pathspecMatch(p, filepath)),
+  );
   if (update && !missing.size) return;
   const root = await fs.promises.lstat(joinPath(dir, filepath)).catch(absentOnProbe);
+  if (directoryOnly && root && root.isSymbolicLink())
+    throw new Error(`pathspec '${spec}' is beyond a symbolic link`);
+  if (directoryOnly && (!root || !root.isDirectory()) && !missing.size)
+    throw new PathspecError(spec);
   if (!root && !missing.size) return git.add({ ...args, filepath, force });
   const parents = new Set<string>();
   for (const file of missing) {
@@ -89,7 +98,14 @@ export async function addPath(
       await visit(child, await fs.promises.lstat(joinPath(dir, child)));
     }
   }
-  if (root) await visit(filepath, root);
-  if (files.length) await git.add({ ...args, filepath: files, force: true });
+  if (root && (!directoryOnly || root.isDirectory())) await visit(filepath, root);
+  if (files.length) {
+    await git.add({ ...args, filepath: files, force: true });
+    // An explicit descendant can replace an indexed file outside the selected subtree.
+    const ancestor = index.find(
+      (path) => (directoryOnly && filepath === path) || filepath.startsWith(`${path}/`),
+    );
+    if (ancestor) missing.add(ancestor);
+  }
   for (const path of missing) await git.remove({ ...args, filepath: path });
 }

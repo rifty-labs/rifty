@@ -220,3 +220,39 @@ for (const scenario of PROBE_CASES) {
     expect(after).toEqual(before);
   });
 }
+
+it.each(['.gitignore', 'cache'])(
+  '[fault: provenance-lie] commit -a needs no ignored %s beside the tracked edit',
+  async (name) => {
+    const vfs = vfsOrThrow();
+    await vfs.mkdir('/repo/src', { recursive: true });
+    await vfs.writeFile('/repo/.gitignore', 'src/\n');
+    await vfs.writeFile('/repo/src/a', 'base');
+    await run(['init']);
+    await run(['add', '-f', '.gitignore', 'src/a']);
+    await run(['commit', '-m', 'base']);
+    const before = await headOid(vfs);
+    await vfs.writeFile('/repo/src/a', 'edited');
+    await vfs.writeFile('/repo/src/other', 'ignored');
+    const fs = syncMirror();
+    const failure = new VfsError('EACCES', `/repo/src/${name}`, 'unreadable ignored entry');
+    if (name === '.gitignore') {
+      await vfs.writeFile(failure.path, '*.tmp\n');
+      failReadsOf(failure);
+    } else {
+      await vfs.mkdir(failure.path, {});
+      const list = fs.readdirSync.bind(fs);
+      vi.spyOn(fs, 'readdirSync').mockImplementation((p) => {
+        if (p === failure.path) throw failure;
+        return list(p);
+      });
+    }
+    expect(await run(['commit', '-am', 'edited'])).toBe(0);
+    expect(await headOid(vfs)).not.toBe(before);
+    for (const ref of [':src/a', 'HEAD:src/a']) {
+      const { ctx, out } = makeCtx({ cwd: '/repo', env: ENV });
+      expect(await git(['show', ref], ctx)).toBe(0);
+      expect(out()).toBe('edited');
+    }
+  },
+);

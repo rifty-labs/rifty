@@ -342,3 +342,75 @@ it('descending for a tracked edit never admits a negated sibling of an excluded 
   await compareAdd('.');
   expect(await facade.diff()).toEqual([]);
 });
+
+it.each([['src/a', 'src/other/'], ['-u', 'src/a/'], ['src/a/.']])(
+  'add validates directory-only operands before staging (%s %s)',
+  async (...args) => {
+    const { compareAdd, check } = await pair('src/\n');
+    await compareAdd(...args);
+    await check();
+  },
+);
+
+it.each(['-u', '-uf'])(
+  '%s skips existing untracked operands and rejects missing ones',
+  async (flag) => {
+    const { compareAdd, check, write, facade } = await pair('src/\n*.log\n');
+    write('ignored.log', 'ignored');
+    write('plain', 'untracked');
+    await compareAdd(flag, 'ignored.log');
+    await compareAdd(flag, 'plain');
+    await compareAdd(flag, 'src/a', 'missing.log');
+    expect(await facade.diff({ kind: 'staged' })).toEqual([]);
+    await compareAdd(flag, 'src/a', 'src/other', 'ignored.log', 'plain');
+    await check();
+  },
+);
+
+it('force-adding a child removes its conflicting indexed ancestor', async () => {
+  const { compareAdd, write, cwd, facade, native } = await pair();
+  rmSync(join(cwd, 'src/a'));
+  syncMirror().rmSync('/r/src/a', {});
+  mkdirSync(join(cwd, 'src/a'));
+  syncMirror().mkdirSync('/r/src/a', {});
+  write('src/a/b', 'new child');
+  await compareAdd('-f', 'src/a/b');
+  expect((await facade.diff({ kind: 'staged' })).map((e) => e.filepath)).toEqual(
+    native('diff', '--cached', '--name-only').trim().split('\n'),
+  );
+});
+
+it('commit -a records an executable-only change under an ignored directory', async () => {
+  const { cwd, write, both, native, facade } = await pair();
+  write('src/a', 'first\none\nlast\n');
+  chmodSync(join(cwd, 'src/a'), 0o755);
+  syncMirror().chmodSync('/r/src/a', 0o755);
+  await both('commit', '-am', 'executable');
+  expect((await facade.log({ depth: 1 }))[0]?.tree).toBe(native('write-tree').trim());
+});
+
+it('add -f src/ stages deleted descendants without adding a replacement file', async () => {
+  const { cwd, write, compareAdd } = await pair();
+  renameSync(join(cwd, 'src'), join(cwd, 'old'));
+  syncMirror().renameSync('/r/src', '/r/old');
+  write('src', 'replacement');
+  await compareAdd('-f', 'src/');
+});
+
+it('add of an empty replacement directory with a slash leaves the indexed file alone', async () => {
+  const { cwd, compareAdd } = await pair('');
+  rmSync(join(cwd, 'src/a'));
+  syncMirror().rmSync('/r/src/a', {});
+  mkdirSync(join(cwd, 'src/a'));
+  syncMirror().mkdirSync('/r/src/a', {});
+  await compareAdd('src/a/');
+});
+
+it('a trailing slash on a symlink cannot stage the link or its target', async () => {
+  const { cwd, compareAdd, facade } = await pair();
+  symlinkSync('src', join(cwd, 'link'));
+  syncMirror().symlinkSync('src', '/r/link');
+  await compareAdd('link/');
+  await expect(facade.add('link/')).rejects.toThrow('beyond a symbolic link');
+  expect(await facade.diff({ kind: 'staged' })).toEqual([]);
+});
