@@ -100,3 +100,76 @@ it('root and child CJS dependencies keep the original first-line stack column', 
   expect(await new Promise((resolve) => child.once('close', resolve))).toBe(0);
   expect([stack, out]).toEqual([expect.stringContaining(frame), expect.stringContaining(frame)]);
 });
+
+it('bare eval writes reach a sibling without letting the replacement compile it', async () => {
+  const mirror = syncMirror();
+  const encode = (code: string) => new TextEncoder().encode(code);
+  mirror.writeFileSync(
+    '/entry.cjs',
+    encode("require('module').createRequire(process.argv[1])('./write.cjs');"),
+  );
+  mirror.writeFileSync(
+    '/write.cjs',
+    encode(`
+    const saved = eval;
+    const replacement = () => { throw Error('guest evaluator called'); };
+    try {
+      eval = replacement;
+      process.stdout.write(String(globalThis.eval === replacement && require('./read.cjs') === replacement));
+    } finally { eval = saved; }
+  `),
+  );
+  mirror.writeFileSync('/read.cjs', encode('module.exports = eval;'));
+  const child = childProcess.spawn('node', ['/entry.cjs']);
+  let out = '';
+  child.stdout.on('data', (chunk) => {
+    out += String(chunk);
+  });
+  expect(await new Promise((resolve) => child.once('close', resolve))).toBe(0);
+  expect(out).toBe('true');
+});
+
+it('child dependency aliases can be reassigned without changing the entry bindings', async () => {
+  const mirror = syncMirror();
+  const encode = (code: string) => new TextEncoder().encode(code);
+  mirror.writeFileSync(
+    '/entry.cjs',
+    encode(`
+    const saved = process;
+    const result = require('module').createRequire(process.argv[1])('./assign.cjs');
+    process.stdout.write(String(result && process === saved));
+  `),
+  );
+  mirror.writeFileSync(
+    '/assign.cjs',
+    encode(`
+    const saved = process;
+    process = 7;
+    module.exports = process === 7 && globalThis.process === saved;
+  `),
+  );
+  const child = childProcess.spawn('node', ['/entry.cjs']);
+  let out = '';
+  child.stdout.on('data', (chunk) => {
+    out += String(chunk);
+  });
+  expect(await new Promise((resolve) => child.once('close', resolve))).toBe(0);
+  expect(out).toBe('true');
+});
+
+it('fatal child stderr names the first-line CJS dependency frame as on main', async () => {
+  const mirror = syncMirror();
+  const encode = (code: string) => new TextEncoder().encode(code);
+  mirror.writeFileSync(
+    '/entry.cjs',
+    encode("require('module').createRequire(process.argv[1])('./throw.cjs');"),
+  );
+  mirror.writeFileSync('/throw.cjs', encode("throw new Error('fatal');"));
+  const child = childProcess.spawn('node', ['/entry.cjs']);
+  let stderr = '';
+  child.stderr.on('data', (chunk) => {
+    stderr += String(chunk);
+  });
+  expect(await new Promise((resolve) => child.once('close', resolve))).toBe(1);
+  expect(stderr).toContain('at Object.<anonymous> (/throw.cjs:1:135)');
+});

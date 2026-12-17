@@ -1754,7 +1754,7 @@ function compileCjsSource(
   ) => void;
 
   const routedConstructors = createFunctionImportRouting(dynamicImport, filename);
-  const helpers = cjsHelperNames(sourceText);
+  const helpers = cjsHelperNames(sourceText, deps.childGlobal !== undefined);
   const [dynamicImportHelperName, functionHelperName, globalKeyHelperName] = helpers;
   const source = rewriteCjsFunctionConstructorReferences(
     rewriteDynamicImports(sourceText, filename, dynamicImportHelperName),
