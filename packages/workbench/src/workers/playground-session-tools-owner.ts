@@ -60,6 +60,7 @@ export interface CreateOwnerPlaygroundSessionToolsOptions {
 }
 
 export interface OwnerPlaygroundSessionTools {
+  readonly closing: boolean;
   readonly initialScmSnapshot: PlaygroundScmSnapshot;
   handle(frame: PagePlaygroundSessionToolsFrame): Promise<void>;
   close(): Promise<void>;
@@ -518,6 +519,9 @@ export async function createOwnerPlaygroundSessionTools(
   };
 
   return Object.freeze({
+    get closing() {
+      return closePromise !== null;
+    },
     initialScmSnapshot,
     handle,
     close: () => beginClose(tail),

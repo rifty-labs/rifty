@@ -220,6 +220,7 @@ describe('Workbench owner controller', () => {
       events.push('runtime-close');
     });
     const playgroundTools = {
+      closing: false,
       initialScmSnapshot: Object.freeze({ history: Object.freeze([]), changes: Object.freeze([]) }),
       handle: vi.fn(async () => {}),
     };
@@ -320,6 +321,10 @@ describe('Workbench owner controller', () => {
       requestId: 'refresh-1',
       operation: { type: 'scm:refresh' },
     });
+
+    expect(controller.childAdmissionToken()).toBe('companion-token');
+    playgroundTools.closing = true;
+    expect(controller.childAdmissionToken()).toBeNull();
 
     await controller.handle({
       type: 'workbench:close-project',
@@ -567,11 +572,13 @@ describe('Workbench owner controller', () => {
     const token = h.opened().projectToken;
     const runtime = h.runtime();
 
+    expect(h.controller.childAdmissionToken()).toBe(token);
     const closing = h.controller.handle({
       type: 'workbench:close-project',
       opId: 'close-1',
       projectToken: token,
     });
+    expect(h.controller.childAdmissionToken()).toBeNull();
     const late = h.controller.handle(ptyMessage(token, 'late-terminal'));
 
     expect(runtime.runtime.handleFrame).not.toHaveBeenCalled();

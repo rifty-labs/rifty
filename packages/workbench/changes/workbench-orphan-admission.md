@@ -1,0 +1,1 @@
+- Workbench no longer starts a queued `execSync` child after its caller exits. Closing a project also cancels pending synchronous child launches and releases their package reservations.

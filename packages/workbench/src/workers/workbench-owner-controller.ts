@@ -27,7 +27,6 @@ import {
   createOwnerProjectToken,
   inspectPageToWorkbenchOwnerMessage,
 } from '../workbench/owner-protocol.ts';
-import type { PlaygroundScmSnapshot } from '../workbench/playground.ts';
 import {
   type InspectedProjectDefinition,
   inspectProjectDefinitionWire,
@@ -40,6 +39,7 @@ import type {
   PlaygroundProjectAuthority,
   PlaygroundProjectMutationKind,
 } from './playground-project-authority.ts';
+import type { OwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
 
 type ProjectPtyInput = Extract<
   PageToWorkbenchOwnerMessage,
@@ -81,10 +81,7 @@ export type WorkbenchOwnerProjectRuntimeOutput =
 
 export interface WorkbenchOwnerProjectRuntime {
   handleFrame(frame: WorkbenchOwnerProjectRuntimeFrame): void | Promise<void>;
-  readonly playgroundTools?: {
-    readonly initialScmSnapshot: PlaygroundScmSnapshot;
-    handle(frame: PagePlaygroundSessionToolsFrame): Promise<void>;
-  };
+  readonly playgroundTools?: Omit<OwnerPlaygroundSessionTools, 'close'>;
   close(): Promise<void>;
 }
 
@@ -118,6 +115,7 @@ export interface WorkbenchOwnerControllerDependencies {
 }
 
 export interface WorkbenchOwnerController {
+  childAdmissionToken(): OwnerProjectToken | null;
   /** Strict physical IPC ingress. Operational failures are returned as protocol replies. */
   handle(message: unknown): Promise<void>;
   /** Physical bootstrap awaits this barrier before its owner entry returns. */
@@ -741,7 +739,10 @@ export function createWorkbenchOwnerController(
     return performProjectInput(message, project);
   };
 
-  return Object.freeze({ handle, lifetime });
+  // Playground drains session tools before sending close-project.
+  const childAdmissionToken = () =>
+    active?.acceptingInput && !active.runtime.playgroundTools?.closing ? active.token : null;
+  return Object.freeze({ handle, lifetime, childAdmissionToken });
 }
 
 function recoverPlaygroundOperationId(value: unknown): string | undefined {

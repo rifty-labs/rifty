@@ -51,6 +51,11 @@ type OwnerExecSyncSpawn = (
 ) => OwnerExecSyncChild;
 
 const spawnOwnerExecSyncChild: OwnerExecSyncSpawn = ({ input, ...spec }, parentPid) => {
+  // The FIFO wait can outlive the caller. The kernel rejects a terminating parent,
+  // but a retired PID is already absent from its table. PID 1 is the owner itself.
+  if (parentPid !== 1 && globalProcessManager.get(parentPid) === null) {
+    throw new Error(`execSync: parent PID ${parentPid} has exited`);
+  }
   const handle = globalProcessManager.spawnWorker('node', spec, parentPid, {
     cwd: spec.cwd,
   });

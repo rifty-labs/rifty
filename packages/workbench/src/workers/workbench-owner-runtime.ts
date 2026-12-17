@@ -19,7 +19,7 @@ import {
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
-import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
+import { ClosedHandleError, serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import {
   type PlaygroundOwnerToPageMessage,
   inspectPlaygroundOwnerToPageMessage,
@@ -437,9 +437,20 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
-  installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
-    packageState.reserveChildAdmission(root),
-  );
+  // Both sync child RPCs wait behind installs. Close fences input before teardown
+  // clears activeProjectRoot, and a later open can reuse the very same root.
+  const reserveRpcChild = async (root: string) => {
+    const token = controller.childAdmissionToken();
+    if (token === null) throw new ClosedHandleError('Workbench project');
+    const reservation = await packageState.reserveChildAdmission(root);
+    if (controller.childAdmissionToken() !== token) {
+      const error = new ClosedHandleError('Workbench project');
+      reservation.abortBeforeSpawn(error);
+      throw error;
+    }
+    return reservation;
+  };
+  installInheritedNodeSpawn(getKernelDispatcher(), reserveRpcChild);
   installOwnerSyncRuntimeHandlers(
     getKernelDispatcher(),
     () => authority,
@@ -459,7 +470,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         config.deployment.workers.node,
         nodeWorkerRuntimeEnv,
         () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
-        (root) => packageState.reserveChildAdmission(root),
+        reserveRpcChild,
       ),
     },
   );
@@ -603,15 +614,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       }
       activeProjectVfs = projectVfs;
       return Object.freeze({
-        ...(playgroundTools === undefined
-          ? {}
-          : {
-              playgroundTools: Object.freeze({
-                initialScmSnapshot: playgroundTools.initialScmSnapshot,
-                handle: (frame: Parameters<typeof playgroundTools.handle>[0]) =>
-                  playgroundTools.handle(frame),
-              }),
-            }),
+        playgroundTools,
         handleFrame(message: Parameters<WorkbenchOwnerProjectRuntime['handleFrame']>[0]) {
           return message.type === 'vfs'
             ? projectVfs.handleFrame(message.frame)
