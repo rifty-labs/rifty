@@ -54,6 +54,8 @@ import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
+import { installSqliteFiles } from '../glue/sqlite-files.ts';
+import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
@@ -127,6 +129,13 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
+    installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
+    installSqliteFiles(
+      sqliteCall(syncApi),
+      launch.remoteFsRoot,
+      launch.publicRoot,
+      !!nodeWorkerRuntimeConfig.npmImageUrl,
+    );
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
       getVfs: () => syncMirror(),
     });

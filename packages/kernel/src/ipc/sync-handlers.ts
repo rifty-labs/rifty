@@ -12,6 +12,8 @@ import type { DecodedSyncRpcRequest, SyncRpcBinaryRequest } from './sync-rpc.ts'
  */
 export interface SyncRpcCallerContext {
   readonly callerPid?: number;
+  /** Ends with this physical attachment, including Worker exit and forced termination. */
+  readonly detached?: AbortSignal;
   /** An accepted kill fences async replies before the descendant barrier retires the Worker. */
   readonly canResume?: () => boolean;
 }
