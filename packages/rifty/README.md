@@ -224,7 +224,7 @@ Only valid lock facts grant adapters; missing/corrupt dependencies or adapter
 bytes fail at actual use. Explicit install/apply is optional recovery after
 interruption, never an admission requirement or automatic retry.
 
-Update SDK and copied Worker together (protocol v6). Older Workers reject during
+Update SDK and copied Worker together (protocol v9). Older Workers reject during
 handshake. Errors retain ordinary Error receipts; `sandboxErrorKind(error)` from
 the SDK root discriminates known outcomes across Worker/package boundaries.
 Unknown failures return undefined; preserve their original name/message/cause.
@@ -277,8 +277,9 @@ old requests; their late frames cannot update the replacement operation.
 ### Original npm and npx (provisional, no COI)
 
 For a **new sandbox**, serve the matching Workbench `dist/assets/npm-11.21.3.bin`
-unchanged on the page origin as `application/octet-stream` (already compressed,
-no HTTP `Content-Encoding` required). Use matching SDK and Worker assets.
+unchanged on the page origin as `application/octet-stream`. The file is already
+gzip-compressed. Omit HTTP `Content-Encoding` so the browser delivers those gzip bytes.
+Use matching SDK and Worker assets.
 
 ```ts
 const sandbox = await createSandbox({
@@ -302,7 +303,8 @@ The first project command in each Worker loads and verifies the image (~3 MB tra
 the command. The next command can try again. Omit `npmImageUrl` to keep the default
 commands and fetch no image. The login environment sets `npm_config_registry` to
 the upstream origin (or the registry URL without mapping). Without a registry the
-login default is npm's offline mode. Explicit `env` replaces the login environment,
+login default is npm's offline mode. Loopback addresses belong to the guest.
+For a proxy on localhost, set `registryOrigin` to the public upstream origin. Explicit `env` replaces the login environment,
 including PATH. Normal npm configuration applies. These defaults do not restrict network access.
 
 `/usr/local/bin/npm` and `npx` link to the unmodified CLI. npm's files and links are
@@ -310,9 +312,9 @@ read-only. Global installs share the sandbox's writable prefix. Lifecycle script
 with guest permissions. Use the controlling Service Worker for child processes.
 The built-in client's native package substitutions do not apply.
 
-Host `toolchain.install` and snapshots keep their existing behavior. Keep them in
-separate storage. Project commands in original npm mode refuse any sandbox containing
-a client install stamp, since `npm ci` could partially erase a protected tree.
+Use separate storage for client installations and snapshots. Original npm mode
+rejects `toolchain.install` (npm-client). Before mounting, the Worker refuses a
+sandbox with any client install stamp because `npm ci` could partially erase a protected tree.
 
 ### Registry connection for default shell installs
 
@@ -383,9 +385,8 @@ cwd and readonly paths resolve from root; absolute paths retain their VFS
 meaning. Root is a path origin, not a filesystem jail. Optional allowedCommands
 permits only exact names at Shell dispatch, including nested npm scripts.
 Background jobs are rejected before launch. Policy covers ordinary Node and
-installed-tool writes, not hostile JS. `npm install`/`add` inside `run` throws
-`NotImplementedError('sandbox.project.npm-install')`: install through
-`toolchain.install`; `npm run` reuses the installed tree.
+installed-tool writes, not hostile JS. By default, `npm install` uses the connected
+client registry described above. With `npmImageUrl`, npm and npx run from PATH.
 
 Completion reports exited/cancelled/failed, captured stdout/stderr, exitCode
 (null when unavailable), effects and Worker state. Output subscriptions do not

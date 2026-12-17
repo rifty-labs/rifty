@@ -10,7 +10,9 @@ import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 
 function npmFiles() {
-  const archive = fileURLToPath(new URL('../../fixtures/npm/npm-11.21.3.tgz', import.meta.url));
+  const archive = fileURLToPath(
+    new URL('../../fixtures/npm/vendor/npm-11.21.3.tgz', import.meta.url),
+  );
   expect(createHash('sha512').update(readFileSync(archive)).digest('base64')).toBe(
     '5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg==',
   );

@@ -3,6 +3,7 @@ export {
   invalidateRuntimeWorkerModules,
 } from './worker-fs-composition.ts';
 export {
+  assertProjectCommand,
   installNoCoiChildFsOwner,
   noCoiNpmImageUrl,
   NO_COI_CHILD_NAME,
@@ -15,6 +16,7 @@ export { describeReceived, invalidArgTypeMessage } from './node-received.ts';
 export { installRealmStackHook } from './error-stack-hook.ts';
 export { inspect } from '../repl/inspect.ts';
 export { format } from '../builtins/util.ts';
+export { openCommandHttp } from '../builtins/fetch/network.ts';
 export { openCommandStdio } from './command-stdio.ts';
 export { setDefaultProcessOutputSink } from '../builtins/process-stdio-writer.ts';
 // The runtime's own first terminal signal: identity, so a host cannot be fooled

@@ -62,24 +62,31 @@ export async function fetchNpmImage(url: string, signal: AbortSignal): Promise<F
 
 // Below the link view: ELINK retries through the same policy at the physical target.
 export function npmMount(store: FsSync, image: FsSync) {
+  // Missing ancestors belong to the image until a guest writes a global sibling.
+  const parents = new Set(['/', '/usr', '/usr/local', bin, '/usr/local/lib', modules]);
+  for (const path of parents) {
+    const prior = lstatOrNull(store, path);
+    if (prior && !prior.isDirectory) throw new Error(`${label}: not a directory: ${path}`);
+  }
   for (const path of roots) {
     if (lstatOrNull(store, path)) throw new Error(`${label}: path already exists: ${path}`);
   }
-  for (const dir of [bin, modules]) store.mkdirSync(dir, { recursive: true });
   const owns = (path: string) => roots.some((root) => path === root || path.startsWith(`${root}/`));
+  const virtual = (path: string) => parents.has(path) && !store.existsSync(path);
   return {
-    source: (path: string) => (owns(path) ? image : store),
+    source: (path: string) => (owns(path) || virtual(path) ? image : store),
     readdir(path: string) {
-      if (path !== bin && path !== modules) return this.source(path).readdirSync(path);
-      return [...store.readdirSync(path), ...image.readdirSync(path)].sort((a, b) =>
-        a.name < b.name ? -1 : 1,
-      );
+      if (!parents.has(path) || virtual(path)) return this.source(path).readdirSync(path);
+      const entries = new Map(image.readdirSync(path).map((entry) => [entry.name, entry]));
+      for (const entry of store.readdirSync(path)) entries.set(entry.name, entry);
+      return [...entries.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    },
+    materialize(path: string) {
+      const dir = parents.has(path) ? path : dirname(path);
+      if (virtual(dir)) store.mkdirSync(dir, { recursive: true });
     },
     protect(path: string, destructive: boolean) {
-      if (
-        owns(path) ||
-        (destructive && roots.some((root) => path === '/' || root.startsWith(`${path}/`)))
-      )
+      if (owns(path) || (destructive && parents.has(path)))
         throw new VfsError('EROFS', path, `EROFS: read-only ${label}: ${path}`);
     },
     copy(from: string, to: string, follow: boolean) {

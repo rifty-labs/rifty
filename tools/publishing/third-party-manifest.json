@@ -1,5 +1,13 @@
 {
   "generated": {
+    "tools/node-parity-runner/fixtures/npm/vendor": {
+      "files": ["npm-11.21.3.tgz", "npm.LICENSE"],
+      "name": "npm",
+      "version": "11.21.3",
+      "license": "Artistic-2.0",
+      "licenseFiles": ["tools/node-parity-runner/fixtures/npm/vendor/npm.LICENSE"],
+      "changes": "CLI distribution repacked as a filesystem image with bin links. Bundled dependency licenses remain in the image."
+    },
     "packages/isolate-guest/src/guest/exodus-bytes/generated": {
       "files": ["text-decoder.js", "exodus.LICENSE"],
       "name": "@exodus/bytes",

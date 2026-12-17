@@ -68,11 +68,12 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     return normalized;
   }
 
-  function mutate(apply: () => void): void {
+  function mutate(apply: () => void, target?: string): void {
     const recording = active !== null;
     const prior = applied;
     if (recording) applied = 'unknown';
     try {
+      if (target !== undefined) image?.materialize(target);
       apply();
     } catch (error) {
       // A link met before any change: the realm's view retries at its target (ADR-0596).
@@ -102,32 +103,32 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     writeFileSync(path, data, mode) {
       const target = writable(path);
       const bytes = new Uint8Array(data);
-      mutate(() => inner.writeFileSync(target, bytes, mode));
+      mutate(() => inner.writeFileSync(target, bytes, mode), target);
     },
     symlinkSync(linkTarget, path) {
       const target = writable(path);
-      mutate(() => inner.symlinkSync(linkTarget, target));
+      mutate(() => inner.symlinkSync(linkTarget, target), target);
     },
     chmodSync(path, mode) {
       const target = writable(path);
-      mutate(() => inner.chmodSync(target, mode));
+      mutate(() => inner.chmodSync(target, mode), target);
     },
     lutimesSync(path, atime, mtime) {
       const target = writable(path);
-      mutate(() => inner.lutimesSync(target, atime, mtime));
+      mutate(() => inner.lutimesSync(target, atime, mtime), target);
     },
     writeFileRangeSync(path, data, position) {
       const target = writable(path);
       let end = 0;
       mutate(() => {
         end = inner.writeFileRangeSync(target, data, position);
-      });
+      }, target);
       return end;
     },
     syncFile: (path) => inner.syncFile(absolute(path)),
     mkdirSync(path, options) {
       const target = writable(path);
-      mutate(() => inner.mkdirSync(target, options));
+      mutate(() => inner.mkdirSync(target, options), target);
     },
     rmSync(path, options) {
       const target = writable(path, true);
@@ -135,26 +136,26 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     },
     utimes(path, atime, mtime) {
       const target = writable(path);
-      mutate(() => inner.utimes(target, atime, mtime));
+      mutate(() => inner.utimes(target, atime, mtime), target);
     },
     copyFileSync(source, target) {
       const from = absolute(source);
       const to = writable(target);
       mutate(() => {
         if (!image?.copy(from, to, true)) inner.copyFileSync(from, to);
-      });
+      }, to);
     },
     cpSync(source, target, options) {
       const from = absolute(source);
       const to = writable(target, true);
       mutate(() => {
         if (!image?.copy(from, to, false)) inner.cpSync(from, to, options);
-      });
+      }, to);
     },
     renameSync(source, target) {
       const from = writable(source, true);
       const to = writable(target, true);
-      mutate(() => inner.renameSync(from, to));
+      mutate(() => inner.renameSync(from, to), to);
     },
     loadFixture(files) {
       const entries = Object.entries(files).map(

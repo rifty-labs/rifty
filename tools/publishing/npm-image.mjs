@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join, posix } from 'node:path';
 import { gzipSync } from 'node:zlib';
 
-export const npmSource = 'tools/node-parity-runner/fixtures/npm/npm-11.21.3.tgz';
+export const npmSource = 'tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz';
 export const npmAsset = 'npm-11.21.3.bin';
 
 // An index of [absolute path, mode, length or link target], then contiguous file bytes.

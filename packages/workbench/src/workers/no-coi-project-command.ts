@@ -15,10 +15,12 @@ import {
   type ToolchainCommandInput,
   type ToolchainCommandResult,
   activeRefs,
+  assertProjectCommand,
   captureNodeProcessGlobals,
   exitNodeProcessNaturally,
   installConsole,
   isNodeProcessExiting,
+  openCommandHttp,
   openCommandStdio,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
@@ -93,11 +95,6 @@ export async function runNoCoiProjectCommand(
   let failure: unknown;
   let registryFailure: unknown;
   const install = hooks.install;
-  const allowed =
-    input.project.allowedCommands === undefined
-      ? undefined
-      : new Set(input.project.allowedCommands);
-
   const runInPlace = async (
     entry: RunNodeEntryOptions,
     argv: readonly string[],
@@ -106,6 +103,7 @@ export async function runNoCoiProjectCommand(
   ): Promise<number> => {
     openCommandStdio(ctx.stdin);
     const invocation = openNoCoiInvocationScope();
+    const endHttp = hooks.externalNpm ? openCommandHttp() : undefined;
     const previous = {
       cwd: riftyProcess.cwd(),
       exitCode: riftyProcess.exitCode,
@@ -157,6 +155,7 @@ export async function runNoCoiProjectCommand(
       try {
         await awaitDrain({ capMs: 600_000, hasRef: () => listPorts().length > 0 });
       } catch (error) {
+        endHttp?.();
         terminal = terminalExitCode(error, invocation);
         if (terminal === null) {
           requiresTermination = true;
@@ -186,6 +185,7 @@ export async function runNoCoiProjectCommand(
       if (exitCode === null) throw naturalExit;
       return exitCode;
     } finally {
+      endHttp?.();
       ctx.signal?.removeEventListener('abort', abort);
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
@@ -250,9 +250,7 @@ export async function runNoCoiProjectCommand(
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
         registryFailure = undefined;
-        if (allowed !== undefined && !allowed.has(name)) {
-          throw Object.assign(new Error(`Command is prohibited: ${name}`), { code: 'EACCES' });
-        }
+        assertProjectCommand(name, input.project.allowedCommands);
       },
       execBin: (entryPath, args, ctx) =>
         executeNode(

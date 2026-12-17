@@ -71,6 +71,7 @@ export interface ChildCommandExecutor {
 export interface ShellChildCommandOptions {
   /** The namespace commands run in; the ambient sync mirror when omitted. */
   readonly fileSystem?: () => FsSync;
+  readonly assertCommand?: (name: string) => void;
   readonly externalNpx?: () => boolean;
 }
 
@@ -118,7 +119,7 @@ const message = (error: unknown): string =>
 /** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio. */
 function shellProgram(
   args: readonly string[],
-  { fileSystem, externalNpx }: ShellChildCommandOptions,
+  { fileSystem, externalNpx, assertCommand }: ShellChildCommandOptions,
 ) {
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     if (args[1] === undefined) {
@@ -134,6 +135,7 @@ function shellProgram(
       allowBackground: false,
       binSh: true,
       externalNpx: externalNpx?.(),
+      assertCommand,
       execBin: async (path, argv, ctx) =>
         shellExit(await io.spawn('node', [path, ...argv], stdioOf(ctx))),
     });

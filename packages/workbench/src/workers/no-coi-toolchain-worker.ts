@@ -4,6 +4,7 @@ import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { installChildCommandExecutor } from '@riftydev/runtime-js';
 import {
   NO_COI_CHILD_NAME,
+  assertProjectCommand,
   installNoCoiChildWorker,
   noCoiNpmImageUrl,
 } from '@riftydev/runtime-js/internal';
@@ -13,7 +14,10 @@ declare const self: DedicatedWorkerGlobalScope;
 registerNetBuiltins();
 // Owner and child alike: `/bin/sh` is the rifty shell over the realm's sync mirror (ADR-0595).
 installChildCommandExecutor(
-  createShellChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
+  createShellChildCommands({
+    assertCommand: (name) => assertProjectCommand(name),
+    externalNpx: () => noCoiNpmImageUrl() !== undefined,
+  }),
 );
 if (self.name === NO_COI_CHILD_NAME) installNoCoiChildWorker(installHttpRegistry);
 else void import('./no-coi-toolchain-owner.ts');

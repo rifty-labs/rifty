@@ -1,4 +1,4 @@
-import { registryOrigin } from '@riftydev/net';
+import { isLoopbackHost, registryOrigin } from '@riftydev/net';
 import type { ToolchainCreateSandboxOptions } from './sandbox.ts';
 
 export function sandboxRegistry({
@@ -26,8 +26,16 @@ export function sandboxRegistry({
     /[?#]/.test(base.href)
   )
     throw new TypeError('toolchain.registryUrl must be a credential-free HTTP(S) path');
-  if (origin === undefined) return { ...npm, registryUrl: base.href };
+  if (origin === undefined) {
+    if (isLoopbackHost(base.hostname))
+      throw new TypeError(
+        'Original npm needs toolchain.registryOrigin for a loopback registry proxy',
+      );
+    return { ...npm, registryUrl: base.href };
+  }
   const upstream = registryOrigin(origin);
+  if (npmImageUrl !== undefined && isLoopbackHost(new URL(upstream).hostname))
+    throw new TypeError('Original npm needs a non-loopback toolchain.registryOrigin');
   return {
     ...npm,
     registryUrl: base.href,

@@ -110,3 +110,25 @@ it('does not hide an existing global npm', () => {
   store.mkdirSync(root, { recursive: true });
   expect(() => npmMount(store, image)).toThrow(/already exists/);
 });
+it('mounts under a read-only prefix without adding project or recovery entries', () => {
+  const store = createInstallClaimFs(new MemoryFsSync()).fs;
+  const project = createNoCoiProjectFs(store);
+  const release = project.activate({ root: '/', readonlyPaths: ['/usr'] });
+  project.mount(npmMount(store, image));
+  const view = linkView(project.fs);
+  expect(view.readdirSync('/').map((e) => e.name)).toContain('usr');
+  expect(view.statSync(bin).isDirectory).toBe(true);
+  expect(view.readdirSync(bin).map((e) => e.name)).toEqual(['npm', 'npx']);
+  expect(() => view.writeFileSync(`${bin}/tool`, new Uint8Array())).toThrow(
+    expect.objectContaining({ code: 'EROFS' }),
+  );
+  expect(store.existsSync('/usr')).toBe(false);
+  expect(project.effects()).toBe('no');
+  release();
+  project.activate({ root: '/' });
+  view.writeFileSync(`${bin}/tool`, new Uint8Array([7]));
+  expect(store.readFileBytesSync(`${bin}/tool`)).toEqual(new Uint8Array([7]));
+  expect(view.readdirSync('/usr/local').map((e) => e.name)).toEqual(['bin', 'lib']);
+  expect(store.existsSync('/usr/local/lib')).toBe(false);
+  expect(project.effects()).toBe('yes');
+});

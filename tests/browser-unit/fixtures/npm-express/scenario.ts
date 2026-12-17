@@ -9,7 +9,7 @@ import { archive, cli, manifest, withRegistry } from './oracle.ts';
 const inspect = readFileSync(new URL('./inspect.cjs', import.meta.url), 'utf8');
 const serve = readFileSync(new URL('./serve.cjs', import.meta.url), 'utf8');
 
-function recordings() {
+export function npmRecordings() {
   const bytes = brotliDecompressSync(readFileSync(archive));
   let offset = bytes.indexOf(10) + 1;
   const index: [string, number][] = JSON.parse(bytes.toString('utf8', 0, offset));
@@ -77,7 +77,7 @@ export async function expressTable(
   host: 'workbench' | 'sdk',
   run: (input: Awaited<ReturnType<typeof setup>>) => Promise<Result>,
 ) {
-  const responses = recordings();
+  const responses = npmRecordings();
   const hits: { command: string; key: string }[] = [];
   const audits: { command: string; encoding: string | undefined; chunks: Buffer[] }[] = [];
   function requests() {
