@@ -436,3 +436,77 @@ describe('virtual ancestor metadata', () => {
     expect(entries.find((entry) => entry.name === 'tmp')).toEqual({ name: 'tmp', ...dir });
   });
 });
+
+it.each(['/', '/home'])(
+  'admits contents under a project covering other mounts at %s',
+  async (root) => {
+    const namespace = createProjectTerminalNamespace({
+      layout: createGuestLayout(root, ROOT),
+      fileSystem: seededProject(),
+      mutationGuard: async (intents, apply) => {
+        expect(intents).toEqual([{ kind: 'replace-contents', path: ROOT }]);
+        return apply(async (paths) => {
+          expect(paths).toEqual([`${ROOT}/keep.txt`]);
+        });
+      },
+    });
+    await namespace.mutationGuard?.([{ kind: 'replace-contents', path: root }], async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      await check([root === '/' ? '/keep.txt' : '/home/keep.txt']);
+    });
+  },
+);
+
+it('translates late owner failures before Git can format them', async () => {
+  const namespace = createProjectTerminalNamespace({
+    layout: createGuestLayout('/home/project', ROOT),
+    fileSystem: seededProject(),
+    mutationGuard: async (_, apply) =>
+      apply(async () => {
+        throw new Error(`failed at ${ROOT}/keep.txt`);
+      }),
+  });
+  const message = await namespace.mutationGuard?.(
+    [{ kind: 'replace-contents', path: '/home/project' }],
+    async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      return check(['/home/project/keep.txt']).catch((error: Error) => error.message);
+    },
+  );
+  expect(message).toBe('failed at /home/project/keep.txt');
+});
+
+it('names the reserved .rifty target', () => {
+  const ns = createProjectTerminalNamespace({
+    layout: createGuestLayout('/home/project', ROOT),
+    fileSystem: seededProject(),
+    assertPortablePaths: () => {},
+  });
+  expect(() => ns.assertPortablePaths?.(['/home/project/.rifty/hidden'])).toThrow(
+    '/home/project/.rifty/hidden',
+  );
+});
+
+it.each(['file', 'link'])(
+  'plans a leaf under a %s being replaced without walking through it',
+  async (kind) => {
+    const fs = seededProject();
+    if (kind === 'file') fs.writeFileSync(`${ROOT}/blocked`, bytes('obstruction'));
+    else fs.symlinkSync('node_modules', `${ROOT}/blocked`);
+    const ns = createProjectTerminalNamespace({
+      layout: createGuestLayout('/home/project', ROOT),
+      fileSystem: fs,
+      mutationGuard: async (_, apply) =>
+        apply(async (paths) => {
+          expect(paths).toEqual([`${ROOT}/blocked`, `${ROOT}/blocked/a`]);
+        }),
+    });
+    await ns.mutationGuard?.(
+      [{ kind: 'replace-contents', path: '/home/project' }],
+      async (check) => {
+        if (!check) throw new Error('Missing preflight');
+        await check(['/home/project/blocked', '/home/project/blocked/a']);
+      },
+    );
+  },
+);

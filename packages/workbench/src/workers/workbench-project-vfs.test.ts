@@ -1,4 +1,5 @@
 import { RegistryClient } from '@riftydev/npm-client';
+import { Shell } from '@riftydev/shell';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { LinkResolvingFsSync, MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,10 +12,12 @@ import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
 } from '../workbench/project-vfs-protocol.ts';
+import { createGuestLayout } from './guest-layout.ts';
 import { type OwnerPackageConfig, createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { playgroundMutationIsDirty } from './playground-package-mutations.ts';
+import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
 import { createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 const ROOT = '/.rifty/workbench/v2/projects/project-a/tree';
@@ -2203,4 +2206,175 @@ describe('nested excluded directory publication', () => {
     }
     await h.vfs.close();
   });
+});
+
+it.each(['src/main.ts', '.git/index', '.git/HEAD'])(
+  'refuses a contents write to %s when a producer omits preflight',
+  async (name) => {
+    const h = harness();
+    h.authority.mkdirSync(`${ROOT}/.git`, {});
+    h.vfs.publishSnapshot();
+    const revision = h.authority.treeRevision;
+    await expect(
+      h.vfs.mutationGuard(
+        [
+          { kind: 'write', path: `${ROOT}/.git` },
+          { kind: 'replace-contents', path: ROOT },
+        ],
+        () => h.authority.writeFileSync(`${ROOT}/${name}`, encoder.encode('early')),
+      ),
+    ).rejects.toThrow(/preflight/i);
+    expect(h.authority.treeRevision).toBe(revision);
+  },
+);
+
+function gitTerminal(h: ReturnType<typeof harness>) {
+  const cwd = '/home/project';
+  const ns = createProjectTerminalNamespace({
+    layout: createGuestLayout(cwd, ROOT),
+    fileSystem: h.authority,
+    mutationGuard: h.vfs.mutationGuard,
+    assertPortablePaths: (paths) => h.authority.assertPortablePaths(paths),
+  });
+  const shell = new Shell({
+    cwd,
+    fileSystem: ns.fileSystem,
+    mutationGuard: ns.mutationGuard,
+    assertPortablePaths: ns.assertPortablePaths,
+    env: {
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+  });
+  return { shell, fs: ns.fileSystem, cwd };
+}
+
+it('checks aliased stamp targets before an ordinary patch hunk', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  expect((await shell.run('git init')).exitCode).toBe(0);
+  fs.mkdirSync(`${cwd}/node_modules`, {});
+  fs.symlinkSync('node_modules', `${cwd}/z`);
+  const path = 'z/.rifty-install-stamp.json';
+  fs.writeFileSync(
+    `${cwd}/p`,
+    encoder.encode(
+      [
+        'diff --git a/a b/a',
+        'new file mode 100644',
+        '--- /dev/null',
+        '+++ b/a',
+        '@@ -0,0 +1 @@',
+        '+first',
+        `diff --git a/${path} b/${path}`,
+        'new file mode 100644',
+        '--- /dev/null',
+        `+++ b/${path}`,
+        '@@ -0,0 +1 @@',
+        '+incoming',
+        '',
+      ].join('\n'),
+    ),
+  );
+  const result = await shell.run('git apply p');
+  expect(result.stderr).toContain('/home/project/node_modules/.rifty-install-stamp.json');
+  expect(fs.existsSync(`${cwd}/a`)).toBe(false);
+});
+
+it('a failed contents operation with only a claim transition does not mark the project dirty', async () => {
+  const recorded: number[] = [];
+  const h = harness(undefined, undefined, async (_, revision) => {
+    recorded.push(revision);
+  });
+  h.authority.mkdirSync(`${ROOT}/node_modules`, {});
+  h.installStampClaims.write(ROOT, encoder.encode('invalid'), { mkdirTree: false });
+  h.vfs.publishSnapshot();
+  const before = h.emitted.length;
+  await expect(
+    h.vfs.mutationGuard([{ kind: 'replace-contents', path: ROOT }], async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      await check([`${ROOT}/package.json`]);
+      throw new Error('conflict');
+    }),
+  ).rejects.toThrow('conflict');
+  expect(h.installStampClaims.read(ROOT)).toBeNull();
+  expect(recorded).toEqual([]);
+  expect(h.emitted.length).toBe(before);
+});
+
+it('admits a patch against a final link at the manifest it writes', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  expect((await shell.run('git init')).exitCode).toBe(0);
+  fs.mkdirSync(`${cwd}/node_modules`, {});
+  fs.writeFileSync(`${cwd}/package.json`, encoder.encode('{}\n'));
+  fs.symlinkSync('package.json', `${cwd}/alias`);
+  h.installStampClaims.write(ROOT, encoder.encode('invalid'), { mkdirTree: false });
+  fs.writeFileSync(
+    `${cwd}/p`,
+    encoder.encode(
+      'diff --git a/alias b/alias\n--- a/alias\n+++ b/alias\n@@ -1 +1 @@\n-{}\n+{"name":"updated"}\n',
+    ),
+  );
+  const result = await shell.run('git apply p');
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(h.installStampClaims.read(ROOT)).toBeNull();
+});
+
+it.each(['restore --source HEAD -- package.json missing', 'checkout -- node_modules'])(
+  'keeps the claim on an unmatched path in %s',
+  async (cmd) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    fs.writeFileSync(`${cwd}/package.json`, encoder.encode('{}\n'));
+    for (const command of ['git init', 'git add package.json', 'git commit -m base']) {
+      const result = await shell.run(command);
+      expect(result.exitCode, result.stderr).toBe(0);
+    }
+    fs.mkdirSync(`${cwd}/node_modules`, {});
+    h.installStampClaims.write(ROOT, encoder.encode('invalid'), { mkdirTree: false });
+    const result = await shell.run(`git ${cmd}`);
+    expect(result.stderr).toContain('pathspec');
+    expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('invalid'));
+  },
+);
+
+it('keeps two terminals serialized after a conflicting merge', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  const second = gitTerminal(h).shell;
+  const write = (value: string) => fs.writeFileSync(`${cwd}/file`, encoder.encode(value));
+  const run = async (command: string) => {
+    const result = await shell.run(`git ${command}`);
+    expect(result.exitCode, result.stderr).toBe(0);
+  };
+  await run('init');
+  write('base\n');
+  await run('add file');
+  await run('commit -m base');
+  await run('checkout -b feature');
+  write('feature\n');
+  await run('add file');
+  await run('commit -m feature');
+  await run('switch main');
+  write('main\n');
+  await run('add file');
+  await run('commit -m main');
+  const conflict = await shell.run('git merge feature');
+  expect(conflict.exitCode).not.toBe(0);
+  expect(conflict.stderr).toMatch(/conflict/i);
+  expect(fs.readFileBytesSync(`${cwd}/file`)).toEqual(encoder.encode('main\n'));
+  const results = await Promise.all([
+    shell.run('git switch feature'),
+    second.run('git switch main'),
+  ]);
+  for (const result of results) expect(result.exitCode, result.stderr).toBe(0);
+  expect(fs.readFileBytesSync(`${cwd}/file`)).toEqual(encoder.encode('main\n'));
+  expect((await second.run('git branch')).stdout).toContain('* main');
 });

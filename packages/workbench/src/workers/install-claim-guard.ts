@@ -1,6 +1,15 @@
-import { type FsSync, VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import {
+  type FsSync,
+  VfsError,
+  type VfsMutationIntent,
+  type VfsPathPreflight,
+  isAbsolute,
+  joinPath,
+  normalizePath,
+} from '@riftydev/vfs';
 import { isInstallStampPath } from '../glue/install-stamp.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
+import { contains } from './guest-layout.ts';
 
 /** One `cp -r` step; a link is copied as a link, never walked (ADR-0596). */
 export type InstallClaimCopyEntry =
@@ -36,6 +45,41 @@ export function canonicalClaimGuardPath(path: string): string {
 /** Shared claim ingress policy; no revision, journal, or dependency-byte tracking. */
 export class InstallClaimGuard {
   constructor(private readonly fs: FsSync) {}
+
+  #pending: ((path: string) => boolean) | undefined;
+
+  /** Own the write fence for the same FIFO slot as the late claim transitions. */
+  async withPreflight<T>(
+    scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }>,
+    admit: VfsPathPreflight,
+    apply: (check: VfsPathPreflight) => Promise<T>,
+  ): Promise<T> {
+    const early = scope.prepare?.map((path) => joinPath(scope.path, path)) ?? [];
+    let available = true;
+    let pending: Promise<void> | undefined;
+    this.#pending = (path) =>
+      contains(scope.path, path) && !early.some((root) => contains(root, path));
+    try {
+      return await apply(async (paths) => {
+        if (!available) throw new Error('contents preflight already used or outside its FIFO slot');
+        available = false;
+        pending = admit(paths);
+        await pending;
+        this.#pending = undefined;
+      });
+    } finally {
+      available = false;
+      // Even a producer that forgot to await admission cannot release the FIFO early.
+      await pending?.catch(() => {});
+      this.#pending = undefined;
+    }
+  }
+
+  assertWrites(paths: readonly string[]): void {
+    this.assertPaths(paths);
+    const blocked = this.#pending && paths.find(this.#pending);
+    if (blocked) throw new Error(`contents write before preflight: ${blocked}`);
+  }
 
   assertPaths(paths: readonly string[]): void {
     const reserved = paths.map(canonicalClaimGuardPath).find(isInstallStampPath);

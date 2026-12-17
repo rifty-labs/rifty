@@ -96,9 +96,10 @@ prior conservative package classification and must replace the old ordinary
 With ADR-0531 a repository can coincide with the public project mount.
 Git replaces entries below it. Declaring the mount itself replaceable
 wrongly trips the namespace guard. `replace-contents` gives the journal
-a candidate scope while preserving the directory entry. The same FIFO
-slot admits metadata first, then the facade's single path batch before
-worktree writes. This lets pull fetch into `.git` before naming targets.
-Tree merges still use the conservative union of index and input trees.
-Only the resolved paths enter package claim checks and transitions.
-A reserved endpoint rejects the whole batch before those transitions.
+a candidate scope while preserving the directory entry. Inside the FIFO
+the owner blocks writes, including index and HEAD, until one resolved
+batch passes namespace checks and durable claim transitions. Only pull
+can prepare fetch metadata before that batch. Pathspecs stay journal
+candidates. Tree merges use the conservative union of index and input
+trees. Combined restore includes index-only removals and obstructing
+parents. Claim-only revisions never mark guest content dirty.

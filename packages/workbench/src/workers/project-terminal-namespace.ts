@@ -89,7 +89,7 @@ function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
   const relative =
     resolved.mount.guest === '/' ? guestPath : guestPath.slice(resolved.mount.guest.length);
   if (relative === '/.rifty' || relative.startsWith('/.rifty/')) {
-    throw new TypeError('Invalid project path');
+    throw new TypeError(`Invalid project path: ${guestPath}`);
   }
 }
 
@@ -490,13 +490,15 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
     case 'rm':
     case 'replace-contents':
     case 'replace': {
+      if (intent.kind === 'replace-contents' && normalizePath(intent.path) === layout.publicRoot)
+        return { ...intent, path: layout.projectRoot };
       const virtual = ancestor(intent.path);
       if (virtual !== null) throw MOUNT_POINT(virtual, 'replaced or removed');
       const target = at(intent.path);
       if (target === null) return null;
       if (intent.kind !== 'replace-contents' && isMountPoint(intent.path, target))
         throw MOUNT_POINT(target.mount.guest, 'replaced or removed');
-      return target.mount.area === 'project' ? { kind: intent.kind, path: target.owner } : null;
+      return target.mount.area === 'project' ? { ...intent, path: target.owner } : null;
     }
     case 'rename':
     case 'copy': {
@@ -611,12 +613,25 @@ export function createProjectTerminalNamespace(options: {
             const guarded = ownerMutationGuard(project, (preflight) => {
               if (!preflight) return apply();
               return apply(async (paths) => {
-                const targets: string[] = [];
-                for (const path of paths) {
-                  const target = projectIntent(layout, { kind: 'replace', path });
-                  if (target && 'path' in target) targets.push(target.path);
+                try {
+                  const targets = new Set<string>();
+                  const entries = new Set(paths);
+                  for (const path of paths) {
+                    // A planned parent entry is replaced before its children are created.
+                    let end = path.indexOf('/', 1);
+                    while (end !== -1 && !entries.has(path.slice(0, end)))
+                      end = path.indexOf('/', end + 1);
+                    const physical =
+                      end === -1
+                        ? fileSystem.canonical(path, false, true)
+                        : fileSystem.canonical(path.slice(0, end), false, true) + path.slice(end);
+                    const target = projectIntent(layout, { kind: 'replace', path: physical });
+                    if (target && 'path' in target) targets.add(target.path);
+                  }
+                  await preflight([...targets]);
+                } catch (error) {
+                  rethrowNamespaceError(layout, error);
                 }
-                await preflight(targets);
               });
             });
             return guarded instanceof Promise

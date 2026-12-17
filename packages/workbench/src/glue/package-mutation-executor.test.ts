@@ -881,3 +881,53 @@ it('checks the full resolved contents batch before changing any install claim', 
     expect((await stamps.check({ root: ROOT, slug: PROJECT.slug })).status).not.toBe('trusted');
   });
 });
+
+it('defers mixed pathspec claims until the entire directory has been checked', async () => {
+  const { mutations, owner } = await harness();
+  const stamp = installStampPath(ROOT);
+  const original = owner.readFileBytesSync(stamp).slice();
+  await expect(
+    mutations.guardedMutation(
+      [
+        { kind: 'write', path: `${ROOT}/.git` },
+        { kind: 'replace-contents', path: ROOT },
+        { kind: 'replace', path: `${ROOT}/package.json` },
+      ],
+      async (check) => {
+        if (!check) throw new Error('Missing preflight');
+        await check([`${ROOT}/package.json`, stamp]);
+      },
+    ),
+  ).rejects.toMatchObject({ code: 'EPERM', path: stamp });
+  expect(owner.readFileBytesSync(stamp)).toEqual(original);
+});
+
+it('cannot submit claims after leaving the FIFO slot or more than once', async () => {
+  const { mutations, owner } = await harness();
+  const stamp = installStampPath(ROOT);
+  const original = owner.readFileBytesSync(stamp).slice();
+  const late = await mutations.guardedMutation(
+    [{ kind: 'replace-contents', path: ROOT }],
+    async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      return check;
+    },
+  );
+  await expect(late([`${ROOT}/package.json`])).rejects.toThrow(/preflight/);
+  await mutations.guardedMutation([{ kind: 'replace-contents', path: ROOT }], async (check) => {
+    if (!check) throw new Error('Missing preflight');
+    await check([`${ROOT}/ordinary`]);
+    await expect(check([`${ROOT}/package.json`])).rejects.toThrow(/preflight/);
+  });
+  expect(owner.readFileBytesSync(stamp)).toEqual(original);
+});
+
+it('fences a producer that writes a manifest without submitting its contents plan', async () => {
+  const { mutations, owner } = await harness();
+  await expect(
+    mutations.guardedMutation([{ kind: 'replace-contents', path: ROOT }], async () => {
+      owner.writeFileSync(`${ROOT}/package.json`, enc.encode('{}'));
+    }),
+  ).rejects.toThrow(/preflight/i);
+  expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe(PACKAGE_JSON);
+});

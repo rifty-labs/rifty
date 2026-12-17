@@ -274,6 +274,7 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
+        { kind: 'replace-contents', path: '/repo' },
         { kind: 'replace', path: '/repo/src/a.ts' },
       ],
     ]);
@@ -302,6 +303,7 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
+        { kind: 'replace-contents', path: '/repo' },
         { kind: 'replace', path: '/repo/src/a.ts' },
       ],
     ]);
@@ -377,6 +379,7 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
+        { kind: 'replace-contents', path: '/repo' },
         { kind: 'replace', path: '/repo/feature' },
       ],
     ]);
@@ -569,6 +572,7 @@ describe('Shell VFS mutation guard', () => {
         [
           [
             { kind: 'write', path: '/repo/.git' },
+            { kind: 'replace-contents', path: '/repo' },
             { kind: 'replace', path: '/repo/package.json' },
           ],
         ],
@@ -582,7 +586,25 @@ describe('Shell VFS mutation guard', () => {
       ['git stash save work', repoReplacement],
       ['git stash pop', repoReplacement],
       ['git stash apply', repoReplacement],
-      ['git pull origin main', repoReplacement],
+      [
+        'git pull origin main',
+        [
+          [
+            { kind: 'write', path: '/repo/.git' },
+            {
+              kind: 'replace-contents',
+              path: '/repo',
+              prepare: [
+                '.git/objects',
+                '.git/refs/remotes',
+                '.git/refs/tags',
+                '.git/shallow',
+                '.git/packed-refs',
+              ],
+            },
+          ],
+        ],
+      ],
     ] as const) {
       batches.length = 0;
       expect((await shell.run(command)).exitCode, command).toBe(1);
@@ -594,6 +616,7 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
+        { kind: 'replace-contents', path: '/repo' },
         { kind: 'rm', path: '/repo/package.json' },
       ],
     ]);

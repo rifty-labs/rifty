@@ -9,6 +9,7 @@ import {
   normalizePath,
 } from '@riftydev/vfs';
 import { linkView, walkPath } from '@riftydev/vfs/internal';
+import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
 import type {
   PackageAcquisitionAuthority,
   PackageAcquisitionProject,
@@ -57,7 +58,7 @@ export interface PackageMutationExecutor {
 
 export interface PackageMutationExecutorOptions {
   readonly packages: PackageAcquisitionAuthority;
-  readonly fs: FsSync;
+  readonly fs: OwnerVfsAuthority;
   readonly assertPortablePaths: (paths: readonly string[]) => void;
   readonly activeProject: () => PackageAcquisitionProject;
 }
@@ -105,22 +106,29 @@ export function createPackageMutationExecutor(
       check?: PackageEditPreflight<T>,
     ) =>
       settled<T>((settle) => {
-        // The directory is a journal scope. Only resolved child paths affect package trust.
-        let contents = false;
+        let scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }> | undefined;
         return options.packages.dispatch({
           type: 'guarded-mutation',
           ...(check ? { preflight: () => preflight(check, settle) } : {}),
           resolveTransitions: () => {
             const batch = typeof intents === 'function' ? intents() : intents;
-            contents = batch.some((i) => i.kind === 'replace-contents');
-            return transitions(
-              contents ? batch.filter((i) => i.kind !== 'replace-contents') : batch,
-            );
+            scope = batch.find((i) => i.kind === 'replace-contents');
+            if (!scope) return transitions(batch);
+            // Pathspecs are journal candidates. Only the resolved batch can change claims.
+            assertPortableVfsMutationIntents(options.assertPortablePaths, batch);
+            return [];
           },
           mutate: async (admit) => {
-            const preflight: VfsPathPreflight = (paths) =>
-              admit(transitions(paths.map((path) => ({ kind: 'replace', path }))));
-            settle(await mutate(contents ? preflight : undefined));
+            if (!scope) return settle(await mutate());
+            settle(
+              await options.fs.withPathPreflight(
+                scope,
+                async (paths) => {
+                  await admit(transitions(paths.map((path) => ({ kind: 'replace', path }))));
+                },
+                mutate,
+              ),
+            );
           },
         });
       }, 'guarded package mutation did not settle'),

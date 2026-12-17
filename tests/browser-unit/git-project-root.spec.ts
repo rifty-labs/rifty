@@ -4,7 +4,14 @@ import { createSecureServer } from 'node:http2';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
-import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+  writeOwnerFile,
+} from './fixtures.ts';
 
 const claim = 'node_modules/.rifty-install-stamp.json';
 // Chromium streams upload-pack POSTs over HTTP/2. Route the test host to Git's CGI on loopback.
@@ -104,11 +111,20 @@ for (const template of ['hidden-empty', 'typescript'] as const) {
       git('checkout', '-qb', 'feature');
       write('tool', 'changed\n');
       git('commit', '-qam', 'feature');
+      if (template === 'hidden-empty') {
+        git('checkout', '-qb', 'large');
+        mkdirSync(join(cwd, 'bulk'));
+        for (let i = 0; i < 1000; i++) write(`bulk/${i}`, 'bulk\n');
+        git('add', '-f', 'bulk');
+        git('commit', '-qm', 'large');
+        git('checkout', '-q', 'feature');
+      }
       git('checkout', '-qb', 'reserved');
       mkdirSync(join(cwd, 'node_modules'));
       write(claim, 'foreign');
       write('tool', 'partial\n');
-      git('add', '-f', claim, 'tool');
+      write('package.json', '{"name":"incoming"}\n');
+      git('add', '-f', claim, 'tool', 'package.json');
       git('commit', '-qm', 'reserved');
       git('checkout', '-q', 'main');
       git('clone', '-q', '--bare', '.', join(home, 'upstream.git'));
@@ -212,12 +228,45 @@ console.log(JSON.stringify([fs.existsSync('node_modules'),fs.existsSync(claim)?f
       await compare('pull origin main');
       const before = await state();
       expect(before.slice(0, 2)).toEqual([modules, stamp]);
-      const refused = await execLine(page, 'git checkout reserved');
-      expect(refused.exit).not.toBe(0);
-      expect(refused.out).toContain('EPERM');
-      expect(refused.out).toContain(claim);
-      expect(await state()).toEqual(before);
-      expect(await run('cat tool')).toBe('changed');
+      for (const command of [
+        'checkout reserved',
+        'restore --source reserved -- package.json .',
+        'checkout reserved -- node_modules',
+      ]) {
+        const refused = await execLine(page, `git ${command}`);
+        expect(refused.exit, command).not.toBe(0);
+        expect(refused.out, command).toContain('EPERM');
+        expect(refused.out, command).toContain(claim);
+        expect(await state(), command).toEqual(before);
+        expect(await run('cat tool')).toBe('changed');
+      }
+      if (template === 'hidden-empty') {
+        const measured = await page.evaluate(async (url) => {
+          const fixture = await import(/* @vite-ignore */ url);
+          const post = MessagePort.prototype.postMessage;
+          let requests = 0;
+          MessagePort.prototype.postMessage = function (message, ...rest: unknown[]) {
+            if (message?.kind === 'ipc:message') requests++;
+            Reflect.apply(post, this, [message, ...rest]);
+          };
+          try {
+            const { exit, out } = await fixture.executeProjectLine('git switch large');
+            return { exit, out, requests };
+          } finally {
+            MessagePort.prototype.postMessage = post;
+          }
+        }, sealedWorkbenchFixtureUrl);
+        expect(measured.exit, measured.out).toBe(0);
+        expect(measured.requests).toBe(1);
+        await file(
+          'verify.cjs',
+          `const fs=require('node:fs');for(let i=0;i<1000;i++)if(fs.readFileSync('bulk/'+i,'utf8')!=='bulk\\n')throw Error(String(i));`,
+        );
+        await run('node verify.cjs');
+      }
+      await run('git restore --source reserved -- package.json');
+      expect(await run('cat package.json')).toBe('{"name":"incoming"}');
+      if (stamp) expect((await state())[1]).not.toEqual(stamp);
       await closeOwner(page);
     } finally {
       server.close();

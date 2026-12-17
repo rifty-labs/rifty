@@ -12,6 +12,8 @@ export type VfsMutationIntent =
   | {
       /** Only entries below this directory may change. Admit their paths before writing. */
       readonly kind: 'replace-contents';
+      /** Relative metadata subtrees needed to resolve the plan (pull fetch). */
+      readonly prepare?: readonly string[];
       readonly path: string;
     }
   | {

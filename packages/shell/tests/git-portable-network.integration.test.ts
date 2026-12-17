@@ -249,7 +249,17 @@ describe.skipIf(!AVAILABLE)('terminal Git real smart-HTTP portable preflight', (
       expect(pullBatches).toEqual([
         [
           { kind: 'write', path: '/workspace/repo/.git' },
-          { kind: 'replace-contents', path: '/workspace/repo' },
+          {
+            kind: 'replace-contents',
+            path: '/workspace/repo',
+            prepare: [
+              '.git/objects',
+              '.git/refs/remotes',
+              '.git/refs/tags',
+              '.git/shallow',
+              '.git/packed-refs',
+            ],
+          },
         ],
       ]);
       expect(await vfs.readFileText('/workspace/repo/a.txt')).toBe('initial\n');
