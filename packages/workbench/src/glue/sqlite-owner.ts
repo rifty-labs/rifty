@@ -112,7 +112,7 @@ function lock(handles: Map<number, Handle>, file: Handle, level: number) {
 /** One table beside the owner store. The open and its final existence check share a turn. */
 export function installSqliteOwner(
   dispatcher: SyncRpcDispatcher,
-  fs: FsSync,
+  getFs: () => FsSync,
   guard?: VfsMutationGuard,
 ) {
   // Paths can be renamed or reused. Only the inode identifies competing locks.
@@ -123,6 +123,7 @@ export function installSqliteOwner(
     if (caller?.detached?.aborted && (raw as Request)?.op === 'close') return 0;
     const { req, signal } = requestOf(raw, caller);
     const { path } = req;
+    const fs = getFs();
     const mutate = (apply: () => number) =>
       guardVfsMutations(guard, [{ kind: 'write', path }], () => {
         signal.throwIfAborted();

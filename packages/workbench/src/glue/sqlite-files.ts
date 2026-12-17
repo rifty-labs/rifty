@@ -14,10 +14,13 @@ export function installSqliteFiles(
   call: KernelSyncApi['call'],
   remoteFsRoot?: string,
   publicRoot?: string,
+  originalNpm = false,
 ) {
   if (!globalThis.crossOriginIsolated) return;
   const layout =
-    remoteFsRoot && publicRoot ? createGuestLayout(publicRoot, remoteFsRoot) : undefined;
+    remoteFsRoot && publicRoot
+      ? createGuestLayout(publicRoot, remoteFsRoot, originalNpm)
+      : undefined;
   const fs = syncMirror();
   const links = linkView(fs);
   const control = sqliteControl(call, undefined, layout);

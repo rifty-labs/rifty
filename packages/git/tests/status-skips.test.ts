@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeGit } from '../src/git.ts';
 import { gitFsOf, memoryVfs, syncOf } from './memory-fs.ts';
 
@@ -100,4 +100,11 @@ describe('statusSkips mirrors statusMatrix pruning', () => {
     await vfs.writeFile('/r/build/a.js', 'x');
     expect(await statusOf(g)).toBe(before);
   });
+});
+
+it('tracked status probes never need ignore rules', async () => {
+  const { vfs, g } = await repo('keep.txt\n');
+  const reads = vi.spyOn(syncOf(vfs), 'readFileBytesSync');
+  expect(await g.statusSkips('keep.txt')).toBe(false);
+  expect(reads.mock.calls.some(([p]) => p?.endsWith('/.gitignore'))).toBe(false);
 });

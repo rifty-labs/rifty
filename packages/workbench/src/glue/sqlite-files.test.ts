@@ -28,7 +28,7 @@ const saved = syncStore();
 beforeAll(() => {
   store.mkdirSync(root, { recursive: true });
   setSyncMirror(store);
-  installSqliteOwner(owner, store);
+  installSqliteOwner(owner, () => store);
   const caller = owner.attach(createSabRing().ring);
   vi.stubGlobal('crossOriginIsolated', true);
   installSqliteFiles(

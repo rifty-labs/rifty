@@ -101,7 +101,7 @@ function riftyOutcome(read: () => string | readonly string[]): Outcome {
 
 const reads = () => {
   const authority = createOwnerVfsAuthority(store());
-  return { authority, view: projectReads(authority, GUEST, ROOT) };
+  return { authority, view: projectReads({ authority, publicRoot: GUEST, projectRoot: ROOT }) };
 };
 
 const TAILS = ['', '/a.js', '/sub', '/sub/b.js', '/sub/back/a.js', '/main.js', '/x'];
@@ -172,7 +172,11 @@ describe('atomic project reads with links', () => {
     fs.mkdirSync(`${ROOT}/.rifty`, { recursive: true });
     fs.writeFileSync(`${ROOT}/.rifty/secret`, enc.encode('s'));
     fs.symlinkSync(`${GUEST}/.rifty`, `${ROOT}/src/hidden`);
-    const view = projectReads(createOwnerVfsAuthority(fs), GUEST, ROOT);
+    const view = projectReads({
+      authority: createOwnerVfsAuthority(fs),
+      publicRoot: GUEST,
+      projectRoot: ROOT,
+    });
     expect(
       riftyOutcome(() => dec.decode(atomicFile(view, `${ROOT}/src/hidden/secret`).content)),
     ).toBe('absent');

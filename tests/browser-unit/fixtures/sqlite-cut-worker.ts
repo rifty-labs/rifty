@@ -35,7 +35,7 @@ async function owner(dir: string, cut: number) {
     if (armed) await fs.syncFile(path);
     return result;
   };
-  installSqliteOwner(d, fs, guard);
+  installSqliteOwner(d, () => fs, guard);
   installRuntimeJsFsHandlers(d, () => fs, guard);
   d.register('arm', async () => {
     await fs.syncFile(path);

@@ -23,7 +23,7 @@ function connect(dispatcher: SyncRpcDispatcher, canResume = () => true) {
 function setup(guard?: VfsMutationGuard) {
   const fs = new MemoryFsSync();
   const owner = new SyncRpcDispatcher();
-  installSqliteOwner(owner, fs, guard);
+  installSqliteOwner(owner, () => fs, guard);
   return { fs, owner };
 }
 
