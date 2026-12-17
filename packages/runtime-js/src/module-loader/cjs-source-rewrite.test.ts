@@ -73,7 +73,7 @@ describe('module-loader helper name Unicode escape decoding', () => {
     expect([names.sameLength(8), names.sameLength(8)]).toEqual(['$r000000', '$r000001']);
   });
 
-  it('decodes once for ESM guard helpers plus once for transformEsm during module load', () => {
+  it('decodes once across the shared ESM guard and transform during module load', () => {
     const vfs = new MemoryFsSync();
     const files: Record<string, string> = {
       '/work/package.json': JSON.stringify({ type: 'module' }),
@@ -98,7 +98,7 @@ describe('module-loader helper name Unicode escape decoding', () => {
       () => loader.require('/work/entry.mjs', '/work/__caller__.cjs') as Record<string, unknown>,
     );
 
-    expect(decodes).toBe(2);
+    expect(decodes).toBe(1);
     expect(result.__riftyGlobalKey).toBe(11);
     expect(result.$r000000).toBe(22);
     expect((result.runFn as () => number)()).toBe(42);

@@ -210,6 +210,30 @@ retained storage remains intact. Preservation copies files independently of
 these export allocation limits. See ADR-0406/0407.
 
 
+## Original npm and npx (provisional)
+
+For a fresh project in Chromium, pass `npmImageUrl: '/assets/npm-11.21.3.bin'`
+to `openWorkbench` or `openPlaygroundWorkbench`. Serve the matching
+`dist/assets/npm-11.21.3.bin` as binary on the same origin. The first command
+or completion in a project session downloads and verifies it for all terminals.
+A failed or cancelled download runs no command. The next invocation can retry. Omission keeps the built-ins and
+requests no image.
+
+The terminal and child shells resolve npm and npx on PATH. The image and its
+links are read-only. Other globals under `/usr/local` live in the project's
+private storage. Keep `publicProjectRoot` outside that prefix. Set
+`packageAcquisition.registryOrigin` and `registryUrl` for proxied registry
+traffic. A loopback proxy requires a non-loopback registry origin. For offline
+commands, keep registry mode, serve the asset locally and use npm’s `--offline`
+option. Snapshot-only mode requires a client snapshot for a fresh project.
+
+Plain Workbench defers installation from project open to the terminal used by
+`project.run()`. You can also type `npm install express` yourself. The host
+installer is disabled in this mode. Project open refuses snapshot application
+and existing npm-client install stamps because `npm ci` could partially
+remove a protected tree. Use a new project without a snapshot. Original npm does no
+native package substitution.
+
 ## Registry policy
 
 Both Workbench entrypoints accept `packageAcquisition: { mode: 'snapshot-only' }`.
@@ -370,7 +394,10 @@ only; it is not part of the definition identity. Define throws a `TypeError`
 unless `packages[""]` dependency sections equal the final `package.json`
 exactly (npm would silently re-resolve a stale lock). Open writes it to the
 project root before the boot `npm install`, which replays it; reopening an
-installed project with a lockfile throws. See ADR-0586.
+installed project with a lockfile throws. In original npm mode, open refuses
+a supplied lock if npm’s hidden `node_modules/.package-lock.json` exists. Without
+that marker, open only creates a missing lock or reuses byte-identical input.
+It never overwrites an existing lock or follows a lockfile symlink. See ADR-0586.
 
 ## Opening progress
 
