@@ -3,8 +3,7 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * `stream.finished` over WHATWG streams (undici's fetchFinale; probe finished-web.mjs): a readable
  * read to its end, one already closed, one errored, one cancelled; a writable closed and aborted;
- * a TransformStream's sides. Callback and promise forms. Not a `.case.ts`: rifty refuses it loudly
- * (`finished-web-stream.test.ts`, backlog runtime-js/stream-web-streams-in-finished-pipeline).
+ * a TransformStream's sides. Callback and promise forms. See finished-web-stream.test.ts for nextTick ordering.
  */
 const c: ParityCase = {
   code: `

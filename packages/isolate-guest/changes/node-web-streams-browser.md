@@ -1,0 +1,1 @@
+- Check the browser-only web stream hook stays out of the isolate selection.

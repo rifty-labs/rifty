@@ -92,27 +92,27 @@
   "addAbortSignal stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "addAbortSignal stream/web.DecompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "addAbortSignal stream/web.ReadableStream": {
     "node": "same=true",
     "today": "same=true",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "addAbortSignal stream/web.TransformStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "addAbortSignal stream/web.WritableStream": {
     "node": "same=true",
     "today": "same=true",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "compose WebSocketClientSocket": {
     "node": "same=true readable=true writable=true false/false",
@@ -207,27 +207,27 @@
   "compose stream/web.CompressionStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "compose stream/web.DecompressionStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "compose stream/web.ReadableStream": {
     "node": "same=false readable=true writable=false false/true",
     "today": "same=false readable=true writable=false false/true",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "compose stream/web.TransformStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "compose stream/web.WritableStream": {
     "node": "same=false readable=false writable=true true/false",
     "today": "same=false readable=false writable=true true/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeEnd WebSocketClientSocket": {
     "node": "same",
@@ -322,27 +322,27 @@
   "composeEnd stream/web.CompressionStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeEnd stream/web.DecompressionStream": {
     "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
     "today": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeEnd stream/web.ReadableStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeEnd stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeEnd stream/web.WritableStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeFinished WebSocketClientSocket": {
     "node": "does not settle",
@@ -437,27 +437,27 @@
   "composeFinished stream/web.CompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeFinished stream/web.DecompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeFinished stream/web.ReadableStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeFinished stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeFinished stream/web.WritableStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeInto WebSocketClientSocket": {
     "node": "same=false readable=true writable=true false/false",
@@ -552,27 +552,27 @@
   "composeInto stream/web.CompressionStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeInto stream/web.DecompressionStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeInto stream/web.ReadableStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
     "today": "threw ERR_INVALID_ARG_VALUE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeInto stream/web.TransformStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeInto stream/web.WritableStream": {
     "node": "same=false readable=false writable=true true/false",
     "today": "same=false readable=false writable=true true/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeIntoEnd WebSocketClientSocket": {
     "node": "does not settle",
@@ -668,27 +668,27 @@
   "composeIntoEnd stream/web.CompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeIntoEnd stream/web.DecompressionStream": {
     "node": "cb null [error Z_BUF_ERROR]",
     "today": "cb null [error Z_BUF_ERROR]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeIntoEnd stream/web.ReadableStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
     "today": "threw ERR_INVALID_ARG_VALUE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeIntoEnd stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeIntoEnd stream/web.WritableStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeOutOf WebSocketClientSocket": {
     "node": "does not settle",
@@ -783,27 +783,27 @@
   "composeOutOf stream/web.CompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeOutOf stream/web.DecompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeOutOf stream/web.ReadableStream": {
     "node": "ended \"ab\"",
     "today": "ended \"ab\"",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeOutOf stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeOutOf stream/web.WritableStream": {
     "node": "threw ERR_INVALID_ARG_VALUE",
     "today": "threw ERR_INVALID_ARG_VALUE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeRead WebSocketClientSocket": {
     "node": "does not settle",
@@ -898,27 +898,27 @@
   "composeRead stream/web.CompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeRead stream/web.DecompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeRead stream/web.ReadableStream": {
     "node": "ended \"ab\"",
     "today": "ended \"ab\"",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeRead stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeRead stream/web.WritableStream": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeWrite WebSocketClientSocket": {
     "node": "cb null",
@@ -1013,27 +1013,27 @@
   "composeWrite stream/web.CompressionStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeWrite stream/web.DecompressionStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeWrite stream/web.ReadableStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeWrite stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "composeWrite stream/web.WritableStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "finished WebSocketClientSocket": {
     "node": "does not settle",
@@ -1128,27 +1128,27 @@
   "finished stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "finished stream/web.DecompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "finished stream/web.ReadableStream": {
     "node": "does not settle",
-    "today": "threw NotImplementedError stream.finished.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "does not settle",
+    "owner": "ADR-0613"
   },
   "finished stream/web.TransformStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "finished stream/web.WritableStream": {
     "node": "does not settle",
-    "today": "threw NotImplementedError stream.finished.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "does not settle",
+    "owner": "ADR-0613"
   },
   "finishedOnFinish WebSocketClientSocket": {
     "node": "does not settle",
@@ -1243,27 +1243,27 @@
   "finishedOnFinish stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "finishedOnFinish stream/web.DecompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "finishedOnFinish stream/web.ReadableStream": {
     "node": "threw TypeError",
-    "today": "threw NotImplementedError stream.finished.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
   },
   "finishedOnFinish stream/web.TransformStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "finishedOnFinish stream/web.WritableStream": {
     "node": "threw TypeError",
-    "today": "threw NotImplementedError stream.finished.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "threw TypeError",
+    "owner": "ADR-0613"
   },
   "forAwait WebSocketClientSocket": {
     "node": "does not settle",
@@ -1358,27 +1358,27 @@
   "forAwait stream/web.CompressionStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "forAwait stream/web.DecompressionStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "forAwait stream/web.ReadableStream": {
     "node": "ended \"ab\"",
     "today": "ended \"ab\"",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "forAwait stream/web.TransformStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "forAwait stream/web.WritableStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "from WebSocketClientSocket": {
     "node": "same=true readable=true writable=true false/false",
@@ -1473,27 +1473,27 @@
   "from stream/web.CompressionStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "from stream/web.DecompressionStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "from stream/web.ReadableStream": {
     "node": "same=false readable=true writable=false false/true",
     "today": "same=false readable=true writable=false false/true",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "from stream/web.TransformStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "from stream/web.WritableStream": {
     "node": "same=false readable=false writable=true true/false",
     "today": "same=false readable=false writable=true true/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromEnd WebSocketClientSocket": {
     "node": "same",
@@ -1588,27 +1588,27 @@
   "fromEnd stream/web.CompressionStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromEnd stream/web.DecompressionStream": {
     "node": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
     "today": "cb Z_BUF_ERROR [error Z_BUF_ERROR]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromEnd stream/web.ReadableStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
     "today": "cb ERR_STREAM_WRITE_AFTER_END [error ERR_STREAM_WRITE_AFTER_END]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromEnd stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromEnd stream/web.WritableStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromRead WebSocketClientSocket": {
     "node": "does not settle",
@@ -1703,27 +1703,27 @@
   "fromRead stream/web.CompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromRead stream/web.DecompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromRead stream/web.ReadableStream": {
     "node": "ended \"ab\"",
     "today": "ended \"ab\"",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromRead stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "fromRead stream/web.WritableStream": {
     "node": "ended \"\" [error ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairRead WebSocketClientSocket": {
     "node": "does not settle",
@@ -1818,27 +1818,27 @@
   "pairRead stream/web.CompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairRead stream/web.DecompressionStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairRead stream/web.ReadableStream": {
     "node": "ended \"ab\" [error ABORT_ERR]",
     "today": "ended \"ab\" [error ABORT_ERR]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairRead stream/web.TransformStream": {
     "node": "does not settle",
     "today": "does not settle",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairRead stream/web.WritableStream": {
     "node": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
     "today": "ended \"\" [error ABORT_ERR; uncaught ABORT_ERR]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWritable WebSocketClientSocket": {
     "node": "same=false readable=true writable=true false/false",
@@ -1933,27 +1933,27 @@
   "pairWritable stream/web.CompressionStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWritable stream/web.DecompressionStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWritable stream/web.ReadableStream": {
     "node": "same=false readable=true writable=false false/true",
     "today": "same=false readable=true writable=false false/true",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWritable stream/web.TransformStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWritable stream/web.WritableStream": {
     "node": "same=false readable=true writable=true false/false",
     "today": "same=false readable=true writable=true false/false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWrite WebSocketClientSocket": {
     "node": "cb null",
@@ -2048,27 +2048,27 @@
   "pairWrite stream/web.CompressionStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWrite stream/web.DecompressionStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWrite stream/web.ReadableStream": {
     "node": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
     "today": "cb ERR_STREAM_WRITE_AFTER_END [uncaught ERR_STREAM_WRITE_AFTER_END; error ERR_STREAM_WRITE_AFTER_END]",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWrite stream/web.TransformStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pairWrite stream/web.WritableStream": {
     "node": "cb null",
     "today": "cb null",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeFrom WebSocketClientSocket": {
     "node": "does not settle",
@@ -2163,27 +2163,27 @@
   "pipeFrom stream/web.CompressionStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeFrom stream/web.DecompressionStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeFrom stream/web.ReadableStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeFrom stream/web.TransformStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeFrom stream/web.WritableStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeInto WebSocketClientSocket": {
     "node": "source ended",
@@ -2278,27 +2278,27 @@
   "pipeInto stream/web.CompressionStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeInto stream/web.DecompressionStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeInto stream/web.ReadableStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeInto stream/web.TransformStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipeInto stream/web.WritableStream": {
     "node": "threw TypeError",
     "today": "threw TypeError",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "pipelineFrom WebSocketClientSocket": {
     "node": "does not settle",
@@ -2392,28 +2392,28 @@
   },
   "pipelineFrom stream/web.CompressionStream": {
     "node": "does not settle",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "does not settle",
+    "owner": "ADR-0613"
   },
   "pipelineFrom stream/web.DecompressionStream": {
     "node": "does not settle",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "does not settle",
+    "owner": "ADR-0613"
   },
   "pipelineFrom stream/web.ReadableStream": {
     "node": "cb undefined",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "cb undefined",
+    "owner": "ADR-0613"
   },
   "pipelineFrom stream/web.TransformStream": {
     "node": "does not settle",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "does not settle",
+    "owner": "ADR-0613"
   },
   "pipelineFrom stream/web.WritableStream": {
     "node": "cb undefined",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "cb undefined",
+    "owner": "ADR-0613"
   },
   "pipelineInto WebSocketClientSocket": {
     "node": "cb undefined",
@@ -2507,28 +2507,28 @@
   },
   "pipelineInto stream/web.CompressionStream": {
     "node": "cb undefined",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "cb undefined",
+    "owner": "ADR-0613"
   },
   "pipelineInto stream/web.DecompressionStream": {
     "node": "cb Z_BUF_ERROR",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "cb Z_BUF_ERROR",
+    "owner": "ADR-0613"
   },
   "pipelineInto stream/web.ReadableStream": {
     "node": "throws uncaught, unsettled [uncaught TypeError]",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "throws uncaught, unsettled [uncaught TypeError]",
+    "owner": "ADR-0613"
   },
   "pipelineInto stream/web.TransformStream": {
     "node": "does not settle",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "does not settle",
+    "owner": "ADR-0613"
   },
   "pipelineInto stream/web.WritableStream": {
     "node": "cb undefined",
-    "today": "threw NotImplementedError stream.pipeline.webStream",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "today": "cb undefined",
+    "owner": "ADR-0613"
   },
   "predicates WebSocketClientSocket": {
     "node": "true,true,true,false",
@@ -2623,27 +2623,27 @@
   "predicates stream/web.CompressionStream": {
     "node": ",,false,false",
     "today": ",,false,false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "predicates stream/web.DecompressionStream": {
     "node": ",,false,false",
     "today": ",,false,false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "predicates stream/web.ReadableStream": {
     "node": "true,,false,false",
     "today": "true,,false,false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "predicates stream/web.TransformStream": {
     "node": ",,false,false",
     "today": ",,false,false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "predicates stream/web.WritableStream": {
     "node": ",true,false,false",
     "today": ",true,false,false",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableFrom WebSocketClientSocket": {
     "node": "does not settle",
@@ -2738,27 +2738,27 @@
   "readableFrom stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableFrom stream/web.DecompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableFrom stream/web.ReadableStream": {
     "node": "ended \"ab\"",
     "today": "ended \"ab\"",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableFrom stream/web.TransformStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableFrom stream/web.WritableStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableToWeb WebSocketClientSocket": {
     "node": "[object ReadableStream]",
@@ -2853,27 +2853,27 @@
   "readableToWeb stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableToWeb stream/web.DecompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableToWeb stream/web.ReadableStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableToWeb stream/web.TransformStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "readableToWeb stream/web.WritableStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "writableToWeb WebSocketClientSocket": {
     "node": "[object WritableStream]",
@@ -2968,26 +2968,26 @@
   "writableToWeb stream/web.CompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "writableToWeb stream/web.DecompressionStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "writableToWeb stream/web.ReadableStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "writableToWeb stream/web.TransformStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   },
   "writableToWeb stream/web.WritableStream": {
     "node": "threw ERR_INVALID_ARG_TYPE",
     "today": "threw ERR_INVALID_ARG_TYPE",
-    "owner": "runtime-js/stream-web-streams-in-finished-pipeline"
+    "owner": "ADR-0613"
   }
 }

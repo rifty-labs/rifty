@@ -78,3 +78,15 @@ it.each([
     run(() => compileFunction(source, parameters) as never),
   );
 });
+
+it('multiline filenames keep writable child bindings outside the guest wrapper', () => {
+  const child = { process: { pid: 17 } };
+  const factory = compileCjsFactory(
+    [],
+    'const id = process.pid; process = 7; return [id, process];',
+    '/first\nline.cjs',
+    child,
+  )();
+  expect(factory()).toEqual([17, 7]);
+  expect(child.process.pid).toBe(17);
+});
