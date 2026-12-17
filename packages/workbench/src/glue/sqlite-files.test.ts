@@ -10,7 +10,7 @@ import { initSqliteEngineSync } from '@riftydev/net/sqlite/engine';
 import { MemoryFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 import { installSqliteFiles } from './sqlite-files.ts';
-import { installSqliteOwner } from './sqlite-owner.ts';
+import { installSqliteOwner, sqliteCall } from './sqlite-owner.ts';
 
 const root = mkdtempSync(join(tmpdir(), 'sqlite-open-'));
 const store = new MemoryFsSync();
@@ -22,7 +22,12 @@ beforeAll(() => {
   installSqliteOwner(owner, store);
   const caller = owner.attach(createSabRing().ring);
   vi.stubGlobal('crossOriginIsolated', true);
-  installSqliteFiles((method, payload) => owner.dispatch({ method, payload }, caller));
+  installSqliteFiles(
+    sqliteCall({
+      call: (method, payload) => owner.dispatch({ method, payload }, caller),
+      callBinary: (method, payload) => owner.dispatch({ binary: true, method, payload }, caller),
+    }),
+  );
   initSqliteEngineSync(
     readFileSync(createRequire(import.meta.url).resolve('@riftydev/net/sql.wasm')),
   );
@@ -111,3 +116,29 @@ it('refuses SQLite URI overrides that would split a guest path onto a private wa
     expect(() => new DatabaseSync(`file:split.db?${key}=unix`)).toThrow(/VFS/);
   }
 });
+
+it.each(['read', 'write', 'journal'])(
+  'refuses stale %s after replacement under an existing exclusive lock',
+  (kind) => {
+    const path = join(root, `stale-${kind}.db`);
+    const db = new DatabaseSync(path);
+    const target = kind === 'journal' ? `${path}-journal` : path;
+    db.exec(
+      'PRAGMA cache_size=1; CREATE TABLE t(v); INSERT INTO t VALUES(zeroblob(65536)); BEGIN EXCLUSIVE',
+    );
+    if (kind !== 'read') db.exec('UPDATE t SET v=1');
+    store.renameSync(target, `${target}.old`);
+    const replacement = new Uint8Array(70000).fill(42);
+    store.writeFileSync(target, replacement);
+    try {
+      const result = errorOf(() =>
+        db.exec(kind === 'read' ? 'SELECT sum(length(hex(v))) FROM t' : 'COMMIT'),
+      );
+      expect(result.errcode).toBe(10);
+    } finally {
+      db.close();
+      expect(store.existsSync(target)).toBe(true);
+      expect(Buffer.from(store.readFileBytesSync(target)).equals(replacement)).toBe(true);
+    }
+  },
+);

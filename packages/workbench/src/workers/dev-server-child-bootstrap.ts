@@ -23,7 +23,7 @@ import { syncMirror } from '@riftydev/vfs';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';
-import { installSqliteRelay } from '../glue/sqlite-owner.ts';
+import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { bootDevServer } from './dev-server-boot.ts';
 import { readDevServerChildConfig } from './dev-server-child-config.ts';
@@ -71,7 +71,7 @@ async function bootstrapDevServerChild(): Promise<void> {
       ? ownerRemoteFs
       : new ProjectTerminalFsSync(ownerRemoteFs, createGuestLayout(c.publicRoot, c.remoteFsRoot));
   setSyncMirror(remoteFs);
-  installSqliteFiles(syncApi.call, c.remoteFsRoot, c.publicRoot);
+  installSqliteFiles(sqliteCall(syncApi), c.remoteFsRoot, c.publicRoot);
   await prepareNodeEntryRuntime({
     bin: false,
     root: c.cfg.root,
@@ -86,7 +86,7 @@ async function bootstrapDevServerChild(): Promise<void> {
   // (single-writer is the owner), so register the fs handlers backed by our own
   // remote view: the child becomes a fs RELAY that forwards a nested worker's
   // `fs.statOrNull`/reads to the owner store.
-  installSqliteRelay(getKernelDispatcher(), syncApi.call);
+  installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
   installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs);
 
   setProcessCwd(c.cfg.root);

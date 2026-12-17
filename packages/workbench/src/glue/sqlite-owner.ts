@@ -1,5 +1,6 @@
 import type { KernelSyncApi, SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
-import type { SqliteFileRequest as Request } from '@riftydev/net/sqlite/engine';
+import type { SqliteFileRequest as Request, SqliteReply } from '@riftydev/net/sqlite/engine';
+import { decodeFsWriteRangeRequest, encodeFsWriteRangeRequest } from '@riftydev/runtime-js';
 import {
   type FsSync,
   type VfsMutationGuard,
@@ -8,6 +9,25 @@ import {
 } from '@riftydev/vfs';
 
 const METHOD = 'sqlite.file';
+// Reuse the range frame. Its UTF-8 key carries the owner handle and path.
+// Read replies already travel as binary on the ordinary sync call.
+export function sqliteCall(api: KernelSyncApi): KernelSyncApi['call'] {
+  return (method, raw) => {
+    const r = raw as Request;
+    if (r.op !== 'write') return api.call(method, r);
+    return api.callBinary(
+      method,
+      encodeFsWriteRangeRequest(JSON.stringify([r.path, r.id]), r.data, r.offset),
+    );
+  };
+}
+function decodeBinaryRequest(bytes: Uint8Array): Request {
+  const { path: key, position, data } = decodeFsWriteRangeRequest(bytes);
+  if (position === null) throw Error('Missing SQLite page offset');
+  const [path, id] = JSON.parse(key) as [string, number];
+  return { op: 'write', id, path, offset: position, data };
+}
+
 // Per physical caller, remember only which upstream handles to close on exit.
 // A parent's own connection and its children share one upstream ring.
 export function sqliteControl(call: KernelSyncApi['call'], lifetime?: AbortSignal) {
@@ -22,12 +42,13 @@ export function sqliteControl(call: KernelSyncApi['call'], lifetime?: AbortSigna
     },
     { once: true },
   );
-  return (req: Request): number => {
-    if (req.op !== 'open' && open.get(req.id) !== req.path) throw Error('Unknown SQLite file');
-    const result = call(METHOD, req) as number;
-    if (req.op === 'open') open.set(result, req.path);
+  return <R extends Request>(req: R): SqliteReply<R> => {
+    if (req.op !== 'open' && req.op !== 'delete' && open.get(req.id) !== req.path)
+      throw Error('Unknown SQLite file');
+    const result = call(METHOD, req);
+    if (req.op === 'open') open.set(result as number, req.path);
     if (req.op === 'close') open.delete(req.id);
-    return result;
+    return result as SqliteReply<R>;
   };
 }
 
@@ -84,7 +105,7 @@ export function installSqliteOwner(
     handles?.delete(id);
     if (handles?.size === 0) files.delete(path);
   }
-  dispatcher.register(METHOD, (raw, caller) => {
+  const handle = (raw: unknown, caller?: SyncRpcCallerContext) => {
     // An upstream detach has already closed the entire subtree.
     if (caller?.detached?.aborted && (raw as Request)?.op === 'close') return 0;
     const { req, signal } = requestOf(raw, caller);
@@ -115,6 +136,15 @@ export function installSqliteOwner(
       };
       return req.create && !fs.existsSync(path) ? mutate(open) : open();
     }
+    if (req.op === 'delete') {
+      return guardVfsMutations(guard, [{ kind: 'rm', path }], () => {
+        signal.throwIfAborted();
+        if (!Number.isSafeInteger(req.ino) || fs.lstatSync(path).metadata?.ino !== req.ino)
+          throw Error('SQLite journal replaced');
+        fs.rmSync(path, { force: false });
+        return fs.syncFile(path)?.then(() => 0) ?? 0;
+      });
+    }
     const handles = files.get(path);
     const file = handles?.get(req.id);
     if (!handles || !file || file.signal !== signal) throw Error('Unknown SQLite file');
@@ -126,7 +156,20 @@ export function installSqliteOwner(
     switch (req.op) {
       case 'close':
         drop(path, req.id);
-        return 0;
+        return file.ino;
+      case 'read':
+        current();
+        return fs.readFileRangeSync(path, req.offset, req.length);
+      case 'write':
+        return mutate(() => {
+          current();
+          return fs.writeFileRangeSync(path, req.data, req.offset);
+        });
+      case 'size':
+        return current().size;
+      case 'sync':
+        current();
+        return fs.syncFile(path)?.then(() => 0) ?? 0;
       case 'lock':
         current();
         return lock(handles, file, req.level);
@@ -150,13 +193,14 @@ export function installSqliteOwner(
       default:
         throw Error('Invalid SQLite operation');
     }
-  });
+  };
+  dispatcher.register(METHOD, handle, { decodeBinaryRequest });
 }
 
 /** Nested Workers share their parent's upstream attachment. Only the owner decides locks. */
 export function installSqliteRelay(dispatcher: SyncRpcDispatcher, call: KernelSyncApi['call']) {
   const clients = new WeakMap<AbortSignal, ReturnType<typeof sqliteControl>>();
-  dispatcher.register(METHOD, (raw, caller) => {
+  const handle = (raw: unknown, caller?: SyncRpcCallerContext) => {
     // An upstream detach has already closed the entire subtree.
     if (caller?.detached?.aborted && (raw as Request)?.op === 'close') return 0;
     const { req, signal } = requestOf(raw, caller);
@@ -166,5 +210,6 @@ export function installSqliteRelay(dispatcher: SyncRpcDispatcher, call: KernelSy
       clients.set(signal, forward);
     }
     return forward(req);
-  });
+  };
+  dispatcher.register(METHOD, handle, { decodeBinaryRequest });
 }

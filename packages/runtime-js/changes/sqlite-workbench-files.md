@@ -1,1 +1,1 @@
-- Forward completed fsync replies synchronously when the owner has already drained writes.
+- Share binary range write encoding with the Workbench SQLite file relay.

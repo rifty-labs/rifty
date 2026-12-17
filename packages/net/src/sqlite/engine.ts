@@ -21,7 +21,7 @@
 import initSqlJs from 'sql.js';
 import type { SqlJsConfig, SqlJsStatic } from 'sql.js';
 import { type SqliteFileHost, registerFileVfs } from './file-vfs.ts';
-export type { SqliteFileRequest } from './file-vfs.ts';
+export type { SqliteFileRequest, SqliteReply } from './file-vfs.ts';
 
 let wasm: WebAssembly.Exports | undefined;
 let fileHost: SqliteFileHost | undefined;

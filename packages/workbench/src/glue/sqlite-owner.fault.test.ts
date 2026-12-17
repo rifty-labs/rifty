@@ -2,7 +2,12 @@ import { SyncRpcDispatcher, createSabRing } from '@riftydev/kernel';
 import type { VfsMutationGuard } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
-import { installSqliteOwner, installSqliteRelay, sqliteControl } from './sqlite-owner.ts';
+import {
+  installSqliteOwner,
+  installSqliteRelay,
+  sqliteCall,
+  sqliteControl,
+} from './sqlite-owner.ts';
 
 function connect(dispatcher: SyncRpcDispatcher) {
   const { ring } = createSabRing();
@@ -103,4 +108,61 @@ it('refuses missing, exclusive, stale and closed files and resizes only the open
   expect(() => a.control({ op: 'lock', path, id, level: 1 })).toThrow();
   expect([...fs.readFileBytesSync(path)]).toEqual([9]);
   a.kill();
+});
+
+it.each(['write', 'delete'] as const)(
+  'rechecks the opened inode after a delayed %s guard',
+  async (op) => {
+    let resume!: () => void;
+    const { owner, fs } = setup(async (_, apply) => {
+      await new Promise<void>((resolve) => {
+        resume = resolve;
+      });
+      return apply();
+    });
+    fs.writeFileSync(path, new Uint8Array([1]));
+    const a = connect(owner);
+    const id = a.control(open);
+    const pending =
+      op === 'write'
+        ? a.control({ op, path, id, offset: 0, data: new Uint8Array([2]) })
+        : a.control({ op, path, ino: a.control({ op: 'close', path, id }) });
+    fs.renameSync(path, '/moved');
+    fs.writeFileSync(path, new Uint8Array([3]));
+    resume();
+    await expect(pending).rejects.toThrow(/replaced/);
+    expect([...fs.readFileBytesSync(path)]).toEqual([3]);
+    a.kill();
+  },
+);
+
+it('keeps each owner inode check and page transfer in a single request through a relay', () => {
+  const { owner } = setup();
+  const calls: string[] = [];
+  const { ring } = createSabRing();
+  const caller = owner.attach(ring);
+  const relay = new SyncRpcDispatcher();
+  installSqliteRelay(
+    relay,
+    sqliteCall({
+      call(method, payload) {
+        calls.push(method);
+        return owner.dispatch({ method, payload }, caller);
+      },
+      callBinary(method, payload) {
+        calls.push(method);
+        return owner.dispatch({ method, payload, binary: true }, caller);
+      },
+    }),
+  );
+  const a = connect(relay);
+  const id = a.control(open);
+  calls.length = 0;
+  const data = new Uint8Array(4096).fill(91);
+  expect(a.control({ op: 'write', path, id, data, offset: 4096 })).toBe(8192);
+  expect(calls).toEqual(['sqlite.file']);
+  expect(a.control({ op: 'read', path, id, length: 4096, offset: 4096 })).toEqual(data);
+  expect(calls).toEqual(['sqlite.file', 'sqlite.file']);
+  a.kill();
+  owner.detachAll();
 });

@@ -11,11 +11,7 @@ const relays = new Set([
   'sqlite.file',
   'fs.statOrNull',
   'fs.stat',
-  'fs.exists',
   'fs.readChunk',
-  'fs.writeRange',
-  'fs.rm',
-  'fs.fsync',
   'fs.lstat',
   'fs.readlink',
 ]);

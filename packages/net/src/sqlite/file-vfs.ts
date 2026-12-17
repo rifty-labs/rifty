@@ -3,21 +3,23 @@ import type { Database, SqlJsStatic } from 'sql.js';
 
 export type SqliteFileRequest = { path: string } & (
   | { op: 'open'; create: boolean; exclusive: boolean }
+  | { op: 'read'; id: number; offset: number; length: number }
+  | { op: 'write'; id: number; offset: number; data: Uint8Array }
+  | { op: 'delete'; ino: number }
   | { op: 'truncate'; id: number; size: number }
   | { op: 'lock' | 'unlock'; id: number; level: number }
-  | { op: 'reserved' | 'close'; id: number }
+  | { op: 'size' | 'sync' | 'reserved' | 'close'; id: number }
 );
+
+export type SqliteReply<R> = R extends { op: 'read' } ? Uint8Array : number;
 
 export interface SqliteFileHost {
   sleep(us: number): void;
   canonical(path: string): string;
-  control(req: SqliteFileRequest): number;
+  control<R extends SqliteFileRequest>(req: R): SqliteReply<R>;
   fs: {
-    statSyncOrNull(path: string): { size?: number } | null;
+    statSyncOrNull(path: string): { size?: number; metadata?: { ino?: number } } | null;
     readFileRangeSync(path: string, position: number, length: number): Uint8Array;
-    writeFileRangeSync(path: string, data: Uint8Array, position: number): number;
-    rmSync(path: string, options: { force: boolean }): void;
-    syncFile(path: string): Promise<void> | undefined;
   };
 }
 
@@ -86,17 +88,17 @@ export function registerFileVfs(
       }, sig),
     );
   }
-  function sync(path: string) {
-    if (fs.syncFile(path) !== undefined) throw Error('SQLite requires synchronous fsync');
-    return 0;
-  }
+  // The pager closes a journal immediately before xDelete. For the empty
+  // database cleanup path SQLite only probes it with xAccess.
+  let removable: { path: string; ino: number } | undefined;
   method(io, 1, 'ii', (p) => {
     const f = file(p);
     files.delete(p);
-    return control({ ...f, op: 'close' });
+    removable = { path: f.path, ino: control({ ...f, op: 'close' }) };
+    return 0;
   });
   method(io, 2, 'iiiij', (p, d, n, offset) => {
-    const data = fs.readFileRangeSync(file(p).path, Number(offset), n);
+    const data = control({ ...file(p), op: 'read', offset: Number(offset), length: n });
     bytes().set(data, d);
     if (data.length === n) return 0;
     bytes().fill(0, d + data.length, d + n);
@@ -104,15 +106,15 @@ export function registerFileVfs(
   });
   method(io, 3, 'iiiij', (p, d, n, offset) => {
     const pos = Number(offset);
-    return fs.writeFileRangeSync(file(p).path, bytes().subarray(d, d + n), pos) === pos + n
+    return control({ ...file(p), op: 'write', data: bytes().subarray(d, d + n), offset: pos }) ===
+      pos + n
       ? 0
       : IOERR;
   });
   method(io, 4, 'iij', (p, size) => control({ ...file(p), op: 'truncate', size: Number(size) }));
-  method(io, 5, 'iii', (p) => sync(file(p).path));
+  method(io, 5, 'iii', (p) => control({ ...file(p), op: 'sync' }));
   method(io, 6, 'iii', (p, d) => {
-    const size = fs.statSyncOrNull(file(p).path)?.size;
-    if (size === undefined) return IOERR;
+    const size = control({ ...file(p), op: 'size' });
     new DataView(api.memory.buffer).setBigInt64(d, BigInt(size), true);
     return 0;
   });
@@ -142,11 +144,15 @@ export function registerFileVfs(
   });
   method(vfs, 7, 'iiii', (_, z) => {
     const path = sql.UTF8ToString(z);
-    fs.rmSync(path, { force: false });
-    return sync(path);
+    if (removable?.path !== path) return IOERR;
+    const { ino } = removable;
+    removable = undefined;
+    return control({ op: 'delete', path, ino });
   });
   method(vfs, 8, 'iiiii', (_, z, mode, d) => {
-    const stat = fs.statSyncOrNull(sql.UTF8ToString(z));
+    const path = sql.UTF8ToString(z);
+    const stat = fs.statSyncOrNull(path);
+    if (stat?.metadata?.ino !== undefined) removable = { path, ino: stat.metadata.ino };
     put(d, Number(!!stat && (mode !== 0 || stat.size !== 0)));
     return 0;
   });

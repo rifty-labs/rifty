@@ -11,7 +11,10 @@ import {
   createSabRing,
 } from '../../../packages/kernel/src/index.ts';
 import { installSqliteFiles } from '../../../packages/workbench/src/glue/sqlite-files.ts';
-import { installSqliteOwner } from '../../../packages/workbench/src/glue/sqlite-owner.ts';
+import {
+  installSqliteOwner,
+  sqliteCall,
+} from '../../../packages/workbench/src/glue/sqlite-owner.ts';
 import { createOwnerVfsAuthority } from '../../../packages/workbench/src/workers/owner-vfs-authority.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
@@ -57,7 +60,7 @@ function guest(sab: SharedArrayBuffer, wasm: ArrayBuffer, recover: boolean) {
   const rpc = new SyncRpcClient(SabRing.attach(sab));
   const call = rpc.call.bind(rpc);
   installRemoteSyncFs(call, rpc.callBinary.bind(rpc));
-  installSqliteFiles(call);
+  installSqliteFiles(sqliteCall({ call, callBinary: rpc.callBinary.bind(rpc) }));
   initSqliteEngineSync(wasm);
   const db = new DatabaseSync(path);
   if (recover) {
