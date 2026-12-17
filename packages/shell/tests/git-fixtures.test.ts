@@ -22,11 +22,11 @@
  */
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
+import { shellCommandExitCode } from '@riftydev/io';
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { installMemoryFs, resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeEach, expect, it } from 'vitest';
 import { git } from '../src/commands/git.ts';
-import { shellCommandExitCode } from '../src/shell.ts';
 import { makeCtx } from './_ctx.ts';
 
 /**

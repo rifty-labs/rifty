@@ -1,4 +1,5 @@
-import { type ShellCommandResult, shellCommandExitCode } from '@riftydev/shell';
+import { shellCommandExitCode } from '@riftydev/io';
+import type { ShellCommandResult } from '@riftydev/shell';
 import { type VfsMutationIntent, normalizePath } from '@riftydev/vfs';
 import { isInsideInstallTree } from '../glue/install-stamp.ts';
 import { parseNpmInstallRequest } from '../glue/npm-shell-command.ts';

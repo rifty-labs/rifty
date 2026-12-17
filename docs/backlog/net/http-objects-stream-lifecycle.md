@@ -5,7 +5,7 @@ title: HTTP stream lifecycle gaps on requests and sockets
 created: 2026-11-29
 why: Request and upgrade sockets miss terminal events needed by Express and proxies. Outgoing HTTP objects lack the Stream class chain.
 sources: [docs/backlog/runtime-js/reference/stream-core-consumer-guard-rows/README.md, docs/backlog/epics/node-streams-as-in-node/map.md]
-code: [packages/net/src/http/response.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts]
+code: [packages/net/src/http/response.ts, packages/net/src/http/server.ts, packages/net/src/http/request.ts, packages/net/src/http/upgrade-socket.ts, packages/net/src/http/registry-socket.ts]
 ---
 
 ## Context
@@ -129,6 +129,37 @@ a two-byte `Uint8Array`'s `length` with 1 throws `RangeError` here and
 `Object('hex')` encoding works here but Node throws `ERR_UNKNOWN_ENCODING`.
 After `res.destroy(); res.write('x', cb)`, an unread request emits
 `aborted` before `cb(ERR_STREAM_DESTROYED)` here and after it on Node.
+
+Registry client listener exceptions (2026-12-17, #847, 852ac6b).
+A caller parsing HTTP bytes in a flowing `data` listener throws. The registry
+socket's Fetch rejection handler catches that guest exception and destroys the
+socket with it. Revisit with net's stream delivery or a client relying on
+`uncaughtException`. Node 24.16.0 prints `native uncaught`, then `rifty socket error`.
+
+```sh
+node --import tsx --input-type=module <<'JS'
+import {createServer} from 'node:http';
+import native from 'node:net';
+import {net,installHttpRegistry} from './packages/net/src/index.ts';
+const server=createServer((req,res)=>res.end('ok'));
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const port=server.address().port;
+installHttpRegistry(JSON.stringify({origin:'http://registry.test',base:'http://127.0.0.1:'+port}));
+for(const name of ['native','rifty']){
+  const s=name==='native'?native.connect(port,'127.0.0.1'):net.connect(80,'registry.test');
+  const boom=Error('data listener');
+  const thrown=e=>{if(e!==boom)throw e;console.log(name,'uncaught');s.destroy()};
+  process.once('uncaughtException',thrown);
+  s.on('error',e=>{if(e!==boom)throw e;console.log(name,'socket error')});
+  s.once('data',()=>{throw boom});
+  s.write('GET / HTTP/1.1\r\nHost: registry.test\r\n\r\n');
+  await new Promise(r=>s.once('close',r));
+  process.removeListener('uncaughtException',thrown);
+}
+server.closeAllConnections();
+server.close();
+JS
+```
 
 ## Next
 

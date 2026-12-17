@@ -1958,7 +1958,6 @@ export function executeCjs(
       // Text-asset import (ADR-0067): the module value IS the raw file contents.
       // A replaced `.js` owns Node's otherwise-unregistered suffix fallback.
       moduleObject.exports = resolved.source as unknown as Record<string, unknown>;
-      record.exports = moduleObject.exports;
       record.loaded = true;
       record.state = 'loaded';
       return record.exports;
@@ -1971,8 +1970,6 @@ export function executeCjs(
     failCjsRecord(registry, record, error, resolved.id);
   }
 
-  // Exports may have been reassigned (`module.exports = ...`); re-point.
-  record.exports = moduleObject.exports;
   record.loaded = true;
   record.state = 'loaded';
   return moduleObject.exports;

@@ -213,15 +213,16 @@ const activeRequests = new Set<Request>();
 function holdNetwork(
   run: (release: () => void) => Promise<Response>,
   request?: Request,
+  lifetime?: 'socket',
 ): Promise<Response> {
-  ref();
+  if (!lifetime) ref();
   if (request) activeRequests.add(request);
   let released = false;
   const release = (): void => {
     if (!released) {
       released = true;
       if (request) activeRequests.delete(request);
-      unref();
+      if (!lifetime) unref();
     }
   };
   return run(release).catch((error) => {
@@ -264,16 +265,21 @@ export function createNodeNetworkFetch(
   classes: FetchClasses,
   nativeFetch: typeof fetch,
 ): NodeNetworkFetch {
-  return (url, init) =>
-    holdNetwork(async (release) => {
-      const response = await nativeFetch(url, init);
-      return responseFromHost(
-        response,
-        new URL(url),
-        init.signal ?? new AbortController().signal,
-        classes,
-        release,
-        response.type === 'cors' ? 'cors' : 'basic',
-      );
-    });
+  const transport: NodeNetworkFetch = (url, init, lifetime) =>
+    holdNetwork(
+      async (release) => {
+        const response = await nativeFetch(url, init);
+        return responseFromHost(
+          response,
+          new URL(url),
+          init.signal ?? new AbortController().signal,
+          classes,
+          release,
+          response.type === 'cors' ? 'cors' : 'basic',
+        );
+      },
+      undefined,
+      lifetime,
+    );
+  return Object.assign(transport, { loop: { ref, unref } });
 }

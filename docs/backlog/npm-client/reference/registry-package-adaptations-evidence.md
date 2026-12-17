@@ -50,6 +50,10 @@ uses its upstream Node API branch; it does not activate that adapter.
 
 ### Load-time twin catalogue (`@riftydev/shadow-registry/twins`, `redirect` hook)
 
+COI Workbench delivery of the Rollup and Lightning CSS rows below — ADR-0614,
+`tests/browser-unit/npm-twins.spec.ts`. Original npm trees only. Preserve
+the exact installed Rollup shim while ADR-0188 supplies its companion.
+
 | Adaptation / ceiling | Class | Authority | Loud drift anchor | Kill condition |
 |---|---|---|---|---|
 | `esbuild` (`>=0.21.5 <0.29.0`) → same-version `esbuild-wasm` (`lib/main.js`, `bin/esbuild` load-time `redirect`) | `substitution-environment` | ADR-0384, ADR-0543; compat `incompatible-packages.md`, `esbuild-js-api.md` | range gate `NotImplementedError('twin-catalogue.esbuild@<ver>.range')`, `missing-twin`, `entry-drift`; verified against live Node 24.16.0 native `esbuild` at 0.21.5, 0.25.12, 0.28.1, 0.28.2 (range probes, `tests/integration/fixtures/twin-substitution-node-oracle.json`), 0.28.2 async API and 0.28.0 bin in `tests/integration/twin-substitution-parity.test.ts`; `require.resolve('esbuild')` returns twin path; kernel-backed sync API throws `NotImplementedError('worker_threads.Worker.transferList.MessagePort')` | none (native binary cannot run in browser) |
