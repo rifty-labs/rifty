@@ -27,6 +27,11 @@ function visit(path) {
       } else {
         if (!Number.isSafeInteger(meta.lastValidatedTimestamp)) throw Error(path);
         meta.lastValidatedTimestamp = undefined;
+        if (fs.existsSync('pnpm-workspace.yaml')) {
+          const roots = Object.keys(meta.projects);
+          if (roots.length !== 1 || roots[0] !== process.cwd()) throw Error(path);
+          meta.projects = { '.': meta.projects[process.cwd()] };
+        }
       }
       tree.push([path, mode, 'file', meta]);
     } else

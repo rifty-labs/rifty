@@ -21,9 +21,10 @@ two names has no store. WASI `path_link` is the same gap (`E_NOSYS`,
 after removing `node_modules` (Chromium Workbench, `tests/browser-unit/pnpm-express.spec.ts`).
 Each tree has 563 files with `nlink > 1` on Linux Node 24.16.0, zero in Workbench.
 Both stores have 526 content files. pnpm copies on link refusal. Contents and
-189 symbolic link targets match. The same counts held for the terminal
-after `npm install -g pnpm@11.5.2` and `pnpm add express`, including after
-persistent reopen (Express-only project). Owner VFS. Trigger met for store import.
+189 symbolic link targets match. The Express-only terminal probe after
+`npm install -g pnpm@11.5.2` also found 563 multiply linked files on Node
+and zero in Workbench, with 189 matching symlink targets before and after
+persistent reopen. Owner VFS. Trigger met for store import.
 
 ## Challenge
 
