@@ -40,5 +40,5 @@ could list it without a URL, or name a URL without listing it.
 - The generic worker never started kernel Workers itself; an embedder's entry that calls the setters
   gets the part with them.
 - A COI realm loads the kernel worker's entry and its program's: the part moved from the first to the
-  second, +2.2 KB min (+0.9 gzip) of 2.0-2.5 MB together.
+  second, +2.6 KB min (+1.8 gzip) of 2.0-2.5 MB together.
 - About 0.2 KB of constants computed at load stay: bundlers do not drop them.
