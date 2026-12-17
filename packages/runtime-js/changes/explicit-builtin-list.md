@@ -1,0 +1,1 @@
+- Pin `quickjs-emscripten-core` and `@jitl/quickjs-wasmfile-release-sync` to 0.32.0: the lazy engine calls a constructor upstream marks private, which a patch release may change.

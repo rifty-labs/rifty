@@ -395,7 +395,7 @@ importers:
   packages/runtime-js:
     dependencies:
       '@jitl/quickjs-wasmfile-release-sync':
-        specifier: ^0.32.0
+        specifier: 0.32.0
         version: 0.32.0
       '@riftydev/io':
         specifier: workspace:*
@@ -416,7 +416,7 @@ importers:
         specifier: 2.2.0
         version: 2.2.0
       quickjs-emscripten-core:
-        specifier: ^0.32.0
+        specifier: 0.32.0
         version: 0.32.0
       semver:
         specifier: 7.8.4
