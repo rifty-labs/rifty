@@ -5,6 +5,12 @@ import { parseScript } from '../src/script-syntax.ts';
 
 // dash -n checks syntax without executing even the substitutions.
 const valid = [
+  'if (true) then (echo ok) elif (false) then (b) else (c) fi',
+  'if a; then if b; then c; fi fi',
+  'case x in x) (echo ok) esac',
+  'case x in x) (echo ok) >out esac',
+  'echo ${a\\\nb}',
+
   readFileSync(new URL('../../../node_modules/.bin/vitest', import.meta.url), 'utf8'),
   // npm 11.21.3 bin/node-gyp-bin/node-gyp
   '#!/usr/bin/env sh\nif [ "x$npm_config_node_gyp" = "x" ]; then\n  node "`dirname "$0"`/../../node_modules/node-gyp/bin/node-gyp.js" "$@"\nelse\n  "$npm_config_node_gyp" "$@"\nfi\n',
@@ -35,6 +41,18 @@ const valid = [
   "echo \"$(printf '%s' ')')\"",
 ];
 const invalid = [
+  'if a; then (x)>out fi',
+  'foo bar () { :; }',
+  'a=1 f() { :; }',
+  '>out f() { :; }',
+  '123() { :; }',
+  '"f"() { :; }',
+  'f()',
+  'echo hi | ! cat',
+  'echo 3>',
+  'echo <<',
+  'echo <<<word',
+
   'if true; then fi',
   'if true; then ok',
   'if a; b; fi',
@@ -121,6 +139,8 @@ it('preserves quote boundaries, substitutions, assignment prefixes and fd order'
 it.each([
   ['echo ${x:-alt}', 'parameter'],
   ['for x in a; do :; done', 'for'],
+  ['f(\\\n) { :; }', 'function'],
+  ['echo $(\\\n(1+2))', 'arithmetic'],
   ['f() { :; }', 'function'],
   ['f ( ) { :; }', 'function'],
   ['cmd &', 'background'],

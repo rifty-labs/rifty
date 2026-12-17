@@ -88,3 +88,57 @@ it.each([0, 255])('refuses binary input with byte %d', async (byte) => {
     'shell.script.encoding',
   );
 });
+
+it.each([
+  ["# import('../pkg/cli.js')\nif false; then trap : EXIT; fi", 'shell.script.builtin'],
+  [`#!/usr/bin/${'a'.repeat(300)}\nif true; then`, 'shell.script.syntax'],
+  ['\0ELF', 'shell.script.encoding'],
+  ['#!/usr/bin/env -S sh -c echo\n(((', 'shell.exec.interpreter-argument'],
+  ['#!/usr/bin/env -S sh other\necho hi', 'shell.exec.interpreter-argument'],
+])('selects the interpreter before dispatching %s', async (source, feature) => {
+  const fs = new MemoryFsSync();
+  fs.loadFixture({ [bin]: source });
+  fs.symlinkSync('tool', '/p/node_modules/.bin/linked');
+  const shell = new Shell({ cwd, env, fileSystem: fs });
+  for (const line of ['npx tool', 'npx linked', 'tool', 'env tool']) {
+    expect((await shell.run(line)).stderr, line).toContain(feature);
+  }
+  const result = createShellChildCommands({ fileSystem: () => fs }).lookup('tool', [], {
+    cwd,
+    env,
+    programs: ['node'],
+  });
+  expect(result.kind === 'refusal' && result.error.message).toContain(feature);
+});
+
+it.each(['', 'env '])('finds %ssh in PATH order before reading its operand', async (prefix) => {
+  const fs = new MemoryFsSync();
+  fs.loadFixture({
+    '/tools/sh': '#!/bin/sh\nwhile true; do echo hi; done',
+    '/p/file': 'trap : EXIT',
+  });
+  const shell = new Shell({ cwd, env, fileSystem: fs });
+  for (const line of ['PATH=/bin:/tools sh file', '/usr/bin/sh file', 'sh - file']) {
+    expect((await shell.run(prefix + line)).stderr, line).toContain('shell.script.builtin');
+  }
+  expect((await shell.run(`${prefix}PATH=/tools:/bin sh file`)).stderr).toContain(
+    'shell.script.while',
+  );
+  expect((await shell.run(`${prefix}PATH=/nowhere sh file`)).exitCode).toBe(127);
+});
+
+it('distinguishes shell options from explicit file operands', async () => {
+  const fs = new MemoryFsSync();
+  fs.loadFixture({ '/p/+e': 'trap : EXIT', '/p/file': 'if true; then' });
+  const shell = new Shell({ cwd, env, fileSystem: fs });
+  const commands = createShellChildCommands({ fileSystem: () => fs });
+  for (const [args, feature] of [
+    [['+e', 'file'], 'sh.invocation'],
+    [['--', '+e'], 'shell.script.builtin'],
+    [['-', 'file'], 'shell.script.syntax'],
+  ] as const) {
+    expect((await shell.run(`sh ${args.join(' ')}`)).stderr).toContain(feature);
+    const result = commands.lookup('sh', args, { cwd, env, programs: ['node'] });
+    expect(result.kind === 'refusal' && result.error.message).toContain(feature);
+  }
+});

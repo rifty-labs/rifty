@@ -18,7 +18,7 @@ import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
-import { runFile, scriptOperandRefusal } from './executable-file.ts';
+import { runFile } from './executable-file.ts';
 import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
@@ -801,13 +801,6 @@ export class Shell {
     };
 
     if (resolution.kind === 'miss') {
-      if (!this.binSh && (cmd === 'sh' || cmd === '/bin/sh' || cmd === '/usr/bin/sh')) {
-        const refusal = scriptOperandRefusal(this.activeFileSystem(), this._cwd, args);
-        if (refusal) {
-          emit(`${cmd}: ${refusal.message}\n`, 'stderr');
-          return result(1);
-        }
-      }
       if (resolution.reason === 'missing-path') {
         emit(`${cmd}: No such file or directory\n`, 'stderr');
         return result(127);

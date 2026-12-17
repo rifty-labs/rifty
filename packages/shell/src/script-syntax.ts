@@ -147,6 +147,7 @@ class Parser {
         parts.push({ kind: 'substitution', quoted: double, body: this.backticks(start, double) });
       } else if (c === '$' && this.char === '(') {
         this.i++;
+        this.continuations();
         if (this.source[this.i] === '(') this.gap('arithmetic', '$((', start);
         const body = this.list([')'], true);
         this.need(')');
@@ -167,7 +168,7 @@ class Parser {
     if (this.char === '{') {
       const end = this.source.indexOf('}', ++this.i);
       if (end < 0) this.syntax('missing }', start);
-      name = this.source.slice(this.i, end);
+      name = this.source.slice(this.i, end).replaceAll('\\\n', '');
       this.i = end + 1;
       if (!/^(?:[a-zA-Z_]\w*|\d+|[@?#])$/u.test(name))
         this.gap('parameter', this.source.slice(start, this.i), start);
@@ -247,6 +248,7 @@ class Parser {
       const stages = [this.command()];
       while (this.eat('|')) {
         this.lines();
+        if (this.peek().raw === '!') this.syntax('unexpected !');
         stages.push(this.command());
       }
       body.push({ join, stages });
@@ -260,8 +262,14 @@ class Parser {
       } else if (this.eat(';') || this.eat('\n')) {
         join = ';';
         this.lines();
-      } else if (['', ')', ';;'].includes(t.raw)) break;
-      else this.syntax('expected command separator');
+      } else {
+        // dash accepts a reserved terminator after a compound command. A trailing
+        // redirect requires a separator in if lists, but not before esac.
+        const needsSeparator =
+          endings.has(t.raw) && t.raw !== 'esac' && stages.at(-1)!.redirects.length;
+        if (stops.includes(t.raw) && !needsSeparator) break;
+        this.syntax('expected command separator');
+      }
     }
     if (!empty && !body.length) this.syntax('expected command');
     this.depth--;
@@ -323,8 +331,24 @@ class Parser {
     if (!words.length && !assignments.length && !redirects.length) this.syntax('expected command');
     const first = words[0];
     if (first) {
-      if (this.peek().raw === '(' && /^\([ \t]*\)/u.test(this.source.slice(this.peek().at)))
+      if (this.eat('(')) {
+        if (
+          words.length !== 1 ||
+          assignments.length ||
+          redirects.length ||
+          !/^[a-zA-Z_]\w*$/u.test(first.raw)
+        )
+          this.syntax('invalid function name', first.at);
+        this.need(')');
+        this.lines();
+        const body = this.peek();
+        if (
+          endings.has(body.raw) ||
+          (!('parts' in body) && body.raw !== '(' && !/^[<>]/u.test(body.raw))
+        )
+          this.syntax('expected function body');
         this.gap('function', first.raw, first.at);
+      }
       const name = first.parts.map((p) => (p.kind === 'literal' ? p.text : '\0')).join('');
       if (MISSING_BUILTIN_NAMES.has(name) && !builtins.has(name))
         this.gap('builtin', name, first.at);
@@ -342,12 +366,12 @@ class Parser {
     const t = this.peek();
     if ('parts' in t || !/^[<>]/u.test(t.raw)) return false;
     const op = t.raw;
+    this.take();
+    const target = this.readWord();
     if (op.startsWith('<<')) this.gap('heredoc', op, t.at);
     const fd = t.fd ?? (op === '<' ? 0 : 1);
     if (fd > 2 || (op !== '<' && op !== '>' && op !== '>>' && op !== '>&'))
       this.gap('fd', op, t.at);
-    this.take();
-    const target = this.readWord();
     if (op === '>&' && !/^[012]$/u.test(target.raw)) this.gap('fd', op + target.raw, t.at);
     out.push({ op, fd, target });
     return true;

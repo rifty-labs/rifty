@@ -130,6 +130,21 @@ for (const nested of [false, true]) {
         const failed = await execLine(page, 'npx --no-install -- acorn --ecmaBAD');
         expect(failed.exit).toBe(invalid.status);
         expect(failed.out.replaceAll('\r\n', '\n')).toBe(invalid.stdout + invalid.stderr);
+        // ENOEXEC selects sh even if a comment contains a Node launcher's import.
+        await writeOwnerFile(
+          page,
+          '/scratch/unexpected.cjs',
+          "console.log('UNEXPECTED_NODE_ENTRY')",
+        );
+        await writeOwnerFile(
+          page,
+          '/scratch/node_modules/.bin/plain',
+          "# import('../../unexpected.cjs')\nif false; then trap : EXIT; fi\n",
+        );
+        const plain = await execLine(page, 'npx plain');
+        expect(plain.exit, plain.out).toBe(1);
+        expect(plain.out).toContain('shell.script.builtin');
+        expect(plain.out).not.toContain('UNEXPECTED_NODE_ENTRY');
         // A real local program wins over the shell's echo builtin and keeps cancellation.
         await writeOwnerFile(
           page,

@@ -21,7 +21,7 @@ import {
 } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { readPath } from './commands/_shared.ts';
+import { commandFileSystem, readPath } from './commands/_shared.ts';
 import { ScriptSyntaxError, parseScript } from './script-syntax.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
@@ -110,17 +110,20 @@ function scriptRefusal(path: string, bytes: Uint8Array): Error {
 }
 
 // Local npx starts its Node bin directly even without node on PATH.
-// Only interpose on scripts that actually name a shell interpreter.
-export function isShellBin(fs: FsSync, path: string): boolean {
-  const head = parseInterpreterLine(fs.readFileRangeSync(path, 0, 256));
-  if (!head) return false;
-  if (SH.has(head.interpreter)) return true;
-  if (!ENV.has(head.interpreter)) return false;
-  const program = head.argument?.startsWith('-S')
-    ? splitEnvArguments(head.argument.slice(2))[0]
-    : head.argument;
-  return program === 'sh' || (!!program && SH.has(program));
+export function isNodeBin(fs: FsSync, path: string): boolean {
+  const kind = classifyExecutable(fs.readFileRangeSync(path, 0, 256));
+  return (
+    kind.kind === 'node' ||
+    (kind.kind === 'env' && (kind.program === 'node' || programDirName(kind.program) === 'node'))
+  );
 }
+
+export const shFile: ShellCommand = async (args, ctx) => {
+  throw (
+    scriptOperandRefusal(commandFileSystem(ctx), ctx.cwd, args) ??
+    new NotImplementedError('shell.sh.invocation', 'expected sh [--] file [args]')
+  );
+};
 
 /** An explicit sh operand is read as shell input regardless of its interpreter line. */
 export function scriptOperandRefusal(
@@ -128,7 +131,14 @@ export function scriptOperandRefusal(
   cwd: string,
   args: readonly string[],
 ): Error | undefined {
-  const file = args[0] === '--' ? args[1] : args[0]?.startsWith('-') ? undefined : args[0];
+  const first = args[0];
+  if (first === undefined) return;
+  const file =
+    first === '--' || first === '-' || first === '+'
+      ? args[1]
+      : /^[+-]/u.test(first)
+        ? undefined
+        : first;
   if (file === undefined) return;
   try {
     const path = readPath(cwd, file);
@@ -234,7 +244,14 @@ export function startFile(
       // This machine's program of that name (no file there).
       const machine = (name: string): FileStart | null => {
         if (name === 'node') return { kind: 'node', options: words, argv: [path, ...args] };
-        if (name === 'sh') throw scriptRefusal(path, bytes);
+        if (name === 'sh') {
+          if (words.length)
+            throw new NotImplementedError(
+              'shell.exec.interpreter-argument',
+              `${path}: sh ${words.join(' ')}`,
+            );
+          throw scriptRefusal(path, bytes);
+        }
         if (externalNpx && name === 'npx') return null;
         if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
         return null;

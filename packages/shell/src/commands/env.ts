@@ -17,6 +17,7 @@ import {
   pathKind,
   programDirName,
   runFile,
+  shFile,
 } from '../executable-file.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
@@ -51,7 +52,8 @@ async function execvp(
     return runFile(fs, programs.execBin, node, name, path, args, ctx, !programs.shell('npx'));
   };
   const program = (file: string): ShellCommand | undefined =>
-    programs.host(file) ?? (SHELL_RUN_PROGRAM_NAMES.has(file) ? programs.shell(file) : undefined);
+    programs.host(file) ??
+    (file === 'sh' ? shFile : SHELL_RUN_PROGRAM_NAMES.has(file) ? programs.shell(file) : undefined);
   let denied = false;
   if (name.includes('/')) {
     const path = normalizePath(isAbsolute(name) ? name : joinPath(ctx.cwd, name));
