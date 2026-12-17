@@ -5,10 +5,11 @@
  * SAB-vs-loud-throw branch for synchronous child execution.
  */
 
-import { Buffer, NotImplementedError, unpooledCopy } from '@riftydev/io';
+import { Buffer, unpooledCopy } from '@riftydev/io';
 import { getKernelWorkerUrl, isSabIpcSupported, readKernelSyncApi } from '@riftydev/kernel';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { bytesToBase64 } from '../ipc/fs-rpc-protocol.ts';
+import { execSyncUnavailable } from './child_process-sync-gap.ts';
 import { requireNodeProcessContext, snapshotProcessEnv } from './process-context.ts';
 
 export interface ExecSyncOptions {
@@ -103,11 +104,5 @@ export function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | stri
     const encoding = options.encoding;
     return encoding && encoding !== 'buffer' ? out.toString(encoding as BufferEncoding) : out;
   }
-  throw new NotImplementedError(
-    'child_process.execSync',
-    'requires SharedArrayBuffer + cross-origin isolation (COOP/COEP) and a SAB-capable kernel Worker realm. ' +
-      'Check the page is `crossOriginIsolated === true`, `isSabIpcSupported()` is true, and that the host called ' +
-      '`setKernelWorkerUrl(...)` so kernel-spawned Workers can resolve. The previous in-realm fallback was a ' +
-      'silent stub (CLAUDE.md "no silent stubs" / 2026-05-27 audit item #2).',
-  );
+  throw execSyncUnavailable();
 }

@@ -26,9 +26,9 @@
  */
 
 import { RingCorruptRequestError, type SabRing } from './sab-ring.ts';
+import { type SyncRpcCallerContext, SyncRpcHandlers } from './sync-handlers.ts';
 import {
   type DecodedSyncRpcRequest,
-  type SyncRpcBinaryRequest,
   SyncRpcProtocolMismatchError,
   type SyncRpcReply,
   decodeRequest,
@@ -36,43 +36,21 @@ import {
   encodeReply,
 } from './sync-rpc.ts';
 
+export type {
+  SyncRpcBinaryRequestDecoder,
+  SyncRpcCallerContext,
+  SyncRpcHandler,
+  SyncRpcRegistrationOptions,
+} from './sync-handlers.ts';
+
 // Capture host timers at module load — BEFORE a worker realm's installTimerGlobals
 // can replace the globals with runtime-js's keepalive-counted wrappers. The
 // backstop is pure infra (ADR-0152 §5: rifty's own infra timers must never enter
 // the keepalive count), so it MUST arm on the host timer directly — else a nested
 // child (depth-2) whose parent realm wrapped setInterval would have its event-loop
 // drain pinned by the backstop. Mirrors timers.ts / event-loop-keepalive.ts.
-const hostSetInterval = globalThis.setInterval.bind(globalThis);
-const hostClearInterval = globalThis.clearInterval.bind(globalThis);
-
-/**
- * Handler signature for a registered RPC method. Returning a thenable
- * defers the reply until the promise settles; rejections become
- * `{ok:false, error}` replies.
- */
-export interface SyncRpcCallerContext {
-  readonly callerPid?: number;
-  /** An accepted kill fences async replies before the descendant barrier retires the Worker. */
-  readonly canResume?: () => boolean;
-}
-
-export type SyncRpcHandler<T = unknown> = (
-  payload: unknown,
-  context?: SyncRpcCallerContext,
-) => T | Promise<T>;
-
-/** Decode one method's ADR-0366 application payload before semantic dispatch. */
-export type SyncRpcBinaryRequestDecoder = (payload: Uint8Array) => unknown;
-
-/** Per-method binary request support; absent keeps the method JSON-only. */
-export interface SyncRpcRegistrationOptions {
-  readonly decodeBinaryRequest?: SyncRpcBinaryRequestDecoder;
-}
-
-interface SyncRpcRegistration {
-  readonly handler: SyncRpcHandler;
-  readonly decodeBinaryRequest?: SyncRpcBinaryRequestDecoder;
-}
+const hostSetInterval = /* @__PURE__ */ globalThis.setInterval.bind(globalThis);
+const hostClearInterval = /* @__PURE__ */ globalThis.clearInterval.bind(globalThis);
 
 /** Options accepted by {@link SyncRpcDispatcher}. */
 export interface SyncRpcDispatcherOptions {
@@ -106,6 +84,8 @@ function hasWaitAsync(): boolean {
  * {@link SabRing}s. Register handlers with {@link register}, then
  * {@link attach} a ring to start watching it.
  *
+ * The handlers are {@link SyncRpcHandlers}; this class adds the SharedArrayBuffer side.
+ *
  * The same dispatcher instance can serve many rings — useful when the
  * kernel spawns several children that share the parent's handler table.
  *
@@ -115,8 +95,7 @@ function hasWaitAsync(): boolean {
  * `Atomics.waitAsync` is unavailable the dispatcher falls back to the legacy
  * `setInterval(pollIntervalMs)` busy-poll (the timer then iterates every ring).
  */
-export class SyncRpcDispatcher {
-  private readonly handlers = new Map<string, SyncRpcRegistration>();
+export class SyncRpcDispatcher extends SyncRpcHandlers {
   private readonly pollIntervalMs: number;
   private readonly attachments = new Set<SabRing>();
   private readonly callerContexts = new WeakMap<SabRing, SyncRpcCallerContext>();
@@ -138,7 +117,9 @@ export class SyncRpcDispatcher {
    */
   private readonly pendingArm = new WeakSet<SabRing>();
 
-  constructor(opts: SyncRpcDispatcherOptions = {}) {
+  /** `handlers`: an existing table to serve over rings too; its own by default. */
+  constructor(opts: SyncRpcDispatcherOptions = {}, handlers?: SyncRpcHandlers) {
+    super(handlers);
     this.eventDriven = hasWaitAsync();
     const requested = opts.pollIntervalMs ?? DEFAULT_BACKSTOP_MS;
     // Event-driven: clamp to the backstop window (a 1 ms backstop would defeat
@@ -147,29 +128,6 @@ export class SyncRpcDispatcher {
       ? Math.min(BACKSTOP_MAX_MS, Math.max(BACKSTOP_MIN_MS, requested))
       : requested;
     this.pollIntervalMs = this.backstopMs;
-  }
-
-  /**
-   * Register a handler for `method`. Re-registering the same method
-   * replaces the previous handler (idempotent — useful for tests that
-   * tear down and recreate the dispatcher).
-   */
-  register<T = unknown>(
-    method: string,
-    handler: SyncRpcHandler<T>,
-    options: SyncRpcRegistrationOptions = {},
-  ): void {
-    this.handlers.set(method, {
-      handler: handler as SyncRpcHandler,
-      ...(options.decodeBinaryRequest !== undefined && {
-        decodeBinaryRequest: options.decodeBinaryRequest,
-      }),
-    });
-  }
-
-  /** Remove a previously-registered handler. No-op if absent. */
-  unregister(method: string): void {
-    this.handlers.delete(method);
   }
 
   /** Test-only / introspection helper: how many rings are attached. */
@@ -342,27 +300,6 @@ export class SyncRpcDispatcher {
     this.writeValue(ring, result, req.method);
   }
 
-  /** Semantic dispatch shared by SAB and no-COI SW transports (ADR-0539). */
-  dispatch(req: DecodedSyncRpcRequest, caller: SyncRpcCallerContext = {}): unknown {
-    const registration = this.handlers.get(req.method);
-    if (!registration) {
-      throw Object.assign(new Error(`SyncRpcDispatcher: no handler for '${req.method}'`), {
-        code: 'ERPCNOHANDLER',
-      });
-    }
-    let payload: unknown = req.payload;
-    if (isBinaryRequest(req)) {
-      if (registration.decodeBinaryRequest === undefined) {
-        throw Object.assign(
-          new TypeError(`SyncRpcDispatcher: '${req.method}' does not accept binary requests`),
-          { code: 'ERPCBINARYUNSUPPORTED' },
-        );
-      }
-      payload = registration.decodeBinaryRequest(req.payload);
-    }
-    return registration.handler(payload, caller);
-  }
-
   private writeValue(ring: SabRing, value: unknown, method: string): void {
     try {
       // ADR-0084 #23: a Uint8Array value (execSync stdout) rides a binary
@@ -411,10 +348,6 @@ export class SyncRpcDispatcher {
       );
     }
   }
-}
-
-function isBinaryRequest(req: DecodedSyncRpcRequest): req is SyncRpcBinaryRequest {
-  return 'binary' in req && req.binary === true;
 }
 
 function isThenable<T>(v: unknown): v is PromiseLike<T> {

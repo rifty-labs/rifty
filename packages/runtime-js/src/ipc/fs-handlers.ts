@@ -72,7 +72,7 @@ function applyMutation(
  * TSDoc mirrors `FsSync` — see `@riftydev/vfs` for contracts.
  */
 export function installRuntimeJsFsHandlers(
-  dispatcher: SyncRpcDispatcher,
+  dispatcher: Pick<SyncRpcDispatcher, 'register'>,
   realmVfs: VfsAccessor,
   mutationGuard?: VfsMutationGuard,
 ): void {

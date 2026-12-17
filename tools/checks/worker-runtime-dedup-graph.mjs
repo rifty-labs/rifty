@@ -180,11 +180,18 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     markers: [],
   },
   {
-    id: 'kernel/spawn-worker',
-    source: 'packages/kernel/src/spawn-worker.ts',
+    id: 'kernel/kernel-worker',
+    source: 'packages/kernel/src/kernel-worker.ts',
     kind: 'singleton',
-    why: 'kernelWorkerUrl singleton',
-    markers: ['spawnKernelWorker transaction completed without all resources'],
+    why: 'kernel Worker URL and the code that starts such Workers',
+    markers: ['kernelWorkerUrl not configured'],
+  },
+  {
+    id: 'kernel/kernel-hooks',
+    source: 'packages/kernel/src/kernel-hooks.ts',
+    kind: 'singleton',
+    why: 'pre-entry, drain and fatal-status hooks',
+    markers: [],
   },
   {
     id: 'net/registry',

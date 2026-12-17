@@ -16,6 +16,7 @@ import { baseBuiltins } from './groups/base.ts';
 import { childProcessBuiltins } from './groups/child-process.ts';
 import { wasiBuiltins } from './groups/wasi.ts';
 import { workerThreadsBuiltins } from './groups/worker-threads.ts';
+import { installKernelWorkers } from './kernel-workers.ts';
 import vm from './vm/index.ts';
 
 export {
@@ -32,6 +33,7 @@ const vmBuiltins: BuiltinGroup = { builtins: { vm: () => vm } };
 
 /** The public factories call it too: a bundler may drop this module's load, never a call it needs. */
 export function ensureRuntimeJsBuiltinsRegistered(): void {
+  installKernelWorkers();
   registerBuiltins([
     baseBuiltins,
     childProcessBuiltins,
