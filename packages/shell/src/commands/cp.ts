@@ -275,10 +275,18 @@ export const cp: ShellCommand = async (args, ctx) => {
       const intents: VfsMutationIntent[] = names
         ? names.map((name) => ({
             kind: 'copy',
+            preserveLinks: true,
             sourcePath: resolve(pre.src, name),
             targetPath: resolve(pre.dst, name),
           }))
-        : [{ kind: 'copy', sourcePath: pre.src, targetPath: pre.dst }];
+        : [
+            {
+              kind: 'copy',
+              sourcePath: pre.src,
+              targetPath: pre.dst,
+              ...(opts.recursive && !source.endsWith('/') ? { preserveLinks: true } : {}),
+            },
+          ];
       if (names && opts.preserve) {
         if (pre.st.mode !== undefined) intents.push({ kind: 'chmod', path: pre.dst });
         if (pre.st.mtime !== undefined) intents.push({ kind: 'utimes', path: pre.dst });

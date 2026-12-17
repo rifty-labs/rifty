@@ -10,7 +10,14 @@ export type VfsMutationIntent =
       readonly path: string;
     }
   | {
-      readonly kind: 'rename' | 'copy';
+      readonly kind: 'rename';
+      readonly sourcePath: string;
+      readonly targetPath: string;
+    }
+  | {
+      readonly kind: 'copy';
+      /** Shell cp -r replaces the destination entry when copying a symlink. */
+      readonly preserveLinks?: true;
       readonly sourcePath: string;
       readonly targetPath: string;
     };

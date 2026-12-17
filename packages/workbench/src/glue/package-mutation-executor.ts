@@ -367,10 +367,14 @@ function physicalIntent(
     const path = physicalPath(fs, intent.path, follow);
     return path === null ? null : { ...intent, path };
   }
-  // A copy reads its source through a final link; a rename moves the link itself.
-  const sourcePath = physicalPath(fs, intent.sourcePath, follow);
-  const targetPath = physicalPath(fs, intent.targetPath, follow);
-  return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
+  // cp -r copies a link itself, replacing the destination entry. A regular file
+  // still writes through a destination link. Resolve the kind at the FIFO head.
+  const preserve = intent.kind === 'copy' && intent.preserveLinks;
+  const sourcePath = physicalPath(fs, intent.sourcePath, follow && !preserve);
+  if (sourcePath === null) return null;
+  const link = preserve && lstatOrNull(fs, sourcePath)?.isSymbolicLink;
+  const targetPath = physicalPath(fs, intent.targetPath, follow && !link);
+  return targetPath === null ? null : { ...intent, sourcePath, targetPath };
 }
 
 /** Discover current claims from known live projects plus markers in affected scopes. */

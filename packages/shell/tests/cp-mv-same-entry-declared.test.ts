@@ -862,11 +862,11 @@ describe('mutation guard declarations: refused/skipped same-entry and -n operand
     },
     {
       command: 'cp -r d/lf f d/',
-      expected: [{ kind: 'copy', sourcePath: '/t/f', targetPath: '/t/d/f' }],
+      expected: [{ kind: 'copy', preserveLinks: true, sourcePath: '/t/f', targetPath: '/t/d/f' }],
     },
     {
       command: 'cp -r g d/a d/',
-      expected: [{ kind: 'copy', sourcePath: '/t/g', targetPath: '/t/d/g' }],
+      expected: [{ kind: 'copy', preserveLinks: true, sourcePath: '/t/g', targetPath: '/t/d/g' }],
     },
     {
       command: 'mv d/a f d/',
@@ -892,7 +892,7 @@ describe('mutation guard declarations: refused/skipped same-entry and -n operand
     },
     {
       command: 'cp -r l l2',
-      expected: [{ kind: 'copy', sourcePath: '/t/l', targetPath: '/t/l2' }],
+      expected: [{ kind: 'copy', preserveLinks: true, sourcePath: '/t/l', targetPath: '/t/l2' }],
     },
     {
       command: 'mv l l2',

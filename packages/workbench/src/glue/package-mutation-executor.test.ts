@@ -1,3 +1,4 @@
+import { Shell } from '@riftydev/shell';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { createMemoryFs, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
@@ -12,6 +13,7 @@ import {
   type PackageAcquisitionProject,
   createPackageAcquisitionAuthority,
 } from '../workers/package-acquisition-authority.ts';
+import { createProjectTerminalNamespace } from '../workers/project-terminal-namespace.ts';
 import { installArtifactIdentity } from './install-artifact-identity.ts';
 import { createInstallStampAuthority } from './install-stamp-authority.ts';
 import { createInstallStamp, installStampPath } from './install-stamp.ts';
@@ -226,7 +228,7 @@ async function harness(flush?: () => Promise<{ failures: []; total: 0 }>) {
     assertPortablePaths: (paths) => owner.assertPortablePaths(paths),
     activeProject: () => PROJECT,
   });
-  return { vfs, owner, stamps, mutations };
+  return { vfs, owner, stamps, mutations, packages };
 }
 
 describe('package mutation routing', () => {
@@ -951,6 +953,58 @@ describe('physical install stamp discovery', () => {
 });
 
 describe('package mutation routing over links (ADR-0596)', () => {
+  it.each([
+    ['cp -r link package.json', '/outside', 'pending', '/outside'],
+    ['cp -r link package.json', '/home', 'pending', '/home'],
+    ['cp link out', '/home/project/input', 'pending', 'new'],
+    ['cp -r link out', '/home/project/input', 'trusted', PACKAGE_JSON],
+    ['cp -r input out', '/home/project/input', 'pending', 'new'],
+    ['cp -r /tmp/link out', '/home/project/input', 'trusted', PACKAGE_JSON],
+  ] as const)(
+    'guards the destination of %s (link to %s)',
+    async (command, body, status, expected) => {
+      const { owner, stamps, packages } = await harness();
+      const layout = createGuestLayout('/home/project', ROOT);
+      const mutations = createPackageMutationExecutor({
+        packages,
+        fs: followingOwnerAuthority(
+          owner,
+          linkView(owner, { realm: ownerLinkRealm(() => layout) }),
+        ),
+        assertPortablePaths: (paths) => owner.assertPortablePaths(paths),
+        activeProject: () => PROJECT,
+      });
+      const ns = createProjectTerminalNamespace({
+        layout,
+        fileSystem: owner,
+        mutationGuard: (intents, apply) =>
+          mutations.guardedMutation(intents, async () => {
+            await expect(stamps.check(PROJECT)).resolves.toMatchObject({ status });
+            return apply();
+          }),
+      });
+      ns.fileSystem.symlinkSync(
+        body,
+        command.includes('/tmp/link') ? '/tmp/link' : '/home/project/link',
+      );
+      owner.symlinkSync('/home/project/package.json', `${ROOT}/out`);
+      owner.writeFileSync(`${ROOT}/input`, enc.encode('new'));
+      const shell = new Shell({
+        cwd: layout.publicRoot,
+        fileSystem: ns.fileSystem,
+        mutationGuard: ns.mutationGuard,
+      });
+      expect(await shell.run(command)).toMatchObject({ exitCode: 0, stderr: '' });
+      const path = `${ROOT}/package.json`;
+      expect(
+        owner.lstatSync(path).isSymbolicLink
+          ? owner.readlinkSync(path)
+          : dec.decode(owner.readFileBytesSync(path)),
+      ).toBe(expected);
+      if (status === 'trusted') expect(owner.readlinkSync(`${ROOT}/out`)).toBe(body);
+    },
+  );
+
   it('demotes before a write through a final link to package.json', async () => {
     const { owner, stamps, mutations } = await harness();
     const path = `${ROOT}/manifest`;
