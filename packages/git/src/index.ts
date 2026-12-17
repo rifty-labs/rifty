@@ -55,3 +55,4 @@ export type {
   TagInput,
   UnsupportedStatusEntry,
 } from './types.ts';
+export { StashRefusal } from './stash.ts';

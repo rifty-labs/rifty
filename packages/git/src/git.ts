@@ -31,6 +31,7 @@ import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
+import { stashChanges } from './stash.ts';
 import { isGitStatusMatrixCode, statusSkips } from './status.ts';
 import type {
   CheckoutInput,
@@ -643,28 +644,6 @@ export function makeGit(opts: MakeGitOptions): Git {
     return { op: 'restore', restored: staged.map((s) => s.filepath) };
   }
 
-  const selectedStashOid = async (refIdx: number): Promise<string | undefined> => {
-    let reflog: Uint8Array | string;
-    try {
-      reflog = await opts.fs.promises.readFile(abs('.git/logs/refs/stash'), 'utf8');
-    } catch (error) {
-      if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return undefined;
-      throw error;
-    }
-    const text = typeof reflog === 'string' ? reflog : new TextDecoder().decode(reflog);
-    const line = text.split('\n').filter(Boolean).reverse()[refIdx];
-    const oid = line?.trim().split(/\s+/, 3)[1];
-    return oid !== undefined && /^[0-9a-f]{40}$/i.test(oid) ? oid : undefined;
-  };
-
-  const preflightStashApply = async (refIdx: number): Promise<void> => {
-    if (opts.assertPortablePaths === undefined) return;
-    const oid = await selectedStashOid(refIdx);
-    if (oid === undefined) return;
-    const commit = await readCommit(oid);
-    await preflightTreeUnion([oid, ...commit.parents]);
-  };
-
   const api: Git = {
     async init() {
       await git.init({ fs, dir, defaultBranch: 'main' });
@@ -915,15 +894,18 @@ export function makeGit(opts: MakeGitOptions): Git {
       });
     },
     async stash(op, message, refIdx) {
-      if (op === 'push') await preflightTreeUnion(['HEAD']);
-      if (op === 'apply' || op === 'pop') await preflightStashApply(refIdx ?? 0);
-      const result: unknown = await git.stash({
-        fs,
-        dir,
-        op,
-        ...(message !== undefined ? { message } : {}),
-        ...(refIdx !== undefined ? { refIdx } : {}),
-      });
+      if (op !== 'list' && op !== 'clear') {
+        return stashChanges(
+          carrier.fs,
+          dir,
+          op,
+          message,
+          refIdx,
+          preflightTreeUnion,
+          ensureParentDirs,
+        );
+      }
+      const result: unknown = await git.stash({ fs, dir, op });
       if (op === 'list') {
         const lines =
           typeof result === 'string'

@@ -549,7 +549,7 @@ const matrices = [
       [
         '`merge` / `cherry-pick` / `stash`',
         '⚠️',
-        "Backed by isomorphic-git primitives and covered for clean fast-forward/non-fast-forward merge, clean cherry-pick, and tracked-file stash push/list/pop/apply/drop with `stash@{n}` selection. Stash can miss ignored tracked edits, lose executable bits or replace symlinks with files (backlog `shell/git-stash-tracked-modes`). Stash uses temporary identity without persisting fallback `user.name`/`user.email` into config. Extra merge/cherry-pick operands and unsupported flags loud-throw before mutation. isomorphic-git's stash is tracked-files only: `stash -u`/`--include-untracked`/`--all` → `NotImplementedError('git.stash.include-untracked')`; `stash push <pathspec>` → `git.stash.pathspec`; `stash show -p` is not implemented. Complex conflict workflows (`merge --continue`, custom strategies, conflict marker/index state) remain loud ceilings",
+        'Clean fast-forward and non-fast-forward merge, clean cherry-pick. Stash push/create/list/pop/apply/drop supports tracked files, including ignored paths, executable bits, symlinks and `stash@{n}` selection. Fallback identity is temporary. Apply and pop refuse conflicting changes and same-file text merges before writing, without conflict markers. Directory/file replacements during push are unsupported. Overwrite refusals report Git’s stderr and exit code. Status summaries on stdout differ. Unsupported flags and extra merge/cherry-pick operands fail before mutation. No `stash --index`, `-u`, `--include-untracked`, `--all`, push pathspecs, `stash show -p`, `merge --continue`, custom strategies or conflict index state',
       ],
       [
         '`revert <commit>`',

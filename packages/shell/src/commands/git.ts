@@ -12,6 +12,7 @@
  */
 import {
   EMPTY_COMMIT_MESSAGE_ERROR,
+  StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
   commitRefusal,
@@ -2069,6 +2070,7 @@ async function doStash(
     } else {
       result = await invoke();
     }
+    if (op === 'push' && result === undefined) ctx.stdout.write('No local changes to save\n');
     if (Array.isArray(result)) {
       for (const e of result) ctx.stdout.write(`stash@{${e.index}}: ${e.message}\n`);
     } else if (typeof result === 'string') {
@@ -2076,6 +2078,11 @@ async function doStash(
     }
     return 0;
   } catch (e) {
+    if (e instanceof StashRefusal) {
+      if (e.kept) ctx.stdout.write('The stash entry is kept in case you need it again.\n');
+      ctx.stderr.write(`${e.message}\n`);
+      return e.exitCode;
+    }
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }
