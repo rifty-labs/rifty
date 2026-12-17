@@ -33,7 +33,7 @@ export function buildNpmImage() {
       const data = readFileSync(file);
       index.push([`${root}/${name}`, stat.mode & 0o777, data.length]);
       files.push(data);
-      // Node's distribution links both the CLI and its bundled dependencies.
+      // A global npm install links both the CLI and its bundled dependencies.
       if (!/^(?:node_modules\/(?:@[^/]+\/)?[^/]+\/)?package\.json$/.test(name)) continue;
       const pkg = JSON.parse(data.toString());
       const bins = typeof pkg.bin === 'string' ? { [posix.basename(pkg.name)]: pkg.bin } : pkg.bin;

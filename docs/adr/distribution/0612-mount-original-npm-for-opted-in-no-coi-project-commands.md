@@ -10,7 +10,7 @@ A script can read npm synchronously or invoke it through another shell. Terminal
 ## Decision
 
 - Provisional `toolchain.npmImageUrl` opts a new SDK sandbox into original npm and npx. Protocol v9 rejects mismatched workers. Default and explicit host installation stay on npm-client.
-- Ship one separate same-origin gzip asset. Generate from the pinned upstream tgz including its licenses, reconstruct bin links from the manifests and compare to Node's installation. Pin the decoded image digest in the Worker.
+- Ship one separate same-origin gzip asset. Generate from the pinned upstream tgz including its licenses, reconstruct bin links from the manifests and compare to a clean offline global install of that tgz on Node. Node 24.16.0 itself bundles npm 11.13.0. Pin the decoded image digest in the Worker.
 - Before the first project command per Worker, use the existing command busy slot and Stop signal. Fetch under bounds, verify, then mount. Failure runs no command and leaves the next attempt free to load. No synchronous network.
 - Index byte slices under the link view. Keep npm's tree and both links read-only, global siblings in ordinary sandbox storage. Recovery walks the underlying store. Child processes see the owner's mounted view. Remove both command registrations in this mode.
 - Refuse project commands in a sandbox with a client claim. Absolute paths and scripts can reach any project. Upstream ci can remove dependencies before failing to unlink the protected claim (ADR-0307).

@@ -1,9 +1,11 @@
-import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, readdirSync, readlinkSync } from 'node:fs';
+import { execFile } from 'node:child_process';
+import { lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
-import { beforeAll, expect, it } from 'vitest';
+import { afterAll, beforeAll, expect, it } from 'vitest';
 import { buildNpmImage, npmSource } from '../../../../tools/publishing/npm-image.mjs';
 import { createInstallClaimFs } from './install-claim-fs.ts';
 import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
@@ -19,41 +21,61 @@ beforeAll(async () => {
     new AbortController().signal,
   );
 });
-it('ships Node’s own npm with its exact executable modes, bytes and links', () => {
-  const prefix = dirname(dirname(process.execPath));
-  // The pinned archive defines shipped paths. Installed Node trees can acquire a
-  // host .npmrc or node-gyp __pycache__ directories. Neither belongs in the guest.
+// Stock Node 24.16.0 bundles npm 11.13.0. Ask its real installer for the
+// pinned 11.21.3 layout in an empty prefix, independent of local npm upgrades.
+let prefix: string;
+beforeAll(async () => {
+  prefix = mkdtempSync(join(tmpdir(), 'rifty-npm-oracle-'));
   const archive = fileURLToPath(new URL(`../../../../${npmSource}`, import.meta.url));
-  const files = execFileSync('tar', ['-tzf', archive], { encoding: 'utf8' }).trimEnd().split('\n');
-  const links = readdirSync(join(prefix, 'lib/node_modules/npm/node_modules/.bin'));
-  expect(files).toHaveLength(1944);
-  expect(links).toHaveLength(9);
-  const expected = new Set([
-    ...files.map((name) => name.replace(/^package\//, `${root}/`)),
-    ...links.map((name) => `${root}/node_modules/.bin/${name}`),
-    `${bin}/npm`,
-    `${bin}/npx`,
-  ]);
-  for (const path of expected) {
-    if (path.startsWith(`${root}/`)) expected.add(dirname(path));
-  }
+  await promisify(execFile)(
+    process.execPath,
+    [
+      join(dirname(process.execPath), 'npm'),
+      'install',
+      '-g',
+      '--prefix',
+      prefix,
+      '--offline',
+      '--no-update-notifier',
+      '--ignore-scripts',
+      archive,
+    ],
+    { cwd: prefix, env: { HOME: prefix }, timeout: 60_000 },
+  );
+}, 65_000);
+afterAll(() => {
+  if (prefix) rmSync(prefix, { recursive: true, force: true });
+});
+it('matches Node’s global npm 11.21.3 install in paths, modes, bytes and links', () => {
+  let files = 0;
+  let links = 0;
   const visit = (path: string) => {
-    expect(expected.delete(path), path).toBe(true);
     const host = join(prefix, path.slice('/usr/local/'.length));
     const stat = lstatSync(host);
     expect(image.lstatSync(path).mode, path).toBe(stat.mode & 0o7777);
     if (stat.isDirectory()) {
-      for (const { name } of image.readdirSync(path)) visit(`${path}/${name}`);
+      const names = readdirSync(host).sort();
+      expect(
+        image
+          .readdirSync(path)
+          .map((e) => e.name)
+          .sort(),
+        path,
+      ).toEqual(names);
+      for (const name of names) visit(`${path}/${name}`);
     } else if (stat.isSymbolicLink()) {
+      links++;
       expect(image.readlinkSync(path), path).toBe(readlinkSync(host));
-    } else
+    } else {
+      files++;
       expect(Buffer.from(image.readFileBytesSync(path)).equals(readFileSync(host)), path).toBe(
         true,
       );
+    }
   };
   visit(root);
-  for (const { name } of image.readdirSync(bin)) visit(`${bin}/${name}`);
-  expect([...expected]).toEqual([]);
+  visit(bin);
+  expect({ files, links }).toEqual({ files: 1944, links: 11 });
 });
 it('protects the whole image including indirect writes and destructive ancestor operations', () => {
   const store = createInstallClaimFs(new MemoryFsSync()).fs;
