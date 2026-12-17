@@ -1,9 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs';
-
-const objectHasOwn = Object.hasOwn;
-const arrayIncludesPrimordial = Array.prototype.includes;
-const arrayPushPrimordial = Array.prototype.push;
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
@@ -36,6 +32,11 @@ import {
 import type { ResolvedModule } from './resolver.ts';
 import type { Resolver } from './resolver.ts';
 
+const objectHasOwn = Object.hasOwn;
+const arrayIncludesPrimordial = Array.prototype.includes;
+const arrayPushPrimordial = Array.prototype.push;
+const ownDescriptor = Object.getOwnPropertyDescriptor;
+const getPrototypeOf = Object.getPrototypeOf;
 const jsonStringifyPrimordial = JSON.stringify;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const reflectApplyPrimordial = Reflect.apply;
@@ -91,9 +92,6 @@ export interface CjsLoaderDeps {
   readonly defaultJsExtension: CjsExtensionHook;
   /** Loader-owned `.json` identity; only untouched default hooks reuse the just-read source. */
   readonly defaultJsonExtension?: CjsExtensionHook;
-  /** Imperatively stages `resolved` for an untouched default `.js`/`.json` hook (zero extra stack frames). */
-  stagePendingResolved?(resolved: ResolvedModule): ResolvedModule | undefined;
-  restorePendingResolved?(previous: ResolvedModule | undefined): void;
   /** Create a require bound to `fromFile`, including the shared extensions table. */
   makeRequire(fromFile: string, parent?: CjsModule): CjsRequire;
   /**
@@ -1881,27 +1879,27 @@ function attachCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
 
 export const CJS_CACHE_MISS = Symbol('cjsCacheMiss');
 
-/** Node `Module._load` `require.cache` own-property lookup shared by `executeCjs` and `loader.ts`. */
+// Speculative lookup must not run a guest cache accessor twice.
 export function tryLoadCachedCjs(
   id: string,
   registry: ModuleRegistry,
-  cache: Record<string, CjsModule> | undefined,
+  cache: Record<string, CjsModule>,
   parent?: CjsModule,
 ): unknown {
-  if (cache === undefined) return CJS_CACHE_MISS;
-  const visible = objectHasOwn(cache, id) ? cache[id] : undefined;
-  if (visible === undefined) return CJS_CACHE_MISS;
-  const existing = registry.get(id);
-  if (visible !== existing) {
-    attachCjsChild(parent, visible);
-    return visible.exports;
-  }
-  if (existing && (existing.state === 'loaded' || existing.state === 'loading')) {
-    const cached = existing as CjsModule;
-    attachCjsChild(parent, cached);
-    return cached.exports;
-  }
-  return CJS_CACHE_MISS;
+  const entry = ownDescriptor(cache, id);
+  if (!entry || !objectHasOwn(entry, 'value')) return CJS_CACHE_MISS;
+  return cachedExports(entry.value as CjsModule | undefined, registry.get(id), parent);
+}
+
+function cachedExports(
+  visible: CjsModule | undefined,
+  existing: ModuleRecord | undefined,
+  parent?: CjsModule,
+): unknown {
+  if (visible === undefined || (visible === existing && existing.state === 'errored'))
+    return CJS_CACHE_MISS;
+  attachCjsChild(parent, visible);
+  return visible.exports;
 }
 
 function detachFailedCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
@@ -1910,34 +1908,34 @@ function detachFailedCjsChild(parent: CjsModule | undefined, child: CjsModule): 
   if (index !== -1) parent.children.splice(index, 1);
 }
 
-function findRegisteredExtension(filename: string, extensions: CjsExtensions): string | undefined {
+function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
+  // Even a getter returning the default may rewrite the file before dispatch.
+  let reuseSource = getPrototypeOf(deps.extensions) === null;
+  const lookup = (key: string) => {
+    const entry = ownDescriptor(deps.extensions, key);
+    if (entry && !objectHasOwn(entry, 'value')) reuseSource = false;
+    return deps.extensions[key];
+  };
   const name = stringSlice(filename, stringLastIndexOf(filename, '/') + 1);
-  let startIndex = 0;
-  while (startIndex < name.length) {
-    const index = stringIndexOf(name, '.', startIndex);
-    if (index === -1) break;
-    startIndex = index + 1;
-    if (index === 0) continue;
-    const extension = stringSlice(name, index);
-    if ((extensions as Record<string, unknown>)[extension]) return extension;
+  let registered: string | undefined;
+  for (
+    let index = stringIndexOf(name, '.', 1);
+    index !== -1;
+    index = stringIndexOf(name, '.', index + 1)
+  ) {
+    const suffix = stringSlice(name, index);
+    if (lookup(suffix)) {
+      registered = suffix;
+      break;
+    }
   }
-  return undefined;
-}
-
-interface CjsExtensionSelection {
-  readonly key: string;
-  readonly hook: unknown;
-  readonly usesLoaderDefaultJs: boolean;
-}
-
-function selectCjsExtension(filename: string, deps: CjsLoaderDeps): CjsExtensionSelection {
-  const registeredExtension = findRegisteredExtension(filename, deps.extensions);
-  const key = registeredExtension ?? '.js';
-  const hook: unknown = deps.extensions[key];
+  const key = registered ?? '.js';
+  const hook = lookup(key);
   return {
     key,
     hook,
-    usesLoaderDefaultJs: registeredExtension === undefined && hook === deps.defaultJsExtension,
+    reuseSource,
+    usesLoaderDefaultJs: registered === undefined && hook === deps.defaultJsExtension,
   };
 }
 
@@ -1953,11 +1951,17 @@ export function executeCjs(
   resolved: ResolvedModule,
   deps: CjsLoaderDeps,
   parent?: CjsModule,
+  stagePendingResolved?: (resolved: ResolvedModule) => void,
 ): Record<string, unknown> {
   const { registry, cjsCache: cache } = deps;
-  const cachedHit = tryLoadCachedCjs(resolved.id, registry, cache, parent);
-  if (cachedHit !== CJS_CACHE_MISS) return cachedHit as Record<string, unknown>;
+  // A guest cache accessor can edit the file during lookup or publication.
+  const stage =
+    cache && getPrototypeOf(cache) === null && !objectHasOwn(cache, resolved.id)
+      ? stagePendingResolved
+      : undefined;
   let existing = registry.get(resolved.id);
+  const cachedHit = cachedExports(cache?.[resolved.id], existing, parent);
+  if (cachedHit !== CJS_CACHE_MISS) return cachedHit as Record<string, unknown>;
   if (cache !== undefined && existing?.state === 'loaded') {
     registry.invalidate(resolved.id);
     existing = undefined;
@@ -2001,16 +2005,14 @@ export function executeCjs(
 
     const hook = selection.hook;
     assertCjsExtensionHook(hook, selection.key);
-    const stage =
-      hook === deps.defaultJsExtension || hook === deps.defaultJsonExtension
-        ? deps.stagePendingResolved
-        : undefined;
-    const prevPending = stage ? stage(resolved) : undefined;
-    try {
-      reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
-    } finally {
-      if (stage) deps.restorePendingResolved?.(prevPending);
+    if (
+      selection.reuseSource &&
+      (hook === deps.defaultJsExtension || hook === deps.defaultJsonExtension)
+    ) {
+      // Both defaults consume the source before any guest code can run.
+      stage?.(resolved);
     }
+    reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
   } catch (error) {
     if (cache?.[resolved.id] === record) delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);

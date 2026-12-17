@@ -26,6 +26,7 @@ import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
 import { type TwinSubstitutionOptions, createTwinSubstitutionHook } from './twin-substitution.ts';
 
+const objectCreate = Object.create;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
 const utf8 = new TextDecoder('utf-8');
@@ -87,7 +88,7 @@ function isDeclarationFile(path: string): boolean {
 
 export type ResolvedPath =
   | { readonly kind: 'builtin'; readonly id: string }
-  | { readonly kind: 'file'; readonly path: string };
+  | { readonly kind: 'file'; readonly path: string; readonly canonical: boolean };
 
 export interface Resolver {
   resolve(specifier: string, opts: ResolveOptions): ResolvedModule;
@@ -122,7 +123,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
   // without firing invalidate) nor the ERR_PACKAGE_PATH_NOT_EXPORTED throw.
   // Cleared whole on ANY invalidate (input-keyed; cannot prune by resolved id).
   const resolveCache = new Map<string, string>();
-  const canonicalPathCache = new Map<string, string>();
+  let canonicalPathCache = objectCreate(null) as Record<string, string>;
   const nearestTsconfigCache = new Map<string, string | null>();
   const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
   const twinHook = resolverOpts.twinSubstitution
@@ -131,13 +132,14 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
   const finish = (p: string): ResolvedModule => {
     const resolved = readResolvedModule(vfs, p, findScope, twinHook);
-    if (twinHook === undefined) canonicalPathCache.set(p, resolved.id);
+    if (twinHook === undefined) canonicalPathCache[p] = resolved.id;
     return resolved;
   };
-  const fileTarget = (p: string): ResolvedPath => ({
-    kind: 'file',
-    path: canonicalPathCache.get(p) ?? p,
-  });
+  // A first-seen spelling may be a symlink. Only the real filename keys require.cache.
+  const fileTarget = (p: string): ResolvedPath => {
+    const id = canonicalPathCache[p];
+    return { kind: 'file', path: id ?? p, canonical: id !== undefined };
+  };
   const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
     ensureRuntimeJsBuiltinsRegistered();
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
@@ -237,7 +239,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     clearCaches() {
       pkgCache.clear();
       resolveCache.clear();
-      canonicalPathCache.clear();
+      canonicalPathCache = objectCreate(null) as Record<string, string>;
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
       twinHook?.clearCaches();

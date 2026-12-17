@@ -16,6 +16,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import type { CjsRequire } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { createModuleLoader } from './loader.ts';
 import { createResolver } from './resolver.ts';
@@ -550,6 +551,178 @@ describe('CJS require cache hit skips re-reading bytes and first-load double rea
     Reflect.deleteProperty(req.cache, '/app/a.js');
     fs.loadFixture({ '/app/a.js': "module.exports = 'restoredA';\n" });
     expect(req('./a.js')).toBe('restoredA');
+  });
+
+  it('checks synthetic cache entries by real filename even after targeted invalidation', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/app/driver.cjs': 'module.exports = require;',
+      '/app/target.js': "module.exports = 'real';",
+    });
+    fs.symlinkSync('target.js', '/app/link.js');
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const req = loader.require('./driver.cjs') as CjsRequire;
+    Object.assign(req.cache, { '/app/link.js': { exports: 'alias' } });
+    expect(req('./link.js')).toBe('real');
+    loader.invalidate('/app/target.js');
+    Object.assign(req.cache, { '/app/target.js': { exports: 'synthetic' } });
+    expect(loader.require('./link.js')).toBe('synthetic');
+  });
+
+  it.each(['.js', '.json', '.foo.bar'])(
+    'reads after a guest %s accessor selects the default',
+    (suffix) => {
+      const fs = new MemoryFsSync();
+      const filename = `/app/dep${suffix}`;
+      const source = (n: number) => (suffix === '.json' ? String(n) : `module.exports = ${n};`);
+      fs.loadFixture({
+        '/app/driver.cjs': 'module.exports = require;',
+        [filename]: source(1),
+      });
+      const loader = createModuleLoader(fs, { cwd: '/app' });
+      const req = loader.require('./driver.cjs') as CjsRequire;
+      const original = req.extensions[suffix === '.json' ? '.json' : '.js'];
+      Object.defineProperty(req.extensions, suffix, {
+        get() {
+          fs.loadFixture({ [filename]: source(2) });
+          return original;
+        },
+      });
+      expect(req(filename)).toBe(2);
+    },
+  );
+
+  it('observes a guest-installed cache prototype and reads a cache getter only once', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/app/driver.cjs': 'module.exports = require;',
+      '/app/dep.js': "module.exports = 'real';",
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const req = loader.require('./driver.cjs') as CjsRequire;
+    const id = req.resolve('./dep');
+    Object.setPrototypeOf(req.cache, { [id]: { exports: 'inherited' } });
+    expect(req('./dep')).toBe('inherited');
+    let calls = 0;
+    Object.defineProperty(req.cache, id, {
+      configurable: true,
+      get() {
+        calls++;
+        return undefined;
+      },
+      set(value) {
+        Object.defineProperty(req.cache, id, { value });
+      },
+    });
+    expect(req('./dep')).toBe('real');
+    expect(calls).toBe(1);
+  });
+
+  it('reads fresh bytes after a guest setter publishes the cache entry', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/app/driver.cjs': 'module.exports = require;',
+      '/app/dep.js': 'module.exports = 1;',
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const req = loader.require('./driver.cjs') as CjsRequire;
+    const id = req.resolve('./dep');
+    Object.defineProperty(req.cache, id, {
+      configurable: true,
+      set(value) {
+        fs.loadFixture({ [id]: 'module.exports = 2;' });
+        Object.defineProperty(req.cache, id, { value });
+      },
+    });
+    expect(req('./dep')).toBe(2);
+  });
+
+  it('links a warm child without guest Map.has or Array.includes/push', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/app/driver.cjs': 'module.exports = { require, children: module.children };',
+      '/app/dep.js': 'module.exports = 42;',
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const parent = loader.require('./driver.cjs') as { require: CjsRequire; children: unknown[] };
+    loader.require('./dep.js');
+    const { has } = Map.prototype;
+    const { includes, push } = Array.prototype;
+    const fail = (): never => {
+      throw new Error('guest prototype called');
+    };
+    try {
+      Map.prototype.has = fail;
+      Array.prototype.includes = fail;
+      Array.prototype.push = fail;
+      parent.require('./dep.js');
+      parent.require('./dep.js');
+    } finally {
+      Map.prototype.has = has;
+      Array.prototype.includes = includes;
+      Array.prototype.push = push;
+    }
+    expect(parent.children).toEqual([parent.require.cache['/app/dep.js']]);
+  });
+
+  it('does not execute a CJS dependency deleted by an earlier static import', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/app/driver.cjs': 'module.exports = require;',
+      '/app/main.mjs': "import './remove.hook'; import './dep.cjs';",
+      '/app/remove.hook': '',
+      '/app/dep.cjs': 'module.exports = 42;',
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const req = loader.require('./driver.cjs') as CjsRequire;
+    req.extensions['.hook'] = () => fs.rmSync('/app/dep.cjs', { recursive: false });
+    expect(() => req('./main.mjs')).toThrow(/Cannot find module/);
+  });
+
+  it('preserves twin redirects during default extension loading and warm requires', () => {
+    const fs = new MemoryFsSync();
+    for (const name of ['one', 'two', 'three']) {
+      const root = `/app/node_modules/${name}`;
+      fs.loadFixture({
+        [`${root}/package.json`]: JSON.stringify({ name, version: '1.0.0' }),
+        [`${root}/index.js`]: `module.exports = '${name}';`,
+      });
+    }
+    const redirects: string[] = [];
+    const loader = createModuleLoader(fs, {
+      cwd: '/app',
+      twinSubstitution: {
+        catalogue: ['one', 'two'].map((packageName) => ({
+          packageName,
+          admittedRange: '^1',
+          redirects: { 'index.js': 'index.js' },
+          twin: {
+            packageName: packageName === 'one' ? 'two' : 'three',
+            version: 'same-as-trigger',
+          },
+        })),
+        ensureTwin: (name) => `/app/node_modules/${name}`,
+        onRedirect: ({ packageName }) => redirects.push(packageName),
+      },
+    });
+    expect(loader.require('one')).toBe('three');
+    expect(loader.require('one')).toBe('three');
+    expect(redirects).toEqual(['one', 'two', 'one']);
+  });
+
+  it('does not inherit source staging from a polluted prototype on imports', async () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/app/dep.cjs': 'module.exports = 42;' });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const proto = Object.prototype as Record<string, unknown>;
+    proto.stagePendingResolved = () => {
+      throw new Error('inherited staging');
+    };
+    try {
+      expect((await loader.import('./dep.cjs')).default).toBe(42);
+    } finally {
+      Reflect.deleteProperty(proto, 'stagePendingResolved');
+    }
   });
 
   it('ignores polluted Object.prototype entries and replaced Array.prototype methods on cached CJS require', () => {

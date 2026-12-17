@@ -247,14 +247,13 @@ function createModuleLoaderCore(
     }
     return readResolvedById(filename);
   };
-  const stagePendingResolved = (resolved: ResolvedModule): ResolvedModule | undefined => {
-    const prev = pendingResolved;
-    pendingResolved = resolved;
-    return prev;
-  };
-  const restorePendingResolved = (previous: ResolvedModule | undefined): void => {
-    pendingResolved = previous;
-  };
+  // Only synchronous require has just read the original file. Import edges can
+  // be preloaded, custom projections change kind, and twins can redirect again.
+  const stagePendingResolved = opts.twinSubstitution
+    ? undefined
+    : (resolved: ResolvedModule) => {
+        pendingResolved = resolved;
+      };
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     const resolved = consumePendingResolved(filename);
     if (resolved.kind === 'esm') {
@@ -330,8 +329,6 @@ function createModuleLoaderCore(
     extensions: cjsExtensions,
     defaultJsExtension,
     defaultJsonExtension,
-    stagePendingResolved,
-    restorePendingResolved,
     makeRequire,
     cjsCache,
     workspace,
@@ -376,13 +373,7 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') {
         return loadDefaultEsm(resolved);
       }
-      return executeCjs(
-        resolved,
-        {
-          ...deps,
-        },
-        parent,
-      );
+      return executeCjs(resolved, { ...deps }, parent, stagePendingResolved);
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.loadSyncForImport(resolved, () => executeCjs(resolved, { ...deps }));
@@ -434,9 +425,8 @@ function createModuleLoaderCore(
     const req = ((specifier: string): unknown => {
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
-      if (opts.twinSubstitution === undefined && pendingMain?.id !== target.path) {
-        const cacheRegistry = customJsRegistry.has(target.path) ? customJsRegistry : registry;
-        const cached = tryLoadCachedCjs(target.path, cacheRegistry, cjsCache, parent);
+      if (target.canonical && pendingMain?.id !== target.path) {
+        const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);
         if (cached !== CJS_CACHE_MISS) return cached;
       }
       return deps.loadSync(resolver.readResolved(target.path), parent);
@@ -457,9 +447,8 @@ function createModuleLoaderCore(
     require(specifier, from = cwd) {
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
-      if (opts.twinSubstitution === undefined && pendingMain?.id !== target.path) {
-        const cacheRegistry = customJsRegistry.has(target.path) ? customJsRegistry : registry;
-        const cached = tryLoadCachedCjs(target.path, cacheRegistry, cjsCache);
+      if (target.canonical && pendingMain?.id !== target.path) {
+        const cached = tryLoadCachedCjs(target.path, registry, cjsCache);
         if (cached !== CJS_CACHE_MISS) return cached;
       }
       return deps.loadSync(resolver.readResolved(target.path));
