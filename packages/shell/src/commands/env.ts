@@ -49,7 +49,7 @@ async function execvp(
   const run = (path: string): Promise<ShellCommandResult> => {
     if (programs.execBin) {
       const node = programs.host('node') ?? programs.shell('node');
-      return runFile(fs, programs.execBin, node, name, path, args, ctx);
+      return runFile(fs, programs.execBin, node, name, path, args, ctx, !programs.shell('npx'));
     }
     ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
     return Promise.resolve(126);

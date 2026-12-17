@@ -10,7 +10,12 @@ import { type FsSync, OpfsFsSync } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
-import { FS_METHODS, FS_RPC_CHUNK, encodeFsPathRequest } from './fs-rpc-protocol.ts';
+import {
+  FS_METHODS,
+  FS_RPC_CHUNK,
+  encodeFsPathRequest,
+  encodeFsWriteRangeRequest,
+} from './fs-rpc-protocol.ts';
 import { SyncRpcFsSync } from './sync-rpc-fs.ts';
 
 type Handler = (payload: unknown) => unknown;
@@ -159,7 +164,7 @@ describe('SyncRpcFsSync.writeFileRangeSync: the bytes written cross, not the fil
 });
 
 /** One exchange over the real dispatcher and SAB ring (the async owner handler answers when it settles). */
-async function exchange(owner: FsSync, method: string, payload: Uint8Array) {
+async function exchange(owner: FsSync, method: string, payload: Uint8Array, atOnce = false) {
   const dispatcher = new SyncRpcDispatcher({ pollIntervalMs: 60_000 });
   installRuntimeJsFsHandlers(dispatcher, () => owner);
   const { sab, ring } = createSabRing({ payloadCapacity: 512 });
@@ -173,7 +178,8 @@ async function exchange(owner: FsSync, method: string, payload: Uint8Array) {
   frame.set(payload, 3 + methodBytes.length);
   caller.writeRequest(frame);
   dispatcher.pumpOnce(ring);
-  const reply = decodeReply(await caller.waitReplyAsync(5_000));
+  // A parent in SQLite's busy wait relays without returning to its event loop.
+  const reply = decodeReply(atOnce ? caller.waitReply(0) : await caller.waitReplyAsync(5_000));
   dispatcher.detachAll();
   return reply;
 }
@@ -201,7 +207,7 @@ describe('fs.fsync over the bridge', () => {
   it('a memory owner answers at once', async () => {
     const owner = new MemoryFsSync();
     owner.writeFileSync('/f', new Uint8Array([1]));
-    expect(await exchange(owner, FS_METHODS.fsync, encodeFsPathRequest('/f'))).toEqual({
+    expect(await exchange(owner, FS_METHODS.fsync, encodeFsPathRequest('/f'), true)).toEqual({
       ok: true,
       value: null,
     });
@@ -221,4 +227,40 @@ describe('fs.fsync over the bridge', () => {
     expect(reply.ok).toBe(false);
     expect(JSON.stringify(reply)).toContain('EIO');
   });
+});
+
+it('fences a page write and journal unlink still queued at dispatcher detach', async () => {
+  const owner = new SyncRpcDispatcher();
+  const fs = new MemoryFsSync();
+  const pending: Array<() => void> = [];
+  installRuntimeJsFsHandlers(
+    owner,
+    () => fs,
+    async (_, apply) => {
+      await new Promise<void>((ok) => pending.push(ok));
+      return apply();
+    },
+  );
+  const path = '/app.db';
+  fs.writeFileSync(path, new Uint8Array([1]));
+  fs.writeFileSync(`${path}-journal`, new Uint8Array([2]));
+  const requests = [
+    {
+      method: FS_METHODS.writeRange,
+      binary: true as const,
+      payload: encodeFsWriteRangeRequest(path, new Uint8Array([3]), 0),
+    },
+    { method: FS_METHODS.rm, payload: { path: `${path}-journal` } },
+  ];
+  const results = requests.map((request) => {
+    const { ring } = createSabRing();
+    const result = owner.dispatch(request, owner.attach(ring));
+    owner.detach(ring);
+    return result;
+  });
+  for (const apply of pending) apply();
+  const outcomes = await Promise.allSettled(results);
+  expect(outcomes.map((o) => o.status)).toEqual(['rejected', 'rejected']);
+  expect([...fs.readFileBytesSync(path)]).toEqual([1]);
+  expect([...fs.readFileBytesSync(`${path}-journal`)]).toEqual([2]);
 });

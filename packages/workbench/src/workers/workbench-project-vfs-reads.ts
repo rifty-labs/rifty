@@ -15,12 +15,20 @@ export interface ProjectReads {
   readonly links: LinkResolvingFsSync;
 }
 
-export function projectReads(
-  authority: OwnerVfsAuthority,
-  publicRoot: string,
-  projectRoot: string,
-): ProjectReads {
-  const layout = createGuestLayout(publicRoot, projectRoot);
+export interface ProjectReadOptions {
+  readonly authority: OwnerVfsAuthority;
+  readonly publicRoot: string;
+  readonly projectRoot: string;
+  readonly originalNpm?: boolean;
+}
+
+export function projectReads({
+  authority,
+  publicRoot,
+  projectRoot,
+  originalNpm,
+}: ProjectReadOptions): ProjectReads {
+  const layout = createGuestLayout(publicRoot, projectRoot, originalNpm);
   return {
     authority,
     links: new LinkResolvingFsSync(authority, { realm: ownerLinkRealm(() => layout) }),

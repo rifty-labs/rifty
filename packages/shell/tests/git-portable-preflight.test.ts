@@ -17,7 +17,7 @@ const CLAIM = 'node_modules/.rifty-install-stamp.json';
 const REPO_REPLACEMENT_BATCH: VfsMutationIntent[][] = [
   [
     { kind: 'write', path: '/repo/.git' },
-    { kind: 'replace', path: '/repo' },
+    { kind: 'replace-contents', path: '/repo' },
   ],
 ];
 
@@ -280,12 +280,7 @@ it('git rm expands a recursive pathspec and rejects before worktree or index mut
   expect(result.stderr).toContain('EPERM');
   expect(result.stdout).toBe('');
   expect(calls).toEqual([['/repo/a.txt', `/repo/${CLAIM}`]]);
-  expect(batches).toEqual([
-    [
-      { kind: 'write', path: '/repo/.git' },
-      { kind: 'rm', path: '/repo' },
-    ],
-  ]);
+  expect(batches).toEqual(REPO_REPLACEMENT_BATCH);
   expect(await vfs.readFileText('/repo/a.txt')).toBe('feature\n');
   expect(await vfs.readFileText(`/repo/${CLAIM}`)).toBe('foreign claim\n');
   expect(await git.status()).toEqual(before);
@@ -313,4 +308,173 @@ it('git mv preflights its exact source and resolved destination before writing',
   expect(await vfs.readFileText('/repo/a.txt')).toBe('main\n');
   expect(await vfs.exists(`/repo/${CLAIM}`)).toBe(false);
   expect(await git.status()).toEqual(before);
+});
+
+it('awaits one owner preflight for an entire branch switch before moving HEAD or writing', async () => {
+  await seedBranchWithClaim('ordinary/other.txt');
+  const repo = await client();
+  const head = await repo.resolveRef('HEAD');
+  const batches: VfsMutationIntent[][] = [];
+  const plans: string[][] = [];
+  const shell = new Shell({
+    cwd: '/repo',
+    env: ENV,
+    mutationGuard: async (intents, apply) => {
+      batches.push([...intents]);
+      return apply(async (paths) => {
+        plans.push([...paths]);
+        await Promise.resolve();
+        throw new Error('claim transition failed');
+      });
+    },
+  });
+  const result = await shell.run('git switch feature');
+  expect(result.stderr).toContain('claim transition failed');
+  expect(result.exitCode).toBe(128);
+  expect(batches).toEqual(REPO_REPLACEMENT_BATCH);
+  expect(plans).toEqual([['/repo/a.txt', '/repo/ordinary/other.txt']]);
+  await expectMainUnchanged(head, 'ordinary/other.txt');
+});
+
+it('combined restore admits every path before unstaging the first file', async () => {
+  await seedBranchWithClaim();
+  const setup = new Shell({ cwd: '/repo', env: ENV });
+  expect((await setup.run('git checkout feature')).exitCode).toBe(0);
+  const fs = syncMirror();
+  fs.writeFileSync('/repo/a.txt', new TextEncoder().encode('staged\n'));
+  expect((await setup.run('git add a.txt')).exitCode).toBe(0);
+  const before = fs.readFileBytesSync('/repo/.git/index').slice();
+  const { shell, calls } = rejectingShell();
+  const result = await shell.run('git restore --staged --worktree -- .');
+  expect(result.stderr).toContain(CLAIM);
+  expect(calls).toEqual([['/repo/a.txt', `/repo/${CLAIM}`]]);
+  expect(fs.readFileBytesSync('/repo/.git/index')).toEqual(before);
+});
+
+it('an abort during admission leaves HEAD, the index and worktree intact', async () => {
+  await seedBranchWithClaim('ordinary/other.txt');
+  const head = await (await client()).resolveRef('HEAD');
+  const abort = new AbortController();
+  const shell = new Shell({
+    cwd: '/repo',
+    env: ENV,
+    mutationGuard: async (_, apply) =>
+      apply(async () => {
+        abort.abort();
+      }),
+  });
+  const result = await shell.run('git switch feature', {
+    signal: abort.signal,
+    awaitAbortSettlement: true,
+  });
+  expect(result.exitCode).toBe(130);
+  await expectMainUnchanged(head, 'ordinary/other.txt');
+});
+
+it('combined restore checks staged additions and HEAD together and removes staged additions', async () => {
+  await seedBranchWithClaim();
+  const setup = new Shell({ cwd: '/repo', env: ENV });
+  const fs = syncMirror();
+  fs.writeFileSync('/repo/new', new TextEncoder().encode('new\n'));
+  expect((await setup.run('git add new')).exitCode).toBe(0);
+  const { shell, calls } = rejectingShell();
+  const result = await shell.run('git restore --staged --worktree -- .');
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(calls).toEqual([['/repo/a.txt', '/repo/new']]);
+  expect(fs.existsSync('/repo/new')).toBe(false);
+  expect(await (await client()).listFiles()).toEqual(['a.txt']);
+});
+
+it('combined restore validates the union of HEAD and index before touching either', async () => {
+  await seedBranchWithClaim();
+  const setup = new Shell({ cwd: '/repo', env: ENV });
+  const fs = syncMirror();
+  fs.writeFileSync('/repo/new', new TextEncoder().encode('new\n'));
+  expect((await setup.run('git add new')).exitCode).toBe(0);
+  expect((await setup.run('git rm a.txt')).exitCode).toBe(0);
+  const { shell, calls } = rejectingShell();
+  const before = fs.readFileBytesSync('/repo/.git/index').slice();
+  const missing = await shell.run('git restore -S -W -- new missing');
+  expect(missing.exitCode).toBe(1);
+  expect(fs.readFileBytesSync('/repo/.git/index')).toEqual(before);
+  expect(calls).toEqual([]);
+  const result = await shell.run('git restore -S -W -- a.txt new');
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(calls).toEqual([['/repo/a.txt', '/repo/new']]);
+  expect(fs.existsSync('/repo/new')).toBe(false);
+  expect(new TextDecoder().decode(fs.readFileBytesSync('/repo/a.txt'))).toBe('main\n');
+  expect(await (await client()).listFiles()).toEqual(['a.txt']);
+});
+
+it('combined restore includes index-only reserved files before touching ordinary bytes', async () => {
+  await seedBranchWithClaim();
+  const fs = syncMirror();
+  const setup = new Shell({ cwd: '/repo', env: ENV });
+  fs.mkdirSync('/repo/node_modules', { recursive: true });
+  fs.writeFileSync(`/repo/${CLAIM}`, new TextEncoder().encode('incoming'));
+  fs.writeFileSync('/repo/a.txt', new TextEncoder().encode('edit'));
+  expect((await setup.run(`git add -f a.txt ${CLAIM}`)).exitCode).toBe(0);
+  const before = fs.readFileBytesSync('/repo/.git/index').slice();
+  const { shell, calls } = rejectingShell();
+  const result = await shell.run('git restore -S -W -- .');
+  expect(result.stderr).toContain(CLAIM);
+  expect(calls).toEqual([['/repo/a.txt', `/repo/${CLAIM}`]]);
+  expect(fs.readFileBytesSync('/repo/.git/index')).toEqual(before);
+  expect(new TextDecoder().decode(fs.readFileBytesSync('/repo/a.txt'))).toBe('edit');
+});
+
+it.each(['file', 'link'])(
+  'combined restore plans an obstructing %s with its leaf',
+  async (kind) => {
+    const shell = new Shell({ cwd: '/repo', env: ENV });
+    const fs = syncMirror();
+    fs.mkdirSync('/repo/src', { recursive: true });
+    fs.mkdirSync('/repo/other', { recursive: true });
+    const encode = (s: string) => new TextEncoder().encode(s);
+    fs.writeFileSync('/repo/src/a', encode('base'));
+    fs.writeFileSync('/repo/other/a', encode('unrelated'));
+    for (const cmd of ['git init', 'git add src/a', 'git commit -m base'])
+      expect((await shell.run(cmd)).exitCode).toBe(0);
+    fs.writeFileSync('/repo/src/a', encode('staged'));
+    expect((await shell.run('git add src/a')).exitCode).toBe(0);
+    fs.rmSync('/repo/src', { recursive: true });
+    if (kind === 'file') fs.writeFileSync('/repo/src', encode('file'));
+    else fs.symlinkSync('other', '/repo/src');
+    const guarded = rejectingShell();
+    const result = await guarded.shell.run('git restore -S -W -- src/a');
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(guarded.calls).toEqual([['/repo/src', '/repo/src/a']]);
+    expect(fs.lstatSync('/repo/src').isDirectory).toBe(true);
+    expect(fs.readFileBytesSync('/repo/src/a')).toEqual(encode('base'));
+    expect(fs.readFileBytesSync('/repo/other/a')).toEqual(encode('unrelated'));
+    expect((await shell.run('git show :src/a')).stdout).toBe('base');
+  },
+);
+
+it('keeps a combined restore obstruction if the required blob is missing', async () => {
+  const shell = new Shell({ cwd: '/repo', env: ENV });
+  const fs = syncMirror();
+  fs.mkdirSync('/repo/src', { recursive: true });
+  fs.writeFileSync('/repo/src/a', new TextEncoder().encode('base'));
+  for (const cmd of ['git init', 'git add src/a', 'git commit -m base'])
+    expect((await shell.run(cmd)).exitCode).toBe(0);
+  const oid = await (await client()).hashBlob('base');
+  fs.rmSync(`/repo/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`, {});
+  fs.rmSync('/repo/src', { recursive: true });
+  fs.symlinkSync('other', '/repo/src');
+  const result = await rejectingShell().shell.run('git restore -S -W -- src/a');
+  expect(result.exitCode).not.toBe(0);
+  expect(fs.readlinkSync('/repo/src')).toBe('other');
+});
+
+it('preserves an empty directory when the blob replacing it is missing', async () => {
+  await seedBranchWithClaim();
+  const fs = syncMirror();
+  const oid = await (await client()).hashBlob('main\n');
+  fs.rmSync(`/repo/.git/objects/${oid.slice(0, 2)}/${oid.slice(2)}`, {});
+  fs.rmSync('/repo/a.txt', {});
+  fs.mkdirSync('/repo/a.txt', {});
+  const result = await rejectingShell().shell.run('git restore -S -W -- a.txt');
+  expect(result.exitCode).not.toBe(0);
+  expect(fs.lstatSync('/repo/a.txt').isDirectory).toBe(true);
 });

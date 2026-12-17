@@ -22,6 +22,22 @@ function recordingExecutor(): {
 }
 
 describe('Shell command resolution and discovery', () => {
+  it('completes live PATH files, including links, in the current directory', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({
+      '/proj/bin/cli': 'console.log(1)',
+      '/proj/nested/bin/tool': 'console.log(2)',
+    });
+    fileSystem.symlinkSync('./cli', '/proj/bin/tool');
+    const shell = new Shell({ cwd: '/proj', fileSystem, env: { PATH: 'bin:/missing:bin' } });
+    expect(shell.commandNames().filter((name) => name === 'tool')).toEqual(['tool']);
+    expect(shell.complete('too', 3)?.items).toEqual([{ value: 'tool ', display: 'tool' }]);
+    fileSystem.rmSync('/proj/bin/cli', {});
+    expect(shell.complete('too', 3)?.items).toEqual([]);
+    expect((await shell.run('cd nested')).exitCode).toBe(0);
+    expect(shell.complete('too', 3)?.items).toEqual([{ value: 'tool ', display: 'tool' }]);
+  });
+
   it('runs an explicit relative VFS file as a normalized Node entry', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({

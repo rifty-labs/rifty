@@ -19,7 +19,7 @@ import {
   type TransformHelperNames,
   planEsmDeclarations,
 } from './esm-declaration-plan.ts';
-import { applyEdits } from './esm-edits.ts';
+import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectImportReferenceRewrites } from './esm-import-references.ts';
 import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
 
@@ -81,11 +81,16 @@ function createHelperNames(names: SourceHelperNames): TransformHelperNames {
   };
 }
 
+type TransformEsmOnParsed = (
+  program: Program,
+  helperNames: SourceHelperNames,
+) => readonly EsmEdit[];
+
 function planWithHelperNames(
   program: Program,
   source: string,
+  helperNames: SourceHelperNames,
 ): { readonly helpers: TransformHelperNames; readonly declarationPlan: EsmDeclarationPlan } {
-  const helperNames = createSourceHelperNames(source);
   const helpers = createHelperNames(helperNames);
   const declarationPlan = planEsmDeclarations(program, source, helpers, (base) =>
     helperNames.unique(base),
@@ -101,6 +106,7 @@ export function transformEsm(
   source: string,
   id: string,
   markTopLevelAwaits = true,
+  onParsed?: TransformEsmOnParsed,
 ): TransformResult {
   let program: Program;
   try {
@@ -122,7 +128,9 @@ export function transformEsm(
     );
   }
 
-  const { helpers, declarationPlan } = planWithHelperNames(program, source);
+  const helperNames = createSourceHelperNames(source);
+  const extraEdits = onParsed?.(program, helperNames) ?? [];
+  const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
   const references = collectImportReferenceRewrites(
     program,
     source,
@@ -133,8 +141,8 @@ export function transformEsm(
     declarationPlan.hasTopLevelAwait && markTopLevelAwaits
       ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
       : [];
-  // Rank: at an equal range the declaration plan's wrap is outermost.
-  const applied = applyEdits(source, [declarationPlan.edits, references, awaitSites]);
+  // At an equal range the declaration plan's wrap is outermost, then guard wraps.
+  const applied = applyEdits(source, [declarationPlan.edits, extraEdits, references, awaitSites]);
   const body = `${helpers.rebuildExports}();\n${applied.body}`;
   return {
     body,

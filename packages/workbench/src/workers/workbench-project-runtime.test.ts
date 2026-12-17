@@ -654,6 +654,7 @@ async function harness(
   reservationEvidence?: {
     readonly events: string[];
     readonly paths?: string[];
+    readonly onQueued?: () => void;
     runtimeBindings?: unknown;
   },
   packageAcquisition?: {
@@ -714,7 +715,9 @@ async function harness(
           ...packageState,
           reserveChildAdmission: async (root) => {
             reservationEvidence.paths?.push(root);
-            const reservation = await packageState.reserveChildAdmission(root);
+            const pending = packageState.reserveChildAdmission(root);
+            reservationEvidence.onQueued?.();
+            const reservation = await pending;
             reservationEvidence.runtimeBindings = reservation.snapshot.runtimeBindings;
             return Object.freeze({
               ...reservation,
@@ -2337,6 +2340,48 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
 });
 
 describe('Workbench project runtime', () => {
+  it.each([
+    ['vite --port 5173', packageConfig],
+    ['npm run dev', nodeServerPackageConfig],
+  ] as const)(
+    'stopping %s at child admission releases the slot without starting a Worker',
+    async (line, config) => {
+      const workers = installRealKernelWorkerBoundary();
+      const queued = deferred<void>();
+      const h = await harness(undefined, config, undefined, undefined, {
+        events: [],
+        onQueued: () => queued.resolve(),
+      });
+      const sid = 'queued';
+      const rid = 'stopped';
+      h.runtime.handlePtyFrame({ type: 'pty:open', sid });
+      const running = h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid,
+        rid,
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      await queued.promise;
+      h.runtime.handlePtyFrame({ type: 'pty:signal', sid, rid, signal: 'SIGINT' });
+      await running;
+      expect(workers).toHaveLength(0);
+      expect(h.frames).toContainEqual(
+        expect.objectContaining({
+          type: 'pty:exit',
+          rid,
+          code: 130,
+          exit: { code: null, signal: 'SIGTERM' },
+        }),
+      );
+      const next = await h.packageState.reserveChildAdmission(ROOT);
+      next.commit();
+      await h.runtime.close();
+    },
+  );
+
   it('uses project-rooted Shells and actor-minted preview provenance despite forged guest env', async () => {
     const worker = boundaryWorker();
     const reservationEvidence: {
