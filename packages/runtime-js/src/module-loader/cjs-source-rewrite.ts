@@ -134,7 +134,7 @@ export function applyEdits(source: string, edits: readonly Edit[]): string {
 
 // Both compilers close over the child's own aliases outside the guest body.
 export const CHILD_GLOBALS =
-  '{process,globalThis,global,CompressionStream,DecompressionStream,structuredClone,MessageChannel}';
+  '{process,globalThis,global,performance,Performance,PerformanceEntry,PerformanceMark,PerformanceMeasure,PerformanceObserver,PerformanceObserverEntryList,PerformanceResourceTiming,CompressionStream,DecompressionStream,structuredClone,MessageChannel}';
 
 export function cjsHelperNames(source: string, child: boolean): [string, string, string, string] {
   const names = createSourceHelperNames(source);
