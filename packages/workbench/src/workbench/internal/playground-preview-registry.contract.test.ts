@@ -532,4 +532,25 @@ describe('browser Playground preview registry contract', () => {
     h.proofs[2]?.resolve();
     await settling;
   });
+
+  it('observable-order fault: a proof that succeeds as its route is torn down proves nothing', async () => {
+    const h = harness({ deferredProof: true });
+    h.publishRaw(Object.freeze([entry(4100)]));
+    await vi.waitFor(() => expect(h.proofs).toHaveLength(1));
+    h.requestSnapshot.mockImplementationOnce(() => {
+      throw new Error('owner port closed');
+    });
+    h.proofs[0]?.resolve();
+    await expect(h.authority.recover()).rejects.toThrow('owner port closed');
+    expect(h.events).toContain('unmount:4100:scope-4100');
+
+    let closed = false;
+    const closing = h.authority.close().then(() => {
+      closed = true;
+    });
+    await vi.waitFor(() => expect(closed || h.proofs.length === 2).toBe(true));
+    expect(closed).toBe(false);
+    h.proofs[1]?.resolve();
+    await closing;
+  });
 });

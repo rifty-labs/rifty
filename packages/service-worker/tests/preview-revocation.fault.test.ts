@@ -4,12 +4,7 @@
  * so a row holds one frame and closes the port between two steps.
  */
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
-import {
-  type PreviewBridgeOptions,
-  type PreviewHandler,
-  createPreviewInterceptor,
-  setupPreviewBridge,
-} from '../src/preview-bridge.ts';
+import type { PreviewBridgeOptions, PreviewHandler } from '../src/preview-bridge.ts';
 
 type Listener = (event: unknown) => void;
 
@@ -51,7 +46,14 @@ function hop(deliver: (data: unknown, ports: readonly MessagePort[]) => void) {
   };
 }
 
-function harness() {
+/** Each page load evaluates its own copy of the package. */
+function loadPackage(): Promise<typeof import('../src/preview-bridge.ts')> {
+  vi.resetModules();
+  return import('../src/preview-bridge.ts');
+}
+
+async function harness() {
+  const { createPreviewInterceptor, setupPreviewBridge } = await loadPackage();
   const page = listeners();
   const worker = listeners();
   const toPage = hop((data, ports) => page.emit('message', { data, ports }));
@@ -121,7 +123,7 @@ async function outcome(response: Promise<Response>): Promise<string> {
 
 describe('[fault: observable-order] preview request against a closing server', () => {
   it('answers a request that overtakes the goodbye of its port', async () => {
-    const h = harness();
+    const h = await harness();
     const tearDown = h.mount(answers('live'), { ports: [5173] });
     expect(await outcome(h.fetch(5173))).toBe('200 live');
 
@@ -134,7 +136,7 @@ describe('[fault: observable-order] preview request against a closing server', (
   });
 
   it('answers a request already on its way to the page when the port closes', async () => {
-    const h = harness();
+    const h = await harness();
     const tearDown = h.mount(answers('live'), { ports: [5173] });
     h.toPage.hold();
     const response = h.fetch(5173);
@@ -146,7 +148,7 @@ describe('[fault: observable-order] preview request against a closing server', (
   });
 
   it('answers a request with a body when the port closes while the body is read', async () => {
-    const h = harness();
+    const h = await harness();
     const tearDown = h.mount(answers('live'), { ports: [5173] });
     let bodyRead = (): void => {};
     const body = new ReadableStream<Uint8Array>({
@@ -167,7 +169,7 @@ describe('[fault: observable-order] preview request against a closing server', (
   });
 
   it('hands the overtaking request to the bridge that took the port over', async () => {
-    const h = harness();
+    const h = await harness();
     const tearDown = h.mount(answers('old'), { ports: [5173] });
     h.toPage.hold();
     const response = h.fetch(5173);
@@ -180,7 +182,7 @@ describe('[fault: observable-order] preview request against a closing server', (
   });
 
   it('leaves the request to a live bridge that serves every port', async () => {
-    const h = harness();
+    const h = await harness();
     h.mount(answers('every port'), {});
     const tearDown = h.mount(answers('old'), { ports: [5173] });
     h.toPage.hold();
@@ -192,8 +194,29 @@ describe('[fault: observable-order] preview request against a closing server', (
     expect(await outcome(response)).toBe('200 every port');
   });
 
+  it('answers for a torn-down bridge that served every port', async () => {
+    const h = await harness();
+    const tearDown = h.mount(answers('every port'), {});
+    h.toPage.hold();
+    const response = h.fetch(5173);
+    await vi.waitFor(() => expect(h.toPage.queue).toHaveLength(1));
+    tearDown();
+    h.toPage.release();
+
+    expect(await outcome(response)).toBe('503 No client to serve preview port 5173');
+  });
+
+  it('leaves a port it never served to another copy of the package on the page', async () => {
+    const h = await harness();
+    h.mount(answers('old'), { ports: [5173] })();
+    const otherCopy = await loadPackage();
+    onTestFinished(otherCopy.setupPreviewBridge(answers('other copy'), { ports: [3000] }));
+
+    expect(await outcome(h.fetch(3000))).toBe('200 other copy');
+  });
+
   it('answers a request that waited for readiness and got another port', async () => {
-    const h = harness();
+    const h = await harness();
     const response = h.fetch(9999);
     await new Promise((resolve) => setTimeout(resolve));
     h.mount(answers('other'), { ports: [3000] });
