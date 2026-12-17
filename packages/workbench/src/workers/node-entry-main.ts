@@ -54,7 +54,7 @@ import {
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
-import { installNodeEntryRemoteFs } from './node-entry-remote-fs.ts';
+import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
 import { runNodeProgramLifecycle } from './node-program-lifecycle.ts';
 import {
@@ -100,6 +100,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // ADR-0150: a supervised child that reads the owner fs over sync-RPC makes the
   // owner store this realm's sync mirror — both the module loader AND node:fs read it.
+  let twins: { twinSubstitution?: NonNullable<ReturnType<typeof nodeEntryTwins>> } = {};
   if (launch.remoteFs) {
     const syncApi = readKernelSyncApi();
     if (syncApi === null) {
@@ -116,6 +117,10 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // the upstream-authoritative mirror so a nested Worker can load its entry/fs
     // without double-applying remoteFsRoot. execSync's local ENOENT preflight
     // receives project-logical paths, so only its resolver uses the scoped mirror.
+    const twinSubstitution = nodeEntryTwins(syncApi.call);
+    if (twinSubstitution) twins = { twinSubstitution };
+    for (const method of ['twin.catalogue', 'twin.ensure'])
+      getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
       getVfs: () => syncMirror(),
@@ -162,6 +167,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   const runEntry = (): Promise<void> =>
     launch.kind === 'eval'
       ? runNodeEntry({
+          ...twins,
           kind: 'eval',
           vfs: syncMirror(),
           cwd: proc.cwd(),
@@ -170,6 +176,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
           explicitCommonJs: launch.execArgv[0] === '--input-type=commonjs',
         })
       : runNodeEntry({
+          ...twins,
           vfs: syncMirror(),
           entryPath: requiredEntryPath(entryPath),
           cwd: proc.cwd(),

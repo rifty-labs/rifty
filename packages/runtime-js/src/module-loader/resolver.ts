@@ -897,16 +897,18 @@ function readResolved(
   const scope = findPackageScope(vfs, pkgCache, filePath);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
-  while (
-    twinHook &&
-    owner &&
-    owner.dir !== '/' &&
-    owner.pkg.name === undefined &&
-    (owner.pkg.type === 'module' || owner.pkg.type === 'commonjs')
-  ) {
+  let target: string | undefined;
+  while (!redirected && owner && twinHook?.matches(filePath, owner.pkg.name)) {
+    if (
+      owner.dir === '/' ||
+      owner.pkg.name !== undefined ||
+      (owner.pkg.type !== 'module' && owner.pkg.type !== 'commonjs')
+    ) {
+      target = twinHook.redirect(filePath, owner, bytes);
+      break;
+    }
     owner = findPackageScope(vfs, pkgCache, owner.dir);
   }
-  const target = redirected ? undefined : twinHook?.redirect(filePath, owner);
   if (target !== undefined) return readResolved(vfs, pkgCache, target, twinHook, true);
   // CJS keeps a BOM (so `\uFEFF#!` is a SyntaxError). JSON and ESM strip it.
   const kept = utf8KeepingBom.decode(bytes);

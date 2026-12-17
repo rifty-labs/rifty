@@ -177,3 +177,12 @@ describe('extractPackageTarGz — modes as npm leaves them', () => {
     );
   });
 });
+
+it('bounds the expanded package even when gzip fits the byte limit', async () => {
+  const content = new Uint8Array(8192);
+  const bytes = await gzip(
+    concat(buildHeader('package/index.js', content.length), content, trailer),
+  );
+  expect(bytes.length).toBeLessThan(1024);
+  await expect(extractPackageTarGz(bytes, 1024)).rejects.toThrow(/expanded package/);
+});
