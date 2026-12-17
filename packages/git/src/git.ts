@@ -28,10 +28,10 @@ import {
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
 import { worktreeLinksAsLeaves } from './fs-adapter.ts';
+import { stashChanges } from './git-stash.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
-import { stashChanges } from './stash.ts';
 import { isGitStatusMatrixCode, statusSkips } from './status.ts';
 import type {
   CheckoutInput,
