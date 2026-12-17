@@ -21,7 +21,7 @@
  */
 import { builtinShadowSubstitutionCatalog } from './internal/codec.ts';
 
-import { ROLLUP_NATIVE_SHIM } from './twins/browser.ts';
+import { ROLLUP_NATIVE_SHIM } from './rollup-shim.ts';
 
 export interface OverrideMap {
   /** Map from package name (or `parent>child`) to replacement target. */

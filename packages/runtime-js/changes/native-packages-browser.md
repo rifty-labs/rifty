@@ -1,1 +1,1 @@
-- Allow a load-time redirect rule to preserve an existing installer shim by exact source.
+- Defer the twin catalogue until a matching entry and preserve existing installer shims by exact source.

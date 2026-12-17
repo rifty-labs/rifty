@@ -1,15 +1,7 @@
 import { TWIN_CATALOGUE } from './catalogue.ts';
 import type { TwinCatalogueEntry } from './schema.ts';
 
-export const ROLLUP_NATIVE_SHIM = `// rifty: rollup native bindings shim — real WASM parser (shadow registry, install-time)
-const native = require('@rollup/wasm-node/dist/native.js');
-
-exports.parse = native.parse;
-exports.parseAsync = native.parseAsync;
-exports.xxhashBase64Url = native.xxhashBase64Url;
-exports.xxhashBase36 = native.xxhashBase36;
-exports.xxhashBase16 = native.xxhashBase16;
-`;
+import { ROLLUP_NATIVE_SHIM } from '../rollup-shim.ts';
 
 // The installed companion already supplies the exact binding. Preserve offline installs.
 export const BROWSER_TWINS = Object.freeze(

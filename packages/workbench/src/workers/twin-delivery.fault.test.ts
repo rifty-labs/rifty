@@ -1,10 +1,25 @@
 import { readFileSync } from 'node:fs';
-import { computeIntegrity, extractPackageTarGz } from '@riftydev/npm-client';
+import { computeIntegrity } from '@riftydev/npm-client';
+import { loadTwinDelivery } from '@riftydev/npm-client/internal';
+import { matchesBrowserTwin } from '@riftydev/shadow-registry/runtime';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
+import { twinRegistry } from '../glue/registry-fetch.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
-import { createTwinDelivery } from './twin-delivery.ts';
+
+const { BROWSER_TWINS, createTwinDelivery } = await loadTwinDelivery();
+
+it('admits every browser redirect through aliases and type markers', () => {
+  for (const rule of BROWSER_TWINS) {
+    for (const subpath of Object.keys(rule.redirects)) {
+      const path = `/project/node_modules/alias/${subpath}`;
+      expect(matchesBrowserTwin(path, rule.packageName)).toBe(true);
+      expect(matchesBrowserTwin(path, undefined)).toBe(true);
+      expect(matchesBrowserTwin(path, 'unrelated')).toBe(false);
+    }
+  }
+});
 
 const bytes = new Uint8Array(
   readFileSync(
@@ -19,7 +34,7 @@ const version = '4.70.1';
 const origin = 'https://registry.test';
 const base = 'https://proxy.test/npm';
 const request = { name, version };
-const root = '/projects/app/tree';
+const root = '/projects/app/guest/twins';
 const tarball = `${origin}/@rollup/wasm-node/-/wasm-node-4.70.1.tgz`;
 function registry(urlInMetadata = tarball) {
   const fs = new MemoryFsSync();
@@ -49,7 +64,12 @@ function registry(urlInMetadata = tarball) {
     });
   };
   const open = (flush = async () => {}, route = base) =>
-    createTwinDelivery({ fs, flush, base: route, origin, fetcher });
+    createTwinDelivery({
+      fs,
+      flush,
+      registry: twinRegistry(origin, route, fetcher),
+      registryKey: JSON.stringify([origin, route]),
+    });
   return {
     fs,
     open,
@@ -86,11 +106,10 @@ it('refuses invalid RPC input and corrupt tarballs before publication', async ()
   expect(fs.existsSync('/projects')).toBe(false);
 });
 
-it('refuses other origins before fetching a tarball and bounds expansion', async () => {
+it('refuses other origins before fetching a tarball', async () => {
   const { open, hits } = registry('https://other.test/file.tgz');
   await expect(open()(root, request)).rejects.toThrow(/registry URL/);
   expect(hits).toHaveLength(1);
-  await expect(extractPackageTarGz(bytes, 1024)).rejects.toThrow(/expanded package/);
 });
 it('requires a successful flush before releasing the root, even after a failed attempt', async () => {
   const { open, hits, disconnect } = registry();
@@ -114,8 +133,8 @@ it('ignores a torn tree and refuses mutations through links at public root /', a
   fs.rmSync(marker, {});
   expect(await open()(root, request)).toBe(path);
   expect(hits).toHaveLength(4);
-  fs.mkdirSync(root, { recursive: true });
-  const store = new ProjectTerminalFsSync(fs, createGuestLayout('/', root));
+  fs.mkdirSync('/projects/app/tree', { recursive: true });
+  const store = new ProjectTerminalFsSync(fs, createGuestLayout('/', '/projects/app/tree'));
   const view = linkView(store);
   const guest = '/.rifty/twins/rollup/node_modules/@rollup/wasm-node';
   store.mountTwin(guest, path);

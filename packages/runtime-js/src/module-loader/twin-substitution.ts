@@ -25,6 +25,8 @@ export interface TwinRedirectEvent {
 }
 
 export interface TwinSubstitutionOptions {
+  /** Synchronous prefilter before type-marker traversal or lazy catalogue access. */
+  readonly matches?: (path: string, name: string | undefined) => boolean;
   readonly catalogue: readonly TwinRedirectRule[];
   readonly ensureTwin: EnsureTwinFn;
   readonly onRedirect?: (event: TwinRedirectEvent) => void;
@@ -36,6 +38,7 @@ interface PackageScope {
 }
 
 export interface TwinSubstitutionHook {
+  matches(path: string, name: string | undefined): boolean;
   redirect(realPath: string, owner: PackageScope | null, bytes: Uint8Array): string | undefined;
   owns(scope: PackageScope): boolean;
   clearCaches(): void;
@@ -59,10 +62,11 @@ export function createTwinSubstitutionHook(
   vfs: FsSync,
   options: TwinSubstitutionOptions,
 ): TwinSubstitutionHook {
-  const rules = new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
+  let rules: Map<string, TwinRedirectRule> | undefined;
   const roots = new Map<string, { root: string; realRoot: string }>();
 
   return {
+    matches: options.matches ?? (() => true),
     clearCaches: () => roots.clear(),
     owns({ dir, pkg }) {
       return roots.get(`${pkg.name}@${pkg.version}`)?.realRoot === dir;
@@ -71,6 +75,7 @@ export function createTwinSubstitutionHook(
       // The resolver already found the real file's scope, including links and npm aliases.
       if (!owner || typeof owner.pkg.name !== 'string') return;
       const packageName = owner.pkg.name;
+      rules ??= new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
       const rule = rules.get(packageName);
       if (!rule) return;
       const subpath = realPath.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);

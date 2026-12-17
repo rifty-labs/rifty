@@ -6,6 +6,7 @@ import {
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { getKernelDispatcher } from '@riftydev/kernel';
+import { type TwinDelivery, loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { syncMirror } from '@riftydev/vfs';
 import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import {
@@ -16,7 +17,7 @@ import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
-import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
+import { createProxiedRegistryClient, twinRegistry } from '../glue/registry-fetch.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
@@ -37,7 +38,11 @@ import {
   type ProjectMaterializer,
   createProjectMaterializer,
 } from '../workbench/project-materialization.ts';
-import { DEFAULT_PUBLIC_PROJECT_ROOT, createGuestLayout } from './guest-layout.ts';
+import {
+  DEFAULT_PUBLIC_PROJECT_ROOT,
+  createGuestLayout,
+  guestPrivateRoot,
+} from './guest-layout.ts';
 import { installNodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import { createOwnerExecSyncRunner } from './owner-child-node-executor.ts';
 import { resolveOwnerGitCommitIdentity } from './owner-git-commit-identity.ts';
@@ -56,7 +61,6 @@ import {
 } from './playground-project-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
-import { createTwinDelivery } from './twin-delivery.ts';
 import { createWorkbenchOwnerChildVfsMutationGuard } from './workbench-owner-child-vfs.ts';
 import {
   type WorkbenchOwnerProjectRuntime,
@@ -438,18 +442,23 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
-  const deliverTwin =
-    acquisition.mode === 'registry' && acquisition.registryOrigin
-      ? createTwinDelivery({
-          fs: authority,
-          flush: async () => assertCleanDurability(await authority.flush()),
-          base: acquisition.registryUrl,
-          origin: acquisition.registryOrigin,
-        })
-      : undefined;
-  getKernelDispatcher().register('twin.ensure', (request) => {
-    if (!deliverTwin) throw Error('no connected HTTP registry');
-    return deliverTwin(requireActiveProjectRoot(), request);
+  let deliverTwin: TwinDelivery | undefined;
+  getKernelDispatcher().register(
+    'twin.catalogue',
+    async () => (await loadTwinDelivery()).BROWSER_TWINS,
+  );
+  getKernelDispatcher().register('twin.ensure', async (request) => {
+    if (acquisition.mode !== 'registry' || !acquisition.registryOrigin)
+      throw Error('no connected HTTP registry');
+    const root = requireActiveProjectRoot();
+    const { createTwinDelivery } = await loadTwinDelivery();
+    deliverTwin ??= createTwinDelivery({
+      fs: authority,
+      flush: async () => assertCleanDurability(await authority.flush()),
+      registry: twinRegistry(acquisition.registryOrigin, acquisition.registryUrl),
+      registryKey: JSON.stringify([acquisition.registryOrigin, acquisition.registryUrl]),
+    });
+    return deliverTwin(`${guestPrivateRoot(root)}/twins`, request);
   });
   installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
     packageState.reserveChildAdmission(root),

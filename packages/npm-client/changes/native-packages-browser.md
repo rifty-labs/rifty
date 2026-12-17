@@ -1,1 +1,1 @@
-- Expose mode-preserving package extraction with an optional cap on expanded bytes.
+- Acquire and verify exact-version Wasm twins on demand, with bounded extraction and a private cache.

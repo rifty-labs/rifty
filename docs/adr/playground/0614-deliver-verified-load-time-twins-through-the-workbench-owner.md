@@ -12,8 +12,10 @@ redirect refusal and byte limits.
 
 ## Decision
 
-COI Node Workers block on the existing sync RPC. Only an exact catalogue
-hit asks the async owner for a root. Nested Workers relay the same request.
+COI Node Workers filter resolved paths and package names in memory. On
+first match the Worker reads the catalogue over sync RPC. The async owner
+loads npm-client's delivery module at that point. Only an exact catalogue
+hit requests a root. Nested Workers relay both calls.
 The owner validates the rule and registry scope, verifies SHA-512 against
 the exact twin's metadata, extracts into private storage and records file
 digests last. Only a checked flush releases a read-only mount to the caller.

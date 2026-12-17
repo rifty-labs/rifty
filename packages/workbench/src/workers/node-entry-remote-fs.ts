@@ -6,7 +6,7 @@ import {
   installRemoteSyncFs,
 } from '@riftydev/runtime-js';
 import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
-import { BROWSER_TWINS } from '@riftydev/shadow-registry/twins';
+import { matchesBrowserTwin } from '@riftydev/shadow-registry/runtime';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { createGuestLayout } from './guest-layout.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
@@ -28,8 +28,13 @@ export function installNodeEntryRemoteFs(
 export function nodeEntryTwins(call: SyncCall): TwinSubstitutionOptions | undefined {
   const view = syncStore();
   if (!(view instanceof ProjectTerminalFsSync)) return;
+  let rules: TwinSubstitutionOptions['catalogue'] | undefined;
+  function catalogue() {
+    rules ??= call('twin.catalogue', {}) as TwinSubstitutionOptions['catalogue'];
+    return rules;
+  }
   const ensureTwin = (name: string, version: string) => {
-    const rule = BROWSER_TWINS.find((entry) => entry.twin.packageName === name);
+    const rule = catalogue().find((entry) => entry.twin.packageName === name);
     if (!rule) throw Error('unknown twin');
     try {
       const owner = call('twin.ensure', { name, version });
@@ -44,5 +49,11 @@ export function nodeEntryTwins(call: SyncCall): TwinSubstitutionOptions | undefi
       );
     }
   };
-  return { catalogue: BROWSER_TWINS, ensureTwin };
+  return {
+    matches: matchesBrowserTwin,
+    get catalogue() {
+      return catalogue();
+    },
+    ensureTwin,
+  };
 }

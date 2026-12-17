@@ -1,23 +1,18 @@
-import { fetchHost } from '@riftydev/io';
-import {
-  type Fetcher,
-  RegistryClient,
-  computeIntegrity,
-  extractPackageTarGz,
-  matchesRange,
-} from '@riftydev/npm-client';
 import { BROWSER_TWINS } from '@riftydev/shadow-registry/twins';
 import { type FsSync, dirname } from '@riftydev/vfs';
-import { guestPrivateRoot } from './guest-layout.ts';
+import type { RegistryClient } from './registry.ts';
+import { matchesRange } from './semver.ts';
+import { computeIntegrity } from './tarball-cache.ts';
+import { extractPackageTarGz } from './unpacker.ts';
 
+export { BROWSER_TWINS };
 type TwinCatalogueEntry = (typeof BROWSER_TWINS)[number];
 
 interface Delivery {
   readonly fs: FsSync;
   readonly flush: () => Promise<void>;
-  readonly base: string;
-  readonly origin: string;
-  readonly fetcher?: Fetcher;
+  readonly registry: RegistryClient;
+  readonly registryKey: string;
 }
 
 const encode = new TextEncoder();
@@ -86,40 +81,8 @@ async function verified(fs: FsSync, dir: string, rule: TwinCatalogueEntry, versi
   }
 }
 
-// The deployment supplies both the public registry and the only allowed transport.
-// Do not follow dist.tarball to an unrelated origin or send browser credentials.
-async function fetchPackage(options: Delivery, rule: TwinCatalogueEntry, version: string) {
-  const { origin, base, fetcher = fetchHost } = options;
+async function fetchPackage({ registry }: Delivery, rule: TwinCatalogueEntry, version: string) {
   const name = rule.twin.packageName;
-  const registry = new RegistryClient({
-    baseUrl: origin,
-    maxRetries: 0,
-    fetch: (url, init) => {
-      const target = new URL(url);
-      if (target.origin !== origin || target.username || target.password || target.hash)
-        throw Error('invalid twin registry URL');
-      const proxy = new URL(base);
-      proxy.pathname = proxy.pathname.replace(/\/$/, '') + target.pathname;
-      proxy.search = target.search;
-      return fetcher(proxy.href, {
-        ...init,
-        credentials: 'omit',
-        redirect: 'error',
-        referrerPolicy: 'no-referrer',
-        headers: {
-          accept: target.pathname.endsWith('.tgz')
-            ? 'application/octet-stream'
-            : 'application/vnd.npm.install-v1+json',
-        },
-      }).then((response) => {
-        if (response.status === 404) {
-          void response.body?.cancel().catch(() => {});
-          throw Error('missing-twin');
-        }
-        return response;
-      });
-    },
-  });
   const signal = AbortSignal.timeout(30_000);
   const metadata = await registry.getPackument(name, { signal });
   const item = metadata.versions[version];
@@ -139,16 +102,15 @@ async function fetchPackage(options: Delivery, rule: TwinCatalogueEntry, version
   return { ...tree, record: await receipt(tree.files, integrity) };
 }
 
-export function createTwinDelivery(options: Delivery) {
+export type TwinDelivery = (cacheRoot: string, input: unknown) => Promise<string>;
+
+export function createTwinDelivery(options: Delivery): TwinDelivery {
   const { fs, flush } = options;
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
-  async function provide(project: string, rule: TwinCatalogueEntry, version: string) {
-    const scope = await computeIntegrity(
-      encode.encode(JSON.stringify([options.origin, options.base])),
-      'sha256',
-    );
-    const dir = `${guestPrivateRoot(project)}/twins/${scope.replaceAll('/', '_')}/${rule.twin.packageName.replace('/', '+')}@${version}`;
+  async function provide(cacheRoot: string, rule: TwinCatalogueEntry, version: string) {
+    const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
+    const dir = `${cacheRoot}/${scope.replaceAll('/', '_')}/${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
     if (await verified(fs, dir, rule, version)) {
       await flush();
@@ -166,7 +128,7 @@ export function createTwinDelivery(options: Delivery) {
     await flush();
     return root;
   }
-  return async (project: string, input: unknown) => {
+  return async (cacheRoot: string, input: unknown) => {
     if (!input || typeof input !== 'object') throw Error('invalid twin request');
     const { name, version } = input as Record<string, unknown>;
     const rule = BROWSER_TWINS.find((candidate) => candidate.twin.packageName === name);
@@ -178,10 +140,10 @@ export function createTwinDelivery(options: Delivery) {
       !matchesRange(version, rule.admittedRange)
     )
       throw Error('invalid twin request');
-    const key = JSON.stringify([project, name, version]);
+    const key = JSON.stringify([cacheRoot, name, version]);
     let pending = roots.get(key);
     if (!pending) {
-      pending = provide(project, rule, version).catch((error) => {
+      pending = provide(cacheRoot, rule, version).catch((error) => {
         roots.delete(key);
         throw error;
       });

@@ -119,9 +119,8 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // receives project-logical paths, so only its resolver uses the scoped mirror.
     const twinSubstitution = nodeEntryTwins(syncApi.call);
     if (twinSubstitution) twins = { twinSubstitution };
-    getKernelDispatcher().register('twin.ensure', (request) =>
-      syncApi.call('twin.ensure', request),
-    );
+    for (const method of ['twin.catalogue', 'twin.ensure'])
+      getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
       getVfs: () => syncMirror(),

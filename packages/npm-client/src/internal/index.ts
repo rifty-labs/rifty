@@ -10,3 +10,7 @@ export {
   readDepSnapshotTar,
   validateDepSnapshotEntries,
 } from '../dep-snapshot-envelope.ts';
+
+export type { TwinDelivery } from '../twin-delivery.ts';
+// Keep registry acquisition and the full rule table off the Workbench startup graph.
+export const loadTwinDelivery = () => import('../twin-delivery.ts');
