@@ -1135,6 +1135,29 @@ describe('real kernel worker twin entry points', () => {
     50000,
   );
 
+  it.each(['0.28.2', '0.29.0', '1.28.2', '0.28.2-rc.1'])(
+    'leaves an edited launcher or out-of-range installer to upstream (%s)',
+    async (version) => {
+      const vfs = new MemoryFsSync();
+      const root = '/project/node_modules/esbuild';
+      mountTarball(vfs, 'esbuild@0.28.2', root);
+      const read = (path: string) => new TextDecoder().decode(vfs.readFileBytesSync(path));
+      const bin = `${root}/bin/esbuild`;
+      const manifest = `${root}/package.json`;
+      writeText(vfs, manifest, JSON.stringify({ ...JSON.parse(read(manifest)), version }));
+      writeText(
+        vfs,
+        bin,
+        version === '0.28.2' ? 'console.log("0.28.2")' : read(bin).replaceAll('0.28.2', version),
+      );
+      const result = await host.run(vfs, `${root}/install.js`);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('Unsupported platform: rifty wasm32 LE');
+      expect(result.stderr).not.toContain('esbuild-wasm');
+    },
+    30000,
+  );
+
   it('esbuild postinstall reports a missing twin and a mismatched real Wasm program', async () => {
     const vfs = new MemoryFsSync();
     const root = '/project/node_modules/esbuild';

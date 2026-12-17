@@ -11,15 +11,6 @@ const installers = [
   '612294e278914443bdcf81cb17f54afec34dbdd2ebd999a6ee187912320cc315',
 ];
 
-function generation(version: string) {
-  const [, minor = -1, patch = -1] = version.split('.').map(Number);
-  if (minor === 21) return 0;
-  if (minor < 24 || (minor === 24 && patch === 0)) return 1;
-  if (minor < 25 || (minor === 25 && patch < 6)) return 2;
-  if (minor < 28) return 3;
-  return minor === 28 && patch === 0 ? 4 : 5;
-}
-
 // Preserve installed companions and custom launchers. The upstream launcher embeds its version.
 const launchers = [
   'c799a6bc2bf7d18b343b862b7f3f55e65353f54438c1f8207bc2d5081d70fda0',
@@ -28,25 +19,81 @@ const launchers = [
   '5d8cacf10b726ede5dc6ed9b4eef8ab46476750cbce929473db04b55eaca2262',
 ];
 
-export function esbuildLauncher(bytes: Uint8Array, version: string) {
-  if (!version) return false;
+// First release of each source combination: minor, patch, installer, normalized lib/main.js.
+const releases = [
+  [21, 5, 0, 'f1be81c5a020359b15fd43166332b139d8b469c34391bb75021c12964a0d5f97'],
+  [22, 0, 1, '67573398c098ad6524ac1cf71c52c969f383c7407dbae91b9321f6d4f7b29140'],
+  [23, 1, 1, '850a1435fad51405c3514ca00e0b456544e4742ea402a1cadd0940cf981bcb12'],
+  [24, 1, 2, '4893748a16e027e58939d1f2cda1092e0b3df637c763b04c7a0452d64cb2c5eb'],
+  [25, 0, 2, '34b7d4bb22384521d90b962a038bdc5c866b9d7c3660738784e99c7ae4d254ce'],
+  [25, 2, 2, '02fbb2e7c73f38efa89a76c7a32fd1eea28f21a64a511a8ba5b24cb98beb5266'],
+  [25, 4, 2, '51c382246ac2bb12be514b4275c56bc71d26c10c9289ae44cdbf4e2a983a155a'],
+  [25, 6, 3, '16daa1753df7e49bf94eac6ba80a9a7adc22b5abed835c710c1f097924a0b441'],
+  [25, 7, 3, '3d83ab261e6672339b801107f3e7bda24ff50205ccbd5ef3377236a1a4ae120a'],
+  [27, 4, 3, '38b4c85831875d9b1e906434b8edc833ae9dbfcec4ea520d129ef477900e28e0'],
+  [27, 5, 3, 'f37af80a2321e01844fd256550821d26d17f9229b976082d55e7945b515d2eef'],
+  [28, 0, 4, 'f37af80a2321e01844fd256550821d26d17f9229b976082d55e7945b515d2eef'],
+  [28, 1, 5, 'f37af80a2321e01844fd256550821d26d17f9229b976082d55e7945b515d2eef'],
+  [28, 2, 5, '9fa961b011910ab36d6e47da7f146de9e7b62d29820ee4530c61dd5bd1711040'],
+] as const;
+
+function release(version: string) {
+  const match = /^0\.(2[1-8])\.(0|[1-9]\d*)$/.exec(version);
+  if (!match) return;
+  const minor = Number(match[1]);
+  const patch = Number(match[2]);
+  return releases.findLast(([m, p]) => minor > m || (minor === m && patch >= p));
+}
+
+export function esbuildEntry(path: string, bytes: Uint8Array, version: string) {
+  if (!version || (path !== 'lib/main.js' && path !== 'bin/esbuild')) return false;
   const source = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes);
-  return (
-    shadowSha256(source.replaceAll(version, '@version')) ===
-    launchers[Math.min(generation(version), 3)]
-  );
+  if (source.includes('@version')) return false;
+  const digest = shadowSha256(source.replaceAll(version, '@version'));
+  const row = release(version);
+  // Known sources outside the interval still get the catalogue's range diagnostic.
+  if (!row)
+    return path === 'lib/main.js'
+      ? releases.some((r) => r[3] === digest)
+      : launchers.includes(digest);
+  return digest === (path === 'lib/main.js' ? row[3] : launchers[Math.min(row[2], 3)]);
+}
+
+function esbuildPackage(fs: FsSync, dir: string) {
+  try {
+    const pkg = JSON.parse(new TextDecoder().decode(fs.readFileBytesSync(`${dir}/package.json`)));
+    if (
+      pkg?.name === 'esbuild' &&
+      pkg.scripts?.postinstall === 'node install.js' &&
+      typeof pkg.version === 'string'
+    ) {
+      const version: string = pkg.version;
+      const row = release(version);
+      if (row) return { version, installer: installers[row[2]] };
+    }
+  } catch {
+    // An unreadable hint leaves resolution and diagnostics to Node.
+  }
+}
+
+export function browserTwinLauncher(fs: FsSync, path: string) {
+  const suffix = '/bin/esbuild';
+  if (!path.endsWith(suffix)) return;
+  const pkg = esbuildPackage(fs, path.slice(0, -suffix.length));
+  if (pkg) return { name: 'esbuild', version: pkg.version };
 }
 
 export function esbuildInstallMain(fs: FsSync, id: string, dir: string | null) {
   if (!dir || id !== `${dir}/install.js`) return;
-  const pkg = JSON.parse(new TextDecoder().decode(fs.readFileBytesSync(`${dir}/package.json`)));
+  const pkg = esbuildPackage(fs, dir);
+  if (!pkg || shadowSha256(fs.readFileBytesSync(id)) !== pkg.installer) return;
+  const bin = `${dir}/bin/esbuild`;
   if (
-    pkg?.name !== 'esbuild' ||
-    typeof pkg.version !== 'string' ||
-    pkg.scripts?.postinstall !== 'node install.js'
+    !fs.statSyncOrNull(bin)?.isFile ||
+    fs.realpathSync(bin) !== bin ||
+    !esbuildEntry('bin/esbuild', fs.readFileBytesSync(bin), pkg.version)
   )
     return;
-  if (shadowSha256(fs.readFileBytesSync(id)) !== installers[generation(pkg.version)]) return;
   return checkVersion;
 }
 

@@ -1,6 +1,7 @@
 import type { FsSync } from '@riftydev/vfs';
 import type { ShadowRuntimeTier } from '../internal/recipe-selection.ts';
 import { ROLLUP_NATIVE_SHIM } from '../rollup-shim.ts';
+import { esbuildEntry, esbuildInstallMain } from '../twins/esbuild-install.ts';
 import { clearRuntimeEsbuild, publishRuntimeEsbuildFailure } from './realm.ts';
 import {
   ESBUILD_RUNTIME_ADAPTER_ID,
@@ -92,3 +93,17 @@ export function needsBrowserTwin(name: string, subpath: string, bytes: Uint8Arra
     !(name === 'rollup' && new TextDecoder().decode(bytes) === ROLLUP_NATIVE_SHIM)
   );
 }
+
+export const browserTwinHooks = {
+  matches: matchesBrowserTwin,
+  mainSource(fs: FsSync, id: string, dir: string | null) {
+    if (id.endsWith('/install.js') && globalThis.process.env.ESBUILD_BINARY_PATH === undefined)
+      return esbuildInstallMain(fs, id, dir);
+  },
+  accepts(name: string, version: string, path: string, bytes: Uint8Array) {
+    if (name !== 'esbuild') return true;
+    return (
+      globalThis.process.env.ESBUILD_BINARY_PATH === undefined && esbuildEntry(path, bytes, version)
+    );
+  },
+};

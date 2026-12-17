@@ -75,9 +75,10 @@ See `tests/no-coi/npm-twins.spec.ts`.
 
 ⚠️ Original npm in both browser hosts uses a rifty adaptation for esbuild
 `>=0.21.5 <0.29.0` (ADR-0614). A recognized upstream `install.js` run as
-main starts the package CLI in a child and checks its actual version.
+main checks the recognized package launcher in a child and verifies its version.
 The SDK also checks the launcher's manifest before npm writes its hidden
-lock. The CLI and `lib/main.js` load matching `esbuild-wasm` bytes.
+lock. Only recognized CLI and `lib/main.js` sources load matching
+`esbuild-wasm` bytes. Edits and new source shapes run as written.
 Imports of the installer, edited installers and an explicit
 `ESBUILD_BINARY_PATH` retain upstream behavior. An unrecognized installer
 can still refuse `rifty wasm32 LE`. The original tree and public lock stay

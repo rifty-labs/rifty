@@ -1,7 +1,7 @@
 import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
 import { resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
-import { isBrowserTwinPackage } from '@riftydev/shadow-registry/runtime';
+import { browserTwinLauncher, isBrowserTwinPackage } from '@riftydev/shadow-registry/runtime';
 import {
   type FsSync,
   OpfsFsSync,
@@ -51,15 +51,8 @@ interface Trigger extends TwinRequest {
   attempt?: Promise<PreparedTwins['results'][number]>;
 }
 
-function parseTriggers(bytes: Uint8Array, launcher: boolean): Trigger[] {
-  const manifest = JSON.parse(new TextDecoder().decode(bytes));
-  if (launcher)
-    return manifest?.name === 'esbuild' &&
-      manifest.scripts?.postinstall === 'node install.js' &&
-      typeof manifest.version === 'string'
-      ? [{ name: manifest.name, version: manifest.version }]
-      : [];
-  const packages = manifest?.packages;
+function parseTriggers(bytes: Uint8Array): Trigger[] {
+  const packages = JSON.parse(new TextDecoder().decode(bytes))?.packages;
   const found: Trigger[] = [];
   if (!packages || typeof packages !== 'object') return found;
   for (const [path, item] of Object.entries(packages)) {
@@ -101,7 +94,7 @@ export function createTwinLookup(fs: FsSync) {
         const bytes = view.readFileBytesSync(path);
         let triggers: Trigger[] = [];
         try {
-          triggers = parseTriggers(bytes, path.endsWith('/package.json'));
+          triggers = parseTriggers(bytes);
         } catch {
           /* Malformed lock. Report at use. */
         }
@@ -136,9 +129,10 @@ export function createTwinLookup(fs: FsSync) {
       const path = normalizePath(isAbsolute(entry) ? entry : joinPath(cwd, entry));
       walk(dirname(path));
       // npm's postinstall starts this launcher before writing the hidden lock.
-      if (path.endsWith('/bin/esbuild')) {
-        for (const item of read(joinPath(dirname(dirname(path)), 'package.json')))
-          found.set(`${item.name}@${item.version}`, item);
+      const hint = browserTwinLauncher(view, path);
+      if (hint) {
+        const key = `${hint.name}@${hint.version}`;
+        if (!found.has(key)) found.set(key, hint);
       }
     }
     walk(normalizePath(cwd));

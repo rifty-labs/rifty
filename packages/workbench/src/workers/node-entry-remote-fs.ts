@@ -6,8 +6,8 @@ import {
   installRemoteSyncFs,
 } from '@riftydev/runtime-js';
 import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
+import { browserTwinHooks } from '@riftydev/shadow-registry/runtime';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
-import { browserTwinHooks } from './browser-twin-hooks.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 

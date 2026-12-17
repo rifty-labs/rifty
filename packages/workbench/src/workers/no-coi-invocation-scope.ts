@@ -7,8 +7,7 @@ import {
   clearTimersSince,
 } from '@riftydev/runtime-js/internal';
 import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
-import { needsBrowserTwin } from '@riftydev/shadow-registry/runtime';
-import { browserTwinHooks } from './browser-twin-hooks.ts';
+import { browserTwinHooks, needsBrowserTwin } from '@riftydev/shadow-registry/runtime';
 
 /**
  * One Node process run in place in the reused no-COI realm (project command,

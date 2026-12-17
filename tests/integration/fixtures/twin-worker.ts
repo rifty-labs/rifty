@@ -41,7 +41,7 @@ import {
 } from '../../../packages/runtime-js/src/index.ts';
 import { installNodeRuntime } from '../../../packages/runtime-js/src/ipc/install-process.ts';
 import { setSyncMirror } from '../../../packages/vfs/src/internal/index.ts';
-import { browserTwinHooks } from '../../../packages/workbench/src/workers/browser-twin-hooks.ts';
+import { browserTwinHooks } from '../../../tools/shadow-registry/src/runtime/index.ts';
 import { TWIN_CATALOGUE } from '../../../tools/shadow-registry/src/twins/index.ts';
 import { nodeWorker } from './twin-worker-adapter.ts';
 

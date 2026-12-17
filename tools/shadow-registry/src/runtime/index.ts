@@ -1,4 +1,4 @@
-export { esbuildInstallMain, esbuildLauncher } from '../twins/esbuild-install.ts';
+export { browserTwinLauncher } from '../twins/esbuild-install.ts';
 export {
   type PackageRuntimeBinding,
   activatePackageRuntimeAdapters,
@@ -6,6 +6,7 @@ export {
 } from './runtime-adapters.ts';
 export {
   preparePackageEntryRuntime,
+  browserTwinHooks,
   matchesBrowserTwin,
   isBrowserTwinPackage,
   needsBrowserTwin,

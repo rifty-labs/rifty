@@ -76,15 +76,18 @@ Recovery images include the cache. Reopening rechecks the digests.
 npm runs the package’s postinstall before publishing its hidden lock. The
 upstream script has no `rifty wasm32 LE` platform. Keep that identity and
 npm’s dependency selection. Both hosts admit a separate CommonJS main
-program only for the published esbuild installer bytes and manifest.
+program only for an admitted release with the upstream installer and launcher.
 Imports, edited installers and an explicit `ESBUILD_BINARY_PATH` bypass it.
+Check the launcher and API against their release's SHA-256 after normalizing
+the embedded version. Edits, including persisted binary overrides, run as written.
 
 The program starts `node <package>/bin/esbuild --version` in a child, the
 same launcher npm links. Resolution verifies the launcher and delivers
 `esbuild-wasm` of the exact package version. Require exit zero and exact
 trimmed output. The SDK can read the manifest above this launcher as a
-discovery hint before the hidden lock exists. Keep that hint in the same
-cache as the lock hints so repeated bridge requests join the same download.
+discovery hint before the hidden lock exists. Delivery shares concurrent
+requests. A manifest hint keeps no failed attempt across launches. A
+matching hidden lock takes precedence once published.
 A missing version, integrity failure or wrong CLI output fails installation.
 No hardlink, platform binary, wrapper edit or lock entry for the twin.
 Remove the adaptation when the upstream installer supports this platform.
