@@ -12,8 +12,8 @@ import {
   childTwinHandler,
   createTwinPreparation,
 } from './no-coi-install-context.ts';
-import { invocationTwins } from './no-coi-invocation-scope.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { invocationTwins } from './no-coi-twin-rules.ts';
 
 it('a child archive arriving at parent exit cannot hold the guest loop or lose exit 7', async () => {
   const fs = new MemoryFsSync();

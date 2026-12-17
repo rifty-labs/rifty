@@ -10,12 +10,11 @@ import { expect, it, vi } from 'vitest';
 import {
   captureTwinHost,
   childTwinHandler,
-  createTwinLookup,
   createTwinPreparation,
 } from './no-coi-install-context.ts';
-import { invocationTwins } from './no-coi-invocation-scope.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { createTwinLookup, invocationTwins } from './no-coi-twin-rules.ts';
 
 class ObservedFs extends MemoryFsSync {
   stats: string[] = [];

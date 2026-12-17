@@ -195,12 +195,13 @@ export async function runNoCoiProjectCommand(
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
         invocation.end();
-        await hooks.cancelTwins?.();
+        // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
         resetNodeProcessExit(riftyProcess);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
+        await hooks.cancelTwins?.();
       }
     }
   };

@@ -56,7 +56,7 @@ import {
   createNoCoiInstallContext,
   createTwinPreparation,
 } from './no-coi-install-context.ts';
-import { invocationTwins, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
+import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
@@ -78,7 +78,9 @@ installNoCoiChildFsOwner(
 const twinHost = captureTwinHost();
 let prepare: ReturnType<typeof createTwinPreparation>;
 async function prepareTwins(cwd: string, entry?: string) {
-  return invocationTwins(await prepare(cwd, entry));
+  const ready = await prepare(cwd, entry);
+  const { invocationTwins } = await import('./no-coi-twin-rules.ts');
+  return invocationTwins(ready);
 }
 
 getKernelDispatcher().register(

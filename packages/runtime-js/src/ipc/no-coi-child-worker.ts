@@ -58,7 +58,7 @@ export function installNoCoiChildWorker(
     call: KernelSyncApi['call'],
     cwd: string,
     entry?: string,
-  ) => TwinSubstitutionOptions,
+  ) => Promise<TwinSubstitutionOptions>,
 ): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
@@ -135,7 +135,7 @@ export function installNoCoiChildWorker(
       });
       const twins = prepareTwins
         ? {
-            twinSubstitution: prepareTwins(
+            twinSubstitution: await prepareTwins(
               api.call,
               init.cwd,
               init.eval ? undefined : init.argv[1],

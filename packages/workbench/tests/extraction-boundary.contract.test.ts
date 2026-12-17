@@ -388,7 +388,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // of the ratcheted workbench-project-vfs.ts), workers/scm-revision-reach.ts.
     // 186 → 187 (PR #842): workers/owner-page-ipc.ts, shared by kernel and owner bootstrap.
     // 187 → 188 (ADR-0612): workers/npm-image.ts, loaded by the opted-in no-COI owner.
-    expect(packageProductionFiles).toHaveLength(188);
+    // 188 → 189 (ADR-0614): workers/no-coi-twin-rules.ts defers shadow-registry until Node launch.
+    expect(packageProductionFiles).toHaveLength(189);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

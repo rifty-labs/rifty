@@ -1,4 +1,4 @@
-import { NotImplementedError, captureEventEmitterListenerScope } from '@riftydev/io';
+import { captureEventEmitterListenerScope } from '@riftydev/io';
 import { globalProcessManager } from '@riftydev/kernel';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import {
@@ -6,8 +6,6 @@ import {
   captureTimerBoundary,
   clearTimersSince,
 } from '@riftydev/runtime-js/internal';
-import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
-import { matchesBrowserTwin, needsBrowserTwin } from '@riftydev/shadow-registry/runtime';
 
 /**
  * One Node process run in place in the reused no-COI realm (project command,
@@ -40,51 +38,6 @@ export function openNoCoiInvocationScope(): NoCoiInvocationScope {
           globalProcessManager.kill(child.pid);
       }
       clearTimersSince(timerBoundary);
-    },
-  };
-}
-
-export interface PreparedTwins {
-  catalogue: TwinSubstitutionOptions['catalogue'];
-  results: { name: string; version: string; root?: string; error?: string; retry?: () => void }[];
-}
-
-function unseen(name: string, version: string): never {
-  throw new NotImplementedError(
-    `twin-catalogue.${name}@${version}.missing-twin`,
-    'Run npm install or start the program from the project directory.',
-  );
-}
-
-// Only this launch's roots are visible to resolution, even after a warm launch in another project.
-export function invocationTwins(
-  source: PreparedTwins | ((name: string, version: string) => PreparedTwins),
-): TwinSubstitutionOptions {
-  const { catalogue, results } =
-    typeof source === 'function' ? { catalogue: [], results: [] } : source;
-  return {
-    catalogue,
-    matches: matchesBrowserTwin,
-    onMissingRule(name, version, subpath, bytes) {
-      if (!needsBrowserTwin(name, subpath, bytes)) return;
-      if (typeof source === 'function') {
-        const ready = source(name, version);
-        if (ready.catalogue.length) return invocationTwins(ready);
-      }
-      unseen(name, version);
-    },
-    ensureTwin(name, version) {
-      const trigger = catalogue.find((rule) => rule.twin.packageName === name)?.packageName ?? name;
-      const result = results.find((item) => item.name === name && item.version === version);
-      if (!result) unseen(trigger, version);
-      if (result.error) {
-        result.retry?.();
-        throw new NotImplementedError(
-          `twin-catalogue.${trigger}@${version}.delivery`,
-          `${name}@${version}: ${result.error}. Run the command again to retry.`,
-        );
-      }
-      return result.root;
     },
   };
 }

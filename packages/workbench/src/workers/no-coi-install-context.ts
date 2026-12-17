@@ -1,16 +1,13 @@
 import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
 import { resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
-import { isBrowserTwinPackage } from '@riftydev/shadow-registry/runtime';
 import {
   type FsSync,
   OpfsFsSync,
   type PersistFailureReport,
   asyncVfs,
-  dirname,
   isAbsolute,
   joinPath,
-  normalizePath,
 } from '@riftydev/vfs';
 import { linkView, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { InstallMirrorVfs } from '../glue/install-mirror-vfs.ts';
@@ -18,8 +15,8 @@ import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts'
 import { reportHasFailure } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { createInstallClaimFs } from './install-claim-fs.ts';
-import type { PreparedTwins } from './no-coi-invocation-scope.ts';
 import { TWIN_CACHE_PREFIX } from './no-coi-project-fs.ts';
+import type { PreparedTwins, Trigger, TwinRequest, createTwinLookup } from './no-coi-twin-rules.ts';
 
 /** One composition per Worker; raw capabilities stay in the owner. */
 export function createNoCoiInstallContext() {
@@ -44,91 +41,6 @@ export function createNoCoiInstallContext() {
       claimIo: guarded.claims,
     }),
   });
-}
-
-type TwinRequest = { name: string; version: string };
-interface Trigger extends TwinRequest {
-  attempt?: Promise<PreparedTwins['results'][number]>;
-}
-
-function parseTriggers(bytes: Uint8Array): Trigger[] {
-  const packages = JSON.parse(new TextDecoder().decode(bytes))?.packages;
-  const found: Trigger[] = [];
-  if (!packages || typeof packages !== 'object') return found;
-  for (const [path, item] of Object.entries(packages)) {
-    if (
-      !item ||
-      typeof item !== 'object' ||
-      !('version' in item) ||
-      typeof item.version !== 'string'
-    )
-      continue;
-    const index = path.lastIndexOf('node_modules/');
-    if (index < 0 || (index > 0 && path[index - 1] !== '/')) continue;
-    const name = 'name' in item ? item.name : path.slice(index + 'node_modules/'.length);
-    if (typeof name === 'string' && isBrowserTwinPackage(name))
-      found.push({ name, version: item.version });
-  }
-  return found;
-}
-
-// npm's hidden locks are discovery hints only. The resolver still checks the loaded package.
-export function createTwinLookup(fs: FsSync) {
-  const locks = new Map<string, { stamp: string; triggers: Trigger[] }>();
-  const view = linkView(fs);
-  function read(requested: string) {
-    let path = requested;
-    try {
-      const real = view.statReal(requested);
-      path = real.path;
-      const stat = real.stat;
-      if (stat?.isFile) {
-        const stamp = JSON.stringify([
-          stat.metadata?.ino,
-          stat.metadata?.ctime,
-          stat.mtime,
-          stat.size,
-        ]);
-        const cached = locks.get(path);
-        if (cached?.stamp === stamp) return cached.triggers;
-        const bytes = view.readFileBytesSync(path);
-        let triggers: Trigger[] = [];
-        try {
-          triggers = parseTriggers(bytes);
-        } catch {
-          /* Malformed lock. Report at use. */
-        }
-        locks.set(path, { stamp, triggers });
-        return triggers;
-      }
-    } catch {
-      /* Unreadable hints cannot prevent unrelated commands. */
-    }
-    locks.delete(path);
-    return [];
-  }
-  return (cwd: string, entry?: string) => {
-    if (!isAbsolute(cwd)) throw Error('expected absolute cwd');
-    const seen = new Set<string>();
-    const found = new Map<string, Trigger>();
-    function walk(start: string) {
-      let dir = start;
-      while (!seen.has(dir)) {
-        seen.add(dir);
-        if (!dir.endsWith('/node_modules')) {
-          for (const item of read(joinPath(dir, 'node_modules/.package-lock.json'))) {
-            const key = `${item.name}@${item.version}`;
-            if (!found.has(key)) found.set(key, item);
-          }
-        }
-        if (dir === '/') break;
-        dir = dirname(dir);
-      }
-    }
-    if (entry) walk(dirname(normalizePath(isAbsolute(entry) ? entry : joinPath(cwd, entry))));
-    walk(normalizePath(cwd));
-    return [...found.values()];
-  };
 }
 
 // Capture before runtime-js installs guest timers and fetch in this Worker.
@@ -160,7 +72,7 @@ export function createTwinPreparation(
   registry: () => string | undefined,
   host?: ReturnType<typeof captureTwinHost>,
 ) {
-  let lookup = createTwinLookup(fs);
+  let lookup: ReturnType<typeof createTwinLookup> | undefined;
   let configured = registry();
   let deliver: TwinDelivery | undefined;
   let pending = new Set<Promise<PreparedTwins>>();
@@ -173,10 +85,15 @@ export function createTwinPreparation(
     const config = registry();
     if (config !== configured) {
       configured = config;
-      lookup = createTwinLookup(fs);
+      lookup = undefined;
       const prior = deliver;
       deliver = undefined;
       await prior?.close();
+    }
+    if (!lookup) {
+      const rules = await import('./no-coi-twin-rules.ts');
+      if (group !== pending || config !== configured) return { catalogue: [], results: [] };
+      lookup ??= rules.createTwinLookup(fs);
     }
     let main = entry;
     if (entry) {
