@@ -739,34 +739,57 @@ it('[fault: provenance-lie] add consults rules only for untracked entries', asyn
   expect(await g.listFiles()).toEqual(['src/main.js']);
 });
 
-it('[fault: provenance-lie] a failed add cannot leak a later subtree read into currentBranch', async () => {
+it('[fault: provenance-lie] add stops before probing later siblings on failure', async () => {
   const { fs, vfs, g } = await seededRepo();
   await vfs.writeFile('/r/bad', 'bad');
   const first = new VfsError('EIO', '/r/bad', 'failed sibling');
-  const late = new VfsError('EIO', '/r/src/main.js', 'abandoned read');
+  const { lstat, readdir } = fs.promises;
+  vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => (await readdir(path)).sort());
+  const probes = vi.spyOn(fs.promises, 'lstat').mockImplementation(async (path) => {
+    if (path === first.path) throw first;
+    return lstat(path);
+  });
+  await expect(g.add('.')).rejects.toBe(first);
+  await expect(g.currentBranch()).resolves.toBe('main');
+  expect(probes).not.toHaveBeenCalledWith('/r/src');
+});
+
+it('[fault: provenance-lie] an abandoned diff subtree cannot poison the next operation', async () => {
+  const { fs, vfs, g } = await seededRepo();
+  await vfs.writeFile('/r/.gitignore', 'src\n');
+  await vfs.writeFile('/r/src/main.js', 'changed');
+  await vfs.writeFile('/r/bad', 'bad');
+  await g.add('bad');
+  const first = new VfsError('EIO', '/r/bad', 'failed sibling');
+  const late = new VfsError('EIO', '/r/src/main.js', 'abandoned blob');
   const { lstat, readdir, readFile } = fs.promises;
   let resume!: () => void;
   const hold = new Promise<void>((resolve) => {
     resume = resolve;
   });
   vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
-    if (path === late.path) throw late;
-    return (await readdir(path)).sort();
+    if (path === '/r/src') await hold;
+    return readdir(path);
   });
   vi.spyOn(fs.promises, 'lstat').mockImplementation(async (path) => {
     if (path === first.path) throw first;
-    if (path === '/r/src') await hold;
     return lstat(path);
   });
-  await expect(g.add('.')).rejects.toBe(first);
+  await expect(g.diff()).rejects.toBe(first);
+  let resumed = false;
   vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
     if (path === '/r/.git/HEAD') {
       resume();
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
+    if (path === late.path) {
+      resumed = true;
+      throw late;
+    }
     return readFile(path, opts);
   });
   await expect(g.currentBranch()).resolves.toBe('main');
+  expect(resumed).toBe(true);
 });
 
 it('[fault: observable-order][fault: provenance-lie] an abandoned parallel read never poisons the NEXT operation window', async () => {

@@ -1,8 +1,26 @@
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs';
+import ignore from 'ignore';
 import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs, GitStat } from './fs-adapter.ts';
 import { pathspecMatch } from './pathspec.ts';
+
+// GitIgnoreManager drops the trailing slash for nested rules. Check an explicit
+// directory in its nearest matching scope, keeping its directory-only semantics.
+export async function isIgnoredDirectory(fs: GitFs, dir: string, path: string): Promise<boolean> {
+  const parts = path.split('/');
+  for (let depth = parts.length - 1; depth >= 0; depth--) {
+    const file = joinPath(dir, ...parts.slice(0, depth), '.gitignore');
+    const rules = await fs.promises.readFile(file, 'utf8').catch(absentOnProbe);
+    if (rules) {
+      const relative = parts.slice(depth).join('/');
+      const text = typeof rules === 'string' ? rules : new TextDecoder().decode(rules);
+      const match = ignore({ ignorecase: false }).add(text).test(`${relative}/`);
+      if (match.ignored || match.unignored) return match.ignored;
+    }
+  }
+  return false;
+}
 
 /** Only the index can admit ignored leaves. Never force a directory into git.add. */
 export async function addPath(fs: GitFs, dir: string, spec: string, force = false): Promise<void> {

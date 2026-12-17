@@ -226,3 +226,50 @@ it('add . leaves the ignored worktree copy out after index removal', async () =>
     { filepath: 'src/a', change: 'delete' },
   ]);
 });
+
+it.each(['src/sub', 'src/sub/a'])('add %s warns at a nested directory rule', async (spec) => {
+  const { cwd, both, write, compareAdd, check } = await pair('src/other\n');
+  mkdirSync(join(cwd, 'src/sub'));
+  syncMirror().mkdirSync('/r/src/sub', {});
+  write('src/.gitignore', 'sub/\n');
+  write('src/sub/a', 'old');
+  await both('add', '-f', 'src/sub/a');
+  write('src/sub/a', 'edited');
+  await compareAdd(spec);
+  await check();
+});
+
+it.each(['.', 'src', 'src/a'])('add -f %s src/a handles overlapping deletions', async (spec) => {
+  const { cwd, compareAdd } = await pair();
+  rmSync(join(cwd, 'src/a'));
+  syncMirror().rmSync('/r/src/a', {});
+  await compareAdd('-f', spec, 'src/a');
+});
+
+it('add -f skips an explicit metadata operand', async () => {
+  const { compareAdd, check } = await pair();
+  await compareAdd('-f', 'src/a', '.git');
+  await check();
+});
+
+it('add diagnoses an ignored file left after index removal', async () => {
+  const { native, facade, compareAdd } = await pair('src/a\n');
+  native('rm', '--cached', 'src/a');
+  await facade.remove('src/a');
+  await compareAdd('src/a');
+});
+
+it('add warns about the ignored file replacing a tracked directory', async () => {
+  const { cwd, write, compareAdd } = await pair();
+  renameSync(join(cwd, 'src'), join(cwd, 'old'));
+  syncMirror().renameSync('/r/src', '/r/old');
+  write('src', 'replacement');
+  await compareAdd('src');
+});
+
+it('add of an empty visible directory is silent', async () => {
+  const { cwd, compareAdd } = await pair();
+  mkdirSync(join(cwd, 'empty'));
+  syncMirror().mkdirSync('/r/empty', {});
+  await compareAdd('empty');
+});

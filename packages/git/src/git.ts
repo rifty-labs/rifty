@@ -16,7 +16,7 @@ import git, {
   type TreeEntry,
   type WalkerEntry,
 } from 'isomorphic-git';
-import { addPath } from './add.ts';
+import { addPath, isIgnoredDirectory } from './add.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   BranchExistsError,
@@ -102,7 +102,7 @@ export interface Git {
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
   /** Check ignore rules for an explicit pathspec diagnostic. */
-  isIgnored(filepath: string): Promise<boolean>;
+  isIgnored(filepath: string, directory: boolean): Promise<boolean>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
@@ -390,19 +390,21 @@ export function makeGit(opts: MakeGitOptions): Git {
     }
   };
 
-  const entryBytes = async (entry: WalkerEntry): Promise<Uint8Array> => {
-    const content = await entry.content();
-    if (content !== undefined) return content;
-    const { blob } = await git.readBlob({ fs, dir, oid: await entry.oid() });
-    return blob;
-  };
-
   const diffWalk = async (pathspecs: string[] = [], ref?: string): Promise<DiffEntry[]> => {
+    // As in status, abandoned siblings can issue reads after the next command starts.
+    const walkFs = carrier.statusFs();
+    const entryBytes = async (entry: WalkerEntry): Promise<Uint8Array> => {
+      const content = await entry.content();
+      if (content !== undefined) return content;
+      const { blob } = await git.readBlob({ fs: walkFs, dir, oid: await entry.oid() });
+      return blob;
+    };
+
     const decoder = new TextDecoder();
-    const trees = [git.STAGE(), git.WORKDIR()];
+    const trees = [git.STAGE(), git.WORKDIR({ refresh: false })];
     if (ref !== undefined) trees.push(git.TREE({ ref }));
     const entries = await git.walk({
-      fs,
+      fs: walkFs,
       dir,
       trees,
       map: async (filepath, [stage, workdir, tree]): Promise<DiffEntry | undefined | null> => {
@@ -732,7 +734,10 @@ export function makeGit(opts: MakeGitOptions): Git {
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
-    isIgnored: (filepath) => git.isIgnored({ fs, dir, filepath }),
+    isIgnored: (filepath, directory) =>
+      directory
+        ? isIgnoredDirectory(carrier.fs, dir, filepath)
+        : git.isIgnored({ fs, dir, filepath }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') return switchRef(input);
