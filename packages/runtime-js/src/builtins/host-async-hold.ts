@@ -37,10 +37,13 @@ export function holdHostIo(owner?: SameRealmCallbacks): () => void {
     keepaliveRef();
     return keepaliveUnref;
   }
+  // The host promise can outlive the process that released it.
+  let child: SameRealmCallbacks | undefined = owner.retired() ? undefined : owner;
   const release = () => {
-    if (reflectApply(remove, owner.submitted, [release])) owner.wake();
+    if (child && reflectApply(remove, child.submitted, [release])) child.wake();
+    child = undefined;
   };
-  if (!owner.retired()) reflectApply(add, owner.submitted, [release]);
+  if (child) reflectApply(add, child.submitted, [release]);
   return release;
 }
 

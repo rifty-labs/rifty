@@ -55,3 +55,28 @@ done
 node [ false, false ] true undefined
 guest [ false, false ] false 1
 ```
+
+### Unread body in the root process
+
+2026-12-17, main `f254b874a` and `0f24175ef`. A completed 65,537-byte
+response fills the 64 KiB queue before the next pull can observe EOF.
+The root still holds a ref at 200 ms. Aborting releases it. Node 24.16.0
+prints 200 and exits 0 without reading or aborting.
+
+```sh
+node -e "fetch('data:text/plain,' + 'x'.repeat(65537)).then(r=>console.log(r.status))"
+node --import tsx --input-type=module <<'JS'
+import { installNodeFetch } from './packages/runtime-js/src/builtins/fetch/install.ts'
+import { activeRefs } from './packages/runtime-js/src/internal/event-loop-keepalive.ts'
+installNodeFetch()
+const ctl = new AbortController()
+const res = await fetch('data:text/plain,' + 'x'.repeat(65537), { signal: ctl.signal })
+await new Promise(resolve => setTimeout(resolve, 200))
+console.log(res.status, activeRefs())
+ctl.abort()
+console.log(activeRefs())
+JS
+```
+
+Guest output is `200 1`, then `0`. Same-realm children have a separate
+drain. See `packages/runtime-js/tests/fetch/child-fetch.fault.test.ts`.

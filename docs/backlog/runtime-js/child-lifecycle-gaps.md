@@ -182,6 +182,11 @@ the fetch reaction, chain a request to `/late` on success and schedule
 entry. Both builds exit 7 and still send `/late`. Node exits 7 without
 the second request.
 
+With per-pull holds the body probe sends no late request. Headers
+can still arrive after exit. Delay the entire reply 100 ms and run
+`fetch(url).then(() => fetch(url + '/late'))` with a 20 ms exit 7 timer.
+The server still saw `/late` in-process, never on Node 24.16.0.
+
 ## Next
 
 Owner runtime-js (same-realm child lifecycle). RED first: the 8b rows.

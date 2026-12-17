@@ -722,3 +722,17 @@ test('same-realm child drains pending Blob and Fetch body reads', async ({ page 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+
+test('same-realm child can exit with a full fetch queue after a partial read', async ({ page }) => {
+  const source = `
+    fetch('data:text/plain,' + 'x'.repeat(65537)).then(async res => {
+      const reader = res.body.getReader({ mode: 'byob' });
+      const { value } = await reader.read(new Uint8Array(1));
+      console.log(value[0]);
+    });
+  `;
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout.trim()).toBe('120');
+  await expectChild(page, source, oracle);
+});

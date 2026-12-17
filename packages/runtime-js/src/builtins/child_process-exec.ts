@@ -492,6 +492,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       {
         invoke: invokeGuest,
         wake: lifecycleWake,
+        end: a.io.signal,
         submitted,
         timers,
         retired,
