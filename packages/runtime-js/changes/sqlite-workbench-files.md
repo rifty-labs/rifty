@@ -1,1 +1,2 @@
 - Share binary range write encoding with the Workbench SQLite file relay.
+- Export `FS_METHODS`, the names of the file relays.

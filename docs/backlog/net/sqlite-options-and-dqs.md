@@ -12,7 +12,8 @@ sources: [ADR-0065, ADR-0615]
 COI Workbench files honor `readOnly` and `timeout`. A read-only open requires an
 existing file. SQLite returns code 14 for a missing file and 8 on write.
 String and Buffer paths, file URLs and `file:` URIs use the same store.
-The URI `vfs` override is unsupported to keep files on the guest filesystem.
+URI `vfs=unix` names the guest filesystem. Node's other VFS names fail with
+`no such vfs`.
 See `packages/workbench/src/glue/sqlite-files.test.ts` for the live Node comparison.
 
 The private `:memory:` path and hosts without the file binding still ignore

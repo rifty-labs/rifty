@@ -7,8 +7,12 @@ Date: 2026-12-17
 
 Keep sql.js for both memory and files. Ship its SQLite build with public C
 exports for VFS registration, named open, result codes and memory access.
-Register a guest VFS separately from the default. This build alone leaves
-`DatabaseSync` path behavior unchanged (backlog `net/sqlite-opfs-persistence`).
+This build alone leaves `DatabaseSync` path behavior unchanged
+(backlog `net/sqlite-opfs-persistence`).
+
+With a file host the guest VFS replaces Emscripten's as the default and only
+one, under Node's name `unix`. SQLite then parses every URI and `ATTACH`
+itself, and no spelling reaches a private filesystem.
 
 Guest paths must share one file with `node:fs`, other Workers and later
 commands. Use SQLite's pager and rollback journal over the guest filesystem,

@@ -33,7 +33,7 @@ export function setSqliteFileHost(host: SqliteFileHost): void {
 
 export function openSqliteDatabase(path: string, timeout: number, readOnly: boolean) {
   const sql = getSqliteEngine();
-  if (!fileHost || path === ':memory:' || path === '') return new sql.Database();
+  if (!fileHost) return new sql.Database();
   if (!wasm) throw Error('SQLite files require the synchronous VFS engine');
   if (!Number.isInteger(timeout) || timeout < -2147483648 || timeout > 2147483647)
     throw Object.assign(new TypeError('The "options.timeout" argument must be an integer.'), {

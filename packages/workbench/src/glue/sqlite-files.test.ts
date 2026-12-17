@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -111,10 +111,115 @@ for (const kind of ['readonly', 'buffer', 'url', 'uri', 'url-query', 'memory-uri
   });
 }
 
-it('refuses SQLite URI overrides that would split a guest path onto a private wasm filesystem', () => {
-  for (const key of ['vfs', '%76fs']) {
-    expect(() => new DatabaseSync(`file:split.db?${key}=unix`)).toThrow(/VFS/);
+// Whatever the spelling, SQL that succeeds leaves its rows where the guest's fs sees them.
+const spellings: Record<string, (path: string) => string> = {
+  plain: (p) => p,
+  'vfs=unix': (p) => `${pathToFileURL(p).href}?vfs=unix`,
+  'escaped vfs': (p) => `${pathToFileURL(p).href}?%76fs=unix`,
+  'vfs cut by NUL': (p) => `${pathToFileURL(p).href}?vfs%00x=unix`,
+  'unknown vfs': (p) => `${pathToFileURL(p).href}?vfs=nope`,
+  'mode=rwc': (p) => `${pathToFileURL(p).href}?mode=rwc&cache=private`,
+  'mode=rw on a missing file': (p) => `${pathToFileURL(p).href}?mode=rw`,
+  'mode=memory': (p) => `${pathToFileURL(p).href}?mode=memory`,
+  'mode=bogus': (p) => `${pathToFileURL(p).href}?mode=bogus`,
+  authority: (p) => `file://example.com${p}`,
+  temporary: () => '',
+  memory: () => ':memory:',
+};
+for (const how of ['open', 'attach to memory', 'attach to a file'] as const) {
+  it.each(Object.keys(spellings))(`${how}: %s like live Node`, (name) => {
+    const path = join(root, `${how} ${name}`.replaceAll(/[^a-z]/g, '-'));
+    const target = spellings[name]!(path);
+    function check(DB: typeof Native | typeof DatabaseSync, exists: (p: string) => boolean) {
+      let db: InstanceType<typeof DB> | undefined;
+      let outcome: unknown;
+      try {
+        db = new DB(
+          how === 'open' ? target : how === 'attach to memory' ? ':memory:' : `${path}.main`,
+        );
+        if (how !== 'open') db.exec(`ATTACH '${target}' AS o`);
+        const schema = how === 'open' ? 'main' : 'o';
+        db.exec(`CREATE TABLE ${schema}.t(x);INSERT INTO ${schema}.t VALUES(7)`);
+        const list = db.prepare('PRAGMA database_list').all();
+        outcome = { list, mode: db.prepare(`PRAGMA ${schema}.journal_mode`).get() };
+      } catch (error) {
+        outcome = errorOf(() => {
+          throw error;
+        });
+      }
+      db?.close();
+      const left = exists(path);
+      if (!left) return { outcome, left };
+      const again = new DB(path);
+      try {
+        return { outcome, left, rows: again.prepare('SELECT x FROM t').all() };
+      } finally {
+        again.close();
+      }
+    }
+    const expected = check(Native, existsSync);
+    expect(check(DatabaseSync, (p) => store.existsSync(p))).toEqual(expected);
+  });
+}
+
+it('refuses the lock variants of the unix VFS instead of opening a private file', () => {
+  const uri = `${pathToFileURL(join(root, 'variant.db')).href}?vfs=unix-none`;
+  expect(() => new DatabaseSync(uri)).toThrow('no such vfs: unix-none');
+  const db = new DatabaseSync(':memory:');
+  expect(() => db.exec(`ATTACH '${uri}' AS o`)).toThrow('no such vfs: unix-none');
+  db.close();
+});
+
+it('commits across attached files and leaves no journal, like live Node', () => {
+  const path = join(root, 'multi.db');
+  const other = join(root, 'multi-other.db');
+  function check(DB: typeof Native | typeof DatabaseSync, list: () => string[]) {
+    const a = new DB(path);
+    const b = new DB(path);
+    try {
+      a.exec(`CREATE TABLE t(x);ATTACH '${other}' AS o;CREATE TABLE o.t(x)`);
+      a.exec('BEGIN;INSERT INTO t VALUES(1);INSERT INTO o.t VALUES(2);COMMIT');
+      // An empty journal stays on disk while two connections close and probe.
+      a.exec('PRAGMA journal_mode=TRUNCATE;INSERT INTO t VALUES(3)');
+      b.exec('PRAGMA journal_mode=DELETE;BEGIN');
+      const rows = b.prepare('SELECT x FROM t').all();
+      a.close();
+      b.exec('INSERT INTO t VALUES(4);COMMIT');
+      return { rows, total: b.prepare('SELECT count(*) AS n FROM t').get(), left: list() };
+    } finally {
+      b.close();
+    }
   }
+  const names = (all: readonly string[]) => all.filter((n) => n.startsWith('multi')).sort();
+  const expected = check(Native, () => names(readdirSync(root)));
+  expect(check(DatabaseSync, () => names(store.readdirSync(root).map((e) => e.name)))).toEqual(
+    expected,
+  );
+});
+
+it('names the missing WAL support through ATTACH, and only for a SQLite header', () => {
+  const wal = join(root, 'wal.db');
+  const native = new Native(wal);
+  native.exec('PRAGMA journal_mode=WAL;CREATE TABLE t(x)');
+  native.close();
+  store.writeFileSync(wal, readFileSync(wal));
+  const db = new DatabaseSync(':memory:');
+  expect(() => db.exec(`ATTACH '${wal}' AS w`)).toThrow(/WAL database/);
+  expect(() => db.exec(`ATTACH '${join(root, 'none', 'x.db')}' AS w`)).toThrow(
+    /unable to open database/,
+  );
+  db.close();
+
+  const junk = join(root, 'junk.db');
+  const bytes = Buffer.alloc(100);
+  bytes[18] = 2;
+  writeFileSync(junk, bytes);
+  store.writeFileSync(junk, bytes);
+  const read = (DB: typeof Native | typeof DatabaseSync) => {
+    const { message, errcode } = errorOf(() => new DB(junk).prepare('SELECT * FROM t'));
+    return { message, errcode };
+  };
+  expect(read(DatabaseSync)).toEqual(read(Native));
 });
 
 it.each(['read', 'write', 'journal'])(

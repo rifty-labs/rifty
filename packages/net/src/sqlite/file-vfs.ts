@@ -33,21 +33,34 @@ interface Api extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   sqlite3_vfs_find(name: number): number;
   sqlite3_vfs_register(vfs: number, defaultVfs: number): number;
+  sqlite3_vfs_unregister(vfs: number): number;
   sqlite3_open_v2(path: number, out: number, flags: number, name: number): number;
   sqlite3_close_v2(db: number): number;
   malloc(n: number): number;
   free(p: number): void;
 }
 
+interface Connection {
+  db: number;
+  handleError(rc: number): null;
+}
+
 const CANTOPEN = 14;
 const IOERR = 10;
 const SHORT_READ = 522;
-function sqliteError(message: string, errcode: number) {
-  return Object.assign(new Error(message), { code: 'ERR_SQLITE_ERROR', errcode, errstr: message });
-}
+const WAL_MAGIC = 'SQLite format 3\0';
+// sqlite3_errstr, which the binary does not export, for the codes an open or a lock returns.
+const ERRSTR: Record<number, string> = {
+  1: 'SQL logic error',
+  5: 'database is locked',
+  8: 'attempt to write a readonly database',
+  10: 'disk I/O error',
+  14: 'unable to open database file',
+};
 
 // ADR-0615. Public wasm32 sqlite3_vfs v3 and sqlite3_io_methods v1 word slots.
-// Keep unix for sql.js's private files and unnamed SQLite temporaries.
+// Ours is the only VFS SQLite can find, so no URI or ATTACH spelling reaches Emscripten's private
+// filesystem. Its unix methods stay callable here, for sql.js's scratch file and unnamed temporaries.
 export function registerFileVfs(
   engine: SqlJsStatic,
   exports: WebAssembly.Exports,
@@ -63,10 +76,11 @@ export function registerFileVfs(
   };
   const unix = api.sqlite3_vfs_find(0);
   const table = Object.values(api).find((x) => x instanceof WebAssembly.Table);
-  const tempOpen = table?.get(word(unix + 6 * 4));
+  const unixOpen = table?.get(word(unix + 6 * 4));
+  const unixFullPathname = table?.get(word(unix + 9 * 4));
   const vfs = api.malloc(88);
   const io = api.malloc(52);
-  const name = sql.stringToNewUTF8('rifty');
+  const name = sql.stringToNewUTF8('unix');
   bytes().copyWithin(vfs, unix, unix + 88);
   put(vfs + 12, 0); // pNext
   put(vfs + 16, name);
@@ -74,6 +88,7 @@ export function registerFileVfs(
   const files = new Map<number, { path: string; id: number }>();
   const file = (p: number) => files.get(p)!;
   let failure: unknown;
+  let scratch = false;
   function method(struct: number, slot: number, sig: string, fn: (...args: number[]) => number) {
     put(
       struct + slot * 4,
@@ -89,7 +104,8 @@ export function registerFileVfs(
     );
   }
   // The pager closes a journal immediately before xDelete. For the empty
-  // database cleanup path SQLite only probes it with xAccess.
+  // database cleanup path SQLite only probes it with xAccess. Nothing runs in
+  // between in this realm, so one slot serves every connection.
   let removable: { path: string; ino: number } | undefined;
   method(io, 1, 'ii', (p) => {
     const f = file(p);
@@ -128,12 +144,15 @@ export function registerFileVfs(
   method(io, 11, 'ii', () => 512); // sector size
   method(io, 12, 'ii', () => 0); // no atomic write guarantees
   method(vfs, 6, 'iiiiii', (_, z, p, flags, out) => {
-    if (!z) return tempOpen(unix, z, p, flags, out);
+    if (!z || scratch) return unixOpen(unix, z, p, flags, out);
     const path = sql.UTF8ToString(z);
     if (flags & 256) {
       // MAIN_DB, including ATTACH
-      const header = fs.statSyncOrNull(path)?.size ? fs.readFileRangeSync(path, 18, 2) : undefined;
-      if (header?.includes(2) || fs.statSyncOrNull(`${path}-wal`))
+      const header = fs.statSyncOrNull(path)?.size ? fs.readFileRangeSync(path, 0, 20) : undefined;
+      const wal =
+        header?.includes(2, 18) &&
+        new TextDecoder('latin1').decode(header.subarray(0, 16)) === WAL_MAGIC;
+      if (wal || fs.statSyncOrNull(`${path}-wal`))
         throw new NotImplementedError('node:sqlite WAL database');
     }
     const id = control({ op: 'open', path, create: !!(flags & 4), exclusive: !!(flags & 16) });
@@ -157,6 +176,7 @@ export function registerFileVfs(
     return 0;
   });
   method(vfs, 9, 'iiiii', (_, z, n, d) => {
+    if (scratch) return unixFullPathname(unix, z, n, d);
     const path = host.canonical(sql.UTF8ToString(z));
     const data = new TextEncoder().encode(`${path}\0`);
     if (data.length > n) return CANTOPEN;
@@ -167,44 +187,59 @@ export function registerFileVfs(
     host.sleep(us);
     return us;
   });
-  if (api.sqlite3_vfs_register(vfs, 0)) throw Error('SQLite VFS registration failed');
+  for (let p = unix; p; p = api.sqlite3_vfs_find(0))
+    if (api.sqlite3_vfs_unregister(p)) throw Error('SQLite VFS removal failed');
+  if (api.sqlite3_vfs_register(vfs, 1)) throw Error('SQLite VFS registration failed');
+
+  // sql.js reads the message of the connection. A refusal of ours outranks SQLite's CANTOPEN.
+  const fail = (ptr: number, rc: number): never => {
+    const cause = failure;
+    failure = undefined;
+    if (cause instanceof NotImplementedError) throw cause;
+    try {
+      (sql.Database.prototype as unknown as Connection).handleError.call({ db: ptr }, rc);
+    } catch (e) {
+      const errstr = ERRSTR[rc];
+      throw Object.assign(e as Error, {
+        code: 'ERR_SQLITE_ERROR',
+        errcode: rc,
+        ...(errstr && { errstr }),
+      });
+    }
+    throw Error(`SQLite error ${rc}`);
+  };
 
   return (path: string, readOnly: boolean): Database => {
     if (typeof path !== 'string' || path.includes('\0'))
       throw Object.assign(new TypeError('Invalid SQLite path'), { code: 'ERR_INVALID_ARG_TYPE' });
-    // SQLite lets a URI replace even an explicitly named VFS with private MEMFS.
-    const query = /^file:[^?#]*\?([^#]*)/.exec(path)?.[1];
-    if (query && new URLSearchParams(query).has('vfs'))
-      throw new NotImplementedError('node:sqlite URI VFS override');
     const z = sql.stringToNewUTF8(path);
     const out = api.malloc(4);
     failure = undefined;
     try {
-      // SQLITE_OPEN_URI plus READONLY or READWRITE | CREATE. SQLite parses mode and escapes.
-      const rc = api.sqlite3_open_v2(z, out, 0x40 | (readOnly ? 1 : 6), name);
+      // SQLITE_OPEN_URI plus READONLY or READWRITE | CREATE. SQLite parses mode, vfs and escapes.
+      const rc = api.sqlite3_open_v2(z, out, 0x40 | (readOnly ? 1 : 6), 0);
       const ptr = word(out);
       if (rc) {
-        if (ptr) api.sqlite3_close_v2(ptr);
-        if (failure instanceof NotImplementedError) throw failure;
-        throw sqliteError('unable to open database file', rc);
+        try {
+          fail(ptr, rc);
+        } finally {
+          api.sqlite3_close_v2(ptr);
+        }
       }
       // sql.js 1.14.1 owns statement bookkeeping and unlinks its scratch file on close.
-      // Exchange only its unopened-to-user C connection for the named VFS connection.
-      const facade = new sql.Database();
-      const db = facade as unknown as { db: number; handleError(rc: number): void };
+      // Exchange only its unopened-to-user C connection for the guest one.
+      let facade: Database;
+      scratch = true;
+      try {
+        facade = new sql.Database();
+      } finally {
+        scratch = false;
+      }
+      const db = facade as unknown as Connection;
       api.sqlite3_close_v2(db.db);
       db.db = ptr;
       sql._RegisterExtensionFunctions(ptr);
-      const check = db.handleError.bind(db);
-      db.handleError = (rc) => {
-        if (rc === 5) throw sqliteError('database is locked', rc);
-        if (rc === 8) throw sqliteError('attempt to write a readonly database', rc);
-        try {
-          check(rc);
-        } catch (e) {
-          throw Object.assign(e as Error, { code: 'ERR_SQLITE_ERROR', errcode: rc });
-        }
-      };
+      db.handleError = (rc) => (rc ? fail(ptr, rc) : null);
       return facade;
     } finally {
       api.free(out);

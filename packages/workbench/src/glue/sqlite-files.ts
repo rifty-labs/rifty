@@ -1,20 +1,16 @@
 import { type KernelSyncApi, getKernelDispatcher } from '@riftydev/kernel';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
+import { FS_METHODS } from '@riftydev/runtime-js';
 import { syncMirror } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { createGuestLayout } from '../workers/guest-layout.ts';
 import { sqliteControl } from './sqlite-owner.ts';
 
-// Only the upstream file relays used by the pager. No spawn, guest callbacks
-// or SQLite execution in this realm while SQLite's busy handler is on stack.
-const relays = new Set([
-  'sqlite.file',
-  'fs.statOrNull',
-  'fs.stat',
-  'fs.readChunk',
-  'fs.lstat',
-  'fs.readlink',
-]);
+// Upstream file relays: the child holding the lock may do any file work before it commits. No
+// spawn, guest callbacks or SQLite execution in this realm while SQLite's busy handler is on stack.
+// `fs.fsync` answers asynchronously, so it waits for the event loop.
+const relays = new Set<string>(['sqlite.file', ...Object.values(FS_METHODS)]);
+relays.delete(FS_METHODS.fsync);
 
 export function installSqliteFiles(
   call: KernelSyncApi['call'],

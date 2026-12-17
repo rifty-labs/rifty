@@ -1,1 +1,1 @@
-- Support SQLite rollback journals, read-only opens, busy timeouts, file URLs, Buffer paths and SQLite file URIs on host-provided guest files.
+- Support SQLite rollback journals, read-only opens, busy timeouts, file URLs, Buffer paths and SQLite file URIs on host-provided guest files, also through `ATTACH` and from `:memory:`.
