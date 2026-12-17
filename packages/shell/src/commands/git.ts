@@ -184,39 +184,13 @@ function committerFrom(env: Record<string, string>, author: Identity): Identity 
   return { name, email, timestamp, timezoneOffset: 0 };
 }
 
-/** `git add` of `.` / `-A` — stage every changed path from the statusMatrix. */
-async function addAll(g: Git): Promise<void> {
-  const entries = await strictStatus(g);
-  for (const e of entries) {
-    // Skip unchanged (111) — adding it is a wasteful no-op; everything else
-    // (untracked / modified / deleted) is a real change to stage.
-    if (e.status === '111') continue;
-    if (e.status === '101' || e.status === '100') {
-      // Deletion: `git add` of a removed path stages the removal.
-      await g.remove(e.filepath);
-    } else {
-      await g.add(e.filepath);
-    }
-  }
+// Index membership includes a force-added file before its first commit.
+function isIndexed(e: SupportedStatusEntry): boolean {
+  return e.status[2] !== '0';
 }
 
-/**
- * `git commit -a`/`--all`: stage modifications + deletions of files ALREADY
- * TRACKED in HEAD (real git's `-a` == `git add -u` then commit). Untracked files
- * are NOT staged (head !== '1'); staged-new files stay as-is.
- */
 async function stageTrackedChanges(g: Git): Promise<void> {
-  const entries = await strictStatus(g);
-  for (const e of entries) {
-    if (e.status[0] !== '1') continue; // only files present in HEAD (tracked)
-    if (e.status[1] === '0')
-      await g.remove(e.filepath); // gone from workdir → stage the deletion
-    else if (e.status !== '111') await g.add(e.filepath); // modified → stage it
-  }
-}
-
-function isIndexDeletion(e: SupportedStatusEntry): boolean {
-  return e.status[0] === '1' && e.status[1] === '0';
+  await stageStatusEntries(g, (await strictStatus(g)).filter(isIndexed));
 }
 
 async function stageStatusEntries(
@@ -226,7 +200,7 @@ async function stageStatusEntries(
 ): Promise<void> {
   for (const e of entries) {
     if (e.status === '111') continue;
-    if (isIndexDeletion(e)) await g.remove(e.filepath);
+    if (e.status[1] === '0') await g.remove(e.filepath);
     else await g.add(e.filepath, opts);
   }
 }
@@ -466,7 +440,7 @@ async function doAdd(
   // excl. .gitignore'd). With a pathspec, fall through to pathspec-scoped
   // status staging below.
   if (plan.all && pathspecs.length === 0) {
-    await addAll(g);
+    await stageStatusEntries(g, await strictStatus(g));
     return 0;
   }
   // `git add -u` (no pathspec) → stage tracked modifications + deletions only.
@@ -513,7 +487,7 @@ async function doAdd(
   }
   const toStage = changed.filter((e) => {
     if (!pathspecs.some((spec) => pathspecMatch(e.filepath, spec))) return false;
-    return !plan.update || e.status[0] === '1';
+    return !plan.update || isIndexed(e);
   });
   await stageStatusEntries(g, toStage, { force: plan.force });
 
