@@ -9,6 +9,7 @@ export type SqliteFileRequest = { path: string } & (
 );
 
 export interface SqliteFileHost {
+  sleep(us: number): void;
   canonical(path: string): string;
   control(req: SqliteFileRequest): number;
   fs: {
@@ -156,9 +157,8 @@ export function registerFileVfs(
     bytes().set(data, d);
     return 0;
   });
-  const sleep = new Int32Array(new SharedArrayBuffer(4));
   method(vfs, 15, 'iii', (_, us) => {
-    Atomics.wait(sleep, 0, 0, us / 1000);
+    host.sleep(us);
     return us;
   });
   if (api.sqlite3_vfs_register(vfs, 0)) throw Error('SQLite VFS registration failed');

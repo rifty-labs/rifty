@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
@@ -194,5 +194,78 @@ test('WAL inputs fail on open without changing the bytes and a failed read relea
     await closeOwner(page);
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const waitWriter = `
+import {parentPort,workerData as flag} from 'node:worker_threads';
+import {DatabaseSync} from 'node:sqlite';
+import {statSync} from 'node:fs';
+const db=new DatabaseSync('./wait.db');
+db.exec('BEGIN IMMEDIATE;INSERT INTO t VALUES(9)');
+parentPort.postMessage('locked');
+while(Atomics.load(flag,0)===0)Atomics.wait(flag,0,0);
+while(Atomics.load(flag,0)===1){
+  statSync('wait.db');
+  Atomics.add(flag,1,1);
+}
+db.exec('COMMIT');db.close();`;
+const waitRelay = `
+import {Worker,parentPort,workerData} from 'node:worker_threads';
+const w=new Worker(new URL('./writer.mjs',import.meta.url),{workerData});
+w.on('message',msg=>parentPort.postMessage(msg));
+
+w.once('exit',()=>parentPort.close());`;
+const waitParent = `
+import {Worker} from 'node:worker_threads';
+import {DatabaseSync} from 'node:sqlite';
+const db=new DatabaseSync('./wait.db',{timeout:1500});
+db.exec('CREATE TABLE t(v)');
+for(const script of ['./writer.mjs','./relay.mjs']){
+  const flag=new Int32Array(new SharedArrayBuffer(8));
+  const w=new Worker(new URL(script,import.meta.url),{workerData:flag});
+  const message=()=>new Promise((resolve,reject)=>{
+    w.once('message',resolve);w.once('error',reject);
+  });
+  await message();
+  db.exec('PRAGMA busy_timeout=150');
+  Atomics.store(flag,0,1);Atomics.notify(flag,0);
+  const start=performance.now();
+  try{db.exec('BEGIN IMMEDIATE');throw Error('competing writer admitted');}
+  catch(e){
+    const elapsed=performance.now()-start;
+    if(e.errcode!==5||elapsed<130||elapsed>450)throw Error('busy: '+e.message+' after '+elapsed);
+    console.log('busy='+e.errcode);
+  }
+  if(!Atomics.load(flag,1))throw Error('no traffic');
+  db.exec('PRAGMA busy_timeout=1500');
+  Atomics.store(flag,0,2);
+  db.exec('BEGIN IMMEDIATE; COMMIT');
+  console.log('sum='+db.prepare('SELECT sum(v) AS s FROM t').get().s);
+}
+db.close();`;
+
+test('SQLite busy wait relays child and grandchild storage within the Node timeout', async ({
+  page,
+}) => {
+  const cwd = mkdtempSync(join(tmpdir(), 'sqlite-busy-'));
+  try {
+    const files = { 'writer.mjs': waitWriter, 'relay.mjs': waitRelay, 'parent.mjs': waitParent };
+    for (const [name, source] of Object.entries(files)) writeFileSync(join(cwd, name), source);
+    const expected = execFileSync(process.execPath, ['parent.mjs'], {
+      cwd,
+      encoding: 'utf8',
+    }).trim();
+    await gotoHarness(page);
+    await bootOwner(page, { ...options, workspaceId: 'bu-sqlite-wait', persistence: 'ephemeral' });
+    for (const [name, source] of Object.entries(files))
+      await writeOwnerFile(page, `/scratch/${name}`, source);
+    expect(await runDefaultProjectOnce(page)).toEqual({ code: 0, signal: null });
+    const { exit, out } = await execLine(page, 'node parent.mjs');
+    expect(exit, out).toBe(0);
+    expect(out.replaceAll('\r', '')).toContain(expected);
+    await closeOwner(page);
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
   }
 });

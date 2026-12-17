@@ -1,0 +1,1 @@
+- Forward completed fsync replies synchronously when the owner has already drained writes.

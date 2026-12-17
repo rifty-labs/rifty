@@ -228,13 +228,21 @@ export class SyncRpcDispatcher {
     for (const ring of [...this.attachments]) this.detach(ring);
   }
 
+  /** The backstop pass. During a synchronous wait only known transport relays may run inline. */
+  pumpAttached(relays?: ReadonlySet<string>, deadline?: number): void {
+    for (const ring of [...this.attachments]) {
+      if (deadline !== undefined && performance.now() >= deadline) break;
+      this.pumpOnce(ring, relays);
+    }
+  }
+
   private ensureTimer(): void {
     if (this.timer !== null) return;
     const timer = hostSetInterval(() => {
       // Backstop: re-pump every ring to recover any missed notify / recursive-
       // attach window (and the sole liveness mechanism in busy-poll fallback).
       // Snapshot so a handler that detaches its own ring doesn't trip the iterator.
-      for (const ring of [...this.attachments]) this.pumpOnce(ring);
+      this.pumpAttached();
     }, this.pollIntervalMs);
     // Don't keep Node alive purely for the dispatcher; the kernel's exit path
     // is the source of truth. `unref` is Node-only, hence the feature-detect.
@@ -293,7 +301,7 @@ export class SyncRpcDispatcher {
    * Public for tests that want to drive the dispatcher deterministically
    * instead of waiting on the timer.
    */
-  pumpOnce(ring: SabRing): void {
+  pumpOnce(ring: SabRing, relays?: ReadonlySet<string>): void {
     let bytes: Uint8Array | null;
     try {
       bytes = ring.readRequest();
@@ -323,7 +331,18 @@ export class SyncRpcDispatcher {
     const caller = this.callerContexts.get(ring)?.caller;
     let result: unknown;
     try {
-      result = this.dispatch(req, caller);
+      // A claimed frame remains protected through its reply. Defer other handlers
+      // to the ordinary event loop, with the same detach fence as async replies.
+      result =
+        relays && !relays.has(req.method)
+          ? Promise.resolve().then(() => {
+              if (
+                this.callerContexts.get(ring)?.caller === caller &&
+                caller?.canResume?.() !== false
+              )
+                return this.dispatch(req, caller);
+            })
+          : this.dispatch(req, caller);
     } catch (err) {
       this.writeError(ring, err, req.method);
       return;
