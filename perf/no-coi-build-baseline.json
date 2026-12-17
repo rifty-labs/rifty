@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
-  "generatedAt": "2026-12-17T03:28:41.263Z",
-  "gitSha": "064fbc4d3dea84a07953fe4afc423a4e323500ce",
+  "generatedAt": "2026-12-17T06:17:15.257Z",
+  "gitSha": "573b84fb89f7e46ed778727a80326066b9be58cd",
   "dirty": false,
   "scenarioSha256": "8217f9873b7bb1f3272b51ea97fac227dd8f2d4de82aee4409331d14a56a9d6d",
   "environment": {
@@ -30,68 +30,68 @@
       "bytes": {
         "beforeReady": {
           "total": {
-            "min": 1713918,
-            "gzip": 556117,
+            "min": 1651998,
+            "gzip": 538263,
             "files": [
               "/page/page.js",
               "/page/chunk-UFDFIBL6.js",
-              "/page/chunk-P3L7KRID.js",
+              "/page/chunk-EAWSFICI.js",
               "/sw.js",
               "/worker/worker.js",
-              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-4VY5OV77.js",
               "/worker/chunk-7WS4F3UR.js",
-              "/worker/chunk-ROZ6FSF7.js",
-              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-XUPWY5I6.js",
+              "/worker/chunk-DDUIDAKY.js",
               "/worker/chunk-3SJF3BDL.js",
               "/worker/chunk-4M2HZ7EC.js",
-              "/worker/chunk-G6WLUSDF.js",
               "/worker/chunk-UFDFIBL6.js",
-              "/worker/chunk-EVMJRWRB.js",
-              "/worker/chunk-SUU5TTNU.js",
-              "/worker/chunk-AAV5LDB2.js",
-              "/worker/chunk-H3W2XS4Y.js",
-              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-R5QI6UNF.js",
+              "/worker/chunk-ZJMRV5PA.js",
+              "/worker/chunk-E3PVT4ZN.js",
+              "/worker/chunk-FESPCMNL.js",
+              "/worker/chunk-S3IVTLI4.js",
               "/worker/chunk-ZRHZREYT.js",
-              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
-              "/worker/chunk-PGSUTRP7.js",
-              "/worker/chunk-JZCNVACY.js",
-              "/worker/chunk-VEYCAF46.js",
-              "/worker/worker-TRGUM37P.js"
+              "/worker/no-coi-toolchain-owner-FJYV2LLX-F2RAY73P.js",
+              "/worker/chunk-OZETJSK4.js",
+              "/worker/chunk-H7EZ4WMW.js",
+              "/worker/chunk-S4K72Z5J.js",
+              "/worker/worker-JE34GGUI.js"
             ]
           },
           "page": {
-            "min": 119107,
-            "gzip": 37834,
+            "min": 51855,
+            "gzip": 17561,
             "files": [
               "/page/page.js",
               "/page/chunk-UFDFIBL6.js",
-              "/page/chunk-P3L7KRID.js",
-              "/worker/worker.js"
+              "/page/chunk-EAWSFICI.js"
             ]
           },
           "worker": {
-            "min": 1578244,
-            "gzip": 512345,
+            "min": 1583576,
+            "gzip": 514764,
             "files": [
-              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/worker.js",
+              "/worker/chunk-4VY5OV77.js",
               "/worker/chunk-7WS4F3UR.js",
-              "/worker/chunk-ROZ6FSF7.js",
-              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-XUPWY5I6.js",
+              "/worker/chunk-DDUIDAKY.js",
               "/worker/chunk-3SJF3BDL.js",
               "/worker/chunk-4M2HZ7EC.js",
-              "/worker/chunk-G6WLUSDF.js",
               "/worker/chunk-UFDFIBL6.js",
-              "/worker/chunk-EVMJRWRB.js",
-              "/worker/chunk-SUU5TTNU.js",
-              "/worker/chunk-AAV5LDB2.js",
-              "/worker/chunk-H3W2XS4Y.js",
-              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-R5QI6UNF.js",
+              "/worker/chunk-ZJMRV5PA.js",
+              "/worker/chunk-E3PVT4ZN.js",
+              "/worker/chunk-FESPCMNL.js",
+              "/worker/chunk-S3IVTLI4.js",
               "/worker/chunk-ZRHZREYT.js",
-              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
-              "/worker/chunk-PGSUTRP7.js",
-              "/worker/chunk-JZCNVACY.js",
-              "/worker/chunk-VEYCAF46.js",
-              "/worker/worker-TRGUM37P.js"
+              "/worker/no-coi-toolchain-owner-FJYV2LLX-F2RAY73P.js",
+              "/worker/chunk-OZETJSK4.js",
+              "/worker/chunk-H7EZ4WMW.js",
+              "/worker/chunk-S4K72Z5J.js",
+              "/worker/worker-JE34GGUI.js"
             ]
           },
           "child": {
@@ -109,78 +109,78 @@
         },
         "untilBuilt": {
           "total": {
-            "min": 2286938,
-            "gzip": 734543,
+            "min": 2226701,
+            "gzip": 717325,
             "files": [
               "/page/page.js",
               "/page/chunk-UFDFIBL6.js",
-              "/page/chunk-P3L7KRID.js",
+              "/page/chunk-EAWSFICI.js",
               "/sw.js",
               "/worker/worker.js",
-              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-4VY5OV77.js",
               "/worker/chunk-7WS4F3UR.js",
-              "/worker/chunk-ROZ6FSF7.js",
-              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-XUPWY5I6.js",
+              "/worker/chunk-DDUIDAKY.js",
               "/worker/chunk-3SJF3BDL.js",
               "/worker/chunk-4M2HZ7EC.js",
-              "/worker/chunk-G6WLUSDF.js",
               "/worker/chunk-UFDFIBL6.js",
-              "/worker/chunk-EVMJRWRB.js",
-              "/worker/chunk-SUU5TTNU.js",
-              "/worker/chunk-AAV5LDB2.js",
-              "/worker/chunk-H3W2XS4Y.js",
-              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-R5QI6UNF.js",
+              "/worker/chunk-ZJMRV5PA.js",
+              "/worker/chunk-E3PVT4ZN.js",
+              "/worker/chunk-FESPCMNL.js",
+              "/worker/chunk-S3IVTLI4.js",
               "/worker/chunk-ZRHZREYT.js",
-              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
-              "/worker/chunk-PGSUTRP7.js",
-              "/worker/chunk-JZCNVACY.js",
-              "/worker/chunk-VEYCAF46.js",
-              "/worker/worker-TRGUM37P.js",
-              "/worker/no-coi-toolchain-install-SVTHI2AV-YSAPZUTF.js",
-              "/worker/chunk-PFQRJMHY.js",
-              "/worker/chunk-JXCHS3EB.js",
-              "/worker/chunk-MDGHSHX4.js",
-              "/worker/chunk-MFIHN74D.js"
+              "/worker/no-coi-toolchain-owner-FJYV2LLX-F2RAY73P.js",
+              "/worker/chunk-OZETJSK4.js",
+              "/worker/chunk-H7EZ4WMW.js",
+              "/worker/chunk-S4K72Z5J.js",
+              "/worker/worker-JE34GGUI.js",
+              "/worker/no-coi-toolchain-install-SVTHI2AV-YIHA3UXC.js",
+              "/worker/chunk-M4BSAUI2.js",
+              "/worker/chunk-P5TNBJ3Q.js",
+              "/worker/chunk-X4Q575BN.js",
+              "/worker/chunk-UEUVL3CW.js"
             ]
           },
           "page": {
-            "min": 119107,
-            "gzip": 37834,
+            "min": 51855,
+            "gzip": 17561,
             "files": [
               "/page/page.js",
               "/page/chunk-UFDFIBL6.js",
-              "/page/chunk-P3L7KRID.js",
-              "/worker/worker.js"
+              "/page/chunk-EAWSFICI.js"
             ]
           },
           "worker": {
-            "min": 2151264,
-            "gzip": 690771,
+            "min": 2158279,
+            "gzip": 693826,
             "files": [
-              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/worker.js",
+              "/worker/chunk-4VY5OV77.js",
               "/worker/chunk-7WS4F3UR.js",
-              "/worker/chunk-ROZ6FSF7.js",
-              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-XUPWY5I6.js",
+              "/worker/chunk-DDUIDAKY.js",
               "/worker/chunk-3SJF3BDL.js",
               "/worker/chunk-4M2HZ7EC.js",
-              "/worker/chunk-G6WLUSDF.js",
               "/worker/chunk-UFDFIBL6.js",
-              "/worker/chunk-EVMJRWRB.js",
-              "/worker/chunk-SUU5TTNU.js",
-              "/worker/chunk-AAV5LDB2.js",
-              "/worker/chunk-H3W2XS4Y.js",
-              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-R5QI6UNF.js",
+              "/worker/chunk-ZJMRV5PA.js",
+              "/worker/chunk-E3PVT4ZN.js",
+              "/worker/chunk-FESPCMNL.js",
+              "/worker/chunk-S3IVTLI4.js",
               "/worker/chunk-ZRHZREYT.js",
-              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
-              "/worker/chunk-PGSUTRP7.js",
-              "/worker/chunk-JZCNVACY.js",
-              "/worker/chunk-VEYCAF46.js",
-              "/worker/worker-TRGUM37P.js",
-              "/worker/no-coi-toolchain-install-SVTHI2AV-YSAPZUTF.js",
-              "/worker/chunk-PFQRJMHY.js",
-              "/worker/chunk-JXCHS3EB.js",
-              "/worker/chunk-MDGHSHX4.js",
-              "/worker/chunk-MFIHN74D.js"
+              "/worker/no-coi-toolchain-owner-FJYV2LLX-F2RAY73P.js",
+              "/worker/chunk-OZETJSK4.js",
+              "/worker/chunk-H7EZ4WMW.js",
+              "/worker/chunk-S4K72Z5J.js",
+              "/worker/worker-JE34GGUI.js",
+              "/worker/no-coi-toolchain-install-SVTHI2AV-YIHA3UXC.js",
+              "/worker/chunk-M4BSAUI2.js",
+              "/worker/chunk-P5TNBJ3Q.js",
+              "/worker/chunk-X4Q575BN.js",
+              "/worker/chunk-UEUVL3CW.js"
             ]
           },
           "child": {
@@ -198,29 +198,29 @@
         }
       },
       "childLoads": {
-        "min": 1538698,
-        "gzip": 498172,
+        "min": 1540115,
+        "gzip": 498686,
         "files": [
           "/worker/worker.js",
-          "/worker/chunk-7HLJ6Z26.js",
+          "/worker/chunk-4VY5OV77.js",
           "/worker/chunk-7WS4F3UR.js",
-          "/worker/chunk-ROZ6FSF7.js",
-          "/worker/chunk-RDUI3XIB.js",
+          "/worker/chunk-XUPWY5I6.js",
+          "/worker/chunk-DDUIDAKY.js",
           "/worker/chunk-3SJF3BDL.js",
           "/worker/chunk-4M2HZ7EC.js",
           "/worker/chunk-G6WLUSDF.js",
           "/worker/chunk-UFDFIBL6.js",
-          "/worker/chunk-EVMJRWRB.js",
-          "/worker/chunk-SUU5TTNU.js",
-          "/worker/chunk-AAV5LDB2.js",
-          "/worker/chunk-H3W2XS4Y.js",
-          "/worker/chunk-XSBNHQGZ.js",
+          "/worker/chunk-R5QI6UNF.js",
+          "/worker/chunk-ZJMRV5PA.js",
+          "/worker/chunk-E3PVT4ZN.js",
+          "/worker/chunk-FESPCMNL.js",
+          "/worker/chunk-S3IVTLI4.js",
           "/worker/chunk-ZRHZREYT.js"
         ]
       },
       "groups": {
         "beforeReady": {
-          "page (bundler)": 816,
+          "page (bundler)": 262,
           "page net": 334,
           "page io": 1575,
           "page net/http": 225,
@@ -228,27 +228,29 @@
           "page net/cross-realm": 2979,
           "page builtin:machine-identity": 598,
           "page builtin:process-identity": 14,
-          "page runtime-js/internal": 8399,
-          "page runtime-js": 14501,
+          "page runtime-js/internal": 8398,
+          "page runtime-js": 14500,
           "page builtin:host-async-hold": 237,
           "page builtin:host-async-keepalive": 377,
           "page runtime-js/env": 811,
           "page service-worker": 4999,
-          "page rifty": 11057,
-          "page perf/no-coi-build": 1582,
+          "page rifty": 11061,
+          "page perf/no-coi-build": 1742,
           "page runtime-js/module-loader": 306,
-          "page vfs": 66927,
-          "page shell": 3015,
-          "page workbench/workers": 86,
-          "worker (bundler)": 37210,
+          "page vfs": 3168,
+          "worker (bundler)": 37766,
+          "worker shell": 7727,
+          "worker workbench/workers": 16044,
           "worker net": 9451,
+          "worker npm:@jitl/quickjs-ffi-types": 789,
+          "worker npm:quickjs-emscripten-core": 38346,
           "worker runtime-js": 12415,
           "worker builtin:fetch-keepalive": 561,
           "worker builtin:host-async-hold": 1374,
           "worker builtin:host-async-keepalive": 2392,
           "worker builtin:node-entry": 3708,
           "worker runtime-js/ipc": 20602,
-          "worker runtime-js/internal": 34358,
+          "worker runtime-js/internal": 35403,
           "worker builtin:machine-identity": 598,
           "worker builtin:process-identity": 276,
           "worker kernel/ipc": 15259,
@@ -274,8 +276,8 @@
           "worker builtin:fs-path-like": 499,
           "worker builtin:fs-errors": 1574,
           "worker builtin:process-chdir": 237,
-          "worker builtin:stdio-fd-source": 434,
-          "worker builtin:process-stdio-writer": 2220,
+          "worker builtin:stdio-fd-source": 505,
+          "worker builtin:process-stdio-writer": 2225,
           "worker builtin:process-file-stdout": 550,
           "worker builtin:process-own-identity": 295,
           "worker builtin:process-stdin-inherit": 476,
@@ -321,7 +323,6 @@
           "worker builtin:util": 6407,
           "worker builtin:console": 4135,
           "worker builtin:node-entry-url": 26,
-          "worker npm:quickjs-emscripten-core": 38346,
           "worker npm:@jitl/quickjs-wasmfile-release-sync": 183,
           "worker builtin:child_process-worker": 5608,
           "worker builtin:vm": 43193,
@@ -372,27 +373,24 @@
           "worker builtin:node-entry-main": 154,
           "worker builtin:web-globals": 93,
           "worker npm:semver": 17539,
-          "worker npm:@jitl/quickjs-ffi-types": 789,
-          "worker shell": 4712,
           "worker net/http": 80587,
           "worker net/ws": 802,
           "worker net/cross-realm": 9367,
-          "worker io": 40354,
+          "worker io": 40583,
           "worker io/primordials": 8580,
           "worker io/util": 12965,
           "worker io/repl": 8488,
           "worker io/streams": 130687,
           "worker io/events": 32017,
-          "worker vfs": 69395,
+          "worker vfs": 69462,
           "worker workbench/glue": 21521,
-          "worker workbench/workers": 15700,
           "worker workbench/generated": 177,
           "sw (bundler)": 104,
           "sw io": 1001,
           "sw service-worker": 15462
         },
         "untilBuilt": {
-          "page (bundler)": 816,
+          "page (bundler)": 262,
           "page net": 334,
           "page io": 1575,
           "page net/http": 225,
@@ -400,27 +398,29 @@
           "page net/cross-realm": 2979,
           "page builtin:machine-identity": 598,
           "page builtin:process-identity": 14,
-          "page runtime-js/internal": 8399,
-          "page runtime-js": 14501,
+          "page runtime-js/internal": 8398,
+          "page runtime-js": 14500,
           "page builtin:host-async-hold": 237,
           "page builtin:host-async-keepalive": 377,
           "page runtime-js/env": 811,
           "page service-worker": 4999,
-          "page rifty": 11057,
-          "page perf/no-coi-build": 1582,
+          "page rifty": 11061,
+          "page perf/no-coi-build": 1742,
           "page runtime-js/module-loader": 306,
-          "page vfs": 66927,
-          "page shell": 3015,
-          "page workbench/workers": 86,
-          "worker (bundler)": 55250,
+          "page vfs": 3168,
+          "worker (bundler)": 55808,
+          "worker shell": 32062,
+          "worker workbench/workers": 17462,
           "worker net": 9451,
+          "worker npm:@jitl/quickjs-ffi-types": 789,
+          "worker npm:quickjs-emscripten-core": 38346,
           "worker runtime-js": 12415,
           "worker builtin:fetch-keepalive": 561,
           "worker builtin:host-async-hold": 1374,
           "worker builtin:host-async-keepalive": 2392,
           "worker builtin:node-entry": 3708,
           "worker runtime-js/ipc": 20602,
-          "worker runtime-js/internal": 34358,
+          "worker runtime-js/internal": 35403,
           "worker builtin:machine-identity": 598,
           "worker builtin:process-identity": 276,
           "worker kernel/ipc": 15259,
@@ -446,8 +446,8 @@
           "worker builtin:fs-path-like": 499,
           "worker builtin:fs-errors": 1574,
           "worker builtin:process-chdir": 237,
-          "worker builtin:stdio-fd-source": 434,
-          "worker builtin:process-stdio-writer": 2220,
+          "worker builtin:stdio-fd-source": 505,
+          "worker builtin:process-stdio-writer": 2225,
           "worker builtin:process-file-stdout": 550,
           "worker builtin:process-own-identity": 295,
           "worker builtin:process-stdin-inherit": 476,
@@ -493,7 +493,6 @@
           "worker builtin:util": 6407,
           "worker builtin:console": 4135,
           "worker builtin:node-entry-url": 26,
-          "worker npm:quickjs-emscripten-core": 38346,
           "worker npm:@jitl/quickjs-wasmfile-release-sync": 183,
           "worker builtin:child_process-worker": 5608,
           "worker builtin:vm": 43193,
@@ -544,23 +543,20 @@
           "worker builtin:node-entry-main": 154,
           "worker builtin:web-globals": 93,
           "worker npm:semver": 20184,
-          "worker npm:@jitl/quickjs-ffi-types": 789,
-          "worker shell": 27983,
           "worker net/http": 80587,
           "worker net/ws": 802,
           "worker net/cross-realm": 9367,
-          "worker io": 40354,
+          "worker io": 40583,
           "worker io/primordials": 8580,
           "worker io/util": 12965,
           "worker io/repl": 8488,
           "worker io/streams": 130687,
           "worker io/events": 32017,
-          "worker vfs": 69395,
+          "worker vfs": 69462,
           "worker workbench/glue": 37040,
-          "worker workbench/workers": 17118,
           "worker workbench/generated": 177,
           "worker shadow-registry/runtime": 2162,
-          "worker shell/commands": 104024,
+          "worker shell/commands": 104657,
           "worker shadow-registry/internal": 15103,
           "worker shadow-registry/generated": 5417,
           "worker shadow-registry": 778,
@@ -602,12 +598,12 @@
           "worker npm:to-buffer": 1159,
           "worker npm:sha.js": 2100,
           "worker npm:crc-32": 1928,
-          "worker npm:pako": 46260,
+          "worker npm:pako": 46257,
           "worker npm:pify": 842,
           "worker npm:ignore": 3619,
           "worker npm:clean-git-ref": 511,
           "worker npm:diff3": 3249,
-          "worker npm:isomorphic-git": 147774,
+          "worker npm:isomorphic-git": 147761,
           "worker git": 26211,
           "sw (bundler)": 104,
           "sw io": 1001,
@@ -616,372 +612,84 @@
       },
       "npm": {
         "requests": 141,
-        "bytes": 21222022
+        "tarballBytes": 20773054
+      },
+      "esbuild": {
+        "node": "0.28.2",
+        "rifty": "0.28.0"
       },
       "dist": [],
       "samples": {
-        "localhost": [
-          {
-            "time": {
-              "bootMs": 372.5,
-              "installMs": 4233,
-              "buildMs": 6695.70000000298
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768596,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5572072,
-                  "buffers": 127859771
-                },
-                "worker": {
-                  "jsHeap": 32090488,
-                  "buffers": 140470038
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 479.5,
-              "installMs": 5217.5999999940395,
-              "buildMs": 6981.300000011921
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768596,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037876,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571720,
-                  "buffers": 127859771
-                },
-                "worker": {
-                  "jsHeap": 32092916,
-                  "buffers": 140470036
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 275.1000000089407,
-              "installMs": 3888.7000000029802,
-              "buildMs": 6216.0999999940395
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768596,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5572072,
-                  "buffers": 127859771
-                },
-                "worker": {
-                  "jsHeap": 32082184,
-                  "buffers": 140470038
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 306,
-              "installMs": 3813.5999999940395,
-              "buildMs": 5901.70000000298
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768584,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5572060,
-                  "buffers": 127859771
-                },
-                "worker": {
-                  "jsHeap": 32078324,
-                  "buffers": 140470038
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 305,
-              "installMs": 3639.300000011921,
-              "buildMs": 5349.5
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768584,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5572060,
-                  "buffers": 127859771
-                },
-                "worker": {
-                  "jsHeap": 32082084,
-                  "buffers": 140470038
-                }
-              }
-            }
-          }
-        ],
-        "fast-4g": [
-          {
-            "time": {
-              "bootMs": 2298.5,
-              "installMs": 25030.39999999106,
-              "buildMs": 5692.5
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768596,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571996,
-                  "buffers": 127859771
-                },
-                "worker": {
-                  "jsHeap": 32097936,
-                  "buffers": 140469974
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 2337.0999999940395,
-              "installMs": 25349.59999999404,
-              "buildMs": 6176.100000008941
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768596,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571996,
-                  "buffers": 127859771
-                },
-                "worker": {
-                  "jsHeap": 32095360,
-                  "buffers": 140470032
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 2312.7000000029802,
-              "installMs": 29635.40000000596,
-              "buildMs": 6252.70000000298
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768596,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5552608,
-                  "buffers": 127859734
-                },
-                "worker": {
-                  "jsHeap": 32087552,
-                  "buffers": 140470038
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 2284.2999999970198,
-              "installMs": 27052.90000000596,
-              "buildMs": 9950.10000000894
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768596,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5552904,
-                  "buffers": 127859734
-                },
-                "worker": {
-                  "jsHeap": 32106016,
-                  "buffers": 140470038
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 2268.7000000029802,
-              "installMs": 25049.40000000596,
-              "buildMs": 5382.20000000298
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768596,
-                  "buffers": 115835
-                },
-                "worker": {
-                  "jsHeap": 3037836,
-                  "buffers": 1624745
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571996,
-                  "buffers": 127859771
-                },
-                "worker": {
-                  "jsHeap": 32096884,
-                  "buffers": 140470038
-                }
-              }
-            }
-          }
-        ]
+        "localhost": [],
+        "fast-4g": []
       }
     },
     "opfs": {
       "bytes": {
         "beforeReady": {
           "total": {
-            "min": 1713918,
-            "gzip": 556117,
+            "min": 1651998,
+            "gzip": 538263,
             "files": [
               "/page/page.js",
               "/page/chunk-UFDFIBL6.js",
-              "/page/chunk-P3L7KRID.js",
+              "/page/chunk-EAWSFICI.js",
               "/sw.js",
               "/worker/worker.js",
-              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-4VY5OV77.js",
               "/worker/chunk-7WS4F3UR.js",
-              "/worker/chunk-ROZ6FSF7.js",
-              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-XUPWY5I6.js",
+              "/worker/chunk-DDUIDAKY.js",
               "/worker/chunk-3SJF3BDL.js",
               "/worker/chunk-4M2HZ7EC.js",
               "/worker/chunk-G6WLUSDF.js",
               "/worker/chunk-UFDFIBL6.js",
-              "/worker/chunk-EVMJRWRB.js",
-              "/worker/chunk-SUU5TTNU.js",
-              "/worker/chunk-AAV5LDB2.js",
-              "/worker/chunk-H3W2XS4Y.js",
-              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-R5QI6UNF.js",
+              "/worker/chunk-ZJMRV5PA.js",
+              "/worker/chunk-E3PVT4ZN.js",
+              "/worker/chunk-FESPCMNL.js",
+              "/worker/chunk-S3IVTLI4.js",
               "/worker/chunk-ZRHZREYT.js",
-              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
-              "/worker/chunk-PGSUTRP7.js",
-              "/worker/chunk-JZCNVACY.js",
-              "/worker/chunk-VEYCAF46.js",
-              "/worker/worker-TRGUM37P.js"
+              "/worker/no-coi-toolchain-owner-FJYV2LLX-F2RAY73P.js",
+              "/worker/chunk-OZETJSK4.js",
+              "/worker/chunk-H7EZ4WMW.js",
+              "/worker/chunk-S4K72Z5J.js",
+              "/worker/worker-JE34GGUI.js"
             ]
           },
           "page": {
-            "min": 119107,
-            "gzip": 37834,
+            "min": 51855,
+            "gzip": 17561,
             "files": [
               "/page/page.js",
               "/page/chunk-UFDFIBL6.js",
-              "/page/chunk-P3L7KRID.js",
-              "/worker/worker.js"
+              "/page/chunk-EAWSFICI.js"
             ]
           },
           "worker": {
-            "min": 1578244,
-            "gzip": 512345,
+            "min": 1583576,
+            "gzip": 514764,
             "files": [
-              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/worker.js",
+              "/worker/chunk-4VY5OV77.js",
               "/worker/chunk-7WS4F3UR.js",
-              "/worker/chunk-ROZ6FSF7.js",
-              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-XUPWY5I6.js",
+              "/worker/chunk-DDUIDAKY.js",
               "/worker/chunk-3SJF3BDL.js",
               "/worker/chunk-4M2HZ7EC.js",
               "/worker/chunk-G6WLUSDF.js",
               "/worker/chunk-UFDFIBL6.js",
-              "/worker/chunk-EVMJRWRB.js",
-              "/worker/chunk-SUU5TTNU.js",
-              "/worker/chunk-AAV5LDB2.js",
-              "/worker/chunk-H3W2XS4Y.js",
-              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-R5QI6UNF.js",
+              "/worker/chunk-ZJMRV5PA.js",
+              "/worker/chunk-E3PVT4ZN.js",
+              "/worker/chunk-FESPCMNL.js",
+              "/worker/chunk-S3IVTLI4.js",
               "/worker/chunk-ZRHZREYT.js",
-              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
-              "/worker/chunk-PGSUTRP7.js",
-              "/worker/chunk-JZCNVACY.js",
-              "/worker/chunk-VEYCAF46.js",
-              "/worker/worker-TRGUM37P.js"
+              "/worker/no-coi-toolchain-owner-FJYV2LLX-F2RAY73P.js",
+              "/worker/chunk-OZETJSK4.js",
+              "/worker/chunk-H7EZ4WMW.js",
+              "/worker/chunk-S4K72Z5J.js",
+              "/worker/worker-JE34GGUI.js"
             ]
           },
           "child": {
@@ -999,78 +707,78 @@
         },
         "untilBuilt": {
           "total": {
-            "min": 2286938,
-            "gzip": 734543,
+            "min": 2226701,
+            "gzip": 717325,
             "files": [
               "/page/page.js",
               "/page/chunk-UFDFIBL6.js",
-              "/page/chunk-P3L7KRID.js",
+              "/page/chunk-EAWSFICI.js",
               "/sw.js",
               "/worker/worker.js",
-              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-4VY5OV77.js",
               "/worker/chunk-7WS4F3UR.js",
-              "/worker/chunk-ROZ6FSF7.js",
-              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-XUPWY5I6.js",
+              "/worker/chunk-DDUIDAKY.js",
               "/worker/chunk-3SJF3BDL.js",
               "/worker/chunk-4M2HZ7EC.js",
               "/worker/chunk-G6WLUSDF.js",
               "/worker/chunk-UFDFIBL6.js",
-              "/worker/chunk-EVMJRWRB.js",
-              "/worker/chunk-SUU5TTNU.js",
-              "/worker/chunk-AAV5LDB2.js",
-              "/worker/chunk-H3W2XS4Y.js",
-              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-R5QI6UNF.js",
+              "/worker/chunk-ZJMRV5PA.js",
+              "/worker/chunk-E3PVT4ZN.js",
+              "/worker/chunk-FESPCMNL.js",
+              "/worker/chunk-S3IVTLI4.js",
               "/worker/chunk-ZRHZREYT.js",
-              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
-              "/worker/chunk-PGSUTRP7.js",
-              "/worker/chunk-JZCNVACY.js",
-              "/worker/chunk-VEYCAF46.js",
-              "/worker/worker-TRGUM37P.js",
-              "/worker/no-coi-toolchain-install-SVTHI2AV-YSAPZUTF.js",
-              "/worker/chunk-PFQRJMHY.js",
-              "/worker/chunk-JXCHS3EB.js",
-              "/worker/chunk-MDGHSHX4.js",
-              "/worker/chunk-MFIHN74D.js"
+              "/worker/no-coi-toolchain-owner-FJYV2LLX-F2RAY73P.js",
+              "/worker/chunk-OZETJSK4.js",
+              "/worker/chunk-H7EZ4WMW.js",
+              "/worker/chunk-S4K72Z5J.js",
+              "/worker/worker-JE34GGUI.js",
+              "/worker/no-coi-toolchain-install-SVTHI2AV-YIHA3UXC.js",
+              "/worker/chunk-M4BSAUI2.js",
+              "/worker/chunk-P5TNBJ3Q.js",
+              "/worker/chunk-X4Q575BN.js",
+              "/worker/chunk-UEUVL3CW.js"
             ]
           },
           "page": {
-            "min": 119107,
-            "gzip": 37834,
+            "min": 51855,
+            "gzip": 17561,
             "files": [
               "/page/page.js",
               "/page/chunk-UFDFIBL6.js",
-              "/page/chunk-P3L7KRID.js",
-              "/worker/worker.js"
+              "/page/chunk-EAWSFICI.js"
             ]
           },
           "worker": {
-            "min": 2151264,
-            "gzip": 690771,
+            "min": 2158279,
+            "gzip": 693826,
             "files": [
-              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/worker.js",
+              "/worker/chunk-4VY5OV77.js",
               "/worker/chunk-7WS4F3UR.js",
-              "/worker/chunk-ROZ6FSF7.js",
-              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-XUPWY5I6.js",
+              "/worker/chunk-DDUIDAKY.js",
               "/worker/chunk-3SJF3BDL.js",
               "/worker/chunk-4M2HZ7EC.js",
               "/worker/chunk-G6WLUSDF.js",
               "/worker/chunk-UFDFIBL6.js",
-              "/worker/chunk-EVMJRWRB.js",
-              "/worker/chunk-SUU5TTNU.js",
-              "/worker/chunk-AAV5LDB2.js",
-              "/worker/chunk-H3W2XS4Y.js",
-              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-R5QI6UNF.js",
+              "/worker/chunk-ZJMRV5PA.js",
+              "/worker/chunk-E3PVT4ZN.js",
+              "/worker/chunk-FESPCMNL.js",
+              "/worker/chunk-S3IVTLI4.js",
               "/worker/chunk-ZRHZREYT.js",
-              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
-              "/worker/chunk-PGSUTRP7.js",
-              "/worker/chunk-JZCNVACY.js",
-              "/worker/chunk-VEYCAF46.js",
-              "/worker/worker-TRGUM37P.js",
-              "/worker/no-coi-toolchain-install-SVTHI2AV-YSAPZUTF.js",
-              "/worker/chunk-PFQRJMHY.js",
-              "/worker/chunk-JXCHS3EB.js",
-              "/worker/chunk-MDGHSHX4.js",
-              "/worker/chunk-MFIHN74D.js"
+              "/worker/no-coi-toolchain-owner-FJYV2LLX-F2RAY73P.js",
+              "/worker/chunk-OZETJSK4.js",
+              "/worker/chunk-H7EZ4WMW.js",
+              "/worker/chunk-S4K72Z5J.js",
+              "/worker/worker-JE34GGUI.js",
+              "/worker/no-coi-toolchain-install-SVTHI2AV-YIHA3UXC.js",
+              "/worker/chunk-M4BSAUI2.js",
+              "/worker/chunk-P5TNBJ3Q.js",
+              "/worker/chunk-X4Q575BN.js",
+              "/worker/chunk-UEUVL3CW.js"
             ]
           },
           "child": {
@@ -1088,29 +796,29 @@
         }
       },
       "childLoads": {
-        "min": 1538698,
-        "gzip": 498172,
+        "min": 1540115,
+        "gzip": 498686,
         "files": [
           "/worker/worker.js",
-          "/worker/chunk-7HLJ6Z26.js",
+          "/worker/chunk-4VY5OV77.js",
           "/worker/chunk-7WS4F3UR.js",
-          "/worker/chunk-ROZ6FSF7.js",
-          "/worker/chunk-RDUI3XIB.js",
+          "/worker/chunk-XUPWY5I6.js",
+          "/worker/chunk-DDUIDAKY.js",
           "/worker/chunk-3SJF3BDL.js",
           "/worker/chunk-4M2HZ7EC.js",
           "/worker/chunk-G6WLUSDF.js",
           "/worker/chunk-UFDFIBL6.js",
-          "/worker/chunk-EVMJRWRB.js",
-          "/worker/chunk-SUU5TTNU.js",
-          "/worker/chunk-AAV5LDB2.js",
-          "/worker/chunk-H3W2XS4Y.js",
-          "/worker/chunk-XSBNHQGZ.js",
+          "/worker/chunk-R5QI6UNF.js",
+          "/worker/chunk-ZJMRV5PA.js",
+          "/worker/chunk-E3PVT4ZN.js",
+          "/worker/chunk-FESPCMNL.js",
+          "/worker/chunk-S3IVTLI4.js",
           "/worker/chunk-ZRHZREYT.js"
         ]
       },
       "groups": {
         "beforeReady": {
-          "page (bundler)": 816,
+          "page (bundler)": 262,
           "page net": 334,
           "page io": 1575,
           "page net/http": 225,
@@ -1118,19 +826,19 @@
           "page net/cross-realm": 2979,
           "page builtin:machine-identity": 598,
           "page builtin:process-identity": 14,
-          "page runtime-js/internal": 8399,
-          "page runtime-js": 14501,
+          "page runtime-js/internal": 8398,
+          "page runtime-js": 14500,
           "page builtin:host-async-hold": 237,
           "page builtin:host-async-keepalive": 377,
           "page runtime-js/env": 811,
           "page service-worker": 4999,
-          "page rifty": 11057,
-          "page perf/no-coi-build": 1582,
+          "page rifty": 11061,
+          "page perf/no-coi-build": 1742,
           "page runtime-js/module-loader": 306,
-          "page vfs": 66927,
-          "page shell": 3015,
-          "page workbench/workers": 86,
-          "worker (bundler)": 37210,
+          "page vfs": 3168,
+          "worker (bundler)": 37766,
+          "worker shell": 7727,
+          "worker workbench/workers": 16044,
           "worker net": 9451,
           "worker runtime-js": 12415,
           "worker builtin:fetch-keepalive": 561,
@@ -1138,7 +846,7 @@
           "worker builtin:host-async-keepalive": 2392,
           "worker builtin:node-entry": 3708,
           "worker runtime-js/ipc": 20602,
-          "worker runtime-js/internal": 34358,
+          "worker runtime-js/internal": 35403,
           "worker builtin:machine-identity": 598,
           "worker builtin:process-identity": 276,
           "worker kernel/ipc": 15259,
@@ -1164,8 +872,8 @@
           "worker builtin:fs-path-like": 499,
           "worker builtin:fs-errors": 1574,
           "worker builtin:process-chdir": 237,
-          "worker builtin:stdio-fd-source": 434,
-          "worker builtin:process-stdio-writer": 2220,
+          "worker builtin:stdio-fd-source": 505,
+          "worker builtin:process-stdio-writer": 2225,
           "worker builtin:process-file-stdout": 550,
           "worker builtin:process-own-identity": 295,
           "worker builtin:process-stdin-inherit": 476,
@@ -1263,26 +971,24 @@
           "worker builtin:web-globals": 93,
           "worker npm:semver": 17539,
           "worker npm:@jitl/quickjs-ffi-types": 789,
-          "worker shell": 4712,
           "worker net/http": 80587,
           "worker net/ws": 802,
           "worker net/cross-realm": 9367,
-          "worker io": 40354,
+          "worker io": 40583,
           "worker io/primordials": 8580,
           "worker io/util": 12965,
           "worker io/repl": 8488,
           "worker io/streams": 130687,
           "worker io/events": 32017,
-          "worker vfs": 69395,
+          "worker vfs": 69462,
           "worker workbench/glue": 21521,
-          "worker workbench/workers": 15700,
           "worker workbench/generated": 177,
           "sw (bundler)": 104,
           "sw io": 1001,
           "sw service-worker": 15462
         },
         "untilBuilt": {
-          "page (bundler)": 816,
+          "page (bundler)": 262,
           "page net": 334,
           "page io": 1575,
           "page net/http": 225,
@@ -1290,19 +996,19 @@
           "page net/cross-realm": 2979,
           "page builtin:machine-identity": 598,
           "page builtin:process-identity": 14,
-          "page runtime-js/internal": 8399,
-          "page runtime-js": 14501,
+          "page runtime-js/internal": 8398,
+          "page runtime-js": 14500,
           "page builtin:host-async-hold": 237,
           "page builtin:host-async-keepalive": 377,
           "page runtime-js/env": 811,
           "page service-worker": 4999,
-          "page rifty": 11057,
-          "page perf/no-coi-build": 1582,
+          "page rifty": 11061,
+          "page perf/no-coi-build": 1742,
           "page runtime-js/module-loader": 306,
-          "page vfs": 66927,
-          "page shell": 3015,
-          "page workbench/workers": 86,
-          "worker (bundler)": 55250,
+          "page vfs": 3168,
+          "worker (bundler)": 55808,
+          "worker shell": 32062,
+          "worker workbench/workers": 17462,
           "worker net": 9451,
           "worker runtime-js": 12415,
           "worker builtin:fetch-keepalive": 561,
@@ -1310,7 +1016,7 @@
           "worker builtin:host-async-keepalive": 2392,
           "worker builtin:node-entry": 3708,
           "worker runtime-js/ipc": 20602,
-          "worker runtime-js/internal": 34358,
+          "worker runtime-js/internal": 35403,
           "worker builtin:machine-identity": 598,
           "worker builtin:process-identity": 276,
           "worker kernel/ipc": 15259,
@@ -1336,8 +1042,8 @@
           "worker builtin:fs-path-like": 499,
           "worker builtin:fs-errors": 1574,
           "worker builtin:process-chdir": 237,
-          "worker builtin:stdio-fd-source": 434,
-          "worker builtin:process-stdio-writer": 2220,
+          "worker builtin:stdio-fd-source": 505,
+          "worker builtin:process-stdio-writer": 2225,
           "worker builtin:process-file-stdout": 550,
           "worker builtin:process-own-identity": 295,
           "worker builtin:process-stdin-inherit": 476,
@@ -1435,22 +1141,20 @@
           "worker builtin:web-globals": 93,
           "worker npm:semver": 20184,
           "worker npm:@jitl/quickjs-ffi-types": 789,
-          "worker shell": 27983,
           "worker net/http": 80587,
           "worker net/ws": 802,
           "worker net/cross-realm": 9367,
-          "worker io": 40354,
+          "worker io": 40583,
           "worker io/primordials": 8580,
           "worker io/util": 12965,
           "worker io/repl": 8488,
           "worker io/streams": 130687,
           "worker io/events": 32017,
-          "worker vfs": 69395,
+          "worker vfs": 69462,
           "worker workbench/glue": 37040,
-          "worker workbench/workers": 17118,
           "worker workbench/generated": 177,
           "worker shadow-registry/runtime": 2162,
-          "worker shell/commands": 104024,
+          "worker shell/commands": 104657,
           "worker shadow-registry/internal": 15103,
           "worker shadow-registry/generated": 5417,
           "worker shadow-registry": 778,
@@ -1492,12 +1196,12 @@
           "worker npm:to-buffer": 1159,
           "worker npm:sha.js": 2100,
           "worker npm:crc-32": 1928,
-          "worker npm:pako": 46260,
+          "worker npm:pako": 46257,
           "worker npm:pify": 842,
           "worker npm:ignore": 3619,
           "worker npm:clean-git-ref": 511,
           "worker npm:diff3": 3249,
-          "worker npm:isomorphic-git": 147774,
+          "worker npm:isomorphic-git": 147761,
           "worker git": 26211,
           "sw (bundler)": 104,
           "sw io": 1001,
@@ -1506,304 +1210,16 @@
       },
       "npm": {
         "requests": 141,
-        "bytes": 21222022
+        "tarballBytes": 20773054
+      },
+      "esbuild": {
+        "node": "0.28.2",
+        "rifty": "0.28.0"
       },
       "dist": [],
       "samples": {
-        "localhost": [
-          {
-            "time": {
-              "bootMs": 328.6000000089407,
-              "installMs": 5028.4000000059605,
-              "buildMs": 5403.600000008941
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768592,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3070928,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5572064,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42274376,
-                  "buffers": 145829998
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 359,
-              "installMs": 5721.70000000298,
-              "buildMs": 6487.70000000298
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768580,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3070928,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571736,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42261848,
-                  "buffers": 145829942
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 380.6000000089407,
-              "installMs": 5307.5,
-              "buildMs": 6062
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768592,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3070968,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5572064,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42267876,
-                  "buffers": 145830076
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 388.5,
-              "installMs": 5743.100000008941,
-              "buildMs": 5641.4000000059605
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768592,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3070928,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571748,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42279136,
-                  "buffers": 145829997
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 316.1000000089407,
-              "installMs": 5033.79999999702,
-              "buildMs": 5452.70000000298
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768592,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3071008,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5572064,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42285636,
-                  "buffers": 145829666
-                }
-              }
-            }
-          }
-        ],
-        "fast-4g": [
-          {
-            "time": {
-              "bootMs": 2287,
-              "installMs": 32735.89999999106,
-              "buildMs": 11552.39999999106
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768580,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3070928,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5551804,
-                  "buffers": 127859733
-                },
-                "worker": {
-                  "jsHeap": 42312700,
-                  "buffers": 145829908
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 2356.8999999910593,
-              "installMs": 26188.40000000596,
-              "buildMs": 5824.5
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768592,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3070928,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571988,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42321160,
-                  "buffers": 145829995
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 2376.4000000059605,
-              "installMs": 26360.5,
-              "buildMs": 6086.20000000298
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768592,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3070928,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571988,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42320496,
-                  "buffers": 145829862
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 2298.4000000059605,
-              "installMs": 26708.19999998808,
-              "buildMs": 5561
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768592,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3070928,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571988,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42318680,
-                  "buffers": 145829861
-                }
-              }
-            }
-          },
-          {
-            "time": {
-              "bootMs": 2299.3999999910593,
-              "installMs": 26245.80000001192,
-              "buildMs": 5460.399999991059
-            },
-            "memory": {
-              "afterBoot": {
-                "page": {
-                  "jsHeap": 768592,
-                  "buffers": 115834
-                },
-                "worker": {
-                  "jsHeap": 3071088,
-                  "buffers": 1624782
-                }
-              },
-              "afterBuild": {
-                "page": {
-                  "jsHeap": 5571988,
-                  "buffers": 127859770
-                },
-                "worker": {
-                  "jsHeap": 42315184,
-                  "buffers": 145829904
-                }
-              }
-            }
-          }
-        ]
+        "localhost": [],
+        "fast-4g": []
       }
     }
   }

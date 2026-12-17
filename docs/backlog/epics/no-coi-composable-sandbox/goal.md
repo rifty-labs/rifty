@@ -27,14 +27,16 @@ bundler: compose the frontend-build sandbox, write a real project (Vite 7, React
 
 ## Invariants
 
-<!-- On main 1051f1db3 (`pnpm bench:no-coi-build`, raw: perf/no-coi-build-baseline.json; its gitSha
-differs from main in no file of packages/):
+<!-- Bytes: main 7fc96c152 (`pnpm bench:no-coi-build`, raw: perf/no-coi-build-baseline.json; its gitSha
+differs from main in no file of packages/). Times: one reading on 1051f1db3, 2026-12-17, machine's load
+not recorded (raw: 72ca5423a:perf/no-coi-build-baseline.json):
 I1 — false only as the scenario states it: nothing composes a frontend-build sandbox. With the stock
-sandbox the rest holds today, 22 of 22 runs (memory and OPFS): install and `vite build` finish,
+sandbox the rest holds today, 22 of 22 runs on 1051f1db3 and both on 7fc96c152 (memory and OPFS): install and `vite build` finish,
 `dist/` is byte-equal to Node's. Node's side ran esbuild 0.28.2 from the lockfile, rifty its
 substitute 0.28.0 (no-COI recipe): equal here, no proof for other projects.
-I2 — false: no set exists. The worker fetches, until the build ends, KB min: git 285.5 (isomorphic-git,
-@riftydev/git and the npm packages only they import), shell 132.0, vm + QuickJS glue 82.5, WASI 16.8, worker_threads 14.0.
+I2 — false: no set exists. The worker fetches, until the build ends, KB min: git 285.5
+(isomorphic-git, @riftydev/git and the npm packages only they import), shell 136.7, vm + QuickJS
+glue 82.5, WASI 16.8, worker_threads 14.0.
 Whether the build needs one of them is proven only by taking it out.
 I3 — nothing to compare yet; the full sandbox's side (localhost medians, ms, memory / OPFS): boot
 306 / 359, install 3889 / 5308, build 6216 / 5641.
@@ -45,8 +47,8 @@ I5 — false: a builtin left unregistered fails on import, not on use. runtime-j
 `@riftydev/net/register-builtins`: `require('node:http')` → `ModuleLoadError` MODULE_NOT_FOUND
 "Built-in 'node:http' is not implemented"; `require('http')` → "Cannot find module 'http'".
 I6 — false: `tools/checks/client-bundle-budget.mjs` caps four start graphs (main, sw, generic,
-toolchain), no set and no bytes fetched after ready. Today: 1713.9 KB min / 556.1 gzip before
-ready, 2286.9 / 734.5 until the build ends. -->
+toolchain), no set and no bytes fetched after ready. Today: 1652.0 KB min / 538.3 gzip before
+ready, 2226.7 / 717.3 until the build ends. -->
 
 - I1. The scenario completes; `dist/` is byte-equal to real Node's for the same lockfile.
 - I2. The frontend-build set is minimal: taking out any one of its capabilities reds the
