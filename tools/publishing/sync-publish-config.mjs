@@ -85,6 +85,9 @@ const SPEC = {
   },
   '@riftydev/net': {
     dir: 'packages/net',
+    dropExports: ['./sql.wasm'], // static asset, excluded from tsup entries
+    assetExports: { './sql.wasm': './vendor/sql-wasm.wasm' },
+    extraFiles: ['vendor'],
     sideEffects: ['./dist/register-builtins.js', './dist/sqlite/register-builtins.js'],
     addExports: {
       // The same modules as groups, for a worker entry's list (`@riftydev/runtime-js/builtins/groups/*`).

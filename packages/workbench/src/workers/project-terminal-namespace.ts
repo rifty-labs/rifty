@@ -69,7 +69,7 @@ const projectMount = (layout: GuestLayout): GuestMount =>
  */
 function assertNoCollision(layout: GuestLayout, inner: FsSync, mount: GuestMount): void {
   const project = projectMount(layout);
-  if (mount.area === 'project' || mount.guest === project.guest) return;
+  if (mount.area === 'twin' || mount.area === 'project' || mount.guest === project.guest) return;
   if (!(project.guest === '/' || mount.guest.startsWith(`${project.guest}/`))) return;
   const below = project.guest === '/' ? mount.guest : mount.guest.slice(project.guest.length);
   const segment = below.split('/')[1] as string;
@@ -102,13 +102,28 @@ function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
 export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   constructor(
     private readonly inner: FsSync,
-    private readonly layout: GuestLayout,
+    private layout: GuestLayout,
   ) {}
 
-  private resolve(path: string): GuestResolution {
+  // Attach only the verified package to this loader's realm, never staging or cache metadata.
+  mountTwin(guest: string, owner: string): void {
+    if (this.layout.publicRoot === '/.rifty' || this.layout.publicRoot.startsWith('/.rifty/'))
+      throw new VfsError('EEXIST', guest);
+    if (this.layout.mounts.some((m) => m.guest === guest && m.owner === owner)) return;
+    this.layout = {
+      ...this.layout,
+      mounts: [{ guest, owner, area: 'twin' }, ...this.layout.mounts],
+    };
+  }
+
+  private resolve(path: string, write = false): GuestResolution {
     const guest = normalizePath(path);
     const resolved = resolveGuestPath(this.layout, guest);
     assertNotReserved(resolved, guest);
+    if (resolved.kind === 'mount' && resolved.mount.area === 'twin') {
+      if (write) throw new VfsError('EROFS', guest);
+      return resolved;
+    }
     if (resolved.kind === 'mount' && resolved.mount.area !== 'project') {
       assertNoCollision(this.layout, this.inner, resolved.mount);
       // A project-owned mount exists from its first use (no publication at open).
@@ -122,7 +137,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   /** A path whose entry may be created: inside a mount, below the mount point. */
   private writable(path: string): MountResolution {
     const guest = normalizePath(path);
-    const resolved = this.resolve(guest);
+    const resolved = this.resolve(guest, true);
     if (resolved.kind === 'mount') return resolved;
     if (resolved.kind === 'virtual') throw new VfsError('EISDIR', guest);
     const parent = guest.slice(0, guest.lastIndexOf('/')) || '/';
@@ -146,7 +161,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   /** A path whose entry may be removed or replaced: never a mount point or ancestor. */
   private removable(path: string): MountResolution {
     const guest = normalizePath(path);
-    const resolved = this.resolve(guest);
+    const resolved = this.resolve(guest, true);
     if (
       resolved.kind === 'virtual' ||
       (resolved.kind === 'mount' && resolved.mount.guest === guest)
@@ -253,7 +268,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
     this.run(() => {
       const guest = normalizePath(path);
-      const resolved = this.resolve(guest);
+      const resolved = this.resolve(guest, true);
       if (
         resolved.kind === 'virtual' ||
         (resolved.kind === 'mount' && resolved.mount.guest === guest)
@@ -340,7 +355,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
 
   /** Owner path of an entry whose metadata may change: a virtual ancestor's may not. */
   private settable(path: string): string {
-    const resolved = this.resolve(path);
+    const resolved = this.resolve(path, true);
     if (resolved.kind === 'absent') throw new VfsError('ENOENT', normalizePath(path));
     if (resolved.kind === 'virtual') throw new VfsError('EPERM', normalizePath(path));
     return resolved.owner;

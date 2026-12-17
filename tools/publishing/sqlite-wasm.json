@@ -1,0 +1,22 @@
+{
+  "sqljs": {
+    "version": "1.14.1",
+    "npmWasm": "438c88f666dc054ce4e9395f80fe9db4218b1a3c379960454880f048a7898aed",
+    "stockBuild": "0734155c83e493983d1f2ff5b09a4fab6e35a32e9449c7e4e545756439f62d73",
+    "url": "https://codeload.github.com/sql-js/sql.js/tar.gz/refs/tags/v1.14.1",
+    "sha256": "e04b14982b664b3ea04dd85c256dc179c840fb9f9f0049b7b5e97d110909e5ad"
+  },
+  "sqlite": {
+    "url": "https://sqlite.org/2025/sqlite-amalgamation-3490100.zip",
+    "sha256": "6cebd1d8403fc58c30e93939b246f3e6e58d0765a5cd50546f16c00fd805d2c3"
+  },
+  "extension": {
+    "url": "https://www.sqlite.org/contrib/download/extension-functions.c?get=25",
+    "sha256": "991b40fe8b2799edc215f7260b890f14a833512c9d9896aa080891330ffe4052"
+  },
+  "emsdk": {
+    "version": "4.0.5",
+    "url": "https://storage.googleapis.com/webassembly/emscripten-releases-builds/linux/d7f8ff5e2ca3539c33fae81e98f7c56ef9fa1239/wasm-binaries.tar.xz",
+    "sha256": "fdd4d9d6b37e845039b207baaef60cd98fb594ea13a3e6d622c2dcd8f2a48ac6"
+  }
+}

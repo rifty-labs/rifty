@@ -26,7 +26,7 @@ export const WORKBENCH_WORKER_ENTRIES = Object.freeze({
 
 export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
-  'sql-wasm.wasm': requireNet.resolve('sql.js/dist/sql-wasm.wasm'),
+  'sql-wasm.wasm': requireNet.resolve('@riftydev/net/sql.wasm'),
 });
 
 /**
