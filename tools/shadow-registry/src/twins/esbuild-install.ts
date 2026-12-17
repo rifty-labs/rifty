@@ -44,7 +44,10 @@ function release(version: string) {
   const patch = Number(match[2]);
   const [lastMinor, lastPatch] = releases.at(-1)!;
   if (minor > lastMinor || (minor === lastMinor && patch > lastPatch)) return 'newer';
-  return releases.findLast(([m, p]) => minor > m || (minor === m && patch >= p));
+  for (let i = releases.length - 1; i >= 0; i--) {
+    const row = releases[i]!;
+    if (minor > row[0] || (minor === row[0] && patch >= row[1])) return row;
+  }
 }
 
 export function esbuildEntry(
