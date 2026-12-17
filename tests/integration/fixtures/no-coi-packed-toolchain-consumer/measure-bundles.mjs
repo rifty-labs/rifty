@@ -23,6 +23,13 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     }
     return compilerInputs.get(input);
   }
+  /** The shell with its commands, and git; not `child_process`'s program lookup, which boot needs. */
+  async function isShellInput(input) {
+    if (input.includes('/@riftydev/git/') || input.includes('/isomorphic-git/')) return true;
+    if (!input.includes('/@riftydev/shell/dist/') || !input.endsWith('.js')) return false;
+    const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
+    return map.sources.some((source) => /\/src\/(?:shell\.ts|commands\/)/u.test(source));
+  }
   let leakedCompiler;
   if (injectLeaks) {
     const directory = 'node_modules/@riftydev/runtime-js/dist';
@@ -164,9 +171,23 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     );
     if (name === 'toolchain' && install.length === 0)
       throw new Error('Missing install machinery provenance');
+    const shellInputs = new Set();
+    for (const input of Object.keys(result.metafile.inputs)) {
+      if (await isShellInput(input)) shellInputs.add(input);
+    }
+    const shell = Object.entries(result.metafile.outputs)
+      .filter(([, output]) =>
+        Object.entries(output.inputs).some(
+          ([input, info]) => shellInputs.has(input) && info.bytesInOutput > 0,
+        ),
+      )
+      .map(([path]) => servedPath(path));
+    if (name === 'toolchain' && shell.length === 0)
+      throw new Error('Missing shell and git provenance');
     rows.push({
       install,
       installLoad: installEntry ? servedPath(installEntry[0]) : null,
+      shell,
       name,
       min,
       gzip,
