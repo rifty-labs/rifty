@@ -6,6 +6,7 @@ import {
 
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { getKernelDispatcher } from '@riftydev/kernel';
+import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { syncMirror } from '@riftydev/vfs';
 import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import {
@@ -56,7 +57,10 @@ import {
 } from './playground-project-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
-import { createWorkbenchOwnerChildVfsMutationGuard } from './workbench-owner-child-vfs.ts';
+import {
+  createWorkbenchOwnerChildVfsMutationGuard,
+  installProjectTwins,
+} from './workbench-owner-child-vfs.ts';
 import {
   type WorkbenchOwnerProjectRuntime,
   type WorkbenchOwnerProjectRuntimeOutput,
@@ -437,6 +441,10 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
+  getKernelDispatcher().register(
+    'twin.catalogue',
+    async () => (await loadTwinDelivery()).BROWSER_TWINS,
+  );
   installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
     packageState.reserveChildAdmission(root),
   );
@@ -602,6 +610,12 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         }
       }
       activeProjectVfs = projectVfs;
+      const closeTwins = installProjectTwins(
+        getKernelDispatcher(),
+        projectRoot,
+        authority,
+        acquisition,
+      );
       return Object.freeze({
         ...(playgroundTools === undefined
           ? {}
@@ -619,6 +633,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         },
         async close() {
           const failures: unknown[] = [];
+          await closeTwins();
           if (playgroundTools !== undefined) {
             try {
               await playgroundTools.close();

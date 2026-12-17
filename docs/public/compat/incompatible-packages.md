@@ -48,7 +48,18 @@ natives are rare.)
 
 ## Load-time twin substitution ceiling (disk-readers)
 
-The caller opts a loader into `@riftydev/shadow-registry/twins` and supplies
+⚠️ COI Workbench Node commands load same-version Rollup `^4.2.0` and
+Lightning CSS `^1.23.0` twins for original npm trees (ADR-0614). Set
+`packageAcquisition.registryOrigin` and `registryUrl`. First resolution
+fetches through that route and checks the twin's own SHA-512. Only requested
+packages mount read-only at `/.rifty/twins` in the requesting Worker.
+A public project root under `/.rifty` conflicts with this mount.
+Durable verified hits work offline. A cold miss names the package and
+version. Chromium coverage in `tests/browser-unit/npm-twins.spec.ts`
+includes Rollup 4.63.1/4.63.2 and Lightning CSS 1.32.0/1.33.0.
+The SDK and esbuild lifecycle remain outside this delivery path.
+
+For standalone loaders the caller opts into `@riftydev/shadow-registry/twins` and supplies
 `ensureTwin(name, version)` with preinstalled VFS roots. Separate loaders,
 including child workers, need their own configuration. The originating
 loader's `require`, `import`, `require.resolve`, `import.meta.resolve` and

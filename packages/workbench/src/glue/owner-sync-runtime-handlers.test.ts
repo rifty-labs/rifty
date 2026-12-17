@@ -586,3 +586,30 @@ describe('owner sync runtime child relay views', () => {
     expect(runWorker).toHaveBeenCalledTimes(1);
   });
 });
+
+it('denies direct child RPC writes to the owner twin cache and its commit record', async () => {
+  const { owner, dispatcher } = await harness({ projectPublication: true });
+  const dir = '/.twin+scope+@rollup+wasm-node@4.63.1';
+  owner.mkdirSync(dir, { recursive: true });
+  const file = `${dir}/.rifty-twin-ready.json`;
+  owner.writeFileSync(file, enc.encode('verified'));
+  const reply = await roundTrip(dispatcher, FS_METHODS.rename, {
+    src: file,
+    dst: `${dir}/elsewhere`,
+  });
+  expect(reply).toMatchObject({ ok: false, error: { code: 'EROFS' } });
+  expect(owner.readFileBytesSync(file)).toEqual(enc.encode('verified'));
+});
+
+it('protects the twin cache when a child targets the memory store root', async () => {
+  const { owner, dispatcher } = await harness({ projectPublication: true });
+  const cache = '/.twin+scope+@rollup+wasm-node@4.63.1';
+  owner.mkdirSync(cache, { recursive: true });
+  const reply = await roundTrip(dispatcher, FS_METHODS.rm, {
+    path: '/',
+    recursive: true,
+    force: false,
+  });
+  expect(reply).toMatchObject({ ok: false, error: { code: 'EROFS' } });
+  expect(owner.existsSync(cache)).toBe(true);
+});

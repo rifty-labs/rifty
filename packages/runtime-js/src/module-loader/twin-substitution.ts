@@ -5,6 +5,7 @@ import satisfies from 'semver/functions/satisfies.js';
 export interface TwinRedirectRule {
   readonly packageName: string;
   readonly admittedRange: string;
+  readonly installedSource?: string;
   readonly redirects: Readonly<Record<string, string>>;
   readonly twin: {
     readonly packageName: string;
@@ -24,6 +25,8 @@ export interface TwinRedirectEvent {
 }
 
 export interface TwinSubstitutionOptions {
+  /** Synchronous prefilter before type-marker traversal or lazy catalogue access. */
+  readonly matches?: (path: string, name: string | undefined) => boolean;
   readonly catalogue: readonly TwinRedirectRule[];
   readonly ensureTwin: EnsureTwinFn;
   readonly onRedirect?: (event: TwinRedirectEvent) => void;
@@ -35,7 +38,8 @@ interface PackageScope {
 }
 
 export interface TwinSubstitutionHook {
-  redirect(realPath: string, owner: PackageScope | null): string | undefined;
+  matches(path: string, name: string | undefined): boolean;
+  redirect(realPath: string, owner: PackageScope | null, bytes: Uint8Array): string | undefined;
   owns(scope: PackageScope): boolean;
   clearCaches(): void;
 }
@@ -58,22 +62,25 @@ export function createTwinSubstitutionHook(
   vfs: FsSync,
   options: TwinSubstitutionOptions,
 ): TwinSubstitutionHook {
-  const rules = new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
+  let rules: Map<string, TwinRedirectRule> | undefined;
   const roots = new Map<string, { root: string; realRoot: string }>();
 
   return {
+    matches: options.matches ?? (() => true),
     clearCaches: () => roots.clear(),
     owns({ dir, pkg }) {
       return roots.get(`${pkg.name}@${pkg.version}`)?.realRoot === dir;
     },
-    redirect(realPath, owner) {
+    redirect(realPath, owner, bytes) {
       // The resolver already found the real file's scope, including links and npm aliases.
       if (!owner || typeof owner.pkg.name !== 'string') return;
       const packageName = owner.pkg.name;
+      rules ??= new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
       const rule = rules.get(packageName);
       if (!rule) return;
       const subpath = realPath.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
       if (!Object.hasOwn(rule.redirects, subpath)) return;
+      if (rule.installedSource !== undefined && utf8.decode(bytes) === rule.installedSource) return;
       const version = typeof owner.pkg.version === 'string' ? owner.pkg.version.trim() : '';
       const feature = `twin-catalogue.${packageName}@${version || 'unknown'}`;
       if (!satisfies(version, rule.admittedRange)) {
