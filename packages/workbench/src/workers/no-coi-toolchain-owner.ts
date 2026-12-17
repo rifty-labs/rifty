@@ -33,7 +33,6 @@ import {
   exitNodeProcessNaturally,
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
-  installRealmStackHook,
   invalidateRuntimeWorkerModules,
   markSharedRealm,
   noCoiNpmImageUrl,
@@ -45,12 +44,14 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from '@riftydev/runtime-js/internal';
+import { runtimeWorkerStorage } from '@riftydev/runtime-js/worker';
 import { dirname, syncMirror } from '@riftydev/vfs';
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { createNoCoiInstallContext } from './no-coi-install-context.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
+import { installProjectShell } from './no-coi-project-shell.ts';
 import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
@@ -62,18 +63,11 @@ import { startResidentNodeEntry } from './resident-node-entry.ts';
 declare const self: DedicatedWorkerGlobalScope;
 installNoCoiChildFsOwner(self, installHttpRegistry, () => activeCommand?.allowedCommands);
 
-const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
-Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
-  value: true,
-  configurable: false,
-  enumerable: false,
-  writable: false,
-});
-installRealmStackHook();
 installEventLoopKeepalive();
 // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
 markSharedRealm();
 registerNetBuiltins();
+installProjectShell();
 const closeToolchainWorker = installToolchainCloseSignal();
 
 let runtimeBackend: 'opfs' | 'memory' | null = null;
@@ -505,19 +499,17 @@ self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?
     });
 });
 
-void import('@riftydev/runtime-js/worker')
-  .then(({ runtimeWorkerStorage }) => runtimeWorkerStorage)
-  .then(({ backend: vfsBackend, reason }) => {
-    runtimeBackend = vfsBackend;
-    installFetchKeepalive();
-    installHostAsyncKeepalive();
-    self.postMessage({
-      type: 'toolchain-ready',
-      protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
-      vfsBackend,
-      ...(reason === undefined ? {} : { vfsReason: reason }),
-    });
+void runtimeWorkerStorage.then(({ backend: vfsBackend, reason }) => {
+  runtimeBackend = vfsBackend;
+  installFetchKeepalive();
+  installHostAsyncKeepalive();
+  self.postMessage({
+    type: 'toolchain-ready',
+    protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
+    vfsBackend,
+    ...(reason === undefined ? {} : { vfsReason: reason }),
   });
+});
 
 function installToolchainCloseSignal() {
   const nativeClose = self.close.bind(self);
