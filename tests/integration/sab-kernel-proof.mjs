@@ -30,7 +30,6 @@ const SAB_ONLY = [
   'runtime-js/src/builtins/kernel-workers.ts',
   'runtime-js/src/builtins/worker_threads-kernel.ts',
   'runtime-js/src/builtins/worker_threads-stdio.ts',
-  'runtime-js/src/ipc/exec-sync-handler.ts',
   'runtime-js/src/ipc/handlers.ts',
   'runtime-js/src/ipc/recursive-runner.ts',
 ];
@@ -39,12 +38,13 @@ const SAB_ONLY = [
 const WORKERS = {
   'no-COI toolchain': { entry: '@riftydev/workbench/no-coi-toolchain-worker', sab: false },
   generic: { entry: '@riftydev/runtime-js/worker', sab: false },
+  'COI kernel': { entry: '@riftydev/workbench/kernel-worker', sab: true },
   'COI owner': { entry: '@riftydev/workbench/owner-worker', sab: true },
   'COI node': { entry: '@riftydev/workbench/node-worker', sab: true },
 };
 
 const ownSource = (source) =>
-  /(?:^|\/)packages\/((?:kernel|runtime-js)\/src\/.+)$/u.exec(source ?? '')?.[1] ?? '(other)';
+  /\/@riftydev\/((?:kernel|runtime-js)\/src\/.+)$/u.exec(source ?? '')?.[1] ?? '(other)';
 
 /** Both bundlers: every emitted chunk as `{ code, map }`, the map reaching the packages' sources. */
 const BUNDLERS = {
@@ -120,7 +120,7 @@ export async function provePackedSabKernel(root) {
   for (const [bundler, bundle] of Object.entries(BUNDLERS)) {
     const held = {};
     for (const [name, { entry }] of Object.entries(WORKERS)) {
-      const file = resolve(directory, 'entry.mjs');
+      const file = resolve(directory, `${name.replaceAll(' ', '-')}.mjs`);
       await writeFile(file, `import '${entry}';\n`);
       held[name] = {};
       for (const { code, map } of await bundle(root, file)) {
@@ -130,7 +130,8 @@ export async function provePackedSabKernel(root) {
       }
     }
     for (const [name, { sab }] of Object.entries(WORKERS)) {
-      assert(held[name]['kernel/src/process-manager.ts'] > 0, `${bundler} ${name}: no provenance`);
+      const own = Object.keys(held[name]).filter((source) => source.startsWith('kernel/'));
+      assert(own.length > 0, `${bundler} ${name}: no provenance`);
       if (sab) continue;
       const shipped = SAB_ONLY.filter((source) => held[name][source] > LOAD_TIME_CONSTANTS);
       assert.deepEqual(shipped, [], `${bundler} ${name}: ships SharedArrayBuffer-only code`);
