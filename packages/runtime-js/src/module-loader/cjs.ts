@@ -1765,7 +1765,7 @@ function compileCjsSource(
   );
   let fn: CjsFactory;
   try {
-    fn = compileCjsFactory(helpers, source, filename)(
+    fn = compileCjsFactory(helpers, source, filename, deps.childGlobal)(
       dynamicImport,
       routedConstructors.Function,
       createGlobalWriteKeyCheck(
@@ -1773,7 +1773,6 @@ function compileCjsSource(
         `CJS module ${filename} writes, calls or constructs the global Function property through a runtime key; rifty cannot emulate that without mutating or handing out the host constructor`,
       ),
       sharedFunction,
-      deps.childGlobal,
     ) as CjsFactory;
   } catch (error) {
     // `new Function` SyntaxError has no file context — surface a directed

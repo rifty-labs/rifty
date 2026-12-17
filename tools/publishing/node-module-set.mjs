@@ -10,6 +10,7 @@
 // Checked: sha256 per file (vendorReader); bound ids and members, internalBinding ids, host globals
 // read against `expected` — a new upstream input is drift, not a silent gap.
 import { createRequire } from 'node:module';
+import { transform } from 'esbuild';
 
 // acorn: runtime-js's own dependency, not a root one (a root `node_modules/acorn` changes the
 // playground bundle's CJS interop, measured 2026-11-26). Pinned: its AST is the slicer's input.
@@ -399,4 +400,24 @@ ${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, requi
   return load;
 }
 `;
+}
+
+// Keep Node's names under minification. esbuild defines them during guest execution,
+// when Object.prototype can contain descriptor fields. Refuse unrecognised helpers.
+export async function printNamedLoader(label, factory, set, epilogues) {
+  const { code } = await transform(loaderSource(label, factory, set, epilogues), {
+    format: 'esm',
+    target: 'es2022',
+    keepNames: true,
+    legalComments: 'none',
+  });
+  const helpers = code.match(/^var __\w+ = .*$/gm) ?? [];
+  const name =
+    'var __name = (target, value) => __defProp(target, "name", { value, configurable: true });';
+  if (JSON.stringify(helpers) !== JSON.stringify(['var __defProp = Object.defineProperty;', name]))
+    throw new Error(`${label} anchor drift: esbuild helpers ${JSON.stringify(helpers)}`);
+  // Drop the loader's only top-level side effect (trap io-treeshake-side-effect).
+  const own = `__name(${factory}, "${factory}");\n`;
+  if (code.split(own).length !== 2) throw new Error(`${label} anchor drift: loader __name`);
+  return code.replace(name, name.replace('{ value', '{ __proto__: null, value')).replace(own, '');
 }

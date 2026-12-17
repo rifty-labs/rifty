@@ -54,7 +54,7 @@ function defineEventHandler(
     throw new InvalidThis('EventTarget');
   }
   const key = `on${name}`;
-  const descriptor = Object.getOwnPropertyDescriptor(
+  const descriptor = primordials.ObjectGetOwnPropertyDescriptor(
     {
       get [key]() {
         const target = this as unknown as EventTarget;
@@ -75,7 +75,10 @@ function defineEventHandler(
     },
     key,
   );
-  Object.defineProperty(proto, key, descriptor!);
+  primordials.ObjectDefineProperty(proto, key, {
+    __proto__: null,
+    ...descriptor,
+  } as PropertyDescriptor);
 }
 
 type Globals = Pick<
@@ -145,12 +148,13 @@ export function createPerfHooks(schedule: Schedule, process: object) {
 
 export function publishPerformance(target: object, globals: Globals) {
   for (const [key, value] of Object.entries(globals))
-    Object.defineProperty(target, key, {
+    primordials.ObjectDefineProperty(target, key, {
+      __proto__: null,
       value,
       writable: true,
       configurable: true,
       enumerable: key === 'performance',
-    });
+    } as PropertyDescriptor);
 }
 
 // The SDK retains its Worker across commands. Each entry starts a fresh timeline.

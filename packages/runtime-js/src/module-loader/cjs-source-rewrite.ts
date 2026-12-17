@@ -60,14 +60,11 @@ export function applyEdits(source: string, edits: readonly Edit[]): string {
 export const CHILD_GLOBALS =
   '{process,globalThis,global,performance,Performance,PerformanceEntry,PerformanceMark,PerformanceMeasure,PerformanceObserver,PerformanceObserverEntryList,PerformanceResourceTiming}';
 
-export function cjsHelperNames(
-  source: string,
-  child: boolean,
-): [string, string, string, ...string[]] {
+export function cjsHelperNames(source: string, child: boolean): [string, string, string, string] {
   const dynamic = uniqueHelperName(source, '__riftyDynamicImport');
-  const key = uniqueHelperName(source, '__riftyGlobalKey');
+  let key = uniqueHelperName(source, '__riftyGlobalKey');
+  // The child factory's "this.eval=" is three columns wider than "return ".
+  if (child) key = sameLengthHelperName(source, key.length - 3);
   const routed = sameLengthHelperName(source, 'Function'.length, new Set([dynamic, key]));
-  // Line-one offsets are keyed by filename. Keep both wrappers the same width.
-  const scope = child ? `,${CHILD_GLOBALS}` : ' '.repeat(CHILD_GLOBALS.length + 1);
-  return [dynamic, routed, key, `Function${scope}`];
+  return [dynamic, routed, key, 'Function'];
 }

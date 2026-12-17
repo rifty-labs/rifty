@@ -1,9 +1,8 @@
 // Node's per-process JS timeline. Native observer counters and bootstrap clocks
 // aren't available. The host EventTarget needs construction with its own brand.
 import { fileURLToPath } from 'node:url';
-import { transform } from 'esbuild';
 import { PINS, PRELUDE, VENDOR } from './generate-node-events.mjs';
-import { buildModuleSet, loaderSource } from './node-module-set.mjs';
+import { buildModuleSet, printNamedLoader } from './node-module-set.mjs';
 import { NODE, cliMode, emit, nodeLicensePart, vendorReader } from './node-sources.mjs';
 
 const mode = cliMode(process.argv, 'generate-node-perf.mjs', 'node-perf');
@@ -126,12 +125,7 @@ const set = await buildModuleSet({
   },
 });
 
-const { code } = await transform(loaderSource('node-perf', 'createNodePerf', set), {
-  format: 'esm',
-  target: 'es2022',
-  keepNames: true,
-  legalComments: 'none',
-});
+const code = await printNamedLoader('node-perf', 'createNodePerf', set);
 await emit(
   mode,
   out,

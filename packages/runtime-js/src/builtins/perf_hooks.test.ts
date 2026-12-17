@@ -1,6 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
 import { describe, expect, it } from 'vitest';
-import perfHooks from './perf_hooks.ts';
+import perfHooks, { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 
 describe('perf_hooks.PerformanceObserver', () => {
   it('constructor is callable (import-time defensive construction must not throw)', () => {
@@ -48,8 +48,7 @@ it('does not read the embedding Node process’s engine timings', () => {
     expect(read).toThrow(NotImplementedError);
 });
 
-it('guest changes to event globals cannot break the next timeline', async () => {
-  const { createPerfHooks } = await import('./perf_hooks.ts');
+it('guest changes to event globals cannot break the next timeline', () => {
   const target = globalThis.EventTarget;
   try {
     Reflect.deleteProperty(globalThis, 'EventTarget');
@@ -59,3 +58,22 @@ it('guest changes to event globals cannot break the next timeline', async () => 
     globalThis.EventTarget = target;
   }
 });
+
+it.each(['get', 'set', 'value', 'writable', 'configurable', 'enumerable'])(
+  'creates and publishes a fresh timeline with inherited Object.prototype.%s',
+  (key) => {
+    const target = Object.create(null);
+    const before = Object.getOwnPropertyDescriptor(Object.prototype, key);
+    try {
+      Object.defineProperty(Object.prototype, key, { value: 1, configurable: true });
+      const { globals } = createPerfHooks(setImmediate, process);
+      publishPerformance(target, globals);
+      target.performance.markResourceTiming({}, 'test', 'fetch', globalThis, '');
+    } finally {
+      Reflect.deleteProperty(Object.prototype, key);
+      if (before) Object.defineProperty(Object.prototype, key, before);
+    }
+    expect(target.performance.getEntriesByType('resource')[0].name).toBe('test');
+    expect(target.performance.onresourcetimingbufferfull).toBeNull();
+  },
+);
