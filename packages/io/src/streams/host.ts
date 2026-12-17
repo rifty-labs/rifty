@@ -34,8 +34,8 @@ type Core = typeof standalone.default &
 
 let web: ReturnType<typeof createWebStreams> | undefined;
 export function browserWebStreams(transfer: object) {
-  captureHostStreams();
   web ??= createWebStreams(rootCore.load, streamProcess(), transfer);
+  captureHostStreams(web('internal/webstreams/readablestream'), rootCore.stream.isDisturbed);
   const classes = web('stream/web');
   for (const name of primordials.ObjectKeys(classes)) {
     const ctor = classes[name] as { prototype: object };

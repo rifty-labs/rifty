@@ -1,2 +1,3 @@
 - Generate Node 24.16.0 web streams beside the stream core and use its native completion and pipeline paths.
 - Keep browser resource compression and response bodies independent of guest stream globals.
+- Stream Node request bodies into browser Fetch and native responses without string conversion.

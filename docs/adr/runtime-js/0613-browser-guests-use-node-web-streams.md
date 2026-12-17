@@ -26,6 +26,12 @@ constructors. Snapshots, npm images, tarballs and preview decoding use those
 bindings. A reused Worker can apply a snapshot after `runBin` exits, when
 guest zlib callbacks no longer run.
 
+Blink's BodyInit stringifies a Node stream. At saved Fetch and native Response
+construction, IO wraps a Node readable in a native stream with zero high water
+mark. One native pull reads one chunk. Cancellation reaches the original reader.
+Git uses this path via node:http. Loopback and preview rebuild Request and
+Response with their own realm's streams. Preview sends chunks between Workers.
+
 For structured clone and guest MessageChannels use Node's transfer hooks.
 Chromium moves the private ports and
 clones both message and stream references in one graph. Restore the instances in

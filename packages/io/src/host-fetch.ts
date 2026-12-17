@@ -1,21 +1,33 @@
 // Resource codecs must keep working between guest invocations, even when
 // the last guest exited and its zlib callbacks can no longer run.
-type HostStreams = Pick<
-  typeof globalThis,
-  'Blob' | 'Response' | 'CompressionStream' | 'DecompressionStream'
->;
-let host: (HostStreams & { stream: typeof Blob.prototype.stream }) | undefined;
+let host: ReturnType<typeof hostBindings> | undefined;
 
-export function captureHostStreams(): void {
-  if (host) return;
-  const { Blob, Response, CompressionStream, DecompressionStream } = globalThis;
-  host = {
+function hostBindings(
+  readable: Record<string, unknown>,
+  isDisturbed: (body: ReadableStream<Uint8Array>) => boolean,
+) {
+  const { Blob, ReadableStream, Response, CompressionStream, DecompressionStream } = globalThis;
+  const Reader = readable.ReadableStreamDefaultReader as typeof ReadableStreamDefaultReader;
+  return {
     Blob,
+    ReadableStream,
+    nativeLocked: Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'locked')!.get!,
+    isReadableStream: readable.isReadableStream as (
+      body: unknown,
+    ) => body is ReadableStream<Uint8Array>,
+    isDisturbed,
+    Reader,
+    read: Reader.prototype.read,
+    cancel: Reader.prototype.cancel,
     Response,
     CompressionStream,
     DecompressionStream,
     stream: Blob.prototype.stream,
   };
+}
+
+export function captureHostStreams(...args: Parameters<typeof hostBindings>) {
+  host ??= hostBindings(...args);
 }
 
 function hostBytes(bytes: Uint8Array) {
@@ -36,9 +48,35 @@ export function gzipHost(bytes: Uint8Array) {
   return hostBytes(bytes).pipeThrough(new CompressionStream('gzip'));
 }
 
+// Blink's BodyInit falls back to string conversion for a Node stream.
+// Pull only on native demand, leaving the producer's backpressure intact.
+function hostBody(body: BodyInit): BodyInit {
+  if (!host || typeof body !== 'object' || body === null) return body;
+  if (!host.isReadableStream(body)) {
+    // The native getter brand-checks without locking. A prototype alone
+    // passes instanceof but would send the literal "[object ReadableStream]".
+    if ('getReader' in body) host.nativeLocked.call(body);
+    return body;
+  }
+  if (host.isDisturbed(body)) throw new TypeError('Disturbed ReadableStream body');
+  const { Reader, read, cancel, ReadableStream } = host;
+  const reader = new Reader(body);
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        const chunk = await read.call(reader);
+        if (chunk.done) controller.close();
+        else controller.enqueue(chunk.value);
+      },
+      cancel: (reason) => cancel.call(reader, reason),
+    },
+    { highWaterMark: 0 },
+  );
+}
+
 export function createHostResponse(body: BodyInit, init?: ResponseInit) {
   const { Response } = host ?? globalThis;
-  return new Response(body, init);
+  return new Response(hostBody(body), init);
 }
 
 /** Browser resource I/O, independent of the guest's Node Fetch globals. */
@@ -51,6 +89,19 @@ export interface NodeNetworkFetch {
     unref(): void;
     /** Capture at socket creation in a reused command realm. */
     readonly processEnd?: AbortSignal;
+  };
+}
+
+// The saved fetch is also the transport for node:http and Node Fetch.
+export function bindHostFetch(native: typeof fetch): typeof fetch {
+  return async (...args) => {
+    const init = args[1];
+    const body = init?.body;
+    if (body != null) {
+      const converted = hostBody(body);
+      if (converted !== body) args[1] = { ...init, body: converted };
+    }
+    return native(...args);
   };
 }
 
