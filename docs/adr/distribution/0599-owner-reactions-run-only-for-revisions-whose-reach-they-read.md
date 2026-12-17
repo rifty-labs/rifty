@@ -35,8 +35,8 @@ revision.
    next refresh or any always-refresh write (only those change the inputs).
    Git follows a `.git` link or `gitdir:` file, so its metadata may live outside the repo: while
    `.git` is not a plain directory tree (a link, a file, or a link inside), nothing is skipped
-   (probed once per memo lifetime). A `.gitignore` link is not followed by Git ≥ 2.32;
-   isomorphic-git follows it (backlog `shell/git-gitignore-link-followed`).
+   (probed once per memo lifetime). Like Git ≥ 2.32, the adapter ignores
+   a symlinked `.gitignore` as a source of rules.
 4. **Automatic SCM cadence (2026-12-16).** Refresh immediately when idle. After each full
    automatic read and publication, wait eight times its elapsed time (target ≈11% of
    time refreshing). Cap the wait at 500 ms for catch-up. Writes share that deadline.

@@ -1,0 +1,1 @@
+- Ignore rules no longer hide tracked edits from worktree diffs, staging or checkout from a tree. Recursive add keeps ignored untracked siblings out of the index.

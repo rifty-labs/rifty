@@ -14,9 +14,9 @@ import git, {
   type MergeResult,
   type ServerRef,
   type TreeEntry,
-  type Walker,
   type WalkerEntry,
 } from 'isomorphic-git';
+import { addPath } from './add.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   BranchExistsError,
@@ -388,41 +388,43 @@ export function makeGit(opts: MakeGitOptions): Git {
     }
   };
 
-  const entryBytes = async (entry: WalkerEntry): Promise<Uint8Array> => {
-    const content = await entry.content();
-    if (content !== undefined) return content;
-    const { blob } = await git.readBlob({ fs, dir, oid: await entry.oid() });
-    return blob;
-  };
+  const diffWalk = async (pathspecs: string[] = [], ref?: string): Promise<DiffEntry[]> => {
+    // As in status, abandoned siblings can issue reads after the next command starts.
+    const walkFs = carrier.statusFs();
+    const entryBytes = async (entry: WalkerEntry): Promise<Uint8Array> => {
+      const content = await entry.content();
+      if (content !== undefined) return content;
+      const { blob } = await git.readBlob({ fs: walkFs, dir, oid: await entry.oid() });
+      return blob;
+    };
 
-  const diffWalk = async (
-    oldTree: Walker,
-    newTree: Walker,
-    pathspecs: string[] = [],
-    workdirAddPaths?: Set<string>,
-    workdirMode: 'suppress-adds' | 'tracked-only' = 'suppress-adds',
-  ): Promise<DiffEntry[]> => {
     const decoder = new TextDecoder();
+    const trees = [git.STAGE(), git.WORKDIR({ refresh: false })];
+    if (ref !== undefined) trees.push(git.TREE({ ref }));
     const entries = await git.walk({
-      fs,
+      fs: walkFs,
       dir,
-      trees: [oldTree, newTree],
-      map: async (filepath, walkEntries): Promise<DiffEntry | undefined | null> => {
-        if (filepath === '.') return undefined;
-        if (filepath === '.git') return null;
-        const oldEntry = walkEntries[0] ?? null;
-        let newEntry = walkEntries[1] ?? null;
-        const oldBlob = oldEntry && (await oldEntry.type()) === 'blob';
-        let newBlob = newEntry && (await newEntry.type()) === 'blob';
-        if (
-          newBlob &&
-          workdirAddPaths !== undefined &&
-          workdirMode === 'tracked-only' &&
-          !workdirAddPaths.has(filepath)
-        ) {
-          newEntry = null;
-          newBlob = false;
+      trees,
+      // walk lists children before map. Only the index admits worktree paths.
+      iterate: (walk, children) => {
+        const paths = [];
+        for (const child of children) {
+          const [stage, , tree] = child;
+          if (stage) paths.push(walk(child));
+          else if (tree) {
+            const refOnly: WalkerEntry[] = [];
+            refOnly[2] = tree;
+            paths.push(walk(refOnly));
+          }
         }
+        return Promise.all(paths);
+      },
+      map: async (filepath, [stage, workdir, tree]): Promise<DiffEntry | undefined> => {
+        if (filepath === '.') return undefined;
+        const oldEntry = ref === undefined ? stage : tree;
+        const newEntry = stage && (await stage.type()) === 'blob' ? (workdir ?? null) : null;
+        const oldBlob = oldEntry && (await oldEntry.type()) === 'blob';
+        const newBlob = newEntry && (await newEntry.type()) === 'blob';
         if (pathspecs.length > 0 && !specMatches(filepath, pathspecs)) return undefined;
 
         if (oldBlob && newBlob && newEntry !== null) {
@@ -447,14 +449,9 @@ export function makeGit(opts: MakeGitOptions): Git {
           return { filepath, change: 'delete', hunks: lineDiff(decoder.decode(oldBytes), '') };
         }
         if (!oldBlob && newBlob && newEntry !== null) {
-          if (workdirAddPaths !== undefined && !workdirAddPaths.has(filepath)) return undefined;
           const newBytes = await entryBytes(newEntry);
           if (isBinary(newBytes)) return { filepath, change: 'add', hunks: [], binary: true };
           return { filepath, change: 'add', hunks: lineDiff('', decoder.decode(newBytes)) };
-        }
-        if (newEntry && (await newEntry.type()) === 'tree') {
-          const ignored = await git.isIgnored({ fs, dir, filepath }).catch(() => false);
-          return ignored ? null : undefined;
         }
         return undefined;
       },
@@ -646,7 +643,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       await ensureParentDirs(filepath, blockedPaths);
       await writeWorktreeEntry(gatedFs, abs(filepath), mode, blob);
       if (input.removeMissing) await git.resetIndex({ fs, dir, filepath });
-      else if (source !== undefined) await git.add({ fs, dir, filepath });
+      else if (source !== undefined) await git.add({ fs, dir, filepath, force: true });
     }
     return { op: 'restore', restored };
   }
@@ -683,7 +680,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       await git.init({ fs, dir, defaultBranch: 'main' });
     },
     async add(filepath, addOpts = {}) {
-      await git.add({ fs, dir, filepath, ...(addOpts.force ? { force: true } : {}) });
+      await addPath(carrier.statusFs(), dir, filepath, addOpts.force);
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
@@ -753,33 +750,17 @@ export function makeGit(opts: MakeGitOptions): Git {
     async diff(input = { kind: 'unstaged' }) {
       switch (input.kind) {
         case 'unstaged':
-          return diffWalk(git.STAGE(), git.WORKDIR(), input.pathspecs, new Set());
+          return diffWalk(input.pathspecs);
         case 'staged':
           return blobMapDiff(
             await treeBlobsOrEmpty(input.ref ?? 'HEAD'),
             await allStageBlobs(),
             input.pathspecs,
           );
-        case 'head-workdir': {
-          const indexPaths = new Set(await git.listFiles({ fs, dir }));
-          return diffWalk(
-            git.TREE({ ref: 'HEAD' }),
-            git.WORKDIR(),
-            input.pathspecs,
-            indexPaths,
-            'tracked-only',
-          );
-        }
-        case 'ref-workdir': {
-          const indexPaths = new Set(await git.listFiles({ fs, dir }));
-          return diffWalk(
-            git.TREE({ ref: await resolveRevision(input.ref) }),
-            git.WORKDIR(),
-            input.pathspecs,
-            indexPaths,
-            'tracked-only',
-          );
-        }
+        case 'head-workdir':
+          return diffWalk(input.pathspecs, 'HEAD');
+        case 'ref-workdir':
+          return diffWalk(input.pathspecs, await resolveRevision(input.ref));
         case 'refs':
           return blobMapDiff(
             await allTreeBlobs(await resolveRevision(input.oldRef)),
