@@ -70,20 +70,24 @@ test.describe('Socket Lab preset — honest socket capability gate', () => {
         expect(matrixById.get(id)).toMatchObject(expected);
       }
 
-      const self = await pollJson<{ results: ProbeResult[] }>(
-        page,
-        `/preview/${PORT}/api/self-test/all`,
-        (value): value is { results: ProbeResult[] } =>
-          isRecord(value) && Array.isArray(value.results),
-        180_000,
-      );
-      const resultsById = new Map(self.results.map((row) => [row.id, row]));
-      expect([...resultsById.keys()].sort()).toEqual(Object.keys(EXPECTED_SELF_TESTS).sort());
-      for (const [id, outcome] of Object.entries(EXPECTED_SELF_TESTS)) {
-        const row = resultsById.get(id);
-        expect(row, id).toBeDefined();
-        expect(row?.outcome, `${id}: ${row?.evidence ?? 'missing evidence'}`).toBe(outcome);
-        expect(row?.evidence.length).toBeGreaterThan(0);
+      // The preview can run the same probes while another client requests them.
+      const runs = await page.evaluate(async (url) => {
+        const run = async (): Promise<{ results: ProbeResult[] }> => {
+          const response = await fetch(url, { cache: 'no-store' });
+          if (!response.ok) throw new Error(await response.text());
+          return response.json();
+        };
+        return Promise.all([run(), run()]);
+      }, `/preview/${PORT}/api/self-test/all`);
+      for (const self of runs) {
+        const resultsById = new Map(self.results.map((row) => [row.id, row]));
+        expect([...resultsById.keys()].sort()).toEqual(Object.keys(EXPECTED_SELF_TESTS).sort());
+        for (const [id, outcome] of Object.entries(EXPECTED_SELF_TESTS)) {
+          const row = resultsById.get(id);
+          expect(row, id).toBeDefined();
+          expect(row?.outcome, `${id}: ${row?.evidence ?? 'missing evidence'}`).toBe(outcome);
+          expect(row?.evidence.length).toBeGreaterThan(0);
+        }
       }
 
       const frame = page.frameLocator(`iframe[title="Preview port ${PORT}"]`);

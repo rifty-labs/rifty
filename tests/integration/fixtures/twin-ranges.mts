@@ -5,7 +5,10 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { extractTarGz } from '../../../packages/npm-client/src/unpacker.ts';
-import { createModuleLoader } from '../../../packages/runtime-js/src/module-loader/index.ts';
+import {
+  createModuleLoader,
+  createTwinSubstitutionHook,
+} from '../../../packages/runtime-js/src/module-loader/index.ts';
 import {
   MemoryFsSync,
   resetSyncMirror,
@@ -41,7 +44,8 @@ try {
       setSyncMirror(vfs);
       const loader = createModuleLoader(vfs, {
         cwd: '/project',
-        twinSubstitution: { catalogue: TWIN_CATALOGUE, ensureTwin: () => root },
+        twinSubstitution: (fs) =>
+          createTwinSubstitutionHook(fs, { catalogue: TWIN_CATALOGUE, ensureTwin: () => root }),
       });
       for (const [from, to] of Object.entries(rule.redirects)) {
         assert.equal(

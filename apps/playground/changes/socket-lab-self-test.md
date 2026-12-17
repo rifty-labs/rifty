@@ -1,0 +1,1 @@
+- Socket Lab shares one self-test run across simultaneous requests so the preview and API clients can probe the same port without connection refusals.

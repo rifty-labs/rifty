@@ -31,7 +31,7 @@ import {
   prepareNodeEvalCompiler,
   projectNodeEvalError,
 } from '../module-loader/loader.ts';
-import type { TwinSubstitutionOptions } from '../module-loader/twin-substitution.ts';
+import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
@@ -209,10 +209,10 @@ export interface RunNodeProgramEntryOptions {
   /** Loader factory seam (tests inject; production uses the real loader). */
   readonly createLoader?: (
     vfs: FsSync,
-    opts: { cwd: string; twinSubstitution?: TwinSubstitutionOptions },
+    opts: { cwd: string; twinSubstitution?: TwinSubstitution },
   ) => ModuleLoader;
   /** Optional load-time native-package → twin redirect hook. */
-  readonly twinSubstitution?: TwinSubstitutionOptions;
+  readonly twinSubstitution?: TwinSubstitution;
 }
 
 export interface RunNodeEvalEntryOptions {
@@ -223,7 +223,7 @@ export interface RunNodeEvalEntryOptions {
   readonly print: boolean;
   readonly explicitCommonJs: boolean;
   /** Optional load-time native-package → twin redirect hook. */
-  readonly twinSubstitution?: TwinSubstitutionOptions;
+  readonly twinSubstitution?: TwinSubstitution;
 }
 
 export type RunNodeEntryOptions = RunNodeProgramEntryOptions | RunNodeEvalEntryOptions;
