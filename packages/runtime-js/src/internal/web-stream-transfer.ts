@@ -1,6 +1,11 @@
 import { primordials as P, browserWebStreams } from '@riftydev/io';
 import { inFlightIo } from '../builtins/fs-io-submitted.ts';
-import { sameRealmCallbacks } from '../builtins/process-bootstrap-identity.ts';
+import {
+  readActiveNodeProcess,
+  sameRealmCallbacks,
+} from '../builtins/process-bootstrap-identity.ts';
+import { isNodeProcessExiting } from '../builtins/process-lifecycle-events.ts';
+import { currentTimerBoundary } from '../builtins/timers.ts';
 import { assertCloneable, isGuestStream, markGuestStream } from './clone-marks.ts';
 import { ref, unref } from './event-loop-keepalive.ts';
 import { messagePortOwner } from './message-port-ref.ts';
@@ -24,6 +29,8 @@ let load: ReturnType<typeof browserWebStreams> | undefined;
 // Node references the receiving end on first read/write. Charge its process
 // until close, remote error or process exit, including same-realm children.
 function own(port: MessagePort, owner = sameRealmCallbacks()) {
+  const process = readActiveNodeProcess();
+  const invocation = currentTimerBoundary();
   const pending = inFlightIo(owner);
   const nativeClose = port.close.bind(port);
   function release() {
@@ -37,7 +44,9 @@ function own(port: MessagePort, owner = sameRealmCallbacks()) {
   }
   Object.assign(port, {
     ref() {
-      if (P.ReflectApply(has, pending, [close]) || owner?.retired()) return;
+      // The first pull can run in a microtask after process.exit cleaned up.
+      if (owner ? owner.retired() : invocation?.retired || isNodeProcessExiting(process)) return;
+      if (P.ReflectApply(has, pending, [close])) return;
       P.ReflectApply(add, pending, [close]);
       if (!owner) ref();
     },

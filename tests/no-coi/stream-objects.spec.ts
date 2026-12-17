@@ -587,3 +587,27 @@ test('web stream lifecycle and transfers vs Node', async ({ page }) => {
   expect(result?.exitCode, result?.stderr).toBe(0);
   expect(result?.stdout).toBe(oracle.stdout);
 });
+
+test('web transfers cannot retain an exited SDK command', async ({ page }) => {
+  const source = `
+    const r=new ReadableStream();
+    const s=structuredClone(r, {transfer:[r]});
+    s.getReader().read();
+    process.exit(7);
+  `;
+  const writer = `
+    const w = new WritableStream();
+    process.once('exit',()=>structuredClone(w,{transfer:[w]}).getWriter().write(1));
+  `;
+  const oracle = await Promise.all(
+    [source, writer, "console.log('next')"].map((program) => runNodeOracle(program)),
+  );
+  const r = await runInSdk(
+    page,
+    { 'read.cjs': source, 'write.cjs': writer, 'after.cjs': "console.log('next')" },
+    [{ line: 'node read.cjs' }, { line: 'node write.cjs' }, { line: 'node after.cjs' }],
+  );
+  expect(oracle.map((v) => v.code)).toEqual([7, 0, 0]);
+  expect(r.map((v) => v.exitCode)).toEqual(oracle.map((v) => v.code));
+  expect(r[2]?.stdout).toBe('next\n');
+});
