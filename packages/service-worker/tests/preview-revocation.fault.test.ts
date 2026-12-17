@@ -219,6 +219,19 @@ describe('[fault: observable-order] preview request against a closing server', (
     expect(await outcome(h.fetch(5173))).toBe('200 other copy');
   });
 
+  it('serves every live port when a restarted Service Worker hears of one first', async () => {
+    const h = await harness();
+    h.toWorker.hold();
+    h.mount(answers('five'), { ports: [5173] });
+    h.mount(answers('three'), { ports: [3000] });
+    const responses = [h.fetch(5173), h.fetch(3000)];
+    await new Promise((resolve) => setTimeout(resolve));
+    h.toWorker.queue.pop(); // the ready frame of 3000: not there yet
+    h.toWorker.release();
+
+    expect(await Promise.all(responses.map(outcome))).toEqual(['200 five', '200 three']);
+  });
+
   it('answers a request that waited for readiness and got another port', async () => {
     const h = await harness();
     const response = h.fetch(9999);
