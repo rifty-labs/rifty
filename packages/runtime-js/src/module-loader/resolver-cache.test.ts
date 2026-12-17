@@ -19,6 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { ModuleLoadError } from './errors.ts';
 import { createModuleLoader } from './loader.ts';
 import { createResolver } from './resolver.ts';
+import '../builtins/index.ts';
 
 /**
  * Wrap a `MemoryFsSync` and count `readFileBytesSync` + `statSyncOrNull` calls
