@@ -217,15 +217,16 @@ const activeRequests = new Set<Request>();
 function holdNetwork(
   run: (release: () => void) => Promise<Response>,
   request?: Request,
+  lifetime?: 'socket',
 ): Promise<Response> {
-  ref();
+  if (!lifetime) ref();
   if (request) activeRequests.add(request);
   let released = false;
   const release = (): void => {
     if (!released) {
       released = true;
       if (request) activeRequests.delete(request);
-      unref();
+      if (!lifetime) unref();
     }
   };
   return run(release).catch((error) => {
@@ -282,47 +283,61 @@ export function createNodeNetworkFetch(
   classes: FetchClasses,
   nativeFetch: typeof fetch,
 ): NodeNetworkFetch {
-  return (url, init) =>
-    holdNetwork(async (release) => {
-      const end = processEnd;
-      const controller = new AbortController();
-      const abort = () => controller.abort(init.signal?.reason);
-      const close = () => {
-        done();
-        controller.abort();
-      };
-      const done = () => {
-        end?.removeEventListener('abort', close);
-        init.signal?.removeEventListener('abort', abort);
-        release();
-      };
-      const response =
-        end === undefined
-          ? await nativeFetch(url, init)
-          : await new Promise<Response>((resolve, reject) => {
-              end.addEventListener('abort', close, { once: true });
-              init.signal?.addEventListener('abort', abort, { once: true });
-              if (init.signal?.aborted) abort();
-              nativeFetch(url, { ...init, signal: controller.signal }).then(
-                (value) => {
-                  if (!end.aborted) resolve(value);
-                },
-                (error) => {
-                  if (!end.aborted) {
-                    done();
-                    reject(error);
-                  }
-                },
-              );
-            });
-      return responseFromHost(
-        response,
-        new URL(url),
-        init.signal ?? new AbortController().signal,
-        classes,
-        end ? done : release,
-        response.type === 'cors' ? 'cors' : 'basic',
-        end,
-      );
-    });
+  const transport: NodeNetworkFetch = (url, init, lifetime) =>
+    holdNetwork(
+      async (release) => {
+        // RegistrySocket owns both the loop ref and the exchange abort controller.
+        const end = lifetime ? undefined : processEnd;
+        const receive = (response: Response, finish: () => void) =>
+          responseFromHost(
+            response,
+            new URL(url),
+            init.signal ?? new AbortController().signal,
+            classes,
+            finish,
+            response.type === 'cors' ? 'cors' : 'basic',
+            end,
+          );
+        if (!end) return receive(await nativeFetch(url, init), release);
+        const controller = new AbortController();
+        const abort = () => controller.abort(init.signal?.reason);
+        const close = () => {
+          done();
+          controller.abort();
+        };
+        const done = () => {
+          end.removeEventListener('abort', close);
+          init.signal?.removeEventListener('abort', abort);
+          release();
+        };
+        const response = await new Promise<Response>((resolve, reject) => {
+          end.addEventListener('abort', close, { once: true });
+          init.signal?.addEventListener('abort', abort, { once: true });
+          if (init.signal?.aborted) abort();
+          nativeFetch(url, { ...init, signal: controller.signal }).then(
+            (value) => {
+              if (!end.aborted) resolve(value);
+            },
+            (error) => {
+              if (!end.aborted) {
+                done();
+                reject(error);
+              }
+            },
+          );
+        });
+        return receive(response, done);
+      },
+      undefined,
+      lifetime,
+    );
+  return Object.assign(transport, {
+    loop: {
+      ref,
+      unref,
+      get processEnd() {
+        return processEnd;
+      },
+    },
+  });
 }

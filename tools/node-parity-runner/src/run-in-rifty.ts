@@ -729,22 +729,28 @@ const PHYSICAL_STDIO_DELIVERY_ACK = Object.freeze({
   kind: 'rifty:parity-stdio-delivery-ack',
 });
 
-function nodeCliEvalPreviewExpectations(
+function validateEvalProbes(
   testCase: ParityCase,
   probe: NodeCliEvalPreviewProbe | undefined,
-): NodeCliEvalPreviewProbe | undefined {
-  if (probe === undefined) return undefined;
+  fault: NodeCliEvalVfsFault | undefined,
+): void {
+  if (probe === undefined && fault === undefined) return;
   const invocations = nodeCliEvalInvocations(testCase);
   const labels = [...invocations.sequential, ...invocations.concurrent].map(({ label }) => label);
   if (
-    Object.keys(probe).length !== labels.length ||
-    labels.some((label) => !Object.hasOwn(probe, label))
+    probe !== undefined &&
+    (Object.keys(probe).length !== labels.length ||
+      labels.some((label) => !Object.hasOwn(probe, label)))
   ) {
     throw new TypeError(
       'RunInRiftyOptions.nodeCliEvalPreviewProbe must cover every node-cli-eval invocation',
     );
   }
-  return probe;
+  if (fault !== undefined && labels.length !== 1) {
+    throw new TypeError(
+      'RunInRiftyOptions.nodeCliEvalVfsProbe.fault requires exactly one node-cli-eval invocation',
+    );
+  }
 }
 
 async function installPhysicalWorkerMode(
@@ -1542,14 +1548,7 @@ async function installExecSyncMode(): Promise<() => void> {
   }
 }
 
-/** Worker-entry seam. Public callers use {@link runInRifty}. */
-export async function runInRiftyInCurrentRealm(
-  testCase: ParityCase,
-  options: RunInRiftyOptions = {},
-  onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
-  kernelWorkerUrl?: string,
-): Promise<string> {
-  proxyIdentity(); // Before guest code, as every product realm does (`util.types.isProxy`).
+function validateRunOptions(testCase: ParityCase, options: RunInRiftyOptions): void {
   for (const key of NODE_CLI_EVAL_ONLY_OPTIONS) {
     if (options[key] !== undefined && testCase.kind !== 'node-cli-eval') {
       throw new TypeError(`RunInRiftyOptions.${key} requires kind node-cli-eval`);
@@ -1574,10 +1573,17 @@ export async function runInRiftyInCurrentRealm(
       'RunInRiftyOptions.createMessageChannel is refused on a physical Worker case',
     );
   }
-  const previewExpectations = nodeCliEvalPreviewExpectations(
-    testCase,
-    options.nodeCliEvalPreviewProbe,
-  );
+  validateEvalProbes(testCase, options.nodeCliEvalPreviewProbe, options.nodeCliEvalVfsProbe?.fault);
+}
+
+/** Worker-entry seam. Public callers use {@link runInRifty}. */
+export async function runInRiftyInCurrentRealm(
+  testCase: ParityCase,
+  options: RunInRiftyOptions = {},
+  onPhysicalWorkerProgress: (progress: PhysicalWorkerProgress) => void = () => {},
+  kernelWorkerUrl?: string,
+): Promise<string> {
+  proxyIdentity(); // Before guest code, as every product realm does (`util.types.isProxy`).
   const feedTimeoutMs = timeoutMs(
     options.stdinTimeoutMs ?? DEFAULT_STDIN_TIMEOUT_MS,
     'RunInRiftyOptions.stdinTimeoutMs',
@@ -1697,11 +1703,6 @@ export async function runInRiftyInCurrentRealm(
       if (options.nodeCliEvalVfsProbe?.fault !== undefined) {
         const plan = nodeCliEvalInvocations(testCase);
         const invocations = [...plan.sequential, ...plan.concurrent];
-        if (invocations.length !== 1) {
-          throw new TypeError(
-            'RunInRiftyOptions.nodeCliEvalVfsProbe.fault requires exactly one node-cli-eval invocation',
-          );
-        }
         const invocation = invocations[0];
         if (invocation === undefined) {
           throw new Error('node-cli-eval VFS carrier invocation disappeared');
@@ -1777,7 +1778,7 @@ export async function runInRiftyInCurrentRealm(
         runRiftyNodeCliEvalInvocation(
           invocation,
           cwd,
-          previewExpectations?.[invocation.label],
+          options.nodeCliEvalPreviewProbe?.[invocation.label],
           options.nodeCliEvalBootstrapFault,
         ),
       );
@@ -2035,6 +2036,7 @@ export async function runInRifty(
     options.caseTimeoutMs ?? DEFAULT_CASE_TIMEOUT_MS,
     'RunInRiftyOptions.caseTimeoutMs',
   );
+  validateRunOptions(testCase, options);
   if (
     (isSeededProcessCase(testCase) || testCase.patchesSharedRealm === true) &&
     options.createMessageChannel === undefined

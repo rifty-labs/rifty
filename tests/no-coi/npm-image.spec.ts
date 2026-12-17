@@ -434,3 +434,83 @@ test('Stop during npm install keeps its busy slot and permits the next command',
   expect(result.stopped.error?.feature).not.toBe('process.kill');
   expect(result.next.stdout).toBe('11.21.3\n');
 });
+
+test('process exit drops a held registry socket before the next command in the same Worker', async ({
+  page,
+}) => {
+  const input = await serveImage(page);
+  let held!: import('@playwright/test').Route;
+  let arrived!: () => void;
+  const pending = new Promise<void>((resolve) => {
+    arrived = resolve;
+  });
+  await page.context().route('**/npm-registry/held', (route) => {
+    held = route;
+    arrived();
+  });
+  await page.context().route('**/npm-registry/exit', async (route) => {
+    await pending;
+    await route.fulfill({ body: 'exit' });
+  });
+  await page.context().route('**/npm-registry/next', async (route) => {
+    // Chromium may already have discarded the aborted interception.
+    await held.fulfill({ body: 'late' }).catch(() => {});
+    await route.fulfill({ body: 'next' });
+  });
+  const result = await page.evaluate(async ({ root, origin }) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const s = await createSandbox({
+      requireCrossOriginIsolation: false,
+      skipServiceWorker: true,
+      storage: { namespace: 'npm-socket', persistence: 'ephemeral' },
+      toolchain: {
+        workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        npmImageUrl: '/npm.bin',
+        registryUrl: '/npm-registry',
+        registryOrigin: origin,
+      },
+    });
+    try {
+      const p = s.project({ root: '/app' });
+      const request = `
+const url = new URL(process.env.npm_config_registry);
+const secure = url.protocol === 'https:';
+const http = require(secure ? 'node:https' : 'node:http');
+`;
+      await p.fs.writeFile(
+        'first.cjs',
+        `${request}
+const socket = require(secure ? 'node:tls' : 'node:net').connect({
+  host: url.hostname, port: Number(url.port || (secure ? 443 : 80))
+});
+const fs = require('node:fs');
+for (const event of ['data','end','error','close'])
+  socket.on(event, () => fs.writeFileSync('/app/late',event));
+socket.write('GET /held HTTP/1.1\\r\\nHost: ' + url.host + '\\r\\n\\r\\n');
+http.get(url.origin + '/exit', res => {
+  res.on('end', () => process.exit(7));
+  res.resume();
+});`,
+      );
+      await p.fs.writeFile(
+        'second.cjs',
+        `${request}
+http.get(url.origin + '/next', res => res.on('data', b => process.stdout.write(b)));`,
+      );
+      const first = await p.run('node first.cjs').completion;
+      if (first.exitCode !== 7) throw Error(JSON.stringify(first));
+      const second = await p.run('node second.cjs').completion;
+      return { first, second, files: await p.fs.readdir('.') };
+    } finally {
+      s.dispose();
+    }
+  }, input);
+  expect(result.first).toMatchObject({ status: 'exited', exitCode: 7, worker: 'retained' });
+  expect(result.second).toMatchObject({
+    status: 'exited',
+    exitCode: 0,
+    stdout: 'next',
+    stderr: '',
+  });
+  expect(result.files).not.toContainEqual(expect.objectContaining({ name: 'late' }));
+});

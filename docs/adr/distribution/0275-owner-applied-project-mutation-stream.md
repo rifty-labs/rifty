@@ -89,3 +89,6 @@ snapshot rather than replaying a prior session's private journal.
 2026-12-13 — ADR-0611 supersedes item 2's wire representation for one contiguous
 guest file change after ADR-0599's reach check. Every observer still sees the
 complete state at that revision before the mutation reply.
+
+2026-12-17 — ADR-0611 also covers contiguous guarded changes below excluded
+directories. Structural facts retain their original order and revisions.

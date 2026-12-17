@@ -28,6 +28,16 @@ export function timerDuration(value: unknown, name: string): number {
   return value;
 }
 
+export function socketClosedError(): Error {
+  return Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' });
+}
+
+export function socketClosedBeforeConnectionError(): Error {
+  return Object.assign(new Error('Socket closed before the connection was established'), {
+    code: 'ERR_SOCKET_CLOSED_BEFORE_CONNECTION',
+  });
+}
+
 export function socketRefusal(member: string, hint: string): NotImplementedError {
   return new NotImplementedError(`http.ClientRequest.${member}`, hint);
 }

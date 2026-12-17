@@ -15,6 +15,7 @@ import type {
   OwnerVfsRevisionFrame,
   PathVersion,
   TreeRevision,
+  VfsDirVersionsUpdate,
   VfsFileUpdate,
   VfsSnapshotEntry,
   VfsSnapshotFrame,
@@ -104,25 +105,30 @@ export class SnapshotFs {
   }
 
   /** Replace the view only with a newer frame from the bound owner. */
-  update(frame: VfsSnapshotFrame | VfsFileUpdate): void {
+  update(frame: VfsSnapshotFrame | VfsFileUpdate | VfsDirVersionsUpdate): void {
     if (!Number.isSafeInteger(frame.treeRevision) || frame.treeRevision < 0) {
       throw new Error(`invalid owner tree revision ${String(frame.treeRevision)}`);
     }
     if (this.#ownerEpoch === null) return;
     if (frame.ownerEpoch !== this.#ownerEpoch) return;
     if (frame.root !== this.#root) return;
-    if (frame.type === 'file-update') {
-      if (this.#treeRevision === null || frame.treeRevision !== this.#treeRevision + 1) {
-        throw new Error('file update does not follow the bound snapshot');
+    if (frame.type !== 'snapshot') {
+      if (
+        this.#treeRevision === null ||
+        frame.treeRevision <= this.#treeRevision ||
+        (frame.type === 'file-update' && frame.treeRevision !== this.#treeRevision + 1)
+      ) {
+        throw new Error(`${frame.type} does not follow the bound snapshot`);
       }
       // The decoder proved the complete path. Check against the old view before changing it.
       const changes = frame.entries.map((entry) => {
         const prior = this.#nodes.get(entry.path);
         if (
+          (frame.type === 'dir-versions' && entry.kind !== 'dir') ||
           prior?.version === entry.version ||
           (prior === undefined ? entry.kind !== 'file' : prior.kind !== entry.kind)
         ) {
-          throw new Error(`file update conflicts with snapshot at ${entry.path}`);
+          throw new Error(`${frame.type} conflicts with snapshot at ${entry.path}`);
         }
         return { path: entry.path, node: snapshotNode(entry) };
       });
