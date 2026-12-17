@@ -358,9 +358,7 @@
     "tests/integration/npm-shell-command.test.ts": [
       "npm-shell-command — background durability with authority-held FIFO › a tree deleted at the trusted commit is not resurrected — the final write must not mkdir ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
       "npm-shell-command — background durability with authority-held FIFO › holds the root through the final manifest probe so no newer epoch can enter its write slot ⟫ await expectPending(secondRun) ⟨20 ms⟩",
-      "npm-shell-command — background durability with authority-held FIFO › one injected owner authority serializes separate terminal command instances ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
       "npm-shell-command — background durability with authority-held FIFO › one injected owner authority serializes the same tree across terminal command instances ⟫ await expectPending(b) ⟨20 ms⟩",
-      "npm-shell-command — background durability with authority-held FIFO › prepareInstall runs INSIDE the authority queue — terminal B’s clear/reseed cannot raze terminal A’s in-flight install ⟫ await new Promise((r) => setTimeout(r, 20)) ⟨20 ms⟩",
       "npm-shell-command — background durability with authority-held FIFO › serializes a newer install behind the older install’s durability and promotion ⟫ await expectPending(second) ⟨20 ms⟩",
       "npm-shell-command — background durability with authority-held FIFO ⟫ await new Promise((resolve) => setTimeout(resolve, 20)) ⟨20 ms⟩"
     ],

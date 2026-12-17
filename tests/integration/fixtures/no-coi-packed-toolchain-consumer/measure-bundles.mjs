@@ -37,6 +37,20 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
     return map.sources.some((source) => /\/src\/(?:shell\.ts|commands\/)/u.test(source));
   }
+  /** First-use parts of an install, by the source that carries each. */
+  const PARTS = {
+    claims: /\/src\/glue\/(?:install-stamp-authority|install-mirror-vfs)\.ts$/u,
+    npmCommand: /\/src\/glue\/npm-shell-command\.ts$/u,
+    twinHook: /\/src\/module-loader\/twin-substitution\.ts$/u,
+  };
+  async function partsOf(input) {
+    if (`/${input}`.includes('/node_modules/semver/')) return ['semver'];
+    if (!/\/@riftydev\/(?:workbench|runtime-js)\/dist\/.*\.js$/u.test(input)) return [];
+    const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
+    return Object.keys(PARTS).filter((part) =>
+      map.sources.some((source) => PARTS[part].test(source)),
+    );
+  }
   let leakedCompiler;
   if (injectLeaks) {
     const directory = 'node_modules/@riftydev/runtime-js/dist';
@@ -199,8 +213,26 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       .map(([path]) => servedPath(path));
     if (name === 'toolchain' && shell.length === 0)
       throw new Error('Missing shell and git provenance');
+    const parts = { claims: [], npmCommand: [], semver: [], twinHook: [] };
+    const inputParts = new Map();
+    for (const input of Object.keys(result.metafile.inputs))
+      inputParts.set(input, await partsOf(input));
+    for (const [path, output] of Object.entries(result.metafile.outputs))
+      for (const part of Object.keys(parts))
+        if (
+          Object.entries(output.inputs).some(
+            ([input, info]) => info.bytesInOutput > 0 && inputParts.get(input)?.includes(part),
+          )
+        )
+          parts[part].push(servedPath(path));
+    if (
+      name === 'toolchain' &&
+      ['claims', 'npmCommand', 'semver'].some((part) => !parts[part].length)
+    )
+      throw new Error('Missing provenance of the install parts');
     rows.push({
       install,
+      parts,
       installLoad: installEntry ? servedPath(installEntry[0]) : null,
       shell,
       name,

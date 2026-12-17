@@ -7,10 +7,7 @@ import type { ToolchainInstallRequest } from '@riftydev/runtime-js/internal';
 import type { PackageRuntimeBinding as WorkbenchRuntimeBinding } from '@riftydev/shadow-registry/runtime';
 import type { CommandContext } from '@riftydev/shell';
 import { type Vfs, normalizePath, syncMirror } from '@riftydev/vfs';
-import {
-  type ParsedNpmInstallRequest,
-  executeNpmInstallOperation,
-} from '../glue/npm-shell-command.ts';
+import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { finalizePackageInstallFiles } from './package-install-finalizer.ts';
 
@@ -54,6 +51,8 @@ export async function installToolchainPackages(
   if (npm === undefined)
     result = await install({ vfs, cwd: input.cwd, registry, runtimeTier: 'no-coi' });
   else {
+    // The project command that parsed the request loaded this module: no request here.
+    const { executeNpmInstallOperation } = await import('../glue/npm-shell-command.ts');
     const installed = await executeNpmInstallOperation(npm.request, npm.context, {
       vfs,
       registry,
