@@ -609,6 +609,11 @@ export { execSync } from './child_process-sync.ts';
 export { ensureExecSyncHandlerInstalled } from './child_process-kernel.ts';
 export { execFileSync };
 
+function execSync(
+  cmd: string,
+  opts?: ExecSyncOptions & { readonly encoding?: 'buffer' },
+): Uint8Array;
+function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string;
 function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string {
   const workers = syncKernelWorkers();
   if (workers === undefined) throw execSyncUnavailable();

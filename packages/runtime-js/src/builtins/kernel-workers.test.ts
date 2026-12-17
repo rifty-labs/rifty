@@ -1,5 +1,5 @@
 /** `child_process` in a realm whose entry did not bring the code for kernel Workers (a fresh module graph). */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest';
 
 async function realm() {
   const kernel = await import('@riftydev/kernel');
@@ -84,4 +84,26 @@ describe('child_process without the kernel Worker code', () => {
       resetNodeEntryWorkerUrl();
     },
   );
+
+  it("a host's own execSync handler, registered after the require, outlives the setter", async () => {
+    const { registerBuiltins, loadBuiltin } = await import('@riftydev/io');
+    const { childProcessBuiltins } = await import('./groups/child-process.ts');
+    const { kernel } = await realm();
+    const { configureNodeEntryWorker, resetNodeEntryWorkerUrl } = await import(
+      './node-entry-url.ts'
+    );
+    registerBuiltins([childProcessBuiltins]);
+    loadBuiltin('child_process');
+    const dispatcher = kernel.getKernelDispatcher();
+    dispatcher.register('execSync', () => 'host');
+    configureNodeEntryWorker('/node.js', { RIFTY_KERNEL_WORKER_URL: '/kernel.js' });
+    expect(dispatcher.dispatch({ id: 1, method: 'execSync', payload: null } as never)).toBe('host');
+    resetNodeEntryWorkerUrl();
+  });
+
+  it('execSync without an encoding is typed as bytes', () => {
+    expectTypeOf<typeof import('./child_process.ts')['default']['execSync']>().toEqualTypeOf<
+      typeof import('./child_process-sync.ts')['execSync']
+    >();
+  });
 });

@@ -1,13 +1,16 @@
 import type { BuiltinGroup } from '@riftydev/io';
-import { groupHooks } from '../../internal/group-hooks.ts';
+import { getKernelHandlers } from '@riftydev/kernel/internal';
+import { groupHooks, kernelWorkers } from '../../internal/group-hooks.ts';
 import childProcess, { createChildProcessBuiltin } from '../child_process.ts';
 
 export const childProcessBuiltins: BuiltinGroup = {
   builtins: {
-    // #26 PART B: install the execSync SAB handler on first require, not at startup.
+    // #26 PART B: register the execSync handler on first require, not at startup. Its code may come
+    // later, with the node-entry worker URL.
     child_process: () => {
-      groupHooks.childProcessRequired = true;
-      groupHooks.kernelWorkers?.installExecSyncHandler();
+      getKernelHandlers().register('execSync', (payload, caller) =>
+        kernelWorkers().answerExecSync(payload, caller),
+      );
       return childProcess;
     },
   },

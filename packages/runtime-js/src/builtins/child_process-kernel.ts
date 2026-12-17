@@ -7,13 +7,14 @@
 import {
   type ProcessHandle,
   type SpawnWorkerSpec,
+  type SyncRpcHandler,
   getKernelDispatcher,
   globalProcessManager,
   isSabIpcSupported,
   readKernelSyncApi,
 } from '@riftydev/kernel';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
-import { installRuntimeJsExecSyncHandler } from '../ipc/handlers.ts';
+import { installRuntimeJsExecSyncHandler, runtimeJsExecSyncHandler } from '../ipc/handlers.ts';
 import { classifyNodeInvocation } from '../node-cli-invocation.ts';
 import type { SpawnSyncOptions, SyncCommand } from './child_process-spawn-sync.ts';
 import {
@@ -46,13 +47,19 @@ import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 // idempotent (replaces), preserving the old "install when the module comes up".
 
 /** Install the runtime-js `'execSync'` handler on the current kernel dispatcher
- * (idempotent; #26 PART B — called by the child_process builtin factory). */
+ * (idempotent; for a host that does not require `child_process`). */
 export function ensureExecSyncHandlerInstalled(): void {
-  installRuntimeJsExecSyncHandler(getKernelDispatcher(), (path) => {
-    const mirror = syncMirror();
-    if (!mirror.existsSync(path)) return null;
-    return mirror.readFileBytesSync(path);
-  });
+  installRuntimeJsExecSyncHandler(getKernelDispatcher(), readScript);
+}
+
+/** What the builtin's registration answers with (`groups/child-process.ts`). */
+export const answerExecSync: SyncRpcHandler = (payload, caller) =>
+  runtimeJsExecSyncHandler(readScript)(payload, caller);
+
+function readScript(path: string): Uint8Array | null {
+  const mirror = syncMirror();
+  if (!mirror.existsSync(path)) return null;
+  return mirror.readFileBytesSync(path);
 }
 
 const FILE_STDOUT_TERMINAL = {
