@@ -3,6 +3,7 @@ import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/inte
 import { afterEach, describe, expect, it } from 'vitest';
 import { createModuleLoader } from './loader.ts';
 import type { TwinRedirectEvent, TwinRedirectRule } from './twin-substitution.ts';
+import '../builtins/index.ts';
 
 const encoder = new TextEncoder();
 

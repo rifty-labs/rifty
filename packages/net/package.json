@@ -27,7 +27,9 @@
     "./sqlite/engine": "./src/sqlite/engine.ts",
     "./sqlite/database-sync": "./src/sqlite/database-sync.ts",
     "./sqlite/register-builtins": "./src/sqlite/register-builtins.ts",
-    "./node-data": "./src/node-data.ts"
+    "./node-data": "./src/node-data.ts",
+    "./builtins": "./src/builtins.ts",
+    "./sqlite/builtins": "./src/sqlite/builtins.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -67,6 +69,14 @@
       "./node-data": {
         "types": "./dist/node-data.d.ts",
         "import": "./dist/node-data.js"
+      },
+      "./builtins": {
+        "types": "./dist/builtins.d.ts",
+        "import": "./dist/builtins.js"
+      },
+      "./sqlite/builtins": {
+        "types": "./dist/sqlite/builtins.d.ts",
+        "import": "./dist/sqlite/builtins.js"
       }
     }
   },

@@ -19,7 +19,7 @@ PR #113 review: the ratchet's stated policy ("refuses new source-grep tests") re
 - `packages/ts-language-service/src/trigger-context-source.test.ts` — 14
 - `tests/integration/landing-static.test.ts` — 6
 - `packages/net/src/sqlite/engine-sync-pending.test.ts` — 3
-- `packages/runtime-js/src/module-loader/resolver-bundling.test.ts` — 2
+- `packages/runtime-js/src/module-loader/loader-bundling.test.ts` — 2
 - `packages/service-worker/tests/preview-routing-docs.test.ts` — 2
 
 Extending scope means auditing each (behavioral conversion vs honest allowlist why) — package-owner judgment, not a blanket allowlist dump. The detector also false-positives on its own test file (`tools/checks/source-grep-ratchet.test.ts` fixtures are string literals), so a `tools/` scan needs fixture exclusion first.

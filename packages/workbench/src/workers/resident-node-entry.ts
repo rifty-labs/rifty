@@ -4,14 +4,16 @@ import {
   listPorts,
   onRegistryChange,
 } from '@riftydev/net';
-import { createNetBuiltinOverrides } from '@riftydev/net/register-builtins';
-import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
+import { createNetBuiltinOverrides } from '@riftydev/net/builtins';
 import {
   resetNodeProcessExit,
   riftyProcess,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
-import { createModuleLoaderWithBuiltinOverrides } from '@riftydev/runtime-js/internal';
+import {
+  createModuleLoaderWithBuiltinOverrides,
+  runNodeEntry,
+} from '@riftydev/runtime-js/internal';
 import type { FsSync } from '@riftydev/vfs';
 
 export interface ResidentNodeEntryInput {

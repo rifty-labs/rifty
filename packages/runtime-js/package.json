@@ -35,14 +35,20 @@
     "./builtins/console": "./src/builtins/console.ts",
     "./builtins/module": "./src/builtins/module.ts",
     "./builtins/child_process": "./src/builtins/child_process.ts",
-    "./builtins/node-entry": "./src/builtins/node-entry.ts",
+    "./builtins/node-entry": "./src/builtins/node-entry-public.ts",
     "./builtins/node-entry-url": "./src/builtins/node-entry-url.ts",
     "./builtins/process-identity": "./src/builtins/process-identity.ts",
     "./builtins/os": "./src/builtins/os.ts",
     "./builtins/path": "./src/builtins/path.ts",
     "./builtins/perf_hooks": "./src/builtins/perf_hooks.ts",
     "./builtins/fs": "./src/builtins/fs.ts",
-    "./zlib-engine": "./src/zlib-engine/index.ts"
+    "./zlib-engine": "./src/zlib-engine/index.ts",
+    "./builtins/groups/base": "./src/builtins/groups/base.ts",
+    "./builtins/groups/child-process": "./src/builtins/groups/child-process.ts",
+    "./builtins/groups/vm": "./src/builtins/groups/vm.ts",
+    "./builtins/groups/wasi": "./src/builtins/groups/wasi.ts",
+    "./builtins/groups/worker-threads": "./src/builtins/groups/worker-threads.ts",
+    "./runtime-worker": "./src/runtime-worker.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -138,6 +144,30 @@
       "./builtins/fs": {
         "types": "./dist/builtins/fs.d.ts",
         "import": "./dist/builtins/fs.js"
+      },
+      "./builtins/groups/base": {
+        "types": "./dist/builtins/groups/base.d.ts",
+        "import": "./dist/builtins/groups/base.js"
+      },
+      "./builtins/groups/child-process": {
+        "types": "./dist/builtins/groups/child-process.d.ts",
+        "import": "./dist/builtins/groups/child-process.js"
+      },
+      "./builtins/groups/vm": {
+        "types": "./dist/builtins/groups/vm.d.ts",
+        "import": "./dist/builtins/groups/vm.js"
+      },
+      "./builtins/groups/wasi": {
+        "types": "./dist/builtins/groups/wasi.d.ts",
+        "import": "./dist/builtins/groups/wasi.js"
+      },
+      "./builtins/groups/worker-threads": {
+        "types": "./dist/builtins/groups/worker-threads.d.ts",
+        "import": "./dist/builtins/groups/worker-threads.js"
+      },
+      "./runtime-worker": {
+        "types": "./dist/runtime-worker.d.ts",
+        "import": "./dist/runtime-worker.js"
       }
     }
   },

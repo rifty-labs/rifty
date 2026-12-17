@@ -1,0 +1,1 @@
+- Add `./builtins` (`node:net`, `node:http`, `node:https`) and `./sqlite/builtins` as builtin groups that register nothing on import. `./register-builtins` and `./sqlite/register-builtins` still do (ADR-0616).

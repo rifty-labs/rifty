@@ -5,6 +5,7 @@ import { resetSyncMirror, syncMirror } from '../builtins/fs-sync-mirror.ts';
 import { readRuntimeGlobal } from '../internal/worker-globals.ts';
 import { cjsLineOnePrefix } from './cjs-factory.ts';
 import { createModuleLoader, createModuleLoaderWithBuiltinOverrides } from './loader.ts';
+import '../builtins/index.ts';
 
 afterEach(() => resetSyncMirror());
 

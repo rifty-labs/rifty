@@ -1,1 +1,3 @@
 - Pin `quickjs-emscripten-core` and `@jitl/quickjs-wasmfile-release-sync` to 0.32.0: the lazy engine calls a constructor upstream marks private, which a patch release may change.
+- Node builtins come in groups (`./builtins/groups/*`: base, child-process, worker-threads, vm, wasi); a worker entry lists the ones it carries and `./runtime-worker` boots it. What no list names is not in that worker's files (ADR-0616).
+- The root, `./loader`, `./install-process`, `./builtins/node-entry` and `./worker` keep every builtin. `./internal`, the repo's own seam, no longer registers them on import.

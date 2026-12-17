@@ -11,14 +11,15 @@
  * Env is read from readKernelProcessSpec() (the installProcessGlobals clobber-safe
  * source), never globalThis.process.env.
  */
+import { registerBuiltins } from '@riftydev/io';
 import { getKernelDispatcher, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
-import { registerNetBuiltins } from '@riftydev/net/register-builtins';
-import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
-import { installConsole, installRemoteSyncFs } from '@riftydev/runtime-js';
+import { netBuiltins } from '@riftydev/net/builtins';
+import { sqliteBuiltins } from '@riftydev/net/sqlite/builtins';
 import {
   applyNodeProcessTerminalBootstrap,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
+import { installConsole, installRemoteSyncFs } from '@riftydev/runtime-js/internal';
 import { syncMirror } from '@riftydev/vfs';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
@@ -38,8 +39,8 @@ import {
 
 async function bootstrapDevServerChild(): Promise<void> {
   assertSingleRuntimeRealm();
-  registerNetBuiltins();
-  registerSqliteBuiltin();
+  // The rest came with this realm's kernel worker entry.
+  registerBuiltins([netBuiltins, sqliteBuiltins]);
 
   const c = readDevServerChildConfig();
   const env = { ...(readKernelProcessSpec()?.env ?? globalThis.process.env) };

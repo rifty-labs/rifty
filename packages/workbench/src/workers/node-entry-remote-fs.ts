@@ -3,7 +3,7 @@ import {
   type SyncCall,
   type SyncRpcFsSync,
   installRemoteSyncFs,
-} from '@riftydev/runtime-js';
+} from '@riftydev/runtime-js/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { createGuestLayout } from './guest-layout.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';

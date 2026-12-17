@@ -53,6 +53,10 @@ const dependencyPolicyOptions = {
   tsPreCompilationDeps: 'specify',
 };
 
+/** Loading one registers builtins no list names: runtime-js's public entries, net's `register-builtins`. */
+const REGISTERING_ENTRY =
+  '(?:^|/)runtime-js/src/(?:index|worker-entry|builtins/(?:index|node-entry-public)|module-loader/index|ipc/install-process)\\.ts$|(?:^|/)net/src/(?:sqlite/)?register-builtins\\.ts$';
+
 const runtimeTopologyRules = [
   {
     name: 'no-circular',
@@ -60,6 +64,17 @@ const runtimeTopologyRules = [
     comment: 'no runtime import cycles (incl. cross-package via subpath exports)',
     from: {},
     to: { circular: true },
+  },
+  {
+    name: 'worker-entry-lists-its-builtins',
+    severity: 'error',
+    comment:
+      'ADR-0616: a worker carries the builtin groups its entry lists; code the entries share takes `/internal` and `builtins/groups/*`, which register nothing',
+    from: {
+      path: '(?:^|/)(?:runtime-js|shell|workbench)/src/',
+      pathNot: [REGISTERING_ENTRY, '.test-helper.ts$'],
+    },
+    to: { path: REGISTERING_ENTRY },
   },
 ];
 
