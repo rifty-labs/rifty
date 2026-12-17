@@ -16,7 +16,7 @@ import type { DatabaseSync as DatabaseSyncType } from './database-sync.ts';
  * touches the glue — ordering is load-bearing only in that sense.
  */
 
-const wasmBytes = readFileSync(createRequire(import.meta.url).resolve('sql.js/dist/sql-wasm.wasm'));
+const wasmBytes = readFileSync(createRequire(import.meta.url).resolve('@riftydev/net/sql.wasm'));
 
 type SqliteNamespace = { DatabaseSync: typeof DatabaseSyncType };
 

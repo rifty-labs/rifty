@@ -27,9 +27,10 @@
     "./sqlite/engine": "./src/sqlite/engine.ts",
     "./sqlite/database-sync": "./src/sqlite/database-sync.ts",
     "./sqlite/register-builtins": "./src/sqlite/register-builtins.ts",
-    "./node-data": "./src/node-data.ts"
+    "./node-data": "./src/node-data.ts",
+    "./sql.wasm": "./vendor/sql-wasm.wasm"
   },
-  "files": ["dist", "CHANGELOG.md"],
+  "files": ["dist", "vendor", "CHANGELOG.md"],
   "publishConfig": {
     "access": "public",
     "main": "./dist/index.js",
@@ -67,7 +68,8 @@
       "./node-data": {
         "types": "./dist/node-data.d.ts",
         "import": "./dist/node-data.js"
-      }
+      },
+      "./sql.wasm": "./vendor/sql-wasm.wasm"
     }
   },
   "scripts": {
@@ -77,7 +79,7 @@
   },
   "dependencies": {
     "@riftydev/io": "workspace:*",
-    "sql.js": "^1.14.1"
+    "sql.js": "1.14.1"
   },
   "devDependencies": {
     "@types/sql.js": "^1.4.11"

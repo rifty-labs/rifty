@@ -22,12 +22,21 @@ the ADR-0576 correction 2026-12-09. `OpfsFsSync.writeFileRangeSync` (`opfs-sync.
   while a commit is in flight share the next one; a compaction commit writes a base image of every indexed
   file. A write loop costs O(file × commits) plus compactions.
 
-Not measured on a browser yet. Format fact for `replica`: its records are whole images (`ReplicaImage`,
-digest over the record), so a range record is a codec change.
+`replica` speed follow-up after SQLite file support. Chromium 148.0.7778.96, 7fc96c152,
+sql.js 1.14.1 guest VFS probe, 1,064,960-byte DB, BEGIN / one-row UPDATE / COMMIT,
+DELETE journal, synchronous=NORMAL. 26 owner calls, 10 writes ≤4 KiB. Median of 12 after
+3 warmups, unchanged replica → experimental byte-range records in the same log:
+
+- Workbench SAB 45.7 → 23.6 ms, mean stream bytes/commit 2,147,112 → 120,048.
+- No-COI SW child 103.3 → 82.9 ms, 2,173,530 → 130,656 bytes.
+
+Includes HEAD and occasional base compaction, excludes UI publication. Local evidence
+`~/rifty-npm-pnpm-research/sqlite-real-file/` (`method.md`, `metrics.txt`, `ranges.cjs`).
+Whole-image digests mean a codec change. The probe used fresh profiles only.
 
 ## Question
 
-Should each layout persist a range write as its range, and by what carrier (open: no spike yet; the current
+Should each layout persist a range write as its range, and by what carrier (the current
 `files` surface writes through `createWritable`, and a sync access handle exists only in dedicated workers)?
 With it: crash/reload consistency rows, and whether the commit cost matters next to the publication cost
 (`perf/workbench-guest-write-cost-grows-with-project`).

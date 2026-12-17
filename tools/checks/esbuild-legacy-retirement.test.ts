@@ -220,7 +220,7 @@ describe('esbuild carrier retirement', () => {
         'quickjs.wasm',
         '../../packages/runtime-js/node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm',
       ],
-      ['sql-wasm.wasm', '../../packages/net/node_modules/sql.js/dist/sql-wasm.wasm'],
+      ['sql-wasm.wasm', '../../packages/net/vendor/sql-wasm.wasm'],
     ] as const) {
       const bytes = readFileSync(new URL(source, import.meta.url));
       expect(assetViolations(name, bytes)).toEqual([]);
