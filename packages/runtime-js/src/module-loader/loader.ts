@@ -249,11 +249,9 @@ function createModuleLoaderCore(
   };
   // Only synchronous require has just read the original file. Import edges can
   // be preloaded, custom projections change kind, and twins can redirect again.
-  const stagePendingResolved = opts.twinSubstitution
-    ? undefined
-    : (resolved: ResolvedModule) => {
-        pendingResolved = resolved;
-      };
+  const stagePendingResolved = (resolved: ResolvedModule) => {
+    if (!resolved.twinCandidate) pendingResolved = resolved;
+  };
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
     const resolved = consumePendingResolved(filename);
     if (resolved.kind === 'esm') {

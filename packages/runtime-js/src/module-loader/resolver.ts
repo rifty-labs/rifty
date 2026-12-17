@@ -130,17 +130,17 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     ? createTwinSubstitutionHook(vfs, resolverOpts.twinSubstitution)
     : undefined;
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
-  const finish = (p: string): ResolvedModule => {
+  const finish = (p: string, esm = false): ResolvedModule => {
     const resolved = readResolvedModule(vfs, p, findScope, twinHook);
-    if (twinHook === undefined) canonicalPathCache[p] = resolved.id;
+    if (!esm && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
   };
-  // A first-seen spelling may be a symlink. Only the real filename keys require.cache.
-  const fileTarget = (p: string): ResolvedPath => {
-    const id = canonicalPathCache[p];
-    return { kind: 'file', path: id ?? p, canonical: id !== undefined };
-  };
   const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
+    // A first-seen spelling may be a symlink. Only the real filename keys require.cache.
+    const fileTarget = (p: string): ResolvedPath => {
+      const id = opts.esm ? undefined : canonicalPathCache[p];
+      return { kind: 'file', path: id ?? p, canonical: id !== undefined };
+    };
     ensureRuntimeJsBuiltinsRegistered();
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
       const prefixed = specifier.startsWith('node:');
@@ -251,7 +251,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       if (target.kind === 'builtin') {
         return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
       }
-      return finish(target.path);
+      return finish(target.path, opts.esm);
     },
   };
 

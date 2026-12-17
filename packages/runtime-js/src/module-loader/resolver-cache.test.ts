@@ -679,6 +679,63 @@ describe('CJS require cache hit skips re-reading bytes and first-load double rea
     expect(() => req('./main.mjs')).toThrow(/Cannot find module/);
   });
 
+  it('reuses ordinary modules with twins enabled, but rechecks every matching real path', () => {
+    const { fs, reads } = countingFs();
+    fs.loadFixture({
+      '/app/package.json': '{"name":"app","version":"1.0.0"}',
+      '/app/plain.js': 'module.exports = 1;',
+      '/app/native.js': 'module.exports = 2;',
+      '/twin/package.json': '{"name":"twin","version":"1.0.0"}',
+      '/twin/entry.js': 'module.exports = 3;',
+    });
+    fs.symlinkSync('native.js', '/app/alias.js');
+    const redirects: string[] = [];
+    const loader = createModuleLoader(fs, {
+      cwd: '/app',
+      twinSubstitution: {
+        matches: (path, name) => name === 'app' && path.endsWith('/native.js'),
+        catalogue: [
+          {
+            packageName: 'app',
+            admittedRange: '^1',
+            redirects: { 'native.js': 'entry.js' },
+            twin: { packageName: 'twin', version: 'same-as-trigger' },
+          },
+        ],
+        ensureTwin: () => '/twin',
+        onRedirect: ({ from }) => redirects.push(from),
+      },
+    });
+    for (let i = 0; i < 2; i++) {
+      expect(loader.require('./plain.js')).toBe(1);
+      expect(loader.require('./alias.js')).toBe(3);
+    }
+    expect(redirects).toEqual(['/app/native.js', '/app/native.js']);
+    expect(reads.get('/app/native.js')).toBe(2);
+    expect(reads.get('/app/plain.js')).toBe(1);
+  });
+
+  it.each(['import', 'require'] as const)(
+    'keeps a retargeted symlink independent after %s',
+    async (first) => {
+      const fs = new MemoryFsSync();
+      fs.loadFixture({
+        '/app/a.cjs': "module.exports = 'A';",
+        '/app/b.cjs': "module.exports = 'B';",
+      });
+      fs.symlinkSync('a.cjs', '/app/link.cjs');
+      const loader = createModuleLoader(fs, { cwd: '/app' });
+      const load = async (kind: string) =>
+        kind === 'import'
+          ? (await loader.import('./link.cjs')).default
+          : loader.require('./link.cjs');
+      expect(await load(first)).toBe('A');
+      fs.rmSync('/app/link.cjs', { recursive: false });
+      fs.symlinkSync('b.cjs', '/app/link.cjs');
+      expect(await load(first === 'import' ? 'require' : 'import')).toBe('B');
+    },
+  );
+
   it('preserves twin redirects during default extension loading and warm requires', () => {
     const fs = new MemoryFsSync();
     for (const name of ['one', 'two', 'three']) {

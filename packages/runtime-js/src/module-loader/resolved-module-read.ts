@@ -25,6 +25,8 @@ export interface ResolvedModule {
   readonly source: string;
   /** The directory of the package the resolved file belongs to (for `__dirname` etc.). */
   readonly packageRoot: string | null;
+  /** Matched paths and their redirects must go through the hook on every require. */
+  readonly twinCandidate?: boolean;
 }
 
 export interface PackageScopeRecord {
@@ -53,8 +55,10 @@ export function readResolvedModule(
   const scope = findScope(filePath);
   // Module format follows the nearest scope. Type markers inherit package ownership.
   let owner = scope;
+  let twinCandidate = redirected;
   let target: string | undefined;
   while (!redirected && owner && twinHook?.matches(filePath, owner.pkg.name)) {
+    twinCandidate = true;
     if (
       owner.dir === '/' ||
       owner.pkg.name !== undefined ||
@@ -80,6 +84,7 @@ export function readResolvedModule(
   const source = kind === 'cjs' ? withoutShebang(kept) : kind === 'esm' ? compiledSource : raw;
   return {
     id: filePath,
+    twinCandidate,
     kind,
     source: scope ? twinEntrySource(scope, filePath, source, twinHook) : source,
     packageRoot: scope ? scope.dir : null,
