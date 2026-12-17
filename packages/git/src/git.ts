@@ -650,7 +650,14 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const api: Git = {
     async init() {
-      const fresh = !(await gatedFs.lstat(abs('.git')).catch(absentOnProbe));
+      // ENOTDIR can mean a gitdir: pointer to an existing config.
+      const fresh = await gatedFs.lstat(abs('.git/config')).then(
+        () => false,
+        (error: unknown) => {
+          if (error instanceof Error && 'code' in error && error.code === 'ENOENT') return true;
+          return absentOnProbe(error);
+        },
+      );
       await git.init({ fs, dir, defaultBranch: 'main' });
       if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
     },

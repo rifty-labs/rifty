@@ -21,7 +21,7 @@ import { makeGit, vfsToGitFs } from '../src/index.ts';
 
 const author = { name: 'T', email: 't@example.com', timestamp: 1600000000, timezoneOffset: 0 };
 
-async function pair(ignored: boolean) {
+async function pair(ignored: boolean, emptyGitDir = false) {
   const home = mkdtempSync(join(tmpdir(), 'rifty-stash-'));
   onTestFinished(() => rmSync(home, { recursive: true }));
   const cwd = join(home, 'r');
@@ -55,6 +55,10 @@ async function pair(ignored: boolean) {
     native('add', '-f', ...names);
     for (const name of names) await g.add(name, { force: true });
   };
+  if (emptyGitDir) {
+    mkdirSync(join(cwd, '.git'));
+    disk.mkdirSync('/r/.git', {});
+  }
   native('init', '-q', '-b', 'main');
   await g.init();
   for (const [key, value] of [
@@ -377,13 +381,47 @@ it('pop of a stash from the previous writer preserves unrelated links, executabl
   await compare();
 });
 
-it('re-initializing keeps an explicit core.ignorecase setting', async () => {
-  const { g, disk, native } = await pair(false);
-  native('config', 'core.ignorecase', 'true');
-  native('init', '-q');
-  expect(native('config', '--get', 'core.ignorecase')).toBe('true');
-  await g.setConfig('core.ignorecase', 'true');
-  const config = disk.readFileBytesSync('/r/.git/config').slice();
-  await g.init();
-  expect(disk.readFileBytesSync('/r/.git/config')).toEqual(config);
+it.each([false, true])(
+  'init is case-sensitive and re-init keeps explicit core.ignorecase (pre-made .git=%s)',
+  async (emptyGitDir) => {
+    const { g, disk, native } = await pair(false, emptyGitDir);
+    expect(String(await g.getConfig('core.ignorecase'))).toBe(
+      native('config', '--get', '--type=bool', '--default=false', 'core.ignorecase'),
+    );
+    native('config', 'core.ignorecase', 'true');
+    native('init', '-q');
+    expect(native('config', '--get', 'core.ignorecase')).toBe('true');
+    await g.setConfig('core.ignorecase', 'true');
+    const config = disk.readFileBytesSync('/r/.git/config').slice();
+    await g.init();
+    expect(disk.readFileBytesSync('/r/.git/config')).toEqual(config);
+  },
+);
+
+it('pop refuses a native stash with untracked files without losing its third parent', async () => {
+  const { native, g, disk, cwd } = await pair(false);
+  writeFileSync(join(cwd, 'src/plain'), 'saved');
+  writeFileSync(join(cwd, 'src/other'), 'only copy');
+  native('stash', 'push', '-u');
+  const stash = native('rev-parse', 'refs/stash');
+  expect(native('show', 'refs/stash^3:src/other')).toBe('only copy');
+  // Transfer the native stash and its reachable loose objects into the matching VFS checkout.
+  const transfer = (path: string) => {
+    disk.mkdirSync(`/r/.git/${path.slice(0, path.lastIndexOf('/'))}`, { recursive: true });
+    disk.writeFileSync(`/r/.git/${path}`, readFileSync(join(cwd, '.git', path)));
+  };
+  for (const row of native('rev-list', '--objects', 'refs/stash').split('\n'))
+    transfer(`objects/${row.slice(0, 2)}/${row.slice(2, 40)}`);
+  transfer('refs/stash');
+  transfer('logs/refs/stash');
+  const log = disk.readFileBytesSync('/r/.git/logs/refs/stash').slice();
+  const index = disk.readFileBytesSync('/r/.git/index').slice();
+  native('stash', 'pop');
+  expect(readFileSync(join(cwd, 'src/other'), 'utf8')).toBe('only copy');
+  await expect(g.stash('pop')).rejects.toThrow('Cannot safely apply');
+  expect(disk.readFileBytesSync('/r/.git/logs/refs/stash')).toEqual(log);
+  expect(disk.readdirSync('/r/src').map((e) => e.name)).not.toContain('other');
+  expect(await g.resolveRef('refs/stash')).toBe(stash);
+  expect(disk.readFileBytesSync('/r/.git/index')).toEqual(index);
+  expect(Buffer.from(disk.readFileBytesSync('/r/src/plain')).toString()).toBe('base\n');
 });

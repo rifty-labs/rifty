@@ -172,7 +172,7 @@ export async function stashChanges(
       await git.stash({ ...repo, op, refIdx });
       return;
     }
-    if (!marker.startsWith('index on '))
+    if (commit.parent.length !== 2 || !marker.startsWith('index on '))
       throw new StashRefusal('Cannot safely apply an unrecognized stash format.');
     const deletedByBoth = new Set<string>();
     const dirty: string[] = [];
