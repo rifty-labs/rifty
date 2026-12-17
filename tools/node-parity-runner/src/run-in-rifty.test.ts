@@ -190,9 +190,12 @@ describe('runInRifty', () => {
     REAL_WORKER_TEST_TIMEOUT_MS,
   );
 
-  // physical: ≤ 3.8 s on EPYC 7763 (CI 2026-12-05/07, two scans: 30, 13 jobs), margin 2.6×: three
-  // disposable Worker boots (runInDisposableWorker), each checking its options inside the Worker.
-  it('rejects every eval-only probe outside an eval physical child', async () => {
+  it('rejects every eval-only probe outside an eval physical child', async ({ onTestFinished }) => {
+    const started = vi.fn();
+    process.on('worker', started);
+    onTestFinished(() => {
+      process.off('worker', started);
+    });
     await expect(
       runInRifty(workerEnvCase, {
         nodeCliEvalVfsProbe: {
@@ -207,7 +210,11 @@ describe('runInRifty', () => {
     await expect(
       runInRifty(workerEnvCase, { nodeCliEvalBootstrapFault: 'wrong-protocol' }),
     ).rejects.toThrow('RunInRiftyOptions.nodeCliEvalBootstrapFault requires kind node-cli-eval');
-  }, 10_000);
+    await expect(
+      runInRifty(workerEnvCase, { nodeCliEvalPreEntryFault: 'quickjs-readiness-rejection' }),
+    ).rejects.toThrow('RunInRiftyOptions.nodeCliEvalPreEntryFault requires kind node-cli-eval');
+    expect(started).not.toHaveBeenCalled();
+  });
 
   it('rejects a global VFS carrier phase spanning multiple eval children', async () => {
     const invocation = (label: string) => ({
