@@ -1,0 +1,1810 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-17T03:28:41.263Z",
+  "gitSha": "064fbc4d3dea84a07953fe4afc423a4e323500ce",
+  "dirty": false,
+  "scenarioSha256": "8217f9873b7bb1f3272b51ea97fac227dd8f2d4de82aee4409331d14a56a9d6d",
+  "environment": {
+    "node": "v24.16.0",
+    "npm": "11.21.3",
+    "browser": "HeadlessChrome/148.0.7778.96",
+    "cpu": "13th Gen Intel(R) Core(TM) i5-13600KF",
+    "platform": "linux-x64"
+  },
+  "networks": {
+    "localhost": null,
+    "fast-4g": {
+      "latencyMs": 165,
+      "bytesPerSecond": 1012500
+    }
+  },
+  "nodeDist": {
+    "assets/About-D-68S8KU.js": "6605230c1f8d62ce8238fee85b4a777e7349c00ec912d8f7cf69f5467449be73",
+    "assets/index-3Y-r09Zm.js": "4cc2d7fa7a6ed49284bd2f3577919dc542fb39ad3824e788c6afa72400c0b352",
+    "assets/index-DRmRXyvv.css": "b79acea33b4a0895a064e6f586612ba6a33222dadfae088bb2ebaa58c12d3fbf",
+    "favicon.svg": "4362f45c6a330ce3e93a1ccd1b34513500910c85c8fccfd3d6fc049556487ab8",
+    "index.html": "43635bb3706e36fa1add2800ba9f52f890fccc577418b7a0c9bdea21781eea83"
+  },
+  "storages": {
+    "memory": {
+      "bytes": {
+        "beforeReady": {
+          "total": {
+            "min": 1713918,
+            "gzip": 556117,
+            "files": [
+              "/page/page.js",
+              "/page/chunk-UFDFIBL6.js",
+              "/page/chunk-P3L7KRID.js",
+              "/sw.js",
+              "/worker/worker.js",
+              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-7WS4F3UR.js",
+              "/worker/chunk-ROZ6FSF7.js",
+              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-3SJF3BDL.js",
+              "/worker/chunk-4M2HZ7EC.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-UFDFIBL6.js",
+              "/worker/chunk-EVMJRWRB.js",
+              "/worker/chunk-SUU5TTNU.js",
+              "/worker/chunk-AAV5LDB2.js",
+              "/worker/chunk-H3W2XS4Y.js",
+              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-ZRHZREYT.js",
+              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
+              "/worker/chunk-PGSUTRP7.js",
+              "/worker/chunk-JZCNVACY.js",
+              "/worker/chunk-VEYCAF46.js",
+              "/worker/worker-TRGUM37P.js"
+            ]
+          },
+          "page": {
+            "min": 119107,
+            "gzip": 37834,
+            "files": [
+              "/page/page.js",
+              "/page/chunk-UFDFIBL6.js",
+              "/page/chunk-P3L7KRID.js",
+              "/worker/worker.js"
+            ]
+          },
+          "worker": {
+            "min": 1578244,
+            "gzip": 512345,
+            "files": [
+              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-7WS4F3UR.js",
+              "/worker/chunk-ROZ6FSF7.js",
+              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-3SJF3BDL.js",
+              "/worker/chunk-4M2HZ7EC.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-UFDFIBL6.js",
+              "/worker/chunk-EVMJRWRB.js",
+              "/worker/chunk-SUU5TTNU.js",
+              "/worker/chunk-AAV5LDB2.js",
+              "/worker/chunk-H3W2XS4Y.js",
+              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-ZRHZREYT.js",
+              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
+              "/worker/chunk-PGSUTRP7.js",
+              "/worker/chunk-JZCNVACY.js",
+              "/worker/chunk-VEYCAF46.js",
+              "/worker/worker-TRGUM37P.js"
+            ]
+          },
+          "child": {
+            "min": 0,
+            "gzip": 0,
+            "files": []
+          },
+          "sw": {
+            "min": 16567,
+            "gzip": 5938,
+            "files": [
+              "/sw.js"
+            ]
+          }
+        },
+        "untilBuilt": {
+          "total": {
+            "min": 2286938,
+            "gzip": 734543,
+            "files": [
+              "/page/page.js",
+              "/page/chunk-UFDFIBL6.js",
+              "/page/chunk-P3L7KRID.js",
+              "/sw.js",
+              "/worker/worker.js",
+              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-7WS4F3UR.js",
+              "/worker/chunk-ROZ6FSF7.js",
+              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-3SJF3BDL.js",
+              "/worker/chunk-4M2HZ7EC.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-UFDFIBL6.js",
+              "/worker/chunk-EVMJRWRB.js",
+              "/worker/chunk-SUU5TTNU.js",
+              "/worker/chunk-AAV5LDB2.js",
+              "/worker/chunk-H3W2XS4Y.js",
+              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-ZRHZREYT.js",
+              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
+              "/worker/chunk-PGSUTRP7.js",
+              "/worker/chunk-JZCNVACY.js",
+              "/worker/chunk-VEYCAF46.js",
+              "/worker/worker-TRGUM37P.js",
+              "/worker/no-coi-toolchain-install-SVTHI2AV-YSAPZUTF.js",
+              "/worker/chunk-PFQRJMHY.js",
+              "/worker/chunk-JXCHS3EB.js",
+              "/worker/chunk-MDGHSHX4.js",
+              "/worker/chunk-MFIHN74D.js"
+            ]
+          },
+          "page": {
+            "min": 119107,
+            "gzip": 37834,
+            "files": [
+              "/page/page.js",
+              "/page/chunk-UFDFIBL6.js",
+              "/page/chunk-P3L7KRID.js",
+              "/worker/worker.js"
+            ]
+          },
+          "worker": {
+            "min": 2151264,
+            "gzip": 690771,
+            "files": [
+              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-7WS4F3UR.js",
+              "/worker/chunk-ROZ6FSF7.js",
+              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-3SJF3BDL.js",
+              "/worker/chunk-4M2HZ7EC.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-UFDFIBL6.js",
+              "/worker/chunk-EVMJRWRB.js",
+              "/worker/chunk-SUU5TTNU.js",
+              "/worker/chunk-AAV5LDB2.js",
+              "/worker/chunk-H3W2XS4Y.js",
+              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-ZRHZREYT.js",
+              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
+              "/worker/chunk-PGSUTRP7.js",
+              "/worker/chunk-JZCNVACY.js",
+              "/worker/chunk-VEYCAF46.js",
+              "/worker/worker-TRGUM37P.js",
+              "/worker/no-coi-toolchain-install-SVTHI2AV-YSAPZUTF.js",
+              "/worker/chunk-PFQRJMHY.js",
+              "/worker/chunk-JXCHS3EB.js",
+              "/worker/chunk-MDGHSHX4.js",
+              "/worker/chunk-MFIHN74D.js"
+            ]
+          },
+          "child": {
+            "min": 0,
+            "gzip": 0,
+            "files": []
+          },
+          "sw": {
+            "min": 16567,
+            "gzip": 5938,
+            "files": [
+              "/sw.js"
+            ]
+          }
+        }
+      },
+      "childLoads": {
+        "min": 1538698,
+        "gzip": 498172,
+        "files": [
+          "/worker/worker.js",
+          "/worker/chunk-7HLJ6Z26.js",
+          "/worker/chunk-7WS4F3UR.js",
+          "/worker/chunk-ROZ6FSF7.js",
+          "/worker/chunk-RDUI3XIB.js",
+          "/worker/chunk-3SJF3BDL.js",
+          "/worker/chunk-4M2HZ7EC.js",
+          "/worker/chunk-G6WLUSDF.js",
+          "/worker/chunk-UFDFIBL6.js",
+          "/worker/chunk-EVMJRWRB.js",
+          "/worker/chunk-SUU5TTNU.js",
+          "/worker/chunk-AAV5LDB2.js",
+          "/worker/chunk-H3W2XS4Y.js",
+          "/worker/chunk-XSBNHQGZ.js",
+          "/worker/chunk-ZRHZREYT.js"
+        ]
+      },
+      "groups": {
+        "beforeReady": {
+          "page (bundler)": 816,
+          "page net": 334,
+          "page io": 1575,
+          "page net/http": 225,
+          "page net/ws": 269,
+          "page net/cross-realm": 2979,
+          "page builtin:machine-identity": 598,
+          "page builtin:process-identity": 14,
+          "page runtime-js/internal": 8399,
+          "page runtime-js": 14501,
+          "page builtin:host-async-hold": 237,
+          "page builtin:host-async-keepalive": 377,
+          "page runtime-js/env": 811,
+          "page service-worker": 4999,
+          "page rifty": 11057,
+          "page perf/no-coi-build": 1582,
+          "page runtime-js/module-loader": 306,
+          "page vfs": 66927,
+          "page shell": 3015,
+          "page workbench/workers": 86,
+          "worker (bundler)": 37210,
+          "worker net": 9451,
+          "worker runtime-js": 12415,
+          "worker builtin:fetch-keepalive": 561,
+          "worker builtin:host-async-hold": 1374,
+          "worker builtin:host-async-keepalive": 2392,
+          "worker builtin:node-entry": 3708,
+          "worker runtime-js/ipc": 20602,
+          "worker runtime-js/internal": 34358,
+          "worker builtin:machine-identity": 598,
+          "worker builtin:process-identity": 276,
+          "worker kernel/ipc": 15259,
+          "worker kernel": 56131,
+          "worker npm:acorn": 120564,
+          "worker runtime-js/module-loader": 149777,
+          "worker builtin:fatal-source": 689,
+          "worker builtin:fatal-report": 7498,
+          "worker builtin:entry-unsettled-await": 486,
+          "worker builtin:process-bootstrap-identity": 397,
+          "worker builtin:fs-io-submitted": 295,
+          "worker builtin:process-exit-code": 555,
+          "worker builtin:process-really-exit": 246,
+          "worker builtin:process-lifecycle-events": 8939,
+          "worker builtin:timers": 6871,
+          "worker runtime-js/repl": 1096,
+          "worker builtin:perf_hooks": 320,
+          "worker builtin:module": 1205,
+          "worker builtin:node-entry-runtime-config": 8605,
+          "worker builtin:events": 118,
+          "worker builtin:account": 141,
+          "worker builtin:loud-members": 332,
+          "worker builtin:fs-path-like": 499,
+          "worker builtin:fs-errors": 1574,
+          "worker builtin:process-chdir": 237,
+          "worker builtin:stdio-fd-source": 434,
+          "worker builtin:process-stdio-writer": 2220,
+          "worker builtin:process-file-stdout": 550,
+          "worker builtin:process-own-identity": 295,
+          "worker builtin:process-stdin-inherit": 476,
+          "worker builtin:process-stdin-reader": 4956,
+          "worker builtin:process-umask": 700,
+          "worker builtin:process-warnings": 2551,
+          "worker builtin:worker-error-serdes": 2236,
+          "worker builtin:process": 10407,
+          "worker builtin:process-public": 154,
+          "worker builtin:buffer": 439,
+          "worker builtin:os": 3358,
+          "worker builtin:path-node": 13085,
+          "worker builtin:path": 2987,
+          "worker builtin:fs-path": 320,
+          "worker builtin:fs-stats": 3188,
+          "worker builtin:fs-watch": 5005,
+          "worker builtin:fs-io-turn": 916,
+          "worker builtin:fs-signal": 1174,
+          "worker builtin:fs-times": 586,
+          "worker builtin:fs-arguments": 4529,
+          "worker builtin:fs-callback": 225,
+          "worker builtin:fs-copy-file": 583,
+          "worker builtin:fs-links": 2055,
+          "worker builtin:fs-entry-ops": 4421,
+          "worker builtin:fs-fd": 777,
+          "worker builtin:fs-cp": 7846,
+          "worker builtin:fs-dir": 1536,
+          "worker builtin:fs-read-arguments": 865,
+          "worker builtin:fs-stdio": 1036,
+          "worker builtin:fs-fd-sync": 5402,
+          "worker builtin:fs-fd-io": 2034,
+          "worker builtin:fs-file-backed-blob": 406,
+          "worker builtin:fs-modes": 707,
+          "worker builtin:fs-filehandle": 6845,
+          "worker builtin:fs-members": 3150,
+          "worker builtin:fs-opendir": 507,
+          "worker builtin:fs-readdir": 647,
+          "worker builtin:fs-stream-flags": 162,
+          "worker builtin:fs-streams": 12132,
+          "worker builtin:fs": 11685,
+          "worker builtin:deep-equal": 18495,
+          "worker builtin:util-aborted": 722,
+          "worker builtin:util": 6407,
+          "worker builtin:console": 4135,
+          "worker builtin:node-entry-url": 26,
+          "worker npm:quickjs-emscripten-core": 38346,
+          "worker npm:@jitl/quickjs-wasmfile-release-sync": 183,
+          "worker builtin:child_process-worker": 5608,
+          "worker builtin:vm": 43193,
+          "worker runtime-js/zlib-engine": 97514,
+          "worker builtin:zlib": 970,
+          "worker builtin:process-streams": 1419,
+          "worker builtin:child_process-child": 4895,
+          "worker builtin:child_process-commands": 1977,
+          "worker builtin:child_process-exec-file-args": 1229,
+          "worker builtin:child_process-owner": 582,
+          "worker builtin:process-context": 650,
+          "worker builtin:worker_threads-clone-error": 730,
+          "worker builtin:worker_threads-launch": 746,
+          "worker builtin:worker_threads-stdio": 836,
+          "worker builtin:worker_threads-transfer-list": 2325,
+          "worker builtin:worker_threads": 9337,
+          "worker builtin:child_process-exec": 7657,
+          "worker builtin:child_process-spawn-lifetime": 2004,
+          "worker builtin:child_process-output": 2511,
+          "worker builtin:child_process-spawn-arguments": 796,
+          "worker builtin:child_process-spawn-sync": 1793,
+          "worker builtin:child_process-sync": 1348,
+          "worker builtin:child_process": 8353,
+          "worker builtin:stream": 1032,
+          "worker runtime-wasi/syscalls": 12618,
+          "worker runtime-wasi": 2182,
+          "worker builtin:v8-heap-statistics": 1083,
+          "worker runtime-js/telemetry": 470,
+          "worker builtin:assert": 5362,
+          "worker builtin:crypto-constants": 2018,
+          "worker builtin:crypto-random-cache": 152,
+          "worker builtin:crypto-sha512": 2238,
+          "worker builtin:crypto": 12485,
+          "worker builtin:constants": 129,
+          "worker builtin:diagnostics_channel": 2777,
+          "worker builtin:misc-stubs": 1082,
+          "worker builtin:http2-constants": 8422,
+          "worker builtin:null-net-stubs": 3807,
+          "worker builtin:url-legacy": 23426,
+          "worker builtin:querystring": 24,
+          "worker builtin:stream-web": 539,
+          "worker builtin:tty": 189,
+          "worker builtin:url": 664,
+          "worker builtin:wasi": 2006,
+          "worker builtin:index": 1204,
+          "worker builtin:fetch": 114850,
+          "worker npm:cjs-module-lexer": 32405,
+          "worker builtin:node-entry-main": 154,
+          "worker builtin:web-globals": 93,
+          "worker npm:semver": 17539,
+          "worker npm:@jitl/quickjs-ffi-types": 789,
+          "worker shell": 4712,
+          "worker net/http": 80587,
+          "worker net/ws": 802,
+          "worker net/cross-realm": 9367,
+          "worker io": 40354,
+          "worker io/primordials": 8580,
+          "worker io/util": 12965,
+          "worker io/repl": 8488,
+          "worker io/streams": 130687,
+          "worker io/events": 32017,
+          "worker vfs": 69395,
+          "worker workbench/glue": 21521,
+          "worker workbench/workers": 15700,
+          "worker workbench/generated": 177,
+          "sw (bundler)": 104,
+          "sw io": 1001,
+          "sw service-worker": 15462
+        },
+        "untilBuilt": {
+          "page (bundler)": 816,
+          "page net": 334,
+          "page io": 1575,
+          "page net/http": 225,
+          "page net/ws": 269,
+          "page net/cross-realm": 2979,
+          "page builtin:machine-identity": 598,
+          "page builtin:process-identity": 14,
+          "page runtime-js/internal": 8399,
+          "page runtime-js": 14501,
+          "page builtin:host-async-hold": 237,
+          "page builtin:host-async-keepalive": 377,
+          "page runtime-js/env": 811,
+          "page service-worker": 4999,
+          "page rifty": 11057,
+          "page perf/no-coi-build": 1582,
+          "page runtime-js/module-loader": 306,
+          "page vfs": 66927,
+          "page shell": 3015,
+          "page workbench/workers": 86,
+          "worker (bundler)": 55250,
+          "worker net": 9451,
+          "worker runtime-js": 12415,
+          "worker builtin:fetch-keepalive": 561,
+          "worker builtin:host-async-hold": 1374,
+          "worker builtin:host-async-keepalive": 2392,
+          "worker builtin:node-entry": 3708,
+          "worker runtime-js/ipc": 20602,
+          "worker runtime-js/internal": 34358,
+          "worker builtin:machine-identity": 598,
+          "worker builtin:process-identity": 276,
+          "worker kernel/ipc": 15259,
+          "worker kernel": 56131,
+          "worker npm:acorn": 120564,
+          "worker runtime-js/module-loader": 149777,
+          "worker builtin:fatal-source": 689,
+          "worker builtin:fatal-report": 7498,
+          "worker builtin:entry-unsettled-await": 486,
+          "worker builtin:process-bootstrap-identity": 397,
+          "worker builtin:fs-io-submitted": 295,
+          "worker builtin:process-exit-code": 555,
+          "worker builtin:process-really-exit": 246,
+          "worker builtin:process-lifecycle-events": 8939,
+          "worker builtin:timers": 6871,
+          "worker runtime-js/repl": 1096,
+          "worker builtin:perf_hooks": 320,
+          "worker builtin:module": 1205,
+          "worker builtin:node-entry-runtime-config": 8605,
+          "worker builtin:events": 118,
+          "worker builtin:account": 141,
+          "worker builtin:loud-members": 332,
+          "worker builtin:fs-path-like": 499,
+          "worker builtin:fs-errors": 1574,
+          "worker builtin:process-chdir": 237,
+          "worker builtin:stdio-fd-source": 434,
+          "worker builtin:process-stdio-writer": 2220,
+          "worker builtin:process-file-stdout": 550,
+          "worker builtin:process-own-identity": 295,
+          "worker builtin:process-stdin-inherit": 476,
+          "worker builtin:process-stdin-reader": 4956,
+          "worker builtin:process-umask": 700,
+          "worker builtin:process-warnings": 2551,
+          "worker builtin:worker-error-serdes": 2236,
+          "worker builtin:process": 10407,
+          "worker builtin:process-public": 154,
+          "worker builtin:buffer": 439,
+          "worker builtin:os": 3358,
+          "worker builtin:path-node": 13085,
+          "worker builtin:path": 2987,
+          "worker builtin:fs-path": 320,
+          "worker builtin:fs-stats": 3188,
+          "worker builtin:fs-watch": 5005,
+          "worker builtin:fs-io-turn": 916,
+          "worker builtin:fs-signal": 1174,
+          "worker builtin:fs-times": 586,
+          "worker builtin:fs-arguments": 4529,
+          "worker builtin:fs-callback": 225,
+          "worker builtin:fs-copy-file": 583,
+          "worker builtin:fs-links": 2055,
+          "worker builtin:fs-entry-ops": 4421,
+          "worker builtin:fs-fd": 777,
+          "worker builtin:fs-cp": 7846,
+          "worker builtin:fs-dir": 1536,
+          "worker builtin:fs-read-arguments": 865,
+          "worker builtin:fs-stdio": 1036,
+          "worker builtin:fs-fd-sync": 5402,
+          "worker builtin:fs-fd-io": 2034,
+          "worker builtin:fs-file-backed-blob": 406,
+          "worker builtin:fs-modes": 707,
+          "worker builtin:fs-filehandle": 6845,
+          "worker builtin:fs-members": 3150,
+          "worker builtin:fs-opendir": 507,
+          "worker builtin:fs-readdir": 647,
+          "worker builtin:fs-stream-flags": 162,
+          "worker builtin:fs-streams": 12132,
+          "worker builtin:fs": 11685,
+          "worker builtin:deep-equal": 18495,
+          "worker builtin:util-aborted": 722,
+          "worker builtin:util": 6407,
+          "worker builtin:console": 4135,
+          "worker builtin:node-entry-url": 26,
+          "worker npm:quickjs-emscripten-core": 38346,
+          "worker npm:@jitl/quickjs-wasmfile-release-sync": 183,
+          "worker builtin:child_process-worker": 5608,
+          "worker builtin:vm": 43193,
+          "worker runtime-js/zlib-engine": 97514,
+          "worker builtin:zlib": 970,
+          "worker builtin:process-streams": 1419,
+          "worker builtin:child_process-child": 4895,
+          "worker builtin:child_process-commands": 1977,
+          "worker builtin:child_process-exec-file-args": 1229,
+          "worker builtin:child_process-owner": 582,
+          "worker builtin:process-context": 650,
+          "worker builtin:worker_threads-clone-error": 730,
+          "worker builtin:worker_threads-launch": 746,
+          "worker builtin:worker_threads-stdio": 836,
+          "worker builtin:worker_threads-transfer-list": 2325,
+          "worker builtin:worker_threads": 9337,
+          "worker builtin:child_process-exec": 7657,
+          "worker builtin:child_process-spawn-lifetime": 2004,
+          "worker builtin:child_process-output": 2511,
+          "worker builtin:child_process-spawn-arguments": 796,
+          "worker builtin:child_process-spawn-sync": 1793,
+          "worker builtin:child_process-sync": 1348,
+          "worker builtin:child_process": 8353,
+          "worker builtin:stream": 1032,
+          "worker runtime-wasi/syscalls": 12618,
+          "worker runtime-wasi": 2182,
+          "worker builtin:v8-heap-statistics": 1083,
+          "worker runtime-js/telemetry": 470,
+          "worker builtin:assert": 5362,
+          "worker builtin:crypto-constants": 2018,
+          "worker builtin:crypto-random-cache": 152,
+          "worker builtin:crypto-sha512": 2238,
+          "worker builtin:crypto": 12485,
+          "worker builtin:constants": 129,
+          "worker builtin:diagnostics_channel": 2777,
+          "worker builtin:misc-stubs": 1082,
+          "worker builtin:http2-constants": 8422,
+          "worker builtin:null-net-stubs": 3807,
+          "worker builtin:url-legacy": 23426,
+          "worker builtin:querystring": 24,
+          "worker builtin:stream-web": 539,
+          "worker builtin:tty": 189,
+          "worker builtin:url": 664,
+          "worker builtin:wasi": 2006,
+          "worker builtin:index": 1204,
+          "worker builtin:fetch": 114850,
+          "worker npm:cjs-module-lexer": 32405,
+          "worker builtin:node-entry-main": 154,
+          "worker builtin:web-globals": 93,
+          "worker npm:semver": 20184,
+          "worker npm:@jitl/quickjs-ffi-types": 789,
+          "worker shell": 27983,
+          "worker net/http": 80587,
+          "worker net/ws": 802,
+          "worker net/cross-realm": 9367,
+          "worker io": 40354,
+          "worker io/primordials": 8580,
+          "worker io/util": 12965,
+          "worker io/repl": 8488,
+          "worker io/streams": 130687,
+          "worker io/events": 32017,
+          "worker vfs": 69395,
+          "worker workbench/glue": 37040,
+          "worker workbench/workers": 17118,
+          "worker workbench/generated": 177,
+          "worker shadow-registry/runtime": 2162,
+          "worker shell/commands": 104024,
+          "worker shadow-registry/internal": 15103,
+          "worker shadow-registry/generated": 5417,
+          "worker shadow-registry": 778,
+          "worker npm-client": 67852,
+          "worker npm-client/internal": 30665,
+          "worker npm-client/utils": 748,
+          "worker npm:async-lock": 3241,
+          "worker npm:inherits": 332,
+          "worker npm:base64-js": 1469,
+          "worker npm:ieee754": 893,
+          "worker npm:buffer": 25297,
+          "worker npm:safe-buffer": 804,
+          "worker npm:isarray": 115,
+          "worker npm:es-errors": 388,
+          "worker npm:es-object-atoms": 52,
+          "worker npm:math-intrinsics": 514,
+          "worker npm:gopd": 177,
+          "worker npm:es-define-property": 124,
+          "worker npm:has-symbols": 1062,
+          "worker npm:get-proto": 435,
+          "worker npm:function-bind": 1048,
+          "worker npm:call-bind-apply-helpers": 630,
+          "worker npm:dunder-proto": 382,
+          "worker npm:hasown": 134,
+          "worker npm:get-intrinsic": 8294,
+          "worker npm:call-bound": 200,
+          "worker npm:is-callable": 1414,
+          "worker npm:for-each": 639,
+          "worker npm:possible-typed-array-names": 224,
+          "worker npm:available-typed-arrays": 204,
+          "worker npm:define-data-property": 1324,
+          "worker npm:has-property-descriptors": 208,
+          "worker npm:set-function-length": 510,
+          "worker npm:call-bind": 229,
+          "worker npm:has-tostringtag": 103,
+          "worker npm:which-typed-array": 1005,
+          "worker npm:is-typed-array": 84,
+          "worker npm:typed-array-buffer": 190,
+          "worker npm:to-buffer": 1159,
+          "worker npm:sha.js": 2100,
+          "worker npm:crc-32": 1928,
+          "worker npm:pako": 46260,
+          "worker npm:pify": 842,
+          "worker npm:ignore": 3619,
+          "worker npm:clean-git-ref": 511,
+          "worker npm:diff3": 3249,
+          "worker npm:isomorphic-git": 147774,
+          "worker git": 26211,
+          "sw (bundler)": 104,
+          "sw io": 1001,
+          "sw service-worker": 15462
+        }
+      },
+      "npm": {
+        "requests": 141,
+        "bytes": 21222022
+      },
+      "dist": [],
+      "samples": {
+        "localhost": [
+          {
+            "time": {
+              "bootMs": 372.5,
+              "installMs": 4233,
+              "buildMs": 6695.70000000298
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768596,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5572072,
+                  "buffers": 127859771
+                },
+                "worker": {
+                  "jsHeap": 32090488,
+                  "buffers": 140470038
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 479.5,
+              "installMs": 5217.5999999940395,
+              "buildMs": 6981.300000011921
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768596,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037876,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571720,
+                  "buffers": 127859771
+                },
+                "worker": {
+                  "jsHeap": 32092916,
+                  "buffers": 140470036
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 275.1000000089407,
+              "installMs": 3888.7000000029802,
+              "buildMs": 6216.0999999940395
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768596,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5572072,
+                  "buffers": 127859771
+                },
+                "worker": {
+                  "jsHeap": 32082184,
+                  "buffers": 140470038
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 306,
+              "installMs": 3813.5999999940395,
+              "buildMs": 5901.70000000298
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768584,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5572060,
+                  "buffers": 127859771
+                },
+                "worker": {
+                  "jsHeap": 32078324,
+                  "buffers": 140470038
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 305,
+              "installMs": 3639.300000011921,
+              "buildMs": 5349.5
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768584,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5572060,
+                  "buffers": 127859771
+                },
+                "worker": {
+                  "jsHeap": 32082084,
+                  "buffers": 140470038
+                }
+              }
+            }
+          }
+        ],
+        "fast-4g": [
+          {
+            "time": {
+              "bootMs": 2298.5,
+              "installMs": 25030.39999999106,
+              "buildMs": 5692.5
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768596,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571996,
+                  "buffers": 127859771
+                },
+                "worker": {
+                  "jsHeap": 32097936,
+                  "buffers": 140469974
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 2337.0999999940395,
+              "installMs": 25349.59999999404,
+              "buildMs": 6176.100000008941
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768596,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571996,
+                  "buffers": 127859771
+                },
+                "worker": {
+                  "jsHeap": 32095360,
+                  "buffers": 140470032
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 2312.7000000029802,
+              "installMs": 29635.40000000596,
+              "buildMs": 6252.70000000298
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768596,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5552608,
+                  "buffers": 127859734
+                },
+                "worker": {
+                  "jsHeap": 32087552,
+                  "buffers": 140470038
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 2284.2999999970198,
+              "installMs": 27052.90000000596,
+              "buildMs": 9950.10000000894
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768596,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5552904,
+                  "buffers": 127859734
+                },
+                "worker": {
+                  "jsHeap": 32106016,
+                  "buffers": 140470038
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 2268.7000000029802,
+              "installMs": 25049.40000000596,
+              "buildMs": 5382.20000000298
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768596,
+                  "buffers": 115835
+                },
+                "worker": {
+                  "jsHeap": 3037836,
+                  "buffers": 1624745
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571996,
+                  "buffers": 127859771
+                },
+                "worker": {
+                  "jsHeap": 32096884,
+                  "buffers": 140470038
+                }
+              }
+            }
+          }
+        ]
+      }
+    },
+    "opfs": {
+      "bytes": {
+        "beforeReady": {
+          "total": {
+            "min": 1713918,
+            "gzip": 556117,
+            "files": [
+              "/page/page.js",
+              "/page/chunk-UFDFIBL6.js",
+              "/page/chunk-P3L7KRID.js",
+              "/sw.js",
+              "/worker/worker.js",
+              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-7WS4F3UR.js",
+              "/worker/chunk-ROZ6FSF7.js",
+              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-3SJF3BDL.js",
+              "/worker/chunk-4M2HZ7EC.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-UFDFIBL6.js",
+              "/worker/chunk-EVMJRWRB.js",
+              "/worker/chunk-SUU5TTNU.js",
+              "/worker/chunk-AAV5LDB2.js",
+              "/worker/chunk-H3W2XS4Y.js",
+              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-ZRHZREYT.js",
+              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
+              "/worker/chunk-PGSUTRP7.js",
+              "/worker/chunk-JZCNVACY.js",
+              "/worker/chunk-VEYCAF46.js",
+              "/worker/worker-TRGUM37P.js"
+            ]
+          },
+          "page": {
+            "min": 119107,
+            "gzip": 37834,
+            "files": [
+              "/page/page.js",
+              "/page/chunk-UFDFIBL6.js",
+              "/page/chunk-P3L7KRID.js",
+              "/worker/worker.js"
+            ]
+          },
+          "worker": {
+            "min": 1578244,
+            "gzip": 512345,
+            "files": [
+              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-7WS4F3UR.js",
+              "/worker/chunk-ROZ6FSF7.js",
+              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-3SJF3BDL.js",
+              "/worker/chunk-4M2HZ7EC.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-UFDFIBL6.js",
+              "/worker/chunk-EVMJRWRB.js",
+              "/worker/chunk-SUU5TTNU.js",
+              "/worker/chunk-AAV5LDB2.js",
+              "/worker/chunk-H3W2XS4Y.js",
+              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-ZRHZREYT.js",
+              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
+              "/worker/chunk-PGSUTRP7.js",
+              "/worker/chunk-JZCNVACY.js",
+              "/worker/chunk-VEYCAF46.js",
+              "/worker/worker-TRGUM37P.js"
+            ]
+          },
+          "child": {
+            "min": 0,
+            "gzip": 0,
+            "files": []
+          },
+          "sw": {
+            "min": 16567,
+            "gzip": 5938,
+            "files": [
+              "/sw.js"
+            ]
+          }
+        },
+        "untilBuilt": {
+          "total": {
+            "min": 2286938,
+            "gzip": 734543,
+            "files": [
+              "/page/page.js",
+              "/page/chunk-UFDFIBL6.js",
+              "/page/chunk-P3L7KRID.js",
+              "/sw.js",
+              "/worker/worker.js",
+              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-7WS4F3UR.js",
+              "/worker/chunk-ROZ6FSF7.js",
+              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-3SJF3BDL.js",
+              "/worker/chunk-4M2HZ7EC.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-UFDFIBL6.js",
+              "/worker/chunk-EVMJRWRB.js",
+              "/worker/chunk-SUU5TTNU.js",
+              "/worker/chunk-AAV5LDB2.js",
+              "/worker/chunk-H3W2XS4Y.js",
+              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-ZRHZREYT.js",
+              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
+              "/worker/chunk-PGSUTRP7.js",
+              "/worker/chunk-JZCNVACY.js",
+              "/worker/chunk-VEYCAF46.js",
+              "/worker/worker-TRGUM37P.js",
+              "/worker/no-coi-toolchain-install-SVTHI2AV-YSAPZUTF.js",
+              "/worker/chunk-PFQRJMHY.js",
+              "/worker/chunk-JXCHS3EB.js",
+              "/worker/chunk-MDGHSHX4.js",
+              "/worker/chunk-MFIHN74D.js"
+            ]
+          },
+          "page": {
+            "min": 119107,
+            "gzip": 37834,
+            "files": [
+              "/page/page.js",
+              "/page/chunk-UFDFIBL6.js",
+              "/page/chunk-P3L7KRID.js",
+              "/worker/worker.js"
+            ]
+          },
+          "worker": {
+            "min": 2151264,
+            "gzip": 690771,
+            "files": [
+              "/worker/chunk-7HLJ6Z26.js",
+              "/worker/chunk-7WS4F3UR.js",
+              "/worker/chunk-ROZ6FSF7.js",
+              "/worker/chunk-RDUI3XIB.js",
+              "/worker/chunk-3SJF3BDL.js",
+              "/worker/chunk-4M2HZ7EC.js",
+              "/worker/chunk-G6WLUSDF.js",
+              "/worker/chunk-UFDFIBL6.js",
+              "/worker/chunk-EVMJRWRB.js",
+              "/worker/chunk-SUU5TTNU.js",
+              "/worker/chunk-AAV5LDB2.js",
+              "/worker/chunk-H3W2XS4Y.js",
+              "/worker/chunk-XSBNHQGZ.js",
+              "/worker/chunk-ZRHZREYT.js",
+              "/worker/no-coi-toolchain-owner-NGVDWTJG-4WGWO3SZ.js",
+              "/worker/chunk-PGSUTRP7.js",
+              "/worker/chunk-JZCNVACY.js",
+              "/worker/chunk-VEYCAF46.js",
+              "/worker/worker-TRGUM37P.js",
+              "/worker/no-coi-toolchain-install-SVTHI2AV-YSAPZUTF.js",
+              "/worker/chunk-PFQRJMHY.js",
+              "/worker/chunk-JXCHS3EB.js",
+              "/worker/chunk-MDGHSHX4.js",
+              "/worker/chunk-MFIHN74D.js"
+            ]
+          },
+          "child": {
+            "min": 0,
+            "gzip": 0,
+            "files": []
+          },
+          "sw": {
+            "min": 16567,
+            "gzip": 5938,
+            "files": [
+              "/sw.js"
+            ]
+          }
+        }
+      },
+      "childLoads": {
+        "min": 1538698,
+        "gzip": 498172,
+        "files": [
+          "/worker/worker.js",
+          "/worker/chunk-7HLJ6Z26.js",
+          "/worker/chunk-7WS4F3UR.js",
+          "/worker/chunk-ROZ6FSF7.js",
+          "/worker/chunk-RDUI3XIB.js",
+          "/worker/chunk-3SJF3BDL.js",
+          "/worker/chunk-4M2HZ7EC.js",
+          "/worker/chunk-G6WLUSDF.js",
+          "/worker/chunk-UFDFIBL6.js",
+          "/worker/chunk-EVMJRWRB.js",
+          "/worker/chunk-SUU5TTNU.js",
+          "/worker/chunk-AAV5LDB2.js",
+          "/worker/chunk-H3W2XS4Y.js",
+          "/worker/chunk-XSBNHQGZ.js",
+          "/worker/chunk-ZRHZREYT.js"
+        ]
+      },
+      "groups": {
+        "beforeReady": {
+          "page (bundler)": 816,
+          "page net": 334,
+          "page io": 1575,
+          "page net/http": 225,
+          "page net/ws": 269,
+          "page net/cross-realm": 2979,
+          "page builtin:machine-identity": 598,
+          "page builtin:process-identity": 14,
+          "page runtime-js/internal": 8399,
+          "page runtime-js": 14501,
+          "page builtin:host-async-hold": 237,
+          "page builtin:host-async-keepalive": 377,
+          "page runtime-js/env": 811,
+          "page service-worker": 4999,
+          "page rifty": 11057,
+          "page perf/no-coi-build": 1582,
+          "page runtime-js/module-loader": 306,
+          "page vfs": 66927,
+          "page shell": 3015,
+          "page workbench/workers": 86,
+          "worker (bundler)": 37210,
+          "worker net": 9451,
+          "worker runtime-js": 12415,
+          "worker builtin:fetch-keepalive": 561,
+          "worker builtin:host-async-hold": 1374,
+          "worker builtin:host-async-keepalive": 2392,
+          "worker builtin:node-entry": 3708,
+          "worker runtime-js/ipc": 20602,
+          "worker runtime-js/internal": 34358,
+          "worker builtin:machine-identity": 598,
+          "worker builtin:process-identity": 276,
+          "worker kernel/ipc": 15259,
+          "worker kernel": 56131,
+          "worker npm:acorn": 120564,
+          "worker runtime-js/module-loader": 149777,
+          "worker builtin:fatal-source": 689,
+          "worker builtin:fatal-report": 7498,
+          "worker builtin:entry-unsettled-await": 486,
+          "worker builtin:process-bootstrap-identity": 397,
+          "worker builtin:fs-io-submitted": 295,
+          "worker builtin:process-exit-code": 555,
+          "worker builtin:process-really-exit": 246,
+          "worker builtin:process-lifecycle-events": 8939,
+          "worker builtin:timers": 6871,
+          "worker runtime-js/repl": 1096,
+          "worker builtin:perf_hooks": 320,
+          "worker builtin:module": 1205,
+          "worker builtin:node-entry-runtime-config": 8605,
+          "worker builtin:events": 118,
+          "worker builtin:account": 141,
+          "worker builtin:loud-members": 332,
+          "worker builtin:fs-path-like": 499,
+          "worker builtin:fs-errors": 1574,
+          "worker builtin:process-chdir": 237,
+          "worker builtin:stdio-fd-source": 434,
+          "worker builtin:process-stdio-writer": 2220,
+          "worker builtin:process-file-stdout": 550,
+          "worker builtin:process-own-identity": 295,
+          "worker builtin:process-stdin-inherit": 476,
+          "worker builtin:process-stdin-reader": 4956,
+          "worker builtin:process-umask": 700,
+          "worker builtin:process-warnings": 2551,
+          "worker builtin:worker-error-serdes": 2236,
+          "worker builtin:process": 10407,
+          "worker builtin:process-public": 154,
+          "worker builtin:buffer": 439,
+          "worker builtin:os": 3358,
+          "worker builtin:path-node": 13085,
+          "worker builtin:path": 2987,
+          "worker builtin:fs-path": 320,
+          "worker builtin:fs-stats": 3188,
+          "worker builtin:fs-watch": 5005,
+          "worker builtin:fs-io-turn": 916,
+          "worker builtin:fs-signal": 1174,
+          "worker builtin:fs-times": 586,
+          "worker builtin:fs-arguments": 4529,
+          "worker builtin:fs-callback": 225,
+          "worker builtin:fs-copy-file": 583,
+          "worker builtin:fs-links": 2055,
+          "worker builtin:fs-entry-ops": 4421,
+          "worker builtin:fs-fd": 777,
+          "worker builtin:fs-cp": 7846,
+          "worker builtin:fs-dir": 1536,
+          "worker builtin:fs-read-arguments": 865,
+          "worker builtin:fs-stdio": 1036,
+          "worker builtin:fs-fd-sync": 5402,
+          "worker builtin:fs-fd-io": 2034,
+          "worker builtin:fs-file-backed-blob": 406,
+          "worker builtin:fs-modes": 707,
+          "worker builtin:fs-filehandle": 6845,
+          "worker builtin:fs-members": 3150,
+          "worker builtin:fs-opendir": 507,
+          "worker builtin:fs-readdir": 647,
+          "worker builtin:fs-stream-flags": 162,
+          "worker builtin:fs-streams": 12132,
+          "worker builtin:fs": 11685,
+          "worker builtin:deep-equal": 18495,
+          "worker builtin:util-aborted": 722,
+          "worker builtin:util": 6407,
+          "worker builtin:console": 4135,
+          "worker builtin:node-entry-url": 26,
+          "worker npm:quickjs-emscripten-core": 38346,
+          "worker npm:@jitl/quickjs-wasmfile-release-sync": 183,
+          "worker builtin:child_process-worker": 5608,
+          "worker builtin:vm": 43193,
+          "worker runtime-js/zlib-engine": 97514,
+          "worker builtin:zlib": 970,
+          "worker builtin:process-streams": 1419,
+          "worker builtin:child_process-child": 4895,
+          "worker builtin:child_process-commands": 1977,
+          "worker builtin:child_process-exec-file-args": 1229,
+          "worker builtin:child_process-owner": 582,
+          "worker builtin:process-context": 650,
+          "worker builtin:worker_threads-clone-error": 730,
+          "worker builtin:worker_threads-launch": 746,
+          "worker builtin:worker_threads-stdio": 836,
+          "worker builtin:worker_threads-transfer-list": 2325,
+          "worker builtin:worker_threads": 9337,
+          "worker builtin:child_process-exec": 7657,
+          "worker builtin:child_process-spawn-lifetime": 2004,
+          "worker builtin:child_process-output": 2511,
+          "worker builtin:child_process-spawn-arguments": 796,
+          "worker builtin:child_process-spawn-sync": 1793,
+          "worker builtin:child_process-sync": 1348,
+          "worker builtin:child_process": 8353,
+          "worker builtin:stream": 1032,
+          "worker runtime-wasi/syscalls": 12618,
+          "worker runtime-wasi": 2182,
+          "worker builtin:v8-heap-statistics": 1083,
+          "worker runtime-js/telemetry": 470,
+          "worker builtin:assert": 5362,
+          "worker builtin:crypto-constants": 2018,
+          "worker builtin:crypto-random-cache": 152,
+          "worker builtin:crypto-sha512": 2238,
+          "worker builtin:crypto": 12485,
+          "worker builtin:constants": 129,
+          "worker builtin:diagnostics_channel": 2777,
+          "worker builtin:misc-stubs": 1082,
+          "worker builtin:http2-constants": 8422,
+          "worker builtin:null-net-stubs": 3807,
+          "worker builtin:url-legacy": 23426,
+          "worker builtin:querystring": 24,
+          "worker builtin:stream-web": 539,
+          "worker builtin:tty": 189,
+          "worker builtin:url": 664,
+          "worker builtin:wasi": 2006,
+          "worker builtin:index": 1204,
+          "worker builtin:fetch": 114850,
+          "worker npm:cjs-module-lexer": 32405,
+          "worker builtin:node-entry-main": 154,
+          "worker builtin:web-globals": 93,
+          "worker npm:semver": 17539,
+          "worker npm:@jitl/quickjs-ffi-types": 789,
+          "worker shell": 4712,
+          "worker net/http": 80587,
+          "worker net/ws": 802,
+          "worker net/cross-realm": 9367,
+          "worker io": 40354,
+          "worker io/primordials": 8580,
+          "worker io/util": 12965,
+          "worker io/repl": 8488,
+          "worker io/streams": 130687,
+          "worker io/events": 32017,
+          "worker vfs": 69395,
+          "worker workbench/glue": 21521,
+          "worker workbench/workers": 15700,
+          "worker workbench/generated": 177,
+          "sw (bundler)": 104,
+          "sw io": 1001,
+          "sw service-worker": 15462
+        },
+        "untilBuilt": {
+          "page (bundler)": 816,
+          "page net": 334,
+          "page io": 1575,
+          "page net/http": 225,
+          "page net/ws": 269,
+          "page net/cross-realm": 2979,
+          "page builtin:machine-identity": 598,
+          "page builtin:process-identity": 14,
+          "page runtime-js/internal": 8399,
+          "page runtime-js": 14501,
+          "page builtin:host-async-hold": 237,
+          "page builtin:host-async-keepalive": 377,
+          "page runtime-js/env": 811,
+          "page service-worker": 4999,
+          "page rifty": 11057,
+          "page perf/no-coi-build": 1582,
+          "page runtime-js/module-loader": 306,
+          "page vfs": 66927,
+          "page shell": 3015,
+          "page workbench/workers": 86,
+          "worker (bundler)": 55250,
+          "worker net": 9451,
+          "worker runtime-js": 12415,
+          "worker builtin:fetch-keepalive": 561,
+          "worker builtin:host-async-hold": 1374,
+          "worker builtin:host-async-keepalive": 2392,
+          "worker builtin:node-entry": 3708,
+          "worker runtime-js/ipc": 20602,
+          "worker runtime-js/internal": 34358,
+          "worker builtin:machine-identity": 598,
+          "worker builtin:process-identity": 276,
+          "worker kernel/ipc": 15259,
+          "worker kernel": 56131,
+          "worker npm:acorn": 120564,
+          "worker runtime-js/module-loader": 149777,
+          "worker builtin:fatal-source": 689,
+          "worker builtin:fatal-report": 7498,
+          "worker builtin:entry-unsettled-await": 486,
+          "worker builtin:process-bootstrap-identity": 397,
+          "worker builtin:fs-io-submitted": 295,
+          "worker builtin:process-exit-code": 555,
+          "worker builtin:process-really-exit": 246,
+          "worker builtin:process-lifecycle-events": 8939,
+          "worker builtin:timers": 6871,
+          "worker runtime-js/repl": 1096,
+          "worker builtin:perf_hooks": 320,
+          "worker builtin:module": 1205,
+          "worker builtin:node-entry-runtime-config": 8605,
+          "worker builtin:events": 118,
+          "worker builtin:account": 141,
+          "worker builtin:loud-members": 332,
+          "worker builtin:fs-path-like": 499,
+          "worker builtin:fs-errors": 1574,
+          "worker builtin:process-chdir": 237,
+          "worker builtin:stdio-fd-source": 434,
+          "worker builtin:process-stdio-writer": 2220,
+          "worker builtin:process-file-stdout": 550,
+          "worker builtin:process-own-identity": 295,
+          "worker builtin:process-stdin-inherit": 476,
+          "worker builtin:process-stdin-reader": 4956,
+          "worker builtin:process-umask": 700,
+          "worker builtin:process-warnings": 2551,
+          "worker builtin:worker-error-serdes": 2236,
+          "worker builtin:process": 10407,
+          "worker builtin:process-public": 154,
+          "worker builtin:buffer": 439,
+          "worker builtin:os": 3358,
+          "worker builtin:path-node": 13085,
+          "worker builtin:path": 2987,
+          "worker builtin:fs-path": 320,
+          "worker builtin:fs-stats": 3188,
+          "worker builtin:fs-watch": 5005,
+          "worker builtin:fs-io-turn": 916,
+          "worker builtin:fs-signal": 1174,
+          "worker builtin:fs-times": 586,
+          "worker builtin:fs-arguments": 4529,
+          "worker builtin:fs-callback": 225,
+          "worker builtin:fs-copy-file": 583,
+          "worker builtin:fs-links": 2055,
+          "worker builtin:fs-entry-ops": 4421,
+          "worker builtin:fs-fd": 777,
+          "worker builtin:fs-cp": 7846,
+          "worker builtin:fs-dir": 1536,
+          "worker builtin:fs-read-arguments": 865,
+          "worker builtin:fs-stdio": 1036,
+          "worker builtin:fs-fd-sync": 5402,
+          "worker builtin:fs-fd-io": 2034,
+          "worker builtin:fs-file-backed-blob": 406,
+          "worker builtin:fs-modes": 707,
+          "worker builtin:fs-filehandle": 6845,
+          "worker builtin:fs-members": 3150,
+          "worker builtin:fs-opendir": 507,
+          "worker builtin:fs-readdir": 647,
+          "worker builtin:fs-stream-flags": 162,
+          "worker builtin:fs-streams": 12132,
+          "worker builtin:fs": 11685,
+          "worker builtin:deep-equal": 18495,
+          "worker builtin:util-aborted": 722,
+          "worker builtin:util": 6407,
+          "worker builtin:console": 4135,
+          "worker builtin:node-entry-url": 26,
+          "worker npm:quickjs-emscripten-core": 38346,
+          "worker npm:@jitl/quickjs-wasmfile-release-sync": 183,
+          "worker builtin:child_process-worker": 5608,
+          "worker builtin:vm": 43193,
+          "worker runtime-js/zlib-engine": 97514,
+          "worker builtin:zlib": 970,
+          "worker builtin:process-streams": 1419,
+          "worker builtin:child_process-child": 4895,
+          "worker builtin:child_process-commands": 1977,
+          "worker builtin:child_process-exec-file-args": 1229,
+          "worker builtin:child_process-owner": 582,
+          "worker builtin:process-context": 650,
+          "worker builtin:worker_threads-clone-error": 730,
+          "worker builtin:worker_threads-launch": 746,
+          "worker builtin:worker_threads-stdio": 836,
+          "worker builtin:worker_threads-transfer-list": 2325,
+          "worker builtin:worker_threads": 9337,
+          "worker builtin:child_process-exec": 7657,
+          "worker builtin:child_process-spawn-lifetime": 2004,
+          "worker builtin:child_process-output": 2511,
+          "worker builtin:child_process-spawn-arguments": 796,
+          "worker builtin:child_process-spawn-sync": 1793,
+          "worker builtin:child_process-sync": 1348,
+          "worker builtin:child_process": 8353,
+          "worker builtin:stream": 1032,
+          "worker runtime-wasi/syscalls": 12618,
+          "worker runtime-wasi": 2182,
+          "worker builtin:v8-heap-statistics": 1083,
+          "worker runtime-js/telemetry": 470,
+          "worker builtin:assert": 5362,
+          "worker builtin:crypto-constants": 2018,
+          "worker builtin:crypto-random-cache": 152,
+          "worker builtin:crypto-sha512": 2238,
+          "worker builtin:crypto": 12485,
+          "worker builtin:constants": 129,
+          "worker builtin:diagnostics_channel": 2777,
+          "worker builtin:misc-stubs": 1082,
+          "worker builtin:http2-constants": 8422,
+          "worker builtin:null-net-stubs": 3807,
+          "worker builtin:url-legacy": 23426,
+          "worker builtin:querystring": 24,
+          "worker builtin:stream-web": 539,
+          "worker builtin:tty": 189,
+          "worker builtin:url": 664,
+          "worker builtin:wasi": 2006,
+          "worker builtin:index": 1204,
+          "worker builtin:fetch": 114850,
+          "worker npm:cjs-module-lexer": 32405,
+          "worker builtin:node-entry-main": 154,
+          "worker builtin:web-globals": 93,
+          "worker npm:semver": 20184,
+          "worker npm:@jitl/quickjs-ffi-types": 789,
+          "worker shell": 27983,
+          "worker net/http": 80587,
+          "worker net/ws": 802,
+          "worker net/cross-realm": 9367,
+          "worker io": 40354,
+          "worker io/primordials": 8580,
+          "worker io/util": 12965,
+          "worker io/repl": 8488,
+          "worker io/streams": 130687,
+          "worker io/events": 32017,
+          "worker vfs": 69395,
+          "worker workbench/glue": 37040,
+          "worker workbench/workers": 17118,
+          "worker workbench/generated": 177,
+          "worker shadow-registry/runtime": 2162,
+          "worker shell/commands": 104024,
+          "worker shadow-registry/internal": 15103,
+          "worker shadow-registry/generated": 5417,
+          "worker shadow-registry": 778,
+          "worker npm-client": 67852,
+          "worker npm-client/internal": 30665,
+          "worker npm-client/utils": 748,
+          "worker npm:async-lock": 3241,
+          "worker npm:inherits": 332,
+          "worker npm:base64-js": 1469,
+          "worker npm:ieee754": 893,
+          "worker npm:buffer": 25297,
+          "worker npm:safe-buffer": 804,
+          "worker npm:isarray": 115,
+          "worker npm:es-errors": 388,
+          "worker npm:es-object-atoms": 52,
+          "worker npm:math-intrinsics": 514,
+          "worker npm:gopd": 177,
+          "worker npm:es-define-property": 124,
+          "worker npm:has-symbols": 1062,
+          "worker npm:get-proto": 435,
+          "worker npm:function-bind": 1048,
+          "worker npm:call-bind-apply-helpers": 630,
+          "worker npm:dunder-proto": 382,
+          "worker npm:hasown": 134,
+          "worker npm:get-intrinsic": 8294,
+          "worker npm:call-bound": 200,
+          "worker npm:is-callable": 1414,
+          "worker npm:for-each": 639,
+          "worker npm:possible-typed-array-names": 224,
+          "worker npm:available-typed-arrays": 204,
+          "worker npm:define-data-property": 1324,
+          "worker npm:has-property-descriptors": 208,
+          "worker npm:set-function-length": 510,
+          "worker npm:call-bind": 229,
+          "worker npm:has-tostringtag": 103,
+          "worker npm:which-typed-array": 1005,
+          "worker npm:is-typed-array": 84,
+          "worker npm:typed-array-buffer": 190,
+          "worker npm:to-buffer": 1159,
+          "worker npm:sha.js": 2100,
+          "worker npm:crc-32": 1928,
+          "worker npm:pako": 46260,
+          "worker npm:pify": 842,
+          "worker npm:ignore": 3619,
+          "worker npm:clean-git-ref": 511,
+          "worker npm:diff3": 3249,
+          "worker npm:isomorphic-git": 147774,
+          "worker git": 26211,
+          "sw (bundler)": 104,
+          "sw io": 1001,
+          "sw service-worker": 15462
+        }
+      },
+      "npm": {
+        "requests": 141,
+        "bytes": 21222022
+      },
+      "dist": [],
+      "samples": {
+        "localhost": [
+          {
+            "time": {
+              "bootMs": 328.6000000089407,
+              "installMs": 5028.4000000059605,
+              "buildMs": 5403.600000008941
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768592,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3070928,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5572064,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42274376,
+                  "buffers": 145829998
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 359,
+              "installMs": 5721.70000000298,
+              "buildMs": 6487.70000000298
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768580,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3070928,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571736,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42261848,
+                  "buffers": 145829942
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 380.6000000089407,
+              "installMs": 5307.5,
+              "buildMs": 6062
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768592,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3070968,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5572064,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42267876,
+                  "buffers": 145830076
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 388.5,
+              "installMs": 5743.100000008941,
+              "buildMs": 5641.4000000059605
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768592,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3070928,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571748,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42279136,
+                  "buffers": 145829997
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 316.1000000089407,
+              "installMs": 5033.79999999702,
+              "buildMs": 5452.70000000298
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768592,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3071008,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5572064,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42285636,
+                  "buffers": 145829666
+                }
+              }
+            }
+          }
+        ],
+        "fast-4g": [
+          {
+            "time": {
+              "bootMs": 2287,
+              "installMs": 32735.89999999106,
+              "buildMs": 11552.39999999106
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768580,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3070928,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5551804,
+                  "buffers": 127859733
+                },
+                "worker": {
+                  "jsHeap": 42312700,
+                  "buffers": 145829908
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 2356.8999999910593,
+              "installMs": 26188.40000000596,
+              "buildMs": 5824.5
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768592,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3070928,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571988,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42321160,
+                  "buffers": 145829995
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 2376.4000000059605,
+              "installMs": 26360.5,
+              "buildMs": 6086.20000000298
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768592,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3070928,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571988,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42320496,
+                  "buffers": 145829862
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 2298.4000000059605,
+              "installMs": 26708.19999998808,
+              "buildMs": 5561
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768592,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3070928,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571988,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42318680,
+                  "buffers": 145829861
+                }
+              }
+            }
+          },
+          {
+            "time": {
+              "bootMs": 2299.3999999910593,
+              "installMs": 26245.80000001192,
+              "buildMs": 5460.399999991059
+            },
+            "memory": {
+              "afterBoot": {
+                "page": {
+                  "jsHeap": 768592,
+                  "buffers": 115834
+                },
+                "worker": {
+                  "jsHeap": 3071088,
+                  "buffers": 1624782
+                }
+              },
+              "afterBuild": {
+                "page": {
+                  "jsHeap": 5571988,
+                  "buffers": 127859770
+                },
+                "worker": {
+                  "jsHeap": 42315184,
+                  "buffers": 145829904
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
