@@ -1,5 +1,5 @@
 import { BroadcastChannel, Worker } from 'node:worker_threads';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import {
   KERNEL_SYNC_CALL_KEY,
   getKernelWorkerUrl,
@@ -14,6 +14,7 @@ import {
 } from '../../../packages/runtime-js/src/builtins/process.ts';
 import { asyncVfs, syncMirror } from '../../../packages/vfs/src/index.ts';
 import { setSyncMirror } from '../../../packages/vfs/src/internal/index.ts';
+import evalCase from '../cases/process/eval-exit-lifecycle.case.ts';
 import workerEnvCase from '../cases/worker_threads/env-semantics.case.ts';
 import {
   NODE_CLI_EVAL_TRANSIENT_DECODER_BYTES,
@@ -87,6 +88,15 @@ const PHYSICAL_STDIO_ORDER_OUTPUT = `${JSON.stringify({
   code: 0,
   signal: null,
 })}\n`;
+
+function expectNoWorkerStart(): void {
+  const started = vi.fn();
+  process.on('worker', started);
+  onTestFinished(() => {
+    process.off('worker', started);
+    expect(started).not.toHaveBeenCalled();
+  });
+}
 
 describe('runInRifty', () => {
   it(
@@ -190,12 +200,8 @@ describe('runInRifty', () => {
     REAL_WORKER_TEST_TIMEOUT_MS,
   );
 
-  it('rejects every eval-only probe outside an eval physical child', async ({ onTestFinished }) => {
-    const started = vi.fn();
-    process.on('worker', started);
-    onTestFinished(() => {
-      process.off('worker', started);
-    });
+  it('rejects every eval-only probe outside an eval physical child', async () => {
+    expectNoWorkerStart();
     await expect(
       runInRifty(workerEnvCase, {
         nodeCliEvalVfsProbe: {
@@ -213,10 +219,24 @@ describe('runInRifty', () => {
     await expect(
       runInRifty(workerEnvCase, { nodeCliEvalPreEntryFault: 'quickjs-readiness-rejection' }),
     ).rejects.toThrow('RunInRiftyOptions.nodeCliEvalPreEntryFault requires kind node-cli-eval');
-    expect(started).not.toHaveBeenCalled();
+  });
+
+  it('rejects mismatched preview and stdio options before Worker startup', async () => {
+    expectNoWorkerStart();
+    await expect(runInRifty(evalCase, { nodeCliEvalPreviewProbe: {} })).rejects.toThrow(
+      'RunInRiftyOptions.nodeCliEvalPreviewProbe must cover every node-cli-eval invocation',
+    );
+    const options = { physicalStdioDeliveryFault: 'stderr-before-two-stdout' } as const;
+    await expect(runInRifty({ kind: 'tty-resize', code: '' }, options)).rejects.toThrow(
+      'RunInRiftyOptions.physicalStdioDeliveryFault requires a physical Worker case',
+    );
+    await expect(runInRifty(workerEnvCase, options)).rejects.toThrow(
+      'RunInRiftyOptions.physicalStdioDeliveryFault requires exactly one physical Worker',
+    );
   });
 
   it('rejects a global VFS carrier phase spanning multiple eval children', async () => {
+    expectNoWorkerStart();
     const invocation = (label: string) => ({
       label,
       nodeArgv: ['-e', ''],
