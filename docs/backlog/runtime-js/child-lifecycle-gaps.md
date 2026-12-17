@@ -182,10 +182,38 @@ the fetch reaction, chain a request to `/late` on success and schedule
 entry. Both builds exit 7 and still send `/late`. Node exits 7 without
 the second request.
 
-With per-pull holds the body probe sends no late request. Headers
+On `88acf6b21`, checking the child’s end signal suppresses the late body callback. Headers
 can still arrive after exit. Delay the entire reply 100 ms and run
 `fetch(url).then(() => fetch(url + '/late'))` with a 20 ms exit 7 timer.
 The server still saw `/late` in-process, never on Node 24.16.0.
+
+A same-realm child’s `globalThis` inherits the parent realm’s objects. Sharing streams this way is outside the process contract. After exit a retained Blob stream can pin its child and a fetch body read may never finish.
+
+### Backpressure during pipeTo
+
+2026-12-17, same in-process spawn probe as above. Set `Connection: close`,
+write `'x'.repeat(131072)`, then `res.end('world')` after 350 ms.
+Replace `source` with the following.
+
+```js
+const source = `fetch('${url}/').then(async r => {
+  console.log('headers')
+  let n = 0
+  await r.body.pipeTo(new WritableStream({
+    write(chunk) {
+      const first = n === 0
+      n += chunk.byteLength
+      if (first) return new Promise(done => setTimeout(done, 70).unref())
+    }
+  }))
+  console.log(n)
+})`
+```
+
+Node 24.16.0 printed `headers` and `131077`. Main `f254b874a` printed
+nothing. `88acf6b21` printed only `headers`. All exited 0. While the
+sink waits on the unref’ed timer, a full queue can stop host pulls
+even though the pipeline still needs the tail.
 
 ## Next
 
