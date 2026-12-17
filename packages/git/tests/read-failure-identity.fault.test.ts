@@ -791,3 +791,38 @@ it('[fault: quota-perm-fail] a failed directory probe stays loud even on an igno
   });
   await expect(g.status()).rejects.toBe(failure);
 });
+
+it('[fault: provenance-lie] a directory read resumed after status failed belongs to that walk', async () => {
+  const { fs, vfs, g } = await seededRepo();
+  await vfs.writeFile('/r/bad', 'x');
+  const first = new VfsError('EIO', '/r/bad', 'failed sibling');
+  const late = new VfsError('EIO', '/r/src', 'abandoned directory');
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  const { lstat, readdir, readFile } = fs.promises;
+  vi.spyOn(fs.promises, 'lstat').mockImplementation(async (path) => {
+    if (path === first.path) throw first;
+    if (path === late.path) await hold;
+    return lstat(path);
+  });
+  let resumed = false;
+  vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
+    if (path === late.path) {
+      resumed = true;
+      throw late;
+    }
+    return readdir(path);
+  });
+  await expect(g.status()).rejects.toBe(first);
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+    if (path === '/r/.git/HEAD') {
+      resume();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    return readFile(path, opts);
+  });
+  await expect(g.currentBranch()).resolves.toBe('main');
+  expect(resumed).toBe(true);
+});
