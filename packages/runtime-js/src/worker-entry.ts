@@ -37,7 +37,7 @@ import {
 } from './internal/worker-fs-composition.ts';
 import { publishRuntimeGlobal } from './internal/worker-globals.ts';
 import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.ts';
-import { createModuleLoader } from './module-loader/index.ts';
+import { createModuleLoader } from './module-loader/loader.ts';
 import type { EvalRequest, EvalResult, HostMessage, ToolchainWorkerMessage } from './protocol.ts';
 import { installConsole } from './repl/console.ts';
 import { evalInRepl } from './repl/eval.ts';

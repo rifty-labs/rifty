@@ -44,6 +44,12 @@ export interface TwinSubstitutionHook {
   clearCaches(): void;
 }
 
+/**
+ * A loader's hook, made over its resolver's view. The caller builds it with
+ * {@link createTwinSubstitutionHook}: a loader without twins carries neither the hook nor `semver`.
+ */
+export type TwinSubstitution = (vfs: FsSync) => TwinSubstitutionHook;
+
 const utf8 = new TextDecoder();
 
 function matchesTwin(vfs: FsSync, root: string, name: string, version: string): boolean {
