@@ -154,6 +154,42 @@ test('engine code that fails to load at boot fails the vm call, not the sandbox'
   expect(await run(page, 'node plain.cjs')).toMatchObject({ exitCode: 0, stdout: 'plain\n' });
 });
 
+test('a generic worker starts QuickJS before storage; a later vm-config rewrite does not wait for it', async ({
+  page,
+}) => {
+  let release: () => void = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.context().route('**/quickjs.wasm', async (route) => {
+    await held;
+    await route.abort();
+  });
+  await page.goto('/no-coi-harness.html');
+  const requested = page.waitForRequest('**/quickjs.wasm');
+  const stdout = await page.evaluate(
+    ({ root, code }) =>
+      new Promise<string>((resolve, reject) => {
+        const worker = new Worker(`/@fs${root}/packages/runtime-js/src/worker-entry.ts`, {
+          type: 'module',
+        });
+        Reflect.set(globalThis, 'vmWorker', worker);
+        let stdout = '';
+        worker.addEventListener('error', (event) => reject(new Error(event.message)));
+        worker.addEventListener('message', ({ data }) => {
+          if (data.type === 'stdout') stdout += data.chunk;
+          if (data.type === 'result') resolve(stdout);
+        });
+        worker.postMessage({ type: 'vm-config', engine: 'rewrite' });
+        worker.postMessage({ type: 'eval', request: { id: 1, code } });
+      }),
+    { root, code: `${vmProgram}; void 0` },
+  );
+  expect(stdout).toBe(rewritten);
+  await requested;
+  release();
+});
+
 for (const { route, select } of [
   { route: 'a vm-config frame', select: 'frame' },
   { route: 'process.env', select: "process.env.__RIFTY_VM_ENGINE = 'quickjs';" },

@@ -1,2 +1,3 @@
 - `node:vm`: the QuickJS engine's code is a separate chunk, fetched together with its WASM when a realm selects that engine. A no-COI toolchain worker (and its children) on the default `rewrite` engine no longer carries it; the generic runtime worker still loads it at boot. `vm` behavior is unchanged.
 - `node:vm`: after a failed engine load, a `vm` call throws `QuickJS vm engine failed to load: <reason>` (with `cause`) instead of `not preloaded`. An engine selected after the runtime worker's boot (`vm-config`, `__RIFTY_VM_ENGINE`) is loaded before the next eval.
+- The runtime worker starts loading its selected `vm` engine before storage instead of after it, and the engine needs no second round of code requests.

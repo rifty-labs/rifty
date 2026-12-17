@@ -159,6 +159,8 @@ function selectedVmEngineLoad(): Promise<void> | undefined {
 // posted only after `boot` resolves, so a post-marker write (OPFS round-trip
 // e2e) lands on the wired backend.
 const boot = (async () => {
+  // Started before storage, joined after it; a `vm-config` in between still decides the join.
+  void selectedVmEngineLoad();
   let backend: 'opfs' | 'memory';
   let reason: string | undefined;
   try {

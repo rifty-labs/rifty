@@ -37,30 +37,30 @@
  * abort (the disposal-stress guard is T18).
  */
 
-import variant from '@jitl/quickjs-wasmfile-release-sync';
-import {
-  type QuickJSContext,
-  type QuickJSWASMModule,
-  newQuickJSWASMModuleFromVariant,
-  newVariant,
-} from 'quickjs-emscripten-core';
+import loadEmscriptenModule from '@jitl/quickjs-wasmfile-release-sync/emscripten-module';
+import { QuickJSFFI } from '@jitl/quickjs-wasmfile-release-sync/ffi';
+import { type QuickJSContext, QuickJSWASMModule } from 'quickjs-emscripten-core';
 import type { ContextLifetime } from './context-lifetime.ts';
 import type { MembraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
 import type { CompiledScript, ContextCodeGeneration, ContextObject, VmEngine } from './types.ts';
 
-/** Upstream's own wasm resolution when nothing is given (native Node). */
-export function instantiateQuickjs(
+/**
+ * Upstream's `newQuickJSWASMModuleFromVariant` over static imports: its own `import()`s would be
+ * one more request in sequence after this chunk. Upstream finds the WASM itself when no location
+ * is given (native Node).
+ */
+export async function instantiateQuickjs(
   wasmLocation: string | undefined,
   wasmBinary: ArrayBuffer | undefined,
 ): Promise<QuickJSWASMModule> {
-  if (wasmLocation === undefined) return newQuickJSWASMModuleFromVariant(variant);
-  return newQuickJSWASMModuleFromVariant(
-    newVariant(variant, {
-      wasmLocation,
-      ...(wasmBinary === undefined ? {} : { wasmBinary: async () => wasmBinary }),
-    }),
+  const module = await loadEmscriptenModule(
+    wasmLocation === undefined
+      ? undefined
+      : { locateFile: () => wasmLocation, ...(wasmBinary === undefined ? {} : { wasmBinary }) },
   );
+  module.type = 'sync';
+  return new QuickJSWASMModule(module, new QuickJSFFI(module));
 }
 
 /** Per-context QuickJS runtime+membrane pair, created lazily and reused across runs. */

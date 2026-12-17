@@ -24,7 +24,7 @@ export async function provePackedVmSelection(root, report) {
     const main = report.rows.find((row) => row.name === 'main').entry;
     const toolchainRow = report.rows.find((row) => row.name === 'toolchain');
     const toolchain = toolchainRow.entry;
-    await proveReadinessJoin(browser, base, toolchain);
+    await proveReadinessJoin(browser, base, toolchainRow);
     await proveOrdinaryWorkerName(browser, base, report, oracle);
     const failures = [];
     for (const transport of ['http', 'blob']) {
@@ -220,7 +220,7 @@ function proveQuickjsUnselected(report) {
   }
 }
 
-async function proveReadinessJoin(browser, base, entry) {
+async function proveReadinessJoin(browser, base, { entry, quickjs }) {
   const context = await browser.newContext();
   let release;
   const released = new Promise((resolveRelease) => {
@@ -251,8 +251,15 @@ async function proveReadinessJoin(browser, base, entry) {
       false,
       'ready escaped while selected WASM was held',
     );
+    // One more request in sequence would delay every QuickJS boot by a round trip.
+    const late = [];
+    page.on('request', (request) => {
+      const { pathname } = new URL(request.url());
+      if (quickjs.includes(pathname)) late.push(pathname);
+    });
     release();
     await page.waitForFunction(() => globalThis.vmBarrier.ready);
+    assert.deepEqual(late, [], 'QuickJS code requested only after its WASM arrived');
     await page.evaluate(() => globalThis.vmBarrier.worker.terminate());
   } finally {
     release();

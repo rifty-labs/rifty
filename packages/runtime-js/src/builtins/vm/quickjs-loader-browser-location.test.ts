@@ -1,44 +1,41 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-interface VariantOptions {
-  readonly wasmLocation?: string;
-  readonly wasmBinary?: ArrayBuffer | (() => Promise<ArrayBuffer>);
+interface ModuleOptions {
+  readonly locateFile?: (file: string, prefix: string) => string;
+  readonly wasmBinary?: ArrayBuffer;
 }
 
 const h = vi.hoisted(() => ({
-  baseVariant: Object.freeze({ id: 'base-variant' }),
-  locatedVariant: Object.freeze({ id: 'located-variant' }),
   loadedModule: Object.freeze({ id: 'quickjs-module' }),
-  loadedVariant: undefined as unknown,
   loadedWasmBytes: undefined as ArrayBuffer | undefined,
-  variantOptions: undefined as VariantOptions | undefined,
+  moduleOptions: undefined as ModuleOptions | undefined,
   upstreamFailure: undefined as Error | undefined,
   location: undefined as string | undefined,
   loadAttempts: 0,
   failuresRemaining: 0,
 }));
 
-vi.mock('@jitl/quickjs-wasmfile-release-sync', () => ({ default: h.baseVariant }));
-vi.mock('quickjs-emscripten-core', () => ({
-  newVariant: (base: unknown, options: VariantOptions) => {
-    expect(base).toBe(h.baseVariant);
-    h.variantOptions = options;
-    h.location = options.wasmLocation;
-    return h.locatedVariant;
-  },
-  newQuickJSWASMModuleFromVariant: async (loadedVariant: unknown) => {
-    h.loadedVariant = loadedVariant;
+vi.mock('@jitl/quickjs-wasmfile-release-sync/emscripten-module', () => ({
+  default: async (options?: ModuleOptions) => {
     h.loadAttempts += 1;
-    const wasmBinary = h.variantOptions?.wasmBinary;
-    if (loadedVariant === h.locatedVariant && wasmBinary !== undefined) {
-      h.loadedWasmBytes = typeof wasmBinary === 'function' ? await wasmBinary() : wasmBinary;
-      if (h.upstreamFailure !== undefined) throw h.upstreamFailure;
-    }
+    h.moduleOptions = options;
+    h.location = options?.locateFile?.('emscripten-module.wasm', '');
+    h.loadedWasmBytes = options?.wasmBinary;
+    if (h.loadedWasmBytes !== undefined && h.upstreamFailure !== undefined) throw h.upstreamFailure;
     if (h.failuresRemaining > 0) {
       h.failuresRemaining -= 1;
       throw new Error('transient quickjs asset failure');
     }
-    return h.loadedModule;
+    return {};
+  },
+}));
+vi.mock('@jitl/quickjs-wasmfile-release-sync/ffi', () => ({ QuickJSFFI: class {} }));
+vi.mock('quickjs-emscripten-core', () => ({
+  QuickJSWASMModule: class {
+    constructor() {
+      // biome-ignore lint/correctness/noConstructorReturn: one identity for every load.
+      return h.loadedModule;
+    }
   },
 }));
 
@@ -56,9 +53,8 @@ beforeEach(() => {
   Reflect.deleteProperty(globalThis, runtimeRoot);
   (globalThis as Record<string, unknown>)[quickjsGlobal] = undefined;
   Reflect.deleteProperty(process.env, 'RIFTY_QUICKJS_WASM_URL');
-  h.loadedVariant = undefined;
   h.loadedWasmBytes = undefined;
-  h.variantOptions = undefined;
+  h.moduleOptions = undefined;
   h.upstreamFailure = undefined;
   h.location = undefined;
   h.loadAttempts = 0;
@@ -81,7 +77,7 @@ afterEach(() => {
 });
 
 describe('QuickJS browser preload asset authority', () => {
-  it('threads the host-published URL and owner-fetched bytes into the upstream variant', async () => {
+  it('threads the host-published URL and owner-fetched bytes into the upstream module', async () => {
     const wasmLocation = 'https://host.example/assets/quickjs.wasm';
     const wasmBytes = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]);
     (globalThis as Record<string, unknown>)[quickjsGlobal] = wasmLocation;
@@ -98,10 +94,7 @@ describe('QuickJS browser preload asset authority', () => {
 
     await loader.ensureVmEngineReady();
 
-    expect(h.variantOptions).toMatchObject({
-      wasmLocation,
-      wasmBinary: expect.any(Function),
-    });
+    expect(h.location).toBe(wasmLocation);
     expect(targetFetch).toHaveBeenCalledOnce();
     expect(targetFetch).toHaveBeenCalledWith(wasmLocation);
     expect(response.bodyUsed).toBe(true);
@@ -109,7 +102,6 @@ describe('QuickJS browser preload asset authority', () => {
     expect(Array.from(new Uint8Array(h.loadedWasmBytes ?? new ArrayBuffer(0)))).toEqual(
       Array.from(wasmBytes),
     );
-    expect(h.loadedVariant).toBe(h.locatedVariant);
   });
 
   it('cancels an HTTP failure body before rejecting exactly', async () => {
@@ -204,7 +196,6 @@ describe('QuickJS browser preload asset authority', () => {
     expect(Array.from(new Uint8Array(h.loadedWasmBytes ?? new ArrayBuffer(0)))).toEqual(
       Array.from(corruptBytes),
     );
-    expect(h.loadedVariant).toBe(h.locatedVariant);
   });
 
   it('keeps an explicit native Node wasmLocation without owner-fetching it', async () => {
@@ -218,8 +209,8 @@ describe('QuickJS browser preload asset authority', () => {
 
     await loader.ensureVmEngineReady();
 
-    expect(h.variantOptions).toEqual({ wasmLocation });
-    expect(h.loadedVariant).toBe(h.locatedVariant);
+    expect(h.location).toBe(wasmLocation);
+    expect(h.moduleOptions).not.toHaveProperty('wasmBinary');
     expect(targetFetch).not.toHaveBeenCalled();
   });
 
@@ -243,8 +234,8 @@ describe('QuickJS browser preload asset authority', () => {
     await loader.ensureVmEngineReady();
 
     expect(h.location).toBeUndefined();
-    expect(h.variantOptions).toBeUndefined();
-    expect(h.loadedVariant).toBe(h.baseVariant);
+    expect(h.loadAttempts).toBe(1);
+    expect(h.moduleOptions).toBeUndefined();
     expect(targetFetch).not.toHaveBeenCalled();
   });
 
