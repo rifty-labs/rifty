@@ -74,6 +74,7 @@ export function npmMount(store: FsSync, image: FsSync) {
   const owns = (path: string) => roots.some((root) => path === root || path.startsWith(`${root}/`));
   const virtual = (path: string) => parents.has(path) && !store.existsSync(path);
   return {
+    virtual,
     source: (path: string) => (owns(path) || virtual(path) ? image : store),
     readdir(path: string) {
       if (!parents.has(path) || virtual(path)) return this.source(path).readdirSync(path);
@@ -81,9 +82,19 @@ export function npmMount(store: FsSync, image: FsSync) {
       for (const entry of store.readdirSync(path)) entries.set(entry.name, entry);
       return [...entries.values()].sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     },
-    materialize(path: string) {
-      const dir = parents.has(path) ? path : dirname(path);
-      if (virtual(dir)) store.mkdirSync(dir, { recursive: true });
+    // Both stores name the destination on a missing parent. Only that miss precedes
+    // creation: source, claim and backend refusals must leave the prefix virtual.
+    create(path: string, apply: () => void) {
+      try {
+        apply();
+      } catch (error) {
+        if (!(error instanceof VfsError && error.code === 'ENOENT' && error.path === path))
+          throw error;
+        const dir = parents.has(path) ? path : dirname(path);
+        if (!virtual(dir)) throw error;
+        store.mkdirSync(dir, { recursive: true });
+        apply();
+      }
     },
     protect(path: string, destructive: boolean) {
       if (owns(path) || (destructive && parents.has(path)))

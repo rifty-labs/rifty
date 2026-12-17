@@ -94,6 +94,11 @@ setRuntimeWorkerFsComposition(() => {
   setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
 });
 
+// One link view for the lifetime of an opted-in sandbox, including before first mount.
+function projectFs() {
+  return noCoiNpmImageUrl() === undefined ? projectContext.fs : syncMirror();
+}
+
 function installationSlug(registryUrl: string): string {
   return JSON.stringify(['rifty.no-coi-install/v1', registryUrl]);
 }
@@ -356,7 +361,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     }
     try {
       const fsResult = await handleWorkerFsRequest(request.input.request, {
-        fs: projectContext.imageMounted ? syncMirror() : projectContext.fs,
+        fs: projectFs(),
         invalidate: invalidateRuntimeWorkerModules,
         flush: () => installContext.fs.flush(),
       });
@@ -392,7 +397,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       }
       const { runNoCoiProjectCommand } = await import('./no-coi-project-command.ts');
       command = await runNoCoiProjectCommand(input, controller.signal, {
-        fs: projectContext.fs,
+        fs: projectFs(),
         externalNpm: imageUrl !== undefined,
         retirement,
         onOutput(chunk, stream) {

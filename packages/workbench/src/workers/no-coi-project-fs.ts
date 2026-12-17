@@ -68,19 +68,31 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     return normalized;
   }
 
-  function mutate(apply: () => void, target?: string): void {
+  function mutate(apply: () => void, target?: string, from?: string): void {
     const recording = active !== null;
     const prior = applied;
     if (recording) applied = 'unknown';
     try {
-      if (target !== undefined) image?.materialize(target);
-      apply();
+      if (image && target !== undefined && target !== from) image.create(target, apply);
+      else apply();
     } catch (error) {
       // A link met before any change: the realm's view retries at its target (ADR-0596).
       if (recording && error instanceof VfsError && error.code === 'ELINK') applied = prior;
       throw error;
     }
     if (recording) applied = 'yes';
+  }
+
+  function fileTarget(path: string): string {
+    const target = writable(path);
+    if (image?.virtual(target)) throw new VfsError('EISDIR', target);
+    return target;
+  }
+
+  // A metadata change may need a backing entry for the directory itself, never its parent.
+  function metadata(path: string, apply: (target: string) => void): void {
+    const target = writable(path);
+    mutate(() => apply(target), image?.virtual(target) ? target : undefined);
   }
 
   const fs: NoCoiProjectFs = {
@@ -101,33 +113,36 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     readlinkSync: (path) => source(path).readlinkSync(absolute(path)),
     realpathSync: (path) => source(path).realpathSync(absolute(path)),
     writeFileSync(path, data, mode) {
-      const target = writable(path);
+      const target = fileTarget(path);
       const bytes = new Uint8Array(data);
       mutate(() => inner.writeFileSync(target, bytes, mode), target);
     },
     symlinkSync(linkTarget, path) {
       const target = writable(path);
+      if (image?.virtual(target)) throw new VfsError('EEXIST', target);
       mutate(() => inner.symlinkSync(linkTarget, target), target);
     },
     chmodSync(path, mode) {
-      const target = writable(path);
-      mutate(() => inner.chmodSync(target, mode), target);
+      metadata(path, (target) => inner.chmodSync(target, mode));
     },
     lutimesSync(path, atime, mtime) {
-      const target = writable(path);
-      mutate(() => inner.lutimesSync(target, atime, mtime), target);
+      metadata(path, (target) => inner.lutimesSync(target, atime, mtime));
     },
     writeFileRangeSync(path, data, position) {
-      const target = writable(path);
+      const target = fileTarget(path);
       let end = 0;
       mutate(() => {
         end = inner.writeFileRangeSync(target, data, position);
-      }, target);
+      });
       return end;
     },
     syncFile: (path) => inner.syncFile(absolute(path)),
     mkdirSync(path, options) {
       const target = writable(path);
+      if (image?.virtual(target)) {
+        if (options.recursive) return;
+        throw new VfsError('EEXIST', target);
+      }
       mutate(() => inner.mkdirSync(target, options), target);
     },
     rmSync(path, options) {
@@ -135,31 +150,39 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
       mutate(() => inner.rmSync(target, options));
     },
     utimes(path, atime, mtime) {
-      const target = writable(path);
-      mutate(() => inner.utimes(target, atime, mtime), target);
+      metadata(path, (target) => inner.utimes(target, atime, mtime));
     },
     copyFileSync(source, target) {
       const from = absolute(source);
-      const to = writable(target);
-      mutate(() => {
-        if (!image?.copy(from, to, true)) inner.copyFileSync(from, to);
-      }, to);
+      const to = fileTarget(target);
+      if (image?.virtual(from)) throw new VfsError('EISDIR', from);
+      mutate(
+        () => {
+          if (!image?.copy(from, to, true)) inner.copyFileSync(from, to);
+        },
+        to,
+        from,
+      );
     },
     cpSync(source, target, options) {
       const from = absolute(source);
       const to = writable(target, true);
-      mutate(() => {
-        if (!image?.copy(from, to, false)) inner.cpSync(from, to, options);
-      }, to);
+      mutate(
+        () => {
+          if (!image?.copy(from, to, false)) inner.cpSync(from, to, options);
+        },
+        to,
+        from,
+      );
     },
     renameSync(source, target) {
       const from = writable(source, true);
       const to = writable(target, true);
-      mutate(() => inner.renameSync(from, to), to);
+      mutate(() => inner.renameSync(from, to), to, from);
     },
     loadFixture(files) {
       const entries = Object.entries(files).map(
-        ([path, content]) => [writable(path), content] as const,
+        ([path, content]) => [fileTarget(path), content] as const,
       );
       const loadFixture = inner.loadFixture;
       mutate(() => {

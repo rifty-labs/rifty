@@ -121,12 +121,14 @@ test('npm and npx are files on PATH in this sandbox and its script shells', asyn
         const update = await p.run('npm install -g npm@11.13.0').completion;
         await s.restart({ preview: { src: '' } });
         const bins = await s.fs.readdir('/usr/local/bin');
+        const restored = await p.fs.readFile('/usr/local/bin/semver', 'utf8');
         const manifest = await p.fs.readFile('package.json', 'utf8');
         return {
           paths,
           nested,
           update,
           bins,
+          restored,
           manifest,
           bin: await run('semver 1.2.3'),
           npx: await run('npx --version'),
@@ -146,6 +148,7 @@ test('npm and npx are files on PATH in this sandbox and its script shells', asyn
     name: 'app',
     scripts: { probe: 'npm --version && npx --version' },
   });
+  expect(actual.restored).toMatch(/^#!.*node/);
   expect(actual.bin).toBe('1.2.3\n');
   expect(actual.npx).toBe('11.21.3\n');
 });

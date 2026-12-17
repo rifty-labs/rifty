@@ -132,3 +132,78 @@ it('mounts under a read-only prefix without adding project or recovery entries',
   expect(store.existsSync('/usr/local/lib')).toBe(false);
   expect(project.effects()).toBe('yes');
 });
+
+it('keeps virtual directories out of storage on no-op mkdir and failed mutations', () => {
+  const raw = new MemoryFsSync();
+  const store = createInstallClaimFs(raw).fs;
+  store.loadFixture({ '/keep': 'unchanged' });
+  const snapshot = () => {
+    const entries: unknown[] = [];
+    raw.describe((entry) => entries.push(structuredClone(entry)));
+    return entries;
+  };
+  const before = snapshot();
+  const project = createNoCoiProjectFs(store);
+  project.mount(npmMount(store, image));
+  const view = linkView(project.fs);
+  const release = project.activate({ root: '/' });
+  view.mkdirSync(bin, { recursive: true });
+  expect.soft(project.effects()).toBe('no');
+  expect.soft(snapshot()).toEqual(before);
+  const missing = `${bin}/missing`;
+  const data = new Uint8Array([1]);
+  for (const [code, change] of [
+    ['EEXIST', () => view.mkdirSync(bin, {})],
+    ['EROFS', () => view.writeFileSync(`${bin}/npm`, data)],
+    ['EEXIST', () => view.symlinkSync('/elsewhere', bin)],
+    ['EISDIR', () => view.writeFileSync(bin, data)],
+    ['ENOENT', () => view.chmodSync(missing, 0o755)],
+    ['ENOENT', () => view.lutimesSync(missing, 1, 2)],
+    ['ENOENT', () => view.utimes(missing, 1, 2)],
+    ['ENOENT', () => view.writeFileRangeSync(missing, data, 0)],
+    ['ENOENT', () => view.renameSync('/missing', missing)],
+    ['ENOENT', () => view.copyFileSync('/missing', missing)],
+    ['EISDIR', () => view.copyFileSync(root, missing)],
+    ['ENOENT', () => view.copyFileSync(missing, missing)],
+    ['ENOENT', () => view.cpSync('/missing', missing)],
+    ['ENOENT', () => view.rmSync(missing, {})],
+    ['EROFS', () => view.renameSync('/keep', `${bin}/npm`)],
+    ['EROFS', () => project.fs.loadFixture({ [`${bin}/npx`]: 'refused' })],
+    [
+      'EPERM',
+      () => view.writeFileSync('/usr/local/lib/node_modules/.rifty-install-stamp.json', data),
+    ],
+  ] as const) {
+    expect(change).toThrow(expect.objectContaining({ code }));
+    expect.soft(snapshot()).toEqual(before);
+  }
+  release();
+  view.chmodSync(bin, 0o700);
+  expect(store.statSync(bin).mode).toBe(0o700);
+});
+
+it('backs a virtual parent on the first successful sibling creation', () => {
+  const target = `${bin}/tool`;
+  for (const op of ['write', 'mkdir', 'symlink', 'rename', 'copyFile', 'cp'] as const) {
+    const store = createInstallClaimFs(new MemoryFsSync()).fs;
+    store.loadFixture({ '/source': 'content' });
+    const project = createNoCoiProjectFs(store);
+    project.mount(npmMount(store, image));
+    const view = linkView(project.fs);
+    const create = {
+      write: () => view.writeFileSync(target, new TextEncoder().encode('content')),
+      mkdir: () => view.mkdirSync(target, {}),
+      symlink: () => view.symlinkSync('/source', target),
+      rename: () => view.renameSync('/source', target),
+      copyFile: () => view.copyFileSync('/source', target),
+      cp: () => view.cpSync('/source', target),
+    };
+    create[op]();
+    expect(
+      store.readdirSync(bin).map((entry) => entry.name),
+      op,
+    ).toEqual(['tool']);
+    if (op === 'mkdir') expect(view.statSync(target).isDirectory).toBe(true);
+    else expect(new TextDecoder().decode(view.readFileBytesSync(target)), op).toBe('content');
+  }
+});
