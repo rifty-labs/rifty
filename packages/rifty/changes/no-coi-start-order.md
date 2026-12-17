@@ -1,1 +1,2 @@
-- The no-COI sandbox opens sooner: the toolchain Worker starts while the Service Worker registers, not after it. The opening still settles after both, with the same result, `swError` and errors.
+- The no-COI sandbox opens sooner: the toolchain Worker starts while the Service Worker registers, not after it. The opening still settles after both, with the same result, `swError` and errors. The `worker-spawned` event comes right after the call. With a `blob:` Worker URL the order stays as it was.
+- A toolchain Worker that stops while `createSandbox()` is still opening rejects it; the sandbox could resolve with a dead runtime.

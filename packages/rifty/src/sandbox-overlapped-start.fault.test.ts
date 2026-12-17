@@ -58,7 +58,7 @@ function deferred() {
 }
 
 /** An opening with its registration held, and the order in which its outcomes became visible. */
-function open(options: { skipServiceWorker?: boolean } = {}) {
+function open(options: { skipServiceWorker?: boolean } = {}, workerUrl = '/toolchain-worker.js') {
   const seen: string[] = [];
   const registration = deferred();
   const registerSw = vi.fn<NonNullable<SandboxDeps['registerSw']>>(() => {
@@ -68,7 +68,7 @@ function open(options: { skipServiceWorker?: boolean } = {}) {
   const opening = createSandbox(
     {
       requireCrossOriginIsolation: false,
-      toolchain: { workerUrl: '/toolchain-worker.js' },
+      toolchain: { workerUrl },
       ...options,
     },
     { registerSw, logger: { warn: (line: string) => seen.push(line), error: () => {} } },
@@ -138,6 +138,33 @@ it('a Worker that fails first still rejects after the registration outcome, with
     '[rifty] service worker registration failed: no SW',
     expect.stringContaining('toolchain Worker crashed during handshake: boom'),
   ]);
+});
+
+it.each([
+  ['crashes', (worker: BoundaryWorker) => worker.crash('boom')],
+  [
+    'closes',
+    (worker: BoundaryWorker) => worker.emit({ type: 'toolchain-terminal', reason: 'closed' }),
+  ],
+])('a ready Worker that %s before the registration settles rejects the opening', async (_, die) => {
+  const { registration, seen, settled } = open();
+  worker().ready();
+  await idle();
+  die(worker());
+  registration.resolve();
+  await settled();
+  expect(seen.at(-1)).toBe('rejected: toolchain Worker stopped while the sandbox opened');
+  expect(worker().terminated).toBe(1);
+});
+
+it('a blob: Worker waits for the registration: Firefox gives it no Service Worker later', async () => {
+  const { opening, registration } = open({}, 'blob:http://localhost/1');
+  await idle();
+  expect(BoundaryWorker.instances).toEqual([]);
+  registration.resolve();
+  await idle();
+  worker().ready();
+  (await opening).dispose();
 });
 
 it('a Worker the browser refuses to construct rejects after the registration outcome', async () => {

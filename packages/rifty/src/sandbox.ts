@@ -323,9 +323,10 @@ async function bootSandbox(
     });
     const workerUrl = String(options.toolchain.workerUrl);
     const registry = sandboxRegistry(options.toolchain);
-    // Neither Worker needs the other before `toolchainReady`, so both start now. The opening
-    // settles after both: a registration failure is reported before a toolchain one rejects.
+    // Both start now: neither needs the other before `toolchainReady`. The opening settles after both.
     const serviceWorker = bootServiceWorker(options, deps, logger);
+    // Firefox: a `blob:` Worker and its children never reach a Service Worker that came later.
+    if (workerUrl.startsWith('blob:')) await serviceWorker;
     return bootToolchainSandbox(
       {
         ...startup,
@@ -453,6 +454,7 @@ async function bootToolchainSandbox(
     await current.toolchainReady;
     sw = await options.serviceWorker;
     if (sw.active) await connectChildren();
+    if (!current.isReady()) throw new Error('toolchain Worker stopped while the sandbox opened');
     vfs = current.toolchainVfs;
   } catch (error) {
     current.dispose();

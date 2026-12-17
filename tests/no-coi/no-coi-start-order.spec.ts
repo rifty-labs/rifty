@@ -51,6 +51,33 @@ test('the toolchain Worker boots on a page no Service Worker controls yet; its c
   expect(observed).toEqual({ controlledAtStart: false, stdout: 'child ran\n' });
 });
 
+test('a blob: wrapper Worker runs child processes on a first visit', async ({ page }) => {
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(async (root) => {
+    const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    const entry = `${location.origin}/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`;
+    const wrapper = new Blob([`import ${JSON.stringify(entry)};`], { type: 'text/javascript' });
+    const controlled = navigator.serviceWorker.controller !== null;
+    const sandbox = await createSandbox({
+      requireCrossOriginIsolation: false,
+      serviceWorkerUrl: '/sw.js',
+      toolchain: { workerUrl: URL.createObjectURL(wrapper) },
+    });
+    try {
+      await sandbox.fs.writeFile('/order/child.cjs', "console.log('child ran');");
+      await sandbox.fs.writeFile(
+        '/order/parent.cjs',
+        "require('node:child_process').spawn('node', ['child.cjs'], { stdio: 'inherit' });",
+      );
+      const done = await sandbox.project({ root: '/order' }).run('node parent.cjs').completion;
+      return { controlled, stdout: done.stdout };
+    } finally {
+      sandbox.dispose();
+    }
+  }, root);
+  expect(observed).toEqual({ controlled: false, stdout: 'child ran\n' });
+});
+
 test('the child module is fetched with the owner, before any child starts', async ({
   page,
   browserName,
