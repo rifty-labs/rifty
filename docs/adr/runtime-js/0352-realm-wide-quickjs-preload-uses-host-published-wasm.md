@@ -55,6 +55,20 @@ visible to the later dev-server or Node-entry copy.
 > override; neither Node path owner-fetches. QuickJS therefore stays on the
 > tracked fetch Body path despite the realm-wide WebAssembly streaming ceiling.
 
+> **Added (2026-12-17):** the engine's code (membrane + upstream packages) is one
+> lazy chunk: `quickjs-loader.ts`, in every worker, `import()`s `quickjs-engine.ts`
+> and fetches the WASM together, so a realm that selected rewrite gets no QuickJS
+> code and no WASM. The chunk imports no eager module (`membrane-host.ts` is passed in):
+> esbuild would move a shared one into the page's eager code. The loaded engine joins D3's realm table (`quickjsEngine`) beside
+> its module: a duplicate copy that never ran the import still finds it. Selection
+> stays per operation (ADR-0142 D1); the sync surface looks the engine up and throws
+> when it is not there — `not preloaded`, or `failed to load: <reason>` after a
+> failed code or WASM fetch. Async points: worker boot, pre-entry (ADR-0351) and each
+> eval of the runtime worker, so a selection made after boot (`vm-config`,
+> `__RIFTY_VM_ENGINE`) is loaded before the next eval; one attempt a realm there.
+> Switching to an engine the realm never loaded inside one program still throws: a
+> sync call cannot wait for a fetch.
+
 ## Proof contract
 
 - Loader unit: configured URL reaches `wasmLocation` plus owner-fetched

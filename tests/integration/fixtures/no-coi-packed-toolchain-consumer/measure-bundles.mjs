@@ -8,20 +8,27 @@ const root = dirname(fileURLToPath(import.meta.url));
 
 export async function measureClientBundles({ injectLeaks = false } = {}) {
   const rows = [];
-  const compilerInputs = new Map();
-  async function isCompilerInput(input) {
-    if (input.endsWith('/typescript/lib/typescript.js')) return true;
+  const runtimeSources = new Map();
+  /** Whether a packed runtime-js file was built from the source with this path suffix. */
+  async function isBuiltFrom(input, suffix) {
     if (!input.includes('/@riftydev/runtime-js/dist/') || !input.endsWith('.js')) return false;
-    if (!compilerInputs.has(input)) {
+    if (!runtimeSources.has(input)) {
       const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
-      compilerInputs.set(
-        input,
-        map.sources.some((source) =>
-          source.endsWith('/module-loader/generated/typescript-browser.js'),
-        ),
-      );
+      runtimeSources.set(input, map.sources);
     }
-    return compilerInputs.get(input);
+    return runtimeSources.get(input).some((source) => source.endsWith(suffix));
+  }
+  async function isCompilerInput(input) {
+    return (
+      input.endsWith('/typescript/lib/typescript.js') ||
+      (await isBuiltFrom(input, '/module-loader/generated/typescript-browser.js'))
+    );
+  }
+  async function isQuickjsInput(input) {
+    return (
+      /\/node_modules\/(?:quickjs-emscripten-core|@jitl\/quickjs-[^/]+)\//u.test(`/${input}`) ||
+      (await isBuiltFrom(input, '/builtins/vm/membrane.ts'))
+    );
   }
   let leakedCompiler;
   if (injectLeaks) {
@@ -110,19 +117,26 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       }
     }
     const servedPath = (path) => `/${relative(root, resolve(root, path)).replaceAll('\\', '/')}`;
-    const compilerSourceInputs = new Set();
-    for (const input of Object.keys(result.metafile.inputs)) {
-      if (await isCompilerInput(input)) compilerSourceInputs.add(input);
-    }
-    const compiler = Object.entries(result.metafile.outputs)
-      .filter(([, output]) =>
-        Object.entries(output.inputs).some(
-          ([input, info]) => compilerSourceInputs.has(input) && info.bytesInOutput > 0,
-        ),
-      )
-      .map(([path]) => servedPath(path));
+    const outputsHolding = async (isWanted) => {
+      const wanted = new Set();
+      for (const input of Object.keys(result.metafile.inputs)) {
+        if (await isWanted(input)) wanted.add(input);
+      }
+      return Object.entries(result.metafile.outputs)
+        .filter(([, output]) =>
+          Object.entries(output.inputs).some(
+            ([input, info]) => wanted.has(input) && info.bytesInOutput > 0,
+          ),
+        )
+        .map(([path]) => servedPath(path));
+    };
+    const compiler = await outputsHolding(isCompilerInput);
+    const quickjs = await outputsHolding(isQuickjsInput);
     if (['generic', 'toolchain', 'eval'].includes(name) && compiler.length === 0) {
       throw new Error(`${name}: compiler provenance missing from packed source maps`);
+    }
+    if (['generic', 'toolchain'].includes(name) && quickjs.length === 0) {
+      throw new Error(`${name}: QuickJS provenance missing from packed source maps`);
     }
     const compilerLoads = {};
     for (const [operation, stem] of [
@@ -175,6 +189,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       eager: [...eager].map(servedPath),
       compiler,
       compilerLoads,
+      quickjs,
       backendLoad: backendEntry ? servedPath(backendEntry[0]) : null,
     });
     for (const file of result.outputFiles) {

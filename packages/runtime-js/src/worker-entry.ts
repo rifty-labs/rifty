@@ -132,6 +132,25 @@ async function handleEval(req: EvalRequest): Promise<EvalResult> {
   return result;
 }
 
+let vmEngineLoad: Promise<void> | undefined;
+
+/**
+ * The async point before guest code for the engine it selected (ADR-0142): boot joins it, and so
+ * does each eval, for a selection made after boot (`vm-config`, `__RIFTY_VM_ENGINE`). One attempt
+ * a realm: a failure is reported here and thrown by the program's `vm` call; the rest still runs.
+ */
+function selectedVmEngineLoad(): Promise<void> | undefined {
+  if (resolveVmEngineName() !== 'quickjs') return undefined;
+  vmEngineLoad ??= ensureVmEngineReady().then(
+    () => undefined,
+    (err: unknown) => {
+      const reason = err instanceof Error ? err.message : String(err);
+      post({ type: 'stderr', chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n` });
+    },
+  );
+  return vmEngineLoad;
+}
+
 // Async boot (ADR-0072): VFS backend selection (OPFS vs memory) is async, so the
 // loader + REPL bindings are built behind `boot`. The message listener attaches
 // SYNCHRONOUSLY (below) so an early `eval`/`load-fixture` is received and handled
@@ -169,17 +188,7 @@ const boot = (async () => {
   if (backend === 'memory')
     post({ type: 'progress', operation: 'boot', phase: 'storage-admitted' });
 
-  // Preload the QuickJS WASM engine into the boot promise (ADR-0142) so a
-  // SYNCHRONOUS `vm.*` sandbox call in evaled code always finds the engine ready
-  // (`getQuickJsModuleSync`). Eval awaits `boot`, so an early eval calling
-  // `vm.runInNewContext` is safe. On preload failure, log + continue — the
-  // opt-in rewrite engine still works without QuickJS.
-  try {
-    if (resolveVmEngineName() === 'quickjs') await ensureVmEngineReady();
-  } catch (err) {
-    const reason = err instanceof Error ? err.message : String(err);
-    post({ type: 'stderr', chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n` });
-  }
+  await selectedVmEngineLoad();
 
   // Build the loader from the active sync mirror (ADR-0014 + ADR-0037 +
   // ADR-0072): `node:fs` reads `syncMirror()` live and the loader captures the
@@ -234,6 +243,9 @@ self.addEventListener('message', async (event: MessageEvent<RuntimeHostMessage>)
   // `eval`/`load-fixture` need the wired backend + loader. Awaiting `boot` lets
   // an eval posted before readiness run against the wired tree instead of being lost.
   const { loader } = await boot;
+  // Nothing to wait for (rewrite selected) adds no turn.
+  const engineLoad = msg.type === 'eval' ? selectedVmEngineLoad() : undefined;
+  if (engineLoad !== undefined) await engineLoad;
   switch (msg.type) {
     case 'load-fixture': {
       if (isSandboxToolchainResidentTransitionActive()) {

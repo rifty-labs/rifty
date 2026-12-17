@@ -259,6 +259,9 @@ describe('QuickJS browser preload asset authority', () => {
     expect(secondLoader.getQuickJsModuleSync()).toBe(firstModule);
     await expect(secondLoader.ensureVmEngineReady()).resolves.toBe(firstModule);
     expect(h.loadAttempts).toBe(1);
+    // The second copy's vm reaches the first copy's engine: past "not preloaded", to the mock.
+    const vm = await import('./index.ts');
+    expect(() => vm.createContext({})).toThrow(/newContext is not a function/);
   });
 
   it('clears a rejected preload so the same realm can retry', async () => {
@@ -266,6 +269,13 @@ describe('QuickJS browser preload asset authority', () => {
     const loader = await import('./quickjs-loader.ts');
 
     await expect(loader.ensureVmEngineReady()).rejects.toThrow('transient quickjs asset failure');
+    const vm = await import('./index.ts');
+    expect(() => vm.runInNewContext('1')).toThrow(
+      expect.objectContaining({
+        message: 'QuickJS vm engine failed to load: transient quickjs asset failure',
+        cause: expect.objectContaining({ message: 'transient quickjs asset failure' }),
+      }),
+    );
     await expect(loader.ensureVmEngineReady()).resolves.toBe(h.loadedModule);
     expect(h.loadAttempts).toBe(2);
   });

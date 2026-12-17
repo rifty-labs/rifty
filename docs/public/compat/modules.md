@@ -212,8 +212,8 @@ Hand-maintained (the `pnpm compat:generate` data-driven sink isn't wired yet —
 | Tier / SDK selection | Engine | Observable behavior |
 |---|---|---|
 | Generic runtime default | quickjs | Real realm, existing QuickJS limits below |
-| No-COI toolchain default / `vmEngine: 'rewrite'` | rewrite ⚠️ | No WASM preload; direct eval may write host globals, host globals visible, host `instanceof` true |
-| No-COI toolchain `vmEngine: 'quickjs'` | quickjs | WASM loaded at boot; real realm, existing limits below |
+| No-COI toolchain default / `vmEngine: 'rewrite'` | rewrite ⚠️ | No QuickJS code or WASM fetched; direct eval may write host globals, host globals visible, host `instanceof` true |
+| No-COI toolchain `vmEngine: 'quickjs'` | quickjs | Engine code and WASM loaded at boot; a failed load is reported on stderr and thrown by the program's `vm` call; real realm, existing limits below |
 
 SDK selection survives restart; capability report labels the rewrite row
 `degraded`. ADR-0383 changes this tier's default; it does not claim vm security.

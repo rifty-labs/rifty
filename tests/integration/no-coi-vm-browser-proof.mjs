@@ -15,13 +15,15 @@ console.log(JSON.stringify(result));
 `;
 
 export async function provePackedVmSelection(root, report) {
+  proveQuickjsUnselected(report);
   const oracle = JSON.parse(
     execFileSync(process.execPath, ['-e', program], { encoding: 'utf8', timeout: 10_000 }),
   );
   assert.deepEqual(oracle, { realm: false, hostGlobal: 'undefined', evalLeak: false });
   await withClientServer(root, async (browser, base) => {
     const main = report.rows.find((row) => row.name === 'main').entry;
-    const toolchain = report.rows.find((row) => row.name === 'toolchain').entry;
+    const toolchainRow = report.rows.find((row) => row.name === 'toolchain');
+    const toolchain = toolchainRow.entry;
     await proveReadinessJoin(browser, base, toolchain);
     await proveOrdinaryWorkerName(browser, base, report, oracle);
     const failures = [];
@@ -31,8 +33,11 @@ export async function provePackedVmSelection(root, report) {
         try {
           const page = await context.newPage();
           const wasm = [];
+          const code = new Set();
           page.on('request', (request) => {
-            if (new URL(request.url()).pathname === '/quickjs.wasm') wasm.push(request.url());
+            const { pathname } = new URL(request.url());
+            if (pathname === '/quickjs.wasm') wasm.push(request.url());
+            if (toolchainRow.quickjs.includes(pathname)) code.add(pathname);
           });
           await page.goto(base);
           const result = await page.evaluate(
@@ -97,6 +102,11 @@ export async function provePackedVmSelection(root, report) {
             quickjs ? 2 : 0,
             `${transport}/${engine}: WASM requests across boot/restart`,
           );
+          assert.equal(
+            code.size > 0,
+            quickjs,
+            `${transport}/${engine}: QuickJS code requests ${[...code].join(', ')}`,
+          );
           const expected = quickjs ? oracle : { realm: true, hostGlobal: 'number', evalLeak: true };
           assert.deepEqual(
             result.outputs,
@@ -120,8 +130,16 @@ export async function provePackedVmSelection(root, report) {
       }
     }
     const runtimeHost = report.rows.find((row) => row.name === 'runtimeHost').entry;
-    const generic = report.rows.find((row) => row.name === 'generic').entry;
-    for (const engine of ['default', 'quickjs', 'rewrite', 'quickjs-fetch-failure']) {
+    const genericRow = report.rows.find((row) => row.name === 'generic');
+    const generic = genericRow.entry;
+    for (const engine of [
+      'default',
+      'quickjs',
+      'rewrite',
+      'quickjs-fetch-failure',
+      'quickjs-code-failure',
+    ]) {
+      const failure = engine.endsWith('-failure');
       const context = await browser.newContext();
       try {
         const page = await context.newPage();
@@ -131,15 +149,16 @@ export async function provePackedVmSelection(root, report) {
         });
         if (engine === 'quickjs-fetch-failure')
           await page.route(`${base}/quickjs.wasm`, (route) => route.abort());
+        if (engine === 'quickjs-code-failure')
+          for (const path of genericRow.quickjs)
+            await page.route(`${base}${path}`, (route) => route.abort());
         await page.goto(base);
         const observed = await page.evaluate(
-          async ({ runtimeHost, generic, engine, program }) => {
+          async ({ runtimeHost, generic, engine, failure, program }) => {
             const { spawnRuntime } = await import(runtimeHost);
             const runtime = spawnRuntime({
               workerUrl: generic,
-              ...(engine === 'default'
-                ? {}
-                : { vmEngine: engine === 'quickjs-fetch-failure' ? 'quickjs' : engine }),
+              ...(engine === 'default' ? {} : { vmEngine: failure ? 'quickjs' : engine }),
             });
             let output = '';
             const stderr = [];
@@ -161,17 +180,20 @@ export async function provePackedVmSelection(root, report) {
                 });
               });
               const result = await runtime.eval(program);
-              return { result, stderr, output };
+              const without = failure ? await runtime.eval('void 0') : undefined;
+              return { result, without, stderr, output };
             } finally {
               runtime.dispose();
             }
           },
-          { runtimeHost, generic, engine, program },
+          { runtimeHost, generic, engine, failure, program },
         );
         assert.equal(wasm.length, engine === 'rewrite' ? 0 : 1, `generic/${engine}: WASM requests`);
-        if (engine === 'quickjs-fetch-failure') {
+        if (failure) {
           assert.equal(observed.result.ok, false);
+          assert.match(observed.result.error.message, /^QuickJS vm engine failed to load: ./u);
           assert.match(observed.stderr.join(''), /QuickJS.*preload failed/u);
+          assert.equal(observed.without.ok, true, 'a program without vm still runs');
         } else {
           assert.equal(observed.result.ok, true);
           assert.deepEqual(
@@ -187,6 +209,15 @@ export async function provePackedVmSelection(root, report) {
     }
     if (failures.length) throw new AggregateError(failures, 'Packed VM selection failures');
   });
+}
+
+/** QuickJS code is in the boot of a tier that selected it (generic), and of no other. */
+function proveQuickjsUnselected(report) {
+  for (const row of report.rows) {
+    const eager = row.quickjs.filter((path) => row.eager.includes(path));
+    if (row.name === 'generic') assert.notDeepEqual(eager, [], 'generic boots on QuickJS');
+    else assert.deepEqual(eager, [], `${row.name}: QuickJS code in the eager graph`);
+  }
 }
 
 async function proveReadinessJoin(browser, base, entry) {
