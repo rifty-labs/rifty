@@ -16,8 +16,8 @@ first: `FileSystem.mkdir` returns success on codes other than EEXIST/ENOENT
 (EACCES/EDQUOT fall through the catch); `FileSystem.write`/checkout
 `updateIndex` paths log-and-continue on some failures (console.warn at
 isomorphic-git updateIndex). FACADE-authored write swallows sit on the same
-axis in `packages/git/src/git.ts`. These include reset unlink
-`.catch(() => undefined)` and clone-cleanup
+axis (`packages/git/src/git.ts`): `ensureParentDirs` mkdir `.catch(() =>
+undefined)`, restore/reset unlink `.catch(() => undefined)`, clone-cleanup
 `removeTree(...).catch(() => undefined)` — a genuine write failure there
 (EDQUOT/EIO with no prior read failure) vanishes; the inventory must include
 them. Axis: quota-perm-fail → torn-state at the same VFS→isomorphic-git

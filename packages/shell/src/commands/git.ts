@@ -22,8 +22,6 @@ import {
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import {
-  type FsStat,
-  VfsError,
   type VfsMutationIntent,
   asyncVfs,
   guardVfsMutations,
@@ -129,16 +127,11 @@ function short(oid: string): string {
 
 /** Porcelain v1 per-file rows. TODO(backlog: shell/git-status-porcelain-untracked-dir-collapse) — native -unormal collapses untracked dirs. */
 function renderPorcelain(entries: readonly SupportedStatusEntry[]): string {
-  let tracked = '';
-  let untracked = '';
+  let out = '';
   for (const e of entries) {
-    for (const xy of porcelainStatusLines(e.status)) {
-      const line = `${xy} ${e.filepath}\n`;
-      if (xy === '??') untracked += line;
-      else tracked += line;
-    }
+    for (const xy of porcelainStatusLines(e.status)) out += `${xy} ${e.filepath}\n`;
   }
-  return tracked + untracked;
+  return out;
 }
 
 /** Human-readable default `git status` summary (not byte-exact git). */
@@ -189,6 +182,27 @@ function committerFrom(env: Record<string, string>, author: Identity): Identity 
   const date = env.GIT_COMMITTER_DATE;
   const timestamp = date !== undefined && /^\d+$/.test(date) ? Number(date) : author.timestamp;
   return { name, email, timestamp, timezoneOffset: 0 };
+}
+
+// Index membership includes a force-added file before its first commit.
+function isIndexed(e: SupportedStatusEntry): boolean {
+  return e.status[2] !== '0';
+}
+
+async function stageTrackedChanges(g: Git): Promise<void> {
+  await stageStatusEntries(g, (await strictStatus(g)).filter(isIndexed));
+}
+
+async function stageStatusEntries(
+  g: Git,
+  entries: readonly SupportedStatusEntry[],
+  opts: { force?: boolean } = {},
+): Promise<void> {
+  for (const e of entries) {
+    if (e.status === '111') continue;
+    if (e.status[1] === '0') await g.remove(e.filepath);
+    else await g.add(e.filepath, opts);
+  }
 }
 
 /** Parsed `git commit`. `messages` is one entry per `-m` (git joins them as paragraphs). */
@@ -422,9 +436,16 @@ async function doAdd(
     return renderCheckoutError(e, ctx);
   }
 
-  const selection = { force: plan.force, update: plan.update };
-  if ((plan.all || plan.update) && pathspecs.length === 0) {
-    await g.add('.', selection);
+  // `-A`/`--all` with no pathspec → stage every change (incl. untracked,
+  // excl. .gitignore'd). With a pathspec, fall through to pathspec-scoped
+  // status staging below.
+  if (plan.all && pathspecs.length === 0) {
+    await stageStatusEntries(g, await strictStatus(g));
+    return 0;
+  }
+  // `git add -u` (no pathspec) → stage tracked modifications + deletions only.
+  if (plan.update && pathspecs.length === 0) {
+    await stageTrackedChanges(g);
     return 0;
   }
   if (pathspecs.length === 0) {
@@ -434,67 +455,49 @@ async function doAdd(
     return 0;
   }
 
-  // Validate every operand before staging. Git metadata is never a worktree path.
-  const selected = new Map<string, boolean>();
-  const tracked = await g.listFiles();
+  // Explicit pathspecs: ALL-OR-NOTHING (real git validates every pathspec before
+  // touching the index — a single miss stages nothing). A path absent from both
+  // the worktree and the index → `fatal: pathspec … did not match`. An untracked
+  // path matched only by .gitignore → refuse unless `-f` (real git). Ignored
+  // detection is via statusMatrix, which excludes .gitignore'd paths: a worktree
+  // path that is neither tracked NOR surfaced as a status change IS ignored.
+  const [tracked, changed] = await Promise.all([g.listFiles(), strictStatus(g)]);
+  const surfaced = (spec: string): boolean => changed.some((e) => pathspecMatch(e.filepath, spec));
+  const resolved: { spec: string; exists: boolean }[] = [];
   const namespace = commandFileSystem(ctx);
-  const ignored = new Set<string>();
-  for (const [i, spec] of pathspecs.entries()) {
-    const raw = plan.pathspecs[i] ?? spec;
-    const directory = raw.endsWith('/') || raw.endsWith('/.');
-    const metadata = spec.split('/').includes('.git');
-    // An explicit ignored directory still stages its tracked children before warning.
-    let prefix = '.';
-    let warned = false;
-    let exists = false;
-    for (const part of spec.split('/')) {
-      prefix = joinPath(prefix, part);
-      let entry: FsStat;
-      try {
-        entry = namespace.lstatSync(joinPath(root, prefix));
-      } catch (error) {
-        if (error instanceof VfsError && (error.code === 'ENOENT' || error.code === 'ENOTDIR'))
-          break;
-        throw error;
-      }
-      exists = prefix === spec && (!directory || entry.isDirectory);
-      if (entry.isSymbolicLink && !exists) {
-        ctx.stderr.write(`fatal: pathspec '${raw}' is beyond a symbolic link\n`);
-        return 128;
-      }
-      if (
-        !metadata &&
-        !plan.force &&
-        !plan.update &&
-        !warned &&
-        prefix !== '.' &&
-        (entry.isDirectory || exists) &&
-        !tracked.includes(prefix) &&
-        (await g.isIgnored(prefix, entry.isDirectory))
-      ) {
-        ignored.add(prefix);
-        warned = true;
-      }
-    }
-    if (metadata && exists) continue;
-    const isTracked = tracked.some((p) => (!directory || p !== spec) && pathspecMatch(p, spec));
-    if (!exists && !isTracked) {
-      ctx.stderr.write(`fatal: pathspec '${raw}' did not match any files\n`);
+  for (const spec of pathspecs) {
+    // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
+    const exists = present(namespace, normalizePath(joinPath(root, spec)));
+    const isTracked = tracked.some((p) => pathspecMatch(p, spec));
+    if (plan.update && !isTracked) {
+      ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
       return 128;
     }
-    if (!plan.update || isTracked) selected.set(spec, directory && selected.get(spec) !== false);
+    if (!exists && !isTracked) {
+      ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
+      return 128;
+    }
+    if (exists && !isTracked && !plan.force && !surfaced(spec)) {
+      ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
+      ctx.stderr.write(`${spec}\n`);
+      ctx.stderr.write('hint: Use -f if you really want to add them.\n');
+      return 1;
+    }
+    resolved.push({ spec, exists });
   }
-  for (const [spec, directory] of selected) {
-    if (pathspecs.some((parent) => parent !== spec && pathspecMatch(spec, parent))) continue;
-    await g.add(directory ? `${spec}/` : spec, selection);
-  }
-  if (ignored.size) {
-    ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
-    for (const path of [...ignored].sort()) ctx.stderr.write(`${path}\n`);
-    ctx.stderr.write('hint: Use -f if you really want to add them.\n');
-    ctx.stderr.write('hint: Turn this message off by running\n');
-    ctx.stderr.write('hint: "git config advice.addIgnoredFile false"\n');
-    return 1;
+  const toStage = changed.filter((e) => {
+    if (!pathspecs.some((spec) => pathspecMatch(e.filepath, spec))) return false;
+    return !plan.update || isIndexed(e);
+  });
+  await stageStatusEntries(g, toStage, { force: plan.force });
+
+  const stagedPaths = new Set(toStage.map((e) => e.filepath));
+  for (const { spec, exists } of resolved) {
+    if (!exists || plan.update) continue;
+    if (stagedPaths.has(spec) && !plan.force) continue;
+    if (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))) {
+      await g.add(spec, { force: plan.force });
+    }
   }
   return 0;
 }
@@ -508,7 +511,7 @@ async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<nu
   }
 
   // `-a`/`--all`: stage tracked modifications + deletions BEFORE the empty-check.
-  if (plan.all) await g.add('.', { update: true });
+  if (plan.all) await stageTrackedChanges(g);
 
   let message = joinCommitMessages(plan.messages);
   // An explicit empty `-m ''` is git's `Aborting commit due to empty commit
@@ -533,8 +536,8 @@ async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<nu
     }
     // `--amend` with no `-m` reuses the previous commit's message.
     if (message === null) message = prior.message;
-  } else if (!(await g.hasStagedChanges())) {
-    // Only an empty index delta needs worktree refusal diagnostics.
+  } else {
+    // Never fabricate an empty commit — real git refuses (exit 1, summary to stdout).
     const refusal = await commitRefusal(g);
     if (refusal !== null) {
       ctx.stdout.write(`${refusal}\n`);

@@ -462,8 +462,8 @@ const matrices = [
       ['`init` / `remove`', '✅', 'Local index + object writes over the Memory VFS'],
       [
         '`add <pathspec…>` / `add .` / `-A` / `-u` / `-f`',
-        '✅',
-        "ALL-OR-NOTHING (a single unmatched pathspec stages nothing → `fatal: pathspec … did not match`); a gone-but-tracked path stages its deletion; an explicit `.gitignore`-ignored path is refused (`-f` overrides, including ignored children reached via `.`/directory pathspecs); no pathspec → git's `Nothing specified, nothing added.` (exit 0). Unknown flag → `NotImplementedError('git.add.<flag>')` (exit 128), never silently dropped",
+        '⚠️',
+        "An unmatched pathspec prevents staging. Missing tracked files stage as deletions. Use `-f` to include ignored files. Explicit operand diagnostics and replacement writes can differ from Git (backlog `shell/git-add-paths`). No pathspec prints git's `Nothing specified, nothing added.` (exit 0). Unknown flags throw `NotImplementedError('git.add.<flag>')` (exit 128).",
       ],
       [
         '`.gitignore` honored',

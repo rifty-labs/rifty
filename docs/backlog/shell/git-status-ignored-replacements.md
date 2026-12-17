@@ -11,7 +11,7 @@ code: [packages/git/src/status.ts, packages/git/tests/status-skips.test.ts, pack
 ## Context
 
 In a fresh temporary repository with author identity set, compare Git with
-the shell builtin over Memory VFS on `b48da9e2a` and `6bf7b495e`.
+the shell builtin over Memory VFS on #856 and #867.
 
 ```sh
 git init -q
@@ -28,8 +28,7 @@ git status --porcelain
 git ls-files
 ```
 
-Use `g.remove('src/a')` for the index removal. Git reports only `D  src/a`;
-Rifty also reports `?? src/a` with either original or edited bytes.
+Git reports only `D  src/a`. Rifty also reports `?? src/a` with either original or edited bytes.
 Instead of removing from the index and editing, run
 `unlink src/a && rmdir src && printf new > src`. Git reports ` D src/a`
 then `D  src/a`. Rifty also reports `?? src`. In both cases both indexes

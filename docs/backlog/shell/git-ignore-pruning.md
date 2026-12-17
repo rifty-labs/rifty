@@ -26,12 +26,10 @@ git init -q nested && (
 )
 ```
 
-Git shows only `?? .gitignore`, then `A  .gitignore`. On #856, Rifty also
-lists `build/x` at `020`, then `022` after `g.add('.')`. On #867, staging
-keeps it out of the index but `g.status()` still lists it at `020` both
-before and after the add. Git never
-consults rules inside an excluded parent. Moving the root rule to
-`.git/info/exclude` with an empty root `.gitignore` gives the same results.
+Git shows only `?? .gitignore`, then `A  .gitignore`. Rifty also lists
+`build/x` at `020`, then `022` after `g.add('.')`. Git never consults rules
+inside an excluded parent. Moving the root rule to `.git/info/exclude`
+with an empty root `.gitignore` gives the same results.
 
 A separate staging case on both #856 and #867 uses a negation *above*
 the excluded directory. In a fresh repository with no global excludes,

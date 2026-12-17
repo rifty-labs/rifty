@@ -150,22 +150,3 @@ it('an empty gitdir pointer cannot import worktree info/exclude', async () => {
   expect(() => git('status', '--porcelain=v1')).toThrow();
   await expect(g.status()).rejects.toMatchObject({ code: 'EINVAL' });
 });
-
-it('stages CRLF text and a symlink in the same tree as Git through a gitdir pointer', async () => {
-  const { disk, cwd, git, g, write } = await pair();
-  renameSync(join(cwd, '.git'), join(cwd, '../meta'));
-  disk.renameSync('/r/.git', '/meta');
-  write('.git', 'gitdir: ../meta\n');
-  git('config', 'core.autocrlf', 'true');
-  await g.setConfig('core.autocrlf', 'true');
-  write('text', 'first\r\nsecond\r\n');
-  symlinkSync('text', join(cwd, 'link'));
-  disk.symlinkSync('text', '/r/link');
-  git('add', '.');
-  await g.add('.');
-  await g.commit({
-    message: 'stage',
-    author: { name: 'T', email: 't@example.com', timestamp: 1600000000, timezoneOffset: 0 },
-  });
-  expect((await g.log({ depth: 1 }))[0]?.tree).toBe(git('write-tree').trim());
-});

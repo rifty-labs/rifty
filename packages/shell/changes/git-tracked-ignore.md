@@ -1,3 +1,1 @@
-- `git add -u` and `git commit -a` include edits and deletions of force-added files before their first commit. `-u` skips existing untracked operands and rejects missing ones before staging. Explicit adds under an ignored directory stage tracked changes and warn about the directory. A failed permission check stops staging before the index changes.
-- Shell commits recognize staged mode changes without scanning ignored siblings.
-- `git status --porcelain` lists tracked changes before untracked paths.
+- `git add`, `git add -u` and `git commit -a` stage tracked changes under ignored paths, including edits and deletions of files added before their first commit.

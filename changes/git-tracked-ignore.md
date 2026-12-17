@@ -1,1 +1,0 @@
-- The SDK worker graph check recognizes the Git package’s `ignore`, `isomorphic-git/managers` and `isomorphic-git/models` imports. Other subpaths and isolate imports remain subject to resolution checks.
