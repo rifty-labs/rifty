@@ -11,23 +11,23 @@
  *
  * The registry itself is `@riftydev/io/builtin-registry.ts` (ADR-0035).
  */
-import { registerBuiltins } from '@riftydev/io';
+import {
+  type BuiltinFactory,
+  registerBuiltin as addBuiltin,
+  isBuiltinSpecifier as isRegistered,
+  listBuiltins as listRegistered,
+  registerBuiltins,
+} from '@riftydev/io';
 import { baseBuiltins } from './groups/base.ts';
 import { childProcessBuiltins } from './groups/child-process.ts';
 import { wasiBuiltins } from './groups/wasi.ts';
 import { workerThreadsBuiltins } from './groups/worker-threads.ts';
 import { vmModule } from './vm/group.ts';
 
-export {
-  isBuiltinSpecifier,
-  listBuiltins,
-  loadBuiltin,
-  registerBuiltin,
-  type BuiltinFactory,
-} from '@riftydev/io';
+export { loadBuiltin, type BuiltinFactory } from '@riftydev/io';
 export { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 
-/** The public factories call it too: a bundler may drop this module's load, never a call it needs. */
+/** Every public function that needs them calls it too: a bundler may drop this module's load. */
 export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltins([
     baseBuiltins,
@@ -39,3 +39,18 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
 }
 
 ensureRuntimeJsBuiltinsRegistered();
+
+export function registerBuiltin<T>(name: string, factory: BuiltinFactory<T>): void {
+  ensureRuntimeJsBuiltinsRegistered();
+  addBuiltin(name, factory);
+}
+
+export function isBuiltinSpecifier(specifier: string): boolean {
+  ensureRuntimeJsBuiltinsRegistered();
+  return isRegistered(specifier);
+}
+
+export function listBuiltins(): string[] {
+  ensureRuntimeJsBuiltinsRegistered();
+  return listRegistered();
+}

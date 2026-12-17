@@ -881,7 +881,6 @@
     "[unit] › packages/runtime-js/src/module-loader/registry.test.ts": 0.1,
     "[unit] › packages/runtime-js/src/module-loader/require-esm-job.test.ts": 0.5,
     "[unit] › packages/runtime-js/src/module-loader/require-module-switch.test.ts": 0.4,
-    "[unit] › packages/runtime-js/src/module-loader/loader-bundling.test.ts": 0.1,
     "[unit] › packages/runtime-js/src/module-loader/resolver-cache.test.ts": 0.4,
     "[unit] › packages/runtime-js/src/module-loader/resolver-file-url.test.ts": 0.4,
     "[unit] › packages/runtime-js/src/module-loader/resolver-require-esm.test.ts": 0.3,

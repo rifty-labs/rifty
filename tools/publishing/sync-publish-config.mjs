@@ -121,6 +121,8 @@ const SPEC = {
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
       './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
       './internal/runtime-worker': './src/runtime-worker.ts',
+      // What a kernel worker sets up before its program, apart from the module loader `./internal` has.
+      './internal/worker-realm': './src/worker-realm.ts',
       // Over `node-entry.ts`: the published runNodeEntry has every builtin registered.
       './builtins/node-entry': './src/builtins/node-entry-public.ts',
       './ipc/exec-sync-handler': './src/ipc/exec-sync-handler.ts',

@@ -32,17 +32,17 @@
 import { registerBuiltins } from '@riftydev/io';
 import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
-import {
-  installEventLoopKeepalive,
-  installFetchKeepalive,
-  installHostAsyncKeepalive,
-  installNodeRuntime,
-} from '@riftydev/runtime-js/internal';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import {
+  installEventLoopKeepalive,
+  installFetchKeepalive,
+  installHostAsyncKeepalive,
+  installNodeRuntime,
+} from '@riftydev/runtime-js/internal/worker-realm';
 import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
 import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
 

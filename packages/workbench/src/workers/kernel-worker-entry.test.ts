@@ -15,7 +15,7 @@ describe('kernel worker entry bundle wrapper', () => {
     // entry executes installWorkerEntry's worker-realm wiring. Behavioral heir
     // would assert on the BUILT worker chunk (browser-unit/prod lane).
     expect(source).toMatch(
-      /import \{[^}]*\binstallNodeRuntime,[^}]*\} from '@riftydev\/runtime-js\/internal'/,
+      /import \{[^}]*\binstallNodeRuntime,[^}]*\} from '@riftydev\/runtime-js\/internal\/worker-realm'/,
     );
     expect(source).toContain(
       "import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry'",
