@@ -8,7 +8,7 @@ export {
   type VersionManifest,
   type Fetcher,
 } from './registry.ts';
-export { extractTarGz, parseTarEntries } from './unpacker.ts';
+export { extractPackageTarGz, extractTarGz, parseTarEntries } from './unpacker.ts';
 export {
   EDDY_BUNDLE_FORMAT,
   // Fixed member names, exported so eddy's durable store validates the SAME

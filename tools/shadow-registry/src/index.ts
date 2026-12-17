@@ -21,6 +21,8 @@
  */
 import { builtinShadowSubstitutionCatalog } from './internal/codec.ts';
 
+import { ROLLUP_NATIVE_SHIM } from './twins/browser.ts';
+
 export interface OverrideMap {
   /** Map from package name (or `parent>child`) to replacement target. */
   [key: string]: string;
@@ -55,20 +57,6 @@ export const bakedOverrides: OverrideMap = {
   bcrypt: 'bcryptjs@3.0.3',
   ...registryRedirects,
 };
-
-// ONE mode-independent rollup native entry (ADR-0188): always the real WASM
-// parser. `@rollup/wasm-node` is guaranteed resolvable by the `companions`
-// lockstep pin below — the dev empty-Program stub is gone (build needs the real
-// serialized AST buffer; dev is simply more faithful with it).
-const ROLLUP_NATIVE_SHIM = `// rifty: rollup native bindings shim — real WASM parser (shadow registry, install-time)
-const native = require('@rollup/wasm-node/dist/native.js');
-
-exports.parse = native.parse;
-exports.parseAsync = native.parseAsync;
-exports.xxhashBase64Url = native.xxhashBase64Url;
-exports.xxhashBase36 = native.xxhashBase36;
-exports.xxhashBase16 = native.xxhashBase16;
-`;
 
 /**
  * Install-time internals shim (ADR-0188). Applied by `@riftydev/npm-client`

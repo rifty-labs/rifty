@@ -10,7 +10,7 @@ export const DEFAULT_PUBLIC_PROJECT_ROOT = '/home/project';
 export const GUEST_TMP = '/tmp';
 export const GUEST_HOME = '/home/rifty';
 
-export type GuestArea = 'project' | 'tmp' | 'home';
+export type GuestArea = 'project' | 'tmp' | 'home' | 'twin';
 
 export interface GuestMount {
   readonly guest: string;

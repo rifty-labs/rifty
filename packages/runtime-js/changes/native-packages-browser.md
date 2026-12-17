@@ -1,0 +1,1 @@
+- Allow a load-time redirect rule to preserve an existing installer shim by exact source.

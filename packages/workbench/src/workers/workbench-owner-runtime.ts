@@ -56,6 +56,7 @@ import {
 } from './playground-project-authority.ts';
 import { createOwnerPlaygroundSessionTools } from './playground-session-tools-owner.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
+import { createTwinDelivery } from './twin-delivery.ts';
 import { createWorkbenchOwnerChildVfsMutationGuard } from './workbench-owner-child-vfs.ts';
 import {
   type WorkbenchOwnerProjectRuntime,
@@ -437,6 +438,19 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
+  const deliverTwin =
+    acquisition.mode === 'registry' && acquisition.registryOrigin
+      ? createTwinDelivery({
+          fs: authority,
+          flush: async () => assertCleanDurability(await authority.flush()),
+          base: acquisition.registryUrl,
+          origin: acquisition.registryOrigin,
+        })
+      : undefined;
+  getKernelDispatcher().register('twin.ensure', (request) => {
+    if (!deliverTwin) throw Error('no connected HTTP registry');
+    return deliverTwin(requireActiveProjectRoot(), request);
+  });
   installInheritedNodeSpawn(getKernelDispatcher(), (root) =>
     packageState.reserveChildAdmission(root),
   );

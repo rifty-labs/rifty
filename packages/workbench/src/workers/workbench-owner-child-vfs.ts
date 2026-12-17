@@ -1,4 +1,9 @@
-import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
+import {
+  VfsError,
+  type VfsMutationGuard,
+  type VfsMutationIntent,
+  normalizePath,
+} from '@riftydev/vfs';
 import { guestPrivateRoot } from './guest-layout.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
@@ -11,7 +16,18 @@ const within = (root: string, path: string): boolean =>
  * owner authority, never published as project files).
  */
 function projectIntent(privateRoot: string, intent: VfsMutationIntent): VfsMutationIntent | null {
-  if ('path' in intent) return within(privateRoot, intent.path) ? null : intent;
+  const cache = normalizePath(`${privateRoot}/twins`);
+  const check = (raw: string, destructive: boolean) => {
+    const path = normalizePath(raw);
+    if (within(cache, path) || (destructive && within(path, cache)))
+      throw new VfsError('EROFS', '/.rifty/twins');
+  };
+  if ('path' in intent) {
+    check(intent.path, intent.kind === 'rm' || intent.kind === 'replace');
+    return within(privateRoot, intent.path) ? null : intent;
+  }
+  check(intent.targetPath, true);
+  if (intent.kind === 'rename') check(intent.sourcePath, true);
   if (within(privateRoot, intent.targetPath)) return null;
   return intent.kind === 'copy' && within(privateRoot, intent.sourcePath)
     ? { kind: 'write', path: intent.targetPath }

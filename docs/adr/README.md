@@ -278,6 +278,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0432 | Report excluded storage layouts through existing health and startup diagnostics |
 | 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
 | 0602 | Admit Workbench child processes without install stamp |
+| 0614 | Deliver verified load-time twins through the Workbench owner |
 
 ### toolchain-build
 

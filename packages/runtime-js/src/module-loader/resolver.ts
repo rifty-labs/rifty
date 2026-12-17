@@ -906,7 +906,7 @@ function readResolved(
   ) {
     owner = findPackageScope(vfs, pkgCache, owner.dir);
   }
-  const target = redirected ? undefined : twinHook?.redirect(filePath, owner);
+  const target = redirected ? undefined : twinHook?.redirect(filePath, owner, bytes);
   if (target !== undefined) return readResolved(vfs, pkgCache, target, twinHook, true);
   // CJS keeps a BOM (so `\uFEFF#!` is a SyntaxError). JSON and ESM strip it.
   const kept = utf8KeepingBom.decode(bytes);

@@ -1,0 +1,1 @@
+- Expose mode-preserving package extraction with an optional cap on expanded bytes.
