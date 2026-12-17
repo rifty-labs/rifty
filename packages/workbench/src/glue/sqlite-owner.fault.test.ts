@@ -1,15 +1,18 @@
+import { getEventListeners } from 'node:events';
 import { SyncRpcDispatcher, createSabRing } from '@riftydev/kernel';
 import type { VfsMutationGuard } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it } from 'vitest';
+import { createGuestLayout } from '../workers/guest-layout.ts';
+import { ProjectTerminalFsSync } from '../workers/project-terminal-namespace.ts';
 import { installSqliteOwner, installSqliteRelay, sqliteControl } from './sqlite-owner.ts';
 
-function connect(dispatcher: SyncRpcDispatcher) {
+function connect(dispatcher: SyncRpcDispatcher, canResume = () => true) {
   const { ring } = createSabRing();
-  const caller = dispatcher.attach(ring, { callerPid: 7 });
+  const caller = dispatcher.attach(ring, { callerPid: 7, canResume });
   const call = (method: string, payload: unknown) =>
     dispatcher.dispatch({ method, payload }, caller);
-  return { control: sqliteControl(call), call, kill: () => dispatcher.detach(ring) };
+  return { caller, control: sqliteControl(call), call, kill: () => dispatcher.detach(ring) };
 }
 
 function setup(guard?: VfsMutationGuard) {
@@ -70,15 +73,15 @@ it('never truncates a racing creator and fences an open awaiting its mutation gu
   const { owner, fs } = setup(guard);
   const a = connect(owner);
   const b = connect(owner);
-  const first = a.control(open);
-  const second = b.control(open);
+  const first = a.call('sqlite.file', open);
+  const second = b.call('sqlite.file', open);
   pending.shift()?.();
   await first;
   fs.writeFileRangeSync(path, new Uint8Array([1, 2, 3]), 0);
   pending.shift()?.();
   expect(await second).not.toBe(await first);
   expect([...fs.readFileBytesSync(path)]).toEqual([1, 2, 3]);
-  const late = a.control({ ...open, path: '/late' });
+  const late = a.call('sqlite.file', { ...open, path: '/late' });
   a.kill();
   pending.shift()?.();
   await expect(late).rejects.toThrow();
@@ -102,5 +105,102 @@ it('refuses missing, exclusive, stale and closed files and resizes only the open
   a.control({ op: 'close', path, id });
   expect(() => a.control({ op: 'lock', path, id, level: 1 })).toThrow();
   expect([...fs.readFileBytesSync(path)]).toEqual([9]);
+  a.kill();
+});
+
+it('keeps EXCLUSIVE on the renamed inode and lets a replacement lock independently', () => {
+  const { owner, fs } = setup();
+  const a = connect(owner);
+  const b = connect(owner);
+  const id = a.control(open);
+  expect(a.control({ op: 'lock', path, id, level: 1 })).toBe(0);
+  expect(a.control({ op: 'lock', path, id, level: 4 })).toBe(0);
+  fs.renameSync(path, '/moved');
+  const moved = { path: '/moved', id: b.control({ ...open, path: '/moved' }) };
+  const fresh = { path, id: b.control(open) };
+  expect(b.control({ op: 'reserved', ...moved })).toBe(1);
+  expect(b.control({ op: 'lock', ...moved, level: 1 })).toBe(5);
+  expect(b.control({ op: 'reserved', ...fresh })).toBe(0);
+  expect(b.control({ op: 'lock', ...fresh, level: 1 })).toBe(0);
+  expect(b.control({ op: 'lock', ...fresh, level: 4 })).toBe(0);
+  a.kill();
+  expect(b.control({ op: 'lock', ...moved, level: 1 })).toBe(0);
+  expect(b.control({ op: 'lock', ...moved, level: 4 })).toBe(0);
+  b.kill();
+});
+
+it('closes nested handles while the parent waits for descendants after an accepted kill', () => {
+  const { owner } = setup();
+  let live = true;
+  const parent = connect(owner, () => live);
+  const relay = new SyncRpcDispatcher();
+  installSqliteRelay(relay, parent.call);
+  const child = connect(relay);
+  const peer = connect(owner);
+  const id = child.control(open);
+  const other = peer.control(open);
+  const read = { op: 'lock', path, id: other, level: 1 } as const;
+  expect(child.control({ op: 'lock', path, id, level: 1 })).toBe(0);
+  expect(child.control({ op: 'lock', path, id, level: 4 })).toBe(0);
+  expect(peer.control(read)).toBe(5);
+  live = false;
+  expect(() => parent.control(open)).toThrow('SQLite caller has exited');
+  child.kill();
+  expect(peer.control(read)).toBe(0);
+  owner.detachAll();
+});
+
+it('maps nested dev-server handles through the same project and private mounts as fs', () => {
+  const { owner, fs } = setup();
+  const server = connect(owner);
+  const relay = new SyncRpcDispatcher();
+  const layout = createGuestLayout('/home/project', '/workspace/tree');
+  const guest = new ProjectTerminalFsSync(fs, layout);
+  fs.mkdirSync(layout.projectRoot, { recursive: true });
+  installSqliteRelay(relay, server.call, layout);
+  const child = connect(relay);
+  const peer = connect(owner);
+  for (const [guestPath, ownerPath] of [
+    ['/home/project/app.db', '/workspace/tree/app.db'],
+    ['/tmp/app.db', '/workspace/guest/tmp/app.db'],
+  ] as const) {
+    guest.writeFileSync(guestPath, new Uint8Array([1]));
+    const id = child.control({ ...open, path: guestPath, create: false });
+    expect(child.control({ op: 'lock', path: guestPath, id, level: 1 })).toBe(0);
+    expect(child.control({ op: 'lock', path: guestPath, id, level: 2 })).toBe(0);
+    const other = peer.control({ ...open, path: ownerPath, create: false });
+    expect(peer.control({ op: 'reserved', path: ownerPath, id: other })).toBe(1);
+  }
+  expect(() => child.control(open)).toThrow();
+  child.kill();
+  for (const ownerPath of ['/workspace/tree/app.db', '/workspace/guest/tmp/app.db']) {
+    const id = peer.control({ ...open, path: ownerPath, create: false });
+    expect(peer.control({ op: 'reserved', path: ownerPath, id })).toBe(0);
+  }
+  owner.detachAll();
+});
+
+it('a quota failure after create publishes no handle, and denied resizes leave bytes intact', async () => {
+  const quota = new DOMException('quota', 'QuotaExceededError');
+  let applied = false;
+  const { owner, fs } = setup(async (_, apply) => {
+    if (!applied) {
+      await apply();
+      applied = true;
+    }
+    throw quota;
+  });
+  const a = connect(owner);
+  const signal = a.caller.detached!;
+  const before = getEventListeners(signal, 'abort').length;
+  await expect(a.call('sqlite.file', open)).rejects.toBe(quota);
+  expect(fs.existsSync(path)).toBe(true);
+  expect(getEventListeners(signal, 'abort')).toHaveLength(before);
+  fs.writeFileSync(path, new Uint8Array([1, 2]));
+  const id = a.control(open);
+  for (const size of [0, 4]) {
+    await expect(a.control({ op: 'truncate', path, id, size })).rejects.toBe(quota);
+    expect([...fs.readFileBytesSync(path)]).toEqual([1, 2]);
+  }
   a.kill();
 });
