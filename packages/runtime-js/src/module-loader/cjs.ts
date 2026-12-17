@@ -91,8 +91,9 @@ export interface CjsLoaderDeps {
   readonly defaultJsExtension: CjsExtensionHook;
   /** Loader-owned `.json` identity; only untouched default hooks reuse the just-read source. */
   readonly defaultJsonExtension?: CjsExtensionHook;
-  /** Runs `fn` with `resolved` staged for an untouched default `.js`/`.json` extension hook. */
-  withPendingResolved?<T>(resolved: ResolvedModule, fn: () => T): T;
+  /** Imperatively stages `resolved` for an untouched default `.js`/`.json` hook (zero extra stack frames). */
+  stagePendingResolved?(resolved: ResolvedModule): ResolvedModule | undefined;
+  restorePendingResolved?(previous: ResolvedModule | undefined): void;
   /** Create a require bound to `fromFile`, including the shared extensions table. */
   makeRequire(fromFile: string, parent?: CjsModule): CjsRequire;
   /**
@@ -1880,11 +1881,7 @@ function attachCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
 
 export const CJS_CACHE_MISS = Symbol('cjsCacheMiss');
 
-/**
- * Node `Module._load` cache lookup: checks `require.cache` (`cjsCache`) own properties first so a
- * guest's synthetic entry wins and a deleted entry triggers a fresh load. Shared by `executeCjs`
- * and `loader.ts` so cached `require()` hits skip re-reading source bytes from VFS.
- */
+/** Node `Module._load` `require.cache` own-property lookup shared by `executeCjs` and `loader.ts`. */
 export function tryLoadCachedCjs(
   id: string,
   registry: ModuleRegistry,
@@ -2004,14 +2001,15 @@ export function executeCjs(
 
     const hook = selection.hook;
     assertCjsExtensionHook(hook, selection.key);
-    const invoke = () => reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
-    if (
-      deps.withPendingResolved !== undefined &&
-      (hook === deps.defaultJsExtension || hook === deps.defaultJsonExtension)
-    ) {
-      deps.withPendingResolved(resolved, invoke);
-    } else {
-      invoke();
+    const stage =
+      hook === deps.defaultJsExtension || hook === deps.defaultJsonExtension
+        ? deps.stagePendingResolved
+        : undefined;
+    const prevPending = stage ? stage(resolved) : undefined;
+    try {
+      reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
+    } finally {
+      if (stage) deps.restorePendingResolved?.(prevPending);
     }
   } catch (error) {
     if (cache?.[resolved.id] === record) delete cache[resolved.id];

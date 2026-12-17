@@ -8,14 +8,16 @@ export interface DefaultCjsExtensions {
   readonly extensions: CjsExtensions;
   readonly defaultJsExtension: CjsExtensionHook;
   readonly defaultJsonExtension: CjsExtensionHook;
-  withPendingResolved<T>(resolved: ResolvedModule, fn: () => T): T;
+  /** Imperative push/pop (not a wrapper callback) so CJS `require` adds zero JS stack frames. */
+  stagePendingResolved(resolved: ResolvedModule): ResolvedModule | undefined;
+  restorePendingResolved(previous: ResolvedModule | undefined): void;
 }
 
 /**
  * Creates Node's mutable `require.extensions` table (`.js`, `.json`, `.node`)
- * together with a scoped one-slot handoff so an untouched default `.js`/`.json`
- * hook reuses the `ResolvedModule` already read for the current `executeCjs`
- * call instead of reading the file a second time from VFS.
+ * together with an imperative one-slot handoff so an untouched default
+ * `.js`/`.json` hook reuses the `ResolvedModule` already read for the current
+ * `executeCjs` call without re-reading VFS or adding a call frame.
  */
 export function createDefaultCjsExtensions(
   readResolvedById: (filename: string) => ResolvedModule,
@@ -33,14 +35,14 @@ export function createDefaultCjsExtensions(
     return readResolvedById(filename);
   };
 
-  const withPendingResolved = <T>(resolved: ResolvedModule, fn: () => T): T => {
+  const stagePendingResolved = (resolved: ResolvedModule): ResolvedModule | undefined => {
     const prev = pendingResolved;
     pendingResolved = resolved;
-    try {
-      return fn();
-    } finally {
-      pendingResolved = prev;
-    }
+    return prev;
+  };
+
+  const restorePendingResolved = (previous: ResolvedModule | undefined): void => {
+    pendingResolved = previous;
   };
 
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
@@ -75,6 +77,7 @@ export function createDefaultCjsExtensions(
     extensions,
     defaultJsExtension,
     defaultJsonExtension,
-    withPendingResolved,
+    stagePendingResolved,
+    restorePendingResolved,
   };
 }

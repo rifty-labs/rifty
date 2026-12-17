@@ -455,7 +455,8 @@ function createModuleLoaderCore(
     extensions: cjsExtensions,
     defaultJsExtension,
     defaultJsonExtension,
-    withPendingResolved,
+    stagePendingResolved,
+    restorePendingResolved,
   } = createDefaultCjsExtensions(
     (filename) => readResolvedById(filename),
     (resolved) => requireEsm(resolved, { ...deps }),
@@ -510,7 +511,8 @@ function createModuleLoaderCore(
     extensions: cjsExtensions,
     defaultJsExtension,
     defaultJsonExtension,
-    withPendingResolved,
+    stagePendingResolved,
+    restorePendingResolved,
     makeRequire,
     cjsCache,
     workspace,
@@ -607,20 +609,19 @@ function createModuleLoaderCore(
     return resolver.resolve(id, { fromFile: id, esm });
   }
 
-  function requireSync(specifier: string, from: string, parent?: CjsModule): unknown {
-    const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
-    if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
-    if (opts.twinSubstitution === undefined && pendingMain?.id !== target.path) {
-      const cacheRegistry = customJsRegistry.has(target.path) ? customJsRegistry : registry;
-      const cached = tryLoadCachedCjs(target.path, cacheRegistry, cjsCache, parent);
-      if (cached !== CJS_CACHE_MISS) return cached;
-    }
-    return deps.loadSync(resolver.readResolved(target.path), parent);
-  }
-
   function makeRequire(from: string, parent?: CjsModule): CjsRequire {
-    const req = ((specifier: string): unknown =>
-      requireSync(specifier, from, parent)) as CjsRequire;
+    // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
+    // stackTraceLimit retains the caller frame on uncaught errors in required modules.
+    const req = ((specifier: string): unknown => {
+      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+      if (opts.twinSubstitution === undefined && pendingMain?.id !== target.path) {
+        const cacheRegistry = customJsRegistry.has(target.path) ? customJsRegistry : registry;
+        const cached = tryLoadCachedCjs(target.path, cacheRegistry, cjsCache, parent);
+        if (cached !== CJS_CACHE_MISS) return cached;
+      }
+      return deps.loadSync(resolver.readResolved(target.path), parent);
+    }) as CjsRequire;
     req.resolve = (specifier: string): string =>
       resolver.resolve(specifier, { fromFile: from, esm: false }).id;
     req.cache = cjsCache;
@@ -635,7 +636,14 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      return requireSync(specifier, from);
+      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+      if (opts.twinSubstitution === undefined && pendingMain?.id !== target.path) {
+        const cacheRegistry = customJsRegistry.has(target.path) ? customJsRegistry : registry;
+        const cached = tryLoadCachedCjs(target.path, cacheRegistry, cjsCache);
+        if (cached !== CJS_CACHE_MISS) return cached;
+      }
+      return deps.loadSync(resolver.readResolved(target.path));
     },
     async import(specifier, from = cwd) {
       importStarted();
