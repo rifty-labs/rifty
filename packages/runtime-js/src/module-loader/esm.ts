@@ -129,12 +129,8 @@ function topGuardScope(ctx: EsmFunctionGuardCtx): GuardScope {
 type GuardScopeField = keyof GuardScope;
 
 function addGuardScopeEntry(scope: GuardScope, field: GuardScopeField, name: string): void {
-  const existing = scope[field];
-  if (existing !== undefined) {
-    existing.add(name);
-    return;
-  }
-  scope[field] = new Set([name]);
+  scope[field] ??= new Set<string>();
+  scope[field].add(name);
 }
 
 function addGuardBinding(scope: GuardScope, name: string | undefined): void {
@@ -772,13 +768,12 @@ function updateGuardAliasesFromPatternValue(
   collectGuardPatternBindingNames(pattern, targetNames);
   if (targetNames.size === 0) return;
 
-  const aliasNames = new Set<string>();
   const apply = (
     collect: (p: unknown, v: unknown, c: EsmFunctionGuardCtx, out: Set<string>) => void,
     mark: (c: EsmFunctionGuardCtx, n: string) => void,
     unmark: (c: EsmFunctionGuardCtx, n: string) => void,
   ) => {
-    aliasNames.clear();
+    const aliasNames = new Set<string>();
     collect(pattern, value, ctx, aliasNames);
     for (const name of targetNames) {
       if (aliasNames.has(name)) mark(ctx, name);

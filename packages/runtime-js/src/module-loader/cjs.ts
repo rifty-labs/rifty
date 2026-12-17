@@ -308,12 +308,8 @@ function popScope(ctx: FunctionRewriteCtx): void {
 type ScopeField = keyof Scope;
 
 function addScopeEntry(scope: Scope, field: ScopeField, name: string): void {
-  const existing = scope[field];
-  if (existing !== undefined) {
-    existing.add(name);
-    return;
-  }
-  scope[field] = new Set([name]);
+  scope[field] ??= new Set<string>();
+  scope[field].add(name);
 }
 
 function addBinding(scope: Scope, name: string | undefined): void {
@@ -1008,13 +1004,12 @@ function updateAliasesFromPatternValue(
   collectPatternBindingNames(pattern, targetNames);
   if (targetNames.size === 0) return;
 
-  const aliasNames = new Set<string>();
   const apply = (
     collect: (p: unknown, v: unknown, c: FunctionRewriteCtx, out: Set<string>) => void,
     mark: (c: FunctionRewriteCtx, n: string) => void,
     unmark: (c: FunctionRewriteCtx, n: string) => void,
   ) => {
-    aliasNames.clear();
+    const aliasNames = new Set<string>();
     collect(pattern, value, ctx, aliasNames);
     for (const name of targetNames) {
       if (aliasNames.has(name)) mark(ctx, name);

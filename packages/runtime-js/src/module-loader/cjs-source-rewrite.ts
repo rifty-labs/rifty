@@ -1,3 +1,11 @@
+import { primordials } from '@riftydev/io';
+
+const { ArrayPrototypeSort, ObjectKeys, StringPrototypeSlice, StringPrototypeStartsWith } =
+  primordials;
+const create = Object.create;
+const indexOf: (text: string, search: string, from: number) => number =
+  Function.prototype.call.bind(String.prototype.indexOf);
+
 export interface Edit {
   readonly start: number;
   readonly end: number;
@@ -18,16 +26,13 @@ function decodedNames(source: string): string {
   });
 }
 
-const DIGIT_ZERO = 48;
-const DIGIT_NINE = 57;
+function isDigit(char: string | undefined): boolean {
+  return char !== undefined && char >= '0' && char <= '9';
+}
 
 function digitTailStart(text: string): number {
   let i = text.length;
-  while (i > 0) {
-    const code = text.charCodeAt(i - 1);
-    if (code < DIGIT_ZERO || code > DIGIT_NINE) break;
-    i--;
-  }
+  while (i > 0 && isDigit(text[i - 1])) i--;
   return i;
 }
 
@@ -41,7 +46,8 @@ function hasDigitTailWithPrefix(sortedTails: readonly string[], digits: string):
     else hi = mid;
   }
   if (lo >= sortedTails.length) return false;
-  return sortedTails[lo]?.startsWith(digits) === true;
+  const tail = sortedTails[lo];
+  return tail !== undefined && StringPrototypeStartsWith(tail, digits);
 }
 
 /**
@@ -52,26 +58,22 @@ function hasDigitTailWithPrefix(sortedTails: readonly string[], digits: string):
 export function createSourceHelperNames(sourceText: string): SourceHelperNames {
   const source = decodedNames(sourceText);
   const used = new Set<string>();
-  const prefixDigitTails = new Map<string, readonly string[]>();
+  const prefixDigitTails: Record<string, readonly string[]> = create(null);
 
   function digitTailsFor(prefix: string): readonly string[] {
-    const cached = prefixDigitTails.get(prefix);
+    const cached = prefixDigitTails[prefix];
     if (cached !== undefined) return cached;
-    const seen = new Set<string>();
-    let at = source.indexOf(prefix);
+    const seen: Record<string, true> = create(null);
+    let at = indexOf(source, prefix, 0);
     while (at !== -1) {
       const start = at + prefix.length;
       let end = start;
-      while (end < source.length) {
-        const code = source.charCodeAt(end);
-        if (code < DIGIT_ZERO || code > DIGIT_NINE) break;
-        end++;
-      }
-      if (end > start) seen.add(source.slice(start, end));
-      at = source.indexOf(prefix, at + 1);
+      while (end < source.length && isDigit(source[end])) end++;
+      if (end > start) seen[StringPrototypeSlice(source, start, end)] = true;
+      at = indexOf(source, prefix, at + 1);
     }
-    const tails = [...seen].sort();
-    prefixDigitTails.set(prefix, tails);
+    const tails = ArrayPrototypeSort(ObjectKeys(seen));
+    prefixDigitTails[prefix] = tails;
     return tails;
   }
 
@@ -79,8 +81,8 @@ export function createSourceHelperNames(sourceText: string): SourceHelperNames {
     unique(base: string): string {
       const split = digitTailStart(base);
       if (split > 0 && split < base.length) {
-        const prefix = base.slice(0, split);
-        const baseDigits = base.slice(split);
+        const prefix = StringPrototypeSlice(base, 0, split);
+        const baseDigits = StringPrototypeSlice(base, split);
         const tails = digitTailsFor(prefix);
         let digits = baseDigits;
         let candidate = base;

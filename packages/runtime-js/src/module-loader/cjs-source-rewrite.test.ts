@@ -1,6 +1,6 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
-import { cjsHelperNames } from './cjs-source-rewrite.ts';
+import { cjsHelperNames, createSourceHelperNames } from './cjs-source-rewrite.ts';
 import { transformEsm } from './esm-ast.ts';
 import { createModuleLoader } from './loader.ts';
 
@@ -108,6 +108,35 @@ describe('module-loader helper name Unicode escape decoding', () => {
 
     const cjs = countUnicodeEscapeDecodes(() => cjsHelperNames('module.exports = 1;', false));
     expect(cjs.decodes).toBe(0);
+  });
+
+  it('keeps digit-tail lookup independent of guest collection and string methods', () => {
+    const fail = () => {
+      throw new Error('guest intrinsic');
+    };
+    const methods = [
+      [Map.prototype, 'get'],
+      [Map.prototype, 'set'],
+      [Set.prototype, Symbol.iterator],
+      [Array.prototype, 'sort'],
+      [String.prototype, 'indexOf'],
+      [String.prototype, 'charCodeAt'],
+      [String.prototype, 'slice'],
+      [String.prototype, 'startsWith'],
+    ] as const;
+    for (const [proto, key] of methods) {
+      const original = Reflect.get(proto, key);
+      let picked: string;
+      try {
+        Reflect.set(proto, key, fail);
+        const names = createSourceHelperNames('aaa9 aaa01 aa02 aa01');
+        names.unique('aa0');
+        picked = names.unique('aa0');
+      } finally {
+        Reflect.set(proto, key, original);
+      }
+      expect(picked, String(key)).toBe('aa04');
+    }
   });
 
   it('indexes numbered helper prefixes instead of scanning the full source per import and handles adversarial names', () => {

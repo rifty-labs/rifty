@@ -129,11 +129,21 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     expect(() => check('const e = eval; export const a = () => e("Function");')).toThrow(
       /esm-dynamic-function-scope/,
     );
-    // Shadowed eval via parameter or hoisted var inside an inner block stays allowed.
-    expect(check('export function f(eval) { return eval("Function"); }')).toEqual([]);
-    expect(
-      check('export function f(c) { if (c) { var eval = (s) => s; } return eval("Function"); }'),
-    ).toEqual([]);
+    // A second, unshadowed call proves the module was parsed and walked.
+    for (const binding of [
+      'if (c) { var Reflect; }',
+      'switch (c) { case 1: var Reflect; }',
+      'try {} catch { var Reflect; }',
+    ]) {
+      const source = `export function f(c) { Reflect.apply(Function, null, []); ${binding} } Function("x");`;
+      expect(check(source)).toEqual([
+        {
+          start: source.lastIndexOf('Function'),
+          end: source.lastIndexOf('Function') + 8,
+          text: '$r000000',
+        },
+      ]);
+    }
     // Exported Function declaration/var shadows global Function at module scope (no rewrite, no throw).
     expect(check('export var Function = (s) => s; export const r = new Function("x");')).toEqual(
       [],
@@ -160,6 +170,64 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       expect(edits, expr).toHaveLength(1);
       expect(edits[0]?.text, expr).toBe('$r000000');
     }
+  });
+
+  it('checks shadowed eval in non-strict CJS, where eval bindings are legal', () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/param.cjs': 'module.exports = (function(eval) { return eval("Function"); })(s => s);',
+      '/work/var.cjs': 'if (true) { var eval = s => s; } module.exports = eval("Function");',
+    });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    for (const file of ['param', 'var']) {
+      expect(loader.require(`/work/${file}.cjs`, '/work/entry.cjs')).toBe('Function');
+    }
+  });
+
+  it('keeps destructured aliases separate when a guest replaces Set.clear', () => {
+    const source =
+      'const [g] = [globalThis]; function f() { if (typeof g === "function") return g("Function"); }';
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/work/aliases.cjs': source });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    const clear = Set.prototype.clear;
+    try {
+      Set.prototype.clear = () => {};
+      assertNoEsmFunctionRoutingCeiling(source, '/work/aliases.mjs', '__key', '$r000000');
+      loader.require('/work/aliases.cjs', '/work/entry.cjs');
+    } finally {
+      Set.prototype.clear = clear;
+    }
+  });
+
+  it('does not read an inherited name on a bound call when checking Reflect', () => {
+    const proto = Object.prototype as Record<string, unknown>;
+    Object.defineProperty(proto, 'name', {
+      configurable: true,
+      get() {
+        throw new Error('inherited name');
+      },
+      set(value: unknown) {
+        Object.defineProperty(this, 'name', {
+          value,
+          configurable: true,
+          writable: true,
+          enumerable: true,
+        });
+      },
+    });
+    let edits: ReturnType<typeof assertNoEsmFunctionRoutingCeiling>;
+    try {
+      edits = assertNoEsmFunctionRoutingCeiling(
+        'Function.bind(null).call(null, "return 1"); Function.bind(null).apply(null, []);',
+        '/work/bound.mjs',
+        '__key',
+        '$r000000',
+      );
+    } finally {
+      Reflect.deleteProperty(proto, 'name');
+    }
+    expect(edits).toHaveLength(2);
   });
 
   it('keeps CJS Function-routing guard walk counts scale-invariant across empty blocks', () => {

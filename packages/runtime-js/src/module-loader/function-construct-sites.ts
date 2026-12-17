@@ -94,11 +94,9 @@ export function routeFunctionConstructSites(
   if (!mayMatchRoutedForm(node)) return;
   if (isShadowed('Function')) return;
   const callee = node.type === 'CallExpression' ? (node.callee as SiteNode | undefined) : undefined;
+  const object = callee?.type === 'MemberExpression' ? (callee.object as SiteNode) : undefined;
   const reflectShadowed =
-    callee?.type === 'MemberExpression' &&
-    (callee.object as SiteNode | undefined)?.name === 'Reflect'
-      ? isShadowed('Reflect')
-      : false;
+    object?.type === 'Identifier' && object.name === 'Reflect' && isShadowed('Reflect');
   for (const [, match] of ROUTED_FORMS) {
     const site = match(node, reflectShadowed) as SiteNode | undefined;
     if (site === undefined) continue;
