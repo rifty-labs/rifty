@@ -182,10 +182,15 @@ Worker. Service-worker registration, guest execution and snapshot/install work
 have separate lifetimes. Startup configuration is captured before effects;
 restart retains it.
 
-The Worker fetches the installer and the project command's code when first used. If
-such a file fails to load, that install rejects, or that command settles as `failed`,
-with the browser's reason and before its first write; other work goes on. Chromium
-keeps the failure for the life of the Worker, so retry after
+The Worker fetches the installer and the project command's code when first used. A
+file that fails to load stops the call before it writes, with the browser's reason:
+
+- an installer file: `toolchain.install` rejects; `npm install` in a project command
+  exits 1 with the reason on stderr. `open`, `runBin` and `startBin` read the saved
+  lockfile through one of these files and can reject too.
+- the project command's code: every `project.run` settles as `failed`.
+
+Chromium keeps the failure for the life of the Worker, so retry after
 `await sandbox.restart({ preview: { src: '' } })` (or your preview iframe). In memory
 storage, a sandbox that has not finished an install, open or command restarts empty:
 write its files again in `beforeStart`.
