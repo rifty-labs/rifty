@@ -209,14 +209,7 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
       command: 'cp -r d/lf f d/',
       exit: 1,
       stderr: "cp: 'd/lf' and 'd/lf' are the same file\n",
-      intents: [
-        {
-          kind: 'copy',
-          preserveLinks: true,
-          sourcePath: `${OWNER_ROOT}/f`,
-          targetPath: `${OWNER_ROOT}/d/f`,
-        },
-      ],
+      intents: [{ kind: 'copy', sourcePath: `${OWNER_ROOT}/f`, targetPath: `${OWNER_ROOT}/d/f` }],
     },
     {
       command: 'cp d/a f d/',
@@ -246,14 +239,7 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
       command: 'cp -r l l2',
       exit: 0,
       stderr: '',
-      intents: [
-        {
-          kind: 'copy',
-          preserveLinks: true,
-          sourcePath: `${OWNER_ROOT}/l`,
-          targetPath: `${OWNER_ROOT}/l2`,
-        },
-      ],
+      intents: [{ kind: 'copy', sourcePath: `${OWNER_ROOT}/l`, targetPath: `${OWNER_ROOT}/l2` }],
     },
   ];
 
@@ -297,7 +283,6 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
         expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/sub/g`))).toBe('G');
         const intents: VfsMutationIntent[] = ['f', 'sub'].map((name) => ({
           kind: 'copy',
-          preserveLinks: true,
           sourcePath: `${OWNER_ROOT}/src/${name}`,
           targetPath: `${OWNER_ROOT}/${name}`,
         }));
@@ -362,18 +347,8 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
       expect(got.exitCode).toBe(0);
       expect(dec.decode(fs.readFileBytesSync(`${OWNER_ROOT}/a/x`))).toBe('B');
       expect(ownerIntents).toEqual([
-        {
-          kind: 'copy',
-          preserveLinks: true,
-          sourcePath: `${OWNER_ROOT}/src1/d`,
-          targetPath: `${OWNER_ROOT}/dest/d`,
-        },
-        {
-          kind: 'copy',
-          preserveLinks: true,
-          sourcePath: `${OWNER_ROOT}/dest/d/x`,
-          targetPath: `${OWNER_ROOT}/dest/x`,
-        },
+        { kind: 'copy', sourcePath: `${OWNER_ROOT}/src1/d`, targetPath: `${OWNER_ROOT}/dest/d` },
+        { kind: 'copy', sourcePath: `${OWNER_ROOT}/dest/d/x`, targetPath: `${OWNER_ROOT}/dest/x` },
       ]);
     });
 
@@ -449,13 +424,11 @@ describe('workbench project-terminal-namespace: cp/mv same-entry and -n dangling
         const kind = isMv ? 'rename' : 'copy';
         expect(ownerIntents).toContainEqual({
           kind,
-          ...(isMv ? {} : { preserveLinks: true }),
           sourcePath: `${OWNER_ROOT}/f`,
           targetPath: `${OWNER_ROOT}/e/f`,
         });
         expect(ownerIntents).toContainEqual({
           kind,
-          ...(isMv ? {} : { preserveLinks: true }),
           sourcePath: `${OWNER_ROOT}/g`,
           targetPath: `${OWNER_ROOT}/e/g`,
         });

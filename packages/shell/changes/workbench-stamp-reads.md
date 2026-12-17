@@ -1,1 +1,0 @@
-- Recursive `cp` tells mutation guards when it copies symbolic links as links.

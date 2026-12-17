@@ -1,1 +1,0 @@
-- Copy intents can now tell mutation guards when a command preserves symbolic links.

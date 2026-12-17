@@ -25,7 +25,6 @@ import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
 } from '../workbench/project-vfs-protocol.ts';
-import { publishedIntents } from './guest-layout.ts';
 import {
   type OwnerVfsAppliedMutations,
   type OwnerVfsAppliedRevision,
@@ -441,8 +440,9 @@ export function createWorkbenchProjectVfs(
       cursor.acknowledge(options.authority.treeRevision);
       consumedRevision = options.authority.treeRevision;
     } else {
-      if (mutationKind !== null)
+      if (mutationKind !== null) {
         await recordAppliedMutation(mutationKind, priorTreeRevision, intents);
+      }
       await publishThroughCurrent(true, priorTreeRevision);
     }
     return scoped;
@@ -455,7 +455,7 @@ export function createWorkbenchProjectVfs(
   ): Promise<void> => {
     const treeRevision = options.authority.treeRevision;
     if (treeRevision <= priorTreeRevision) return;
-    await options.recordMutation?.(kind, treeRevision, publishedIntents(projectRoot, intents));
+    await options.recordMutation?.(kind, treeRevision, intents);
   };
 
   const admitMutation = <T>(

@@ -300,9 +300,11 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   let activeProjectRoot: string | null = null;
   const publicRoot = config.publicProjectRoot ?? DEFAULT_PUBLIC_PROJECT_ROOT;
   // A link the guest wrote is followed in the active project's guest namespace (ADR-0596 §2).
-  const currentLayout = () =>
-    activeProjectRoot === null ? null : createGuestLayout(publicRoot, activeProjectRoot);
-  const ownerLinks = new LinkResolvingFsSync(authority, { realm: ownerLinkRealm(currentLayout) });
+  const ownerLinks = new LinkResolvingFsSync(authority, {
+    realm: ownerLinkRealm(() =>
+      activeProjectRoot === null ? null : createGuestLayout(publicRoot, activeProjectRoot),
+    ),
+  });
   setSyncMirror(ownerLinks, { async: new SyncMirrorVfs() });
 
   const nodeWorkerRuntimeEnv = installNodeWorkerRuntimeConfig({
@@ -331,7 +333,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   let projectOpenOperation: string | undefined;
   const packageState = createOwnerPackageState({
     vfs: ownerVfs,
-    fsSync: followingOwnerAuthority(authority, ownerLinks, currentLayout),
+    fsSync: followingOwnerAuthority(authority, ownerLinks),
     installStampClaims,
     flush: () =>
       authority.flush({

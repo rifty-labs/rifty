@@ -7,7 +7,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs';
-import { type LinkResolvingFsSync, linkView, walkPath } from '@riftydev/vfs/internal';
+import { linkView, walkPath } from '@riftydev/vfs/internal';
 import type {
   PackageAcquisitionAuthority,
   PackageAcquisitionProject,
@@ -330,8 +330,6 @@ function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {
   return intent.kind === 'copy' ? [intent.targetPath] : [intent.sourcePath, intent.targetPath];
 }
 
-export type MutationView = Pick<LinkResolvingFsSync, 'canonical' | 'lstatSync'>;
-
 /**
  * The entry a mutation of `path` reaches: links before its final name followed and a `..` after
  * a name taken physically (ADR-0596), so claims are found where the bytes live (`node_modules/y/x`
@@ -339,11 +337,11 @@ export type MutationView = Pick<LinkResolvingFsSync, 'canonical' | 'lstatSync'>;
  * name the call creates stays as written; a walk that fails (dangling, loop, a file as a
  * directory) is `null`: the call fails the same, nothing to route.
  */
-function physicalPath(fs: MutationView, path: string, follow: boolean): string | null {
+function physicalPath(fs: FsSync, path: string, follow: boolean): string | null {
   if (normalizePath(path) === '/') return '/';
   try {
     // `fs`'s own walk (a guest's link read where it was written, ADR-0596 §2).
-    return fs.canonical(walkPath(path), follow, true);
+    return linkView(fs).canonical(walkPath(path), follow, true);
   } catch (error) {
     if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
       return null;
@@ -360,28 +358,38 @@ const FOLLOWS_FINAL: ReadonlySet<VfsMutationIntent['kind']> = new Set([
 ]);
 
 /** `intent` at the entries it reaches, or `null` when a path's walk fails. */
-function physicalIntent(fs: MutationView, intent: VfsMutationIntent): VfsMutationIntent | null {
+function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationIntent | null {
   const follow = FOLLOWS_FINAL.has(intent.kind);
   if ('path' in intent) {
     const path = physicalPath(fs, intent.path, follow);
     return path === null ? null : { ...intent, path };
   }
-  // Only a rename moves the source. cp -r needs its entry kind to decide
-  // whether to replace the destination link or write through it.
-  const sourcePath =
-    intent.kind === 'rename' || intent.preserveLinks
-      ? physicalPath(fs, intent.sourcePath, false)
-      : intent.sourcePath;
-  if (sourcePath === null) return null;
-  const link =
-    intent.kind === 'copy' && intent.preserveLinks && lstatOrNull(fs, sourcePath)?.isSymbolicLink;
-  const targetPath = physicalPath(fs, intent.targetPath, follow && !link);
-  return targetPath === null ? null : { ...intent, sourcePath, targetPath };
+  // A copy reads its source through a final link; a rename moves the link itself.
+  const sourcePath = physicalPath(fs, intent.sourcePath, follow);
+  const targetPath = physicalPath(fs, intent.targetPath, follow);
+  return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
+}
+
+// A canonical path unchanged by the walk has no linked parent. mkdir and rm
+// may still name a final link. Only a creation can lack its last entry.
+function plainPath(fs: FsSync, op: VfsMutationIntent, actual?: VfsMutationIntent) {
+  if (!('path' in op) || !actual || !('path' in actual)) return;
+  const { kind, path } = op;
+  if (path !== actual.path || path !== normalizePath(path) || path === '/') return;
+  if (!['write', 'mkdir', 'chmod', 'utimes', 'rm'].includes(kind)) return;
+  try {
+    const entry = lstatOrNull(fs, path);
+    if (entry) return !entry.isSymbolicLink && (kind !== 'rm' || entry.isFile) ? path : undefined;
+    if ((kind === 'write' || kind === 'mkdir') && fs.lstatSync(dirname(path)).isDirectory)
+      return path;
+  } catch {
+    // An inconclusive probe keeps full discovery.
+  }
 }
 
 /** Discover current claims from known live projects plus markers in affected scopes. */
 export function discoverPackageMutationTransitions(
-  fs: FsSync & { readonly mutationView?: MutationView },
+  fs: FsSync,
   knownProjects: readonly PackageAcquisitionProject[],
   requested: readonly VfsMutationIntent[],
 ): PackageMutationTransition[] {
@@ -392,31 +400,40 @@ export function discoverPackageMutationTransitions(
     projects.set(root, { ...project, root });
     candidateRoots.add(root);
   }
-  // A following owner wraps an existing guest-aware view. Wrapping it again loses the realm.
-  const view = fs.mutationView ?? linkView(fs);
   const intents = requested
-    .map((intent) => physicalIntent(view, intent))
+    .map((intent) => physicalIntent(fs, intent))
     .filter((intent): intent is VfsMutationIntent => intent !== null);
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
   }
-  const invalidRoots: string[] = [];
-  for (const root of candidateRoots) {
-    // Neither a known project nor an invalid claim can transition on an unrelated write.
-    if (classifyVfsMutationIntentsPackageImpact(intents, root) === 'none') {
-      projects.delete(root);
-      continue;
+  const only = requested.length === 1 && requested[0];
+  const path = only && plainPath(fs, only, intents[0]);
+  if (path) {
+    for (const root of candidateRoots) {
+      if (packageMutationImpactForPath(path, root) === 'none') candidateRoots.delete(root);
     }
+  }
+  const physicalRoots = physicalStampRoots(fs, candidateRoots);
+  const invalidRoots = new Set<string>();
+  for (const root of candidateRoots) {
     const stamped = stampedProjectAt(fs, root);
     if (stamped) projects.set(root, stamped);
-    else if (fs.existsSync(installStampPath(root))) {
+    else if (physicalRoots.has(root)) {
       projects.delete(root);
-      invalidRoots.push(root);
+      invalidRoots.add(root);
     }
   }
   const transitions = packageMutationTransitionsForProjects(intents, [...projects.values()]);
-  for (const root of invalidRoots) transitions.push({ mode: 'revoke', root });
+  const transitionedRoots = new Set(transitions.map(transitionRoot));
+  for (const root of invalidRoots) {
+    if (
+      !transitionedRoots.has(root) &&
+      classifyVfsMutationIntentsPackageImpact(intents, root) !== 'none'
+    ) {
+      transitions.push({ mode: 'revoke', root });
+    }
+  }
   return sortTransitions(transitions);
 }
 

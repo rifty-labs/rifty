@@ -127,6 +127,22 @@ describe('owner VFS authority links and modes (ADR-0596)', () => {
     expect(authority.versionOf(target)).toBeNull();
   });
 
+  it('refreshes the overwritten entry when renaming a file over a link', () => {
+    const owner = authorityOver(installed());
+    const file = `${root}/node_modules/x/cli.js`;
+    const link = `${root}/node_modules/foo`;
+    const previous = owner.versionOf(link);
+    expect(previous).not.toBeNull();
+    expect(indexScans(() => owner.renameSync(file, link))).toBe(0);
+    expect(owner.versionOf(file)).toBeNull();
+    expect(owner.versionOf(link)).not.toBe(previous);
+    expect(owner.snapshot().entries.find((entry) => entry.path === link)).toMatchObject({
+      kind: 'file',
+      version: owner.versionOf(link),
+      content: enc.encode('cli'),
+    });
+  });
+
   it('copies a tree like Node cpSync: links as links, directories and files with their modes', () => {
     const store = installed();
     store.chmodSync(`${root}/node_modules/x`, 0o700);

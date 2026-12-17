@@ -11,7 +11,6 @@ import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
 } from '../workbench/project-vfs-protocol.ts';
-import { guestPrivateRoot } from './guest-layout.ts';
 import { type OwnerPackageConfig, createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
@@ -334,24 +333,6 @@ describe('Workbench project VFS owner adapter', () => {
     });
     expect(recordMutation).toHaveBeenCalledTimes(3);
     expect(events[0]).toMatch(/^dirty:guest:/);
-  });
-
-  it('records only the project target of a link-preserving copy from private storage', async () => {
-    const recorded: VfsMutationIntent[] = [];
-    const h = harness(undefined, undefined, async (_kind, _revision, intents) => {
-      recorded.push(...intents);
-    });
-    const sourcePath = `${guestPrivateRoot(ROOT)}/tmp/input`;
-    const targetPath = `${ROOT}/node_modules/pkg/input`;
-    h.authority.mkdirSync(`${guestPrivateRoot(ROOT)}/tmp`, { recursive: true });
-    h.authority.mkdirSync(`${ROOT}/node_modules/pkg`, { recursive: true });
-    h.authority.writeFileSync(sourcePath, encoder.encode('new'));
-    h.vfs.publishSnapshot();
-    await h.vfs.mutationGuard([{ kind: 'copy', sourcePath, targetPath, preserveLinks: true }], () =>
-      h.authority.copyFileSync(sourcePath, targetPath),
-    );
-    expect(recorded).toEqual([{ kind: 'write', path: targetPath }]);
-    expect(playgroundMutationIsDirty('guest', recorded)).toBe(false);
   });
 
   it('publishes only the active source tree and reads atomically without unrelated content', () => {

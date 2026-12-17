@@ -502,9 +502,9 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
         }
       }
       if (target.mount.area !== 'project') return null;
-      // cp -r needs the source kind at the FIFO head. Only its target is published.
-      return source.mount.area === 'project' || (intent.kind === 'copy' && intent.preserveLinks)
-        ? { ...intent, sourcePath: source.owner, targetPath: target.owner }
+      // A copy from a private area publishes only its project target.
+      return source.mount.area === 'project'
+        ? { kind: intent.kind, sourcePath: source.owner, targetPath: target.owner }
         : { kind: 'write', path: target.owner };
     }
   }

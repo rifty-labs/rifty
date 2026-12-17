@@ -845,27 +845,81 @@ describe('physical install stamp discovery', () => {
     expect(reads).not.toHaveBeenCalledWith(marker);
 
     expect(discover(`${ROOT}/package.json`)).toEqual([{ mode: 'demote', project: PROJECT }]);
+    expect(probes.mock.calls.filter(([path]) => path === marker)).toHaveLength(2);
     expect(reads.mock.calls.filter(([path]) => path === marker)).toHaveLength(1);
   });
 
-  it('resolves guest-absolute aliases with the same realm as the owner write', async () => {
+  it('keeps stamp probes for batches, transfers, links and failed walks', async () => {
+    const { owner } = await harness();
+    const dir = `${ROOT}/node_modules/pkg`;
+    const file = `${dir}/index.js`;
+    owner.symlinkSync('node_modules/pkg', `${ROOT}/alias`);
+    owner.symlinkSync('loop', `${ROOT}/loop`);
+    const marker = installStampPath(ROOT);
+    const probes = vi.spyOn(owner, 'existsSync');
+    const reads = vi.spyOn(owner, 'readFileBytesSync');
+    const check = (count: number, ...intents: VfsMutationIntent[]) => {
+      probes.mockClear();
+      reads.mockClear();
+      expect(discoverPackageMutationTransitions(owner, [PROJECT], intents)).toEqual([]);
+      expect(
+        probes.mock.calls.filter(([p]) => p === marker),
+        JSON.stringify(intents),
+      ).toHaveLength(2 * count);
+      expect(reads.mock.calls.filter(([p]) => p === marker)).toHaveLength(count);
+    };
+    for (const kind of ['write', 'chmod', 'utimes', 'rm'] as const) check(0, { kind, path: file });
+    check(0, { kind: 'mkdir', path: `${ROOT}/new` });
+    check(1, { kind: 'write', path: file }, { kind: 'write', path: `${ROOT}/other` });
+    for (const kind of ['copy', 'rename'] as const)
+      check(1, { kind, sourcePath: file, targetPath: `${ROOT}/other` });
+    for (const kind of ['rm', 'replace', 'symlink'] as const) check(1, { kind, path: dir });
+    for (const path of [
+      'alias',
+      'alias/index.js',
+      'alias/../file',
+      'loop/file',
+      'missing/file',
+      'node_modules/pkg/index.js/x',
+    ])
+      check(1, { kind: 'write', path: `${ROOT}/${path}` });
+    check(1, { kind: 'rm', path: `${ROOT}/alias` });
+    check(1, { kind: 'chmod', path: `${ROOT}/missing` });
+  });
+
+  it('retains the stamp read through a directory link even when both paths are unrelated', async () => {
+    const { owner } = await harness();
+    const view = followingOwnerAuthority(owner, linkView(owner));
+    owner.symlinkSync('node_modules/pkg', `${ROOT}/alias`);
+    const reads = vi.spyOn(owner, 'readFileBytesSync');
+    expect(
+      discoverPackageMutationTransitions(
+        view,
+        [PROJECT],
+        [{ kind: 'write', path: `${ROOT}/alias/index.js` }],
+      ),
+    ).toEqual([]);
+    expect(reads.mock.calls).toEqual([[installStampPath(ROOT)]]);
+  });
+
+  it('pins main’s guest-absolute alias gap (backlog shell/recursive-copy-linked-child)', async () => {
     const { owner } = await harness();
     const layout = createGuestLayout('/home/project', ROOT);
     const view = followingOwnerAuthority(
       owner,
       linkView(owner, { realm: ownerLinkRealm(() => layout) }),
-      () => layout,
     );
     const manifest = `${ROOT}/manifest`;
     const deps = `${ROOT}/deps`;
     owner.symlinkSync('/home/project/package.json', manifest);
     owner.symlinkSync('/home/project/node_modules', deps);
-    const discover = (path: string) =>
-      discoverPackageMutationTransitions(view, [PROJECT], [{ kind: 'write', path }]);
-
-    expect(discover(manifest)).toEqual([{ mode: 'demote', project: PROJECT }]);
-    expect(discover(deps)).toEqual([{ mode: 'revoke', root: ROOT }]);
-    expect(discover(`${deps}/pkg/index.js`)).toEqual([]);
+    const reads = vi.spyOn(owner, 'readFileBytesSync');
+    for (const path of [manifest, deps, `${deps}/pkg/index.js`]) {
+      expect(
+        discoverPackageMutationTransitions(view, [PROJECT], [{ kind: 'write', path }]),
+      ).toEqual([]);
+    }
+    expect(reads.mock.calls.filter(([p]) => p === installStampPath(ROOT))).toHaveLength(3);
     view.writeFileSync(manifest, enc.encode('{}'));
     expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe('{}');
   });
@@ -898,17 +952,18 @@ describe('physical install stamp discovery', () => {
     const owner = followingOwnerAuthority(
       authority,
       linkView(authority, { realm: ownerLinkRealm(() => layout) }),
-      () => layout,
     );
     const discover = (path: string) =>
       discoverPackageMutationTransitions(owner, [PROJECT], [{ kind: 'write', path }]);
 
     expect(discover(`${ROOT}/src.js`)).toEqual([]);
+    owner.writeFileSync(`${ROOT}/src.js`, enc.encode('ok'));
+    expect(dec.decode(owner.readFileBytesSync(`${ROOT}/src.js`))).toBe('ok');
     expect(() => discover(`${ROOT}/package.json`)).toThrow('vfs.links.realm-target-unbacked');
     expect(() => discover(`${ROOT}/manifest`)).toThrow('vfs.links.realm-target-unbacked');
   });
 
-  it('reads only the affected stamp when a known nested project has a corrupt one', () => {
+  it('keeps both stamp reads in a mixed batch with a corrupt nested claim', () => {
     const { fsSync } = createMemoryFs();
     const nested = { ...PROJECT, root: `${ROOT}/tools/app` };
     fsSync.loadFixture({
@@ -928,7 +983,7 @@ describe('physical install stamp discovery', () => {
         ],
       ),
     ).toEqual([{ mode: 'demote', project: PROJECT }]);
-    expect(reads.mock.calls).toEqual([[installStampPath(ROOT)]]);
+    expect(reads.mock.calls).toEqual([[installStampPath(nested.root)], [installStampPath(ROOT)]]);
   });
 
   it.each([
@@ -956,20 +1011,21 @@ describe('physical install stamp discovery', () => {
 
 describe('package mutation routing over links (ADR-0596)', () => {
   it.each([
+    // Main misses writes through a guest-absolute destination (backlog shell/recursive-copy-linked-child).
     ['cp -r link package.json', '/outside', 'pending', '/outside'],
     ['cp -r link package.json', '/home', 'pending', '/home'],
-    ['cp link out', '/home/project/input', 'pending', 'new'],
+    ['cp link out', '/home/project/input', 'trusted', 'new'],
     ['cp link package.json', 'sub/../input', 'pending', 'new'],
     ['cp input link', 'sub/../package.json', 'pending', 'new'],
-    ['cp -r link/input out', 'sub/..', 'pending', 'new'],
+    ['cp -r link/input out', 'sub/..', 'trusted', 'new'],
     ['cp -r /tmp/link package.json', '/outside', 'pending', '/outside'],
-    ['cp -r /tmp/input out', '/outside', 'pending', 'new'],
-    ['cp -r /tmp/changing out', '/outside', 'pending', 'new'],
+    ['cp -r /tmp/input out', '/outside', 'trusted', 'new'],
+    ['cp -r /tmp/changing out', '/outside', 'trusted', 'new'],
     ['cp -r link out', '/home/project/input', 'trusted', PACKAGE_JSON],
-    ['cp -r input out', '/home/project/input', 'pending', 'new'],
+    ['cp -r input out', '/home/project/input', 'trusted', 'new'],
     ['cp -r /tmp/link out', '/home/project/input', 'trusted', PACKAGE_JSON],
   ] as const)(
-    'guards the destination of %s (link to %s)',
+    'preserves main’s stamp and bytes for %s (link to %s)',
     async (command, body, status, expected) => {
       const { owner, stamps, packages } = await harness();
       const layout = createGuestLayout('/home/project', ROOT);
@@ -978,7 +1034,6 @@ describe('package mutation routing over links (ADR-0596)', () => {
         fs: followingOwnerAuthority(
           owner,
           linkView(owner, { realm: ownerLinkRealm(() => layout) }),
-          () => layout,
         ),
         assertPortablePaths: (paths) => owner.assertPortablePaths(paths),
         activeProject: () => PROJECT,
@@ -1017,17 +1072,50 @@ describe('package mutation routing over links (ADR-0596)', () => {
           ? owner.readlinkSync(path)
           : dec.decode(owner.readFileBytesSync(path)),
       ).toBe(expected);
-      if (status === 'trusted') expect(owner.readlinkSync(`${ROOT}/out`)).toBe(body);
+      expect(owner.readlinkSync(`${ROOT}/out`)).toBe(
+        expected === PACKAGE_JSON ? body : '/home/project/package.json',
+      );
     },
   );
 
-  it('copies a slashed guest directory link without probing its virtual source in the owner', async () => {
+  it.each(['/home', '/home/project/package.json'])(
+    'cp -rn skips a link to %s and copies its sibling',
+    async (body) => {
+      const { owner } = await harness();
+      const layout = createGuestLayout('/home/project', ROOT);
+      const view = followingOwnerAuthority(
+        owner,
+        linkView(owner, { realm: ownerLinkRealm(() => layout) }),
+      );
+      owner.mkdirSync(`${ROOT}/src`, {});
+      owner.mkdirSync(`${ROOT}/dest`, {});
+      owner.symlinkSync(body, `${ROOT}/dest/a`);
+      for (const name of ['a', 'b']) owner.writeFileSync(`${ROOT}/src/${name}`, enc.encode(name));
+      const ns = createProjectTerminalNamespace({
+        layout,
+        fileSystem: owner,
+        mutationGuard: (intents, apply) => {
+          expect(discoverPackageMutationTransitions(view, [PROJECT], intents)).toEqual([]);
+          return apply();
+        },
+      });
+      const shell = new Shell({
+        cwd: layout.publicRoot,
+        fileSystem: ns.fileSystem,
+        mutationGuard: ns.mutationGuard,
+      });
+      expect(await shell.run('cp -rn src/. dest')).toMatchObject({ exitCode: 0, stderr: '' });
+      expect(owner.readlinkSync(`${ROOT}/dest/a`)).toBe(body);
+      expect(dec.decode(owner.readFileBytesSync(`${ROOT}/dest/b`))).toBe('b');
+    },
+  );
+
+  it('preserves main’s copy through a slashed guest directory link', async () => {
     const { owner } = await harness();
     const layout = createGuestLayout('/work', ROOT);
     const view = followingOwnerAuthority(
       owner,
       linkView(owner, { realm: ownerLinkRealm(() => layout) }),
-      () => layout,
     );
     const ns = createProjectTerminalNamespace({
       layout,
