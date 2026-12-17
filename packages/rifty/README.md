@@ -163,6 +163,12 @@ await sandbox.restart({
 console.log(sandbox.capabilityReport);
 ```
 
+Cache headers for the Worker's files, bundled or copied from the Workbench `dist/assets/`:
+a name with a content hash → `Cache-Control: public, max-age=31536000, immutable`; a name
+without one (the copied `no-coi-toolchain-worker.js`, `quickjs.wasm`) → `no-cache`, or an
+upgrade keeps the old file. Vite hashes every name, the entry's too. A host that revalidates
+the hashed files as well makes each child process wait for one more round trip.
+
 `storage` defaults to preferred OPFS at the origin root. `namespace` selects one
 literal native directory before preload; omission keeps existing origin-root
 files. Empty, dot, slash, backslash and NUL components reject before effects.
