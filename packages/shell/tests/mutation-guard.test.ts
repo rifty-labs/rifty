@@ -274,6 +274,7 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
+        { kind: 'replace-contents', path: '/repo' },
         { kind: 'replace', path: '/repo/src/a.ts' },
       ],
     ]);
@@ -302,6 +303,7 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
+        { kind: 'replace-contents', path: '/repo' },
         { kind: 'replace', path: '/repo/src/a.ts' },
       ],
     ]);
@@ -332,7 +334,7 @@ describe('Shell VFS mutation guard', () => {
       expect(batches).toEqual([
         [
           { kind: 'write', path: '/repo/.git' },
-          { kind: 'replace', path: '/repo' },
+          { kind: 'replace-contents', path: '/repo' },
         ],
       ]);
     },
@@ -377,6 +379,7 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
+        { kind: 'replace-contents', path: '/repo' },
         { kind: 'replace', path: '/repo/feature' },
       ],
     ]);
@@ -473,6 +476,31 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([]);
   });
 
+  it('names physical paths for git config and mv in a repository opened through a link', async () => {
+    const fs = new MemoryFsSync();
+    fs.mkdirSync('/repo', { recursive: true });
+    fs.writeFileSync('/repo/a.txt', enc.encode('a'));
+    fs.symlinkSync('/repo', '/alias');
+    const plain = new Shell({ cwd: '/repo', fileSystem: fs });
+    expect((await plain.run('git init')).exitCode).toBe(0);
+    expect((await plain.run('git add a.txt')).exitCode).toBe(0);
+    const batches: VfsMutationIntent[][] = [];
+    const shell = new Shell({
+      cwd: '/alias',
+      fileSystem: fs,
+      mutationGuard: recordingGuard(batches),
+    } as GuardedShellOptions);
+    expect((await shell.run('git config user.name rifty')).exitCode).toBe(0);
+    expect((await shell.run('git mv a.txt b.txt')).exitCode).toBe(0);
+    expect(batches).toEqual([
+      [{ kind: 'write', path: '/repo/.git/config' }],
+      [
+        { kind: 'write', path: '/repo/.git' },
+        { kind: 'rename', sourcePath: '/repo/a.txt', targetPath: '/repo/b.txt' },
+      ],
+    ]);
+  });
+
   it('guards every supported git index/ref writer and excludes read-only porcelain', async () => {
     installMemoryFs();
     const vfs = asyncVfs();
@@ -558,7 +586,7 @@ describe('Shell VFS mutation guard', () => {
     const repoReplacement: VfsMutationIntent[][] = [
       [
         { kind: 'write', path: '/repo/.git' },
-        { kind: 'replace', path: '/repo' },
+        { kind: 'replace-contents', path: '/repo' },
       ],
     ];
     for (const [command, expected] of [
@@ -569,6 +597,7 @@ describe('Shell VFS mutation guard', () => {
         [
           [
             { kind: 'write', path: '/repo/.git' },
+            { kind: 'replace-contents', path: '/repo' },
             { kind: 'replace', path: '/repo/package.json' },
           ],
         ],
@@ -582,7 +611,25 @@ describe('Shell VFS mutation guard', () => {
       ['git stash save work', repoReplacement],
       ['git stash pop', repoReplacement],
       ['git stash apply', repoReplacement],
-      ['git pull origin main', repoReplacement],
+      [
+        'git pull origin main',
+        [
+          [
+            { kind: 'write', path: '/repo/.git' },
+            {
+              kind: 'replace-contents',
+              path: '/repo',
+              prepare: [
+                '.git/objects',
+                '.git/refs/remotes',
+                '.git/refs/tags',
+                '.git/shallow',
+                '.git/packed-refs',
+              ],
+            },
+          ],
+        ],
+      ],
     ] as const) {
       batches.length = 0;
       expect((await shell.run(command)).exitCode, command).toBe(1);
@@ -594,6 +641,7 @@ describe('Shell VFS mutation guard', () => {
     expect(batches).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
+        { kind: 'replace-contents', path: '/repo' },
         { kind: 'rm', path: '/repo/package.json' },
       ],
     ]);
@@ -627,7 +675,7 @@ describe('Shell VFS mutation guard', () => {
     expect(rejected).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
-        { kind: 'replace', path: '/repo' },
+        { kind: 'replace-contents', path: '/repo' },
       ],
     ]);
 
@@ -640,7 +688,7 @@ describe('Shell VFS mutation guard', () => {
     expect(applied).toEqual([
       [
         { kind: 'write', path: '/repo/.git' },
-        { kind: 'replace', path: '/repo' },
+        { kind: 'replace-contents', path: '/repo' },
       ],
     ]);
   });

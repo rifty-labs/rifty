@@ -1,0 +1,1 @@
+- Mutation guards can admit paths inside a directory after a command resolves its targets, preserving the directory entry.

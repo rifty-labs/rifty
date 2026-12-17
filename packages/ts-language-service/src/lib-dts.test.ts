@@ -2,6 +2,8 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'nod
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import nodePath from 'node:path';
+// Keep Vitest's cold loader transform out of the first workspace resolution.
+import '@riftydev/runtime-js/loader';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 // Namespace import: `resolveWorkspaceTypeScriptEntry` is the feature under test.

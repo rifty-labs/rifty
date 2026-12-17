@@ -1,5 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs';
+
+const objectHasOwn = Object.hasOwn;
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
@@ -137,16 +139,17 @@ interface AnyNodeShape {
 }
 
 interface Scope {
-  readonly bindings: Set<string>;
-  readonly globalAliases: Set<string>;
-  readonly maybeFunctionAliases: Set<string>;
-  readonly maybeDerivedFunctionAliases: Set<string>;
-  readonly maybeEvalAliases: Set<string>;
+  bindings?: Set<string>;
+  globalAliases?: Set<string>;
+  maybeFunctionAliases?: Set<string>;
+  maybeDerivedFunctionAliases?: Set<string>;
+  maybeEvalAliases?: Set<string>;
 }
 
 interface FunctionRewriteCtx {
   readonly edits: Edit[];
   readonly scopes: Scope[];
+  readonly isShadowed: (name: string) => boolean;
   readonly functionHelperName: string;
   readonly dynamicImportHelperName: string;
   readonly globalKeyHelperName: string;
@@ -204,8 +207,15 @@ function rewriteDynamicImports(source: string, id: string, helperName: string): 
       if (ie.options) walk(ie.options);
       return;
     }
-    for (const key of Object.keys(n)) {
-      if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') {
+    for (const key in n) {
+      if (
+        !objectHasOwn(n, key) ||
+        key === 'type' ||
+        key === 'start' ||
+        key === 'end' ||
+        key === 'loc' ||
+        key === 'range'
+      ) {
         continue;
       }
       const value = n[key];
@@ -257,6 +267,7 @@ function rewriteCjsFunctionConstructorReferences(
   const ctx: FunctionRewriteCtx = {
     edits: [],
     scopes: [rootScope],
+    isShadowed: (name) => isShadowed(ctx, name),
     functionHelperName,
     dynamicImportHelperName,
     globalKeyHelperName,
@@ -278,11 +289,11 @@ function rewriteCjsFunctionConstructorReferences(
 
 function createScope(): Scope {
   return {
-    bindings: new Set(),
-    globalAliases: new Set(),
-    maybeFunctionAliases: new Set(),
-    maybeDerivedFunctionAliases: new Set(),
-    maybeEvalAliases: new Set(),
+    bindings: undefined,
+    globalAliases: undefined,
+    maybeFunctionAliases: undefined,
+    maybeDerivedFunctionAliases: undefined,
+    maybeEvalAliases: undefined,
   };
 }
 
@@ -294,18 +305,25 @@ function popScope(ctx: FunctionRewriteCtx): void {
   ctx.scopes.pop();
 }
 
+type ScopeField = keyof Scope;
+
+function addScopeEntry(scope: Scope, field: ScopeField, name: string): void {
+  scope[field] ??= new Set<string>();
+  scope[field].add(name);
+}
+
 function addBinding(scope: Scope, name: string | undefined): void {
   if (!name) return;
-  scope.bindings.add(name);
-  scope.globalAliases.delete(name);
-  scope.maybeFunctionAliases.delete(name);
-  scope.maybeDerivedFunctionAliases.delete(name);
-  scope.maybeEvalAliases.delete(name);
+  addScopeEntry(scope, 'bindings', name);
+  scope.globalAliases?.delete(name);
+  scope.maybeFunctionAliases?.delete(name);
+  scope.maybeDerivedFunctionAliases?.delete(name);
+  scope.maybeEvalAliases?.delete(name);
 }
 
 function isShadowed(ctx: FunctionRewriteCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
-    if (ctx.scopes[i]?.bindings.has(name)) return true;
+    if (ctx.scopes[i]?.bindings?.has(name)) return true;
   }
   return false;
 }
@@ -320,124 +338,124 @@ function markGlobalAlias(ctx: FunctionRewriteCtx, name: string | undefined): voi
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.globalAliases.add(name);
+    if (!scope?.bindings?.has(name)) continue;
+    addScopeEntry(scope, 'globalAliases', name);
     return;
   }
-  ctx.scopes[0]?.globalAliases.add(name);
+  if (ctx.scopes[0]) addScopeEntry(ctx.scopes[0], 'globalAliases', name);
 }
 
 function unmarkGlobalAlias(ctx: FunctionRewriteCtx, name: string | undefined): void {
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.globalAliases.delete(name);
+    if (!scope?.bindings?.has(name)) continue;
+    scope.globalAliases?.delete(name);
     return;
   }
-  ctx.scopes[0]?.globalAliases.delete(name);
+  ctx.scopes[0]?.globalAliases?.delete(name);
 }
 
 function isGlobalAlias(ctx: FunctionRewriteCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    return scope.globalAliases.has(name);
+    if (!scope?.bindings?.has(name)) continue;
+    return scope.globalAliases?.has(name) === true;
   }
-  return Boolean(ctx.scopes[0]?.globalAliases.has(name));
+  return ctx.scopes[0]?.globalAliases?.has(name) === true;
 }
 
 function markMaybeFunctionAlias(ctx: FunctionRewriteCtx, name: string | undefined): void {
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeFunctionAliases.add(name);
+    if (!scope?.bindings?.has(name)) continue;
+    addScopeEntry(scope, 'maybeFunctionAliases', name);
     return;
   }
-  ctx.scopes[0]?.maybeFunctionAliases.add(name);
+  if (ctx.scopes[0]) addScopeEntry(ctx.scopes[0], 'maybeFunctionAliases', name);
 }
 
 function unmarkMaybeFunctionAlias(ctx: FunctionRewriteCtx, name: string | undefined): void {
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeFunctionAliases.delete(name);
+    if (!scope?.bindings?.has(name)) continue;
+    scope.maybeFunctionAliases?.delete(name);
     return;
   }
-  ctx.scopes[0]?.maybeFunctionAliases.delete(name);
+  ctx.scopes[0]?.maybeFunctionAliases?.delete(name);
 }
 
 function isMaybeFunctionAlias(ctx: FunctionRewriteCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    return scope.maybeFunctionAliases.has(name);
+    if (!scope?.bindings?.has(name)) continue;
+    return scope.maybeFunctionAliases?.has(name) === true;
   }
-  return Boolean(ctx.scopes[0]?.maybeFunctionAliases.has(name));
+  return ctx.scopes[0]?.maybeFunctionAliases?.has(name) === true;
 }
 
 function markMaybeDerivedFunctionAlias(ctx: FunctionRewriteCtx, name: string | undefined): void {
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeDerivedFunctionAliases.add(name);
+    if (!scope?.bindings?.has(name)) continue;
+    addScopeEntry(scope, 'maybeDerivedFunctionAliases', name);
     return;
   }
-  ctx.scopes[0]?.maybeDerivedFunctionAliases.add(name);
+  if (ctx.scopes[0]) addScopeEntry(ctx.scopes[0], 'maybeDerivedFunctionAliases', name);
 }
 
 function unmarkMaybeDerivedFunctionAlias(ctx: FunctionRewriteCtx, name: string | undefined): void {
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeDerivedFunctionAliases.delete(name);
+    if (!scope?.bindings?.has(name)) continue;
+    scope.maybeDerivedFunctionAliases?.delete(name);
     return;
   }
-  ctx.scopes[0]?.maybeDerivedFunctionAliases.delete(name);
+  ctx.scopes[0]?.maybeDerivedFunctionAliases?.delete(name);
 }
 
 function isMaybeDerivedFunctionAlias(ctx: FunctionRewriteCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    return scope.maybeDerivedFunctionAliases.has(name);
+    if (!scope?.bindings?.has(name)) continue;
+    return scope.maybeDerivedFunctionAliases?.has(name) === true;
   }
-  return Boolean(ctx.scopes[0]?.maybeDerivedFunctionAliases.has(name));
+  return ctx.scopes[0]?.maybeDerivedFunctionAliases?.has(name) === true;
 }
 
 function markMaybeEvalAlias(ctx: FunctionRewriteCtx, name: string | undefined): void {
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeEvalAliases.add(name);
+    if (!scope?.bindings?.has(name)) continue;
+    addScopeEntry(scope, 'maybeEvalAliases', name);
     return;
   }
-  ctx.scopes[0]?.maybeEvalAliases.add(name);
+  if (ctx.scopes[0]) addScopeEntry(ctx.scopes[0], 'maybeEvalAliases', name);
 }
 
 function unmarkMaybeEvalAlias(ctx: FunctionRewriteCtx, name: string | undefined): void {
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeEvalAliases.delete(name);
+    if (!scope?.bindings?.has(name)) continue;
+    scope.maybeEvalAliases?.delete(name);
     return;
   }
-  ctx.scopes[0]?.maybeEvalAliases.delete(name);
+  ctx.scopes[0]?.maybeEvalAliases?.delete(name);
 }
 
 function isMaybeEvalAlias(ctx: FunctionRewriteCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    return scope.maybeEvalAliases.has(name);
+    if (!scope?.bindings?.has(name)) continue;
+    return scope.maybeEvalAliases?.has(name) === true;
   }
-  return Boolean(ctx.scopes[0]?.maybeEvalAliases.has(name));
+  return ctx.scopes[0]?.maybeEvalAliases?.has(name) === true;
 }
 
 function declarePattern(scope: Scope, pattern: unknown): void {
@@ -486,40 +504,46 @@ function predeclareFunctionScope(body: readonly AnyNodeShape[], scope: Scope): v
 function collectFunctionScopeBindings(node: unknown, scope: Scope): void {
   if (!node || typeof node !== 'object') return;
   const n = node as AnyNodeShape;
-  if (typeof n.type !== 'string') return;
-
   switch (n.type) {
     case 'FunctionDeclaration':
       addBinding(scope, (n.id as { name?: string } | undefined)?.name);
       return;
-    case 'FunctionExpression':
-    case 'ArrowFunctionExpression':
-    case 'ClassExpression':
-      return;
-    case 'ClassDeclaration':
-      return;
     case 'VariableDeclaration':
       if ((n as unknown as { kind?: string }).kind === 'var') declareVariable(scope, n);
       return;
-    default:
-      for (const key of Object.keys(n)) {
-        if (
-          key === 'type' ||
-          key === 'start' ||
-          key === 'end' ||
-          key === 'loc' ||
-          key === 'range'
-        ) {
-          continue;
-        }
-        const value = n[key];
-        if (!value) continue;
-        if (Array.isArray(value)) {
-          for (const item of value) collectFunctionScopeBindings(item, scope);
-        } else if (typeof value === 'object') {
-          collectFunctionScopeBindings(value, scope);
-        }
-      }
+    case 'BlockStatement':
+      for (const s of (n as unknown as { body: AnyNodeShape[] }).body)
+        collectFunctionScopeBindings(s, scope);
+      return;
+    case 'IfStatement':
+      collectFunctionScopeBindings(n.consequent, scope);
+      collectFunctionScopeBindings(n.alternate, scope);
+      return;
+    case 'ForStatement':
+      collectFunctionScopeBindings(n.init, scope);
+      collectFunctionScopeBindings(n.body, scope);
+      return;
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      collectFunctionScopeBindings(n.left, scope);
+      collectFunctionScopeBindings(n.body, scope);
+      return;
+    case 'WhileStatement':
+    case 'DoWhileStatement':
+    case 'LabeledStatement':
+    case 'WithStatement':
+      collectFunctionScopeBindings(n.body, scope);
+      return;
+    case 'TryStatement':
+      collectFunctionScopeBindings(n.block, scope);
+      collectFunctionScopeBindings((n.handler as AnyNodeShape | null | undefined)?.body, scope);
+      collectFunctionScopeBindings(n.finalizer, scope);
+      return;
+    case 'SwitchStatement':
+      for (const c of (n as unknown as { cases?: AnyNodeShape[] }).cases ?? [])
+        for (const s of (c as unknown as { consequent?: AnyNodeShape[] }).consequent ?? [])
+          collectFunctionScopeBindings(s, scope);
+      return;
   }
 }
 
@@ -540,12 +564,6 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
   if (!node || typeof node !== 'object') return;
   const n = node as AnyNodeShape;
   if (typeof n.type !== 'string') return;
-  routeFunctionConstructSites(
-    n,
-    (name) => isShadowed(ctx, name),
-    ctx.functionHelperName,
-    ctx.edits,
-  );
 
   switch (n.type) {
     case 'Program':
@@ -570,10 +588,7 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
         walkPatternExpressions(declId, ctx);
         if (decl.init) walkFunctionReferences(decl.init, ctx);
         if (decl.init) {
-          updateGlobalAliasesFromPatternValue(declId, decl.init, ctx);
-          updateMaybeFunctionAliasesFromPatternValue(declId, decl.init, ctx);
-          updateMaybeDerivedFunctionAliasesFromPatternValue(declId, decl.init, ctx);
-          updateMaybeEvalAliasesFromPatternValue(declId, decl.init, ctx);
+          updateAliasesFromPatternValue(declId, decl.init, ctx);
         }
       }
       return;
@@ -662,10 +677,7 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
     case 'AssignmentExpression': {
       walkAssignmentTarget(n.left, ctx);
       walkFunctionReferences(n.right, ctx);
-      updateGlobalAliasesFromPatternValue(n.left, n.right, ctx);
-      updateMaybeFunctionAliasesFromPatternValue(n.left, n.right, ctx);
-      updateMaybeDerivedFunctionAliasesFromPatternValue(n.left, n.right, ctx);
-      updateMaybeEvalAliasesFromPatternValue(n.left, n.right, ctx);
+      updateAliasesFromPatternValue(n.left, n.right, ctx);
       return;
     }
 
@@ -677,6 +689,7 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
       return;
 
     case 'CallExpression': {
+      routeFunctionConstructSites(n, ctx.isShadowed, ctx.functionHelperName, ctx.edits);
       const callee = n.callee as AnyNodeShape | undefined;
       const args = (n as unknown as { arguments?: unknown[] }).arguments ?? [];
       if (isGlobalFunctionMutationCall(n, ctx)) {
@@ -691,11 +704,14 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
       if (calleeMayBeDerivedHostFunction(callee, ctx) && constructorArgsMayImport(args)) {
         ctx.hasDerivedHostFunctionConstructor = true;
       }
-      const directEvalImportEdit = rewriteDirectEvalImportCallArgument(
-        n,
-        ctx.dynamicImportHelperName,
-        isShadowed(ctx, 'eval'),
-      );
+      const directEvalImportEdit =
+        callee?.type === 'Identifier' && callee.name === 'eval'
+          ? rewriteDirectEvalImportCallArgument(
+              n,
+              ctx.dynamicImportHelperName,
+              isShadowed(ctx, 'eval'),
+            )
+          : null;
       if (directEvalImportEdit !== null) ctx.edits.push(directEvalImportEdit);
       if (isEvalIdentifierCall(n)) ctx.hasEvalCall = true;
       if (expressionMayBeGlobalEval(callee, ctx)) {
@@ -710,6 +726,7 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
     }
 
     case 'NewExpression': {
+      routeFunctionConstructSites(n, ctx.isShadowed, ctx.functionHelperName, ctx.edits);
       const callee = n.callee as AnyNodeShape | undefined;
       const args = (n as unknown as { arguments?: unknown[] }).arguments ?? [];
       if (calleeMayBeHostFunction(callee, ctx)) {
@@ -722,6 +739,12 @@ function walkFunctionReferences(node: unknown, ctx: FunctionRewriteCtx): void {
       for (const arg of args) walkFunctionReferences(arg, ctx);
       return;
     }
+
+    case 'TaggedTemplateExpression':
+      routeFunctionConstructSites(n, ctx.isShadowed, ctx.functionHelperName, ctx.edits);
+      walkFunctionReferences(n.tag, ctx);
+      walkFunctionReferences(n.quasi, ctx);
+      return;
 
     case 'UpdateExpression':
       walkAssignmentTarget(n.argument, ctx);
@@ -956,72 +979,55 @@ function evalArgumentMayTouchFunction(node: unknown): boolean {
   );
 }
 
-function updateGlobalAliasesFromPatternValue(
+function updateAliasesFromPatternValue(
   pattern: unknown,
   value: unknown,
   ctx: FunctionRewriteCtx,
 ): void {
-  const targetNames = new Set<string>();
-  collectPatternBindingNames(pattern, targetNames);
-  if (targetNames.size === 0) return;
-
-  const aliasNames = new Set<string>();
-  collectGlobalAliasNamesFromPatternValue(pattern, value, ctx, aliasNames);
-  for (const name of targetNames) {
-    if (aliasNames.has(name)) markGlobalAlias(ctx, name);
+  if (!pattern || typeof pattern !== 'object') return;
+  const pat = pattern as AnyNodeShape;
+  if (pat.type === 'MemberExpression') return;
+  if (pat.type === 'Identifier') {
+    const name = (pat as unknown as { name?: string }).name;
+    if (!name) return;
+    if (isGlobalObjectExpression(value, ctx)) markGlobalAlias(ctx, name);
     else unmarkGlobalAlias(ctx, name);
-  }
-}
-
-function updateMaybeFunctionAliasesFromPatternValue(
-  pattern: unknown,
-  value: unknown,
-  ctx: FunctionRewriteCtx,
-): void {
-  const targetNames = new Set<string>();
-  collectPatternBindingNames(pattern, targetNames);
-  if (targetNames.size === 0) return;
-
-  const aliasNames = new Set<string>();
-  collectMaybeFunctionAliasNamesFromPatternValue(pattern, value, ctx, aliasNames);
-  for (const name of targetNames) {
-    if (aliasNames.has(name)) markMaybeFunctionAlias(ctx, name);
+    if (expressionMayBeHostFunction(value, ctx)) markMaybeFunctionAlias(ctx, name);
     else unmarkMaybeFunctionAlias(ctx, name);
-  }
-}
-
-function updateMaybeDerivedFunctionAliasesFromPatternValue(
-  pattern: unknown,
-  value: unknown,
-  ctx: FunctionRewriteCtx,
-): void {
-  const targetNames = new Set<string>();
-  collectPatternBindingNames(pattern, targetNames);
-  if (targetNames.size === 0) return;
-
-  const aliasNames = new Set<string>();
-  collectMaybeDerivedFunctionAliasNamesFromPatternValue(pattern, value, ctx, aliasNames);
-  for (const name of targetNames) {
-    if (aliasNames.has(name)) markMaybeDerivedFunctionAlias(ctx, name);
+    if (expressionMayBeDerivedHostFunction(value, ctx)) markMaybeDerivedFunctionAlias(ctx, name);
     else unmarkMaybeDerivedFunctionAlias(ctx, name);
+    if (expressionMayBeGlobalEval(value, ctx)) markMaybeEvalAlias(ctx, name);
+    else unmarkMaybeEvalAlias(ctx, name);
+    return;
   }
-}
-
-function updateMaybeEvalAliasesFromPatternValue(
-  pattern: unknown,
-  value: unknown,
-  ctx: FunctionRewriteCtx,
-): void {
   const targetNames = new Set<string>();
   collectPatternBindingNames(pattern, targetNames);
   if (targetNames.size === 0) return;
 
-  const aliasNames = new Set<string>();
-  collectMaybeEvalAliasNamesFromPatternValue(pattern, value, ctx, aliasNames);
-  for (const name of targetNames) {
-    if (aliasNames.has(name)) markMaybeEvalAlias(ctx, name);
-    else unmarkMaybeEvalAlias(ctx, name);
-  }
+  const apply = (
+    collect: (p: unknown, v: unknown, c: FunctionRewriteCtx, out: Set<string>) => void,
+    mark: (c: FunctionRewriteCtx, n: string) => void,
+    unmark: (c: FunctionRewriteCtx, n: string) => void,
+  ) => {
+    const aliasNames = new Set<string>();
+    collect(pattern, value, ctx, aliasNames);
+    for (const name of targetNames) {
+      if (aliasNames.has(name)) mark(ctx, name);
+      else unmark(ctx, name);
+    }
+  };
+  apply(collectGlobalAliasNamesFromPatternValue, markGlobalAlias, unmarkGlobalAlias);
+  apply(
+    collectMaybeFunctionAliasNamesFromPatternValue,
+    markMaybeFunctionAlias,
+    unmarkMaybeFunctionAlias,
+  );
+  apply(
+    collectMaybeDerivedFunctionAliasNamesFromPatternValue,
+    markMaybeDerivedFunctionAlias,
+    unmarkMaybeDerivedFunctionAlias,
+  );
+  apply(collectMaybeEvalAliasNamesFromPatternValue, markMaybeEvalAlias, unmarkMaybeEvalAlias);
 }
 
 function collectMaybeDerivedFunctionAliasNamesFromPatternValue(
@@ -1713,8 +1719,15 @@ function objectMayContainFunctionKey(node: unknown): boolean {
 }
 
 function walkDefaultForFunctionReferences(n: AnyNodeShape, ctx: FunctionRewriteCtx): void {
-  for (const key of Object.keys(n)) {
-    if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') {
+  for (const key in n) {
+    if (
+      !objectHasOwn(n, key) ||
+      key === 'type' ||
+      key === 'start' ||
+      key === 'end' ||
+      key === 'loc' ||
+      key === 'range'
+    ) {
       continue;
     }
     const value = n[key];

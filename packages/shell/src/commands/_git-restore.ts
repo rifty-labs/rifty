@@ -138,22 +138,24 @@ export async function doRestore(
   }
 
   try {
-    if (plan.staged) {
+    if (plan.staged && !plan.worktree) {
       // Unstage each matched path (index ← HEAD). `g.unstage` is per-path; a
       // pathspec matching no tracked file would be a no-op, so validate against
       // the index first (all-or-nothing, like the checkout restore engine).
       const tracked = await g.listFiles();
+      const selected = new Set<string>();
       for (const spec of pathspecs) {
         const matches = tracked.filter((p) => pathspecMatch(p, spec));
         if (matches.length === 0) throw new PathspecError(spec);
-        for (const p of matches) await g.unstage(p);
+        for (const p of matches) selected.add(p);
       }
+      for (const path of selected) await g.unstage(path);
     }
     if (plan.worktree) {
       await g.checkout({
         op: 'restore',
         pathspecs,
-        ...(plan.source !== undefined ? { source: plan.source } : {}),
+        ...(plan.staged ? { source: 'HEAD', removeMissing: true } : { source: plan.source }),
       });
     }
     return 0; // restore is silent

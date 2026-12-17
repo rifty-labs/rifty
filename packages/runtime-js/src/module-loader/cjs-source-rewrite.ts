@@ -1,3 +1,11 @@
+import { primordials } from '@riftydev/io';
+
+const { ArrayPrototypeSort, ObjectKeys, StringPrototypeSlice, StringPrototypeStartsWith } =
+  primordials;
+const create = Object.create;
+const indexOf: (text: string, search: string, from: number) => number =
+  Function.prototype.call.bind(String.prototype.indexOf);
+
 export interface Edit {
   readonly start: number;
   readonly end: number;
@@ -18,6 +26,30 @@ function decodedNames(source: string): string {
   });
 }
 
+function isDigit(char: string | undefined): boolean {
+  return char !== undefined && char >= '0' && char <= '9';
+}
+
+function digitTailStart(text: string): number {
+  let i = text.length;
+  while (i > 0 && isDigit(text[i - 1])) i--;
+  return i;
+}
+
+function hasDigitTailWithPrefix(sortedTails: readonly string[], digits: string): boolean {
+  let lo = 0;
+  let hi = sortedTails.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const item = sortedTails[mid];
+    if (item !== undefined && item < digits) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo >= sortedTails.length) return false;
+  const tail = sortedTails[lo];
+  return tail !== undefined && StringPrototypeStartsWith(tail, digits);
+}
+
 /**
  * Decodes `\u` escapes in `sourceText` once for picking collision-free helper
  * names. Callers must drop the returned handle after picking names so the
@@ -26,8 +58,43 @@ function decodedNames(source: string): string {
 export function createSourceHelperNames(sourceText: string): SourceHelperNames {
   const source = decodedNames(sourceText);
   const used = new Set<string>();
+  const prefixDigitTails: Record<string, readonly string[]> = create(null);
+
+  function digitTailsFor(prefix: string): readonly string[] {
+    const cached = prefixDigitTails[prefix];
+    if (cached !== undefined) return cached;
+    const seen: Record<string, true> = create(null);
+    let at = indexOf(source, prefix, 0);
+    while (at !== -1) {
+      const start = at + prefix.length;
+      let end = start;
+      while (end < source.length && isDigit(source[end])) end++;
+      if (end > start) seen[StringPrototypeSlice(source, start, end)] = true;
+      at = indexOf(source, prefix, at + 1);
+    }
+    const tails = ArrayPrototypeSort(ObjectKeys(seen));
+    prefixDigitTails[prefix] = tails;
+    return tails;
+  }
+
   return {
     unique(base: string): string {
+      const split = digitTailStart(base);
+      if (split > 0 && split < base.length) {
+        const prefix = StringPrototypeSlice(base, 0, split);
+        const baseDigits = StringPrototypeSlice(base, split);
+        const tails = digitTailsFor(prefix);
+        let digits = baseDigits;
+        let candidate = base;
+        let suffix = 0;
+        while (used.has(candidate) || hasDigitTailWithPrefix(tails, digits)) {
+          suffix++;
+          digits = `${baseDigits}${suffix}`;
+          candidate = `${prefix}${digits}`;
+        }
+        used.add(candidate);
+        return candidate;
+      }
       let candidate = base;
       let suffix = 0;
       while (used.has(candidate) || source.includes(candidate)) {

@@ -231,7 +231,7 @@ export class Shell {
         this._cwd = p;
       },
       // `which` projects the same live result used by execution and discovery.
-      (n) => this.commandResolver.resolve(n, this._cwd, this.vars()),
+      (n, ctx) => this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
       () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
@@ -267,9 +267,9 @@ export class Shell {
   }
 
   /** The variables a line reads: dash gives an unset `PATH` its default, not exported. */
-  private vars(): Readonly<Record<string, string>> {
-    if (!this.binSh || this.env.PATH !== undefined) return this.env;
-    return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...this.env };
+  private vars(env = this.env): Readonly<Record<string, string>> {
+    if (!this.binSh || env.PATH !== undefined) return env;
+    return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
   }
 
   envSnapshot(): Record<string, string> {
@@ -286,13 +286,13 @@ export class Shell {
   }
 
   commandNames(): readonly string[] {
-    return this.commandResolver.names(this._cwd);
+    return this.commandResolver.names(this._cwd, this.vars().PATH);
   }
 
   complete(line: string, cursor: number): ShellCompletionResult | null {
     return createShellCompleter({
       mode: () => 'dev',
-      commandNames: () => this.commandResolver.names(this._cwd),
+      commandNames: () => this.commandNames(),
       cwd: () => this._cwd,
       readdirSync: (path) => this.activeFileSystem().readdirSync(path),
     })(line, cursor);
@@ -845,6 +845,7 @@ export class Shell {
               resolution.path,
               a,
               c,
+              !this.commands.has('npx'),
             );
 
     let commandResult: ShellCommandResult = 0;

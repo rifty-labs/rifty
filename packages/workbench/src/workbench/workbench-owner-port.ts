@@ -99,6 +99,8 @@ export interface WorkbenchOwnerStartInput {
   readonly legacyWorkspacePrefix?: string;
   /** Guest mount point of the active project (ADR-0531); omission = `/home/project`. */
   readonly publicProjectRoot?: string;
+  /** Provisional. Serve original npm and npx from the matching same-origin asset. */
+  readonly npmImageUrl?: string;
   /** First-party companion only; one immutable page URL snapshot for definition ingress. */
   readonly playgroundUrlContext?: {
     readonly apiBaseUrl: string;
