@@ -98,7 +98,7 @@ export class ChildProcess extends EventEmitter {
     super();
     // Node lets an unstarted ChildProcess carry an early spawn failure (execa).
     // No pid, pipes, lifecycle events or process keeping the parent alive.
-    if (args[0] !== childStart) {
+    if (args.length !== 4 || args[0] !== childStart) {
       WorkerReference.dispose(this.#reference);
       for (const key of ['spawnfile', 'exitCode', 'signalCode']) {
         Object.defineProperty(this, key, {
