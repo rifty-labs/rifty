@@ -149,7 +149,10 @@ export {
 export {
   HOST_FETCH,
   NODE_NETWORK_FETCH,
+  createHostResponse,
+  decompressHost,
   fetchHost,
+  gzipHost,
   fetchNodeNetwork,
   nodeNetworkLoop,
   type NodeNetworkFetch,
