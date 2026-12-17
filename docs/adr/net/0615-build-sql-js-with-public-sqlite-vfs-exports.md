@@ -42,7 +42,7 @@ SQLite internals.
   inspect reference differences and licenses, run `pnpm sqlite-wasm:generate`,
   refresh the exact asset pin in `esbuild-legacy-retirement.mjs`, rebuild and run
   SQLite parity, VFS binding and lazy host gates. Normal installs need no SDK.
-- sql.js, Emscripten and musl MIT, SQLite public domain, dlmalloc CC0.
+- sql.js, Emscripten and musl MIT, Sun math notices, SQLite public domain, dlmalloc CC0.
   Notices via `tools/publishing/third-party-manifest.json`. No added runtime
   dependency. Reverting the asset and its pin restores stock sql.js before
   guest VFS activation.

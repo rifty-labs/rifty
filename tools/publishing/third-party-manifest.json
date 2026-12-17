@@ -4,7 +4,7 @@
       "files": ["sql-wasm.wasm"],
       "name": "sql.js (rifty wasm build)",
       "version": "1.14.1",
-      "license": "MIT AND CC0-1.0 AND blessing",
+      "license": "MIT AND CC0-1.0 AND blessing AND SunPro AND LicenseRef-Sun-2004",
       "licenseFiles": ["tools/publishing/third-party-licenses/sqlite-wasm.LICENSE"],
       "changes": "SQLite 3.49.1 with sql.js extension functions, additional C exports for VFS registration and named open. Emscripten 4.0.5, tools/publishing/generate-sqlite-wasm.mjs (ADR-0615)."
     },
