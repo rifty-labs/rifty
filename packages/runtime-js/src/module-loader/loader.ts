@@ -26,8 +26,9 @@ import {
   initialiseDetachedCjsRecord,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
-import { type TransformResult, transformEsm } from './esm-ast.ts';
+import { transformEsm } from './esm-ast.ts';
 import { currentJob } from './esm-job-state.ts';
+import type { PreparedEsmTransform } from './esm-job-types.ts';
 import {
   type TransformSourceHook,
   executeEsm,
@@ -35,6 +36,7 @@ import {
   requireEsm,
 } from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
+import { collectEsmFunctionRoutingEdits } from './esm.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
@@ -500,19 +502,26 @@ function createModuleLoaderCore(
       return extracted.code;
     });
 
-  // ESM AST cache: `transformEsm` (acorn parse + walk) is the heaviest
+  // ESM AST cache: `transformEsm` (acorn parse + guard + walk) is the heaviest
   // per-module CPU step. Cache by id but validate the transformed JS text, so a
   // changed TS source at the same path cannot reuse a stale AST.
   const esmAstCache = new Map<
     string,
-    { readonly source: string; readonly result: TransformResult }
+    { readonly source: string; readonly prepared: PreparedEsmTransform }
   >();
-  const cachedTransformEsm = (source: string, id: string): TransformResult => {
+  const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
-    if (hit?.source === source) return hit.result;
-    const out = transformEsm(source, id, !isSharedRealm());
-    esmAstCache.set(id, { source, result: out });
-    return out;
+    if (hit?.source === source) return hit.prepared;
+    let globalKeyCheck = '';
+    let functionHelper = '';
+    const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
+      globalKeyCheck = helperNames.unique('__riftyGlobalKey');
+      functionHelper = helperNames.sameLength('Function'.length);
+      return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
+    });
+    const prepared: PreparedEsmTransform = { transformed, globalKeyCheck, functionHelper };
+    esmAstCache.set(id, { source, prepared });
+    return prepared;
   };
 
   const deps = {
@@ -526,7 +535,7 @@ function createModuleLoaderCore(
     workspace,
     sourceMaps,
     transformSource: cachedTransform,
-    transformEsm: cachedTransformEsm,
+    prepareEsmTransform: cachedTransformEsm,
     staticImportNames: cjsInterop.staticImportNames,
     resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule {
       return resolver.resolve(specifier, { fromFile, esm });
