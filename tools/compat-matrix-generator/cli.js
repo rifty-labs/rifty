@@ -468,7 +468,7 @@ const matrices = [
       [
         '`.gitignore` honored',
         '⚠️',
-        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff, staging and stash. A nested negation can still expose a file under an ignored directory (backlog `shell/git-ignore-pruning`). A symlinked `.gitignore` is staged as a link and supplies no rules. Status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
+        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. A nested negation can still expose a file under an ignored directory (backlog `shell/git-ignore-pruning`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',
@@ -487,8 +487,8 @@ const matrices = [
       ],
       [
         '`status --porcelain`',
-        '✅',
-        'Byte-exact vs git 2.50.1 (frozen golden fixtures); path-sorted XY codes',
+        '⚠️',
+        'Matches frozen Git 2.50.1 fixtures. Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',
@@ -549,7 +549,7 @@ const matrices = [
       [
         '`merge` / `cherry-pick` / `stash`',
         '⚠️',
-        "Backed by isomorphic-git primitives and covered for clean fast-forward/non-fast-forward merge, clean cherry-pick, and tracked-file stash push/list/pop/apply/drop with `stash@{n}` selection. Stash uses temporary identity without persisting fallback `user.name`/`user.email` into config. Extra merge/cherry-pick operands and unsupported flags loud-throw before mutation. isomorphic-git's stash is tracked-files only: `stash -u`/`--include-untracked`/`--all` → `NotImplementedError('git.stash.include-untracked')`; `stash push <pathspec>` → `git.stash.pathspec`; `stash show -p` is not implemented. Complex conflict workflows (`merge --continue`, custom strategies, conflict marker/index state) remain loud ceilings",
+        "Backed by isomorphic-git primitives and covered for clean fast-forward/non-fast-forward merge, clean cherry-pick, and tracked-file stash push/list/pop/apply/drop with `stash@{n}` selection. Stash can miss ignored tracked edits, lose executable bits or replace symlinks with files (backlog `shell/git-stash-tracked-modes`). Stash uses temporary identity without persisting fallback `user.name`/`user.email` into config. Extra merge/cherry-pick operands and unsupported flags loud-throw before mutation. isomorphic-git's stash is tracked-files only: `stash -u`/`--include-untracked`/`--all` → `NotImplementedError('git.stash.include-untracked')`; `stash push <pathspec>` → `git.stash.pathspec`; `stash show -p` is not implemented. Complex conflict workflows (`merge --continue`, custom strategies, conflict marker/index state) remain loud ceilings",
       ],
       [
         '`revert <commit>`',

@@ -789,3 +789,60 @@ it('absence stays trustworthy: EISDIR ref-directory probes stay semantic absence
   const rejected = await rejectedValue(g.resolveRef('feat'));
   expect((rejected as { code?: unknown } | undefined)?.code).toBe('NotFoundError');
 });
+
+it('[fault: provenance-lie] scoped add reads only its subtree and preserves listing failures', async () => {
+  const { fs, g, vfs } = await seededRepo();
+  await vfs.mkdir('/r/other', {});
+  const failure = new VfsError('EIO', '/r/other', 'unreadable directory');
+  const { readdir } = fs.promises;
+  vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
+    if (path === failure.path) throw failure;
+    return readdir(path);
+  });
+  await vfs.writeFile('/r/src/main.js', 'changed');
+  await g.add('src');
+  await expect(g.add('.')).rejects.toBe(failure);
+  expect(await g.currentBranch()).toBe('main');
+});
+
+it('[fault: provenance-lie] add consults rules only for untracked entries', async () => {
+  const { fs, g, vfs } = await seededRepo();
+  await vfs.writeFile('/r/.gitignore', 'src\n');
+  const failure = new VfsError('EIO', '/r/.gitignore', 'unreadable rules');
+  failReadsOf(fs, failure);
+  await g.add('src/main.js');
+  await g.add('src');
+  await vfs.writeFile('/r/src/new', 'other');
+  await expect(g.add('src')).rejects.toBe(failure);
+  expect(await g.listFiles()).toEqual(['src/main.js']);
+});
+
+it('[fault: provenance-lie] a failed add cannot leak a later subtree read into currentBranch', async () => {
+  const { fs, vfs, g } = await seededRepo();
+  await vfs.writeFile('/r/bad', 'bad');
+  const first = new VfsError('EIO', '/r/bad', 'failed sibling');
+  const late = new VfsError('EIO', '/r/src/main.js', 'abandoned read');
+  const { lstat, readdir, readFile } = fs.promises;
+  let resume!: () => void;
+  const hold = new Promise<void>((resolve) => {
+    resume = resolve;
+  });
+  vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
+    if (path === late.path) throw late;
+    return (await readdir(path)).sort();
+  });
+  vi.spyOn(fs.promises, 'lstat').mockImplementation(async (path) => {
+    if (path === first.path) throw first;
+    if (path === '/r/src') await hold;
+    return lstat(path);
+  });
+  await expect(g.add('.')).rejects.toBe(first);
+  vi.spyOn(fs.promises, 'readFile').mockImplementation(async (path, opts) => {
+    if (path === '/r/.git/HEAD') {
+      resume();
+      await new Promise<void>((resolve) => setImmediate(resolve));
+    }
+    return readFile(path, opts);
+  });
+  await expect(g.currentBranch()).resolves.toBe('main');
+});

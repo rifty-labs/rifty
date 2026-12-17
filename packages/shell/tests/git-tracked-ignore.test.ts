@@ -1,5 +1,13 @@
-import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { makeGit, vfsToGitFs } from '@riftydev/git';
@@ -64,7 +72,18 @@ async function pair(rules = 'src\n') {
   await both('commit', '-m', 'base');
   write('src/a', 'first\ntwo\nlast\n');
   write('src/other', 'untracked\n');
-  return { native, run, both, check, write, facade, cwd };
+  const compareAdd = async (...args: string[]) => {
+    const expected = spawnSync('git', ['add', ...args], {
+      cwd,
+      encoding: 'utf8',
+      env: { ...env, PATH: process.env.PATH, HOME: home, GIT_CONFIG_NOSYSTEM: '1' },
+    });
+    const { ctx, err } = makeCtx({ cwd: '/r', env });
+    expect(await git(['add', ...args], ctx)).toBe(expected.status);
+    expect(err()).toBe(expected.stderr);
+    expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
+  };
+  return { native, run, both, check, write, facade, cwd, compareAdd };
 }
 
 it('status keeps a tracked edit under an ignored directory', async () => {
@@ -98,14 +117,6 @@ it('checkout from HEAD replaces the staged and worktree copies', async () => {
   await check();
 });
 
-it('stash push and pop round-trip the tracked edit only', async () => {
-  const { both, check } = await pair();
-  await both('stash', 'push', '-m', 'edit');
-  await check();
-  await both('stash', 'pop');
-  await check();
-});
-
 it.each(['.', 'src'])('recursive facade add %s stages only the tracked edit', async (path) => {
   const { facade, native, check } = await pair();
   native('add', '.');
@@ -124,20 +135,6 @@ it.each(['add -u', 'commit -a -m edit'])(
   },
 );
 
-it('stash keeps a tracked data file named info/exclude', async () => {
-  const { both, check, write, cwd } = await pair();
-  mkdirSync(join(cwd, 'info'));
-  syncMirror().mkdirSync('/r/info', {});
-  write('info/exclude', 'data\n');
-  await both('add', 'info/exclude');
-  await both('commit', '-m', 'data');
-  write('info/exclude', 'new data\n');
-  await both('stash', 'push', '-m', 'data');
-  await check();
-  await both('stash', 'pop');
-  await check();
-});
-
 it.each(['add .', 'add -A', 'add -u', 'commit -a -m edit'])(
   '%s removes a missing force-added path from the index',
   async (command) => {
@@ -151,3 +148,81 @@ it.each(['add .', 'add -A', 'add -u', 'commit -a -m edit'])(
     expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
   },
 );
+
+it.each(['src', 'src/a', './src/a'])(
+  'add %s stages the edit and warns about the ignored parent',
+  async (path) => {
+    const { compareAdd, check } = await pair('src/\n');
+    await compareAdd(path);
+    await check();
+  },
+);
+
+it.each(['.', 'src', 'src/a'])(
+  'facade add %s stages a missing child beside an ignored sibling',
+  async (path) => {
+    const { facade, native, run, cwd } = await pair();
+    rmSync(join(cwd, 'src/a'));
+    syncMirror().rmSync('/r/src/a', {});
+    native('add', '.');
+    await facade.add(path);
+    expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
+    expect(await run('status', '--porcelain')).toBe(native('status', '--porcelain'));
+  },
+);
+
+it('scoped recursive add includes visible siblings and excludes ignored ones', async () => {
+  const { facade, native, write, check } = await pair('src/a\nsrc/other\n');
+  write('src/visible', 'yes');
+  native('add', 'src');
+  await facade.add('./src/');
+  await check();
+});
+
+it.each(['directory', 'pointer'])(
+  'shell add -f . keeps nested .git private with a %s',
+  async (kind) => {
+    const { cwd, write, compareAdd } = await pair();
+    if (kind === 'pointer') {
+      write('src/.git', 'gitdir: ../missing\n');
+    } else {
+      mkdirSync(join(cwd, 'src/.git'));
+      syncMirror().mkdirSync('/r/src/.git', {});
+      write('src/.git/HEAD', 'x');
+    }
+    for (const path of ['.gitkeep', '.gitignore', 'regular']) write(`src/${path}`, 'x');
+    await compareAdd('-f', '.');
+  },
+);
+
+it('forced facade add keeps a standalone gitdir pointer private', async () => {
+  const { cwd, write, facade, native } = await pair();
+  renameSync(join(cwd, '.git'), join(cwd, '../meta'));
+  syncMirror().renameSync('/r/.git', '/meta');
+  write('.git', 'gitdir: ../meta\n');
+  native('add', '-f', '.');
+  await facade.add('.', { force: true });
+  expect(await facade.listFiles()).toEqual(native('ls-files').trimEnd().split('\n'));
+});
+
+it('direct add refuses to follow a replaced parent link', async () => {
+  const { facade, cwd, compareAdd } = await pair();
+  renameSync(join(cwd, 'src'), join(cwd, 'real'));
+  symlinkSync('real', join(cwd, 'src'));
+  const disk = syncMirror();
+  disk.renameSync('/r/src', '/r/real');
+  disk.symlinkSync('real', '/r/src');
+  await expect(facade.add('src/a')).rejects.toThrow('beyond a symbolic link');
+  await compareAdd('src/a');
+  expect(await facade.diff({ kind: 'staged' })).toEqual([]);
+});
+
+it('add . leaves the ignored worktree copy out after index removal', async () => {
+  const { facade, native, compareAdd } = await pair();
+  native('rm', '--cached', 'src/a');
+  await facade.remove('src/a');
+  await compareAdd('.');
+  expect(await facade.diff({ kind: 'head-workdir' })).toMatchObject([
+    { filepath: 'src/a', change: 'delete' },
+  ]);
+});

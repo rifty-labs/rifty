@@ -27,7 +27,7 @@ import {
   mapGitNetworkError,
 } from './errors.ts';
 import { absentOnProbe, carryExactReadFailures, guardSurface } from './exact-read-failures.ts';
-import { trackedOnlyFs, worktreeLinksAsLeaves } from './fs-adapter.ts';
+import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
@@ -101,6 +101,8 @@ export interface Git {
   hashBlob(object: Uint8Array | string): Promise<string>;
   /** Paths tracked in the index (or in `ref`'s tree, unused here). */
   listFiles(): Promise<string[]>;
+  /** Check ignore rules for an explicit pathspec diagnostic. */
+  isIgnored(filepath: string): Promise<boolean>;
   /** True only when `status()` provably skips repo-relative `path`. */
   statusSkips(path: string): Promise<boolean>;
   /** Switch branch / detach HEAD, or restore worktree paths. See {@link CheckoutInput}. */
@@ -730,6 +732,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
+    isIgnored: (filepath) => git.isIgnored({ fs, dir, filepath }),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') return switchRef(input);
@@ -915,7 +918,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       if (op === 'push') await preflightTreeUnion(['HEAD']);
       if (op === 'apply' || op === 'pop') await preflightStashApply(refIdx ?? 0);
       const result: unknown = await git.stash({
-        fs: trackedOnlyFs(carrier.fs, dir),
+        fs,
         dir,
         op,
         ...(message !== undefined ? { message } : {}),

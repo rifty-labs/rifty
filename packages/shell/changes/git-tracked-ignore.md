@@ -1,1 +1,1 @@
-- `git add -u` and `git commit -a` include edits and deletions of force-added files before their first commit.
+- `git add -u` and `git commit -a` include edits and deletions of force-added files before their first commit. Explicit adds under an ignored directory stage tracked changes and warn about the directory.

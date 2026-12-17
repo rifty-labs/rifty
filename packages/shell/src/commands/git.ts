@@ -50,7 +50,7 @@ import { type PreparedRestorePlan, doRestore, prepareRestore } from './_git-rest
 import { doSwitch } from './_git-switch.ts';
 import { entryAt, sameEntry } from './_git-tree-entry.ts';
 import { hasGlobMeta } from './_glob.ts';
-import { commandFileSystem, present } from './_shared.ts';
+import { commandFileSystem, lstatOrNull, present } from './_shared.ts';
 import { gitFs, syncVfs } from './_sync-vfs.ts';
 
 /** Async VFS used by the `git` builtin (never undefined past the guard). */
@@ -193,15 +193,11 @@ async function stageTrackedChanges(g: Git): Promise<void> {
   await stageStatusEntries(g, (await strictStatus(g)).filter(isIndexed));
 }
 
-async function stageStatusEntries(
-  g: Git,
-  entries: readonly SupportedStatusEntry[],
-  opts: { force?: boolean } = {},
-): Promise<void> {
+async function stageStatusEntries(g: Git, entries: readonly SupportedStatusEntry[]): Promise<void> {
   for (const e of entries) {
     if (e.status[1] === e.status[2]) continue;
     if (e.status[1] === '0') await g.remove(e.filepath);
-    else await g.add(e.filepath, opts);
+    else await g.add(e.filepath);
   }
 }
 
@@ -440,7 +436,8 @@ async function doAdd(
   // excl. .gitignore'd). With a pathspec, fall through to pathspec-scoped
   // status staging below.
   if (plan.all && pathspecs.length === 0) {
-    await stageStatusEntries(g, await strictStatus(g));
+    if (plan.force) await g.add('.', { force: true });
+    else await stageStatusEntries(g, await strictStatus(g));
     return 0;
   }
   // `git add -u` (no pathspec) → stage tracked modifications + deletions only.
@@ -463,11 +460,34 @@ async function doAdd(
   // path that is neither tracked NOR surfaced as a status change IS ignored.
   const [tracked, changed] = await Promise.all([g.listFiles(), strictStatus(g)]);
   const surfaced = (spec: string): boolean => changed.some((e) => pathspecMatch(e.filepath, spec));
-  const resolved: { spec: string; exists: boolean }[] = [];
   const namespace = commandFileSystem(ctx);
+  const ignored = new Set<string>();
   for (const spec of pathspecs) {
-    // lstat(2), as git's: a dangling link is an entry (added as 120000), not a miss.
-    const exists = present(namespace, normalizePath(joinPath(root, spec)));
+    // An explicit ignored directory still stages its tracked children before warning.
+    let prefix = '.';
+    let warned = false;
+    let exists = false;
+    for (const part of spec.split('/')) {
+      prefix = joinPath(prefix, part);
+      const entry = lstatOrNull(namespace, joinPath(root, prefix));
+      if (!entry) break;
+      exists = prefix === spec;
+      if (entry.isSymbolicLink && !exists) {
+        ctx.stderr.write(`fatal: pathspec '${spec}' is beyond a symbolic link\n`);
+        return 128;
+      }
+      if (
+        !plan.force &&
+        !plan.update &&
+        !warned &&
+        prefix !== '.' &&
+        entry.isDirectory &&
+        (await g.isIgnored(`${prefix}/`))
+      ) {
+        ignored.add(prefix);
+        warned = true;
+      }
+    }
     const isTracked = tracked.some((p) => pathspecMatch(p, spec));
     if (plan.update && !isTracked) {
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
@@ -477,27 +497,24 @@ async function doAdd(
       ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
       return 128;
     }
-    if (exists && !isTracked && !plan.force && !surfaced(spec)) {
-      ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
-      ctx.stderr.write(`${spec}\n`);
-      ctx.stderr.write('hint: Use -f if you really want to add them.\n');
-      return 1;
-    }
-    resolved.push({ spec, exists });
+    if (!isTracked && !plan.force && !warned && !surfaced(spec)) ignored.add(spec);
+  }
+  if (plan.force && !plan.update) {
+    for (const spec of pathspecs) await g.add(spec, { force: true });
+    return 0;
   }
   const toStage = changed.filter((e) => {
     if (!pathspecs.some((spec) => pathspecMatch(e.filepath, spec))) return false;
     return !plan.update || isIndexed(e);
   });
-  await stageStatusEntries(g, toStage, { force: plan.force });
-
-  const stagedPaths = new Set(toStage.map((e) => e.filepath));
-  for (const { spec, exists } of resolved) {
-    if (!exists || plan.update) continue;
-    if (stagedPaths.has(spec) && !plan.force) continue;
-    if (plan.force || !changed.some((e) => pathspecMatch(e.filepath, spec))) {
-      await g.add(spec, { force: plan.force });
-    }
+  await stageStatusEntries(g, toStage);
+  if (ignored.size) {
+    ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
+    for (const path of ignored) ctx.stderr.write(`${path}\n`);
+    ctx.stderr.write('hint: Use -f if you really want to add them.\n');
+    ctx.stderr.write('hint: Turn this message off by running\n');
+    ctx.stderr.write('hint: "git config advice.addIgnoredFile false"\n');
+    return 1;
   }
   return 0;
 }
