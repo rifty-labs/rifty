@@ -25,7 +25,8 @@ otherwise routing falls back to the historical first controlled window bridge.
   `rifty:preview:ready` frame on init, `controllerchange`, and heartbeat;
   teardown posts `rifty:preview:goodbye`. From the first bridge on the page answers
   503 (`No client to serve preview port <port>`) for every port without a live bridge,
-  counting the bridges of every copy of this package on the page.
+  counting the bridges of every copy of this package on the page. Keep one version
+  of `@riftydev/*` per page: a live preview of a copy of 0.12.0 or older gets that 503.
 - Cross-realm scope statement: ADR-0017.
 
 ### Configured preview prefix
