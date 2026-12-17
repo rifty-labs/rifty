@@ -4,14 +4,7 @@ import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from '../glue/bounded-asset-fetch.ts';
 import { sha256Identity } from '../glue/dep-snapshot.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
-import { InstallClaimGuard } from './install-claim-guard.ts';
-
-// Every project can reach the entire sandbox through absolute paths, --prefix or a script.
-export function assertFreshSandbox(fs: FsSync, root = '/'): void {
-  const stamp = new InstallClaimGuard(fs).firstInSubtree(root);
-  if (stamp)
-    throw new Error(`Original npm requires a new sandbox: npm-client installation at ${stamp}`);
-}
+export { assertFreshSandbox } from './install-claim-guard.ts';
 
 const decodedSize = 12_473_222;
 const digest = 'sha256:33ca454d2e11f7f48f3e5985ed217cc07fe8b1ab5ccb3c0e55dc4d6f13a18dfc';

@@ -132,7 +132,13 @@ export async function createOwnerPlaygroundSessionTools(
 
   const ts = createTsLspOwnerRelay({
     projectRoot: options.projectRoot,
-    guestMounts: linkMounts(createGuestLayout(options.publicRoot, options.projectRoot)),
+    guestMounts: linkMounts(
+      createGuestLayout(
+        options.publicRoot,
+        options.projectRoot,
+        !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE,
+      ),
+    ),
     workerUrl: options.tsWorkerUrl,
     nodeWorkerRuntimeEnv: options.nodeWorkerRuntimeEnv,
     packages: options.packages,

@@ -34,11 +34,14 @@ import {
   seedTemplateNodeModulesFiles,
   templateNodeModulesSeedMutationIntents,
 } from '../glue/project-deps.ts';
+import { lstatOrNull } from '../glue/vfs-entries.ts';
 import {
   type ProjectAcquisitionPlan,
   type ProjectSnapshotAdmission,
   normalizeProjectSnapshotApplication,
 } from '../workbench/project-materialization.ts';
+import { guestPrivateRoot } from './guest-layout.ts';
+import { assertFreshSandbox } from './install-claim-guard.ts';
 import {
   planOwnerSnapshotApplication,
   snapshotManifestConfig,
@@ -260,10 +263,24 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       },
       readPackageLock: async (project) => packageLockValue(options.fsSync, project.root),
       writeFirstInstallLockfile: async ({ project, lockfile }) => {
-        options.fsSync.writeFileSync(
-          normalizePath(`${project.root}/package-lock.json`),
-          enc.encode(lockfile),
-        );
+        const path = normalizePath(`${project.root}/package-lock.json`);
+        const bytes = enc.encode(lockfile);
+        const fs = options.fsSync;
+        // A retry before npm runs can reuse identical input. Never overwrite a saved lock or link.
+        const prior = originalNpm && lstatOrNull(fs, path);
+        if (originalNpm && lstatOrNull(fs, `${project.root}/node_modules/.package-lock.json`))
+          throw new Error("The supplied lockfile applies only to a project's first install");
+        if (prior) {
+          const current = prior.isFile && fs.readFileBytesSync(path);
+          if (
+            !current ||
+            current.length !== bytes.length ||
+            !current.every((b, i) => b === bytes[i])
+          )
+            throw new Error(
+              'A first install lockfile cannot replace an existing package-lock.json',
+            );
+        } else fs.writeFileSync(path, bytes);
         const report = await options.flush();
         if (report !== undefined && report.total > 0) {
           const detail = report.failures.map((failure) => failure.message).join('; ');
@@ -530,6 +547,11 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     config: OwnerPackageConfig,
     snapshotAdmission = false,
   ): { readonly manifestChanged: boolean; readonly restore?: () => void } => {
+    if (originalNpm) {
+      // Before the package FIFO writes any first-install inputs, even for saved projects.
+      assertFreshSandbox(options.fsSync, config.cfg.root);
+      assertFreshSandbox(options.fsSync, guestPrivateRoot(config.cfg.root));
+    }
     const key = configKey(config.cfg.root, config.slug);
     const previous = configs.get(key);
     const priorConfigured = configured;

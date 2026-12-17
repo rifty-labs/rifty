@@ -394,7 +394,10 @@ only; it is not part of the definition identity. Define throws a `TypeError`
 unless `packages[""]` dependency sections equal the final `package.json`
 exactly (npm would silently re-resolve a stale lock). Open writes it to the
 project root before the boot `npm install`, which replays it; reopening an
-installed project with a lockfile throws. See ADR-0586.
+installed project with a lockfile throws. In original npm mode, open refuses
+a supplied lock if npm’s hidden `node_modules/.package-lock.json` exists. Without
+that marker, open only creates a missing lock or reuses byte-identical input.
+It never overwrites an existing lock or follows a lockfile symlink. See ADR-0586.
 
 ## Opening progress
 

@@ -1,6 +1,7 @@
 import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installStampPath, readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
+import { definePlaygroundProject } from '../workbench/internal/playground-project-definition.ts';
 import type { PlaygroundTrustedSnapshot } from '../workbench/playground.ts';
 import type { OpenedPlaygroundProject } from './playground-project-authority.ts';
 import { snapshotExactFsTree } from './test-fixtures/durable-owner-fs.ts';
@@ -245,6 +246,65 @@ it.each(['initial', 'apply'] as const)(
       const attempt = h.owner.openProject(definition).then((opened) => opened.close());
       await expect(attempt).rejects.toThrow(/original npm.*snapshot/i);
       expect(network.requests).toEqual([]);
+      expect(snapshotExactFsTree(h.authority)).toEqual(before);
+    } finally {
+      await h.close();
+    }
+  },
+);
+
+it.each(['edited lock', 'linked lock', 'installed', 'nested claim', 'private claim'] as const)(
+  'original npm protects saved files before supplying a first-install lock (%s)',
+  async (state) => {
+    const h = await openSavedSnapshotOwner(installSnapshotNetwork(fixture), undefined, undefined, {
+      RIFTY_NPM_IMAGE: '/npm.bin',
+    });
+    const lockfile = fixture.payload.lockfile;
+    const definition = definePlaygroundProject(
+      {
+        kind: 'node-cli',
+        id: 'scratch',
+        starterId: 'saved-ms-starter',
+        templateId: 'saved-ms',
+        entryPath: '/main.cjs',
+        files: { '/package.json': savedSnapshotManifest, '/main.cjs': savedSnapshotSource },
+        firstMaterialization: { kind: 'install', lockfile },
+      },
+      { apiBaseUrl: 'https://host.test/', clientUrl: 'https://host.test/' },
+    );
+    await h.catalog.createScratch({ definition });
+    const open = () =>
+      h.owner.openProject(definition).then(async (project) => {
+        await project.close();
+        return project.projectRoot;
+      });
+    try {
+      const root = await open();
+      const lock = `${root}/package-lock.json`;
+      expect(decoder.decode(h.authority.readFileBytesSync(lock))).toBe(lockfile);
+      await open();
+      if (state === 'edited lock') h.authority.writeFileSync(lock, encoder.encode(`${lockfile}\n`));
+      else if (state === 'linked lock') {
+        h.authority.renameSync(lock, `${root}/user-lock.json`);
+        h.authority.symlinkSync('user-lock.json', lock);
+      } else if (state === 'installed') {
+        h.authority.mkdirSync(`${root}/node_modules`, { recursive: true });
+        h.authority.writeFileSync(
+          `${root}/node_modules/.package-lock.json`,
+          encoder.encode(lockfile),
+        );
+      } else {
+        h.authority.rmSync(lock, {});
+        const nested =
+          state === 'private claim'
+            ? `${root.slice(0, root.lastIndexOf('/'))}/guest/home`
+            : `${root}/nested`;
+        h.installStampClaims.write(nested, encoder.encode('{}'), { mkdirTree: true });
+      }
+      const before = snapshotExactFsTree(h.authority);
+      await expect(open()).rejects.toThrow(
+        state.endsWith('claim') ? /npm-client installation/i : /first install/i,
+      );
       expect(snapshotExactFsTree(h.authority)).toEqual(before);
     } finally {
       await h.close();

@@ -1,3 +1,4 @@
+import { readFileSync, readdirSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
@@ -11,6 +12,7 @@ import {
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
 import { expressTable, npmRecordings } from './fixtures/npm-express/scenario.ts';
+import { STEP_URL, UNPACK, serveSteps } from './fixtures/zlib-scenario.ts';
 
 const npmImageUrl = '/assets/npm.bin';
 const registryOrigin = new URL(registryUpstream({})).origin;
@@ -459,6 +461,78 @@ test('project.run serves the configured Node port through original npm', async (
       }
     }, sealedWorkbenchFixtureUrl);
     expect(response).toBe('3614');
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('project reads and TypeScript follow a persisted link to a global package', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  await gotoHarness(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  const options = {
+    workspaceId: 'npm-links',
+    namespace: 'npm-links',
+    persistence: 'required' as const,
+    registryOrigin,
+    npmImageUrl,
+  };
+  const declaration = 'export declare const value: number;';
+  const lib = 'node_modules/typescript/lib';
+  const files = new Map([['package.json', readFileSync('node_modules/typescript/package.json')]]);
+  for (const name of readdirSync(lib)) {
+    if (name === 'typescript.js' || name.endsWith('.d.ts'))
+      files.set(`lib/${name}`, readFileSync(`${lib}/${name}`));
+  }
+  await serveSteps(page, () => new Map([['ts', { files }]]));
+  await bootOwner(page, options);
+  try {
+    const setup = await execLine(
+      page,
+      `node -e "const fs=require('fs'),dir='/usr/local/lib/node_modules/typed';fs.mkdirSync(dir,{recursive:true});fs.writeFileSync(dir+'/index.d.ts','${declaration}');fs.symlinkSync(dir,'linked');fs.writeFileSync('main.ts','')"`,
+    );
+    expect(setup.exit, setup.out).toBe(0);
+  } finally {
+    await closeOwner(page);
+  }
+  await bootOwner(page, options);
+  try {
+    await page.evaluate(
+      async ({ url, unpack, source }) => {
+        const f = await import(/* @vite-ignore */ url);
+        await f.writeProjectText('/scratch/unpack.cjs', unpack);
+        const bytes = new Uint8Array(await (await fetch(source)).arrayBuffer());
+        await f.currentProject().files.writeFile('/ts.bin', bytes, { expectedVersion: null });
+      },
+      { url: sealedWorkbenchFixtureUrl, unpack: UNPACK, source: `${STEP_URL}ts` },
+    );
+    const compiler = await execLine(page, 'node unpack.cjs ts.bin node_modules/typescript');
+    expect(compiler.exit, compiler.out).toBe(0);
+    const result = await page.evaluate(async (url) => {
+      const f = await import(/* @vite-ignore */ url);
+      const files = f.currentProject().files;
+      const ts = f.currentSessionTools().typescript;
+      await ts.open('/main.ts', "import {value} from './linked'; const x: string = value;");
+      const diagnostics = await ts.getSemanticDiagnostics('/main.ts');
+      return {
+        codes: diagnostics.map((d: { code: number }) => d.code),
+        text: await files
+          .readFile('/linked/index.d.ts')
+          .then((r: { bytes: Uint8Array }) => new TextDecoder().decode(r.bytes), String),
+        names: await files
+          .readdir('/linked')
+          .then((entries: { path: string }[]) => entries.map((e) => e.path), String),
+      };
+    }, sealedWorkbenchFixtureUrl);
+    expect(result).toEqual({
+      codes: expect.arrayContaining([2322]),
+      text: declaration,
+      names: ['/linked/index.d.ts'],
+    });
   } finally {
     await closeOwner(page);
   }

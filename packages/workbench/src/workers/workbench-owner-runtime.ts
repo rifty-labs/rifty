@@ -500,11 +500,8 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
           send: (message: PlaygroundOwnerToPageMessage) => sendPlaygroundOwnerMessage(ipc, message),
         });
 
-  async function projectNpm(root: string, url: string) {
-    const { assertFreshSandbox, fetchNpmImage, npmMount } = await import('./npm-image.ts');
+  function projectNpm(root: string, url: string) {
     const base = guestPrivateRoot(root);
-    assertFreshSandbox(authority, root);
-    assertFreshSandbox(authority, base);
     const mounted = createNoCoiProjectFs(authority);
     return {
       fs: mounted.fs,
@@ -518,6 +515,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         await packageState.mutations.guardedMutation([], async () => {
           signal.throwIfAborted();
           if (mounted.imageMounted) return;
+          const { fetchNpmImage, npmMount } = await import('./npm-image.ts');
           const image = await fetchNpmImage(url, signal, base);
           mounted.mount(npmMount(authority, image, base));
         });
@@ -542,13 +540,14 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       let runtime: ReturnType<typeof createWorkbenchProjectRuntime>;
       let projectVfs: ReturnType<typeof createWorkbenchProjectVfs>;
       try {
-        const npm = npmImageUrl ? await projectNpm(projectRoot, npmImageUrl) : undefined;
+        const npm = npmImageUrl ? projectNpm(projectRoot, npmImageUrl) : undefined;
         terminalFs = npm?.fs ?? authority;
         const composition = await createWorkbenchProjectComposition({
           createVfs: () =>
             createWorkbenchProjectVfs({
               projectRoot,
               publicRoot,
+              originalNpm: !!npm,
               authority,
               appliedMutations,
               packageMutations: packageState.mutations,
