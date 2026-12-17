@@ -1,6 +1,9 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import type { Edit } from './cjs-source-rewrite.ts';
+import type { EsmEdit } from './esm-edits.ts';
 import { createFunctionImportRouting } from './function-import-routing.ts';
+
+const { ArrayPrototypePush } = primordials;
 
 /**
  * ADR-0171 §Corrections 2026-12-07: the `Function` every module of this realm sees (Node: one
@@ -89,7 +92,7 @@ export function routeFunctionConstructSites(
   node: SiteNode,
   isShadowed: (name: string) => boolean,
   helper: string,
-  edits: Edit[],
+  edits: Edit[] | EsmEdit[],
 ): void {
   if (!mayMatchRoutedForm(node)) return;
   if (isShadowed('Function')) return;
@@ -101,7 +104,7 @@ export function routeFunctionConstructSites(
     const site = match(node, reflectShadowed) as SiteNode | undefined;
     if (site === undefined) continue;
     if (site.type === 'Identifier' && site.name === 'Function') {
-      edits.push({ start: site.start, end: site.end, text: helper });
+      ArrayPrototypePush(edits, { start: site.start, end: site.end, text: helper });
     }
     return;
   }

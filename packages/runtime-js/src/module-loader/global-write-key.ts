@@ -14,26 +14,48 @@ interface KeyNode {
 const reflectOwnKeys = Reflect.ownKeys;
 const toPrimitiveSymbol = Symbol.toPrimitive;
 
+export interface GlobalWriteKeyWrap {
+  readonly start: number;
+  readonly end: number;
+  readonly open: string;
+  readonly close: string;
+}
+
 /**
- * Key of a single-key write/define/delete on a tracked global object. `true` =
- * load-time ceiling: folds to `'Function'`, or no key expression to wrap
- * (missing/spread argument). Any other non-folding key is wrapped in the
- * runtime check `helperName(key)`.
+ * Key of a single-key write/define/delete on a tracked global object. Returns:
+ * - `true` for a load-time ceiling (folds to `'Function'` or missing/spread key),
+ * - `false` when the key folds to a non-`'Function'` literal (no runtime check needed),
+ * - a {@link GlobalWriteKeyWrap} describing the explicit `helperName(key)` wrap otherwise.
  */
-export function globalWriteKeyMayBeFunction(
-  key: unknown,
-  helperName: string,
-  edits: Edit[],
-): boolean {
+export function globalWriteKeyWrap(key: unknown, helperName: string): GlobalWriteKeyWrap | boolean {
   const folded = literalString(key);
   if (folded !== undefined) return folded === 'Function';
   if (!key || typeof key !== 'object') return true;
   const node = key as KeyNode;
   if (node.type === 'SpreadElement') return true;
   const sequence = node.type === 'SequenceExpression';
+  return {
+    start: node.start,
+    end: node.end,
+    open: `${helperName}(${sequence ? '(' : ''}`,
+    close: sequence ? '))' : ')',
+  };
+}
+
+/**
+ * CJS adapter over {@link globalWriteKeyWrap}: appends the open/close zero-width
+ * {@link Edit} pair for `cjs-source-rewrite.ts`'s `applyEdits`.
+ */
+export function globalWriteKeyMayBeFunction(
+  key: unknown,
+  helperName: string,
+  edits: Edit[],
+): boolean {
+  const result = globalWriteKeyWrap(key, helperName);
+  if (typeof result === 'boolean') return result;
   edits.push(
-    { start: node.start, end: node.start, text: `${helperName}(${sequence ? '(' : ''}` },
-    { start: node.end, end: node.end, text: sequence ? '))' : ')' },
+    { start: result.start, end: result.start, text: result.open },
+    { start: result.end, end: result.end, text: result.close },
   );
   return false;
 }

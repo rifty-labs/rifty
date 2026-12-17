@@ -1,7 +1,12 @@
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
-import { CHILD_GLOBALS, applyEdits, createSourceHelperNames } from './cjs-source-rewrite.ts';
+import { CHILD_GLOBALS, createSourceHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
-import { transformEsm } from './esm-ast.ts';
+import {
+  type TransformEsmPrepared,
+  type TransformResult,
+  parseEsmProgram,
+  transformEsm,
+} from './esm-ast.ts';
 import { syncTransformCeiling } from './esm-job-state.ts';
 import type {
   EsmDirectFactory,
@@ -9,8 +14,9 @@ import type {
   EsmLoaderDeps,
   PreparedDependency,
   PreparedEsm,
+  PreparedEsmTransform,
 } from './esm-job-types.ts';
-import { assertNoEsmFunctionRoutingCeiling } from './esm.ts';
+import { collectEsmFunctionRoutingEdits } from './esm.ts';
 import type { ResolvedModule } from './resolver.ts';
 import { refuseWasmImport } from './wasm-import-gap.ts';
 
@@ -43,9 +49,24 @@ export function transformedSource(
   });
 }
 
-function esmGuardHelperNames(source: string): readonly [string, string] {
-  const names = createSourceHelperNames(source);
-  return [names.unique('__riftyGlobalKey'), names.sameLength('Function'.length)];
+export function guardAndTransformEsm(
+  source: string,
+  id: string,
+  runTransform: (source: string, id: string, prepared: TransformEsmPrepared) => TransformResult,
+): PreparedEsmTransform {
+  const program = parseEsmProgram(source, id);
+  const helperNames = createSourceHelperNames(source);
+  const globalKeyCheck = helperNames.unique('__riftyGlobalKey');
+  const functionHelper = helperNames.sameLength('Function'.length);
+  const extraEdits = collectEsmFunctionRoutingEdits(
+    source,
+    program,
+    id,
+    globalKeyCheck,
+    functionHelper,
+  );
+  const transformed = runTransform(source, id, { program, helperNames, extraEdits });
+  return { transformed, globalKeyCheck, functionHelper };
 }
 
 export function finishPreparation(
@@ -54,18 +75,13 @@ export function finishPreparation(
   source: string,
   mode: 'async' | 'sync',
 ): PreparedEsm {
-  // ADR-0444: runtime global-write keys are wrapped in the checker passed as
-  // factory parameter `globalKeyCheck` before the ESM rewrite parses the module.
-  // ADR-0171: `Function` called/constructed in place → this module's routed constructor; same length keeps columns.
-  const [globalKeyCheck, functionHelper] = esmGuardHelperNames(source);
-  const keyEdits = assertNoEsmFunctionRoutingCeiling(
-    source,
-    resolved.id,
-    globalKeyCheck,
-    functionHelper,
-  );
-  const guarded = keyEdits.length === 0 ? source : applyEdits(source, keyEdits);
-  const transformed = (deps.transformEsm ?? transformEsm)(guarded, resolved.id);
+  // ADR-0444 & ADR-0171: share one acorn parse and one helper-name decode across
+  // the Function-routing guard and the ESM transform.
+  const { transformed, globalKeyCheck, functionHelper } = deps.prepareEsmTransform
+    ? deps.prepareEsmTransform(source, resolved.id)
+    : guardAndTransformEsm(source, resolved.id, (src, id, prepared) =>
+        transformEsm(src, id, true, prepared),
+      );
   deps.sourceMaps?.setGeneratedLineMap(resolved.id, transformed.lineMap);
   const stash: Record<string, string> = readRuntimeGlobal('esmStash') ?? {};
   stash[resolved.id] = transformed.body;

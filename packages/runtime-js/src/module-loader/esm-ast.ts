@@ -19,7 +19,7 @@ import {
   type TransformHelperNames,
   planEsmDeclarations,
 } from './esm-declaration-plan.ts';
-import { applyEdits } from './esm-edits.ts';
+import { type EsmEdit, applyEdits } from './esm-edits.ts';
 import { collectImportReferenceRewrites } from './esm-import-references.ts';
 import { topLevelAwaitEdits, topLevelAwaitSites } from './esm-tla-sites.ts';
 
@@ -81,30 +81,15 @@ function createHelperNames(names: SourceHelperNames): TransformHelperNames {
   };
 }
 
-function planWithHelperNames(
-  program: Program,
-  source: string,
-): { readonly helpers: TransformHelperNames; readonly declarationPlan: EsmDeclarationPlan } {
-  const helperNames = createSourceHelperNames(source);
-  const helpers = createHelperNames(helperNames);
-  const declarationPlan = planEsmDeclarations(program, source, helpers, (base) =>
-    helperNames.unique(base),
-  );
-  return { helpers, declarationPlan };
+export interface TransformEsmPrepared {
+  readonly program?: Program;
+  readonly helperNames?: SourceHelperNames;
+  readonly extraEdits?: readonly EsmEdit[];
 }
 
-/**
- * Transforms an ESM source into an async-function body.
- */
-/** `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry). */
-export function transformEsm(
-  source: string,
-  id: string,
-  markTopLevelAwaits = true,
-): TransformResult {
-  let program: Program;
+export function parseEsmProgram(source: string, id: string): Program {
   try {
-    program = acornParse(source, {
+    return acornParse(source, {
       ecmaVersion: 'latest',
       sourceType: 'module',
       allowAwaitOutsideFunction: true,
@@ -121,8 +106,34 @@ export function transformEsm(
       id,
     );
   }
+}
 
-  const { helpers, declarationPlan } = planWithHelperNames(program, source);
+function planWithHelperNames(
+  program: Program,
+  source: string,
+  helperNames: SourceHelperNames,
+): { readonly helpers: TransformHelperNames; readonly declarationPlan: EsmDeclarationPlan } {
+  const helpers = createHelperNames(helperNames);
+  const declarationPlan = planEsmDeclarations(program, source, helpers, (base) =>
+    helperNames.unique(base),
+  );
+  return { helpers, declarationPlan };
+}
+
+/**
+ * Transforms an ESM source into an async-function body.
+ */
+/** `markTopLevelAwaits` false: no site record (a shared realm reports no unsettled entry). */
+export function transformEsm(
+  source: string,
+  id: string,
+  markTopLevelAwaits = true,
+  prepared?: TransformEsmPrepared,
+): TransformResult {
+  const program = prepared?.program ?? parseEsmProgram(source, id);
+  const helperNames = prepared?.helperNames ?? createSourceHelperNames(source);
+
+  const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
   const references = collectImportReferenceRewrites(
     program,
     source,
@@ -133,8 +144,13 @@ export function transformEsm(
     declarationPlan.hasTopLevelAwait && markTopLevelAwaits
       ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
       : [];
-  // Rank: at an equal range the declaration plan's wrap is outermost.
-  const applied = applyEdits(source, [declarationPlan.edits, references, awaitSites]);
+  const extraEdits = prepared?.extraEdits;
+  const producers =
+    extraEdits !== undefined && extraEdits.length > 0
+      ? [declarationPlan.edits, extraEdits, references, awaitSites]
+      : [declarationPlan.edits, references, awaitSites];
+  // Rank: at an equal range the declaration plan's wrap is outermost, then guard wraps.
+  const applied = applyEdits(source, producers);
   const body = `${helpers.rebuildExports}();\n${applied.body}`;
   return {
     body,

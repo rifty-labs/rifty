@@ -11,6 +11,7 @@
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
+import * as esmAst from './esm-ast.ts';
 import { assertNoEsmFunctionRoutingCeiling } from './esm.ts';
 import { routeFunctionConstructSites } from './function-construct-sites.ts';
 import { createModuleLoader } from './loader.ts';
@@ -338,6 +339,52 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       for (const key of pollutedKeys) {
         delete proto[key];
       }
+    }
+  });
+
+  it('parses once across guard and transform on cold load, zero times on AST cache hit, and nests explicit EsmEdit wraps cleanly', async () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/work/package.json': JSON.stringify({ type: 'module' }),
+      '/work/keys.mjs': [
+        "export const safeKey = '__rifty4bTestKey';",
+        "export const badKey = 'Function';",
+        "export const getSafeKey = async () => '__rifty4bAsyncKey';",
+      ].join('\n'),
+      '/work/entry.mjs': [
+        "import { safeKey, badKey, getSafeKey } from './keys.mjs';",
+        'globalThis[safeKey] = new Function("return 41")() + 1;',
+        'globalThis[await getSafeKey()] = 7;',
+        'export const values = [globalThis[safeKey], globalThis.__rifty4bAsyncKey];',
+        'export const tryBad = () => { globalThis[badKey] = 1; };',
+      ].join('\n'),
+    });
+
+    const parseSpy = vi.spyOn(esmAst, 'parseEsmProgram');
+    const proto = Object.prototype as Record<string, unknown>;
+    proto.open = 'polluted';
+    try {
+      const loader = createModuleLoader(vfs, { cwd: '/work' });
+      const first = (await loader.import('/work/entry.mjs', '/work/__entry__.mjs')) as {
+        values: number[];
+        tryBad: () => void;
+      };
+      expect(first.values).toEqual([42, 7]);
+      // Imported key wrapped in globalKeyCheck still throws the Function-write ceiling at runtime.
+      expect(() => first.tryBad()).toThrow(/esm-global-function-assignment/);
+      // Exactly 1 parse for entry.mjs + 1 parse for keys.mjs (was 2 each = 4).
+      expect(parseSpy).toHaveBeenCalledTimes(2);
+
+      // Registry-only invalidation re-executes entry.mjs via esmAstCache with 0 new parses.
+      loader.registry.invalidate('/work/entry.mjs');
+      const again = (await loader.loadById('/work/entry.mjs', true)) as { values: number[] };
+      expect(again.values).toEqual([42, 7]);
+      expect(parseSpy).toHaveBeenCalledTimes(2);
+    } finally {
+      Reflect.deleteProperty(proto, 'open');
+      Reflect.deleteProperty(globalThis, '__rifty4bTestKey');
+      Reflect.deleteProperty(globalThis, '__rifty4bAsyncKey');
+      parseSpy.mockRestore();
     }
   });
 });
