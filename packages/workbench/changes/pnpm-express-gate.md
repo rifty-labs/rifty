@@ -1,0 +1,1 @@
+- Forward a guest chown retaining its owner as one metadata operation, preserving concurrent chmod changes.

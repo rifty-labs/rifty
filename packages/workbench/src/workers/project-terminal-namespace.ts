@@ -12,8 +12,8 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs';
-import { LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
 import { lstatOrNull, replacedParent } from '../glue/vfs-entries.ts';
+import { LinkResolvingFsSync, linkView, retainOwner } from '@riftydev/vfs/internal';
 import {
   type GuestLayout,
   type GuestMount,
@@ -356,6 +356,10 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
 
   lutimesSync(path: string, atimeMs: number, mtimeMs: number): void {
     this.run(() => this.inner.lutimesSync(this.settable(path), atimeMs, mtimeMs));
+  }
+
+  retainOwnerSync(path: string): void {
+    this.run(() => retainOwner(this.inner, this.settable(path)));
   }
 
   chmodSync(path: string, mode: number): void {
