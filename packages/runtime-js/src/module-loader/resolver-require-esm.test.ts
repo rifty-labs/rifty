@@ -1,3 +1,5 @@
+import { execFileSync } from 'node:child_process';
+import { compileFunction } from 'node:vm';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { Parser } from 'acorn';
 import { describe, expect, it, vi } from 'vitest';
@@ -260,12 +262,101 @@ describe('Node 24 ambiguous .js syntax detection', () => {
     }
   });
 
+  it(
+    'still detects format when the engine disallows string compilation',
+    { timeout: 30_000 },
+    () => {
+      const profile = new URL('./resolver-profile.ts', import.meta.url).href;
+      const kinds = execFileSync(
+        process.execPath,
+        [
+          '--disallow-code-generation-from-strings',
+          '--import',
+          'tsx',
+          '--input-type=module',
+          '-e',
+          `
+          import { detectJavaScriptKind } from ${JSON.stringify(profile)};
+          const sources = ['module.exports = 42;', 'return 1;', 'const require = 1;', 'export {}'];
+          console.log(sources.map(s => detectJavaScriptKind(undefined, s, true)).join(','));
+        `,
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(kinds.trim()).toBe('cjs,cjs,esm,esm');
+    },
+  );
+
+  it('releases distinct equal-length CommonJS sources after detection', { timeout: 30_000 }, () => {
+    // V8's eval cache can keep even discarded Functions alive across full GCs.
+    const profile = new URL('./resolver-profile.ts', import.meta.url).href;
+    const retained = execFileSync(
+      process.execPath,
+      [
+        '--expose-gc',
+        '--import',
+        'tsx',
+        '--input-type=module',
+        '-e',
+        `
+          import { detectJavaScriptKind } from ${JSON.stringify(profile)};
+          function heap() {
+            global.gc();
+            global.gc();
+            return process.memoryUsage().heapUsed;
+          }
+          const before = heap();
+          for (let i = 100; i < 132; i++) {
+            const source = 'module.exports = ' + i + '; //' + 'x'.repeat(1024 * 1024);
+            if (detectJavaScriptKind(undefined, source, true) !== 'cjs') throw Error('expected CJS');
+          }
+          console.log(heap() - before);
+        `,
+      ],
+      { encoding: 'utf8' },
+    );
+    expect(Number(retained)).toBeLessThan(8 * 1024 * 1024);
+  });
+
+  it('preserves the CommonJS compile verdict at end of input', () => {
+    const params = ['exports', 'require', 'module', '__filename', '__dirname'];
+    const parseSpy = vi.spyOn(Parser, 'parse');
+    try {
+      for (const source of [
+        'const x = 1 // eof',
+        '<!-- eof',
+        '`open',
+        '`open${',
+        '/re/',
+        '/re',
+        'return',
+        '{',
+        'if (true)',
+        'label:',
+      ]) {
+        let compiles = true;
+        try {
+          compileFunction(source, params);
+        } catch {
+          compiles = false;
+        }
+        parseSpy.mockClear();
+        detectJavaScriptKind(undefined, source, true);
+        expect(parseSpy, source).toHaveBeenCalledTimes(compiles ? 0 : 1);
+      }
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
   it('matches live Node 24 verdicts across hashbang, return, await, new.target, HTML comments, redeclared bindings, import.meta, dynamic import, and syntax errors', () => {
     const pad = '  var _pad = 0;\n'.repeat(1000);
     const cases: readonly (readonly [string, string, 'cjs' | 'esm'])[] = [
       ['hashbang-cjs', '#!/usr/bin/env node\nmodule.exports = 42;\n', 'cjs'],
       ['hashbang-esm', '#!/usr/bin/env node\nexport const x = 42;\n', 'esm'],
       ['hashbang-cr-cjs', '#!/usr/bin/env node\rmodule.exports = 1;', 'cjs'],
+      ['hashbang-cr-esm', '#!/usr/bin/env node\rexport const x = 1;', 'esm'],
+      ['hashbang-ps-esm', '#!/usr/bin/env node\u2029export const x = 1;', 'esm'],
       ['hashbang-ls-esm', '#!/usr/bin/env node\u2028export const x = 1;', 'esm'],
       ['hashbang-eof', '#!/usr/bin/env node', 'cjs'],
       ['bom-hashbang-cjs', '\uFEFF#!/usr/bin/env node\nmodule.exports = 42;\n', 'cjs'],
@@ -299,6 +390,7 @@ describe('Node 24 ambiguous .js syntax detection', () => {
       ['trailing-line-comment', 'const x = 1; // eof', 'cjs'],
       ['syntax-error-both', 'const = ;\n', 'cjs'],
       ['syntax-error-unclosed', 'function (\n', 'cjs'],
+      ['valid-body', 'globalThis.__riftyDetectEscape = 1;', 'cjs'],
       ['wrapper-escape', '}); globalThis.__riftyDetectEscape = 1; (function () {', 'cjs'],
     ];
 
@@ -314,6 +406,7 @@ describe('Node 24 ambiguous .js syntax detection', () => {
   });
 
   it('ignores guest-patched Function and polluted prototypes during detection', () => {
+    const parseSpy = vi.spyOn(Parser, 'parse');
     const origFunction = globalThis.Function;
     const origSlice = String.prototype.slice;
     const origCharCodeAt = String.prototype.charCodeAt;
@@ -321,6 +414,7 @@ describe('Node 24 ambiguous .js syntax detection', () => {
     const origArrayIter = Array.prototype[Symbol.iterator];
     const objProto = Object.prototype as Record<PropertyKey, unknown>;
 
+    let cjsParses = 0;
     let cjsResults: readonly ('cjs' | 'esm')[] = [];
     let esmResults: readonly ('cjs' | 'esm')[] = [];
     try {
@@ -330,6 +424,7 @@ describe('Node 24 ambiguous .js syntax detection', () => {
       Array.prototype[Symbol.iterator] = () => {
         throw new Error('guest patched Array.prototype[Symbol.iterator]');
       };
+      objProto.allowHashBang = false;
       objProto.allowReturnOutsideFunction = true;
       objProto.onToken = () => {
         throw new Error('guest polluted Object.prototype.onToken');
@@ -346,6 +441,7 @@ describe('Node 24 ambiguous .js syntax detection', () => {
         detectJavaScriptKind(undefined, 'const = ;\n', true),
       ];
 
+      parseSpy.mockClear();
       // CJS fast path must additionally stay immune to String.prototype tampering.
       String.prototype.slice = () => {
         throw new Error('guest patched String.prototype.slice');
@@ -357,6 +453,12 @@ describe('Node 24 ambiguous .js syntax detection', () => {
         throw new Error('guest patched String.prototype.replace');
       };
 
+      Object.defineProperty(String.prototype, '0', {
+        configurable: true,
+        get() {
+          throw new Error('guest patched empty string index');
+        },
+      });
       cjsResults = [
         detectJavaScriptKind(undefined, 'module.exports = 1;\n', true),
         detectJavaScriptKind(undefined, '#!/usr/bin/env node\nmodule.exports = 1;\n', true),
@@ -364,19 +466,24 @@ describe('Node 24 ambiguous .js syntax detection', () => {
         detectJavaScriptKind(undefined, '--> legacy\nconst x = 1;\n', true),
         detectJavaScriptKind(undefined, '', true),
       ];
+      cjsParses = parseSpy.mock.calls.length;
     } finally {
       globalThis.Function = origFunction;
+      Reflect.deleteProperty(String.prototype, '0');
       String.prototype.slice = origSlice;
       String.prototype.charCodeAt = origCharCodeAt;
       String.prototype.replace = origReplace;
       Array.prototype[Symbol.iterator] = origArrayIter;
+      Reflect.deleteProperty(objProto, 'allowHashBang');
       Reflect.deleteProperty(objProto, 'allowReturnOutsideFunction');
       Reflect.deleteProperty(objProto, 'onToken');
       Reflect.deleteProperty(objProto, 0);
       Reflect.deleteProperty(objProto, 1);
+      parseSpy.mockRestore();
     }
 
     expect(esmResults).toEqual(['esm', 'esm', 'esm', 'esm', 'cjs']);
+    expect(cjsParses).toBe(0);
     expect(cjsResults).toEqual(['cjs', 'cjs', 'cjs', 'cjs', 'cjs']);
   });
 });

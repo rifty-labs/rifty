@@ -1,1 +1,1 @@
-- Compile CommonJS wrapper candidates with the engine's `Function` constructor in `detectJavaScriptKind` and fall back to acorn only when that fails, eliminating acorn parses for CommonJS `.js` files (Fixes #886).
+- Speed up ambiguous `.js` detection by compiling the CommonJS wrapper without executing it. Keep the Acorn fallback for hosts that disable string compilation (Fixes #886).

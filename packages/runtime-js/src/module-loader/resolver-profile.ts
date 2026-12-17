@@ -1,18 +1,11 @@
 import { primordials } from '@riftydev/io';
-import { type Options as AcornOptions, parse as acornParse } from 'acorn';
+import { parse as acornParse } from 'acorn';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 
-const { ObjectFreeze, StringPrototypeSlice } = primordials;
+const { ObjectPrototypeIsPrototypeOf, StringPrototypeSlice } = primordials;
 const FunctionConstructor = Function;
+const evalErrorPrototype = EvalError.prototype;
 const CJS_WRAPPER_PARAMS = 'exports,require,module,__filename,__dirname';
-// Null-prototype options so polluted Object.prototype fields (onToken,
-// allowReturnOutsideFunction, ...) cannot reach acorn's option reader.
-const ESM_PARSE_OPTIONS: AcornOptions = ObjectFreeze(
-  Object.assign(Object.create(null) as Record<string, unknown>, {
-    ecmaVersion: 'latest',
-    sourceType: 'module',
-  }),
-) as AcornOptions;
 
 export interface FileDirResolutionOrder {
   readonly extensions: readonly string[];
@@ -94,7 +87,7 @@ export function detectJavaScriptKind(
 ): 'cjs' | 'esm' {
   if (scopeType === 'module') return 'esm';
   if (scopeType === 'commonjs' || !syntaxDetection) return 'cjs';
-  return !parsesAsCommonJs(source) && parsesAsEsm(source) ? 'esm' : 'cjs';
+  return !parsesAsCommonJs(source) && parsesWithAcorn(source, 'module') ? 'esm' : 'cjs';
 }
 
 function stripLeadingHashbang(source: string): string {
@@ -109,21 +102,24 @@ function stripLeadingHashbang(source: string): string {
 }
 
 function parsesAsCommonJs(source: string): boolean {
+  const body = stripLeadingHashbang(source);
   try {
-    // Compile the real CommonJS wrapper with the engine's own parser without
-    // calling it: top-level return, new.target, HTML comments, and dynamic
-    // import stay valid while static module syntax, top-level await,
-    // import.meta, and lexical collisions with Node's injected bindings fail.
-    new FunctionConstructor(CJS_WRAPPER_PARAMS, stripLeadingHashbang(source));
+    // Compile only. A tagged template keeps equal-length edits out of V8's eval cache.
+    // A fresh line ends comments and a declaration cannot complete a dangling if or label.
+    new FunctionConstructor(CJS_WRAPPER_PARAMS, `${body}\nconst {} = String.raw\`\`;`);
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (!ObjectPrototypeIsPrototypeOf(evalErrorPrototype, error)) return false;
+    // String compilation disabled by the host. Preserve the wrapper's lexical bindings.
+    return parsesWithAcorn(`(function (${CJS_WRAPPER_PARAMS}) {\n${body}\n});`, 'script');
   }
 }
 
-function parsesAsEsm(source: string): boolean {
+function parsesWithAcorn(source: string, sourceType: 'script' | 'module'): boolean {
+  // Acorn reads allowHashBang directly, including inherited options.
+  const options = { __proto__: null, ecmaVersion: 'latest', sourceType } as const;
   try {
-    acornParse(source, ESM_PARSE_OPTIONS);
+    acornParse(source, options);
     return true;
   } catch {
     return false;
