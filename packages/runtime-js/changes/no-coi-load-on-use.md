@@ -1,1 +1,0 @@
-- `twinSubstitution` (`createModuleLoader`, `runNodeEntry`) takes a function that builds the hook, `(vfs) => createTwinSubstitutionHook(vfs, options)` from `@riftydev/runtime-js/loader`, not its options: a runtime without twins no longer loads `semver`.

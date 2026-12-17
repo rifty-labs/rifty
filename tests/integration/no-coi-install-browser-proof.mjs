@@ -193,12 +193,6 @@ async function proveShellLoadsOnCommand(browser, base, host, worker) {
  * Worker installs: a realm keeps a failed `import()` (html#6768), so it cannot retry itself.
  */
 async function provePartsLoadOnUse(browser, base, host, worker) {
-  for (const [part, paths] of Object.entries(worker.parts))
-    assert.deepEqual(
-      paths.filter((path) => worker.eager.includes(path)),
-      [],
-      `boot loads ${part}`,
-    );
   const context = await browser.newContext();
   try {
     /** One page and Worker over the context's OPFS; `fetched` = the parts it asked for. */
@@ -250,6 +244,10 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
       return { error, entries: entries.map((entry) => entry.name).sort() };
     };
 
+    const booted = await open();
+    assert.deepEqual(booted.fetched(), [], 'boot');
+    await booted.close();
+
     const failed = await open(worker.parts.claims);
     const refusal = await failed.run(install, { registryUrl });
     assert.match(refusal.error ?? '', /Failed to fetch dynamically imported module: .+\.js/u);
@@ -257,7 +255,6 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     await failed.close();
 
     const installing = await open();
-    assert.deepEqual(installing.fetched(), []);
     const installed = await installing.run(install, { registryUrl });
     assert.equal(installed.error, null);
     assert(installed.entries.includes('package-lock.json'));
