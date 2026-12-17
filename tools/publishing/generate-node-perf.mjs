@@ -33,16 +33,33 @@ async function read(id) {
   if (!id.startsWith('internal/perf/')) return common.vendored(path);
   const source = await perf.vendored(path);
   if (id === 'internal/perf/observe')
-    return source
-      .replaceAll('maybeDecrementObserverCounts(this.#entryTypes);', '')
-      .replace('  deprecate,', '')
-      .replace('this.#entryTypes.add(entryTypes[n]);', 'checkObserverType(entryTypes[n]);')
-      .replace(
-        'maybeIncrementObserverCount(entryTypes[n]);',
-        'this.#entryTypes.add(entryTypes[n]);',
-      )
-      .replace('this.#entryTypes.add(type);', 'checkObserverType(type);')
-      .replace('maybeIncrementObserverCount(type);', 'this.#entryTypes.add(type);');
+    return (
+      source
+        .replaceAll('maybeDecrementObserverCounts(this.#entryTypes);', '')
+        .replace('  deprecate,', '')
+        // Only rifty's native-type refusal rolls back. Node keeps the mode on invalid input.
+        .replace(
+          'switch (this.#type)',
+          `
+        const previousMode = this.#type;
+        const previousTypes = this.#entryTypes;
+        const admit = (type) => {
+          if (type === 'resource' || type === 'mark' || type === 'measure') return;
+          this.#type = previousMode;
+          this.#entryTypes = previousTypes;
+          unsupportedObservation();
+        };
+        switch (this.#type)`,
+        )
+        .replace('this.#entryTypes.clear();', 'this.#entryTypes = new SafeSet();')
+        .replace('this.#entryTypes.add(entryTypes[n]);', 'admit(entryTypes[n]);')
+        .replace(
+          'maybeIncrementObserverCount(entryTypes[n]);',
+          'this.#entryTypes.add(entryTypes[n]);',
+        )
+        .replace('this.#entryTypes.add(type);', 'admit(type);')
+        .replace('maybeIncrementObserverCount(type);', 'this.#entryTypes.add(type);')
+    );
   if (id === 'internal/perf/performance')
     return source
       .replace(
@@ -50,8 +67,11 @@ async function read(id) {
         'const target = ReflectConstruct(EventTarget, [], Performance); target[kPerformanceBrand] = true; return target;',
       )
       .replace('  initEventTarget,', '')
-      .replace('  kTrustEvent,', '')
-      .replace('    [kTrustEvent]: true,', '')
+      .replace('  ERR_ILLEGAL_CONSTRUCTOR,', '  ERR_ILLEGAL_CONSTRUCTOR, ERR_INVALID_THIS,')
+      .replace(
+        "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull');",
+        "defineEventHandler(Performance.prototype, 'resourcetimingbufferfull', 'resourcetimingbufferfull', ERR_INVALID_THIS);",
+      )
       .replace(/writable: true,\s+value: nodeTiming,/u, 'get() { return nodeTiming.nodeTiming; },')
       .replace(
         /return \{\s+nodeTiming: this.nodeTiming,[\s\S]*?\};/u,
@@ -73,7 +93,7 @@ const set = await buildModuleSet({
   prelude: {
     ...PRELUDE,
     'internal/util': `const {customInspectSymbol, kEmptyObject, kEnumerableProperty, lazyDOMException} = require('perf/util');\n`,
-    'internal/perf/observe': "const {checkObserverType} = require('perf/util');\n",
+    'internal/perf/observe': "const {unsupportedObservation} = require('perf/util');\n",
   },
   wants: {
     'internal/util/inspect': ['format', 'inspect'],
@@ -82,7 +102,7 @@ const set = await buildModuleSet({
   expected: {
     bindings: {
       buffer: ['Buffer'],
-      'internal/event_target': ['Event', 'EventTarget', 'defineEventHandler'],
+      'internal/event_target': ['Event', 'EventTarget', 'defineEventHandler', 'kTrustEvent'],
       'internal/perf/event_loop_utilization': ['eventLoopUtilization'],
       'internal/perf/nodetiming': ['nodeTiming'],
       'internal/perf/timerify': [],
@@ -91,11 +111,11 @@ const set = await buildModuleSet({
       'internal/webidl': ['convertToInt'],
       'internal/worker/js_transferable': ['structuredClone'],
       'perf/util': [
-        'checkObserverType',
         'customInspectSymbol',
         'kEmptyObject',
         'kEnumerableProperty',
         'lazyDOMException',
+        'unsupportedObservation',
       ],
       'rifty/io-errors': ['kIsNodeError'],
       timers: ['setImmediate'],

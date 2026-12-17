@@ -3,6 +3,7 @@ import { primordials } from '@riftydev/io';
 import type { createTimerScope } from './timers.ts';
 
 export interface SameRealmCallbacks {
+  readonly performanceGlobals: object;
   readonly timers: ReturnType<typeof createTimerScope>;
   readonly invoke: (run: () => void) => void;
   readonly submitted: Set<() => void>;

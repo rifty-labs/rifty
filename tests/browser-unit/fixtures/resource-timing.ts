@@ -29,7 +29,15 @@ log(...[() => mark(), () => mark({}, 'x','fetch',global,'validated'), () => mark
   () => p.setResourceTimingBufferSize(), () => p.setResourceTimingBufferSize(1n),
   () => p.getEntriesByType(), () => p.getEntriesByName(), () => p.clearResourceTimings.call({}),
   () => new PerformanceObserver(()=>{}).observe({type:'resource',entryTypes:['resource']})].map(fail));
+for (const options of [{ type: 'unknown' }, { entryTypes: 'bad' }]) {
+  const probe = new PerformanceObserver(() => {});
+  log(fail(() => probe.observe(options)), fail(() => probe.observe(
+    options.type ? {entryTypes:['resource']} : {type:'resource'})));
+  probe.disconnect();
+}
 const obs = new h.PerformanceObserver((list, owner) => {
+  log(Object.prototype.toString.call(owner), Object.keys(PerformanceObserver.prototype),
+    Object.prototype.toString.call(list), Object.keys(PerformanceObserverEntryList.prototype));
   log(owner === obs, list instanceof PerformanceObserverEntryList, names(list.getEntries()),
     names(list.getEntriesByName('a')), list.getEntriesByType('resource')[1] === e);
   obs.disconnect();
@@ -38,6 +46,12 @@ obs.observe({type:'resource',buffered:true});
 const other = new PerformanceObserver(() => log('disconnected'));
 other.observe({entryTypes:['resource']});
 p.setResourceTimingBufferSize('1.9');
+const { get, set } = Object.getOwnPropertyDescriptor(Performance.prototype, 'onresourcetimingbufferfull');
+log(get.name, set.name, fail(() => get.call({})), fail(() => set.call({}, () => {})));
+const target = new EventTarget();
+set.call(target, 42);
+p.onresourcetimingbufferfull = undefined;
+log(get.call(target), p.onresourcetimingbufferfull === null);
 let full = 0;
 p.onresourcetimingbufferfull = ev => {
   log(ev.type, ev.target === p, ++full);
@@ -50,7 +64,13 @@ require('timers').setImmediate(() => {
   log(names(p.getEntries()));
   p.clearResourceTimings();
   log(names(p.getEntries()), names(p.getEntriesByType('resource')));
-  mark(info, 'left by first command','fetch',null,'');
+  p.setResourceTimingBufferSize(-1);
+  mark(info, 'negative','fetch',null,'');
+  require('timers').setImmediate(() => {
+    log(full, names(p.getEntriesByType('resource')));
+    p.setResourceTimingBufferSize(250);
+    mark(info, 'left by first command','fetch',null,'');
+  });
 });
 `;
 

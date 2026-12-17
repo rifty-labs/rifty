@@ -14,6 +14,24 @@ import { publicNodeProcess } from './process-public.ts';
 
 const realm = globalThis as { process?: unknown };
 
+// Dynamic Function bodies and sloppy this read the actual realm. Swap the same
+// globals as the lexical child scope, including on nested callbacks to the parent.
+const { keys, getOwnPropertyDescriptor, defineProperty, setPrototypeOf } = Object;
+const deleteProperty = Reflect.deleteProperty;
+const rootSlots = Object.create(null) as Record<string, PropertyDescriptor | undefined>;
+function switchPerformance(from?: object, to?: object) {
+  if (from === to) return;
+  const names = keys(to ?? from!);
+  for (let i = 0; i < names.length; i++) {
+    const key = names[i]!;
+    if (!from) rootSlots[key] = getOwnPropertyDescriptor(realm, key);
+    const slot = to ? getOwnPropertyDescriptor(to, key) : rootSlots[key];
+    if (slot && to) slot.enumerable = key === 'performance';
+    if (slot) defineProperty(realm, key, setPrototypeOf(slot, null));
+    else deleteProperty(realm, key);
+  }
+}
+
 /** Scope only the synchronous call. A public process replacement isn't a bootstrap. */
 export function inProcess<T>(
   value: unknown,
@@ -22,6 +40,9 @@ export function inProcess<T>(
 ): T {
   const previous = realm.process;
   const active = readActiveNodeProcessBootstrap();
+  const from = sameRealmCallbacks()?.performanceGlobals;
+  const to = sameRealmCallbacks(bootstrap?.process ?? null)?.performanceGlobals;
+  switchPerformance(from, to);
   realm.process = value;
   setActiveNodeProcessBootstrap(bootstrap?.process ?? null, bootstrap?.federated);
   try {
@@ -29,6 +50,7 @@ export function inProcess<T>(
   } finally {
     setActiveNodeProcessBootstrap(active?.process ?? null, active?.federated);
     realm.process = previous;
+    switchPerformance(to, from);
   }
 }
 

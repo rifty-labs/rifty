@@ -6,33 +6,76 @@ import createNodePerf from './perf/generated/node-perf.js';
 import { readActiveNodeProcess } from './process-bootstrap-identity.ts';
 import { setImmediate } from './timers.ts';
 
-const clock = globalThis.performance as typeof globalThis.performance & {
-  timerify?: unknown;
-  eventLoopUtilization?: unknown;
-  nodeTiming?: unknown;
-};
+const clock = globalThis.performance;
 const now = clock.now.bind(clock);
+let isolateEvents: object | undefined;
+let clone = globalThis.structuredClone;
+const Exception = globalThis.DOMException;
+const hostEvents = {
+  Event: globalThis.Event,
+  EventTarget: globalThis.EventTarget,
+  defineEventHandler,
+  kTrustEvent: Symbol(),
+};
+
+// The isolate installs its Node event module and structuredClone after bundle evaluation.
+export function bindPerformanceEvents(events: object) {
+  isolateEvents = events;
+  clone = globalThis.structuredClone;
+}
+
 const gap = (name: string): never => {
   throw new NotImplementedError(`perf_hooks.${name}`);
 };
+const engineGap = (name: string): never => {
+  if (isolateEvents)
+    throw new NotImplementedError(
+      `isolate-host.performance.${name}`,
+      'not available in the rifty isolate host, ADR-0557',
+    );
+  return gap(`performance.${name}`);
+};
 
-// The handler keeps its place among addEventListener listeners across assignments.
-function defineEventHandler(proto: object, name: string) {
-  let handler: unknown = null;
-  let listening = false;
-  Object.defineProperty(proto, `on${name}`, {
-    enumerable: true,
-    configurable: true,
-    get: () => handler,
-    set(this: EventTarget, value: unknown) {
-      handler = value;
-      if (listening) return;
-      listening = true;
-      this.addEventListener(name, (event) => {
-        if (typeof handler === 'function') Reflect.apply(handler, this, [event]);
-      });
+// Preserve listener order across reassignments. The descriptor can be borrowed by another EventTarget.
+function defineEventHandler(
+  proto: object,
+  name: string,
+  event: string,
+  InvalidThis: new (type: string) => Error,
+) {
+  const handlers = new primordials.SafeWeakMap<EventTarget, unknown>();
+  const remove = hostEvents.EventTarget.prototype.removeEventListener;
+  function validate(receiver: EventTarget) {
+    try {
+      if (receiver != null) return primordials.ReflectApply(remove, receiver, [event, null]);
+    } catch {
+      /* Native brand failure. */
+    }
+    throw new InvalidThis('EventTarget');
+  }
+  const key = `on${name}`;
+  const descriptor = Object.getOwnPropertyDescriptor(
+    {
+      get [key]() {
+        const target = this as unknown as EventTarget;
+        validate(target);
+        return handlers.get(target) ?? null;
+      },
+      set [key](value: unknown) {
+        const target = this as unknown as EventTarget;
+        validate(target);
+        if (!handlers.has(target))
+          target.addEventListener(event, (ev) => {
+            const handler = handlers.get(target);
+            if (typeof handler === 'function')
+              return primordials.ReflectApply(handler as EventListener, target, [ev]);
+          });
+        handlers.set(target, value);
+      },
     },
-  });
+    key,
+  );
+  Object.defineProperty(proto, key, descriptor!);
 }
 
 type Globals = Pick<
@@ -53,32 +96,27 @@ export function createPerfHooks(schedule: Schedule, process: object) {
     buffer: { Buffer },
     timers: { setImmediate: schedule },
     util: { format, inspect },
-    'internal/event_target': { Event, EventTarget, defineEventHandler },
+    'internal/event_target': isolateEvents ?? hostEvents,
     'internal/perf/utils': { now, getTimeOriginTimestamp: () => clock.timeOrigin },
-    'internal/perf/nodetiming': new Proxy(
-      {},
-      { get: () => clock.nodeTiming ?? gap('performance.nodeTiming') },
-    ),
+    'internal/perf/nodetiming': new Proxy({}, { get: () => engineGap('nodeTiming') }),
     'internal/perf/event_loop_utilization': {
-      eventLoopUtilization:
-        clock.eventLoopUtilization ?? (() => gap('performance.eventLoopUtilization')),
+      eventLoopUtilization: () => engineGap('eventLoopUtilization'),
     },
-    'internal/perf/timerify': clock.timerify ?? (() => gap('performance.timerify')),
+    'internal/perf/timerify': () => engineGap('timerify'),
     'internal/v8/startup_snapshot': { namespace: { isBuildingSnapshot: () => false } },
     // The only WebIDL conversion here is unsigned long, without clamp/enforceRange.
-    'internal/webidl': { convertToInt: (_name: string, value: number) => +value >>> 0 },
+    'internal/webidl': {
+      convertToInt: (_name: string, value: number) => primordials.MathTrunc(+value) % 2 ** 32 || 0,
+    },
     // A bare reference reserves the identifier in esbuild and renames the isolate's public function.
-    'internal/worker/js_transferable': { structuredClone: globalThis.structuredClone },
+    'internal/worker/js_transferable': { structuredClone: clone },
     'rifty/io-errors': { kIsNodeError },
     'perf/util': {
       kEmptyObject: Object.freeze(Object.create(null)),
       kEnumerableProperty: { __proto__: null, enumerable: true },
       customInspectSymbol: Symbol.for('nodejs.util.inspect.custom'),
-      lazyDOMException: (message: string, name: string) => new DOMException(message, name),
-      checkObserverType(type: string) {
-        if (type !== 'resource' && type !== 'mark' && type !== 'measure')
-          gap('PerformanceObserver.observe');
-      },
+      lazyDOMException: (message: string, name: string) => new Exception(message, name),
+      unsupportedObservation: () => gap('PerformanceObserver.observe'),
     },
   };
   const load = createNodePerf(primordials, gap, (id) => bindings[id] ?? gap(id), process);
@@ -127,7 +165,6 @@ export function installPerformance() {
   registerBuiltin('perf_hooks', defaultPerfHooks);
 }
 
-// The isolate installs EventTarget and structuredClone after module evaluation.
 export function defaultPerfHooks() {
   root ??= createPerfHooks(setImmediate, globalThis.process).builtin;
   return root;

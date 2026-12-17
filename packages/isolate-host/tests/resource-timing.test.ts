@@ -12,3 +12,14 @@ it('resource timeline matches Node', async () => {
     exitCode: node.code,
   });
 });
+
+it('delivers a trusted resource buffer event like Node', async () => {
+  const code = `
+    performance.setResourceTimingBufferSize(0);
+    performance.onresourcetimingbufferfull = event => console.log(event.isTrusted);
+    performance.markResourceTiming({}, 'a', 'fetch', global, '');
+  `;
+  const node = await nodeEval(code);
+  expect(node.stdout).toBe('true\n');
+  expect(await runCode(code)).toEqual({ stdout: node.stdout, stderr: '', exitCode: 0 });
+});

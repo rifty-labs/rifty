@@ -631,13 +631,15 @@ ${suffix}`;
         Error: Error2,
         MathMax,
         MathMin,
+        ObjectDefineProperties,
         ObjectFreeze,
         SafeArrayPrototypePushApply,
         SafeMap,
         SafeSet,
-        Symbol: Symbol2
+        Symbol: Symbol2,
+        SymbolToStringTag
       } = primordials;
-      const { checkObserverType } = require2("perf/util");
+      const { unsupportedObservation } = require2("perf/util");
       const {
         isPerformanceEntry,
         createPerformanceNodeEntry
@@ -764,6 +766,18 @@ ${suffix}`;
           return `PerformanceObserverEntryList ${inspect(this[kBuffer], opts)}`;
         }
       }
+      ObjectDefineProperties(PerformanceObserverEntryList.prototype, {
+        getEntries: kEnumerableProperty,
+        getEntriesByType: kEnumerableProperty,
+        getEntriesByName: kEnumerableProperty,
+        [SymbolToStringTag]: {
+          __proto__: null,
+          writable: false,
+          enumerable: false,
+          configurable: true,
+          value: "PerformanceObserverEntryList"
+        }
+      });
       class PerformanceObserver {
         static {
           __name(this, "PerformanceObserver");
@@ -791,6 +805,14 @@ ${suffix}`;
               entryTypes,
               "options.entryTypes can not set with options.type together"
             );
+          const previousMode = this.#type;
+          const previousTypes = this.#entryTypes;
+          const admit = /* @__PURE__ */ __name((type2) => {
+            if (type2 === "resource" || type2 === "mark" || type2 === "measure") return;
+            this.#type = previousMode;
+            this.#entryTypes = previousTypes;
+            unsupportedObservation();
+          }, "admit");
           switch (this.#type) {
             case void 0:
               if (entryTypes !== void 0) this.#type = kTypeMultiple;
@@ -819,17 +841,17 @@ ${suffix}`;
                 entryTypes
               );
             }
-            this.#entryTypes.clear();
+            this.#entryTypes = new SafeSet();
             for (let n = 0; n < entryTypes.length; n++) {
               if (ArrayPrototypeIncludes(kSupportedEntryTypes, entryTypes[n])) {
-                checkObserverType(entryTypes[n]);
+                admit(entryTypes[n]);
                 this.#entryTypes.add(entryTypes[n]);
               }
             }
           } else {
             if (!ArrayPrototypeIncludes(kSupportedEntryTypes, type))
               return;
-            checkObserverType(type);
+            admit(type);
             this.#entryTypes.add(type);
             if (buffered) {
               const entries = filterBufferMapByNameAndType(void 0, type);
@@ -885,6 +907,18 @@ ${suffix}`;
           }, opts)}`;
         }
       }
+      ObjectDefineProperties(PerformanceObserver.prototype, {
+        observe: kEnumerableProperty,
+        disconnect: kEnumerableProperty,
+        takeRecords: kEnumerableProperty,
+        [SymbolToStringTag]: {
+          __proto__: null,
+          writable: false,
+          enumerable: false,
+          configurable: true,
+          value: "PerformanceObserver"
+        }
+      });
       function enqueue(entry) {
         if (!isPerformanceEntry(entry))
           throw new ERR_INVALID_ARG_TYPE("entry", "PerformanceEntry", entry);
@@ -1002,12 +1036,14 @@ ${suffix}`;
       const {
         codes: {
           ERR_ILLEGAL_CONSTRUCTOR,
+          ERR_INVALID_THIS,
           ERR_MISSING_ARGS
         }
       } = require2("internal/errors");
       const {
         EventTarget,
         Event,
+        kTrustEvent,
         defineEventHandler
       } = require2("internal/event_target");
       const { now, getTimeOriginTimestamp } = require2("internal/perf/utils");
@@ -1186,7 +1222,7 @@ ${suffix}`;
           value: timerify
         }
       });
-      defineEventHandler(Performance.prototype, "resourcetimingbufferfull");
+      defineEventHandler(Performance.prototype, "resourcetimingbufferfull", "resourcetimingbufferfull", ERR_INVALID_THIS);
       function createPerformance() {
         const target = ReflectConstruct(EventTarget, [], Performance);
         target[kPerformanceBrand] = true;
@@ -1195,7 +1231,9 @@ ${suffix}`;
       __name(createPerformance, "createPerformance");
       const performance = createPerformance();
       function dispatchBufferFull(type) {
-        const event = new Event(type, {});
+        const event = new Event(type, {
+          [kTrustEvent]: true
+        });
         performance.dispatchEvent(event);
       }
       __name(dispatchBufferFull, "dispatchBufferFull");

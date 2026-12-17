@@ -33,3 +33,36 @@ it('each same-realm child owns its resource timeline, constructors and callback 
     }),
   );
 });
+
+it('dynamic code and sloppy this see only the running child’s timeline', async () => {
+  const probe = `
+    const realm = Function('return this')();
+    const p = require('perf_hooks').performance;
+    const e = realm.performance.markResourceTiming({}, 'child-resource', 'fetch', global, '');
+    process.stdout.write(JSON.stringify([p === realm.performance, e instanceof realm.PerformanceResourceTiming,
+      (function () { return this })().performance === p, p.getEntriesByType('resource').length]) + '\\n');
+  `;
+  writeFileSync('/dynamic.cjs', probe);
+  writeFileSync(
+    '/owner.cjs',
+    `
+    ${probe}
+    setImmediate(() => require('module').createRequire('/owner.cjs')('./dynamic.cjs'));
+  `,
+  );
+  const expected = oracle(`{ ${probe} } setImmediate(() => { ${probe} });`);
+  const parent = performance;
+  const before = parent.getEntriesByType('resource');
+  const children = [1, 2].map(async () => {
+    const child = spawn('node', ['/owner.cjs']);
+    let stdout = '';
+    child.stdout.on('data', (chunk) => {
+      expect(performance).toBe(parent);
+      stdout += String(chunk);
+    });
+    const code = await new Promise((resolve) => child.once('close', resolve));
+    return { code, stdout };
+  });
+  expect(await Promise.all(children)).toEqual(Array(2).fill({ code: 0, stdout: expected }));
+  expect(parent.getEntriesByType('resource')).toEqual(before);
+});

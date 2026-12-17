@@ -243,7 +243,10 @@ export async function buildModuleSet({
           const assigned = e?.type === 'AssignmentExpression' ? rootName(e.left) : undefined;
           const called = e?.type === 'CallExpression' ? e.arguments[0]?.name : undefined;
           const target =
-            assigned ?? (/^ObjectDefineProperties?$/.test(e?.callee?.name) ? called : undefined);
+            assigned ??
+            (/^ObjectDefineProperties?$/.test(e?.callee?.name)
+              ? (called ?? rootName(e.arguments[0]))
+              : undefined);
           if (target && entry.names.includes(target)) {
             o.taken = true;
             pull(o.st);
