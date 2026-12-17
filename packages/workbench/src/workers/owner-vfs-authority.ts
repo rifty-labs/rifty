@@ -380,7 +380,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       this.#claimGuard.firstInTransfer(source, target) ?? this.#claimGuard.firstInSubtree(target);
     if (carriedClaim) throw reservedInstallClaimError(carriedClaim);
     this.#assertRevisionAvailable();
-    const removed = [...this.#trackedSubtree(source), ...this.#trackedSubtree(target)];
+    // A successful rename replaces at most one entry (ENOTEMPTY). Refresh assigns it below.
+    const removed = this.#trackedSubtree(source);
     this.#fs.renameSync(source, target);
     this.#recordMutation(
       [this.#parentWithinRoot(source), this.#parentWithinRoot(target)],
@@ -624,9 +625,11 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   #trackedSubtree(root: string): string[] {
     const logicalRoot = this.#logicalRoot(root);
+    const own = this.#entries.get(root);
+    if (own !== undefined && own.kind !== 'dir') return [root];
     const paths: string[] = [];
     for (const path of this.#entries.keys()) {
-      if (this.#logicalRoot(path) === logicalRoot && (path === root || descendantOf(path, root))) {
+      if ((path === root || descendantOf(path, root)) && this.#logicalRoot(path) === logicalRoot) {
         paths.push(path);
       }
     }

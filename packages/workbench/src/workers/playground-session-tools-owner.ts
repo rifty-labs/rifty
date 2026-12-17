@@ -60,6 +60,7 @@ export interface CreateOwnerPlaygroundSessionToolsOptions {
 }
 
 export interface OwnerPlaygroundSessionTools {
+  readonly closing: boolean;
   readonly initialScmSnapshot: PlaygroundScmSnapshot;
   handle(frame: PagePlaygroundSessionToolsFrame): Promise<void>;
   close(): Promise<void>;
@@ -153,6 +154,7 @@ export async function createOwnerPlaygroundSessionTools(
   });
   const seenRequestIds = new Set<string>();
   let accepting = true;
+  let draining = false;
   let tail: Promise<void> = Promise.resolve();
   let closePromise: Promise<void> | null = null;
   const scmReach = createScmRevisionReach(
@@ -475,6 +477,10 @@ export async function createOwnerPlaygroundSessionTools(
       return Promise.reject(error);
     }
     if (!accepting) return Promise.reject(new ClosedHandleError('Playground session tools owner'));
+    if (frame.type === 'workbench:playground-session-tools-draining') {
+      draining = true;
+      return Promise.resolve();
+    }
     if (frame.type === 'workbench:playground-session-tools-ts-request') {
       try {
         assertSessionToolsTsRequestScope(frame.message, options.projectRoot);
@@ -518,6 +524,9 @@ export async function createOwnerPlaygroundSessionTools(
   };
 
   return Object.freeze({
+    get closing() {
+      return draining || !accepting;
+    },
     initialScmSnapshot,
     handle,
     close: () => beginClose(tail),

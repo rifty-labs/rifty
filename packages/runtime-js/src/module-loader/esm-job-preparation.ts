@@ -1,10 +1,5 @@
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
-import {
-  CHILD_GLOBALS,
-  applyEdits,
-  sameLengthHelperName,
-  uniqueHelperName,
-} from './cjs-source-rewrite.ts';
+import { CHILD_GLOBALS, applyEdits, createSourceHelperNames } from './cjs-source-rewrite.ts';
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
 import { syncTransformCeiling } from './esm-job-state.ts';
@@ -48,6 +43,11 @@ export function transformedSource(
   });
 }
 
+function esmGuardHelperNames(source: string): readonly [string, string] {
+  const names = createSourceHelperNames(source);
+  return [names.unique('__riftyGlobalKey'), names.sameLength('Function'.length)];
+}
+
 export function finishPreparation(
   resolved: ResolvedModule,
   deps: EsmLoaderDeps,
@@ -56,9 +56,8 @@ export function finishPreparation(
 ): PreparedEsm {
   // ADR-0444: runtime global-write keys are wrapped in the checker passed as
   // factory parameter `globalKeyCheck` before the ESM rewrite parses the module.
-  const globalKeyCheck = uniqueHelperName(source, '__riftyGlobalKey');
   // ADR-0171: `Function` called/constructed in place → this module's routed constructor; same length keeps columns.
-  const functionHelper = sameLengthHelperName(source, 'Function'.length, new Set([globalKeyCheck]));
+  const [globalKeyCheck, functionHelper] = esmGuardHelperNames(source);
   const keyEdits = assertNoEsmFunctionRoutingCeiling(
     source,
     resolved.id,

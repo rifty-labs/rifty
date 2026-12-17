@@ -33,6 +33,7 @@
 
 import type { QuickJSContext } from 'quickjs-emscripten-core';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { membraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
 import { ensureVmEngineReady, getQuickJsModuleSync } from './quickjs-loader.ts';
 
@@ -53,7 +54,7 @@ function withHostFn(
   membrane: Membrane;
 } {
   const ctx = freshContext();
-  const membrane = new Membrane(ctx);
+  const membrane = new Membrane(ctx, membraneHost);
   const g = membrane.marshalHostToGuest(fn);
   ctx.setProp(ctx.global, name, g);
   g.dispose();
@@ -87,7 +88,7 @@ describe('T18 stress — long-lived context, many runs', () => {
   it('5000 runs returning primitives + reading seeded host values: live count stays ~0 (run handles disposed each run)', () => {
     const RUNS = 5000;
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     // A seeded host value the guest reads each run (host→guest read path).
     ctx.setProp(ctx.global, 'base', ctx.newNumber(7));
 
@@ -120,7 +121,7 @@ describe('T18 stress — long-lived context, many runs', () => {
   it('5000 runs each returning a FRESH object the host immediately releases: bounded, no abort', () => {
     const RUNS = 5000;
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     // Each run returns a NEW object → a tracked OUT wrapper. The host reads it and
     // RELEASES it immediately (modelling GC of a wrapper the host did not keep) via
     // the deterministic seam — so the live count never climbs past 1.
@@ -172,7 +173,7 @@ describe('T18 stress — many contexts churned', () => {
     let disposed = 0;
     for (let i = 0; i < N; i++) {
       const ctx = freshContext();
-      const membrane = new Membrane(ctx);
+      const membrane = new Membrane(ctx, membraneHost);
       const wrappers: [object, object, object] = [
         evalWrapper(ctx, membrane, `({i:${i},j:0})`),
         evalWrapper(ctx, membrane, `({i:${i},j:1})`),
@@ -213,7 +214,7 @@ describe('T18 stress — many contexts churned', () => {
     const refs: Array<WeakRef<{ disposed: boolean }>> = [];
     for (let i = 0; i < N; i++) {
       const ctx = freshContext();
-      const membrane = new Membrane(ctx);
+      const membrane = new Membrane(ctx, membraneHost);
       for (let j = 0; j < 3; j++) {
         const h = ctx.unwrapResult(ctx.evalCode(`({i:${i},j:${j}})`));
         membrane.wrapGuestToHost(h);
@@ -243,7 +244,7 @@ describe('T18 stress — many contexts churned', () => {
 describe('T18 stress — adversarial release/markPending ordering (no-abort invariant)', () => {
   it('markPending while wrappers live, release one-by-one → disposes only on the LAST release', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const wrappers: object[] = [];
     for (let j = 0; j < 50; j++) wrappers.push(evalWrapper(ctx, membrane, `({j:${j}})`));
     expect(membrane.lifetime.liveWrapperCount).toBe(50);
@@ -262,7 +263,7 @@ describe('T18 stress — adversarial release/markPending ordering (no-abort inva
 
   it('all wrappers released BEFORE markPending → markPending disposes immediately, no abort', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const wrappers: object[] = [];
     for (let j = 0; j < 50; j++) wrappers.push(evalWrapper(ctx, membrane, `({j:${j}})`));
     for (const w of wrappers) membrane.lifetime.releaseWrapper(w);
@@ -275,7 +276,7 @@ describe('T18 stress — adversarial release/markPending ordering (no-abort inva
 
   it('interleaved create/release while pending never aborts (churn after markPending)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     // One persistent wrapper keeps the context alive across the churn.
     const keepH = ctx.unwrapResult(ctx.evalCode('({keep:1})'));
     const keep = membrane.wrapGuestToHost(keepH) as object;
@@ -357,7 +358,7 @@ describe('T18 stress — hot host-fn loop (transient arg wrappers)', () => {
 describe('T18 stress — delete-reflection churn (reseed/sweep cycles)', () => {
   it('2000 reseed→(guest delete/create globals)→sweep cycles: keys bounded, no handle leak, no abort', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     // A live sandbox object holding a steady-state seeded key set.
     const sandbox: Record<string, unknown> = { keep: 1 };
 
@@ -394,7 +395,7 @@ describe('T18 stress — delete-reflection churn (reseed/sweep cycles)', () => {
 
   it('repeated reseed/sweep of the SAME host object holds inbound identity + leaks no handle', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const shared = { count: 0 };
     const sandbox: Record<string, unknown> = { shared };
 
