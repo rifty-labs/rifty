@@ -3,6 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { installStampPath, readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
 import type { PlaygroundTrustedSnapshot } from '../workbench/playground.ts';
 import type { OpenedPlaygroundProject } from './playground-project-authority.ts';
+import { snapshotExactFsTree } from './test-fixtures/durable-owner-fs.ts';
 import {
   type SavedSnapshotFixture,
   bakeSavedSnapshotFixture,
@@ -225,3 +226,28 @@ describe('I8 default snapshot application keeps saved state', () => {
     },
   );
 });
+
+it.each(['initial', 'apply'] as const)(
+  'original npm refuses %s snapshots before changing storage',
+  async (mode) => {
+    const network = installSnapshotNetwork(fixture);
+    const h = await openSavedSnapshotOwner(network, undefined, undefined, {
+      RIFTY_NPM_IMAGE: '/npm.bin',
+    });
+    const definition = savedSnapshotDefinition(
+      'scratch',
+      fixture.descriptor,
+      mode === 'apply' ? { application: { mode: 'apply-snapshot', conflict: 'overwrite' } } : {},
+    );
+    await h.catalog.createScratch({ definition });
+    const before = snapshotExactFsTree(h.authority);
+    try {
+      const attempt = h.owner.openProject(definition).then((opened) => opened.close());
+      await expect(attempt).rejects.toThrow(/original npm.*snapshot/i);
+      expect(network.requests).toEqual([]);
+      expect(snapshotExactFsTree(h.authority)).toEqual(before);
+    } finally {
+      await h.close();
+    }
+  },
+);

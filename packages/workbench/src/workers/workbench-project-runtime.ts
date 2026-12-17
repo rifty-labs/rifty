@@ -167,6 +167,9 @@ export function createWorkbenchProjectRuntime(
     ? RIFTY_LOGIN_ENV
     : {
         ...RIFTY_LOGIN_ENV,
+        ...(options.packageConfig.cfg.runtime === 'node-server'
+          ? { PORT: String(options.packageConfig.cfg.port) }
+          : {}),
         ...(options.npm.registry
           ? { npm_config_registry: options.npm.registry }
           : { npm_config_offline: 'true' }),

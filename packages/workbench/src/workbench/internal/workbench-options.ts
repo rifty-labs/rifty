@@ -161,7 +161,7 @@ export function validateWorkbenchOptions(
   const publicProjectRoot =
     root.publicProjectRoot === undefined
       ? undefined
-      : assertPublicProjectRoot(root.publicProjectRoot);
+      : assertPublicProjectRoot(root.publicProjectRoot, !!npmImageUrl);
 
   const serviceWorkerUrl = riftyServiceWorkerUrl(
     serviceWorker.url,

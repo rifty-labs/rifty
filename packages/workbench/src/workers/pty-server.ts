@@ -3,6 +3,7 @@
 import type {
   ProcessExit,
   Shell,
+  ShellCompletionResult,
   StdinReader,
   TerminalResizeSource,
   TerminalSize,
@@ -351,26 +352,30 @@ class PtySessionActor {
     this.#run(rid)?.controller.abort();
   }
 
-  complete(frame: Extract<PageToOwnerFrame, { type: 'pty:complete' }>): Promise<void> {
+  async complete(frame: Extract<PageToOwnerFrame, { type: 'pty:complete' }>): Promise<void> {
     const unavailable = this.openError();
     if (unavailable !== undefined) {
       sendCompletionError(this.#deps, frame, unavailable);
-      return Promise.resolve();
+      return;
     }
-    return Promise.resolve()
-      .then(() => this.#deps.prepareShell?.(this.#lifetime.signal))
-      .then(() => this.#shell.complete(frame.line, frame.cursor))
-      .then(
-        (result) =>
-          this.#deps.send({
-            type: 'pty:complete-result',
-            sid: this.#sid,
-            opId: frame.opId,
-            ok: true,
-            result,
-          }),
-        (error: unknown) => sendCompletionError(this.#deps, frame, error),
-      );
+    const { signal } = this.#lifetime;
+    let result: ShellCompletionResult | null;
+    try {
+      await this.#deps.prepareShell?.(signal);
+      // closeSession already rejected this request on the page.
+      if (signal.aborted) return;
+      result = this.#shell.complete(frame.line, frame.cursor);
+    } catch (error) {
+      if (!signal.aborted) sendCompletionError(this.#deps, frame, error);
+      return;
+    }
+    this.#deps.send({
+      type: 'pty:complete-result',
+      sid: this.#sid,
+      opId: frame.opId,
+      ok: true,
+      result,
+    });
   }
 
   close(opId: string): Promise<void> {

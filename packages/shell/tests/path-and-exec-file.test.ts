@@ -432,6 +432,13 @@ describe('external npm tools follow the invocation PATH', () => {
     '/custom/npx': NODE_BIN,
   });
 
+  it('which in sh uses the unexported default PATH unless overridden', async () => {
+    const shell = new Shell({ cwd: '/p', env: {}, binSh: true, fileSystem, externalNpx: true });
+    expect(await shell.run('which npx')).toMatchObject({ stdout: '/usr/local/bin/npx\n' });
+    expect(await shell.run('PATH=/bin which npx')).toMatchObject({ exitCode: 1 });
+    expect(shell.envSnapshot()).not.toHaveProperty('PATH');
+  });
+
   it('which follows an inline PATH for that invocation only', async () => {
     const shell = new Shell({ cwd: '/p', env, fileSystem, externalNpx: true });
     expect(await shell.run('PATH=/custom which npx')).toMatchObject({ stdout: '/custom/npx\n' });

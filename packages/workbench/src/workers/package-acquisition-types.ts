@@ -235,6 +235,8 @@ export interface SnapshotApplicationPlan {
 
 /** Internal seam. Production composition and fault adapters share this shape. */
 export interface PackageAcquisitionAdapter {
+  /** Original npm opens claim-free. Demoting a manifest would create a protected client stamp. */
+  readonly originalNpm?: boolean;
   planSnapshotApplication?(input: {
     readonly project: PackageAcquisitionProject;
     readonly snapshot: PackageSnapshotCandidate;

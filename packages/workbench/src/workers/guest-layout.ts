@@ -64,13 +64,15 @@ function canonical(path: string, label: string): string {
 }
 
 /** Absolute, normalized, and never inside a project-owned mount. */
-export function assertPublicProjectRoot(value: unknown): string {
+export function assertPublicProjectRoot(value: unknown, originalNpm = false): string {
   if (typeof value !== 'string' || !isAbsolute(value) || value.includes('\0')) {
     throw new TypeError('publicProjectRoot must be an absolute path');
   }
   if (normalizePath(value) !== value) {
     throw new TypeError('publicProjectRoot must be a normalized path');
   }
+  if (originalNpm && contains('/usr/local', value))
+    throw new TypeError('publicProjectRoot overlaps the npm prefix');
   for (const reserved of [GUEST_TMP, GUEST_HOME]) {
     if (contains(reserved, value)) {
       throw new TypeError(`publicProjectRoot cannot be inside project-owned ${reserved}`);
@@ -89,7 +91,7 @@ export function createGuestLayout(
   projectRoot: string,
   originalNpm = false,
 ): GuestLayout {
-  const root = assertPublicProjectRoot(publicRoot);
+  const root = assertPublicProjectRoot(publicRoot, originalNpm);
   const owner = canonical(projectRoot, 'Workbench owner project root');
   if (owner === '/') throw new TypeError('Workbench owner project root cannot be /');
   const privateRoot = guestPrivateRoot(owner);
@@ -99,8 +101,6 @@ export function createGuestLayout(
     { guest: GUEST_HOME, owner: `${privateRoot}/home`, area: 'home' },
   ];
   if (originalNpm) {
-    if (contains('/usr/local', root))
-      throw new TypeError('publicProjectRoot overlaps the npm prefix');
     mounts.push({ guest: '/usr/local', owner: `${privateRoot}/usr/local`, area: 'local' });
   }
   mounts.sort((left, right) => right.guest.length - left.guest.length);

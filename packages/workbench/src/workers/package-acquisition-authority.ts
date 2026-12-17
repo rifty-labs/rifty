@@ -799,9 +799,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
     return this.#resolveTreeGuards?.(normalizePath(root), this.knownProjects()) ?? [];
   }
 
-  async #applyMutationTransitions(
-    rawTransitions: readonly PackageMutationTransition[],
-  ): Promise<void> {
+  async #applyMutationTransitions(rawTransitions: readonly PackageMutationTransition[]) {
+    if (this.#adapter.originalNpm) return;
     const canonicalTransitions = rawTransitions.map((raw): PackageMutationTransition => {
       const root = normalizeSchedulingRoot(raw.mode === 'revoke' ? raw.root : raw.project.root);
       return raw.mode === 'revoke'

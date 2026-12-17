@@ -173,6 +173,9 @@ test('npm run starts, stops and restarts Express on the same port', async ({ pag
     }, sealedWorkbenchFixtureUrl);
     const install = await execLine(page, 'npm install express --no-update-notifier');
     expect(install.exit, install.out).toBe(0);
+    expect((await execLine(page, 'ls -a node_modules')).out).not.toContain(
+      '.rifty-install-stamp.json',
+    );
     for (let i = 0; i < 2; i++) {
       const stopped = await execLineUntil(
         page,
@@ -417,4 +420,46 @@ test('plain openWorkbench defers acquisition to original npm and never starts np
   );
   expect(result).toBe('/usr/local/bin/npm\n');
   expect(registry).toEqual([]);
+});
+
+test('project.run serves the configured Node port through original npm', async ({ page }) => {
+  await gotoHarness(page);
+  await serveUpdateCheck(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'npm-port',
+    npmImageUrl,
+    registryOrigin,
+    plan: {
+      id: 'scratch',
+      starterId: 'npm-port',
+      templateId: 'npm-port',
+      kind: 'node-server',
+      port: 3614,
+      entryPath: '/server.cjs',
+      firstMaterialization: { kind: 'install' },
+      files: {
+        '/package.json': '{"name":"server","private":true}',
+        '/server.cjs':
+          "const port = Number(process.env.PORT); if (!port) throw Error('missing PORT'); require('http').createServer((req,res)=>res.end(String(port))).listen(port)",
+      },
+    },
+  });
+  try {
+    const response = await page.evaluate(async (url) => {
+      const f = await import(/* @vite-ignore */ url);
+      const run = f.currentProject().run();
+      try {
+        const preview = await run.ready;
+        return await (await fetch(preview.url)).text();
+      } finally {
+        await run.close();
+      }
+    }, sealedWorkbenchFixtureUrl);
+    expect(response).toBe('3614');
+  } finally {
+    await closeOwner(page);
+  }
 });

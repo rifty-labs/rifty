@@ -1,14 +1,17 @@
 import { expect, it } from 'vitest';
 import { validateUrlContext, validateWorkbenchOptions } from './internal/workbench-options.ts';
 
+import { inspectPageToWorkbenchOwnerMessage } from './owner-protocol.ts';
+
 const context = validateUrlContext({
   apiBaseUrl: 'https://consumer.test/assets/',
   clientUrl: 'https://consumer.test/',
 });
-function input(npmImageUrl?: unknown) {
+function input(npmImageUrl?: unknown, publicProjectRoot?: string) {
   return validateWorkbenchOptions(
     {
       npmImageUrl,
+      publicProjectRoot,
       deployment: {
         workers: {
           owner: '/owner.js',
@@ -54,4 +57,32 @@ it('requires an upstream origin when the image uses a loopback registry proxy', 
   expect(() => validateWorkbenchOptions({ ...options, npmImageUrl: '/npm.bin' }, context)).toThrow(
     /registryOrigin/,
   );
+});
+
+it('reserves the npm prefix at option validation only in original mode', () => {
+  expect(() => input(undefined, '/usr/local/app')).not.toThrow();
+  expect(() => input('npm.bin', '/usr/local/app')).toThrow(/npm prefix/);
+  expect(() => input('npm.bin', '/usr/local')).toThrow(/npm prefix/);
+  expect(() => input('npm.bin', '/usr/locality')).not.toThrow();
+});
+
+it('also rejects the prefix in owner initialization', () => {
+  const { deployment, packageAcquisition, npmImageUrl } = input('npm.bin');
+  const { kernel, node, devServer } = deployment.workers;
+  const config = {
+    deployment: {
+      workers: { kernel, node, devServer },
+      previewProbeTimeoutMs: deployment.previewProbeTimeoutMs,
+    },
+    packageAcquisition,
+    npmImageUrl,
+    storage: { persistence: 'ephemeral' },
+  };
+  const inspect = (publicProjectRoot: string) =>
+    inspectPageToWorkbenchOwnerMessage({
+      type: 'workbench:initialize',
+      config: { ...config, publicProjectRoot },
+    });
+  expect(() => inspect('/usr/locality')).not.toThrow();
+  expect(() => inspect('/usr/local/app')).toThrow(/npm prefix/);
 });

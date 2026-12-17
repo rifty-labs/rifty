@@ -112,6 +112,7 @@ function packageLockValue(authority: OwnerVfsAuthority, root: string): unknown {
 
 export function createOwnerPackageState(options: OwnerPackageStateOptions): OwnerPackageState {
   const registry = options.registry;
+  const originalNpm = !!options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE;
   if (
     registry === undefined &&
     (options.resolverUrl || options.resolverBundleBaseUrl || options.resolverPin)
@@ -151,7 +152,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
   };
 
   const primePrefetch = (config: OwnerPackageConfig): void => {
-    if (registry === undefined || options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE) return;
+    if (registry === undefined || originalNpm) return;
     const url = resolverUrl?.();
     const identity = JSON.stringify([
       config.templateId,
@@ -249,6 +250,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
       }
     },
     adapter: {
+      originalNpm,
       planSnapshotApplication: (input) => planOwnerSnapshotApplication(options, input),
       snapshotManifestApplied: (project, packageJsonText) => {
         const updated = snapshotManifestConfig(configFor(project), packageJsonText);
@@ -328,8 +330,7 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
         }
       },
       install: async (request, execution) => {
-        if (options.nodeWorkerRuntimeEnv.RIFTY_NPM_IMAGE)
-          throw new Error('npm-client install is disabled with original npm');
+        if (originalNpm) throw new Error('npm-client install is disabled with original npm');
         const parsed = parseNpmInstallRequest(
           request.type === 'terminal-install' ? request.argv : [],
         );
@@ -574,6 +575,9 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
     }
 
     const materialization = config.firstMaterialization;
+    // A saved project ignores its descriptor. Applying it would commit a client claim before open.
+    if (originalNpm && materialization.kind === 'snapshot' && snapshotAdmission?.mode !== 'saved')
+      return Promise.reject(new Error('Original npm cannot apply an npm-client snapshot'));
     const application =
       materialization.kind === 'snapshot'
         ? normalizeProjectSnapshotApplication(materialization.application)

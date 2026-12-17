@@ -326,7 +326,7 @@ function inspectBootConfig(value: unknown): WorkbenchOwnerBootConfig {
     legacyWorkspacePrefix = candidate;
   }
   const publicProjectRoot = own(config, 'publicProjectRoot')
-    ? assertPublicProjectRoot(config.publicProjectRoot)
+    ? assertPublicProjectRoot(config.publicProjectRoot, own(config, 'npmImageUrl'))
     : undefined;
   let playgroundUrlContext: WorkbenchOwnerBootConfig['playgroundUrlContext'];
   if (own(config, 'playgroundUrlContext')) {

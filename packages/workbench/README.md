@@ -224,13 +224,14 @@ links are read-only. Other globals under `/usr/local` live in the project's
 private storage. Keep `publicProjectRoot` outside that prefix. Set
 `packageAcquisition.registryOrigin` and `registryUrl` for proxied registry
 traffic. A loopback proxy requires a non-loopback registry origin. For offline
-use, serve the asset locally and use npm’s `--offline` option.
+commands, keep registry mode, serve the asset locally and use npm’s `--offline`
+option. Snapshot-only mode requires a client snapshot for a fresh project.
 
 Plain Workbench defers installation from project open to the terminal used by
 `project.run()`. You can also type `npm install express` yourself. The host
-installer is disabled in this mode. Project open refuses npm-client install
-stamps, including those from snapshots, because `npm ci` could partially remove
-a protected tree. Use a new project without a snapshot. Original npm does no
+installer is disabled in this mode. Project open refuses snapshot application
+and existing npm-client install stamps because `npm ci` could partially
+remove a protected tree. Use a new project without a snapshot. Original npm does no
 native package substitution.
 
 ## Registry policy
