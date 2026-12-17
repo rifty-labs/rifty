@@ -371,6 +371,7 @@ test('host bodies consume guest stream bytes on demand and propagate cancellatio
     bytes: [1, 0, 255, 2, 0, 255],
     cancelled: 'stop',
     refused: [true, true, true, true],
+    requestInput: [true, true, false, 'native'],
     texts: ['blob', 'response', 'request'],
     failure: 'broken',
     sameTextError: true,

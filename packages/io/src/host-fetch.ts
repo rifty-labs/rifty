@@ -11,6 +11,7 @@ function hostBindings(
   return {
     Blob,
     ReadableStream,
+    nativeRequestURL: Object.getOwnPropertyDescriptor(Request.prototype, 'url')!.get!,
     nativeLocked: Object.getOwnPropertyDescriptor(ReadableStream.prototype, 'locked')!.get!,
     isReadableStream: readable.isReadableStream as (
       body: unknown,
@@ -95,7 +96,11 @@ export interface NodeNetworkFetch {
 // The saved fetch is also the transport for node:http and Node Fetch.
 export function bindHostFetch(native: typeof fetch): typeof fetch {
   return async (...args) => {
-    const init = args[1];
+    // Blink treats a foreign Request as a URL and sends GET /[object%20Request].
+    // Brand-check before egress without touching the request's body.
+    const [input, init] = args;
+    if (host && typeof input === 'object' && input !== null && 'body' in input)
+      host.nativeRequestURL.call(input);
     const body = init?.body;
     if (body != null) {
       const converted = hostBody(body);

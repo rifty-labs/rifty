@@ -1,8 +1,9 @@
-import { createHostResponse } from '../../../packages/io/src/index.ts';
+import { createHostResponse, fetchHost } from '../../../packages/io/src/index.ts';
 import { installFetchKeepalive } from '../../../packages/runtime-js/src/index.ts';
 
 const NativeStream = ReadableStream;
 const NativeResponse = Response;
+const NativeRequest = Request;
 installFetchKeepalive();
 
 async function observe() {
@@ -50,6 +51,24 @@ async function observe() {
       return error instanceof TypeError;
     }
   });
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(Uint8Array.of(42));
+      controller.close();
+    },
+  });
+  const init = { method: 'POST', body, duplex: 'half' };
+  const request = new Request(self.location.href, init);
+  const rejected = await fetchHost(request).then(
+    () => false,
+    (error) => error instanceof TypeError,
+  );
+  const requestInput = [
+    rejected,
+    request.body === body,
+    body.locked,
+    await (await fetchHost(new NativeRequest('data:text/plain,native'))).text(),
+  ];
   const blob = new Blob(['blob']);
   const sources = [
     blob.stream(),
@@ -73,7 +92,16 @@ async function observe() {
     .body!.getReader()
     .read()
     .catch((error) => error.message);
-  return { before, bytes, cancelled, refused, texts, failure, sameTextError: wrapped === native };
+  return {
+    before,
+    bytes,
+    cancelled,
+    refused,
+    requestInput,
+    texts,
+    failure,
+    sameTextError: wrapped === native,
+  };
 }
 
 void observe().then(
