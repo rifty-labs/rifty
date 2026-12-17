@@ -1,4 +1,6 @@
+import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
+import { ClosedHandleError } from '../workbench/errors.ts';
 import type { PlaygroundOwnerToPageMessage } from '../workbench/internal/playground-owner-protocol.ts';
 import {
   definePlaygroundProject,
@@ -15,6 +17,9 @@ import {
   projects,
 } from '../workbench/project-definition.ts';
 import type { ProjectMaterializer } from '../workbench/project-materialization.ts';
+import { admitOwnerChild } from './owner-child-admission.ts';
+import { createOwnerPackageState } from './owner-package-state.ts';
+import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import type { PlaygroundProjectAuthority } from './playground-project-authority.ts';
 import {
   type WorkbenchOwnerProjectRuntime,
@@ -220,6 +225,7 @@ describe('Workbench owner controller', () => {
       events.push('runtime-close');
     });
     const playgroundTools = {
+      closing: false,
       initialScmSnapshot: Object.freeze({ history: Object.freeze([]), changes: Object.freeze([]) }),
       handle: vi.fn(async () => {}),
     };
@@ -320,6 +326,11 @@ describe('Workbench owner controller', () => {
       requestId: 'refresh-1',
       operation: { type: 'scm:refresh' },
     });
+
+    const assertProjectOpen = controller.captureChildAdmission();
+    expect(assertProjectOpen).not.toThrow();
+    playgroundTools.closing = true;
+    expect(assertProjectOpen).toThrow(ClosedHandleError);
 
     await controller.handle({
       type: 'workbench:close-project',
@@ -539,6 +550,48 @@ describe('Workbench owner controller', () => {
     });
   });
 
+  it('cannot admit a prior waiter when the same project root reopens', async () => {
+    const h = harness();
+    const open = (opId: string) =>
+      h.controller.handle({
+        type: 'workbench:open-project',
+        opId,
+        definition: definitionWire(),
+      });
+    await open('first');
+    const pair = createMemoryFs();
+    const { authority, installStampClaims } = createOwnerVfsAuthorityComposition(pair.fsSync, {
+      initialRoots: ['/'],
+    });
+    const state = createOwnerPackageState({
+      captureChildAdmission: h.controller.captureChildAdmission,
+      vfs: pair.vfs,
+      fsSync: authority,
+      installStampClaims,
+      flush: () => authority.flush(),
+      nodeWorkerRuntimeEnv: {},
+      log: () => {},
+    });
+    const root = h.opened().projectRoot;
+    const held = await state.reserveChildAdmission(root);
+    const old = state.reserveChildAdmission(root);
+    await h.controller.handle({
+      type: 'workbench:close-project',
+      opId: 'close',
+      projectToken: h.opened().projectToken,
+    });
+    await open('second');
+    expect(h.opened(1).projectRoot).toBe(h.opened().projectRoot);
+    held.commit();
+    const stale = await old;
+    expect(() => admitOwnerChild(stale)).toThrow('Workbench project is closed');
+    stale.abortBeforeSpawn(new Error('stale'));
+    const fresh = await state.reserveChildAdmission(root);
+    admitOwnerChild(fresh);
+    fresh.commit();
+    await state.quiesce();
+  });
+
   it('fences a closing token synchronously and ACKs only after runtime teardown', async () => {
     const h = harness();
     const closeGate = deferred<void>();
@@ -567,11 +620,14 @@ describe('Workbench owner controller', () => {
     const token = h.opened().projectToken;
     const runtime = h.runtime();
 
+    const assertProjectOpen = h.controller.captureChildAdmission();
+    expect(assertProjectOpen).not.toThrow();
     const closing = h.controller.handle({
       type: 'workbench:close-project',
       opId: 'close-1',
       projectToken: token,
     });
+    expect(assertProjectOpen).toThrow(ClosedHandleError);
     const late = h.controller.handle(ptyMessage(token, 'late-terminal'));
 
     expect(runtime.runtime.handleFrame).not.toHaveBeenCalled();
