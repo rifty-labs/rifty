@@ -56,7 +56,7 @@ export async function invocationTwins(
   if (typeof source !== 'function' && !source.catalogue.length) {
     return () => ({
       matches: matchesBrowserTwin,
-      redirect(path, owner, bytes) {
+      redirect(path, owner, bytes): undefined {
         if (!owner || typeof owner.pkg.name !== 'string') return;
         const { name, version } = owner.pkg;
         const subpath = path.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
