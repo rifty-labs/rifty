@@ -478,13 +478,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
 
   const reserveChildAdmission = async (root: string): Promise<OwnerChildPackageReservation> => {
     const canonicalRoot = normalizePath(root);
-    const projectOpen = options.captureChildAdmission?.();
+    const assertProjectOpen = options.captureChildAdmission?.();
     const reservation = await packages.reserveChildAdmission(canonicalRoot);
     const snapshot: OwnerChildPackageAdmission = Object.freeze({
       root: reservation.snapshot.root,
       runtimeBindings: reservation.snapshot.runtimeBindings,
     });
-    return Object.freeze({ ...reservation, snapshot, projectOpen });
+    return Object.freeze({ ...reservation, snapshot, assertProjectOpen });
   };
 
   const mutations = createPackageMutationExecutor({

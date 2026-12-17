@@ -115,7 +115,7 @@ export interface WorkbenchOwnerControllerDependencies {
 }
 
 export interface WorkbenchOwnerController {
-  captureChildAdmission(): () => boolean;
+  captureChildAdmission(): () => void;
   handle(message: unknown): Promise<void>;
   /** Physical bootstrap awaits this barrier before its owner entry returns. */
   readonly lifetime: Promise<void>;
@@ -158,7 +158,6 @@ type PlaygroundCatalogMessage = Extract<
   { readonly type: 'workbench:playground-catalog' }
 >;
 
-/** Project lifetime/correlation owner; bootstrap initializes the physical worker. */
 export function createWorkbenchOwnerController(
   dependencies: WorkbenchOwnerControllerDependencies,
 ): WorkbenchOwnerController {
@@ -311,8 +310,7 @@ export function createWorkbenchOwnerController(
         throw new TypeError('Core project open is unavailable in a Playground companion owner');
       }
 
-      // Recompute derived identity/storage data at the controller boundary even
-      // when the physical bootstrap already applied the protocol inspector.
+      // Recompute storage identity even after bootstrap validation.
       const definition = inspectProjectDefinitionWire(message.definition);
       const materialized = await materializer.open(definition);
       if (shutdownRequested) throw closedOwnerError();
@@ -732,14 +730,16 @@ export function createWorkbenchOwnerController(
       if (isExpectedPostFenceToken(message.projectToken)) return Promise.resolve();
       return rejectImmediately(inactiveTokenError());
     }
-    // PTY runs may remain pending for minutes. The runtime actor owns their
-    // ordering/join; lifecycle FIFO must not starve signal/stdin/resize/close.
+    // Long PTY runs must not block signal/stdin/resize/close on the lifecycle FIFO.
     return performProjectInput(message, project);
   };
 
   const captureChildAdmission = () => {
     const project = active;
-    return () => !!project?.acceptingInput && !project.runtime.playgroundTools?.closing;
+    return () => {
+      if (!project?.acceptingInput || project.runtime.playgroundTools?.closing)
+        throw new ClosedHandleError('Workbench project');
+    };
   };
   return Object.freeze({ handle, lifetime, captureChildAdmission });
 }

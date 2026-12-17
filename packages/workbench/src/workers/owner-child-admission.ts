@@ -4,7 +4,6 @@ import {
   snapshotNodeEntryRuntimeBindings,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { isAbsolute, normalizePath } from '@riftydev/vfs';
-import { ClosedHandleError } from '../workbench/errors.ts';
 import type { GuestRoots } from './guest-layout.ts';
 
 export interface OwnerChildRuntimeBindingSession {
@@ -12,7 +11,7 @@ export interface OwnerChildRuntimeBindingSession {
 }
 
 export interface OwnerChildAdmissionReservation {
-  readonly projectOpen?: () => boolean;
+  readonly assertProjectOpen?: () => void;
   readonly snapshot: OwnerChildRuntimeBindingSession;
   commit(): void;
   abortBeforeSpawn(error: unknown): void;
@@ -27,7 +26,7 @@ export function admitOwnerChild(
   signal?: AbortSignal,
 ): void {
   signal?.throwIfAborted();
-  if (reservation.projectOpen?.() === false) throw new ClosedHandleError('Workbench project');
+  reservation.assertProjectOpen?.();
 }
 
 /** Project physical owner paths into the child's guest namespace. */

@@ -1,5 +1,6 @@
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
+import { ClosedHandleError } from '../workbench/errors.ts';
 import type { PlaygroundOwnerToPageMessage } from '../workbench/internal/playground-owner-protocol.ts';
 import {
   definePlaygroundProject,
@@ -326,10 +327,10 @@ describe('Workbench owner controller', () => {
       operation: { type: 'scm:refresh' },
     });
 
-    const canSpawn = controller.captureChildAdmission();
-    expect(canSpawn()).toBe(true);
+    const assertProjectOpen = controller.captureChildAdmission();
+    expect(assertProjectOpen).not.toThrow();
     playgroundTools.closing = true;
-    expect(canSpawn()).toBe(false);
+    expect(assertProjectOpen).toThrow(ClosedHandleError);
 
     await controller.handle({
       type: 'workbench:close-project',
@@ -619,14 +620,14 @@ describe('Workbench owner controller', () => {
     const token = h.opened().projectToken;
     const runtime = h.runtime();
 
-    const canSpawn = h.controller.captureChildAdmission();
-    expect(canSpawn()).toBe(true);
+    const assertProjectOpen = h.controller.captureChildAdmission();
+    expect(assertProjectOpen).not.toThrow();
     const closing = h.controller.handle({
       type: 'workbench:close-project',
       opId: 'close-1',
       projectToken: token,
     });
-    expect(canSpawn()).toBe(false);
+    expect(assertProjectOpen).toThrow(ClosedHandleError);
     const late = h.controller.handle(ptyMessage(token, 'late-terminal'));
 
     expect(runtime.runtime.handleFrame).not.toHaveBeenCalled();
