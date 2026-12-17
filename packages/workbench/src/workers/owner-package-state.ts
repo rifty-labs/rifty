@@ -669,6 +669,13 @@ export function createOwnerPackageState(options: OwnerPackageStateOptions): Owne
 
   return {
     mutations,
+    prepareNpmImage: (signal, mount) =>
+      packages.dispatch({
+        type: 'guarded-mutation',
+        context: { signal },
+        resolveTransitions: () => [],
+        mutate: mount,
+      }),
     activateAndEnsure,
     quiesce: () => packages.quiesce(),
     projectSave: (input, operation) => packages.projectSave(input, operation),

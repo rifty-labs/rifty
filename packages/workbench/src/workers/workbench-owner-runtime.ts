@@ -512,7 +512,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
       async prepare(signal: AbortSignal) {
         if (mounted.imageMounted) return;
         // The existing package FIFO serializes the first use across PTYs.
-        await packageState.mutations.guardedMutation([], async () => {
+        await packageState.prepareNpmImage(signal, async () => {
           signal.throwIfAborted();
           if (mounted.imageMounted) return;
           const { fetchNpmImage, npmMount } = await import('./npm-image.ts');

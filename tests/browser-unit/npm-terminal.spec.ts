@@ -531,3 +531,55 @@ test('project reads and TypeScript follow a persisted link to a global package',
     await closeOwner(page);
   }
 });
+
+test('Stop withdraws a command queued behind cold completion in the same terminal', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  const image = buildNpmImage();
+  let requests = 0;
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  await page.exposeFunction('releaseNpmImage', release);
+  await page.context().route('**/assets/npm.bin', async (route) => {
+    requests++;
+    await page.evaluate(() => window.dispatchEvent(new Event('image-requested')));
+    await held;
+    await route.fulfill({ body: image });
+  });
+  await bootOwner(page, { workspaceId: 'npm-stop-queued', registryOrigin, npmImageUrl });
+  try {
+    const result = await page.evaluate(async (url) => {
+      const f = await import(/* @vite-ignore */ url);
+      const term = f.currentProject().terminals.open();
+      let output = '';
+      term.attach((chunk: string) => {
+        output += chunk;
+      });
+      const requested = new Promise<void>((resolve) =>
+        window.addEventListener('image-requested', () => resolve(), { once: true }),
+      );
+      const completion = term.complete('np', 2).catch(String);
+      await requested;
+      const run = term.run('echo unexpected');
+      await run.ready;
+      const stopped = await run.stop().catch(String);
+      await run.close().catch(() => {});
+      await (window as unknown as { releaseNpmImage(): Promise<void> }).releaseNpmImage();
+      const completed = await completion;
+      const retry = term.run('which npm');
+      await retry.exited;
+      await retry.close();
+      return { stopped, completed, output };
+    }, sealedWorkbenchFixtureUrl);
+    expect(result.stopped).toMatch(/abort/i);
+    expect(result.completed).toMatchObject({ items: [{ display: 'npm' }, { display: 'npx' }] });
+    expect(result.output).toBe('/usr/local/bin/npm\n');
+    expect(requests).toBe(1);
+  } finally {
+    release();
+    await closeOwner(page);
+  }
+});

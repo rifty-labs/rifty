@@ -367,8 +367,8 @@ class FifoPackageAcquisitionAuthority implements PackageAcquisitionAuthority {
         queuedAbortCleanup: null,
       };
       this.#queue.push(entry);
-      if (command.type === 'terminal-install' && command.context?.signal) {
-        const signal = command.context.signal;
+      const signal = 'context' in command ? command.context?.signal : undefined;
+      if (signal) {
         const abortQueuedWaiter = (): void => {
           if (entry.state !== 'queued') return;
           entry.state = 'cancelled';
