@@ -1350,6 +1350,10 @@ export function nodeFileVerdict(
     const keeps = `keeps its race's invariant (${invariant.text})`;
     assert(invariant.broken(row.expected.stdout), `${label}: live Node ${keeps}`).toEqual(null);
     assert(invariant.broken(row.actual.stdout), `${label}: rifty ${keeps}`).toEqual(null);
+    if (row.program.name === 'worker-error-order') {
+      assert(row.actual.stderr, `${label} stderr vs Node`).toEqual(row.expected.stderr);
+      assert(row.actual.exitCode, `${label} status vs Node`).toEqual(row.expected.exitCode);
+    }
   }
   // Chromium may clamp all four or run the two initially-zero tasks first.
   // backlog/runtime-js/timeout-host-order: each delay keeps its own order.
