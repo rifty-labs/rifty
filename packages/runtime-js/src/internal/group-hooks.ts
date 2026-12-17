@@ -19,7 +19,7 @@ interface GroupHooks {
     readonly Worker: typeof Worker;
     readonly create: typeof createWorkerThreadsModule;
   };
-  /** Children, threads and blocking calls in kernel Workers; set with the node-entry worker URL. */
+  /** Children and threads in kernel Workers; set with the node-entry worker URL. */
   kernelWorkers?: KernelWorkers;
   /** The QuickJS engine, loaded before a program that selected it runs. */
   loadQuickjs?: () => Promise<unknown>;

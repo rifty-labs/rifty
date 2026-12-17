@@ -20,11 +20,11 @@ run none of it, and its worker carried it all.
    `setKernelWorkerUrl(url)`. No such Worker starts without that URL, so every realm that starts one
    already makes the call: no new API, no second list.
 3. runtime-js the same: `configureNodeEntryWorker` / `setNodeEntryWorkerUrl` fill
-   `groupHooks.kernelWorkers` (ADR-0616 §4) with the children, threads and blocking calls of
-   `child_process` and `worker_threads`. The entries that register every builtin fill it too.
-4. A realm that names the kernel Worker URL and whose entry did not bring the part throws an error
-   that names the call to make. It never falls to the same-realm path. A published sync API is no
-   sign of such a realm: a no-COI child has one over its Service Worker.
+   `groupHooks.kernelWorkers` (ADR-0616 §4) with the children and threads of `child_process` and
+   `worker_threads`. The entries that register every builtin fill it too. `execSync` and `spawnSync`
+   stay outside: they start no Worker, they ask the parent over the sync API it published.
+4. A realm that starts a child or thread in a kernel Worker, or answers one, and whose entry did not
+   bring the part throws an error that names the call to make. It never falls to the same-realm path.
 5. `@riftydev/kernel` no longer installs the Worker bootstrap when a Worker loads it: that line held
    the bootstrap, the ring and the sync client in every bundle. `@riftydev/kernel/worker-entry`
    installs it, as ADR-0039 says and every kernel worker of the repo does. A Worker that gets the

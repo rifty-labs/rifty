@@ -1,7 +1,7 @@
 /**
- * `child_process` over kernel Workers: an async `node` child in its own Worker, a blocking
- * `spawnSync` on the caller's descriptors, and the handler that answers a blocked `execSync`. They
- * need SharedArrayBuffer and come with the node-entry worker URL (`kernel-workers.ts`).
+ * `child_process` over kernel Workers: an async `node` child in its own Worker, and the handler that
+ * answers a child's blocked `execSync`. They come with the node-entry worker URL
+ * (`kernel-workers.ts`).
  */
 
 import {
@@ -10,13 +10,9 @@ import {
   type SyncRpcHandler,
   getKernelDispatcher,
   globalProcessManager,
-  isSabIpcSupported,
-  readKernelSyncApi,
 } from '@riftydev/kernel';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { installRuntimeJsExecSyncHandler, runtimeJsExecSyncHandler } from '../ipc/handlers.ts';
-import { classifyNodeInvocation } from '../node-cli-invocation.ts';
-import type { SpawnSyncOptions, SyncCommand } from './child_process-spawn-sync.ts';
 import {
   type SpawnWorkerChildOptions,
   activeChildProcessContext,
@@ -26,7 +22,6 @@ import { syncMirror } from './fs-sync-mirror.ts';
 import {
   buildConfiguredNodeEntryWorkerEntry,
   nodeChildSpawnOptions,
-  readNodeEntryBootstrapIfPresent,
 } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 
@@ -127,86 +122,5 @@ export function spawnWorkerChild(
     spec,
     parent.pid,
     nodeChildSpawnOptions(plan.cwd, parent.federated),
-  );
-}
-
-export interface InheritedResult {
-  readonly status: number | null;
-  readonly signal: string | null;
-  readonly output: [null, null, null];
-  readonly pid: number;
-  readonly stdout: null;
-  readonly stderr: null;
-}
-
-function inheritsAll(stdio: unknown): boolean {
-  return (
-    stdio === 'inherit' ||
-    (Array.isArray(stdio) &&
-      stdio.length === 3 &&
-      stdio[0] === 'inherit' &&
-      stdio[1] === 'inherit' &&
-      stdio[2] === 'inherit')
-  );
-}
-
-function inheritedResult(raw: unknown): InheritedResult {
-  const { status, signal, pid } = raw as InheritedResult;
-  if (
-    !Number.isSafeInteger(pid) ||
-    pid <= 0 ||
-    !(
-      (Number.isInteger(status) && signal === null) ||
-      (status === null && typeof signal === 'string')
-    )
-  ) {
-    throw new TypeError('spawnSync: invalid child outcome');
-  }
-  return { status, signal, output: [null, null, null], pid, stdout: null, stderr: null };
-}
-
-function supportsInheritance(opts: SpawnSyncOptions): boolean {
-  const { stdio, timeout, maxBuffer, killSignal } = opts;
-  return (
-    inheritsAll(stdio) &&
-    opts.input === undefined &&
-    (timeout === undefined || timeout === 0) &&
-    (killSignal === undefined || killSignal === 'SIGTERM' || killSignal === 15) &&
-    !opts.detached &&
-    opts.argv0 === undefined &&
-    opts.uid === undefined &&
-    opts.gid === undefined &&
-    (maxBuffer === undefined || (typeof maxBuffer === 'number' && maxBuffer >= 0))
-  );
-}
-
-/** `node <script>` on the blocked caller's own stdio, or `undefined`: this form has no child here. */
-export function spawnInheritedSync(
-  { cwd, env, argv }: SyncCommand,
-  options: SpawnSyncOptions,
-): InheritedResult | undefined {
-  if (!argv || !supportsInheritance(options)) return undefined;
-  const invocation = classifyNodeInvocation(argv);
-  const api = readKernelSyncApi();
-  const launch = readNodeEntryBootstrapIfPresent()?.launch;
-  if (
-    invocation.kind !== 'entry' ||
-    invocation.arg === '-' ||
-    !api ||
-    !isSabIpcSupported() ||
-    !launch?.remoteFsRoot ||
-    launch.kind === 'worker-thread'
-  ) {
-    return undefined;
-  }
-  const { entryPath } = buildChildExecutionPlan(cwd, undefined, invocation.arg);
-  return inheritedResult(
-    api.call('spawnSync', {
-      cwd,
-      env,
-      entryPath,
-      args: invocation.scriptArgs,
-      execArgv: invocation.execArgv ?? [],
-    }),
   );
 }

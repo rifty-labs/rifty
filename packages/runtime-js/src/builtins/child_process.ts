@@ -59,8 +59,7 @@ import { captureParent } from './child_process-owner.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
-import { execSyncUnavailable, syncKernelWorkers } from './child_process-sync-gap.ts';
-import type { ExecSyncOptions } from './child_process-sync.ts';
+import { execSync } from './child_process-sync.ts';
 import {
   activeChildProcessContext,
   activeGuestCwd,
@@ -603,22 +602,8 @@ function runKill(args: readonly string[]): void {
   }
 }
 
-// The public named export calls its realm's sync API directly. The builtin below asks the realm
-// first: one that starts no kernel Workers does not hold the call (`kernel-workers.ts`).
-export { execSync } from './child_process-sync.ts';
 export { ensureExecSyncHandlerInstalled } from './child_process-kernel.ts';
-export { execFileSync };
-
-function execSync(
-  cmd: string,
-  opts?: ExecSyncOptions & { readonly encoding?: 'buffer' },
-): Uint8Array;
-function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string;
-function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string {
-  const workers = syncKernelWorkers();
-  if (workers === undefined) throw execSyncUnavailable();
-  return workers.execSync(cmd, opts);
-}
+export { execSync, execFileSync };
 
 export const ChildProcess_ = ChildProcess;
 

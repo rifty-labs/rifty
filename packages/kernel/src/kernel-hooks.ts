@@ -93,7 +93,7 @@ function refuseInitWithoutBootstrap(event: Event): void {
     .data;
   if (message?.type !== 'init' || message.spec?.outputState === undefined) return;
   throw new Error(
-    "This kernel Worker's entry has no bootstrap: add import '@riftydev/kernel/worker-entry'",
+    "No bootstrap in this kernel Worker: its entry needs a static import '@riftydev/kernel/worker-entry' of the same @riftydev/kernel",
   );
 }
 
