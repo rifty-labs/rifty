@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * A page without COOP/COEP installs and builds a real Vite project (`no-coi-build/README.md`).
- *   pnpm bench:no-coi-build run --out <file> [--runs 5]
+ *   pnpm bench:no-coi-build run --out <file> [--runs 5]   (0: no times, what load does not change)
  *   pnpm bench:no-coi-build report <file> [<head file>]
  */
 import { execFileSync } from 'node:child_process';
@@ -159,10 +159,12 @@ const { positionals, values } = parseArgs({
 });
 const [command, ...paths] = positionals;
 const runs = Number(values.runs);
-if (command === 'run' && values.out !== undefined && Number.isInteger(runs) && runs > 0) {
+if (command === 'run' && values.out !== undefined && Number.isInteger(runs) && runs >= 0) {
   await measure(values.out, runs);
 } else if (command === 'report' && (paths.length === 1 || paths.length === 2)) {
   console.log(renderReport(...paths.map(readJson)));
 } else {
-  throw new TypeError('usage: run --out <file> [--runs <n>] | report <file> [<head file>]');
+  throw new TypeError(
+    'usage: run --out <file> [--runs <n>] | report <file> [<head file>]; times: run base, head, base in one session',
+  );
 }

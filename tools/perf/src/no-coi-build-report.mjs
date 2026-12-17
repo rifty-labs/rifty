@@ -14,12 +14,13 @@ function sumBytes(paths, files) {
 }
 
 /**
- * Bytes of one traced run. A file belongs to the realm that runs it, not to the page that creates
- * the worker. What the child shares with the worker comes from the HTTP cache: `childLoads`.
+ * Bytes of one traced run. A file belongs to the realm that runs it. The page comes last: its CDP
+ * session also reports the scripts of workers. What the child shares with the worker comes from the
+ * HTTP cache: `childLoads`.
  */
 export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
   const ownerOf = (path) => {
-    const owner = ['sw', 'worker', 'page', 'child'].find((realm) => loaded[realm].has(path));
+    const owner = ['sw', 'worker', 'child', 'page'].find((realm) => loaded[realm].has(path));
     if (owner === undefined) throw new Error(`no realm asked for ${path}`);
     return owner;
   };
@@ -92,6 +93,8 @@ function rowsOf(result) {
     add(`${storage} · child loads (HTTP cache included) · min KB`, record.childLoads.min);
     add(`${storage} · npm tarballs · KB`, record.npm.tarballBytes);
     add(`${storage} · dist files unlike Node's`, record.dist.length, String(record.dist.length));
+    const measured = Object.values(record.samples).flat();
+    if (measured.length === 0) continue; // `--runs 0`
     for (const [network, samples] of Object.entries(record.samples)) {
       for (const step of ['bootMs', 'installMs', 'buildMs']) {
         const { median: middle, min, max } = summary(samples.map(({ time }) => time[step]));
@@ -99,7 +102,6 @@ function rowsOf(result) {
         add(`${storage} · ${network} · ${step}`, middle, text, [min, max]);
       }
     }
-    const measured = Object.values(record.samples).flat();
     for (const moment of ['afterBoot', 'afterBuild']) {
       for (const realm of ['worker', 'page']) {
         for (const part of ['jsHeap', 'backing']) {
@@ -164,16 +166,17 @@ export function renderReport(base, head = base) {
   lines.push(
     table(
       single ? ['', label(head)] : ['', label(base), label(head), 'Δ', 'Δ %'],
-      rowsOf(base).map(({ name, value, text, range }) => {
-        if (single) return [name, text];
+      rowsOf(base).flatMap(({ name, value, text, range }) => {
+        if (single) return [[name, text]];
         const other = headRows.get(name);
+        if (other === undefined) return []; // times, when one side has none
         const measured = range[0] !== range[1] || other.range[0] !== other.range[1];
         if (measured && range[0] <= other.range[1] && other.range[0] <= range[1])
-          return [name, text, other.text, 'within spread', ''];
+          return [[name, text, other.text, 'within spread', '']];
         const delta = other.value - value;
         const unit = /(?:Ms|Node's)$/u.test(name) ? delta.toFixed(0) : KB(delta);
         const share = value === 0 ? '' : signed(((delta / value) * 100).toFixed(1));
-        return [name, text, other.text, signed(unit), share];
+        return [[name, text, other.text, signed(unit), share]];
       }),
     ),
   );

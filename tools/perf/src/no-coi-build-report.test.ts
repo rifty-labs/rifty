@@ -47,6 +47,7 @@ describe('no-COI build bench accounting', () => {
       ['/page/page.js', file(100, 10, 'sdk')],
       ['/worker/worker.js', file(1000, 100, 'kernel')],
       ['/worker/late.js', file(50, 5, 'npm-client')],
+      ['/child/child.js', file(30, 3, 'child')],
     ]);
     const rifty = (path: string) => ({ kind: 'rifty', path });
     const beforeReady = [rifty('/page/page.js'), rifty('/worker/worker.js')];
@@ -58,11 +59,12 @@ describe('no-COI build bench accounting', () => {
           { kind: 'npm', path: 'vite/-/vite-7.3.6.tgz', bytes: 7 },
           { kind: 'npm', path: 'esbuild-wasm', bytes: 1000 },
           rifty('/worker/late.js'),
+          rifty('/child/child.js'),
         ],
         loaded: {
-          page: new Set(['/page/page.js', '/worker/worker.js']), // it creates the worker
+          page: new Set(['/page/page.js', '/worker/worker.js', '/child/child.js']), // Chromium
           worker: new Set(['/worker/worker.js', '/worker/late.js']),
-          child: new Set(['/worker/worker.js', '/__rifty_sync_fs/1']),
+          child: new Set(['/worker/worker.js', '/child/child.js', '/__rifty_sync_fs/1']),
           sw: new Set(),
         },
       },
@@ -71,12 +73,13 @@ describe('no-COI build bench accounting', () => {
     expect(counted.bytes.beforeReady.total).toMatchObject({ min: 1100, gzip: 110 });
     expect(counted.bytes.beforeReady.page).toMatchObject({ min: 100, gzip: 10 });
     expect(counted.bytes.untilBuilt.worker).toMatchObject({ min: 1050, gzip: 105 });
-    expect(counted.bytes.untilBuilt.child).toMatchObject({ min: 0, gzip: 0 });
-    expect(counted.childLoads).toMatchObject({ min: 1000, gzip: 100 });
+    expect(counted.bytes.untilBuilt.child).toMatchObject({ min: 30, gzip: 3 });
+    expect(counted.childLoads).toMatchObject({ min: 1030, gzip: 103 });
     expect(counted.groups.untilBuilt).toEqual({
       'page sdk': 100,
       'worker kernel': 1000,
       'worker npm-client': 50,
+      'child child': 30,
     });
     expect(counted.npm).toEqual({ requests: 2, tarballBytes: 7 });
   });
@@ -146,6 +149,13 @@ describe('no-COI build bench accounting', () => {
     expect(() =>
       renderReport(result(1, [1]), { ...result(1, [1]), scenarioSha256: 'another' }),
     ).toThrow('not comparable: scenarioSha256 differs');
+  });
+
+  it('compares only bytes with a file that holds no timed runs', () => {
+    const report = renderReport(result(200_000, []), result(150_000, [1, 2]));
+    expect(report).toContain('| memory · untilBuilt · total · min KB | 200.0 | 150.0 |');
+    expect(report).not.toMatch(/Ms|jsHeap/u);
+    expect(renderReport(result(1, [1, 2]), result(1, []))).not.toMatch(/Ms|jsHeap/u);
   });
 
   it('gives no difference where the runs of both sides overlap', () => {
