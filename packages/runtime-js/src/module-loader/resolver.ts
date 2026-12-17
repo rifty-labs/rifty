@@ -146,9 +146,6 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       twinHook?.clearCaches();
     },
     resolve(specifier, opts) {
-      const fromFileStat = vfs.statSyncOrNull(opts.fromFile);
-      const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
-
       if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
         const prefixed = specifier.startsWith('node:');
         const name = prefixed ? specifier.slice(5) : specifier;
@@ -163,6 +160,9 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
         }
         return { id: `node:${name}`, kind: 'builtin', source: '', packageRoot: null };
       }
+
+      const fromFileStat = vfs.statSyncOrNull(opts.fromFile);
+      const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
       // URL dispatch is ESM-only. CJS sends every string through its ordinary
       // alias/path/package pipeline; URL-looking names may resolve as filenames.
       if (opts.esm && hasURLScheme(specifier, 'data')) {

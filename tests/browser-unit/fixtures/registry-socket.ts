@@ -11,7 +11,7 @@ import { makeCa } from '../../../tools/node-parity-runner/cases/http/test-tls-ca
 import { serveSteps } from './zlib-scenario.ts';
 
 const script = 'tests/browser-unit/fixtures/registry-socket.cjs';
-const tar = readFileSync('tools/node-parity-runner/fixtures/npm/npm-11.21.3.tgz');
+const tar = readFileSync('tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz');
 const meta = JSON.stringify({
   name: 'ms',
   versions: { '2.1.3': { name: 'ms', version: '2.1.3' } },

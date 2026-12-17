@@ -17,9 +17,24 @@ export const NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 export interface NoCoiChildTransport {
   readonly endpoint: string;
   readonly httpRegistry?: string;
+  readonly npmImageUrl?: string;
+  readonly allowedCommands?: readonly string[];
   readonly workerUrl: string;
 }
 let transport: NoCoiChildTransport | null = null;
+let ownerImageUrl: string | undefined;
+export function noCoiNpmImageUrl(): string | undefined {
+  return transport?.npmImageUrl ?? ownerImageUrl;
+}
+let ownerCommands: (() => readonly string[] | undefined) | undefined;
+export function assertProjectCommand(
+  name: string,
+  allowed = transport?.allowedCommands ?? ownerCommands?.(),
+): void {
+  if (allowed && !allowed.includes(name))
+    throw Object.assign(new Error(`Command is prohibited: ${name}`), { code: 'EACCES' });
+}
+
 const callers = new Map<string, { callerPid: number }>();
 
 export function openNoCoiChildRoute(inherited: boolean): {
@@ -36,7 +51,7 @@ export function openNoCoiChildRoute(inherited: boolean): {
   endpoint.searchParams.set('caller', token);
   callers.set(token, context);
   return {
-    transport: { ...base, endpoint: endpoint.href },
+    transport: { ...base, endpoint: endpoint.href, allowedCommands: ownerCommands?.() },
     context,
     close: () => {
       callers.delete(token);
@@ -61,12 +76,15 @@ export function noCoiChildTransport(): NoCoiChildTransport {
 export function installNoCoiChildFsOwner(
   target: EventTarget,
   installRegistry: (config: string | undefined) => void,
+  commands?: () => readonly string[] | undefined,
 ): void {
+  ownerCommands = commands;
   let registry: string | undefined;
   const configure = (event: Event) => {
     const frame = (event as MessageEvent).data;
     if (!event.isTrusted || frame?.type !== 'no-coi-http-registry') return;
     target.removeEventListener('message', configure);
+    ownerImageUrl = frame.npmImageUrl;
     registry = frame.config;
     installRegistry(registry);
   };
@@ -83,6 +101,7 @@ export function installNoCoiChildFsOwner(
     setNoCoiChildTransport({
       endpoint: event.data.endpoint,
       workerUrl: event.data.workerUrl,
+      ...(ownerImageUrl ? { npmImageUrl: ownerImageUrl } : {}),
       ...(registry ? { httpRegistry: registry } : {}),
     });
     const handlers = getKernelHandlers();

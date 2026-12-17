@@ -1,0 +1,1 @@
+- Ship a verified npm 11.21.3 filesystem image for opt-in no-COI SDK commands.
