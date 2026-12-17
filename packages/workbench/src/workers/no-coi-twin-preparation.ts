@@ -1,7 +1,7 @@
 import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
 import { resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
-import { isBrowserTwinPackage } from '@riftydev/shadow-registry/runtime';
+import { isBrowserTwinPackage } from '@riftydev/shadow-registry/runtime/twin-triggers';
 import {
   type FsSync,
   type PersistFailureReport,

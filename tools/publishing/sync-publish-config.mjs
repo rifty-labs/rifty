@@ -108,6 +108,8 @@ const SPEC = {
       // Repo-only composition seam shared by SDK + Workbench. The packed
       // consumer suite proves its JS and declaration graph; root stays closed.
       './internal': './src/internal/index.ts',
+      // Workbench loads the hook without importing the rest of the loader or changing isolate boot.
+      './internal/twin-substitution': './src/module-loader/twin-substitution.ts',
       './ipc/exec-sync-handler': './src/ipc/exec-sync-handler.ts',
       // The real node:child_process surface (execSync/spawn/exec/fork). Exposed
       // so a kernel-spawned guest entry (kind:'url', no module loader) can call
@@ -227,6 +229,7 @@ const SPEC = {
     addExports: {
       './runtime': './src/runtime/index.ts',
       './runtime/common': './src/runtime/common.ts',
+      './runtime/twin-triggers': './src/runtime/twin-triggers.ts',
       './internal': './src/internal/index.ts',
     },
     keywords: ['npm-overrides'],

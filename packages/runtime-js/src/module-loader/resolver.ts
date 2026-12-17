@@ -26,9 +26,6 @@ import type { TsconfigPathResolution } from './tsconfig-paths.ts';
 import { requireTsconfigPaths } from './tsconfig-preload.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 
-// Keep the synchronous catalogue hook and semver off the plain Node path.
-export const loadTwinSubstitution = () => import('../module-loader/twin-substitution.ts');
-
 const objectCreate = Object.create;
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
