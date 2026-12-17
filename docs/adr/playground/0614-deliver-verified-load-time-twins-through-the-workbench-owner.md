@@ -18,9 +18,12 @@ loads npm-client's delivery module at that point. Only an exact catalogue
 hit requests a root. Nested Workers relay both calls.
 The owner validates the rule and registry scope, verifies SHA-512 against
 the exact twin's metadata, extracts into private storage and records file
-digests last. Check the full persistence ledger for this tree before
-mounting it read-only. Remove a failed publication so a retry can heal
-the failed writes. On reopen verify the whole package against the record.
+digests last. Gate the mount on this version's subtree in the full
+persistence ledger. Recursive mkdir touches shared ancestors, so their
+failures cannot identify a failed version. Reset only this directory on
+failure and before publication. Delete plus recreate in one replica batch
+clears stale descendants and persists the ancestor chain even on retry
+after failed cleanup. On reopen verify the whole package against the record.
 
 Mechanism sweep (fault classes, Class-kill) — npm-client installer-walk
 shares pending tarballs and installer-sources shares metadata for one install.

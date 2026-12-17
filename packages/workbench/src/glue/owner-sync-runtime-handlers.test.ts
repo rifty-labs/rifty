@@ -600,3 +600,16 @@ it('denies direct child RPC writes to the owner twin cache and its commit record
   expect(reply).toMatchObject({ ok: false, error: { code: 'EROFS' } });
   expect(owner.readFileBytesSync(file)).toEqual(enc.encode('verified'));
 });
+
+it('protects the twin cache when a child targets the memory store root', async () => {
+  const { owner, dispatcher } = await harness({ projectPublication: true });
+  const cache = '/guest/twins/store';
+  owner.mkdirSync(cache, { recursive: true });
+  const reply = await roundTrip(dispatcher, FS_METHODS.rm, {
+    path: '/',
+    recursive: true,
+    force: false,
+  });
+  expect(reply).toMatchObject({ ok: false, error: { code: 'EROFS' } });
+  expect(owner.existsSync(cache)).toBe(true);
+});

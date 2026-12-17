@@ -86,10 +86,9 @@ async function fetchPackage(
   { registry }: Delivery,
   rule: TwinCatalogueEntry,
   version: string,
-  closed: AbortSignal,
+  signal: AbortSignal,
 ) {
   const name = rule.twin.packageName;
-  const signal = AbortSignal.any([closed, AbortSignal.timeout(30_000)]);
   const metadata = await registry.getPackument(name, { signal });
   const item = metadata.versions[version];
   if (!item) throw Error('missing-twin');
@@ -108,6 +107,14 @@ async function fetchPackage(
   return { ...tree, record: await receipt(tree.files, integrity) };
 }
 
+// Replacing the whole version emits the replica subtree deletion even when the
+// preceding cleanup failed. Recreating the empty directory also persists the
+// ancestor chain touched by recursive mkdir. No sibling is part of the reset.
+function resetVersion(fs: FsSync, dir: string) {
+  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true });
+  fs.mkdirSync(dir, { recursive: true });
+}
+
 export interface TwinDelivery {
   ensure(input: unknown): Promise<string>;
   close(): Promise<void>;
@@ -118,26 +125,38 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
   const session = new AbortController();
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
+  async function download(rule: TwinCatalogueEntry, version: string) {
+    session.signal.throwIfAborted();
+    const request = new AbortController();
+    const cancel = () => request.abort();
+    session.signal.addEventListener('abort', cancel);
+    const timer = setTimeout(() => request.abort(new Error('twin download timed out')), 30_000);
+    try {
+      return await fetchPackage(options, rule, version, request.signal);
+    } finally {
+      clearTimeout(timer);
+      session.signal.removeEventListener('abort', cancel);
+    }
+  }
   async function provide(rule: TwinCatalogueEntry, version: string) {
     const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
     const dir = `${cacheRoot}/${scope.replaceAll('/', '_')}/${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (!(await verified(fs, dir, rule, version))) {
-      const { files, modes, record } = await fetchPackage(options, rule, version, session.signal);
+    if (!(await verified(fs, dir, rule, version)) || !(await flush(dir))) {
+      const { files, modes, record } = await download(rule, version);
       session.signal.throwIfAborted();
-      if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true });
+      resetVersion(fs, dir);
       for (const [path, bytes] of Object.entries(files)) {
         const file = `${root}/${path}`;
         fs.mkdirSync(dirname(file), { recursive: true });
         fs.writeFileSync(file, bytes, modes[path]);
       }
       fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
-    }
-    if (!(await flush(dir))) {
-      // OPFS retains a failed write until another mutation heals the path.
-      fs.rmSync(dir, { recursive: true });
-      await flush(dir);
-      throw Error('twin cache persistence failed');
+      if (!(await flush(dir))) {
+        resetVersion(fs, dir);
+        await flush(dir);
+        throw Error('twin cache persistence failed');
+      }
     }
     session.signal.throwIfAborted();
     return root;

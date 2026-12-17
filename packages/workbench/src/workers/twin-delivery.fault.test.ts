@@ -4,7 +4,7 @@ import { computeIntegrity } from '@riftydev/npm-client';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { matchesBrowserTwin } from '@riftydev/shadow-registry/runtime';
 import { type FsSync, OpfsFsSync } from '@riftydev/vfs';
-import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
+import { MemoryFsSync, installOpfsFs, linkView, resetSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import { createGuestLayout } from './guest-layout.ts';
@@ -177,8 +177,8 @@ function project(fs: FsSync, fetcher = registry().fetcher) {
       },
       fetcher,
     );
-  const load = async () =>
-    dispatcher.dispatch({ method: 'twin.ensure', payload: request }) as Promise<string>;
+  const load = async (payload = request) =>
+    dispatcher.dispatch({ method: 'twin.ensure', payload }) as Promise<string>;
   return { open, load, authority };
 }
 
@@ -294,3 +294,135 @@ it('joins publication before permitting project removal', async () => {
   await Promise.all([loading, closing]);
   expect(first).toBe('pending');
 });
+
+it('loads without AbortSignal.any at the browser floor', async () => {
+  vi.stubGlobal('AbortSignal', { timeout: AbortSignal.timeout.bind(AbortSignal) });
+  try {
+    const { open } = registry();
+    await expect(open()(request)).resolves.toContain(version);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+// Supply only the missing native OPFS handles. The shipped replica owns batching,
+// segment encoding, HEAD commits, recovery and the persistence ledger.
+function nativeReplica(fault: (step: string) => void) {
+  const files = new Map<string, Uint8Array<ArrayBuffer>>();
+  class NativeFile {
+    constructor(readonly name: string) {}
+    step(op: string) {
+      fault(`${this.name === 'HEAD' ? 'head' : 'segment'}.${op}`);
+    }
+    async getFile() {
+      return new File([files.get(this.name) ?? new Uint8Array()], this.name);
+    }
+    async createSyncAccessHandle() {
+      return { close() {} };
+    }
+    async createWritable() {
+      this.step('open');
+      let next: Uint8Array<ArrayBuffer>;
+      return {
+        write: async (data: Uint8Array<ArrayBuffer>) => {
+          this.step('write');
+          next = data;
+        },
+        close: async () => {
+          this.step('close');
+          files.set(this.name, next);
+          this.step('committed');
+        },
+        abort: async () => {},
+      };
+    }
+  }
+  vi.stubGlobal('FileSystemFileHandle', NativeFile);
+  const directory = {
+    getDirectoryHandle: async () => directory,
+    async *[Symbol.asyncIterator]() {
+      yield ['.rifty-replica-v1', directory];
+    },
+    async getFileHandle(file: string, options?: { create?: boolean }) {
+      if (!files.has(file) && !options?.create) throw new DOMException('missing', 'NotFoundError');
+      const handle = new NativeFile(file);
+      if (options?.create) handle.step('handle');
+      return handle;
+    },
+    removeEntry: async (file: string) => files.delete(file),
+  };
+  return directory as unknown as FileSystemDirectoryHandle;
+}
+
+const steps = ['segment', 'head'].flatMap((file) =>
+  ['handle', 'open', 'write', 'close', 'committed'].map((op) => `${file}.${op}`),
+);
+it.each(
+  steps.flatMap((step) => [
+    { stage: 'publication', step },
+    { stage: 'cleanup', step },
+  ]),
+)(
+  'recovers a replica publication and preserves its offline sibling after $stage fails at $step',
+  async ({ stage, step }) => {
+    const pending: string[] = [];
+    const directory = nativeReplica((step) => {
+      if (pending[0] !== step) return;
+      pending.shift();
+      throw new DOMException('full', 'QuotaExceededError');
+    });
+    const other = { name, version: '4.63.2' };
+    const data = new Uint8Array(
+      readFileSync(
+        new URL(
+          '../../../../tests/integration/fixtures/registry/rollup-companions/packages/rollup-wasm-node-4.63.2.tgz',
+          import.meta.url,
+        ),
+      ),
+    );
+    const { fetcher, disconnect } = registry();
+    let second = false;
+    try {
+      const { fsSync, vfs } = await installOpfsFs(directory, { layout: 'replica' });
+      const { open, load } = project(fsSync, async (url, init) => {
+        if (!second) return fetcher(url, init);
+        if (url.endsWith('.tgz')) return new Response(data);
+        const dist = {
+          tarball: tarball.replace(version, other.version),
+          integrity: await computeIntegrity(data),
+        };
+        return Response.json({ name, versions: { [other.version]: { ...other, dist } } });
+      });
+      const close = open();
+      const first = await load();
+      await close();
+      const finish = open();
+      if (stage === 'cleanup') pending.push('segment.write');
+      pending.push(step);
+      second = true;
+      await expect(load(other)).rejects.toThrow(/^twin cache persistence failed$/);
+      expect(pending).toEqual([]);
+      if (stage === 'publication') expect.soft((await fsSync.flush()).total).toBe(0);
+      second = false;
+      disconnect();
+      await expect.soft(load()).resolves.toBe(first);
+      expect.soft(await vfs.exists(first)).toBe(true);
+      second = true;
+      const retried = await load(other);
+      expect(await vfs.exists(retried)).toBe(true);
+      await finish();
+      expect((await fsSync.flush()).total).toBe(0);
+      fsSync.closeAll();
+      const reopened = await installOpfsFs(directory, { layout: 'replica' });
+      const offline = project(reopened.fsSync, fetcher);
+      const stop = offline.open();
+      expect(await offline.load()).toBe(first);
+      expect(await offline.load(other)).toBe(retried);
+      await stop();
+      reopened.fsSync.closeAll();
+    } finally {
+      resetSyncMirror();
+      vi.unstubAllGlobals();
+    }
+  },
+);

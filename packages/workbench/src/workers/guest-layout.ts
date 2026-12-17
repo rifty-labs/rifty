@@ -48,7 +48,7 @@ export type GuestResolution =
     }
   | { readonly kind: 'absent' };
 
-function contains(ancestor: string, path: string): boolean {
+export function contains(ancestor: string, path: string): boolean {
   return ancestor === '/' || path === ancestor || path.startsWith(`${ancestor}/`);
 }
 

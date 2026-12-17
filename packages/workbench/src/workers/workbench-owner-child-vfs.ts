@@ -10,12 +10,9 @@ import {
 import { reportHasFailure } from '../glue/install-stamp.ts';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import type { NormalizedWorkbenchPackageAcquisition } from '../workbench/internal/workbench-package-acquisition.ts';
-import { guestPrivateRoot } from './guest-layout.ts';
+import { contains, guestPrivateRoot } from './guest-layout.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
-
-const within = (root: string, path: string): boolean =>
-  path === root || path.startsWith(`${root}/`);
 
 /**
  * The project-publication intent for one child intent, or `null` when it writes
@@ -26,17 +23,17 @@ function projectIntent(privateRoot: string, intent: VfsMutationIntent): VfsMutat
   const cache = normalizePath(`${privateRoot}/twins`);
   const check = (raw: string, destructive: boolean) => {
     const path = normalizePath(raw);
-    if (within(cache, path) || (destructive && within(path, cache)))
+    if (contains(cache, path) || (destructive && contains(path, cache)))
       throw new VfsError('EROFS', '/.rifty/twins');
   };
   if ('path' in intent) {
     check(intent.path, intent.kind === 'rm' || intent.kind === 'replace');
-    return within(privateRoot, intent.path) ? null : intent;
+    return contains(privateRoot, intent.path) ? null : intent;
   }
   check(intent.targetPath, true);
   if (intent.kind === 'rename') check(intent.sourcePath, true);
-  if (within(privateRoot, intent.targetPath)) return null;
-  return intent.kind === 'copy' && within(privateRoot, intent.sourcePath)
+  if (contains(privateRoot, intent.targetPath)) return null;
+  return intent.kind === 'copy' && contains(privateRoot, intent.sourcePath)
     ? { kind: 'write', path: intent.targetPath }
     : intent;
 }
@@ -107,9 +104,7 @@ export function installProjectTwins(
         cacheRoot: `${guestPrivateRoot(projectRoot)}/twins`,
         flush: async (dir) => {
           const report = await authority.flush();
-          return (
-            !report || !reportHasFailure(report, (path) => within(dir, path) || within(path, dir))
-          );
+          return !report || !reportHasFailure(report, (path) => contains(dir, path));
         },
         registry: twinRegistry(registryOrigin, registryUrl, fetcher),
         registryKey: JSON.stringify([registryOrigin, registryUrl]),
