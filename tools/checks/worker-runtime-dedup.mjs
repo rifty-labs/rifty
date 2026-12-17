@@ -312,6 +312,8 @@ const SDK_EXTERNALS = new Set([
   '@jitl/quickjs-wasmfile-release-sync/ffi',
   'cjs-module-lexer',
   'isomorphic-git',
+  'isomorphic-git/managers',
+  'isomorphic-git/models',
   'semver/functions/satisfies.js',
   'semver/functions/valid.js',
   'semver/ranges/subset.js',

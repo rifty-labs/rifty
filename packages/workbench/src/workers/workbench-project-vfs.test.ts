@@ -2534,7 +2534,13 @@ it('hard reset never unlinks a removed child through an obstructing parent link'
   expect(fs.readFileBytesSync(`${cwd}/a`)).toEqual(encoder.encode('base'));
 });
 
-it.each(['reset --hard feature', 'restore --source feature -- .', 'merge feature'])(
+it.each([
+  'reset --hard feature',
+  'restore --source feature -- .',
+  'merge feature',
+  'stash apply',
+  'stash pop',
+])(
   'refuses git %s through a link to a missing node_modules before the first file',
   async (command) => {
     const h = harness();
@@ -2550,19 +2556,25 @@ it.each(['reset --hard feature', 'restore --source feature -- .', 'merge feature
     fs.writeFileSync(first, encoder.encode('base'));
     await run('add 00-first');
     await run('commit -m base');
-    await run('checkout -b feature');
+    const stash = command.startsWith('stash ');
+    if (!stash) await run('checkout -b feature');
     fs.writeFileSync(first, encoder.encode('feature'));
     fs.mkdirSync(dir, {});
     fs.writeFileSync(`${dir}/.rifty-install-stamp.json`, encoder.encode('foreign'));
     await run('add 00-first sub');
-    await run('commit -m feature');
-    await run('checkout main');
+    if (stash) await run('stash push -m feature');
+    else {
+      await run('commit -m feature');
+      await run('checkout main');
+    }
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(`${cwd}/node_modules`, { recursive: true, force: true });
     fs.symlinkSync(`${cwd}/node_modules`, dir);
     const index = fs.readFileBytesSync(`${cwd}/.git/index`).slice();
     const head = fs.readFileBytesSync(`${cwd}/.git/refs/heads/main`).slice();
+    const saved = stash && fs.readFileBytesSync(`${cwd}/.git/refs/stash`).slice();
     const result = await shell.run(`git ${command}`);
+    if (saved) expect(fs.readFileBytesSync(`${cwd}/.git/refs/stash`)).toEqual(saved);
     expect(result.exitCode).not.toBe(0);
     expect(result.stderr).toContain('node_modules/.rifty-install-stamp.json');
     expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('base'));

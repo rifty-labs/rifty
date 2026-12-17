@@ -1,0 +1,1 @@
+- `git stash` reports empty stacks, invalid selectors and overwrite refusals with Git’s messages and exit codes. Conflicting merges stop before changing files.
