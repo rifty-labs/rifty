@@ -224,6 +224,17 @@ test('stopping an SDK command cancels it while twin metadata is held', async ({
           'saved\n',
         );
         expect(result.stderr).toBe('');
+        // A retained bin has exited. Its guest timers no longer dispatch callbacks.
+        const next = await session.evaluate(async ({ s }) => {
+          const binPath = '/plain/node_modules/.bin/finish';
+          await s.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../finish/main.cjs');\n");
+          await s.fs.writeFile('/plain/node_modules/finish/main.cjs', 'module.exports=1');
+          await s.toolchain.runBin({ cwd: '/plain', binPath, args: [] });
+          return s
+            .project({ root: '/ss' })
+            .run(`node -e 'require("./node_modules/rollup/dist/native.js")'`).completion;
+        });
+        expect(next.stderr).toContain('no response headers for 30000ms');
       } finally {
         await session.evaluate(({ s }) => s.dispose());
       }
@@ -369,7 +380,7 @@ test('an SDK eval child requests only the twin it resolves, and only at use', as
         });
         expect(hits).toEqual([]);
         const failed = await session.evaluate(({ run }) =>
-          run('require("./node_modules/rollup/dist/native.js")'),
+          run('process.chdir("/");require("./node_modules/rollup/dist/native.js")'),
         );
         expect(failed.exitCode).toBe(1);
         expect(failed.stderr).toContain('rollup@4.63.1');

@@ -56,7 +56,7 @@ export function installNoCoiChildWorker(
   installRegistry?: (config: string) => void,
   prepareTwins?: (
     call: KernelSyncApi['call'],
-    cwd: () => string,
+    cwd: string,
     entry?: string,
   ) => TwinSubstitutionOptions,
 ): void {
@@ -137,7 +137,7 @@ export function installNoCoiChildWorker(
         ? {
             twinSubstitution: prepareTwins(
               api.call,
-              () => proc.cwd(),
+              init.cwd,
               init.eval ? undefined : init.argv[1],
             ),
           }

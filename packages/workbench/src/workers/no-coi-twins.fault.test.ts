@@ -2,10 +2,13 @@ import { readFileSync } from 'node:fs';
 import { computeIntegrity } from '@riftydev/npm-client';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
+import { activeRefs } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync, linkView, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
 import {
+  captureTwinHost,
   childTwinHandler,
   createTwinLookup,
   createTwinPreparation,
@@ -266,6 +269,23 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
       'cdc72e389be743ab9706abc892db74a1',
     );
     expect(attempts).toBe(3);
+    const delivered = await prepare('/app');
+    let asks = 0;
+    const child = createModuleLoader(fs, {
+      cwd: '/app',
+      twinSubstitution: invocationTwins(() => {
+        asks++;
+        return delivered;
+      }),
+    });
+    for (let i = 0; i < 2; i++)
+      expect(child.resolver.resolve(native, { fromFile: '/app', esm: false }).id).toContain(
+        '@rollup+wasm-node@4.70.1/package/dist/native.js',
+      );
+    expect(asks).toBe(1);
+    child.invalidate();
+    child.resolver.resolve(native, { fromFile: '/app', esm: false });
+    expect(asks).toBe(2);
     base = 'https://alternate.test/npm';
     await prepare('/app');
     expect(attempts).toBe(5);
@@ -491,6 +511,95 @@ it('parent exit aborts outstanding child delivery before flush and a fresh reque
     await prepare.cancel();
     if (original) Object.defineProperty(globalThis, 'process', original);
     resetSyncMirror();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('one physical hidden lock retains its failure through linked and direct launch paths', async () => {
+  const { fs } = rollupProject();
+  fs.loadFixture({ '/app/main.js': '' });
+  fs.symlinkSync('/app', '/alias');
+  const config = JSON.stringify({
+    origin: 'https://registry.test',
+    base: 'https://proxy.test/npm',
+  });
+  const prepare = createTwinPreparation(
+    linkView(fs),
+    fs,
+    async () => undefined,
+    () => config,
+  );
+  let hits = 0;
+  vi.stubGlobal('fetch', async () => {
+    hits++;
+    return new Response(null, { status: 404 });
+  });
+  try {
+    await prepare('/alias', 'main.js');
+    await prepare('/alias');
+    await prepare('/app');
+    expect(hits).toBe(1);
+    const lock = '/app/node_modules/.package-lock.json';
+    fs.writeFileSync(lock, fs.readFileBytesSync(lock));
+    await prepare('/alias');
+    await prepare('/app');
+    expect(hits).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('owner deadlines survive installed guest timers without holding the parent loop', async () => {
+  const { fs, child } = rollupProject();
+  const config = JSON.stringify({
+    origin: 'https://registry.test',
+    base: 'https://proxy.test/npm',
+  });
+  let start!: () => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  vi.stubGlobal('fetch', async () => {
+    start();
+    return new Promise<Response>(() => {});
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const host = captureTwinHost();
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    async () => undefined,
+    () => config,
+    host,
+  );
+  const handler = childTwinHandler(prepare, host);
+  const saved = Object.getOwnPropertyDescriptors(globalThis);
+  const before = activeRefs();
+  try {
+    installTimerGlobals();
+    const route = { callerPid: 1 };
+    const load = handler({ cwd: '/app', ...child }, route);
+    await started;
+    expect(activeRefs()).toBe(before);
+    await vi.advanceTimersByTimeAsync(20_000);
+    const id = await load;
+    expect(typeof id).toBe('number');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await handler(id, route)).toMatchObject({
+      results: [{ error: expect.stringContaining('30000ms') }],
+    });
+  } finally {
+    await prepare.cancel();
+    for (const key of [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'setImmediate',
+      'clearImmediate',
+    ])
+      Object.defineProperty(globalThis, key, saved[key]!);
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   }
 });

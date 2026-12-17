@@ -75,9 +75,13 @@ function parseTriggers(bytes: Uint8Array): Trigger[] {
 // npm's hidden locks are discovery hints only. The resolver still checks the loaded package.
 export function createTwinLookup(fs: FsSync) {
   const locks = new Map<string, { stamp: string; triggers: Trigger[] }>();
-  function read(path: string) {
+  const view = linkView(fs);
+  function read(requested: string) {
+    let path = requested;
     try {
-      const stat = fs.statSyncOrNull(path);
+      const real = view.statReal(requested);
+      path = real.path;
+      const stat = real.stat;
       if (stat?.isFile) {
         const stamp = JSON.stringify([
           stat.metadata?.ino,
@@ -87,7 +91,7 @@ export function createTwinLookup(fs: FsSync) {
         ]);
         const cached = locks.get(path);
         if (cached?.stamp === stamp) return cached.triggers;
-        const bytes = fs.readFileBytesSync(path);
+        const bytes = view.readFileBytesSync(path);
         let triggers: Trigger[] = [];
         try {
           triggers = parseTriggers(bytes);
@@ -127,11 +131,31 @@ export function createTwinLookup(fs: FsSync) {
   };
 }
 
+// Capture before runtime-js installs guest timers and fetch in this Worker.
+export function captureTwinHost() {
+  return {
+    fetch: globalThis.fetch.bind(globalThis),
+    setTimeout: globalThis.setTimeout.bind(globalThis),
+    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    Promise,
+    AbortController,
+    Blob,
+    Response,
+    DecompressionStream: globalThis.DecompressionStream,
+    settle: {
+      race: Promise.race.bind(Promise),
+      all: Promise.all.bind(Promise),
+      allSettled: Promise.allSettled.bind(Promise),
+    },
+  };
+}
+
 export function createTwinPreparation(
   fs: FsSync,
   store: FsSync,
   flush: () => Promise<PersistFailureReport | undefined>,
   registry: () => string | undefined,
+  host?: ReturnType<typeof captureTwinHost>,
 ) {
   let lookup = createTwinLookup(fs);
   let configured = registry();
@@ -178,6 +202,7 @@ export function createTwinPreparation(
       const { origin, base } = JSON.parse(config);
       deliver ??= createTwinDelivery({
         fs: store,
+        host,
         cachePrefix: TWIN_CACHE_PREFIX,
         flush: async (dir) => {
           const report = await flush();
@@ -186,7 +211,7 @@ export function createTwinPreparation(
             !reportHasFailure(report, (path) => path === dir || path.startsWith(`${dir}/`))
           );
         },
-        registry: twinRegistry(origin, base),
+        registry: twinRegistry(origin, base, host?.fetch),
         registryKey: JSON.stringify([origin, base]),
       });
     }
@@ -203,7 +228,7 @@ export function createTwinPreparation(
         return { ...request, error: String(error) };
       }
     }
-    const results = await Promise.all(
+    const results = await (host?.settle ?? Promise).all(
       hints.map(async (trigger) => {
         if (child || !trigger.attempt) trigger.attempt = acquire(trigger);
         const attempt = trigger.attempt;
@@ -231,7 +256,7 @@ export function createTwinPreparation(
     pending = new Set();
     const prior = deliver;
     deliver = undefined;
-    await Promise.allSettled([...group, prior?.close()]);
+    await (host?.settle ?? Promise).allSettled([...group, prior?.close()]);
   };
   return prepare;
 }
@@ -239,11 +264,11 @@ export function createTwinPreparation(
 // Descendants share a caller route. Only an outstanding SW reply retains its own attempt.
 export function childTwinHandler(
   prepare: (cwd: string, entry: string | undefined, child: TwinRequest) => Promise<PreparedTwins>,
+  host = captureTwinHost(),
 ): SyncRpcHandler {
   const routes = new WeakMap<SyncRpcCallerContext, Map<number, Promise<PreparedTwins>>>();
   let next = 0;
-  const schedule = globalThis.setTimeout.bind(globalThis);
-  const unschedule = globalThis.clearTimeout.bind(globalThis);
+
   return async (request, caller) => {
     if (!caller) throw Error('missing child route');
     let waiting = routes.get(caller);
@@ -268,19 +293,19 @@ export function childTwinHandler(
         throw Error('invalid twin preparation request');
       work = prepare(cwd, entry, { name, version });
     }
-    let timer: ReturnType<typeof schedule> | undefined;
+    let timer: ReturnType<typeof host.setTimeout> | undefined;
     try {
-      return await Promise.race([
+      return await host.settle.race([
         work,
-        new Promise<number>((resolve) => {
-          timer = schedule(() => {
+        new host.Promise<number>((resolve) => {
+          timer = host.setTimeout(() => {
             waiting.set(++next, work);
             resolve(next);
           }, 20_000);
         }),
       ]);
     } finally {
-      unschedule(timer);
+      host.clearTimeout(timer);
     }
   };
 }

@@ -9,6 +9,7 @@ import { MemoryFsSync, installOpfsFs, linkView, resetSyncMirror } from '@riftyde
 import { expect, it, vi } from 'vitest';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import { createGuestLayout } from './guest-layout.ts';
+import { captureTwinHost, createTwinPreparation } from './no-coi-install-context.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
@@ -689,6 +690,37 @@ it('keeps private SDK quota failures out of guest receipts and sees guest failur
     expect((await raw.flush()).total).toBe(22);
   } finally {
     raw.closeAll();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('uses the owner clock and fetch through archive extraction after guest globals change', async () => {
+  const { fs, fetcher, hits } = registry();
+  fs.loadFixture({
+    '/app/node_modules/.package-lock.json': JSON.stringify({
+      packages: { 'node_modules/rollup': { version } },
+    }),
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const host = captureTwinHost();
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    async () => undefined,
+    () => JSON.stringify({ origin, base }),
+    host,
+  );
+  const guest = () => {
+    throw Error('owner called guest global');
+  };
+  try {
+    vi.stubGlobal('setTimeout', guest);
+    vi.stubGlobal('fetch', guest);
+    const ready = await prepare('/app');
+    expect(ready.results[0]?.error).toBeUndefined();
+    expect(ready.results[0]?.root).toContain(TWIN_CACHE_PREFIX);
+    expect(hits).toHaveLength(2);
+  } finally {
     vi.unstubAllGlobals();
   }
 });

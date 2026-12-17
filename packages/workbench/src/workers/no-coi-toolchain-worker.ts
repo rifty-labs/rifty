@@ -23,7 +23,7 @@ installChildCommandExecutor(
 if (self.name === NO_COI_CHILD_NAME)
   installNoCoiChildWorker(installHttpRegistry, (call, cwd, entry) =>
     invocationTwins((name, version) => {
-      let request: unknown = { cwd: cwd(), entry, name, version };
+      let request: unknown = { cwd, entry, name, version };
       for (;;) {
         const reply = call('twin.prepare', request) as PreparedTwins | number;
         if (typeof reply !== 'number') return reply;

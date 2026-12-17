@@ -51,6 +51,7 @@ import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import {
+  captureTwinHost,
   childTwinHandler,
   createNoCoiInstallContext,
   createTwinPreparation,
@@ -74,6 +75,7 @@ installNoCoiChildFsOwner(
   },
   () => activeCommand?.allowedCommands,
 );
+const twinHost = captureTwinHost();
 let prepare: ReturnType<typeof createTwinPreparation>;
 async function prepareTwins(cwd: string, entry?: string) {
   return invocationTwins(await prepare(cwd, entry));
@@ -81,7 +83,7 @@ async function prepareTwins(cwd: string, entry?: string) {
 
 getKernelDispatcher().register(
   'twin.prepare',
-  childTwinHandler((...args) => prepare(...args)),
+  childTwinHandler((...args) => prepare(...args), twinHost),
 );
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
@@ -118,6 +120,7 @@ setRuntimeWorkerFsComposition(() => {
     installContext.fs,
     () => installContext.fs.flush(),
     () => httpRegistry,
+    twinHost,
   );
 });
 
