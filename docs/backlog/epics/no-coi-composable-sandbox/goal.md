@@ -52,11 +52,14 @@ ready, 2286.9 / 734.5 until the build ends. -->
 - I2. The frontend-build set is minimal: taking out any one of its capabilities reds the
   scenario, and no code of an uncomposed capability is in its artifacts.
 - I3. Boot, install and build of the scenario are not slower than the full sandbox's on the
-  same commit; no check the full sandbox makes is skipped to get there.
+  same commit; no PR of this goal makes either slower than its own base; at the end both are
+  measured against the pre-epic commit 1051f1db3 rebuilt on the same machine. No check the full
+  sandbox makes is skipped to get there.
 - I4. One implementation: the full sandbox is the same code composed with everything, and
   every existing no-COI spec passes on it unchanged.
-- I5. Importing an uncomposed Node module works; using it throws an error naming the
-  capability to add. No read of it ever yields a value Node would not give.
+- I5. Using anything uncomposed, by any way in (a Node module, `npm run`, storage, a child
+  process, a preview), throws an error naming the capability to add. Importing an uncomposed Node
+  module still works; no read of it ever yields a value Node would not give.
 - I6. The set has its own byte budget in CI: bytes before ready, and all rifty bytes
   fetched until the build ends.
 
@@ -76,8 +79,8 @@ evidence, not the user's full conversation; the facts below were checked against
 3. user — does `npm run build` work in the set? `project.run()` goes through `Shell`, which I2 drops
    while the scenario uses `runBin`. Taken: Decisions.
 4. agent — I3 compares only with the full sandbox on the same commit: a slowdown common to both
-   passes, and no noise rule is named (five identical runs spread 1.3–1.7×). The bench now gives no
-   difference where the runs overlap; the rest is open: map.
+   passes, and no noise rule is named (five identical runs spread 1.3–1.7×). Taken: I3; the noise
+   rule is the bench's "within spread".
 5. agent — I5 also meets ADR-0443 §1 ("cannot supply"; rifty supplies `http`) and ADR-0348 §2 (no
    speculative export table); Vite links `STATUS_CODES, createServer, get` from `node:http` by
    name, so an absent module needs its export names. For the ADR of map item 4.
@@ -95,6 +98,8 @@ evidence, not the user's full conversation; the facts below were checked against
 - PR #760 is a source of ideas and code for small PRs, closed when this goal is done (user,
   2026-12-17).
 - Taken by the manager, 2026-12-17, the user may overturn:
+  - I3 also holds against each PR's own base and the pre-epic commit; I5 covers every way in, not
+    only Node modules.
   - «минимальный размер» is counted in bytes fetched until the build ends; code of an uncomposed
     capability is also absent from the artifacts (Outcome).
   - OPFS storage is the embedder's choice beside the set. The smallest set, the one I2 speaks of, runs

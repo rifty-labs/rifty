@@ -4,7 +4,7 @@ Order; each is one PR.
 
 1. Measurement: the scenario as a repeatable no-COI bench — every later PR reports against it: `pnpm bench:no-coi-build` (`tools/perf/no-coi-build/README.md`), baseline `perf/no-coi-build-baseline.json`
 2. Smaller for everyone, from PR #760: QuickJS on selection · light page bundle · owner/child start without the import waterfall
-3. Explicit builtin list at each worker entry instead of side-effect registration; behavior unchanged
+3. Explicit builtin list at each worker entry instead of side-effect registration; behavior unchanged. It gives the composition a shape: the scenario on the composed set then goes in as the expected-failing e2e (`docs/backlog/README.md` §FIT 5) and the goal's `status` flips to `ready`, not before
 4. Honest absence (I5), with the ADR
 5. The stock owner worker composed from capabilities (I4)
 6. The same for the child worker and the service worker
@@ -12,7 +12,6 @@ Order; each is one PR.
 
 ## Open questions
 
-- Does I3 also hold against the pre-epic baseline, and what proves "not slower" when the bench answers "within spread" — owner: agent — base and head of each PR on one quiet machine
 - Shell + git out of the install path (goal Challenge 1) as part of item 2 — owner: agent — build it, then `pnpm bench:no-coi-build report`
 - Which lighter variants clear 20 KB (legacy `url`, deep-equal, SharedArrayBuffer kernel code) — owner: agent — the bench of item 1, then a speed/size prototype
 
