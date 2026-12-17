@@ -115,7 +115,7 @@ export interface WorkbenchOwnerControllerDependencies {
 }
 
 export interface WorkbenchOwnerController {
-  childAdmissionToken(): OwnerProjectToken | null;
+  captureChildAdmission(): () => boolean;
   handle(message: unknown): Promise<void>;
   /** Physical bootstrap awaits this barrier before its owner entry returns. */
   readonly lifetime: Promise<void>;
@@ -700,7 +700,6 @@ export function createWorkbenchOwnerController(
       if (!project.acceptingInput) {
         return performClose(message, project);
       }
-      // The receive turn owns the fence; no later frame can enter while close awaits.
       fenceProjectInput(project);
       return enqueue(() => performClose(message, project));
     }
@@ -738,10 +737,11 @@ export function createWorkbenchOwnerController(
     return performProjectInput(message, project);
   };
 
-  // Playground drains session tools before sending close-project.
-  const childAdmissionToken = () =>
-    active?.acceptingInput && !active.runtime.playgroundTools?.closing ? active.token : null;
-  return Object.freeze({ handle, lifetime, childAdmissionToken });
+  const captureChildAdmission = () => {
+    const project = active;
+    return () => !!project?.acceptingInput && !project.runtime.playgroundTools?.closing;
+  };
+  return Object.freeze({ handle, lifetime, captureChildAdmission });
 }
 
 function recoverPlaygroundOperationId(value: unknown): string | undefined {

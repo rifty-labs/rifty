@@ -1,1 +1,1 @@
-- Workbench no longer starts a queued `execSync` child after its caller exits. Closing a project also cancels pending synchronous child launches and releases their package reservations.
+- Workbench cancels queued guest launches when their caller exits, their terminal run stops, or their project closes. A refused close leaves the project usable.

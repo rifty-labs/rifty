@@ -19,7 +19,7 @@ import {
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
-import { ClosedHandleError, serializeWorkbenchOwnerError } from '../workbench/errors.ts';
+import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
 import {
   type PlaygroundOwnerToPageMessage,
   inspectPlaygroundOwnerToPageMessage,
@@ -332,6 +332,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
   );
   let projectOpenOperation: string | undefined;
   const packageState = createOwnerPackageState({
+    captureChildAdmission: () => controller.captureChildAdmission(),
     vfs: ownerVfs,
     fsSync: followingOwnerAuthority(authority, ownerLinks),
     installStampClaims,
@@ -437,20 +438,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     }
     return activeProjectRoot;
   };
-  // Both sync child RPCs wait behind installs. Close fences input before teardown
-  // clears activeProjectRoot, and a later open can reuse the very same root.
-  const reserveRpcChild = async (root: string) => {
-    const token = controller.childAdmissionToken();
-    if (token === null) throw new ClosedHandleError('Workbench project');
-    const reservation = await packageState.reserveChildAdmission(root);
-    if (controller.childAdmissionToken() !== token) {
-      const error = new ClosedHandleError('Workbench project');
-      reservation.abortBeforeSpawn(error);
-      throw error;
-    }
-    return reservation;
-  };
-  installInheritedNodeSpawn(getKernelDispatcher(), reserveRpcChild);
+  installInheritedNodeSpawn(getKernelDispatcher(), packageState.reserveChildAdmission);
   installOwnerSyncRuntimeHandlers(
     getKernelDispatcher(),
     () => authority,
@@ -470,7 +458,7 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
         config.deployment.workers.node,
         nodeWorkerRuntimeEnv,
         () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
-        reserveRpcChild,
+        packageState.reserveChildAdmission,
       ),
     },
   );

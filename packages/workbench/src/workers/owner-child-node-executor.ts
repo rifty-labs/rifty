@@ -27,6 +27,7 @@ import {
 import { type GuestRoots, guestRootsLayout, resolveGuestPath } from './guest-layout.ts';
 import {
   type ReserveOwnerChildAdmission,
+  admitOwnerChild,
   observeOwnerChildExit,
   projectOwnerChildRuntimeBindings,
 } from './owner-child-admission.ts';
@@ -104,6 +105,7 @@ export function createOwnerExecSyncRunner(
     const reservation = await reserveAdmission(entry.owner);
     let child: OwnerExecSyncChild;
     try {
+      admitOwnerChild(reservation);
       const projectedBindings = projectOwnerChildRuntimeBindings(
         reservation.snapshot.runtimeBindings,
         guestRoots,
@@ -316,6 +318,7 @@ export function createOwnerChildNodeExecutor(
     const reservation = await reserveAdmission(typeof execution === 'string' ? execution : ctx.cwd);
     let handle: NodeChildHandle;
     try {
+      admitOwnerChild(reservation, ctx.signal);
       handle = spawn(
         buildNodeChildSpawnSpec(
           execution,
@@ -335,6 +338,8 @@ export function createOwnerChildNodeExecutor(
       );
     } catch (error) {
       reservation.abortBeforeSpawn(error);
+      if (ctx.signal?.aborted && error === ctx.signal.reason)
+        return { code: null, signal: 'SIGTERM' };
       throw error;
     }
     const physicalExit = observeOwnerChildExit(handle);

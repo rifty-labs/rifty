@@ -2,7 +2,13 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { expect, test } from '@playwright/test';
-import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLine,
+  gotoHarness,
+  sealedWorkbenchFixtureUrl,
+} from './fixtures.ts';
 import type * as Fixture from './fixtures/sealed-playground-workbench.ts';
 
 const options = {
@@ -18,20 +24,30 @@ const options = {
       '/package.json': '{"name":"admission","private":true}',
       '/parent.cjs': `const cp = require('child_process');
 process.stdin.once('data', () => {
-  console.log('calling child');
-  cp.execSync('node child.cjs');
+  if (process.argv[2] === 'spawnSync') {
+    cp.spawnSync(process.execPath, ['child.cjs'], {stdio: 'inherit'});
+  } else cp.execSync('node child.cjs');
+  process.exit(0);
 });
 console.log('parent ready');`,
+      '/next.cjs': "console.log('next',require('fs').existsSync('/tmp/orphan'))",
       '/child.cjs': "require('fs').writeFileSync('/tmp/orphan', 'launched')",
     },
   },
 } as const;
 
-for (const cancel of ['stop parent', 'close project'] as const) {
-  test(`execSync waiting for an install cannot start after ${cancel}`, async ({
-    page,
-    context,
-  }) => {
+for (const [method, cancel] of [
+  ['execSync', 'close during SCM refresh'],
+  ['spawnSync', 'close during TS disposal'],
+  ['shell', 'stop run'],
+  ['shell', 'close project'],
+  ['execSync', 'dirty close refused'],
+  ['execSync', 'stop parent'],
+  ['execSync', 'close project'],
+  ['spawnSync', 'stop parent'],
+  ['spawnSync', 'close project'],
+] as const) {
+  test(`${method} waiting for an install: ${cancel}`, async ({ page, context }) => {
     const file = 'tests/integration/fixtures/registry/local-npx/acorn-8.15.0.tgz';
     const archive = await readFile(file);
     const manifest = JSON.parse(
@@ -65,31 +81,95 @@ for (const cancel of ['stop parent', 'close project'] as const) {
     });
     await gotoHarness(page);
     await bootOwner(page, options);
-    const launches: string[] = [];
-    page.on('worker', (worker) => launches.push(worker.url()));
-    const firstWorker = page.waitForEvent('worker');
-    const session = await page.evaluateHandle(async (url) => {
-      const fixture = (await import(/* @vite-ignore */ url)) as typeof Fixture;
-      const project = fixture.currentProject();
-      const terminal = project.terminals.open();
-      const installer = project.terminals.open();
-      let transcript = '';
-      terminal.attach((chunk) => {
-        transcript += chunk;
+    const owner = page.workers()[0]!;
+    const ts = cancel === 'close during TS disposal';
+    if (ts) {
+      const lock = JSON.parse(
+        await readFile('tests/registry-locks/nocoi-pi-react/package-lock.json', 'utf8'),
+      );
+      const { version, integrity, bin } = lock.packages['node_modules/typescript'];
+      await context.route('**/npm-registry/typescript', (route) => {
+        const tarball = new URL(`typescript/-/typescript-${version}.tgz`, route.request().url())
+          .href;
+        return route.fulfill({
+          json: {
+            name: 'typescript',
+            'dist-tags': { latest: version },
+            versions: {
+              [version]: { name: 'typescript', version, bin, dist: { tarball, integrity } },
+            },
+          },
+        });
       });
-      return {
-        project,
-        terminal,
-        installer,
-        run: terminal.run('node parent.cjs'),
-        output: () => transcript,
+      const installed = await execLine(page, `npm install typescript@${version}`);
+      expect(installed.exit, installed.out).toBe(0);
+      await page.evaluate(async (url) => {
+        const fixture = (await import(/* @vite-ignore */ url)) as typeof Fixture;
+        await fixture.currentSessionTools().typescript.reinitialize();
+      }, sealedWorkbenchFixtureUrl);
+    }
+    const kernelUrl = `/@fs${process.cwd().replaceAll('\\', '/')}/packages/kernel/src/index.ts`;
+    // Observe the real owner dispatch. A guest's console output can beat its launch RPC.
+    const observed = await owner.evaluateHandle(async (url) => {
+      const kernel: typeof import('../../packages/kernel/src/index.ts') = await import(
+        /* @vite-ignore */ url
+      );
+      const dispatcher = kernel.getKernelDispatcher();
+      const dispatch = dispatcher.dispatch.bind(dispatcher);
+      const events: string[] = [];
+      dispatcher.dispatch = (request, caller) => {
+        const result = dispatch(request, caller);
+        if (request.method === 'execSync' || request.method === 'spawnSync')
+          events.push(request.method);
+        return result;
       };
-    }, sealedWorkbenchFixtureUrl);
+      kernel.readKernelProcessSpec()!.stdio.ipc.addEventListener('message', ({ data }) => {
+        const frame = data.payload?.frame;
+        if (frame) events.push(frame.operation?.type ?? frame.message?.request?.type ?? frame.type);
+      });
+      // Playwright can miss an immediately terminated Worker.
+      globalThis.Worker = new Proxy(Worker, {
+        construct(target, args) {
+          const worker = Reflect.construct(target, args);
+          events.push('worker');
+          return worker;
+        },
+      });
+      return events;
+    }, kernelUrl);
+    const received = (event: string) =>
+      expect.poll(() => observed.evaluate((events) => [...events])).toContain(event);
+    const shell = method === 'shell';
+    const dirty = cancel === 'dirty close refused';
+    const reopen = cancel.startsWith('close');
+    const firstWorker = shell ? undefined : page.waitForEvent('worker');
+    const session = await page.evaluateHandle(
+      async ({ url, method, dirty }) => {
+        const fixture = (await import(/* @vite-ignore */ url)) as typeof Fixture;
+        const project = fixture.currentProject();
+        const terminal = project.terminals.open();
+        const installer = project.terminals.open();
+        let transcript = '';
+        terminal.attach((chunk) => {
+          transcript += chunk;
+        });
+        return {
+          project,
+          terminal,
+          installer,
+          run: method === 'shell' ? undefined : terminal.run(`node parent.cjs ${method}`),
+          doc: dirty ? await project.documents.open('/child.cjs') : undefined,
+          tools: fixture.currentSessionTools(),
+          output: () => transcript,
+        };
+      },
+      { url: sealedWorkbenchFixtureUrl, method, dirty },
+    );
     const output = () => session.evaluate(({ output }) => output());
     try {
-      await expect.poll(output, { timeout: 30000 }).toContain('parent ready');
+      if (!shell) await expect.poll(output, { timeout: 30000 }).toContain('parent ready');
       const parent = await firstWorker;
-      const stopped = new Promise<void>((resolve) => parent.once('close', () => resolve()));
+      const stopped = new Promise<void>((resolve) => parent?.once('close', () => resolve()));
       const installing = session.evaluate(
         ({ installer }) => installer.run('npm install acorn@8.15.0').exited,
       );
@@ -99,27 +179,57 @@ for (const cancel of ['stop parent', 'close project'] as const) {
           throw new Error(`install exited early ${JSON.stringify(exit)}`);
         }),
       ]);
-      await session.evaluate(({ terminal }) => terminal.write('go\n'));
-      await expect.poll(output, { timeout: 10000 }).toContain('calling child');
+      if (shell) {
+        await session.evaluate(async (s) => {
+          s.run = s.terminal.run('node child.cjs');
+          await s.run.ready;
+        });
+      } else {
+        await session.evaluate(({ terminal }) => terminal.write('go\n'));
+        await received(method);
+      }
       if (cancel === 'stop parent') {
-        const stopping = session.evaluate(({ run }) => run.stop());
+        const stopping = session.evaluate(({ run }) => run!.stop());
         await stopped;
         release();
         expect(await stopping).toEqual({ code: null, signal: 'SIGTERM' });
-      } else {
-        // Session tools drain behind the install *before* terminal teardown.
-        // Release the tarball after starting close, while the parent is still blocked.
-        const closing = await session.evaluateHandle(({ project }) => ({ done: project.close() }));
+      } else if (cancel === 'stop run') {
+        const stopping = session.evaluate(({ run }) => run!.stop());
+        await received('pty:signal');
         release();
-        await closing.evaluate(({ done }) => done);
+        expect(await stopping).toEqual({ code: null, signal: 'SIGTERM' });
+      } else if (dirty) {
+        const refusal = await session.evaluate(async ({ project, doc }) => {
+          doc!.replace('dirty');
+          return project.close().then(
+            () => 'closed',
+            (error) => error.name,
+          );
+        });
+        expect(refusal).toBe('DirtyProjectDocumentError');
+        release();
+        expect(await session.evaluate(({ run }) => run!.exitCode)).toBe(0);
+        await session.evaluate(({ doc }) => doc!.close({ dirty: 'discard' }));
+      } else {
+        const refresh = cancel === 'close during SCM refresh';
+        const closing = await session.evaluateHandle(({ project, tools }, refresh) => {
+          const pending = refresh ? tools.scm.refresh() : undefined;
+          return { done: Promise.all([pending, project.close()]) };
+        }, refresh);
+        if (ts || refresh) await received('workbench:playground-session-tools-draining');
+        await received(refresh ? 'scm:refresh' : ts ? 'ts:dispose' : 'close');
+        release();
+        await closing.evaluate(async ({ done }) => {
+          await done;
+        });
         await closing.dispose();
       }
       const exit = await installing;
-      if (cancel === 'stop parent') expect(exit.code).toBe(0);
+      if (!reopen) expect(exit.code).toBe(0);
 
-      // Another admitted Worker proves the queue released and bounds the observed launches.
+      // A fresh caller and its sync child must both launch, including on same-root reopen.
       const result = await page.evaluate(
-        async ({ url, options, reopen }) => {
+        async ({ url, options, reopen, method }) => {
           const fixture = (await import(/* @vite-ignore */ url)) as typeof Fixture;
           const workbench = fixture.currentWorkbench();
           const project = reopen
@@ -134,7 +244,9 @@ for (const cancel of ['stop parent', 'close project'] as const) {
               out += chunk;
             });
             const run = terminal.run(
-              `node -e "console.log('next',require('fs').existsSync('/tmp/orphan'))"`,
+              method === 'spawnSync'
+                ? `node -e "process.exit(require('child_process').spawnSync(process.execPath,['next.cjs'],{stdio:'inherit'}).status)"`
+                : `node -e "process.stdout.write(require('child_process').execSync('node next.cjs'))"`,
             );
             const code = await run.exitCode;
             await terminal.close();
@@ -143,12 +255,17 @@ for (const cancel of ['stop parent', 'close project'] as const) {
             if (reopen) await project.close();
           }
         },
-        { url: sealedWorkbenchFixtureUrl, options, reopen: cancel === 'close project' },
+        { url: sealedWorkbenchFixtureUrl, options, reopen, method },
       );
-      expect(launches).toHaveLength(2);
-      expect(result).toEqual({ code: 0, out: 'next false' });
+      const events = await observed.evaluate((events) => [...events]);
+      expect(
+        events.filter((e) => e === 'worker'),
+        JSON.stringify(events),
+      ).toHaveLength(shell ? 2 : dirty ? 4 : 3);
+      expect(result).toEqual({ code: 0, out: dirty ? 'next true' : 'next false' });
     } finally {
       release();
+      await observed.dispose();
       await session.dispose();
       await closeOwner(page);
     }
