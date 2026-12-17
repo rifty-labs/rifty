@@ -3,7 +3,7 @@ import { createRequire } from 'node:module';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const netRequire = createRequire(new URL('../../../net/package.json', import.meta.url));
-const wasm = readFileSync(netRequire.resolve('sql.js/dist/sql-wasm.wasm'));
+const wasm = readFileSync(netRequire.resolve('@riftydev/net/sql.wasm'));
 
 class CapturingXmlHttpRequest {
   static requestedUrl: string | undefined;
