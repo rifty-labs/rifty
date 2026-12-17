@@ -77,13 +77,13 @@ function output(stdout: string, phase: string) {
   });
 }
 
-async function sequence(dir: string, node: Run, cli: string, hits: string[]) {
+async function sequence(dir: string, node: Run, cli: string, takeRequests: () => string[]) {
   async function install(phase: string, args: string[]) {
     const result = await test.step(phase, () => node([cli, ...args], phase === 'stale' ? 1 : 0));
     expect(result.stderr).toBe('');
     if (phase === 'stale') expect(result.stdout).toContain('[ERR_PNPM_OUTDATED_LOCKFILE]');
     else expect(result.stdout).toContain('using pnpm v11.5.2\n');
-    const requests = hits.splice(0).sort();
+    const requests = takeRequests();
     return test.step(`inspect ${phase}`, async () => {
       const { stdout, stderr } = await node(['../inspect.cjs', phase]);
       expect(stderr).toBe('');
@@ -132,6 +132,47 @@ async function assets(outdir: string) {
   };
 }
 
+test('only one conditional refetch of shared pnpm metadata may vary between hosts', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'pnpm-requests-'));
+  const registry = await replay(dir);
+  try {
+    const get = async (path: string, since?: string) => {
+      const response = await fetch(registry.registryUrl + path, {
+        headers: since ? { 'If-Modified-Since': since } : {},
+      });
+      expect(response.status).toBe(200);
+      await response.arrayBuffer();
+    };
+    const path = '/get-intrinsic';
+    const since = 'Tue, 30 Sep 2025 16:34:34 GMT';
+    await get(path);
+    const single = registry.takeRequests();
+    expect(single).toEqual([`GET ${path}`]);
+    await get(path);
+    await get(path, since);
+    expect(registry.takeRequests()).toEqual(single);
+
+    await get(path);
+    await get(path, since);
+    await get(path, since);
+    expect(registry.takeRequests).toThrow(/Unexpected request/);
+    const tarball = '/get-intrinsic/-/get-intrinsic-1.3.0.tgz';
+    for (const [url, validator] of [
+      [path, undefined],
+      [path, new Date(0).toUTCString()],
+      [tarball, undefined],
+      [tarball, since],
+    ] as const) {
+      await get(url);
+      await get(url, validator);
+      expect(registry.takeRequests).toThrow(/Unexpected request/);
+    }
+  } finally {
+    registry.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('original pnpm installs Express, repeats, restores frozen and serves in Workbench', async ({
   page,
 }) => {
@@ -170,8 +211,8 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
         );
       });
     const expected = await test.step('Node', () =>
-      sequence(dir, native, join(root, 'bin/pnpm.mjs'), registry.hits));
-    expect(registry.hits).toEqual([]);
+      sequence(dir, native, join(root, 'bin/pnpm.mjs'), registry.takeRequests));
+    expect(registry.takeRequests()).toEqual([]);
     expect(expected.answer).toEqual({ stdout: '200 hello express\n', stderr: '' });
     expect(expected.cold.requests).toEqual([...registry.entries.keys()].sort());
     const tarballs = expected.cold.requests.filter((key) => key.endsWith('.tgz'));
@@ -187,11 +228,11 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
             dir,
             (args, exit) => node(args.join(' '), exit),
             '/tmp/npm/bin/pnpm.mjs',
-            registry.hits,
+            registry.takeRequests,
           ),
       ));
     expect(external).toEqual([]);
-    expect(registry.hits).toEqual([]);
+    expect(registry.takeRequests()).toEqual([]);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
     expect(actual.answer).toEqual(expected.answer);
     for (const phase of ['cold', 'repeat', 'stale', 'frozen'] as const) {

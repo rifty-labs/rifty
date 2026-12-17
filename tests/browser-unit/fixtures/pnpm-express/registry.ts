@@ -6,20 +6,46 @@ import { makeCa } from '../../../../tools/node-parity-runner/cases/http/test-tls
 import { registryUpstream } from '../../../../tools/registry/src/registry-mode.ts';
 import { npmRecordings } from '../npm-express/scenario.ts';
 
+// Only a shared dependency can have two parents racing to read its metadata.
+// Join the recorded tarballs to their published manifests, independent of the guest.
+function sharedMetadata(entries: Map<string, Buffer>) {
+  const seen = new Set<string>();
+  const shared = new Map<string, string>();
+  for (const [key, body] of entries) {
+    if (key.endsWith('.tgz') || key === 'GET /pnpm') continue;
+    type Version = { dist: { tarball: string }; dependencies?: Record<string, string> };
+    const { versions }: { versions: Record<string, Version> } = JSON.parse(body.toString());
+    const selected = Object.values(versions).filter((v) =>
+      entries.has(`GET ${new URL(v.dist.tarball).pathname}`),
+    );
+    if (selected.length !== 1) throw Error(`Expected one recorded version for ${key}`);
+    for (const name of Object.keys(selected[0]!.dependencies ?? {})) {
+      const dep = `GET /${name}`;
+      if (seen.has(dep)) {
+        const { modified } = JSON.parse(entries.get(dep)!.toString());
+        shared.set(dep, new Date(modified).toUTCString());
+      }
+      seen.add(dep);
+    }
+  }
+  return shared;
+}
+
 // Preserve pnpm's default registry and tarball URLs on both sides. The Node
 // process uses HTTPS_PROXY, Workbench uses its registry mapping. No upstream.
 export async function replay(dir: string) {
   const registry = new URL(registryUpstream({}));
   const entries = npmRecordings(new URL('./metadata.br', import.meta.url));
   for (const [key, body] of npmRecordings()) if (key.endsWith('.tgz')) entries.set(key, body);
-  const hits: string[] = [];
+  const shared = sharedMetadata(entries);
+  const hits: { key: string; since?: string }[] = [];
   const serve: RequestListener = (req, res) => {
     res.setHeader('access-control-allow-origin', '*');
     res.setHeader('access-control-allow-headers', '*');
     res.setHeader('cross-origin-resource-policy', 'cross-origin');
     if (req.method === 'OPTIONS') return res.end();
     const key = `${req.method} ${req.url}`;
-    hits.push(key);
+    hits.push({ key, since: req.headers['if-modified-since'] });
     const body = entries.get(key);
     if (!body) return res.writeHead(404).end();
     res.setHeader(
@@ -36,7 +62,7 @@ export async function replay(dir: string) {
   const server = createServer(serve);
   server.on('connect', (req, socket, head) => {
     if (req.url !== `${registry.hostname}:443` || head.length) {
-      hits.push(`CONNECT ${req.url}`);
+      hits.push({ key: `CONNECT ${req.url}` });
       return socket.destroy();
     }
     socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
@@ -51,7 +77,28 @@ export async function replay(dir: string) {
   return {
     origin: registry.origin,
     registryUrl,
-    hits,
+    // pnpm 11.5.2 memoizes the complete fetch arguments. A concurrent
+    // pickPackage can miss metaCache but read the saved modified header.
+    // Validate both possible keys before comparing the hosts' request sets.
+    takeRequests() {
+      const fetched = new Set<string>();
+      const revalidated = new Set<string>();
+      for (const { key, since } of hits.splice(0)) {
+        if (!fetched.has(key) && since === undefined) {
+          fetched.add(key);
+        } else if (
+          since &&
+          fetched.has(key) &&
+          since === shared.get(key) &&
+          !revalidated.has(key)
+        ) {
+          revalidated.add(key);
+        } else {
+          throw Error(`Unexpected request: ${key} (If-Modified-Since: ${since})`);
+        }
+      }
+      return [...fetched].sort();
+    },
     entries,
     env: {
       HOME: dir,

@@ -12,3 +12,20 @@ Use pnpm's Accept header
 Keep the response bodies intact. Pack them using the index and Brotli format
 in [record.ts](../npm-express/record.ts). Verify the selected tarballs against
 the matching npm archive before updating both recordings together.
+
+## Request counts
+
+pnpm 11.5.2 `pickPackage` checks memory before awaiting reads of the disk
+mirror. Two parents can miss memory together, then one reads headers after
+the other saved the metadata. `createNpmResolver` memoizes the full fetch
+arguments. With this recording there are two possible keys per shared
+dependency, one without `modified` and one with its recorded timestamp.
+The latter sends `If-Modified-Since`. `fetchToStore` shares a single fetch
+by package ID.
+
+100 native cold installs on Node 24.16.0 gave 131–133 GETs. Only
+`call-bind-apply-helpers`, `function-bind`, `get-intrinsic` and `call-bound`
+repeated. The gate derives eligibility from the recorded graph. It requires
+all 131 unconditional GETs exactly once on each host, allows at most one
+matching revalidation per shared dependency and requires zero requests
+on repeat, stale refusal and frozen restore.
