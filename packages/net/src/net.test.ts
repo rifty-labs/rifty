@@ -111,3 +111,16 @@ it('unconnected Socket subclasses deliver the failed write, error and close', as
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(trace).toEqual(['ERR_SOCKET_CLOSED', 'ERR_SOCKET_CLOSED', 'close']);
 });
+
+it('plain Socket.connect refuses synchronously before end can report success', () => {
+  const socket = new Socket();
+  const finish = vi.fn();
+  socket.on('error', () => {});
+  socket.on('finish', finish);
+  expect(() => {
+    socket.connect(443, 'registry.test');
+    socket.end(finish);
+  }).toThrow(/net\.Socket\.connect/);
+  expect(finish).not.toHaveBeenCalled();
+  socket.destroy();
+});

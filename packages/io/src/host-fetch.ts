@@ -1,7 +1,10 @@
 /** Browser resource I/O, independent of the guest's Node Fetch globals. */
 export const HOST_FETCH: unique symbol = Symbol.for('rifty.host.fetch');
 export const NODE_NETWORK_FETCH: unique symbol = Symbol.for('rifty.node.networkFetch');
-export type NodeNetworkFetch = (url: string, init: RequestInit) => Promise<Response>;
+export interface NodeNetworkFetch {
+  (url: string, init: RequestInit, lifetime?: 'socket'): Promise<Response>;
+  readonly loop?: { ref(): void; unref(): void };
+}
 
 export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> {
   const native = (globalThis as { [HOST_FETCH]?: typeof fetch })[HOST_FETCH] ?? globalThis.fetch;
@@ -9,7 +12,16 @@ export function fetchHost(...args: Parameters<typeof fetch>): Promise<Response> 
 }
 
 /** Native-compatible node:http transport; guest Fetch admission does not narrow it. */
-export function fetchNodeNetwork(url: string, init: RequestInit): Promise<Response> {
+export function fetchNodeNetwork(
+  url: string,
+  init: RequestInit,
+  lifetime?: 'socket',
+): Promise<Response> {
   const transport = (globalThis as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH];
-  return transport === undefined ? globalThis.fetch(url, init) : transport(url, init);
+  return transport === undefined ? globalThis.fetch(url, init) : transport(url, init, lifetime);
+}
+
+/** A socket can hold the guest loop between requests, or unref even during fetch. */
+export function nodeNetworkLoop() {
+  return (globalThis as { [NODE_NETWORK_FETCH]?: NodeNetworkFetch })[NODE_NETWORK_FETCH]?.loop;
 }
