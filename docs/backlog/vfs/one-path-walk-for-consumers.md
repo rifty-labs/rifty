@@ -3,7 +3,7 @@ area: vfs
 status: draft
 title: The shell's commands acting on a name on the vfs link view's syscall operations (`create`, `unlink`, `rmdir`, `rename`, `lookup`)
 created: 2026-12-09
-why: "vfs states each syscall's answers on an `AskedPath` once (PR vfs-syscall-operations: `node:fs` and the sandbox on them); the shell still cuts paths with `walkPath` and drops the demand a trailing `/` or final `.` makes — shell `rm f/` deletes `f`, `echo x > dangling/` creates the target (138 of 456 cells declared)"
+why: "vfs states each syscall's answers on an `AskedPath` once (PR vfs-syscall-operations: `node:fs` and the sandbox on them); the shell still cuts paths with `walkPath` and drops the demand a trailing `/` or final `.` makes — shell `mv f/ g` moves `f`, `echo x > dangling/` creates the target (127 of 456 cells declared)"
 sources: [PR-733, PR-757, PR-vfs-syscall-operations, ADR-0596]
 code: [packages/vfs/src/links.ts, packages/vfs/src/path.ts, packages/shell/src/shell.ts, packages/shell/src/commands/_shared.ts, packages/shell/src/commands/rm.ts, packages/shell/src/commands/mv.ts, packages/shell/src/commands/cp.ts, packages/shell/src/commands/touch.ts, packages/shell/src/commands/ls.ts, packages/shell/src/commands/realpath.ts, packages/shell/src/command-resolver.ts, packages/shell/src/commands/env.ts, packages/shell/src/executable-file.ts, packages/runtime-js/src/internal/node-entry-path.ts]
 ---
@@ -35,12 +35,12 @@ path for a missing name: 18 of its 24 declared cells turn with it.
 
 | Consumer | Cells | Row |
 |---|---|---|
-| shell commands acting on the name: `>` 24, `>>` 24, `touch` 12, `rm` 11, `rm -r` 14, `mv` from 7 / to 15, `cp` from 2 / to 15, `ls` 8, `realpath` 6 | 138 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) |
+| shell commands acting on the name: `>` 24, `>>` 24, `touch` 12, `rm` 9, `rm -r` 12, `mv` from 1 / to 15, `cp` from 1 / to 15, `ls` 8, `realpath` 6 | 127 / 456 | `packages/shell/tests/links-trailing-slash.test.ts` over GNU bash 5.2.21, coreutils 9.4 (`fixtures/links-trailing-slash/linux.json`; rifty's `rifty-declared.json`) |
 | Additional redirects through links to `f/` or `ghost/` (`>`, `>>`) | 8 / 12 | `LINK_BODY_REDIRECTS` in the same test. The four `L/.` rows already match bash. |
 | `cpSync(dir, '', {recursive})`: Node's native cp takes the empty dest as libstdc++ (`EINVAL`, `cp`); rifty the walk's `ENOENT` (`copyfile`) — cp's own algebra | 1 | `tools/node-parity-runner/cases/fs/cp-empty-dest-declared.test.ts` |
 
-Of the shell's 138: 90 succeed where bash refuses (the demand dropped), 43 refuse with another
-error text, 3 (`rm -r` of a link to a directory) leave another tree, 2 (`realpath dangling/`,
+Of the shell's 127: 79 succeed where bash refuses (the demand dropped), 43 refuse with another
+error text (also `rm f//` keeps both slashes in its diagnostic), 3 (`rm -r` of a link to a directory, also seen via `rm -rf l*/`) leave another tree, 2 (`realpath dangling/`,
 `realpath nothere/`) fail where bash prints the path. Compat ⚠️: `docs/public/compat/shell.md`.
 
 ### A final `.`/`..` operand (original measurements)
@@ -103,6 +103,10 @@ takes `..` physically but `projectIntent` can still see the link's mount.
 Owner: Workbench namespace. Distinct from a linked child discovered inside
 a recursive copy (`shell/recursive-copy-linked-child`).
 
+Measured DATA-LOSS cells for `mv`/`cp` on a regular file with trailing `/` (GNU bash 5.2.21 / coreutils 9.4, `LC_ALL=C`, tree `t/ t/*="KEEP" t/a="A" t/dest/keep="D" t/dest/*="OLD"`, cwd `/t`; pinned in `packages/shell/tests/glob-pathname-declared.test.ts`):
+- `mv \*/ dest/` (`data-loss-mv-slashed: mv \*/ dest/`): bash exits 1 (`mv: cannot stat '*/': Not a directory`), tree unchanged; rifty exits 0 and moves `t/*` onto `t/dest/*`.
+- `cp -r \*/ dest/` (`data-loss-cp-slashed: cp -r \*/ dest/`): bash exits 1 (`cp: cannot stat '*/': Not a directory`), tree unchanged; rifty exits 0 and overwrites `t/dest/*` (`"OLD"` → `"KEEP"`).
+
 ### Other consumers that still cut a path (none measured)
 
 - shell program lookups with a `/` in the name: `command-resolver.ts` (registered-program
@@ -145,12 +149,10 @@ a recursive copy (`shell/recursive-copy-linked-child`).
 - A realm view's error through a link whose target ends in `/` names the store path with its `/.`
   (`realpath`/`readdir`/`writeFile` of `/p/lf`, `lf → /home/project/f/`: `ENOTDIR: /p/f/.`), owner
   side only (`node:fs` names the guest's path).
-- #773 preserves final `.` and `..` source names in `cp` and `mv`. Bare trailing slashes
-  still lose data (GNU coreutils 9.4, `LC_ALL=C`, same on main and #773).
-  - `cp -r ld/ f` (`ld@d`, `f="f"`): GNU exit 1 (`f` kept); rifty exit 0, replaces `f` with `f@d` (`"f"` lost).
-  - `mv ld/ f` (`ld@d`, `f="f"`): GNU exit 1 (`f` and `ld` kept); rifty exit 0, replaces `f` with `f@d` and removes `ld` (`"f"` lost).
-  - Nested-jail dir-symlink dimension (`pself/` `@.`, `pparent/` `@..`, `psib/` `@sibdir` × `f`, `q/pself`, `d` under `cp -r` / `mv`): 18 cells differ (14 data-losing where rifty overwrites `f`/`q/pself` or moves the symlink away while GNU refuses).
-  Declared `DATA-LOSS` rows: `packages/shell/tests/cp-mv-same-entry-declared.test.ts`.
+- #773 preserves final `.` and `..` source names. #772 checks slashed source links
+  in `cp` and `mv` and slashed files in `rm`. Slashed regular files in `cp` and `mv`
+  still lose data (above). Nested-jail into-subtree refusals belong to
+  `shell/cp-mv-per-operand-plan`.
 
 Direction: the unit, then each shell member on it, cutting nothing; `walkPath` then has no user
 left and goes.

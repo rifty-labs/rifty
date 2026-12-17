@@ -163,14 +163,15 @@
       "rows": [
         {
           "name": "main",
-          "min": 96062,
-          "gzip": 30047,
+          "min": 50543,
+          "gzip": 17144,
           "eager": [
             "/measure/main/stdin.js",
-            "/measure/main/chunk-GHSE4DV3.js",
+            "/measure/main/chunk-YWXTHMCD.js",
             "/measure/main/chunk-7GMAZYYB.js"
           ],
-          "compiler": ["/measure/main/chunk-24PQ5KRX.js"]
+          "compiler": ["/measure/main/chunk-24PQ5KRX.js"],
+          "source": "1ff23ebdc09315a938ebfbc7878560a61f2cb74a"
         },
         {
           "name": "sw",
@@ -517,15 +518,16 @@
       "rows": [
         {
           "name": "main",
-          "min": 204107,
-          "gzip": 62717,
+          "min": 278888,
+          "gzip": 90484,
           "eager": [
             "/measure/main/stdin.js",
             "/measure/main/chunk-WOT6VMZA.js",
-            "/measure/main/chunk-GHSE4DV3.js",
+            "/measure/main/chunk-YWXTHMCD.js",
             "/measure/main/chunk-7GMAZYYB.js"
           ],
-          "compiler": ["/measure/main/chunk-24PQ5KRX.js"]
+          "compiler": ["/measure/main/chunk-24PQ5KRX.js"],
+          "source": "1ff23ebdc09315a938ebfbc7878560a61f2cb74a"
         },
         {
           "name": "sw",

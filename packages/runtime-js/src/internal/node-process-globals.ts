@@ -1,9 +1,24 @@
+import { isMarkedAsUntransferable } from '@riftydev/io';
+import { inFlightIo } from '../builtins/fs-io-submitted.ts';
+import { undispatchedRethrowSlot } from '../builtins/process-lifecycle-events.ts';
 import { readRuntimeGlobal } from './worker-globals.ts';
 
+const realm = globalThis;
+const ownKeys = Reflect.ownKeys;
+const getPrototype = Reflect.getPrototypeOf;
+const setPrototype = Reflect.setPrototypeOf;
+const is = Object.is;
 const reflectDefinePropertyPrimordial = Reflect.defineProperty;
 const reflectDeletePropertyPrimordial = Reflect.deleteProperty;
-const reflectGetOwnPropertyDescriptorPrimordial = Reflect.getOwnPropertyDescriptor;
 const reflectIsExtensiblePrimordial = Reflect.isExtensible;
+const ownDescriptor = Reflect.getOwnPropertyDescriptor;
+
+// ToPropertyDescriptor also reads inherited fields, including guest accessors.
+function descriptorOf(target: object, key: PropertyKey) {
+  const descriptor = ownDescriptor(target, key);
+  if (descriptor) setPrototype(descriptor, null);
+  return descriptor;
+}
 
 // Node v24 lib/internal/process/execution.js runScriptInContext: the globals `[eval]` defines.
 export const NODE_EVAL_CJS_BINDINGS = [
@@ -19,7 +34,8 @@ const ErrorPrimordial = Error;
  * A host running Node processes in place in a reused realm opens this before
  * guest code: rifty's console `require` mirror is hidden (a Node process has no
  * global `require`). Eval bindings, Error stack slots (ADR-0581) and the supplied
- * process's platform and architecture (ADR-0601) are restored on exit.
+ * process's own descriptors are restored on exit. A new or changed locked
+ * global also retires this realm after the command.
  * `unrestored` names a binding it could not return (a guest made it
  * non-configurable). `retire` says a process or Error slot (any attribute) or
  * `Error`'s extensibility changed and could not be put back (a frozen,
@@ -28,9 +44,10 @@ const ErrorPrimordial = Error;
  */
 export interface NodeProcessGlobalsRestore {
   readonly unrestored: string | null;
-  readonly retire: boolean;
+  /** ADR-0581 / 0601 also retire on failure. Other losses wait for a successful flush. */
+  readonly retire: boolean | 'after-flush';
   /**
-   * A slot whose value (or accessors) could not be put back, in words, e.g.
+   * An Error or arch/platform slot whose value (or accessors) could not be put back, in words, e.g.
    * `Error.prepareStackTrace = f; Object.freeze(Error)`: a later in-place process would
    * observe this process's value. Only attributes or extensibility lost (a sealed but
    * writable slot gets its value back): null.
@@ -43,15 +60,13 @@ export function captureNodeProcessGlobals(
   process?: object,
 ): () => NodeProcessGlobalsRestore {
   const consoleRequire = readRuntimeGlobal('require');
-  const mirror = reflectGetOwnPropertyDescriptorPrimordial(globalThis, 'require');
+  const mirror = descriptorOf(realm, 'require');
   const hidden =
     consoleRequire !== null &&
     mirror?.value === consoleRequire &&
-    reflectDeletePropertyPrimordial(globalThis, 'require');
+    reflectDeletePropertyPrimordial(realm, 'require');
   const prior = evaluates
-    ? NODE_EVAL_CJS_BINDINGS.map(
-        (key) => [key, reflectGetOwnPropertyDescriptorPrimordial(globalThis, key)] as const,
-      )
+    ? NODE_EVAL_CJS_BINDINGS.map((key) => [key, descriptorOf(realm, key)] as const)
     : [];
   const restoreErrors = captureSlots(ErrorPrimordial, 'Error', [
     'prepareStackTrace',
@@ -65,41 +80,93 @@ export function captureNodeProcessGlobals(
     const identity = restoreIdentity?.();
     const retire =
       errors.retire ||
-      identity?.retire === true ||
-      (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial));
+      identity?.identityLost === true ||
+      (errorExtensible && !reflectIsExtensiblePrimordial(ErrorPrimordial)) ||
+      (identity?.retire ? 'after-flush' : false);
     const lostValue = errors.lostValue ?? identity?.lostValue ?? null;
     for (const [key, descriptor] of prior) {
       const restored =
         descriptor === undefined
-          ? reflectDeletePropertyPrimordial(globalThis, key)
-          : reflectDefinePropertyPrimordial(globalThis, key, descriptor);
+          ? reflectDeletePropertyPrimordial(realm, key)
+          : reflectDefinePropertyPrimordial(realm, key, descriptor);
       if (!restored) unrestored ??= key;
     }
     if (
       hidden &&
       mirror !== undefined &&
-      reflectGetOwnPropertyDescriptorPrimordial(globalThis, 'require') === undefined &&
-      !reflectDefinePropertyPrimordial(globalThis, 'require', mirror)
+      descriptorOf(realm, 'require') === undefined &&
+      !reflectDefinePropertyPrimordial(realm, 'require', mirror)
     )
       unrestored ??= 'require';
     return { unrestored, retire, lostValue };
   };
 }
 
-/** runBin shares only the identity slots. Its global require and Error lifetime are unchanged. */
+/** runBin shares these slots but keeps its console require and Error lifetime. */
 export function captureNodeProcessIdentity(process: object) {
-  return captureSlots(process, 'process', ['arch', 'platform']);
+  // Install the locked slots first needed on process exit or an uncaught error.
+  inFlightIo();
+  undispatchedRethrowSlot();
+  // Without Worker clone admission the first mark lookup creates the Buffer pool's realm WeakSet.
+  isMarkedAsUntransferable(process);
+  const restore = captureSlots(process, 'process');
+  // removeAllListeners swaps the table. Keep the captured table out of the guest's reach.
+  const table = descriptorOf(process, '_events');
+  const events: unknown = table?.value;
+  if (table && events && typeof events === 'object') {
+    const copy: Record<PropertyKey, unknown> = Object.assign(Object.create(null), events);
+    for (const key of ownKeys(copy)) if (Array.isArray(copy[key])) copy[key] = copy[key].slice();
+    table.value = copy;
+    reflectDefinePropertyPrimordial(process, '_events', table);
+  }
+  const prototype = getPrototype(process);
+  const chdir = descriptorOf(process, 'chdir')?.value;
+  const chdirPrototype = typeof chdir === 'function' ? getPrototype(chdir) : undefined;
+  const extensible = reflectIsExtensiblePrimordial(process);
+  // Configurable globals stay shared. A configurable → locked transition
+  // always differs, so only already locked slots need a before image.
+  const locked: Record<PropertyKey, PropertyDescriptor> = Object.create(null);
+  for (const key of ownKeys(realm)) {
+    const d = ownDescriptor(realm, key);
+    if (d?.configurable === false) {
+      setPrototype(d, null);
+      locked[key] = d;
+    }
+  }
+  return () => {
+    const result = restore();
+    if (!setPrototype(process, prototype)) result.retire = true;
+    if (chdirPrototype !== undefined && !setPrototype(chdir, chdirPrototype)) result.retire = true;
+    if (extensible && !reflectIsExtensiblePrimordial(process)) result.retire = true;
+    for (const key of ownKeys(realm)) {
+      const d = ownDescriptor(realm, key);
+      if (d?.configurable !== false) continue;
+      setPrototype(d, null);
+      if (!sameDescriptor(d, locked[key])) {
+        result.retire = true;
+        break;
+      }
+    }
+    return result;
+  };
 }
 
-function captureSlots(target: object, name: string, keys: readonly string[]) {
-  const slots = keys.map(
-    (key) => [key, reflectGetOwnPropertyDescriptorPrimordial(target, key)] as const,
-  );
+function captureSlots(target: object, name: string, selected?: readonly string[]) {
+  const keys = selected ?? ownKeys(target);
+  const slots: Record<PropertyKey, PropertyDescriptor | undefined> = Object.create(null);
+  for (const key of keys) slots[key] = descriptorOf(target, key);
   return () => {
+    let identityLost = false;
     let retire = false;
     let lostValue: string | null = null;
-    for (const [key, descriptor] of slots) {
-      const now = reflectGetOwnPropertyDescriptorPrimordial(target, key);
+    if (!selected) {
+      for (const key of ownKeys(target)) {
+        if (!(key in slots) && !reflectDeletePropertyPrimordial(target, key)) retire = true;
+      }
+    }
+    for (const key of keys) {
+      const descriptor = slots[key];
+      const now = descriptorOf(target, key);
       if (sameDescriptor(now, descriptor)) continue;
       const restored =
         descriptor === undefined
@@ -113,12 +180,17 @@ function captureSlots(target: object, name: string, keys: readonly string[]) {
           'value' in descriptor
             ? { value: descriptor.value }
             : { get: descriptor.get, set: descriptor.set };
+        setPrototype(valueOnly, null);
         reflectDefinePropertyPrimordial(target, key, valueOnly);
       }
-      const after = reflectGetOwnPropertyDescriptorPrimordial(target, key);
-      if (!sameValue(after, descriptor)) lostValue ??= lostValueCase(name, key, descriptor, after);
+      // Only ADR-0601 and ADR-0581 losses refuse another node in this shell line.
+      if (!selected && key !== 'arch' && key !== 'platform') continue;
+      identityLost = true;
+      const after = descriptorOf(target, key);
+      if (!sameValue(after, descriptor))
+        lostValue ??= lostValueCase(name, String(key), descriptor, after);
     }
-    return { retire, lostValue };
+    return { retire, lostValue, identityLost };
   };
 }
 
@@ -140,14 +212,14 @@ function lostValueCase(
 /** Same presence and value (or accessors), attributes aside. */
 function sameValue(a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) {
   if (a === undefined || b === undefined) return a === b;
-  return a.value === b.value && a.get === b.get && a.set === b.set;
+  return is(a.value, b.value) && a.get === b.get && a.set === b.set;
 }
 
 /** The whole descriptor: value or accessors and every attribute. */
 function sameDescriptor(a: PropertyDescriptor | undefined, b: PropertyDescriptor | undefined) {
   if (a === undefined || b === undefined) return a === b;
   return (
-    a.value === b.value &&
+    is(a.value, b.value) &&
     a.get === b.get &&
     a.set === b.set &&
     a.writable === b.writable &&

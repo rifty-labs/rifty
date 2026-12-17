@@ -1,3 +1,4 @@
+import { inNode } from '../../packages/isolate-host/tests/closure-files.ts';
 import {
   type OracleStep,
   type Pin,
@@ -12,6 +13,7 @@ import {
 } from '../../packages/isolate-host/tests/zlib-scenario.ts';
 import { compareDiff, diffFiles, diffProgram } from '../browser-unit/fixtures/zlib-diff.ts';
 import { STEP_URL, UNPACK, serveSteps } from '../browser-unit/fixtures/zlib-scenario.ts';
+import { LOCKED_GLOBAL_PROBE, workerFromProbe } from './fixtures/locked-global.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 // node:zlib goal carrier (backlog epics/node-zlib-on-every-host/map.md item 1), no-COI SDK host
@@ -152,11 +154,15 @@ test.describe('node:zlib goal scenario vs Node (no-COI SDK)', () => {
       test.setTimeout(300_000);
       const s = oracleOf().get(step.id);
       if (s === undefined) throw new Error(`no oracle for ${step.id}`);
+      const files = new Map(s.files);
+      files.set('probe.cjs', Buffer.from(LOCKED_GLOBAL_PROBE));
+      const probe = inNode(files, step.program, outPath(step), ['--require', './probe.cjs']);
+      expect(probe.exitCode, probe.stderr).toBe(0);
       const rifty = await inSdk(step, outPath(step));
       const node = {
         ...pinOf(observed(s.node)),
         status: 'exited',
-        worker: 'retained',
+        worker: workerFromProbe(probe.stderr),
         effects: { applied: step.output ? 'yes' : 'no', persistence: 'flushed' },
         failure: null,
       };

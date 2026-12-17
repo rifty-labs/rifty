@@ -1,0 +1,1 @@
+- No-COI commands and `runBin` discard process patches such as graceful-fs’s cached cwd. Irreversible changes retire the Worker after a successful flush.

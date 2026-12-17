@@ -14,15 +14,15 @@ import { ABORTED, abortRace } from './abort-race.ts';
 import { builtinCommands } from './builtins.ts';
 import { CommandResolver } from './command-resolver.ts';
 import { suggestCommandName } from './command-suggestion.ts';
-import { hasGlobMeta, matchSegment } from './commands/_glob.ts';
 import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { runFile } from './executable-file.ts';
+import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
-import { type Token, assertSimpleCommands, isOp, tokenize } from './tokenize.ts';
+import { type ShellToken as Token, assertSimpleCommands, isOp, tokenizeWords } from './tokenize.ts';
 import type {
   CommandContext,
   ProcessExit,
@@ -365,7 +365,7 @@ export class Shell {
   async run(line: string, options: RunOptions = {}): Promise<RunResult> {
     // Inline env overrides (`FOO=bar cmd $FOO`) apply to the command, NOT to its
     // own expansion — POSIX: `FOO=bar echo $FOO` prints the OUTER FOO.
-    const tokens = tokenize(line, this.vars());
+    const tokens = tokenizeWords(line, this.vars());
     if (tokens.length === 0) return runResult(0, '', '');
     assertSimpleCommands(line);
     if (!this.allowBackground && tokens.some((token) => isOp(token) && token.op === '&')) {
@@ -395,7 +395,7 @@ export class Shell {
         return foreground;
       }
       // Expanded after its foreground prefix ran, like every later segment.
-      const job = this.trailingBackground(line, tokenize(line, this.vars()))!;
+      const job = this.trailingBackground(line, tokenizeWords(line, this.vars()))!;
       const started = await this.startBackgroundJob(job.line, job.backgroundTokens, options);
       return {
         exitCode: started.exitCode,
@@ -450,7 +450,7 @@ export class Shell {
         const seg =
           line === undefined || idx === 0
             ? segments[idx]!
-            : splitOnJoiners(tokenize(line, this.vars()).slice(0, tokens.length))[idx]!;
+            : splitOnJoiners(tokenizeWords(line, this.vars()).slice(0, tokens.length))[idx]!;
 
         // An empty segment (e.g. the tail of a trailing `;` or `echo a ;`) is a
         // no-op: skip it entirely so it cannot overwrite lastExitCode with 0
@@ -562,6 +562,7 @@ export class Shell {
       }
     }
 
+    prepareStage(tokens); // Refuse before announcing a job.
     const job: BackgroundJob = {
       id: ++this.backgroundSeq,
       command: line,
@@ -640,7 +641,8 @@ export class Shell {
 
     // Split into pipeline stages on `|`. One stage is the common path; a
     // multi-stage pipeline BUFFERS each stage's stdout into the next's stdin.
-    const stages = splitOnPipe(segmentTokens);
+    // Validate the whole selected pipeline before any stage can write.
+    const stages = splitOnPipe(segmentTokens).map(prepareStage);
     if (stages.length === 1) {
       return this.runSimpleCommand(stages[0]!, options.stdin, true, options, signal, abortPromise);
     }
@@ -677,14 +679,14 @@ export class Shell {
   }
 
   /**
-   * Run one simple command (a single pipeline stage): env-prefix popping,
+   * Run one prepared pipeline stage:
    * `< file` input redirect + trailing `>`/`>>` output redirect extraction,
    * command lookup and execution. `stdin` feeds `ctx.stdin` (a `< file` overrides
    * it); `streamStdout` gates whether stdout chunks reach `onChunk` — false for a
    * non-final pipe stage, whose stdout is captured for the next stage.
    */
   private async runSimpleCommand(
-    segmentTokens: Token[],
+    { overrides, rest }: ReturnType<typeof prepareStage>,
     stdin: StdinReader | undefined,
     streamStdout: boolean,
     options: RunOptions,
@@ -699,22 +701,6 @@ export class Shell {
       stderr: '',
       stdoutBytes: new Uint8Array(),
     });
-    if (segmentTokens.length === 0) return empty();
-
-    // Pop leading KEY=value env assignments (an operator ends the run).
-    let i = 0;
-    const overrides: Record<string, string> = {};
-    while (i < segmentTokens.length) {
-      const t = segmentTokens[i]!;
-      if (isOp(t)) break;
-      const v = t.value;
-      const eq = v.indexOf('=');
-      if (eq > 0 && /^[A-Za-z_][A-Za-z_0-9]*$/.test(v.slice(0, eq))) {
-        overrides[v.slice(0, eq)] = v.slice(eq + 1);
-        i++;
-      } else break;
-    }
-    const rest = segmentTokens.slice(i);
     if (rest.length === 0) {
       // A pipeline stage is a subshell: its assignment does not persist (bash).
       if (!pipelineStage) Object.assign(this.env, overrides);
@@ -976,63 +962,23 @@ export class Shell {
   }
 
   /**
-   * Map argument tokens to argv strings, glob-expanding unquoted word tokens
-   * (ADR-0091 part 2). Operators pass through as their literal `op`. A quoted
-   * word is NEVER expanded (whole-word quote flag — a documented ADR-0091
-   * limitation). An unquoted word with no glob meta passes literally.
+   * Map argument tokens to argv strings, glob-expanding words using per-character
+   * quote provenance (ADR-0091). Operators pass through; explicitly empty quoted
+   * words (`''`, `""`, `"$UNSET"`) survive as `""`, while unquoted empty expansions
+   * elide.
    */
   private expandArgs(tokens: Token[]): string[] {
     const out: string[] = [];
     for (const t of tokens) {
       if (isOp(t)) {
         out.push(t.op);
-      } else if (t.quoted) {
-        out.push(t.value); // quoted word never globs (a quoted '' is KEPT)
       } else if (t.value === '') {
-        // An unquoted word that expanded to nothing (`$UNSET`) produces NO word
-        // at all (bash word-splitting). Critically stops `rm -rf $UNSET` from
-        // collapsing to an empty path that resolves to cwd.
-      } else if (!hasGlobMeta(t.value)) {
-        out.push(t.value);
+        if (t.quoted) out.push('');
       } else {
-        out.push(...this.expandGlob(t.value));
+        out.push(...expandGlob(t, this._cwd, this.activeFileSystem()));
       }
     }
     return out;
-  }
-
-  /**
-   * Single-segment glob expansion of one unquoted word. Splits at the LAST `/`:
-   * the prefix resolves the search dir (against `_cwd`), the final segment is
-   * the matched pattern. Dotfiles match only when the pattern leads with `.`
-   * (bash). Zero matches or a readdir error → the ORIGINAL word verbatim (bash
-   * nullglob-off). Multi-segment globbing (glob in a non-final segment) is out
-   * of scope. Returns names mapped back through the original prefix, byte-sorted.
-   */
-  private expandGlob(word: string): string[] {
-    const slash = word.lastIndexOf('/');
-    const prefix = slash === -1 ? '' : word.slice(0, slash);
-    const seg = slash === -1 ? word : word.slice(slash + 1);
-    const dir = resolve(this._cwd, prefix === '' ? '.' : prefix);
-    const includeDot = seg.startsWith('.');
-
-    let entries: readonly { name: string }[];
-    try {
-      entries = this.activeFileSystem().readdirSync(dir);
-    } catch {
-      return [word]; // unreadable dir → literal (nullglob-off)
-    }
-
-    const matches: string[] = [];
-    for (const entry of entries) {
-      if (!includeDot && entry.name.startsWith('.')) continue;
-      if (matchSegment(seg, entry.name)) {
-        matches.push(prefix === '' ? entry.name : `${prefix}/${entry.name}`);
-      }
-    }
-    if (matches.length === 0) return [word]; // no match → literal
-    matches.sort(); // byte (lexicographic) order
-    return matches;
   }
 }
 
@@ -1055,6 +1001,21 @@ function splitOnJoiners(tokens: readonly Token[]): Segment[] {
   }
   segments.push({ tokens: current, joiner: null });
   return segments;
+}
+
+function prepareStage(tokens: readonly Token[]) {
+  const overrides: Record<string, string> = {};
+  let i = 0;
+  for (const token of tokens) {
+    if (isOp(token) || !token.assignment) break;
+    const eq = token.value.indexOf('=');
+    overrides[token.value.slice(0, eq)] = token.value.slice(eq + 1);
+    i++;
+  }
+  const rest = tokens.slice(i);
+  // Redirect targets are still present and need the same check as arguments.
+  for (const token of rest) if (!isOp(token)) assertUnsplitGlob(token);
+  return { overrides, rest };
 }
 
 /** Split a segment's tokens on `|` into pipeline stages (each a `Token[]`). */

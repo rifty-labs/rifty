@@ -221,14 +221,19 @@ export const cp: ShellCommand = async (args, ctx) => {
     const { source, sourcePath: src, targetPath: dst, targetDisplay } = item;
     if (src instanceof VfsError) throw new CpRefusal(`cannot stat '': ${strerror(src)}`);
     let st: FsStat;
+    let slashedLink = false;
     try {
-      st = opts.recursive ? fs.lstatSync(src) : fs.statSync(src);
+      st = fs.lstatSync(src);
+      if (st.isSymbolicLink && source.endsWith('/')) {
+        slashedLink = true;
+        st = fs.statSync(`${src}/.`);
+      } else if (!opts.recursive && st.isSymbolicLink) st = fs.statSync(src);
     } catch (error) {
       if (!(error instanceof VfsError)) throw error;
-      throw new CpRefusal(`cannot stat '${src}': ${strerror(error)}`);
+      throw new CpRefusal(`cannot stat '${slashedLink ? source : src}': ${strerror(error)}`);
     }
     if (st.isDirectory && !opts.recursive) {
-      throw new CpRefusal(`-r not specified; omitting directory '${src}'`);
+      throw new CpRefusal(`-r not specified; omitting directory '${slashedLink ? source : src}'`);
     }
     if (dst instanceof VfsError) {
       if (st.isDirectory) {
@@ -243,7 +248,16 @@ export const cp: ShellCommand = async (args, ctx) => {
       }
       throw new CpRefusal(`cannot create regular file '': ${strerror(dst)}`);
     }
-    const node = { src, dst, source, targetDisplay, st, existing: lstatOrNull(fs, dst) };
+    const existing = lstatOrNull(fs, dst);
+    if (
+      slashedLink &&
+      !opts.noClobber &&
+      existing?.isSymbolicLink &&
+      sameEntry(fs, src, dst, st, existing, 'cp')
+    ) {
+      throw new CpRefusal(`'${source}' and '${targetDisplay}' are the same file`);
+    }
+    const node = { src, dst, source, targetDisplay, st, existing };
     return shouldCopy(fs, node, opts) ? node : null;
   };
 
