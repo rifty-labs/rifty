@@ -12,6 +12,7 @@ Order; each is one PR.
 
 ## Open questions
 
+- Does the user confirm what the manager took for them (goal §Decisions) — owner: user — the manager asks; the goal stays `draft` until then
 - Shell + git out of the install path (goal Challenge 1) as part of item 2 — owner: agent — build it, then `pnpm bench:no-coi-build report`
 - Which lighter variants clear 20 KB (legacy `url`, deep-equal, SharedArrayBuffer kernel code) — owner: agent — the bench of item 1, then a speed/size prototype
 

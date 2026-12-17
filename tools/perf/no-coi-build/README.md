@@ -5,7 +5,7 @@ A page without COOP/COEP opens the sandbox, installs `project/` (Vite 7.3.6, Rea
 `docs/backlog/epics/no-coi-composable-sandbox`.
 
 ```sh
-flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build run --out <file>  # 5 rounds
+flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build run --out perf/no-coi-build-<name>.json  # 5 rounds
 pnpm bench:no-coi-build report <file>             # its tables
 pnpm bench:no-coi-build report <base> <head>      # the difference
 ```
