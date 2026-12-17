@@ -162,6 +162,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0315 | Report the effective virtual server address |
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
+| 0615 | Build sql.js with public SQLite VFS exports |
 
 ### service-worker
 
@@ -279,6 +280,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0432 | Report excluded storage layouts through existing health and startup diagnostics |
 | 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
 | 0602 | Admit Workbench child processes without install stamp |
+| 0614 | Deliver verified load-time twins through the Workbench owner |
 
 ### toolchain-build
 
@@ -528,6 +530,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
 | 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
@@ -586,6 +589,7 @@ superseded.
 | 0349 webpack default-host clause | 0355 / note 2026-08-11 | deployed starter visibly allow-lists only the exact browser page hostname; generic plan/runtime stays zero-field |
 | 0354 no-allow-list consequence | 0355 / note 2026-08-11 | truthful Origin plus an exact singleton project allow-list preserves hosted WDS security; rewrites and unbounded allow-lists remain forbidden |
 | 0158 public-Body-only consumption proof | 0158 / note 2026-08-11 | WebAssembly streaming is an unconditional whole-realm loud gap; public Body consumers remain counted |
+| 0352 engine code loading | 0352 / note 2026-12-17 | QuickJS code is fetched lazily, together with its WASM; the loaded engine is in the realm table |
 | 0352 dynamic host bootstrap / publish-before-import proof | 0352 / note 2026-08-11 | static sealed entry admits one-shot init only after listener install and host URL publication |
 | 0351 no-other-pre-entry-consumer proof clause | 0351 / note 2026-08-11 | physical node-eval parity wrapper awaits runtime readiness; product registrations remain direct |
 | 0004 `require(ESM)` hard-error clause | 0348 / note 2026-08-10 | Node 24 synchronously links and evaluates ESM graphs without TLA |

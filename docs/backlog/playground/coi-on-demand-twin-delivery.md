@@ -16,6 +16,14 @@ Provisional contract for the COI on-demand browser twin delivery unit following 
 
 Production delivery reuses `createProxiedRegistryClient` / `fetchHost`, `computeIntegrity`, and `extractPackageTarGz` already bundled in the owner Worker, mounts a read-only `/.rifty/twins` area in `guest-layout.ts`, wires the single `redirect` hook kind, and relays `twin.ensure` from nested children through `owner-sync-runtime-handlers.ts`. Does not edit `*bootstrap*.ts`.
 
+Separate path to check when extending ADR-0614 beyond Node commands.
+A `node-server` template whose `npm run dev` matches the direct entry
+uses `workbench-project-runtime.ts` → `dev-server-child-bootstrap.ts` →
+`dev-server-boot.ts`. That loader has no twin hook and its dispatcher
+has no twin RPC relay. Check an original npm tree with a server entry
+importing Lightning CSS, directly and in a child. No failing starter
+observed. Vite runs through the ordinary Node bin path.
+
 ## User scenario
 
 In fresh Chromium COI Workbench, write an unmodified npm-installed `vite@7.3.8` (and `vite@8.4.2`, `cpu=wasm32`) tree without an install stamp into `/home/project/node_modules`, run `vite build` cold, warm in a second child, and after `page.reload()`: `dist/` bytes match live Node 24.16.0 on all three phases, cold fetches `.tgz` once per twin, warm and reload make 0 HTTP requests.

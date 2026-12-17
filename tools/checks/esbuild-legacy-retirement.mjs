@@ -118,8 +118,8 @@ const WORKBENCH_WASM_OUTPUTS = Object.freeze({
     sha256: '105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232',
   },
   'sql-wasm.wasm': {
-    bytes: 659_730,
-    sha256: '438c88f666dc054ce4e9395f80fe9db4218b1a3c379960454880f048a7898aed',
+    bytes: 660_071,
+    sha256: '257fcb1466b017a8d86dbd75ba980da4f2f02e5b11f21f5887b580f5149b033b',
   },
 });
 const CJS_MODULE_LEXER_WASM_SHA256 =

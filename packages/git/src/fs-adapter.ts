@@ -15,7 +15,8 @@
  * instead of being silently trusted as unchanged. See ADR-0167 +
  * packages/vfs/src/mtime-monotonic.test.ts.
  */
-import { type FsStat, type FsSync, normalizePath } from '@riftydev/vfs';
+import { type FsStat, type FsSync, joinPath, normalizePath } from '@riftydev/vfs';
+import { absentOnProbe } from './exact-read-failures.ts';
 
 /** Stat shape isomorphic-git consumes — POSIX fields + Node-style methods. */
 export interface GitStat {
@@ -49,6 +50,7 @@ export interface GitFs {
     rmdir(p: string): Promise<void>;
     stat(p: string): Promise<GitStat>;
     lstat(p: string): Promise<GitStat>;
+    realpath?(p: string): Promise<string>;
     readlink(p: string): Promise<string>;
     symlink(target: string, p: string): Promise<void>;
     chmod(p: string, mode: number): Promise<void>;
@@ -147,6 +149,7 @@ export function vfsToGitFs(fs: FsSync): GitFs {
       rmdir: (p) => later(() => fs.rmSync(p, { recursive: false })),
       stat: (p) => later(() => syncGitStat(fs.statSync(p), p)),
       lstat: (p) => later(() => syncGitStat(fs.lstatSync(p), p)),
+      realpath: (p) => later(() => fs.realpathSync(p)),
       readlink: (p) => later(() => fs.readlinkSync(p)),
       symlink: (target, p) => later(() => fs.symlinkSync(target, p)),
       chmod: (p, mode) => later(() => fs.chmodSync(p, mode)),
@@ -163,10 +166,48 @@ export function worktreeLinksAsLeaves(fs: GitFs, dir: string): GitFs {
   const root = normalizePath(dir);
   const inside = root === '/' ? '/' : `${root}/`;
   const inner = fs.promises;
+  const dotgit = joinPath(root, '.git');
+  const rootIgnore = joinPath(root, '.gitignore');
+  // Resolve before isomorphic-git joins relative targets lexically (link/.. is physical).
+  const readGitdir = async (): Promise<string> => {
+    const pointer = await inner.readFile(dotgit, 'utf8');
+    const target =
+      typeof pointer === 'string' && pointer.startsWith('gitdir: ')
+        ? pointer.slice(8).replace(/[\r\n]+$/, '')
+        : '';
+    if (!target) throw makeError('Invalid gitdir file', 'EINVAL');
+    const path = target.startsWith('/') ? target : `${dir}/${target}`;
+    return inner.realpath ? inner.realpath(path) : path;
+  };
+  const localRules = async (path: string) => {
+    if ((await inner.lstat(path)).isSymbolicLink()) return '';
+    return inner.readFile(path, 'utf8');
+  };
+  // GitIgnoreManager reapplies info/exclude in every subdirectory. Feed those rules
+  // once at root scope, below the root .gitignore, even if that file is absent or a link.
+  const rootRules = async () => {
+    const gitdir = (await inner.stat(dotgit)).isFile() ? await readGitdir() : dotgit;
+    const excludes = await inner.readFile(`${gitdir}/info/exclude`, 'utf8').catch(absentOnProbe);
+    const local = await localRules(rootIgnore).catch(absentOnProbe);
+    return excludes ? `${excludes}\n${local || ''}` : local || '';
+  };
   // Verb-by-verb (never a spread): a prototype-carried GitFs stays valid.
   return {
     promises: {
-      readFile: (p, opts) => inner.readFile(p, opts),
+      async readFile(p, opts) {
+        // Only discovery and ignore-manager text reads. Blob reads keep the original bytes.
+        if (opts === 'utf8') {
+          if (p === dotgit) {
+            const target = await readGitdir();
+            // discoverGitdir trims trailing whitespace, including valid filename bytes.
+            return `gitdir: ${target.trimEnd() !== target ? `${target}/` : target}`;
+          }
+          if (p === rootIgnore) return rootRules();
+          if (p.endsWith('/.gitignore') && p.startsWith(inside)) return localRules(p);
+          if (p.endsWith('/info/exclude')) throw makeError('Rules included at root', 'ENOENT');
+        }
+        return inner.readFile(p, opts);
+      },
       writeFile: (p, data, opts) => inner.writeFile(p, data, opts),
       unlink: (p) => inner.unlink(p),
       async readdir(p) {

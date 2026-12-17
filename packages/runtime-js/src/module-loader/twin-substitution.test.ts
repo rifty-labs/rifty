@@ -440,3 +440,29 @@ describe('generic load-time twin substitution hook', () => {
     expect(calls).toBe(2);
   });
 });
+
+it('does not read a lazy catalogue for unrelated modules, even behind a type marker', () => {
+  const { vfs, twinRootFor } = createTrees('npm');
+  setSyncMirror(vfs);
+  let reads = 0;
+  const loader = createModuleLoader(vfs, {
+    cwd: '/project',
+    twinSubstitution: {
+      get catalogue() {
+        reads++;
+        return CATALOGUE;
+      },
+      matches: (file) => file.endsWith('/lib/main.js'),
+      ensureTwin: twinRootFor,
+    },
+  });
+  writeText(vfs, '/project/plain.cjs', 'module.exports = require("./nested/other.cjs")');
+  writeText(vfs, '/project/nested/package.json', '{"type":"commonjs"}');
+  writeText(vfs, '/project/nested/other.cjs', 'module.exports = 42');
+  expect(loader.require('./plain.cjs')).toBe(42);
+  expect(reads).toBe(0);
+  expect(loader.resolver.resolve('pkg-native', { fromFile: '/project', esm: false }).id).toContain(
+    '/lib/main.js',
+  );
+  expect(reads).toBe(1);
+});
