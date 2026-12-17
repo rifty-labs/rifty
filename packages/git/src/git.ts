@@ -16,7 +16,7 @@ import git, {
   type TreeEntry,
   type WalkerEntry,
 } from 'isomorphic-git';
-import { addPath, isIgnoredDirectory } from './add.ts';
+import { type AddOptions, addPath, isIgnoredForAdd } from './add.ts';
 import { getGitCorsProxyUrl } from './cors-proxy.ts';
 import {
   BranchExistsError,
@@ -83,7 +83,7 @@ function isBinary(bytes: Uint8Array): boolean {
 /** The facade surface returned by {@link makeGit}. */
 export interface Git {
   init(): Promise<void>;
-  add(filepath: string, opts?: { force?: boolean }): Promise<void>;
+  add(filepath: string, opts?: AddOptions): Promise<void>;
   remove(filepath: string): Promise<void>;
   status(): Promise<StatusEntry[]>;
   commit(args: CommitArgs): Promise<string>;
@@ -407,10 +407,23 @@ export function makeGit(opts: MakeGitOptions): Git {
       fs: walkFs,
       dir,
       trees,
-      map: async (filepath, [stage, workdir, tree]): Promise<DiffEntry | undefined | null> => {
+      // walk lists children before map. Admit indexed paths and ref-only deletions first.
+      iterate: (walk, children) => {
+        const paths = [];
+        for (const child of children) {
+          const [stage, , tree] = child;
+          if (stage) paths.push(walk(child));
+          else if (tree) {
+            // Walk the comparison tree alone, even if an untracked copy remains.
+            const refOnly: WalkerEntry[] = [];
+            refOnly[2] = tree;
+            paths.push(walk(refOnly));
+          }
+        }
+        return Promise.all(paths);
+      },
+      map: async (filepath, [stage, workdir, tree]): Promise<DiffEntry | undefined> => {
         if (filepath === '.') return undefined;
-        // Only the index admits worktree files. Keep ref-only subtrees for deletions.
-        if (!stage && !tree) return null;
         const oldEntry = ref === undefined ? stage : tree;
         const newEntry = stage && (await stage.type()) === 'blob' ? (workdir ?? null) : null;
         const oldBlob = oldEntry && (await oldEntry.type()) === 'blob';
@@ -672,7 +685,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       await git.init({ fs, dir, defaultBranch: 'main' });
     },
     async add(filepath, addOpts = {}) {
-      await addPath(carrier.fs, dir, filepath, addOpts.force);
+      await addPath(carrier.fs, dir, filepath, addOpts);
     },
     async remove(filepath) {
       await git.remove({ fs, dir, filepath });
@@ -734,10 +747,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       return oid;
     },
     listFiles: () => git.listFiles({ fs, dir }),
-    isIgnored: (filepath, directory) =>
-      directory
-        ? isIgnoredDirectory(carrier.fs, dir, filepath)
-        : git.isIgnored({ fs, dir, filepath }),
+    isIgnored: (filepath, directory) => isIgnoredForAdd(carrier.fs, dir, filepath, directory),
     statusSkips: (path) => statusSkips(carrier.fs, dir, path),
     async checkout(input): Promise<CheckoutResult> {
       if (input.op === 'switch') return switchRef(input);

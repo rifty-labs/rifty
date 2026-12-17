@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import {
+  chmodSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -272,4 +273,72 @@ it('add of an empty visible directory is silent', async () => {
   mkdirSync(join(cwd, 'empty'));
   syncMirror().mkdirSync('/r/empty', {});
   await compareAdd('empty');
+});
+
+it('an unmatched metadata operand leaves the entire index untouched', async () => {
+  const { compareAdd, check } = await pair();
+  await compareAdd('-f', 'src/a', '.git/typo');
+  await check();
+});
+
+it('add of a missing child stages deletion silently when an ignored file replaces its parent', async () => {
+  const { cwd, write, compareAdd } = await pair();
+  renameSync(join(cwd, 'src'), join(cwd, 'old'));
+  syncMirror().renameSync('/r/src', '/r/old');
+  write('src', 'replacement');
+  await compareAdd('src/a');
+});
+
+it('add of a tracked file replaced by an ignored directory stages deletion silently', async () => {
+  const { cwd, compareAdd } = await pair('src/a/\n');
+  rmSync(join(cwd, 'src/a'));
+  syncMirror().rmSync('/r/src/a', {});
+  mkdirSync(join(cwd, 'src/a'));
+  syncMirror().mkdirSync('/r/src/a', {});
+  await compareAdd('src/a');
+});
+
+it('lists ignored operands in Git order', async () => {
+  const { write, compareAdd } = await pair('*.ign\n');
+  write('a.ign', 'a');
+  write('b.ign', 'b');
+  await compareAdd('b.ign', 'a.ign');
+});
+
+it.each(['executable', 'symlink', 'new executable', 'clean executable'])(
+  'add -A records the %s mode even with identical indexed bytes',
+  async (kind) => {
+    const { cwd, write, both, facade, native } = await pair();
+    const path = kind === 'new executable' ? 'src/other' : 'src/a';
+    const file = join(cwd, path);
+    const disk = syncMirror();
+    if (kind === 'clean executable') write(path, 'first\none\nlast\n');
+    else {
+      write(path, 'target');
+      await both('add', '-f', path);
+    }
+    if (kind === 'symlink') {
+      rmSync(file);
+      disk.rmSync(`/r/${path}`, {});
+      symlinkSync('target', file);
+      disk.symlinkSync('target', `/r/${path}`);
+    } else {
+      chmodSync(file, 0o755);
+      disk.chmodSync(`/r/${path}`, 0o755);
+    }
+    await both('add', '-A');
+    // The tree hash includes each staged path, mode and blob ID.
+    await facade.commit({
+      message: 'inspect index',
+      author: { name: 'T', email: 't@example.com', timestamp: 1600000000, timezoneOffset: 0 },
+    });
+    expect((await facade.log({ depth: 1 }))[0]?.tree).toBe(native('write-tree').trim());
+  },
+);
+
+it('descending for a tracked edit never admits a negated sibling of an excluded directory', async () => {
+  const { write, compareAdd, facade } = await pair('src/\n');
+  write('src/.gitignore', '!other\n');
+  await compareAdd('.');
+  expect(await facade.diff()).toEqual([]);
 });

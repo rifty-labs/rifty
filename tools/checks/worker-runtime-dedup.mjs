@@ -310,6 +310,7 @@ const SDK_EXTERNALS = new Set([
   'quickjs-emscripten-core',
   '@jitl/quickjs-wasmfile-release-sync',
   'cjs-module-lexer',
+  'ignore',
   'isomorphic-git',
   'semver/functions/satisfies.js',
   'semver/functions/valid.js',

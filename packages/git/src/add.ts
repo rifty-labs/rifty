@@ -1,29 +1,51 @@
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs';
-import ignore from 'ignore';
+import ignore, { type Ignore } from 'ignore';
 import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs, GitStat } from './fs-adapter.ts';
 import { pathspecMatch } from './pathspec.ts';
 
-// GitIgnoreManager drops the trailing slash for nested rules. Check an explicit
-// directory in its nearest matching scope, keeping its directory-only semantics.
-export async function isIgnoredDirectory(fs: GitFs, dir: string, path: string): Promise<boolean> {
+export interface AddOptions {
+  force?: boolean;
+  /** Update indexed paths only (git add -u). */
+  update?: boolean;
+}
+
+// GitIgnoreManager drops the trailing slash for nested directory rules.
+export async function isIgnoredForAdd(
+  fs: GitFs,
+  dir: string,
+  spec: string,
+  directory: boolean,
+): Promise<boolean> {
+  const path = spec === '.' ? '.' : normalizePath(spec);
+  if (path === '.') return false;
   const parts = path.split('/');
-  for (let depth = parts.length - 1; depth >= 0; depth--) {
+  const scopes: Ignore[] = [];
+  // A rule below an excluded parent cannot re-include its children.
+  for (let depth = 0; depth < parts.length; depth++) {
     const file = joinPath(dir, ...parts.slice(0, depth), '.gitignore');
     const rules = await fs.promises.readFile(file, 'utf8').catch(absentOnProbe);
-    if (rules) {
-      const relative = parts.slice(depth).join('/');
-      const text = typeof rules === 'string' ? rules : new TextDecoder().decode(rules);
-      const match = ignore({ ignorecase: false }).add(text).test(`${relative}/`);
-      if (match.ignored || match.unignored) return match.ignored;
+    const text = rules instanceof Uint8Array ? new TextDecoder().decode(rules) : rules;
+    scopes.push(ignore({ ignorecase: false }).add(text || ''));
+    const suffix = directory || depth < parts.length - 1 ? '/' : '';
+    for (let i = depth; i >= 0; i--) {
+      const relative = parts.slice(i, depth + 1).join('/');
+      const match = scopes[i]?.test(relative + suffix);
+      if (match?.ignored) return true;
+      if (match?.unignored) break;
     }
   }
   return false;
 }
 
 /** Only the index can admit ignored leaves. Never force a directory into git.add. */
-export async function addPath(fs: GitFs, dir: string, spec: string, force = false): Promise<void> {
+export async function addPath(
+  fs: GitFs,
+  dir: string,
+  spec: string,
+  { force, update }: AddOptions,
+): Promise<void> {
   const filepath = spec === '.' ? '.' : normalizePath(spec);
   const parts = filepath.split('/');
   if (parts.includes('.git') || parts.includes('..') || filepath.startsWith('/'))
@@ -38,6 +60,7 @@ export async function addPath(fs: GitFs, dir: string, spec: string, force = fals
 
   const args = { fs, dir, cache: {} };
   const missing = new Set((await git.listFiles(args)).filter((p) => pathspecMatch(p, filepath)));
+  if (update && !missing.size) return;
   const root = await fs.promises.lstat(joinPath(dir, filepath)).catch(absentOnProbe);
   if (!root && !missing.size) return git.add({ ...args, filepath, force });
   const parents = new Set<string>();
@@ -49,7 +72,12 @@ export async function addPath(fs: GitFs, dir: string, spec: string, force = fals
   async function visit(path: string, entry: GitStat): Promise<void> {
     const directory = entry.isDirectory();
     const tracked = directory ? parents.has(path) : missing.delete(path);
-    if (!force && !tracked && (await git.isIgnored({ fs, dir, filepath: path }))) return;
+    if (
+      path !== '.' &&
+      !tracked &&
+      (update || (!force && (await isIgnoredForAdd(fs, dir, path, directory))))
+    )
+      return;
     if (!directory) {
       files.push(path);
       return;
@@ -57,6 +85,7 @@ export async function addPath(fs: GitFs, dir: string, spec: string, force = fals
     for (const name of await fs.promises.readdir(joinPath(dir, path))) {
       if (name === '.git') continue;
       const child = joinPath(path, name);
+      if (update && !missing.has(child) && !parents.has(child)) continue;
       await visit(child, await fs.promises.lstat(joinPath(dir, child)));
     }
   }

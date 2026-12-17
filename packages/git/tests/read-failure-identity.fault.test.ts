@@ -712,6 +712,73 @@ for (const [latchName, makeLatch] of FAILSTOP_LATCHES) {
   }
 }
 
+it.each(['unstaged', 'head-workdir'] as const)(
+  '[fault: provenance-lie] %s diff admits only tracked subtrees',
+  async (kind) => {
+    const { fs, g, vfs } = await seededRepo();
+    await vfs.writeFile('/r/.gitignore', 'src\n');
+    await vfs.writeFile('/r/src/main.js', 'edited');
+    await vfs.mkdir('/r/src/tmp', {});
+    const failure = new VfsError('EIO', '/r/src/tmp', 'unreadable sibling');
+    const { readdir } = fs.promises;
+    const reads = vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
+      if (path === failure.path) throw failure;
+      return readdir(path);
+    });
+    expect(await g.diff({ kind })).toMatchObject([{ filepath: 'src/main.js', change: 'modify' }]);
+    expect(reads).not.toHaveBeenCalledWith(failure.path);
+    await vfs.writeFile('/r/src/tmp/tracked', 'tracked');
+    await g.add('src/tmp/tracked', { force: true });
+    await expect(g.diff({ kind })).rejects.toBe(failure);
+  },
+);
+
+it('[fault: provenance-lie] recursive add skips unreadable excluded directories', async () => {
+  const { fs, g, vfs } = await seededRepo();
+  await vfs.writeFile('/r/.gitignore', 'build/\n');
+  await vfs.mkdir('/r/build', {});
+  const failure = new VfsError('EIO', '/r/build', 'unreadable build directory');
+  const { readdir } = fs.promises;
+  const reads = vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
+    if (path === failure.path) throw failure;
+    return readdir(path);
+  });
+  await g.add('.');
+  expect(reads).not.toHaveBeenCalledWith(failure.path);
+  await expect(g.add('.', { force: true })).rejects.toBe(failure);
+});
+
+it('[fault: provenance-lie] update never probes untracked siblings', async () => {
+  const { fs, g, vfs } = await seededRepo();
+  await vfs.writeFile('/r/src/main.js', 'edited');
+  await vfs.writeFile('/r/src/untracked', 'private');
+  const failure = new VfsError('EIO', '/r/src/untracked', 'untracked sibling');
+  const { lstat } = fs.promises;
+  vi.spyOn(fs.promises, 'lstat').mockImplementation(async (path) => {
+    if (path === failure.path) throw failure;
+    return lstat(path);
+  });
+  await g.add('.', { update: true });
+  expect(await g.diff({ kind: 'staged' })).toMatchObject([
+    { filepath: 'src/main.js', change: 'modify' },
+  ]);
+  await expect(g.add('.')).rejects.toBe(failure);
+});
+
+it('[fault: provenance-lie] a ref-only deletion needs no listing of its untracked replacement', async () => {
+  const { fs, g } = await seededRepo();
+  await g.remove('src/main.js');
+  const failure = new VfsError('EIO', '/r/src', 'untracked replacement');
+  const { readdir } = fs.promises;
+  vi.spyOn(fs.promises, 'readdir').mockImplementation(async (path) => {
+    if (path === failure.path) throw failure;
+    return readdir(path);
+  });
+  expect(await g.diff({ kind: 'head-workdir' })).toMatchObject([
+    { filepath: 'src/main.js', change: 'delete' },
+  ]);
+});
+
 it('[fault: provenance-lie] scoped add reads only its subtree and preserves listing failures', async () => {
   const { fs, g, vfs } = await seededRepo();
   await vfs.mkdir('/r/other', {});

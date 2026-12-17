@@ -1,10 +1,10 @@
 ---
 area: shell
 status: draft
-title: Rifty Git stages a negated child of an excluded directory
+title: Git status lists a negated child of an excluded directory
 created: 2026-12-17
-why: git add . can stage an ignored build artifact.
-sources: [Git 2.43.0 on Linux, Node 24.16.0, PR 856, docs/public/compat/git.md]
+why: Git status shows an ignored build artifact as untracked.
+sources: [Git 2.43.0 on Linux, Node 24.16.0, PR 856, PR 867, docs/public/compat/git.md]
 code: [packages/git/src/status.ts, packages/git/src/fs-adapter.ts, packages/git/tests/ignore-sources.test.ts]
 ---
 
@@ -26,7 +26,9 @@ git init -q nested && (
 )
 ```
 
-Git shows only `?? .gitignore`, then `A  .gitignore`. Rifty's `g.status()`
-also lists `build/x` at `020`, then `022` after `g.add('.')`. Git never
+Git shows only `?? .gitignore`, then `A  .gitignore`. On #856, Rifty also
+lists `build/x` at `020`, then `022` after `g.add('.')`. On #867, staging
+keeps it out of the index but `g.status()` still lists it at `020` both
+before and after the add. Git never
 consults rules inside an excluded parent. Moving the root rule to
 `.git/info/exclude` with an empty root `.gitignore` gives the same results.

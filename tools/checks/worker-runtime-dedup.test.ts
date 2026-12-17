@@ -420,6 +420,7 @@ describe('worker-runtime-dedup', () => {
     '@riftydev/missing',
     'unknown-pkg',
     'acorn?other',
+    'ignore/other',
   ])('rejects unresolved static and dynamic edges in lazy chunks (%s)', async (spec) => {
     const { emit, violations } = await sdkFixture('import("./lazy.js");');
     await emit('lazy.js', `export * from "${spec}"; import("${spec}");`, 'runtime-js/src/lazy.ts');
@@ -428,18 +429,21 @@ describe('worker-runtime-dedup', () => {
     expect(errors).toContain(`unresolved dynamic import in lazy.js: ${spec}`);
   });
 
-  it('allows an explicit SDK external for both edge kinds, only in the SDK', async () => {
-    const code = 'import "acorn"; import("acorn");';
-    const { violations } = await sdkFixture(code);
-    expect(violations()).toBe('');
-    const root = mkdtempSync(join(dir, 'isolated-'));
-    const dist = join(root, 'packages/isolate-guest/dist');
-    mkdirSync(dist, { recursive: true });
-    writeFileSync(join(dist, 'guest.js'), code);
-    const errors = assertOneRuntimePerRealm(inspectIsolateGuest(root)).join('\n');
-    expect(errors).toContain('unresolved static import in guest.js: acorn');
-    expect(errors).toContain('unresolved dynamic import in guest.js: acorn');
-  });
+  it.each(['acorn', 'ignore'])(
+    'allows the %s external for both edge kinds, only in the SDK',
+    async (spec) => {
+      const code = `import "${spec}"; import("${spec}");`;
+      const { violations } = await sdkFixture(code);
+      expect(violations()).toBe('');
+      const root = mkdtempSync(join(dir, 'isolated-'));
+      const dist = join(root, 'packages/isolate-guest/dist');
+      mkdirSync(dist, { recursive: true });
+      writeFileSync(join(dist, 'guest.js'), code);
+      const errors = assertOneRuntimePerRealm(inspectIsolateGuest(root)).join('\n');
+      expect(errors).toContain(`unresolved static import in guest.js: ${spec}`);
+      expect(errors).toContain(`unresolved dynamic import in guest.js: ${spec}`);
+    },
+  );
 
   it.each(['otherBase', 'import.meta.other', 'other.url', 'import.meta["url"]', 'undefined'])(
     'refuses to guess the base of a URL import (%s)',

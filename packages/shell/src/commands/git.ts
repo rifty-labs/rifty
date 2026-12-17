@@ -189,23 +189,6 @@ function committerFrom(env: Record<string, string>, author: Identity): Identity 
   return { name, email, timestamp, timezoneOffset: 0 };
 }
 
-// Index membership includes a force-added file before its first commit.
-function isIndexed(e: SupportedStatusEntry): boolean {
-  return e.status[2] !== '0';
-}
-
-async function stageTrackedChanges(g: Git): Promise<void> {
-  await stageStatusEntries(g, (await strictStatus(g)).filter(isIndexed));
-}
-
-async function stageStatusEntries(g: Git, entries: readonly SupportedStatusEntry[]): Promise<void> {
-  for (const e of entries) {
-    if (e.status[1] === e.status[2]) continue;
-    if (e.status[1] === '0') await g.remove(e.filepath);
-    else await g.add(e.filepath);
-  }
-}
-
 /** Parsed `git commit`. `messages` is one entry per `-m` (git joins them as paragraphs). */
 interface CommitPlan {
   amend: boolean;
@@ -437,17 +420,9 @@ async function doAdd(
     return renderCheckoutError(e, ctx);
   }
 
-  // `-A`/`--all` with no pathspec → stage every change (incl. untracked,
-  // excl. .gitignore'd). With a pathspec, fall through to pathspec-scoped
-  // status staging below.
-  if (plan.all && pathspecs.length === 0) {
-    if (plan.force) await g.add('.', { force: true });
-    else await stageStatusEntries(g, await strictStatus(g));
-    return 0;
-  }
-  // `git add -u` (no pathspec) → stage tracked modifications + deletions only.
-  if (plan.update && pathspecs.length === 0) {
-    await stageTrackedChanges(g);
+  const selection = { force: plan.force, update: plan.update };
+  if ((plan.all || plan.update) && pathspecs.length === 0) {
+    await g.add('.', selection);
     return 0;
   }
   if (pathspecs.length === 0) {
@@ -458,11 +433,12 @@ async function doAdd(
   }
 
   // Validate every operand before staging. Git metadata is never a worktree path.
-  pathspecs = [...new Set(pathspecs)].filter((path) => !path.split('/').includes('.git'));
+  const selected = new Set<string>();
   const tracked = await g.listFiles();
   const namespace = commandFileSystem(ctx);
   const ignored = new Set<string>();
   for (const spec of pathspecs) {
+    const metadata = spec.split('/').includes('.git');
     // An explicit ignored directory still stages its tracked children before warning.
     let prefix = '.';
     let warned = false;
@@ -477,19 +453,22 @@ async function doAdd(
         return 128;
       }
       if (
+        !metadata &&
         !plan.force &&
         !plan.update &&
         !warned &&
         prefix !== '.' &&
-        (entry.isDirectory || !tracked.includes(prefix)) &&
+        (entry.isDirectory || exists) &&
+        !tracked.includes(prefix) &&
         (await g.isIgnored(prefix, entry.isDirectory))
       ) {
         ignored.add(prefix);
         warned = true;
       }
     }
+    if (metadata && exists) continue;
     const isTracked = tracked.some((p) => pathspecMatch(p, spec));
-    if (plan.update && !isTracked) {
+    if (!metadata && plan.update && !isTracked) {
       ctx.stderr.write(`error: pathspec '${spec}' did not match any file(s) known to git\n`);
       return 128;
     }
@@ -497,22 +476,15 @@ async function doAdd(
       ctx.stderr.write(`fatal: pathspec '${spec}' did not match any files\n`);
       return 128;
     }
+    selected.add(spec);
   }
-  if (plan.force && !plan.update) {
-    for (const spec of pathspecs) {
-      if (pathspecs.some((parent) => parent !== spec && pathspecMatch(spec, parent))) continue;
-      await g.add(spec, { force: true });
-    }
-    return 0;
+  for (const spec of selected) {
+    if (pathspecs.some((parent) => parent !== spec && pathspecMatch(spec, parent))) continue;
+    await g.add(spec, selection);
   }
-  const toStage = (await strictStatus(g)).filter((e) => {
-    if (!pathspecs.some((spec) => pathspecMatch(e.filepath, spec))) return false;
-    return !plan.update || isIndexed(e);
-  });
-  await stageStatusEntries(g, toStage);
   if (ignored.size) {
     ctx.stderr.write('The following paths are ignored by one of your .gitignore files:\n');
-    for (const path of ignored) ctx.stderr.write(`${path}\n`);
+    for (const path of [...ignored].sort()) ctx.stderr.write(`${path}\n`);
     ctx.stderr.write('hint: Use -f if you really want to add them.\n');
     ctx.stderr.write('hint: Turn this message off by running\n');
     ctx.stderr.write('hint: "git config advice.addIgnoredFile false"\n');
@@ -530,7 +502,7 @@ async function doCommit(g: Git, args: string[], ctx: CommandContext): Promise<nu
   }
 
   // `-a`/`--all`: stage tracked modifications + deletions BEFORE the empty-check.
-  if (plan.all) await stageTrackedChanges(g);
+  if (plan.all) await g.add('.', { update: true });
 
   let message = joinCommitMessages(plan.messages);
   // An explicit empty `-m ''` is git's `Aborting commit due to empty commit

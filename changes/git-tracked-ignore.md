@@ -1,0 +1,1 @@
+- The SDK worker graph check recognizes the Git package’s declared `ignore` import. Subpaths and isolate imports remain subject to resolution checks.
