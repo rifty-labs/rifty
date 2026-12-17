@@ -28,7 +28,7 @@ import {
  * ONE bring-up — the first test performs it, later tests reuse (ordered).
  */
 
-const wasmBytes = readFileSync(createRequire(import.meta.url).resolve('sql.js/dist/sql-wasm.wasm'));
+const wasmBytes = readFileSync(createRequire(import.meta.url).resolve('@riftydev/net/sql.wasm'));
 
 describe('initSqliteEngineSync (ordered: first test owns the single bring-up)', () => {
   it('brings the engine up fully synchronously — zero awaits between call and asserts', () => {

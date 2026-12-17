@@ -1,3 +1,4 @@
+import sqlWasmUrl from '@riftydev/net/sql.wasm?url';
 import { WorkbenchOriginOccupiedError } from '@riftydev/workbench';
 import devServerWorkerUrl from '@riftydev/workbench/dev-server-worker?worker&url';
 import nodeWorkerUrl from '@riftydev/workbench/node-worker?worker&url';
@@ -11,7 +12,6 @@ import type {
   PlaygroundWorkbenchOptions,
 } from '@riftydev/workbench/playground';
 import typescriptWorkerUrl from '@riftydev/workbench/typescript-worker?worker&url';
-import sqlWasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
 import { getRegistryProxyPrefix } from '../glue/registry-config.ts';
 import { getEddyBundleBaseUrl, getResolverUrl } from '../glue/resolver-config.ts';
 import kernelWorkerUrl from '../workers/quickjs-kernel-worker-host.ts?worker&url';
