@@ -85,6 +85,19 @@ console.log(r,css);module.exports=r+' '+css;`,
               .run(`node -e 'require("./app/node_modules/paint")'`).completion;
             s.dispose();
             s = await open();
+            // A fork may receive both messages before the worker imports its twin rules.
+            await s.fs.writeFile(
+              '/ss/app/ipc.cjs',
+              'process.on("message", ({value}) => { if (value === 42) require("./build.cjs") })',
+            );
+            await s.fs.writeFile(
+              '/ss/fork.cjs',
+              `const c=require("child_process").fork("app/ipc.cjs");
+c.on("close",code=>process.exitCode=code);
+c.send({value:42});
+c.disconnect();`,
+            );
+            const fork = await run('node fork.cjs');
             const child = await run(
               `node -e 'require("child_process").spawn(process.execPath,["app/build.cjs"],{stdio:"inherit"}).on("close",code=>process.exitCode=code)'`,
             );
@@ -125,6 +138,7 @@ console.log(r,css);module.exports=r+' '+css;`,
             return {
               chain,
               miss: JSON.stringify(miss),
+              fork,
               child,
               grandchild,
               nested,
@@ -147,6 +161,7 @@ console.log(r,css);module.exports=r+' '+css;`,
       expect(result.miss).toContain('npm install');
       expect(result.miss).toContain('from the project');
       expect(result).toMatchObject({
+        fork: expected,
         child: expected,
         grandchild: expected,
         nested: expected,
