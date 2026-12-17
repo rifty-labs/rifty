@@ -1291,7 +1291,7 @@ export const nodeFilePins = JSON.parse(
   readFileSync(new URL('./node-file-pins.json', import.meta.url), 'utf8'),
 ) as Readonly<Record<NodeFileHost, Readonly<Record<string, NodeFilePin>>>>;
 
-type NodeFilePin = NodeFileOutcome | 'node' | 'host-delay-order';
+type NodeFilePin = NodeFileOutcome | 'node' | 'host-delay-order' | 'worker-post-order';
 
 interface Expectation {
   toEqual(expected: unknown): void;
@@ -1361,6 +1361,20 @@ export function nodeFileVerdict(
     assert(lines.indexOf('["one"]') < lines.indexOf('["refresh"]'), label).toEqual(true);
     assert(lines.indexOf('["zero"]') < lines.indexOf('["omitted"]'), label).toEqual(true);
     assert({ ...actual, stdout: expected.stdout }, label).toEqual(expected);
+    return;
+  }
+  // Node v24.16.0: STDIO_PAYLOAD (kPort) and 'bye' (kPublicPort) race. Both precede exit.
+  if (pin === 'worker-post-order') {
+    const beforePair = ({ stdout, ...rest }: NodeFileOutcome) => {
+      const lines = stdout.split('\n');
+      assert(lines.slice(-2), label).toEqual(['exit 0', '']);
+      assert(lines.slice(-4, -2).sort(), label).toEqual([
+        'parent got bye',
+        'thread stdout after its refused posts',
+      ]);
+      return { ...rest, stdout: lines.slice(0, -4) };
+    };
+    assert(beforePair(row.actual), `${label} vs Node`).toEqual(beforePair(row.expected));
     return;
   }
   if (pin === 'node') {

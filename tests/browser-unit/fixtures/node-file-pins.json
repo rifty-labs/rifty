@@ -1675,7 +1675,7 @@
     "exit-output-seal-timer-first-nested": "node",
     "exit-output-seal-timer-first-exit": "node",
     "exit-output-seal-sigkill": "node",
-    "worker-post-uncloneable": "node",
+    "worker-post-uncloneable": "worker-post-order",
     "worker-post-transfer-buffer": "node",
     "worker-post-transfer-port": "node",
     "worker-data-structured-clone": "node",
