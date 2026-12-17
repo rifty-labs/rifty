@@ -34,11 +34,15 @@ it('one status reads each ignore source once and only lists directories', async 
   const dirs = vi.spyOn(fs.promises, 'readdir');
   expect(await g.status()).toHaveLength(41);
   const ignore = (path: string) => path?.endsWith('/.gitignore') || path?.endsWith('/info/exclude');
+  const paths = reads.mock.calls.map(([path]) => path).filter(ignore);
+  // Absent files may be ruled out by a type probe. No path gets a second read.
+  expect(paths).toContain('/r/.git/info/exclude');
+  expect(paths).toContain('/r/pkg/.gitignore');
+  expect(paths).toHaveLength(new Set(paths).size);
   expect({
-    reads: reads.mock.calls.filter(([path]) => ignore(path)).length,
     stats: stats.mock.calls.filter(([path]) => ignore(path)).length,
     fileListings: dirs.mock.calls.filter(([path]) => path.endsWith('.js')).length,
-  }).toEqual({ reads: 4, stats: 1, fileListings: 0 });
+  }).toEqual({ stats: 1, fileListings: 0 });
 });
 
 // git 2.43, status --porcelain=v1 -uall, over the same trees.

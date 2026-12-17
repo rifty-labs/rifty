@@ -44,6 +44,7 @@ interface OperationContext {
 
 export interface ExactReadFailureCarrier {
   readonly fs: GitFs;
+  checkedRead<T>(read: () => Promise<T>): Promise<T>;
   guard<T>(operation: () => Promise<T>): Promise<T>;
 }
 
@@ -78,7 +79,6 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
   const assertNoLatchedFailure = (): void => {
     if (current !== null && current.failure !== NO_FAILURE) throw current.failure;
   };
-  // status uses lstat inside readdir, whose rejection is swallowed even for an ignored entry.
   const checkedRead = async <T>(read: () => Promise<T>): Promise<T> => {
     const issuer = current;
     try {
@@ -117,7 +117,7 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
         await inner.rmdir(p);
       },
       stat: (p) => inner.stat(p),
-      lstat: (p) => checkedRead(() => inner.lstat(p)),
+      lstat: (p) => inner.lstat(p),
       readlink: (p) => inner.readlink(p),
       symlink: (target, p) => inner.symlink(target, p),
       chmod: (p, mode) => inner.chmod(p, mode),
@@ -127,6 +127,7 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
   let queue: Promise<void> = Promise.resolve();
   return {
     fs,
+    checkedRead,
     guard(operation) {
       const run = queue.then(async () => {
         const context: OperationContext = { failure: NO_FAILURE };

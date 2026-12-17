@@ -1,7 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { joinPath, normalizePath } from '@riftydev/vfs';
 import git from 'isomorphic-git';
-import { absentOnProbe } from './exact-read-failures.ts';
+import { type ExactReadFailureCarrier, absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs } from './fs-adapter.ts';
 import type { StatusEntry, SupportedStatusEntry } from './types.ts';
 
@@ -183,8 +183,8 @@ function oncePerPath<T>(read: (path: string) => Promise<T>) {
 }
 
 /** One read-only walk. Keep the original promises (including misses) above the ADR-0357 carrier. */
-export function statusMatrix(fs: GitFs, dir: string) {
-  const inner = fs.promises;
+export function statusMatrix(carrier: ExactReadFailureCarrier, dir: string) {
+  const inner = carrier.fs.promises;
   const rules = oncePerPath((path) => inner.readFile(path, 'utf8'));
   const lstat = oncePerPath((path) => inner.lstat(path));
   const leaf = Object.assign(new Error('ENOTDIR'), { code: 'ENOTDIR' });
@@ -201,7 +201,9 @@ export function statusMatrix(fs: GitFs, dir: string) {
       },
       async readdir(path) {
         // GitWalkerFs asks for children before it asks for the entry type.
-        if (!(await lstat(path)).isDirectory()) throw leaf;
+        // Its readdir swallows failures, including the type probe on an ignored path.
+        const entry = await carrier.checkedRead(() => lstat(path));
+        if (!entry.isDirectory()) throw leaf;
         return inner.readdir(path);
       },
     },
