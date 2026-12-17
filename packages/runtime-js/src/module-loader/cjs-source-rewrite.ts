@@ -40,6 +40,7 @@ function hasDigitTailWithPrefix(sortedTails: readonly string[], digits: string):
     if (item !== undefined && item < digits) lo = mid + 1;
     else hi = mid;
   }
+  if (lo >= sortedTails.length) return false;
   return sortedTails[lo]?.startsWith(digits) === true;
 }
 

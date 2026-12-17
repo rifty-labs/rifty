@@ -1,5 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs';
+
+const objectHasOwn = Object.hasOwn;
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
@@ -206,7 +208,14 @@ function rewriteDynamicImports(source: string, id: string, helperName: string): 
       return;
     }
     for (const key in n) {
-      if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') {
+      if (
+        !objectHasOwn(n, key) ||
+        key === 'type' ||
+        key === 'start' ||
+        key === 'end' ||
+        key === 'loc' ||
+        key === 'range'
+      ) {
         continue;
       }
       const value = n[key];
@@ -279,7 +288,13 @@ function rewriteCjsFunctionConstructorReferences(
 }
 
 function createScope(): Scope {
-  return {};
+  return {
+    bindings: undefined,
+    globalAliases: undefined,
+    maybeFunctionAliases: undefined,
+    maybeDerivedFunctionAliases: undefined,
+    maybeEvalAliases: undefined,
+  };
 }
 
 function pushScope(ctx: FunctionRewriteCtx, scope: Scope = createScope()): void {
@@ -1710,7 +1725,14 @@ function objectMayContainFunctionKey(node: unknown): boolean {
 
 function walkDefaultForFunctionReferences(n: AnyNodeShape, ctx: FunctionRewriteCtx): void {
   for (const key in n) {
-    if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') {
+    if (
+      !objectHasOwn(n, key) ||
+      key === 'type' ||
+      key === 'start' ||
+      key === 'end' ||
+      key === 'loc' ||
+      key === 'range'
+    ) {
       continue;
     }
     const value = n[key];

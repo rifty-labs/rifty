@@ -50,6 +50,40 @@ export const ROUTED_FORMS: readonly (readonly [name: string, site: SiteMatcher])
   ['Function(…)', (n) => (n.type === 'CallExpression' ? n.callee : undefined)],
 ];
 
+/** Cheap superset pre-filter over `ROUTED_FORMS` so non-matching calls skip shadow lookups. */
+function mayMatchRoutedForm(node: SiteNode): boolean {
+  if (node.type === 'CallExpression') {
+    const callee = node.callee as SiteNode | undefined;
+    if (callee?.type === 'Identifier') return callee.name === 'Function';
+    if (callee?.type === 'CallExpression') return true;
+    if (callee?.type === 'MemberExpression' && callee.computed !== true) {
+      const method = (callee.property as { name?: unknown }).name;
+      if (method !== 'call' && method !== 'apply' && method !== 'construct') return false;
+      const obj = callee.object as SiteNode | undefined;
+      if (obj?.type === 'Identifier') {
+        return (
+          (obj.name === 'Function' && method !== 'construct') ||
+          (obj.name === 'Reflect' && method !== 'call')
+        );
+      }
+      return obj?.type === 'CallExpression' && method !== 'construct';
+    }
+    return false;
+  }
+  if (node.type === 'NewExpression') {
+    const callee = node.callee as SiteNode | undefined;
+    return (
+      (callee?.type === 'Identifier' && callee.name === 'Function') ||
+      callee?.type === 'CallExpression'
+    );
+  }
+  if (node.type === 'TaggedTemplateExpression') {
+    const tag = node.tag as SiteNode | undefined;
+    return tag?.type === 'Identifier' && tag.name === 'Function';
+  }
+  return false;
+}
+
 /** Renames `node`'s routed `Function` to `helper` (this module's constructor, same length). */
 export function routeFunctionConstructSites(
   node: SiteNode,
@@ -57,43 +91,21 @@ export function routeFunctionConstructSites(
   helper: string,
   edits: Edit[],
 ): void {
-  let site: SiteNode | undefined;
-  if (node.type === 'CallExpression') {
-    const callee = node.callee as SiteNode | undefined;
-    if (callee?.type === 'Identifier') {
-      site = callee;
-    } else if (callee?.type === 'CallExpression') {
-      site = boundObject(callee) as SiteNode | undefined;
-    } else if (callee?.type === 'MemberExpression' && callee.computed !== true) {
-      const method = (callee.property as { name?: unknown }).name;
-      if (method === 'construct' || method === 'apply') {
-        const obj = callee.object as SiteNode | undefined;
-        if (obj?.type === 'Identifier' && obj.name === 'Reflect') {
-          const arg0 = (node.arguments as unknown[])[0] as SiteNode | undefined;
-          if (
-            arg0?.type === 'Identifier' &&
-            arg0.name === 'Function' &&
-            !isShadowed('Function') &&
-            !isShadowed('Reflect')
-          ) {
-            edits.push({ start: arg0.start, end: arg0.end, text: helper });
-          }
-          return;
-        }
-      }
-      if (method === 'call' || method === 'apply') {
-        const obj = callee.object as SiteNode | undefined;
-        site = obj?.type === 'Identifier' ? obj : (boundObject(obj) as SiteNode | undefined);
-      }
+  if (!mayMatchRoutedForm(node)) return;
+  if (isShadowed('Function')) return;
+  const callee = node.type === 'CallExpression' ? (node.callee as SiteNode | undefined) : undefined;
+  const reflectShadowed =
+    callee?.type === 'MemberExpression' &&
+    (callee.object as SiteNode | undefined)?.name === 'Reflect'
+      ? isShadowed('Reflect')
+      : false;
+  for (const [, match] of ROUTED_FORMS) {
+    const site = match(node, reflectShadowed) as SiteNode | undefined;
+    if (site === undefined) continue;
+    if (site.type === 'Identifier' && site.name === 'Function') {
+      edits.push({ start: site.start, end: site.end, text: helper });
     }
-  } else if (node.type === 'NewExpression') {
-    const callee = node.callee as SiteNode | undefined;
-    site = callee?.type === 'Identifier' ? callee : (boundObject(callee) as SiteNode | undefined);
-  } else if (node.type === 'TaggedTemplateExpression') {
-    site = node.tag as SiteNode | undefined;
-  }
-  if (site?.type === 'Identifier' && site.name === 'Function' && !isShadowed('Function')) {
-    edits.push({ start: site.start, end: site.end, text: helper });
+    return;
   }
 }
 

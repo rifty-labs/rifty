@@ -211,4 +211,65 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     expect(large.functionChecks).toBe(small.functionChecks);
     expect(large.setAllocations).toBe(small.setAllocations);
   });
+
+  it('ignores polluted Object.prototype properties during ESM and CJS guard walks', async () => {
+    const proto = Object.prototype as Record<string, unknown>;
+    const pollutedKeys = [
+      '__riftyAstNode',
+      'bindings',
+      'globalAliases',
+      'maybeFunctionAliases',
+      'maybeDerivedFunctionAliases',
+      'maybeEvalAliases',
+    ] as const;
+    proto.__riftyAstNode = { type: 'Synthetic' };
+    proto.bindings = new Set(['Function', 'Reflect', 'eval']);
+    proto.globalAliases = new Set(['x']);
+    proto.maybeFunctionAliases = new Set(['x']);
+    proto.maybeDerivedFunctionAliases = new Set(['x']);
+    proto.maybeEvalAliases = new Set(['x']);
+
+    try {
+      // ESM guard must not recurse on inherited AST-shaped keys or read inherited scope fields.
+      const edits = assertNoEsmFunctionRoutingCeiling(
+        'export function run(x) { return [x + 1, new Function("return 42")()]; }',
+        '/work/polluted.mjs',
+        '__riftyGlobalKey',
+        '$r000000',
+      );
+      expect(edits).toHaveLength(1);
+      expect(edits[0]?.text).toBe('$r000000');
+      expect(() =>
+        assertNoEsmFunctionRoutingCeiling(
+          'export const f = () => eval("Function");',
+          '/work/polluted-eval.mjs',
+          '__riftyGlobalKey',
+          '$r000000',
+        ),
+      ).toThrow(/esm-dynamic-function-scope/);
+
+      // Full ESM and CJS module loads with polluted Object.prototype must succeed cleanly.
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        '/work/mod.mjs':
+          'export const run = (x) => [x + 1, new Function("return 42")()];\nexport const val = run(1);\n',
+        '/work/mod.cjs':
+          'function run(x) { return [x + 1, new Function("return 42")()]; }\nmodule.exports = run(1);\n',
+        '/work/eval-bad.cjs': 'module.exports = () => eval("Function");\n',
+      });
+      const loader = createModuleLoader(vfs, { cwd: '/work' });
+      const esmNs = (await loader.import('/work/mod.mjs', '/work/__entry__.mjs')) as {
+        val: number[];
+      };
+      expect(esmNs.val).toEqual([2, 42]);
+      expect(loader.require('/work/mod.cjs', '/work/__entry__.cjs')).toEqual([2, 42]);
+      expect(() => loader.require('/work/eval-bad.cjs', '/work/__entry__.cjs')).toThrow(
+        /cjs-dynamic-function-scope/,
+      );
+    } finally {
+      for (const key of pollutedKeys) {
+        delete proto[key];
+      }
+    }
+  });
 });
