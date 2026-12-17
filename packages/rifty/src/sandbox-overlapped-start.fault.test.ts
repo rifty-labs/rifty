@@ -4,7 +4,10 @@
  * opening settles, a registration failure is logged before a toolchain one rejects.
  * `Worker` and the registration are the browser boundary; everything between them is the product.
  */
-import type { ToolchainWorkerMessage } from '@riftydev/runtime-js/internal';
+import {
+  SANDBOX_TOOLCHAIN_PROTOCOL,
+  type ToolchainWorkerMessage,
+} from '@riftydev/runtime-js/internal';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { type SandboxDeps, createSandbox } from './index.ts';
 
@@ -32,7 +35,7 @@ class BoundaryWorker {
     this.emit({ type: 'ready' });
     this.emit({
       type: 'toolchain-ready',
-      protocol: 'rifty.sandbox-toolchain/v8',
+      protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
       vfsBackend: 'memory',
     });
   }

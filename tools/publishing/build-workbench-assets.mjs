@@ -6,6 +6,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { buildSupportAssets, supportAssets } from './build-support-assets.mjs';
+import { buildNpmImage, npmAsset, npmSource } from './npm-image.mjs';
 import { LINK, metafileInputs, recordBundleInputs } from './third-party-notices.mjs';
 import { hostBuiltinAliases } from './workbench-asset-builtins.mjs';
 
@@ -26,7 +27,7 @@ export const WORKBENCH_WORKER_ENTRIES = Object.freeze({
 
 export const WORKBENCH_WASM_SOURCES = Object.freeze({
   'quickjs.wasm': requireRuntime.resolve('@jitl/quickjs-wasmfile-release-sync/wasm'),
-  'sql-wasm.wasm': requireNet.resolve('sql.js/dist/sql-wasm.wasm'),
+  'sql-wasm.wasm': requireNet.resolve('@riftydev/net/sql.wasm'),
 });
 
 /**
@@ -170,10 +171,12 @@ async function buildPublishedWorkbenchAssets() {
     await copyFile(from, resolve(outdir, name));
   }
   await buildSupportAssets(outdir);
+  await writeFile(resolve(outdir, npmAsset), buildNpmImage());
   // Bundler inputs per emitted file, for dist/THIRD_PARTY_NOTICES.md (build:libs).
   recordBundleInputs(
     workbench,
     {
+      [resolve(outdir, npmAsset)]: [npmSource],
       ...metafileInputs(workerResult.metafile, root),
       ...metafileInputs(swResult.metafile, root),
       ...Object.fromEntries(

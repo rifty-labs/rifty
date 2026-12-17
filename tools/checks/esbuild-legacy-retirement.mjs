@@ -112,14 +112,19 @@ const WORKBENCH_COMPILER_OUTPUTS = Object.freeze({
     siblingImports: true,
   },
 });
-const WORKBENCH_WASM_OUTPUTS = Object.freeze({
+const WORKBENCH_BINARY_OUTPUTS = Object.freeze({
+  // ADR-0612: the published gzip bytes. The Worker separately verifies the decoded image.
+  'npm-11.21.3.bin': {
+    bytes: 3_002_493,
+    sha256: '44b52d72c5d0d68bd84bb63739ac39f562613178a75433337e0d76ee12effde7',
+  },
   'quickjs.wasm': {
     bytes: 503_134,
     sha256: '105c3bed22d457e43e3d1c3c1c6959fda62a8fe06f0fc8a985303c3a2be72232',
   },
   'sql-wasm.wasm': {
-    bytes: 659_730,
-    sha256: '438c88f666dc054ce4e9395f80fe9db4218b1a3c379960454880f048a7898aed',
+    bytes: 660_071,
+    sha256: '257fcb1466b017a8d86dbd75ba980da4f2f02e5b11f21f5887b580f5149b033b',
   },
 });
 const CJS_MODULE_LEXER_WASM_SHA256 =
@@ -300,10 +305,13 @@ export function evaluateEsbuildBundleInventory(
       ? path.slice(WORKBENCH_ASSET_ROOT.length)
       : null;
     const digest = createHash('sha256').update(bytes).digest('hex');
-    const wasm = assetName === null ? undefined : WORKBENCH_WASM_OUTPUTS[assetName];
-    if (wasm?.bytes === bytes.byteLength && wasm.sha256 === digest) continue;
+    const binary = assetName === null ? undefined : WORKBENCH_BINARY_OUTPUTS[assetName];
+    if (binary) {
+      if (binary.bytes === bytes.byteLength && binary.sha256 === digest) continue;
+      violations.push(`${path}: binary asset fingerprint mismatch`);
+    }
     if (path.endsWith('.wasm')) violations.push(`${path}: runtime wasm shipped in package output`);
-    // Only the pinned compiler outputs bypass the 2 MB carrier ceiling.
+    // Only the pinned compiler outputs may exceed 2 MB among the remaining files.
     const compiler = assetName === null ? undefined : compilerOutputs[assetName];
     const pin =
       compiler === undefined

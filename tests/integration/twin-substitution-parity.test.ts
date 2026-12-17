@@ -15,8 +15,9 @@ import {
   resetSyncMirror,
   setSyncMirror,
 } from '../../packages/vfs/src/internal/index.ts';
+import { internalsShims } from '../../tools/shadow-registry/src/index.ts';
 import { builtinShadowSubstitutionCatalog } from '../../tools/shadow-registry/src/internal/index.ts';
-import { TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
+import { BROWSER_TWINS, TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
 import overlapOracle from './fixtures/lightningcss-overlap/native.json';
 import { twinHost } from './fixtures/twin-host.ts';
 import oracleFixture from './fixtures/twin-substitution-node-oracle.json';
@@ -763,6 +764,30 @@ describe('load-time twin catalogue parity on real original tarballs', () => {
     expect(sha256(vfs.readFileBytesSync('/project/node_modules/fast/lib/main.js'))).toEqual(
       sha256(readTarballEntries('esbuild@0.28.2').get('lib/main.js')!),
     );
+  });
+
+  it('keeps the installed Rollup shim on its own companion without network delivery', () => {
+    const vfs = new MemoryFsSync();
+    mountTarball(vfs, 'rollup@4.64.5', '/project/node_modules/rollup');
+    mountTarball(vfs, '@rollup/wasm-node@4.64.5', '/project/node_modules/@rollup/wasm-node');
+    const native = '/project/node_modules/rollup/dist/native.js';
+    const shim = internalsShims.rollup?.files['dist/native.js'];
+    if (!shim) throw Error('missing Rollup shim');
+    writeText(vfs, native, shim);
+    setSyncMirror(vfs);
+    const loader = createModuleLoader(vfs, {
+      cwd: '/project',
+      twinSubstitution: {
+        catalogue: BROWSER_TWINS,
+        ensureTwin: () => {
+          throw Error('unexpected acquisition');
+        },
+      },
+    });
+    const api = loader.require('rollup/parseAst') as {
+      parseAst: (code: string) => { type: string };
+    };
+    expect(api.parseAst('export const x = 1 + 2;').type).toBe('Program');
   });
 
   it('does not redirect an already installed wasm alias when no twin is supplied', () => {

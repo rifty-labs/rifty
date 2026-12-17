@@ -33,8 +33,8 @@
  *                          the playground's `realVite.ts`); read by
  *                          `createRequire` there. Closure turning a
  *                          `from`-path into a bound `require()`.
- *  - `quickjsModulePromise` / `quickjsModuleSync` — one realm-wide QuickJS
- *                          preload authority. Production worker entries can
+ *  - `quickjsModulePromise` / `quickjsModuleSync` / `quickjsEngine` — one
+ *                          realm-wide QuickJS preload authority. Production worker entries can
  *                          carry duplicate runtime-js module copies into the
  *                          same realm; both must observe the same VM engine.
  *
@@ -44,6 +44,7 @@
  */
 
 import type { QuickJSWASMModule } from 'quickjs-emscripten-core';
+import type { VmEngine } from '../builtins/vm/types.ts';
 
 /** Single root key under which every runtime-js global lives. */
 export const RUNTIME_JS_ROOT_KEY = '__rifty' as const;
@@ -58,6 +59,7 @@ export const RUNTIME_JS_GLOBAL_KEYS = {
   createRequireImpl: 'createRequireImpl',
   quickjsModulePromise: 'quickjsModulePromise',
   quickjsModuleSync: 'quickjsModuleSync',
+  quickjsEngine: 'quickjsEngine',
 } as const;
 
 /** Union of the documented key names. */
@@ -89,6 +91,7 @@ export interface RuntimeJsGlobalRecord {
   createRequireImpl: CreateRequireImpl;
   quickjsModulePromise: Promise<QuickJSWASMModule>;
   quickjsModuleSync: QuickJSWASMModule;
+  quickjsEngine: VmEngine;
 }
 
 interface GlobalWithRuntimeRoot {

@@ -478,7 +478,7 @@ export function connectRefusal(
   options: Options,
   target: Target,
   tls: boolean,
-  agentOptions?: Options,
+  agentOptions?: Options | 'registry',
 ): NotImplementedError | undefined {
   const rows = CONNECT_OPTIONS.filter((r) =>
     r.on === 'both'
@@ -496,12 +496,23 @@ export function connectRefusal(
     if (r.key === 'servername' || (!skipConnect && !pipe)) r.check?.(options[r.key], options);
     if (r.key === 'path' && !skipConnect && options.path) pipe = true;
   }
-  const r = rows.find((r) => (pipe ? r.key === 'path' : r.set?.(options[r.key], options, target)));
+  const r = rows.find((r) => {
+    if (pipe) return r.key === 'path';
+    if (agentOptions === 'registry') {
+      // The standalone Duplex applies these after the same validation as an Agent.
+      if (r.key === 'highWaterMark' || r.key === 'signal') return false;
+      if (r.key === 'ALPNProtocols') {
+        const list = options.ALPNProtocols;
+        if (Array.isArray(list) && list.length === 1 && list[0] === 'http/1.1') return false;
+      }
+    }
+    return r.set?.(options[r.key], options, target);
+  });
   if (r === undefined) return undefined;
   const key = r.key === 'path' && options.socketPath != null ? 'socketPath' : r.key;
   // A route the agent changed is its own; any other key is whoever set it.
   const agent =
-    key === 'host' || key === 'port' || (agentOptions !== undefined && key in agentOptions);
+    key === 'host' || key === 'port' || (typeof agentOptions === 'object' && key in agentOptions);
   const fetchTls = r.on === 'tls' || r.on === 'ctx';
   const name = fetchTls
     ? `node:https.${agent ? 'Agent.' : ''}${key}`

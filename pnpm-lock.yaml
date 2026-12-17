@@ -114,7 +114,7 @@ importers:
         specifier: ^1.9.0
         version: 1.9.13
       sql.js:
-        specifier: ^1.14.1
+        specifier: 1.14.1
         version: 1.14.1
     devDependencies:
       '@types/sql.js':
@@ -327,7 +327,7 @@ importers:
         specifier: workspace:*
         version: link:../io
       sql.js:
-        specifier: ^1.14.1
+        specifier: 1.14.1
         version: 1.14.1
     devDependencies:
       '@types/sql.js':
@@ -623,6 +623,9 @@ importers:
       tar:
         specifier: 7.5.22
         version: 7.5.22
+      undici-pnpm:
+        specifier: npm:undici@7.26.0
+        version: undici@7.26.0
 
   tools/agent-bench:
     dependencies:
@@ -3845,6 +3848,10 @@ packages:
 
   undici@7.25.0:
     resolution: {integrity: sha512-xXnp4kTyor2Zq+J1FfPI6Eq3ew5h6Vl0F/8d9XU5zZQf1tX9s2Su1/3PiMmUANFULpmksxkClamIZcaUqryHsQ==}
+    engines: {node: '>=20.18.1'}
+
+  undici@7.26.0:
+    resolution: {integrity: sha512-3O9Tf67pGhgOv9jM35AbhkXAKi13f3oy3aE4CSgr+TckGeY+/iu97ZXN+J7DpHPzLbVApFd1IFhcnBjREYXYcg==}
     engines: {node: '>=20.18.1'}
 
   undici@8.12.4:
@@ -7580,6 +7587,8 @@ snapshots:
   undici-types@8.9.0: {}
 
   undici@7.25.0: {}
+
+  undici@7.26.0: {}
 
   undici@8.12.4: {}
 

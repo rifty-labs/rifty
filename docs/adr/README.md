@@ -161,6 +161,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0315 | Report the effective virtual server address |
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
+| 0615 | Build sql.js with public SQLite VFS exports |
 
 ### service-worker
 
@@ -278,6 +279,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0432 | Report excluded storage layouts through existing health and startup diagnostics |
 | 0592 | Vite 8 default moves to 8.4.1; saved playground projects stay on 8.0.16, durable embedder projects mismatch |
 | 0602 | Admit Workbench child processes without install stamp |
+| 0614 | Deliver verified load-time twins through the Workbench owner |
 
 ### toolchain-build
 
@@ -464,6 +466,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0598 | Isolate guest structuredClone is a JS port of V8's ValueSerializer and Node's Message::Serialize |
 | 0599 | Owner reactions run only for revisions whose reach they read |
 | 0611 | Publish one contiguous guest file change over the existing project revision chain |
+| 0612 | Mount original npm for opted-in no-COI project commands |
 
 ## Superseded (removed)
 
@@ -527,6 +530,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
 | 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
@@ -559,6 +563,7 @@ superseded.
 | 0171 §2 «bake the module id» of the binding; per-module `Function` proxy | note 2026-12-07 (manager) | Node resolves from the calling module; one `Function` per realm, in-place sites routed, `import()` built through other paths rejects with `function-constructor-passed` |
 | 0574 §4 DEP0169 caller detection (`isInsideNodeModules` walk) | note 2026-11-24 | removed, the user's choice: `url.parse` never emits DEP0169 (declared); DEP0170 unchanged |
 | 0391 TypeScript worker exact-bytes pin, "pin update stays explicit" | note 2026-11-24 | worker pin excludes its leading built sibling-chunk imports (esbuild form, ≤2048 bytes), sibling hashes zeroed; linkage no longer pinned; runtime edits no longer re-pin, no per-re-pin ADR line; `chunk-EMDIREKY.js` whole-file |
+| 0391 Workbench asset inventory | note 2026-12-17 | ADR-0612 adds one exact npm image pin, including compressed size and SHA-256 |
 | 0323 §3/§4 browser lanes on every ready PR push; drafts node-free | note 2026-12-06c | review rounds (draft) run static + node; any push to a ready PR (or a PR opened ready) withholds the browser lanes and returns it to draft (`ready-push.yml`); the ready run's `CI gate` is the only merge verdict |
 | 0323 note 2026-12-06 «heavy lanes wait for green `lint-and-typecheck`» on a merge_group candidate | note 2026-12-07 | candidate lanes start beside `static-queue` (same steps, anchor); PR/push runs still wait; `CI gate` requires the event's job of the pair |
 | 0323 §3/§4 heavy lanes start beside lint | note 2026-12-06 | heavy lanes wait for green `lint-and-typecheck`; red/timed-out static → heavy skipped, `CI gate` red, never cancelled |
@@ -585,6 +590,7 @@ superseded.
 | 0349 webpack default-host clause | 0355 / note 2026-08-11 | deployed starter visibly allow-lists only the exact browser page hostname; generic plan/runtime stays zero-field |
 | 0354 no-allow-list consequence | 0355 / note 2026-08-11 | truthful Origin plus an exact singleton project allow-list preserves hosted WDS security; rewrites and unbounded allow-lists remain forbidden |
 | 0158 public-Body-only consumption proof | 0158 / note 2026-08-11 | WebAssembly streaming is an unconditional whole-realm loud gap; public Body consumers remain counted |
+| 0352 engine code loading | 0352 / note 2026-12-17 | QuickJS code is fetched lazily, together with its WASM; the loaded engine is in the realm table |
 | 0352 dynamic host bootstrap / publish-before-import proof | 0352 / note 2026-08-11 | static sealed entry admits one-shot init only after listener install and host URL publication |
 | 0351 no-other-pre-entry-consumer proof clause | 0351 / note 2026-08-11 | physical node-eval parity wrapper awaits runtime readiness; product registrations remain direct |
 | 0004 `require(ESM)` hard-error clause | 0348 / note 2026-08-10 | Node 24 synchronously links and evaluates ESM graphs without TLA |

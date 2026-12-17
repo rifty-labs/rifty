@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { buildNpmImage, npmAsset } from '../publishing/npm-image.mjs';
 import {
   ALLOWED_COORDINATION_SOURCES,
   ALLOWED_SHADOW_PRODUCTION_SOURCES,
@@ -196,13 +197,30 @@ describe('esbuild carrier retirement', () => {
     ).toEqual([expect.stringContaining('2 MB carrier ceiling')]);
   });
 
+  it('admits only the exact published npm image at its own asset path', () => {
+    const bytes = buildNpmImage();
+    expect(assetViolations(npmAsset, bytes)).toEqual([]);
+    const changed = Buffer.from(bytes);
+    changed[100] = (changed[100] ?? 0) ^ 1;
+    for (const violations of [
+      assetViolations(npmAsset, changed),
+      assetViolations(`renamed-${npmAsset}`, bytes),
+    ]) {
+      expect(violations).toContainEqual(expect.stringContaining('2 MB carrier ceiling'));
+      expect(violations).toContainEqual(expect.stringContaining('gzip payload'));
+    }
+    expect(assetViolations(npmAsset, Buffer.from('truncated'))).toContainEqual(
+      expect.stringContaining('binary asset fingerprint'),
+    );
+  });
+
   it('admits only exact copied QuickJS and SQLite binaries', () => {
     for (const [name, source] of [
       [
         'quickjs.wasm',
         '../../packages/runtime-js/node_modules/@jitl/quickjs-wasmfile-release-sync/dist/emscripten-module.wasm',
       ],
-      ['sql-wasm.wasm', '../../packages/net/node_modules/sql.js/dist/sql-wasm.wasm'],
+      ['sql-wasm.wasm', '../../packages/net/vendor/sql-wasm.wasm'],
     ] as const) {
       const bytes = readFileSync(new URL(source, import.meta.url));
       expect(assetViolations(name, bytes)).toEqual([]);
@@ -234,6 +252,7 @@ describe('esbuild carrier retirement', () => {
       Buffer.from(`export default ${JSON.stringify(gzipSync(wasm).toString('base64'))};`),
     ]) {
       expect(assetViolations('typescript-worker.js', bytes).length).toBeGreaterThan(0);
+      expect(assetViolations(npmAsset, bytes).length).toBeGreaterThan(0);
     }
     expect(assetViolations('typescript-worker.js', Buffer.alloc(2_000_001, 'x'))).toContainEqual(
       expect.stringContaining('2 MB carrier ceiling'),

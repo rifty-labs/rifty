@@ -26,6 +26,7 @@ import {
   setupPreviewBridge,
 } from '@riftydev/service-worker';
 import type { CapabilityCheck } from './capabilities.ts';
+import { freezeDeep } from './freeze-deep.ts';
 import { createSandboxEvents } from './sandbox-events.ts';
 import { delegateSandboxFs } from './sandbox-fs.ts';
 import {
@@ -78,6 +79,8 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
     readonly workerUrl: string | URL;
     readonly registryUrl?: string;
     readonly registryOrigin?: string;
+    /** Provisional. Same-origin npm image for new project commands. */
+    readonly npmImageUrl?: string | URL;
   };
 }
 
@@ -411,8 +414,8 @@ function logToolchainStartup(
 
 async function bootToolchainSandbox(
   options: ToolchainRuntimeOptions & {
-    readonly workerUrl: string;
     readonly registryUrl?: string;
+    readonly registryOrigin?: string;
     readonly vmEngine: NonNullable<RuntimeOptions['vmEngine']>;
     readonly capabilities: CapabilityCheck;
     readonly serviceWorker: ReturnType<typeof bootServiceWorker>;
@@ -689,6 +692,8 @@ async function bootToolchainSandbox(
       assertOperable();
       return createSandboxProject(projectOptions, {
         registryUrl: options.registryUrl,
+        npmImageUrl: options.npmImageUrl,
+        registryOrigin: options.registryOrigin,
         current() {
           assertOperable();
           return current;
@@ -786,14 +791,4 @@ async function bootVfs(
 
 function reasonOf(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
-}
-
-function freezeDeep<T>(value: T): T {
-  if (value !== null && typeof value === 'object' && !Object.isFrozen(value)) {
-    for (const descriptor of Object.values(Object.getOwnPropertyDescriptors(value))) {
-      if ('value' in descriptor) freezeDeep(descriptor.value);
-    }
-    Object.freeze(value);
-  }
-  return value;
 }

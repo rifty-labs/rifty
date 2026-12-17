@@ -1,0 +1,2 @@
+- COI parity checks every Worker message, fatal error and exit in `worker-error-order` while allowing live Node's two ports to deliver a message and error in either order. Workbench stays pinned to message first.
+- `worker-post-uncloneable` checks both the Worker's stdout line and its final message before exit, in either order as observed in Node.

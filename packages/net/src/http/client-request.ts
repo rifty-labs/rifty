@@ -33,6 +33,7 @@ import {
   invalidArgType,
   invalidHttpToken,
   isHttpToken,
+  rawHeaderPairs,
 } from './client-headers.ts';
 import {
   ClientSocket,
@@ -42,12 +43,14 @@ import {
   assertNoDelay,
   closedByPeer,
   loopTask,
+  socketClosedBeforeConnectionError,
   socketRefusal,
   systemCause,
   timerDuration,
 } from './client-socket.ts';
 import { isLoopbackHost } from './loopback.ts';
 import { rewriteForProxiedHttp } from './proxy-config.ts';
+import { RegistrySocket } from './registry-socket.ts';
 import { IncomingMessageFromFetch } from './request.ts';
 
 /** OutgoingMessage's `kHighWaterMark`: `getDefaultHighWaterMark()`; `options.highWaterMark` unread. */
@@ -146,12 +149,6 @@ function streamWriteAfterEndError(): Error {
 function streamDestroyedError(method: string): Error {
   return Object.assign(new Error(`Cannot call ${method} after a stream was destroyed`), {
     code: 'ERR_STREAM_DESTROYED',
-  });
-}
-
-function socketClosedBeforeConnectionError(): Error {
-  return Object.assign(new Error('Socket closed before the connection was established'), {
-    code: 'ERR_SOCKET_CLOSED_BEFORE_CONNECTION',
   });
 }
 
@@ -309,6 +306,13 @@ export class ClientRequest extends EventEmitter {
   }
 
   #socketError(socket: unknown): Error | undefined {
+    if (socket instanceof RegistrySocket) {
+      socket.destroy();
+      return new NotImplementedError(
+        this.protocol === 'https:' ? 'tls.connect' : 'net.connect',
+        'expected an active HTTP request of the same protocol',
+      );
+    }
     if (socket instanceof DirectSocket) {
       const local = this.protocol === 'http:' && isLoopbackHost(this.host);
       if (local && !this.#minted && !socket.used && !socket.destroyed) return;
@@ -780,20 +784,4 @@ export class ClientRequest extends EventEmitter {
       ([name, value]) => name.toLowerCase() === 'connection' && close(value),
     );
   }
-}
-
-function rawHeaderPairs(headers: readonly unknown[]): [string, string][] {
-  const probe = new OutgoingHeaders();
-  const pairs: [string, string][] = [];
-  const add = (name: unknown, value: unknown): void => {
-    probe.set(name, value);
-    for (const pair of probe.wire()) pairs.push(pair);
-    probe.remove(name);
-  };
-  if (headers.length > 0 && Array.isArray(headers[0])) {
-    for (const entry of headers as unknown[][]) add(entry[0], entry[1]);
-  } else {
-    for (let i = 0; i < headers.length; i += 2) add(headers[i], headers[i + 1]);
-  }
-  return pairs;
 }

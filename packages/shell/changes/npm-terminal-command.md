@@ -1,0 +1,1 @@
+- Allow hosts to supply npx through PATH in terminal and child shells.

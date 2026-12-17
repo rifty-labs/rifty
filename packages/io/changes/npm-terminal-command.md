@@ -1,0 +1,1 @@
+- Expose the current command’s process-end signal alongside the network loop.
