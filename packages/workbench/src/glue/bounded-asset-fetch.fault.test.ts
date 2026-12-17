@@ -21,6 +21,30 @@ describe('bounded static-asset acquisition — unbounded-read fault tier', () =>
     expect(signal?.aborted).toBe(true);
   });
 
+  it('keeps caller cancellation connected until the body settles', async () => {
+    const stop = new AbortController();
+    const read = fetchAssetBytesBounded('/asset', {
+      label: 'npm image',
+      signal: stop.signal,
+      fetchImpl: async (_url, init) =>
+        new Response(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              const signal = init?.signal;
+              signal?.addEventListener('abort', () => controller.error(signal.reason), {
+                once: true,
+              });
+              controller.enqueue(new Uint8Array([1]));
+              controller.enqueue(new Uint8Array([2]));
+              controller.close();
+            },
+          }),
+        ),
+      onProgress: () => stop.abort(new Error('command stopped')),
+    });
+    await expect(read).rejects.toThrow('command stopped');
+  });
+
   it('rejects a body that stops making progress', async () => {
     vi.useFakeTimers();
     const stream = new ReadableStream<Uint8Array>({

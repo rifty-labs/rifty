@@ -127,6 +127,8 @@ class Exchange {
 export class RegistrySocket extends Duplex {
   readonly #target: URL;
   readonly #loop = nodeNetworkLoop();
+  readonly #processEnd = this.#loop?.processEnd;
+  readonly #retire = () => this.destroy();
   #exchange?: Exchange;
   readonly #preAborted: boolean;
   #decoder = new RequestDecoder();
@@ -147,6 +149,7 @@ export class RegistrySocket extends Duplex {
     super(options);
     this.#target = target;
     this.#preAborted = signal?.aborted === true;
+    this.#processEnd?.addEventListener('abort', this.#retire, { once: true });
     // A pre-aborted signal can destroy synchronously. Install after private fields exist.
     if (signal) addAbortSignal(signal, this);
     this.ref();
@@ -346,6 +349,7 @@ export class RegistrySocket extends Duplex {
     cb();
   }
   _destroy(err: Error | null, cb: (e: Error | null) => void) {
+    this.#processEnd?.removeEventListener('abort', this.#retire);
     this.connecting = false;
     this.unref();
     clearTimeout(this.#timer);
@@ -353,9 +357,14 @@ export class RegistrySocket extends Duplex {
     this.#exchange = undefined;
     this.#resume?.();
     cb(err);
+    // Process termination closes handles without delivering events to the next guest.
+    if (this.#processEnd?.aborted) return;
     // Node 24.16 closes both the unconnected stream and the opening handle in this case.
-    if (this.#preAborted) responseTick(() => this.emit('close'));
-    handleCompletion(() => responseTick(() => this.emit('close', !!err)));
+    const close = (...args: boolean[]) => {
+      if (!this.#processEnd?.aborted) this.emit('close', ...args);
+    };
+    if (this.#preAborted) responseTick(() => close());
+    handleCompletion(() => responseTick(() => close(!!err)));
   }
 }
 

@@ -44,6 +44,10 @@ longer re-pin. No ADR is superseded.
 - 2026-10-20 — file-stdout imports refresh that same 10,022,664-byte worker to SHA-256 `03b5b25a62685f215f32e2173a028bb04ec1d1e0a7ae4ee16e17dfd23f085725`; packed toolchain surface and exact retirement gate pass.
 ## Corrections
 
+- 2026-12-17 — ADR-0612 adds one binary pin for the npm 11.21.3 image. Only its exact
+  Workbench asset path, compressed size and SHA-256 pass the gzip and 2 MB checks.
+  Mismatched pinned binaries fail even when truncated below the size ceiling.
+
 - 2026-11-24 — TypeScript worker pin stops following runtime edits (user «ок»,
   manager thread cf2ae711). Cost since 2026-11-21: 48 re-pin commits on 26 PRs;
   of 27 conflicted main merges 11 hit the gate file (4 only it), 5 this ADR; 5
