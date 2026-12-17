@@ -34,6 +34,7 @@ import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-in
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 
 interface CommandHooks {
+  readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
   flush(): Promise<'memory' | 'flushed'>;
@@ -85,6 +86,7 @@ export async function runNoCoiProjectCommand(
 ): Promise<ToolchainCommandResult> {
   let requiresTermination = false;
   let retireRealm = false;
+  const retirement = hooks.retirement ?? { afterFlush: false };
   let lostSlot: string | null = null;
   let failed = false;
   let failure: unknown;
@@ -101,13 +103,10 @@ export async function runNoCoiProjectCommand(
     execArgv: readonly string[],
     ctx: CommandContext,
   ): Promise<number> => {
-    const restoreStdio = openCommandStdio(ctx.stdin);
+    openCommandStdio(ctx.stdin);
     const invocation = openNoCoiInvocationScope();
     const previous = {
       cwd: riftyProcess.cwd(),
-      env: riftyProcess.env,
-      argv: riftyProcess.argv,
-      execArgv: riftyProcess.execArgv,
       exitCode: riftyProcess.exitCode,
       stderr: riftyProcess.stderr.write,
     };
@@ -119,12 +118,6 @@ export async function runNoCoiProjectCommand(
     const previousSink = setDefaultProcessOutputSink((fd, bytes) =>
       (fd === 1 ? ctx.stdout : ctx.stderr).write(bytes),
     );
-    riftyProcess.env = { ...ctx.env };
-    riftyProcess.argv = [...argv];
-    riftyProcess.execArgv = [...execArgv];
-    // ADR-0445: each invocation starts with an unset exitCode, not exiting.
-    resetNodeProcessExit(riftyProcess);
-    setProcessCwd(ctx.cwd);
     let executionError: unknown;
     let executionFailed = false;
     const abort = () => {
@@ -137,6 +130,12 @@ export async function runNoCoiProjectCommand(
     };
     ctx.signal?.addEventListener('abort', abort, { once: true });
     try {
+      riftyProcess.env = { ...ctx.env };
+      riftyProcess.argv = [...argv];
+      riftyProcess.execArgv = [...execArgv];
+      // ADR-0445: each invocation starts with an unset exitCode, not exiting.
+      resetNodeProcessExit(riftyProcess);
+      setProcessCwd(ctx.cwd);
       try {
         // ADR-0594 §7: this shared realm keeps main's sequential drain (the entry's evaluation
         // first): ended at its drain, the evaluation could resume in a later run.
@@ -192,10 +191,6 @@ export async function runNoCoiProjectCommand(
         invocation.end();
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
-        restoreStdio();
-        riftyProcess.env = previous.env;
-        riftyProcess.argv = previous.argv;
-        riftyProcess.execArgv = previous.execArgv;
         resetNodeProcessExit(riftyProcess);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
@@ -228,6 +223,7 @@ export async function runNoCoiProjectCommand(
     // A process or Error slot that cannot go back: the program's status
     // stands; the realm is retired after this command (ADR-0581).
     if (restored?.retire === true) retireRealm = true;
+    if (restored?.retire === 'after-flush') retirement.afterFlush = true;
     lostSlot ??= restored?.lostValue ?? null;
     const unrestored = restored?.unrestored ?? null;
     if (unrestored !== null) {
@@ -394,6 +390,8 @@ export async function runNoCoiProjectCommand(
     exitCode,
     effects: { applied: hooks.effects(), persistence },
     ...(failed ? { error: serializeError(failure) } : {}),
-    ...(retireRealm ? { requiresTermination: true, retire: true as const } : {}),
+    ...(retireRealm || (retirement.afterFlush && persistence !== 'failed')
+      ? { requiresTermination: true, retire: true as const }
+      : {}),
   };
 }

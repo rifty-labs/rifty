@@ -436,7 +436,6 @@ const SHARED: Readonly<Record<string, string>> = {
   builtinMethod: 'patchedReadFile',
   esmBuiltinMethod: 'patchedReadFile',
   intrinsic: 'number',
-  processProp: 'number',
   builtinState: '77',
   channelSubscriber: 'true',
   staleChannelSubscriber: 'ran',
@@ -516,9 +515,7 @@ test('an [eval] binding the realm cannot restore fails loudly and replaces the W
   }
 });
 
-// Declared: a non-configurable guest global an earlier command left under an
-// [eval] name makes a later `-e` throw (Node's wrapper assigns, never defines).
-test('a non-configurable guest global under an [eval] name fails a later eval loudly', async ({
+test('a non-configurable guest global under an [eval] name retires before the later eval', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -526,19 +523,14 @@ test('a non-configurable guest global under an [eval] name fails a later eval lo
   const native = await nativeOracle(steps);
   const rifty = await runRifty(page, steps);
   const label = `vs Node ${process.version}\n${JSON.stringify({ native, rifty }, null, 2)}`;
-  expectSameRealm(rifty, label);
-  expect(native[1]!.code, label).toBe(0);
-  expect({ status: rifty[1]!.status, exitCode: rifty[1]!.exitCode }, label).toEqual({
-    status: 'exited',
-    exitCode: 1,
+  expect(
+    rifty.map((r) => r.worker),
+    label,
+  ).toEqual(['replaced', 'retained', 'retained']);
+  steps.forEach((step, index) => {
+    expectSameStatus(rifty[index]!, native[index]!, step, label);
+    expect(rows(rifty[index]!.stdout), label).toEqual(rows(native[index]!.stdout));
   });
-  expect(rifty[1]!.stderr, label).toContain('TypeError: Cannot redefine property: __dirname');
-  // The guest value persists (declared shared realm); the eval's other bindings do not.
-  expect(rows(rifty[2]!.stdout), label).toEqual(
-    rows(native[2]!.stdout).map((line) =>
-      line.startsWith('L|__dirname ') ? 'L|__dirname string:' : line,
-    ),
-  );
 });
 
 // Any `node` that makes globalThis non-extensible: the console mirror cannot return.
@@ -921,5 +913,50 @@ for (const mode of ['restorable', 'locked', 'failed'] as const) {
       resets: locked ? 1 : 0,
       stdout: `["old","old",null,null,"wasm32"]\n["wasm32","wasm32","rifty","rifty","wasm32"]\n${locked ? 'undefined' : 'boolean'} saved\n`,
     });
+  });
+}
+
+test('loading the builtin registry, fs I/O and a handled error retain the Worker', async ({
+  page,
+}) => {
+  const source = `const names = require('node:module').builtinModules;
+    for (const name of names) require(name.startsWith('node:') ? name : 'node:' + name);
+    const { port1, port2 } = new MessageChannel();
+    port1.close();
+    port2.close();
+    process.once('uncaughtException', e => console.log('L|' + e.message));
+    require('node:fs').readFile('counter.cjs', (error, data) => {
+      if (error) throw error;
+      const bytes = structuredClone(Uint8Array.from(data));
+      throw new Error('loaded ' + bytes.length);
+    });`;
+  const step = evalStep('-e', source);
+  const [node] = await nativeOracle([step]);
+  const runs = await runRifty(page, [step]);
+  const label = JSON.stringify({ node, runs });
+  expect(node!.code, label).toBe(0);
+  expect(node!.stdout, label).toMatch(/^L\|loaded \d+\n$/u);
+  expectSameStatus(runs[0]!, node!, step, label);
+  expect(runs[0]!.stdout, label).toBe(node!.stdout);
+  expectSameRealm(runs, label);
+});
+
+for (const [name, source] of [
+  [
+    'zlib',
+    "require('node:zlib').gzip('hello', (err, bytes) => { if (err) throw err; console.log(bytes.length) })",
+  ],
+  ['fetch', "fetch('data:text/plain,hello').then(r => r.text()).then(console.log)"],
+] as const) {
+  test(`first ${name} command retains the Worker`, async ({ page }) => {
+    const step = evalStep('-e', source);
+    const [node] = await nativeOracle([step]);
+    const runs = await runRifty(page, [step]);
+    const label = JSON.stringify({ node, runs });
+    expect(node!.code, label).toBe(0);
+    expect(node!.stdout, label).not.toBe('');
+    expectSameStatus(runs[0]!, node!, step, label);
+    expect(runs[0]!.stdout, label).toBe(node!.stdout);
+    expectSameRealm(runs, label);
   });
 }

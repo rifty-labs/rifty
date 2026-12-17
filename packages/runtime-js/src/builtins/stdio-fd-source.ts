@@ -26,19 +26,25 @@ export interface ProcessFdSources {
   readonly stderr?: OutputFdSource;
 }
 
-/** Capture descriptors before guest stream properties/methods can be replaced. */
-export function captureProcessStdio(process: {
+interface Stdio {
   stdin?: unknown;
   stdout: unknown;
   stderr: unknown;
-}): () => void {
+}
+
+/** Capture the host sources before guests can replace the stream properties. */
+export function captureProcessStdio(process: Stdio, streams = process): () => void {
   const before = Object.getOwnPropertyDescriptor(process, PROCESS_FDS);
-  const input = process.stdin as { [STDIN_FD]?: StdinFdSource; isTTY?: boolean } | undefined;
-  const stdout = process.stdout as { [OUTPUT_FD]?: OutputFdSource };
-  const stderr = process.stderr as { [OUTPUT_FD]?: OutputFdSource };
+  const input = streams.stdin as { [STDIN_FD]?: StdinFdSource; isTTY?: boolean } | undefined;
+  const host =
+    streams !== process && streams.stdin === 'host'
+      ? (before?.value as ProcessFdSources)
+      : undefined;
+  const stdout = streams.stdout as { [OUTPUT_FD]?: OutputFdSource };
+  const stderr = streams.stderr as { [OUTPUT_FD]?: OutputFdSource };
   const sources: ProcessFdSources = {
-    stdin: input?.[STDIN_FD],
-    stdinIsTTY: input?.isTTY === true,
+    stdin: host ? host.stdin : input?.[STDIN_FD],
+    stdinIsTTY: host ? host.stdinIsTTY : input?.isTTY === true,
     stdout: stdout[OUTPUT_FD],
     stderr: stderr[OUTPUT_FD],
   };

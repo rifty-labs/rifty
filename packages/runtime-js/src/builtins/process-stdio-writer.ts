@@ -200,9 +200,13 @@ export function stdioDestroy(process: object) {
 }
 
 /** Preserve the transport descriptor and TTY settings. Duplex owns buffering and callbacks. */
-export function installOutputStreams(process: object, DuplexClass: typeof Duplex): void {
+export function installOutputStreams(
+  process: object,
+  DuplexClass: typeof Duplex,
+  outputs: readonly ('stdout' | 'stderr')[] = ['stdout', 'stderr'],
+): void {
   const target = process as { stdout: NodeStdioWriter; stderr: NodeStdioWriter };
-  for (const name of ['stdout', 'stderr'] as const) {
+  for (const name of outputs) {
     const writer = Object.getOwnPropertyDescriptor(target, name)?.value as
       | (NodeStdioWriter & { [OUTPUT_FD]?: OutputFdSource })
       | undefined;

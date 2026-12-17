@@ -36,6 +36,7 @@ import {
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
   markSharedRealm,
+  openCommandStdio,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
   setRuntimeWorkerFsComposition,
@@ -79,6 +80,8 @@ let installContext: ReturnType<typeof createNoCoiInstallContext>;
 let projectContext: ReturnType<typeof createNoCoiProjectFs>;
 let activationCwd: string | null = null;
 let activationBindings: ToolchainActivationState['bindings'] = [];
+// A failed run or flush keeps the live mirror until a command or runBin can hand it off.
+const retirement = { afterFlush: false };
 let activeCommand: { id: number; controller: AbortController } | null = null;
 setRuntimeWorkerFsComposition(() => {
   installContext = createNoCoiInstallContext();
@@ -197,14 +200,20 @@ async function runInstalledBin(
 ): Promise<ToolchainResultValue> {
   const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
   await prepareSavedToolchain(input.cwd);
-  riftyProcess.argv = ['node', input.binPath, ...input.args];
-  // ADR-0445: a reused in-process process starts unset and not exiting.
-  resetNodeProcessExit(riftyProcess);
-  setProcessCwd(input.cwd);
   const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
-  const invocation = openNoCoiInvocationScope();
+  let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
   let exitCode = 0;
   try {
+    // A failed bin can leave slots locked. Keep those values until a bin can flush.
+    const writable = (name: 'stdout' | 'stderr' | 'env' | 'execArgv') =>
+      Object.getOwnPropertyDescriptor(riftyProcess, name)?.writable;
+    openCommandStdio('host', (['stdout', 'stderr'] as const).filter(writable));
+    if (writable('env')) riftyProcess.env = { ...riftyProcess.env };
+    if (writable('execArgv')) riftyProcess.execArgv = [];
+    riftyProcess.argv = ['node', input.binPath, ...input.args];
+    resetNodeProcessExit(riftyProcess);
+    setProcessCwd(input.cwd);
+    invocation = openNoCoiInvocationScope();
     // ADR-0594 §7: this realm keeps main's sequential drain (the entry's evaluation first).
     await runNodeEntry({
       vfs: syncMirror(),
@@ -216,6 +225,7 @@ async function runInstalledBin(
     // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
     exitNodeProcessNaturally(riftyProcess);
   } catch (error) {
+    if (!invocation) throw error;
     const pendingRejection = takeUnhandledRejection();
     const failure = pendingRejection === null ? error : pendingRejection.reason;
     // A runtime fatal exit keeps its error as `cause` (ADR-0445): a declared gap
@@ -227,13 +237,17 @@ async function runInstalledBin(
     exitCode = signalled;
   } finally {
     try {
-      invocation.end();
+      invocation?.end();
     } finally {
-      if (restoreIdentity().retire) mustTerminate = true;
+      const restored = restoreIdentity();
+      // Only a lost ADR-0601 identity discards a failed run's live mirror.
+      mustTerminate = restored.identityLost;
+      retirement.afterFlush ||= restored.retire;
     }
   }
   await flushMirror();
-  if (!mustTerminate) return { exitCode };
+  if (!retirement.afterFlush) return { exitCode };
+  mustTerminate = true;
   return {
     exitCode,
     retire: true,
@@ -363,6 +377,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       const { runNoCoiProjectCommand } = await import('./no-coi-project-command.ts');
       command = await runNoCoiProjectCommand(input, controller.signal, {
         fs: projectContext.fs,
+        retirement,
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
