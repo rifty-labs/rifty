@@ -165,6 +165,6 @@ if (command === 'run' && values.out !== undefined && Number.isInteger(runs) && r
   console.log(renderReport(...paths.map(readJson)));
 } else {
   throw new TypeError(
-    'usage: run --out <file> [--runs <n>] | report <file> [<head file>]; times: run base, head, base in one session',
+    'usage: run --out <file> [--runs <n>] | report <file> [<head file>]; "not slower": no-coi-build/README.md',
   );
 }

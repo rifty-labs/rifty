@@ -14,8 +14,19 @@ Node 24 and a browser from `pnpm install`. `run` rebuilds the packages itself.
 
 - **Bytes and `dist`** compare across machines and load. `perf/no-coi-build-baseline.json` holds only
   them: `run --runs 0 --out perf/no-coi-build-baseline.json`.
-- **Times and memory** compare only between files from one machine and one session: run base, head,
-  then base again. A row in which the two base files differ says nothing about head.
+- **Times and memory** compare only between files from one machine and one session.
+
+## "Not slower"
+
+Build base and head once each, then run them alternately in one session, at least 10 pairs. Per time
+row, take the head/base ratio of each pair:
+
+- the median ratio is above 1.05: fail, whatever the ranges do;
+- it is at or under 1.05, but the quartiles of the ratios lie on both sides of 1.05: more pairs;
+- otherwise: not slower.
+
+The tool does not do this yet: `run` measures one tree and rebuilds it each time, and `report` cannot
+know whether two files were taken alternately.
 
 ## What a number is
 
