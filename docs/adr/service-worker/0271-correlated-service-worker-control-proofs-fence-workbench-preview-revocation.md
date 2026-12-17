@@ -64,7 +64,9 @@ The barrier does not cover every fetch, also after close settles.
 
 So the page answers: from its first bridge on, 503 `No client to serve preview port <port>` for
 every port without a live bridge. Live bridges are shared by all copies of the package on the page,
-or a copy that closed its bridge would answer for the live one of another copy. The barrier stays
+or a copy that closed its bridge would answer for the live one of another copy. Limit: a copy of
+0.12.0 or older does not share its bridges, and the frame and routing versions do not refuse it, so
+next to a newer copy its ports get 503. Accepted: one `@riftydev/*` version per page. The barrier stays
 as it was; a longer one cannot settle a request already sent, and made close of a project whose
 proof had failed wait again and reject.
 
