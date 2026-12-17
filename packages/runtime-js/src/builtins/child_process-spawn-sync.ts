@@ -6,8 +6,6 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { readKernelSyncApi } from '@riftydev/kernel';
-import { groupHooks, kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import {
   commandStartError,
@@ -16,6 +14,7 @@ import {
 } from './child_process-commands.ts';
 import type { InheritedResult } from './child_process-kernel.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
+import { syncKernelWorkers } from './child_process-sync-gap.ts';
 import {
   activeChildProcessContext,
   activeGuestCwd,
@@ -106,8 +105,7 @@ export function spawnSync(
   const call = normalizeSpawnCall(file, argsOrOptions, options as SpawnSyncOptions | undefined);
   const command = resolveCommand(call.file, call.args, call.options);
   if ('error' in command) return command;
-  const workers = readKernelSyncApi() === null ? groupHooks.kernelWorkers : kernelWorkers();
-  const child = workers?.spawnSync(command, call.options);
+  const child = syncKernelWorkers()?.spawnSync(command, call.options);
   if (child !== undefined) return child;
   throw new NotImplementedError(
     'child_process.spawnSync',

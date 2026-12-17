@@ -6,6 +6,7 @@ export const childProcessBuiltins: BuiltinGroup = {
   builtins: {
     // #26 PART B: install the execSync SAB handler on first require, not at startup.
     child_process: () => {
+      groupHooks.childProcessRequired = true;
       groupHooks.kernelWorkers?.installExecSyncHandler();
       return childProcess;
     },

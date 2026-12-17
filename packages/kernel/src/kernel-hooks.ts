@@ -5,6 +5,8 @@
 
 import type { WorkerSpawnSpec } from './worker-entry.ts';
 
+declare const WorkerGlobalScope: unknown;
+
 /**
  * Optional pre-entry hook signature. The kernel calls the hook (when
  * registered) right after publishing the {@link KernelProcessSpec} and
@@ -80,4 +82,25 @@ export function setKernelFatalStatusHook(hook: KernelFatalStatusHook | null): vo
 /** Test-only accessor — current drain hook value. */
 export function getKernelDrainHook(): KernelDrainHook | null {
   return drainHook;
+}
+
+/**
+ * A kernel Worker whose entry left the bootstrap out: its parent would wait for the process forever.
+ * Every kernel bundle loads this; only the kernel's own `init` makes it throw.
+ */
+function refuseInitWithoutBootstrap(event: Event): void {
+  const message = (event as MessageEvent<{ type?: unknown; spec?: { outputState?: unknown } }>)
+    .data;
+  if (message?.type !== 'init' || message.spec?.outputState === undefined) return;
+  throw new Error(
+    "This kernel Worker's entry has no bootstrap: add import '@riftydev/kernel/worker-entry'",
+  );
+}
+
+if (typeof WorkerGlobalScope !== 'undefined')
+  globalThis.addEventListener?.('message', refuseInitWithoutBootstrap);
+
+/** The bootstrap answers `init` from here on. */
+export function bootstrapInstalled(): void {
+  globalThis.removeEventListener?.('message', refuseInitWithoutBootstrap);
 }

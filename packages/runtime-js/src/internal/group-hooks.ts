@@ -21,6 +21,8 @@ interface GroupHooks {
   };
   /** Children, threads and blocking calls in kernel Workers; set with the node-entry worker URL. */
   kernelWorkers?: KernelWorkers;
+  /** A program required `child_process`: this realm answers its children's blocking calls. */
+  childProcessRequired?: true;
   /** The QuickJS engine, loaded before a program that selected it runs. */
   loadQuickjs?: () => Promise<unknown>;
 }

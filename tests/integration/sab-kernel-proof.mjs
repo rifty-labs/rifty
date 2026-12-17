@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -110,41 +110,76 @@ const BUNDLERS = {
   },
 };
 
+/** The ready files of `dist/assets`, for hosts without a bundler: not minified, a comment names each source. */
+async function publishedSources(root, entry) {
+  const held = {};
+  const directory = resolve(root, 'node_modules/@riftydev/workbench/dist/assets');
+  const queue = [`${entry.split('/').at(-1)}.js`];
+  const files = new Set(await readdir(directory));
+  for (const name of queue) {
+    const code = await readFile(resolve(directory, name), 'utf8');
+    for (const [, next] of code.matchAll(/["']\.\/([\w.-]+\.js)["']/gu)) {
+      if (files.has(next) && !queue.includes(next)) queue.push(next);
+    }
+    for (const section of code.split(/^\/\/ (?=\S+\.[cm]?[jt]s$)/mu).slice(1)) {
+      const [path, ...lines] = section.split('\n');
+      const source = /(?:^|\/)packages\/((?:kernel|runtime-js)\/src\/.+)$/u.exec(path)?.[1];
+      if (source) held[source] = (held[source] ?? 0) + lines.join('\n').length;
+    }
+  }
+  return held;
+}
+
+async function bundledSources(root, entry, bundle, file) {
+  const held = {};
+  await writeFile(file, `import '${entry}';\n`);
+  for (const { code, map } of await bundle(root, file)) {
+    for (const [source, bytes] of Object.entries(attributeBytes(code, map, ownSource))) {
+      held[source] = (held[source] ?? 0) + bytes;
+    }
+  }
+  return held;
+}
+
 /**
- * Over the packed packages: the workers of a page without isolation emit no code of a source that
- * needs SharedArrayBuffer, in lazy chunks either; the COI workers hold each one, so the list is live.
+ * Over the packed packages, bundled and as published: the workers of a page without isolation emit no
+ * code of a source that needs SharedArrayBuffer, in lazy chunks either; the COI workers hold each one,
+ * so the list is live.
  */
 export async function provePackedSabKernel(root) {
   const directory = resolve(root, 'sab-kernel');
   await mkdir(directory, { recursive: true });
-  for (const [bundler, bundle] of Object.entries(BUNDLERS)) {
+  for (const bundler of [...Object.keys(BUNDLERS), 'published files']) {
     const held = {};
-    for (const [name, { entry }] of Object.entries(WORKERS)) {
-      const file = resolve(directory, `${name.replaceAll(' ', '-')}.mjs`);
-      await writeFile(file, `import '${entry}';\n`);
-      held[name] = {};
-      for (const { code, map } of await bundle(root, file)) {
-        for (const [source, bytes] of Object.entries(attributeBytes(code, map, ownSource))) {
-          held[name][source] = (held[name][source] ?? 0) + bytes;
-        }
-      }
+    const bundle = BUNDLERS[bundler];
+    // The generic worker has no published file.
+    const workers = Object.entries(WORKERS).filter(([name]) => bundle || name !== 'generic');
+    for (const [name, { entry }] of workers) {
+      held[name] = bundle
+        ? await bundledSources(
+            root,
+            entry,
+            bundle,
+            resolve(directory, `${name.replaceAll(' ', '-')}.mjs`),
+          )
+        : await publishedSources(root, entry);
     }
-    for (const [name, { sab }] of Object.entries(WORKERS)) {
+    for (const [name, { sab }] of workers) {
       const own = Object.keys(held[name]).filter((source) => source.startsWith('kernel/'));
       assert(own.length > 0, `${bundler} ${name}: no provenance`);
       if (sab) continue;
       const shipped = SAB_ONLY.filter((source) => held[name][source] > LOAD_TIME_CONSTANTS);
       assert.deepEqual(shipped, [], `${bundler} ${name}: ships SharedArrayBuffer-only code`);
     }
-    const coi = Object.keys(WORKERS).filter((name) => WORKERS[name].sab);
+    const coi = workers.filter(([, { sab }]) => sab).map(([name]) => name);
     const stale = SAB_ONLY.filter(
       (source) => !coi.some((name) => held[name][source] > LOAD_TIME_CONSTANTS),
     );
     assert.deepEqual(stale, [], `${bundler}: no COI worker holds these, the list is stale`);
     const bytes = (name) => SAB_ONLY.reduce((sum, source) => sum + (held[name][source] ?? 0), 0);
     console.log(
-      `Packed SharedArrayBuffer-only code, ${bundler}: ${Object.keys(WORKERS)
-        .map((name) => `${name} ${bytes(name)} B min`)
+      `Packed SharedArrayBuffer-only code, ${bundler}: ${workers
+        .map(([name]) => `${name} ${bytes(name)} B`)
         .join(', ')}`,
     );
   }

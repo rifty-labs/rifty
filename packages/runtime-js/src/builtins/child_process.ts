@@ -17,7 +17,7 @@ import {
   isSabIpcSupported,
   readRootProcessSnapshot,
 } from '@riftydev/kernel';
-import { groupHooks, kernelWorkers } from '../internal/group-hooks.ts';
+import { kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import {
   type NodeIpcSerialization,
@@ -59,7 +59,7 @@ import { captureParent } from './child_process-owner.ts';
 import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
-import { execSyncUnavailable } from './child_process-sync-gap.ts';
+import { execSyncUnavailable, syncKernelWorkers } from './child_process-sync-gap.ts';
 import type { ExecSyncOptions } from './child_process-sync.ts';
 import {
   activeChildProcessContext,
@@ -610,7 +610,7 @@ export { ensureExecSyncHandlerInstalled } from './child_process-kernel.ts';
 export { execFileSync };
 
 function execSync(cmd: string, opts?: ExecSyncOptions): Uint8Array | string {
-  const workers = getKernelWorkerUrl() === null ? groupHooks.kernelWorkers : kernelWorkers();
+  const workers = syncKernelWorkers();
   if (workers === undefined) throw execSyncUnavailable();
   return workers.execSync(cmd, opts);
 }

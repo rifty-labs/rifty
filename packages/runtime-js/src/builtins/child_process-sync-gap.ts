@@ -1,4 +1,17 @@
 import { NotImplementedError } from '@riftydev/io';
+import { getKernelWorkerUrl, isSabIpcSupported } from '@riftydev/kernel';
+import { groupHooks, kernelWorkers } from '../internal/group-hooks.ts';
+import type { KernelWorkers } from './kernel-workers.ts';
+
+/**
+ * What blocks on a child here; `undefined` in a realm that starts no kernel Workers. A published sync
+ * API proves nothing: a child without isolation has one over its Service Worker.
+ */
+export function syncKernelWorkers(): KernelWorkers | undefined {
+  return isSabIpcSupported() && getKernelWorkerUrl() !== null
+    ? kernelWorkers()
+    : groupHooks.kernelWorkers;
+}
 
 /** `execSync` in a realm that cannot block on a child. */
 export function execSyncUnavailable(): NotImplementedError {

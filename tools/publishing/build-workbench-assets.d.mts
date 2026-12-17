@@ -1,7 +1,8 @@
 export interface WorkbenchWorkerGraphOptions {
   readonly outdir: string;
+  /** The COI workers by default. */
+  readonly entries?: Readonly<Record<string, string>>;
   readonly extraEntries?: Readonly<Record<string, string>>;
-  readonly includeNoCoiToolchain?: boolean;
   readonly entryNames?: string;
   readonly chunkNames?: string;
   readonly minify?: boolean;

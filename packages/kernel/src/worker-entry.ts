@@ -42,6 +42,7 @@ import {
   type KernelDrainHook,
   type KernelFatalStatusHook,
   type KernelPreEntryHook,
+  bootstrapInstalled,
   getKernelDrainHook,
   getKernelFatalStatusHook,
   getKernelPreEntryHook,
@@ -488,6 +489,7 @@ export function installWorkerEntry(
 ): void {
   if (installedTargets.has(target)) return;
   installedTargets.add(target);
+  bootstrapInstalled();
   // Bound before guest code: a guest's replaced `postMessage` never sees the attested exit.
   const postToParent = target.postMessage.bind(target);
 

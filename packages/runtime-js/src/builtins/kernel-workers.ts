@@ -23,7 +23,8 @@ export interface KernelWorkers {
 }
 
 export function installKernelWorkers(): void {
-  groupHooks.kernelWorkers ??= {
+  if (groupHooks.kernelWorkers !== undefined) return;
+  groupHooks.kernelWorkers = {
     spawnChild: spawnWorkerChild,
     spawnSync: spawnInheritedSync,
     execSync,
@@ -31,4 +32,5 @@ export function installKernelWorkers(): void {
     Thread: KernelThread,
     threadPort: kernelThreadPort,
   };
+  if (groupHooks.childProcessRequired) ensureExecSyncHandlerInstalled();
 }

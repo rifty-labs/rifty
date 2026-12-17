@@ -11,12 +11,22 @@ async function realm() {
 describe('child_process without the kernel Worker code', () => {
   beforeEach(() => vi.resetModules());
   afterEach(() => {
+    vi.unstubAllGlobals();
     for (const key of ['__riftyKernelSyncCall', '__riftyKernelSyncBinaryCall'])
       Reflect.deleteProperty(globalThis, key);
   });
 
-  it('a realm without isolation keeps its errors', async () => {
-    const { childProcess, groupHooks } = await realm();
+  it.each([
+    ['without isolation', false, false, true],
+    // Its sync API runs over the Service Worker (`no-coi-child-worker.ts`).
+    ['of a child without kernel Workers', false, true, false],
+    ['of such a child on an isolated page', true, true, false],
+  ])('a realm %s keeps its errors', async (_, isolated, syncApi, kernelUrl) => {
+    vi.stubGlobal('crossOriginIsolated', isolated);
+    const { kernel, childProcess, groupHooks } = await realm();
+    if (syncApi)
+      kernel.publishKernelSyncApi({ call: () => null, callBinary: () => new Uint8Array() });
+    if (kernelUrl) kernel.setKernelWorkerUrl('/kernel.js');
     expect(groupHooks.kernelWorkers).toBeUndefined();
     expect(() => childProcess.execSync('node a.js')).toThrow(
       /child_process\.execSync.*requires SharedArrayBuffer \+ cross-origin isolation/su,
@@ -26,20 +36,15 @@ describe('child_process without the kernel Worker code', () => {
     );
   });
 
-  it('a kernel Worker realm names the missing part', async () => {
-    const { kernel, childProcess } = await realm();
-    kernel.publishKernelSyncApi({ call: () => null, callBinary: () => new Uint8Array() });
-    expect(() => childProcess.spawnSync('node', ['a.js'], { stdio: 'inherit' })).toThrow(
-      /kernelWorkers.*configureNodeEntryWorker/su,
-    );
-  });
-
-  it('so does one that set the kernel Worker URL', async () => {
+  it('a realm that starts kernel Workers names the missing part', async () => {
+    vi.stubGlobal('crossOriginIsolated', true);
     const { kernel, childProcess } = await realm();
     kernel.setKernelWorkerUrl('/kernel.js');
-    expect(() => childProcess.execSync('node a.js')).toThrow(
-      /kernelWorkers.*configureNodeEntryWorker/su,
-    );
+    for (const call of [
+      () => childProcess.execSync('node a.js'),
+      () => childProcess.spawnSync('node', ['a.js'], { stdio: 'inherit' }),
+    ])
+      expect(call).toThrow(/kernelWorkers.*configureNodeEntryWorker/su);
   });
 
   it('naming the node-entry worker brings the part', async () => {
@@ -51,4 +56,32 @@ describe('child_process without the kernel Worker code', () => {
     expect(groupHooks.kernelWorkers).toBeDefined();
     resetNodeEntryWorkerUrl();
   });
+
+  it.each([
+    ['before', true],
+    ['after', false],
+  ])(
+    'a program that required child_process %s the part came has its execSync answered',
+    async (_, early) => {
+      const { registerBuiltins, loadBuiltin } = await import('@riftydev/io');
+      const { childProcessBuiltins } = await import('./groups/child-process.ts');
+      const { kernel } = await realm();
+      const { configureNodeEntryWorker, resetNodeEntryWorkerUrl } = await import(
+        './node-entry-url.ts'
+      );
+      registerBuiltins([childProcessBuiltins]);
+      if (early) loadBuiltin('child_process');
+      configureNodeEntryWorker('/node.js', { RIFTY_KERNEL_WORKER_URL: '/kernel.js' });
+      if (!early) loadBuiltin('child_process');
+      const request = {
+        id: 1,
+        method: 'execSync',
+        payload: { cmd: 'ls', opts: { cwd: '/', env: {} } },
+      };
+      await expect(
+        (async () => kernel.getKernelDispatcher().dispatch(request as never))(),
+      ).rejects.toMatchObject({ code: 'EUNSUPPORTED' });
+      resetNodeEntryWorkerUrl();
+    },
+  );
 });

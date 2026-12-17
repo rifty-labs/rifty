@@ -22,11 +22,15 @@ run none of it, and its worker carried it all.
 3. runtime-js the same: `configureNodeEntryWorker` / `setNodeEntryWorkerUrl` fill
    `groupHooks.kernelWorkers` (ADR-0616 §4) with the children, threads and blocking calls of
    `child_process` and `worker_threads`. The entries that register every builtin fill it too.
-4. A realm with kernel Workers whose entry did not bring the part throws an error that names the
-   call to make. It never falls to the same-realm path.
+4. A realm that names the kernel Worker URL and whose entry did not bring the part throws an error
+   that names the call to make. It never falls to the same-realm path. A published sync API is no
+   sign of such a realm: a no-COI child has one over its Service Worker.
 5. `@riftydev/kernel` no longer installs the Worker bootstrap when a Worker loads it: that line held
    the bootstrap, the ring and the sync client in every bundle. `@riftydev/kernel/worker-entry`
-   installs it, as ADR-0039 says and every kernel worker of the repo does.
+   installs it, as ADR-0039 says and every kernel worker of the repo does. A Worker that gets the
+   kernel's `init` without it throws, and its process ends with status 1 and that import named.
+6. `dist/assets` holds the no-COI worker in a graph of its own. A chunk shared with the COI workers
+   keeps a source file whole, so it brought them their SAB code back.
 
 Rejected: a builtin group for it. A group is a set of module names; this part has none, and an entry
 could list it without a URL, or name a URL without listing it.
@@ -34,8 +38,10 @@ could list it without a URL, or name a URL without listing it.
 ## Consequences
 
 - The no-COI toolchain worker and the generic worker hold no SAB-only source. Proven over the packed
-  packages with esbuild and Rollup, with the COI workers as the control
-  (`tests/integration/sab-kernel-proof.mjs`).
+  packages with esbuild and Rollup, and over `dist/assets` as published, with the COI workers as the
+  control (`tests/integration/sab-kernel-proof.mjs`).
+- `dist/assets` grows by 4.1 MB on disk (24.7 -> 28.9): what both tiers use is there twice. A page
+  loads one tier; both load less than before the split.
 - A kernel worker that imported only `@riftydev/kernel` must import `@riftydev/kernel/worker-entry`.
 - The generic worker never started kernel Workers itself; an embedder's entry that calls the setters
   gets the part with them.
