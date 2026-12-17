@@ -596,18 +596,33 @@ test('web transfers cannot retain an exited SDK command', async ({ page }) => {
     process.exit(7);
   `;
   const writer = `
-    const w = new WritableStream();
+    const w = new WritableStream({
+      write() { WritableStream.lateWrite = true; }
+    });
     process.once('exit',()=>structuredClone(w,{transfer:[w]}).getWriter().write(1));
   `;
+  // Wait for a port round trip before inspecting the previous command's sink.
+  const after = `
+    const { port1, port2 } = new MessageChannel();
+    port1.ref();
+    port2.onmessage = () => port2.postMessage(2);
+    port1.onmessage = () => {
+      console.log('next ' + !!WritableStream.lateWrite);
+      port1.close();
+      port2.close();
+    };
+    port1.postMessage(1);
+  `;
   const oracle = await Promise.all(
-    [source, writer, "console.log('next')"].map((program) => runNodeOracle(program)),
+    [source, writer, after].map((program) => runNodeOracle(program)),
   );
-  const r = await runInSdk(
-    page,
-    { 'read.cjs': source, 'write.cjs': writer, 'after.cjs': "console.log('next')" },
-    [{ line: 'node read.cjs' }, { line: 'node write.cjs' }, { line: 'node after.cjs' }],
-  );
+  const r = await runInSdk(page, { 'read.cjs': source, 'write.cjs': writer, 'after.cjs': after }, [
+    { line: 'node read.cjs' },
+    { line: 'node write.cjs' },
+    { line: 'node after.cjs' },
+  ]);
   expect(oracle.map((v) => v.code)).toEqual([7, 0, 0]);
   expect(r.map((v) => v.exitCode)).toEqual(oracle.map((v) => v.code));
-  expect(r[2]?.stdout).toBe('next\n');
+  expect(oracle[2]?.stdout).toBe('next false\n');
+  expect(r[2]?.stdout).toBe(oracle[2]?.stdout);
 });

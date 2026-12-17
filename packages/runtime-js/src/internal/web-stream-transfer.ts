@@ -45,7 +45,8 @@ function own(port: MessagePort, owner = sameRealmCallbacks()) {
   Object.assign(port, {
     ref() {
       // The first pull can run in a microtask after process.exit cleaned up.
-      if (owner ? owner.retired() : invocation?.retired || isNodeProcessExiting(process)) return;
+      if (owner ? owner.retired() : invocation?.retired || isNodeProcessExiting(process))
+        return close();
       if (P.ReflectApply(has, pending, [close])) return;
       P.ReflectApply(add, pending, [close]);
       if (!owner) ref();
