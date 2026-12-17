@@ -2,27 +2,39 @@ import { readFileSync } from 'node:fs';
 import { computeIntegrity } from '@riftydev/npm-client';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
+import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
+import { activeRefs } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync, linkView, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
-import { createTwinLookup, createTwinPreparation } from './no-coi-install-context.ts';
+import {
+  captureTwinHost,
+  childTwinHandler,
+  createTwinLookup,
+  createTwinPreparation,
+} from './no-coi-install-context.ts';
 import { invocationTwins } from './no-coi-invocation-scope.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 
-it('only stats unique Node lookup roots and rereads changed hidden locks', () => {
-  class ObservedFs extends MemoryFsSync {
-    stats: string[] = [];
-    reads: string[] = [];
-    override statSyncOrNull(path: string) {
-      this.stats.push(path);
-      return super.statSyncOrNull(path);
-    }
-    override readFileBytesSync(path: string) {
-      this.reads.push(path);
-      return super.readFileBytesSync(path);
-    }
+class ObservedFs extends MemoryFsSync {
+  stats: string[] = [];
+  reads: string[] = [];
+  override statSyncOrNull(path: string) {
+    this.stats.push(path);
+    return super.statSyncOrNull(path);
   }
+  override readFileBytesSync(path: string) {
+    this.reads.push(path);
+    return super.readFileBytesSync(path);
+  }
+  override realpathSync(path: string) {
+    this.stats.push(path);
+    return super.realpathSync(path);
+  }
+}
+
+it('only stats unique Node lookup roots and rereads changed hidden locks', () => {
   const fs = new ObservedFs();
   const lookup = createTwinLookup(fs);
   const path = (dir: string) => `${dir}/node_modules/.package-lock.json`;
@@ -119,7 +131,7 @@ it('defers registry refusal to the exact entry, preserves the installed shim and
   expect(() => edited.require(script)).toThrow(/rollup@4.63.2.missing-twin/);
 });
 
-it('a repeat ask sees the original failure even if delivery settled between SW requests', async () => {
+it('only a fresh child load, consumption or a changed lock retries delivery', async () => {
   const fs = new MemoryFsSync();
   fs.loadFixture({
     '/app/node_modules/.package-lock.json': JSON.stringify({
@@ -145,15 +157,18 @@ it('a repeat ask sees the original failure even if delivery settled between SW r
     return new Response(null, { status: 404 });
   });
   try {
-    const child = { name: 'rollup', version: '4.63.1', resume: false };
+    const child = { name: 'rollup', version: '4.63.1' };
     const failed = await prepare('/app', undefined, child);
     expect(failed.results).toHaveLength(1);
     expect(failed.results[0]?.error).toContain('missing-twin');
-    expect(await prepare('/app', undefined, { ...child, resume: true })).toEqual(failed);
-    expect(attempts).toBe(1);
-    await prepare('/app', undefined, child);
+    expect((await prepare('/app', undefined, child)).results).toEqual(failed.results);
     expect(attempts).toBe(2);
+    const saved = await prepare('/app');
     await prepare('/app');
+    expect(attempts).toBe(3);
+    expect(() => invocationTwins(saved).ensureTwin('@rollup/wasm-node', child.version)).toThrow(
+      /Run the command again/,
+    );
     await prepare('/app');
     expect(attempts).toBe(4);
     const lock = '/app/node_modules/.package-lock.json';
@@ -254,6 +269,23 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
       'cdc72e389be743ab9706abc892db74a1',
     );
     expect(attempts).toBe(3);
+    const delivered = await prepare('/app');
+    let asks = 0;
+    const child = createModuleLoader(fs, {
+      cwd: '/app',
+      twinSubstitution: invocationTwins(() => {
+        asks++;
+        return delivered;
+      }),
+    });
+    for (let i = 0; i < 2; i++)
+      expect(child.resolver.resolve(native, { fromFile: '/app', esm: false }).id).toContain(
+        '@rollup+wasm-node@4.70.1/package/dist/native.js',
+      );
+    expect(asks).toBe(1);
+    child.invalidate();
+    child.resolver.resolve(native, { fromFile: '/app', esm: false });
+    expect(asks).toBe(2);
     base = 'https://alternate.test/npm';
     await prepare('/app');
     expect(attempts).toBe(5);
@@ -262,5 +294,312 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
     vi.unstubAllGlobals();
     if (original) Object.defineProperty(globalThis, 'process', original);
     resetSyncMirror();
+  }
+});
+
+it('discovers a directory main and a linked entry from the main file’s real directory', async () => {
+  const fs = new MemoryFsSync();
+  fs.loadFixture({
+    '/ss/app/package.json': '{"main":"sub/main.js"}',
+    '/ss/app/sub/main.js': '',
+    '/ss/app/sub/node_modules/.package-lock.json': JSON.stringify({
+      packages: { 'node_modules/rollup': { version: '4.63.1' } },
+    }),
+  });
+  fs.symlinkSync('/ss/app/sub/main.js', '/ss/start.js');
+  fs.symlinkSync('/ss/app/sub', '/alias');
+  const view = linkView(fs);
+  const prepare = createTwinPreparation(
+    view,
+    fs,
+    async () => undefined,
+    () => undefined,
+  );
+  for (const entry of ['app', 'start.js', 'app/sub/main.js']) {
+    const path = `/ss/${entry}`;
+    expect(
+      createModuleLoader(view, { cwd: '/ss' }).resolver.resolve(path, { fromFile: path, esm: true })
+        .id,
+    ).toBe('/ss/app/sub/main.js');
+    expect.soft((await prepare('/ss', entry)).results).toHaveLength(1);
+  }
+  expect((await prepare('/alias')).results).toHaveLength(1);
+});
+
+it('keeps the nearer hint when an ancestor duplicates a version', async () => {
+  const fs = new MemoryFsSync();
+  const path = '/ss/app/node_modules/.package-lock.json';
+  const lock = JSON.stringify({ packages: { 'node_modules/rollup': { version: '4.63.1' } } });
+  fs.loadFixture({ [path]: lock, '/ss/node_modules/.package-lock.json': lock });
+  const lookup = createTwinLookup(fs);
+  const before = lookup('/ss/app');
+  expect(before).toHaveLength(1);
+  fs.writeFileSync(path, fs.readFileBytesSync(path));
+  expect(lookup('/ss/app')[0]).not.toBe(before[0]);
+});
+
+function rollupProject() {
+  const fs = new MemoryFsSync();
+  const child = { name: 'rollup', version: '4.63.1' };
+  const config = JSON.stringify({
+    origin: 'https://registry.test',
+    base: 'https://proxy.test/npm',
+  });
+  fs.loadFixture({
+    '/app/node_modules/.package-lock.json': JSON.stringify({
+      packages: { 'node_modules/rollup': { version: child.version } },
+    }),
+  });
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    async () => undefined,
+    () => config,
+  );
+  return { fs, child, prepare };
+}
+
+it('preserves an outstanding child failure through another load and remembers the new failure in place', async () => {
+  const { child, prepare } = rollupProject();
+  let attempts = 0;
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const handler = childTwinHandler(prepare);
+  const route = { callerPid: 1 };
+  const request = { cwd: '/app', ...child };
+  let start!: () => void;
+  let release!: (response: Response) => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  const held = new Promise<Response>((resolve) => {
+    release = resolve;
+  });
+  vi.stubGlobal('fetch', async () => {
+    if (++attempts === 1) {
+      start();
+      return held;
+    }
+    return new Response(null, { status: 503 });
+  });
+  try {
+    const first = handler(request, route);
+    await started;
+    await vi.advanceTimersByTimeAsync(20_000);
+    const token = await first;
+    expect(typeof token).toBe('number');
+    release(new Response(null, { status: 404 }));
+    await vi.advanceTimersByTimeAsync(1);
+    expect(await handler(request, route)).toMatchObject({
+      results: [{ error: expect.stringContaining('503') }],
+    });
+    expect(await handler(token, route)).toMatchObject({
+      results: [{ error: expect.stringContaining('missing-twin') }],
+    });
+    await expect(handler(token, route)).rejects.toThrow('unknown twin preparation');
+    expect((await prepare('/app')).results[0]?.error).toContain('503');
+    expect(attempts).toBe(2);
+  } finally {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('stops a held preparation without shell diagnostics, preserving earlier writes and allowing retry', async () => {
+  const { fs, prepare } = rollupProject();
+  const controller = new AbortController();
+  let calls = 0;
+  let cancelled = false;
+  let stderr = '';
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    if (++calls === 1) {
+      init.signal?.addEventListener('abort', () => {
+        cancelled = true;
+      });
+      controller.abort();
+      await Promise.resolve();
+    }
+    return new Response(null, { status: 404 });
+  });
+  try {
+    setSyncMirror(fs);
+    const result = await runNoCoiProjectCommand(
+      { project: { root: '/app' }, cwd: '/app', command: 'echo ok > out && node -e 1', env: {} },
+      controller.signal,
+      {
+        fs,
+        flush: async () => 'memory',
+        effects: () => 'yes',
+        onOutput: (text, stream) => {
+          if (stream === 'stderr') stderr += text;
+        },
+        cancelTwins: prepare.cancel,
+        prepareTwins: async (cwd, entry) => invocationTwins(await prepare(cwd, entry)),
+      },
+    );
+    expect.soft(cancelled).toBe(true);
+    expect.soft(stderr).toBe('');
+    expect(result).toMatchObject({ status: 'cancelled', effects: { persistence: 'memory' } });
+    expect(new TextDecoder().decode(fs.readFileBytesSync('/app/out'))).toBe('ok\n');
+    await prepare('/app');
+    expect(calls).toBe(2);
+  } finally {
+    resetSyncMirror();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('an ordinary main still costs two main stats and one source read plus failed lock stats', async () => {
+  const fs = new ObservedFs();
+  const { stats, reads } = fs;
+  const file = '/ss/app/main.js';
+  fs.loadFixture({ [file]: 'module.exports=42' });
+  const prepare = createTwinPreparation(
+    linkView(fs),
+    fs,
+    async () => undefined,
+    () => undefined,
+  );
+  const loader = createModuleLoader(fs, {
+    cwd: '/ss',
+    twinSubstitution: invocationTwins(await prepare('/ss', file)),
+  });
+  expect(loader.resolver.resolve(file, { fromFile: file, esm: true }).id).toBe(file);
+  expect(stats.filter((path) => path === file)).toEqual([file, file]);
+  expect(stats.filter((path) => path.endsWith('/.package-lock.json'))).toHaveLength(3);
+  expect(reads).toEqual([file]);
+});
+
+it('parent exit aborts outstanding child delivery before flush and a fresh request can retry', async () => {
+  const { fs, child, prepare } = rollupProject();
+  let started!: (signal: AbortSignal) => void;
+  const held = new Promise<AbortSignal>((resolve) => {
+    started = resolve;
+  });
+  let calls = 0;
+  vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+    if (++calls > 1) return new Response(null, { status: 404 });
+    if (!init.signal) throw Error('no abort signal');
+    started(init.signal);
+    return new Promise<Response>(() => {});
+  });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'process');
+  try {
+    setSyncMirror(fs);
+    Object.defineProperty(globalThis, 'process', { configurable: true, value: riftyProcess });
+    const load = prepare('/app', undefined, child);
+    const signal = await held;
+    const result = await runNoCoiProjectCommand(
+      { project: { root: '/' }, cwd: '/', command: 'node -e 1', env: {} },
+      new AbortController().signal,
+      {
+        fs,
+        flush: async () => {
+          expect(signal.aborted).toBe(true);
+          return 'memory';
+        },
+        effects: () => 'no',
+        onOutput: () => {},
+        cancelTwins: prepare.cancel,
+        prepareTwins: async (cwd, entry) => invocationTwins(await prepare(cwd, entry)),
+      },
+    );
+    expect(result).toMatchObject({ status: 'exited', exitCode: 0 });
+    expect((await load).results[0]?.error).toMatch(/abort/i);
+    expect((await prepare('/app')).results[0]?.error).toContain('missing-twin');
+    expect(calls).toBe(2);
+  } finally {
+    await prepare.cancel();
+    if (original) Object.defineProperty(globalThis, 'process', original);
+    resetSyncMirror();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('one physical hidden lock retains its failure through linked and direct launch paths', async () => {
+  const { fs } = rollupProject();
+  fs.loadFixture({ '/app/main.js': '' });
+  fs.symlinkSync('/app', '/alias');
+  const config = JSON.stringify({
+    origin: 'https://registry.test',
+    base: 'https://proxy.test/npm',
+  });
+  const prepare = createTwinPreparation(
+    linkView(fs),
+    fs,
+    async () => undefined,
+    () => config,
+  );
+  let hits = 0;
+  vi.stubGlobal('fetch', async () => {
+    hits++;
+    return new Response(null, { status: 404 });
+  });
+  try {
+    await prepare('/alias', 'main.js');
+    await prepare('/alias');
+    await prepare('/app');
+    expect(hits).toBe(1);
+    const lock = '/app/node_modules/.package-lock.json';
+    fs.writeFileSync(lock, fs.readFileBytesSync(lock));
+    await prepare('/alias');
+    await prepare('/app');
+    expect(hits).toBe(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('owner deadlines survive installed guest timers without holding the parent loop', async () => {
+  const { fs, child } = rollupProject();
+  const config = JSON.stringify({
+    origin: 'https://registry.test',
+    base: 'https://proxy.test/npm',
+  });
+  let start!: () => void;
+  const started = new Promise<void>((resolve) => {
+    start = resolve;
+  });
+  vi.stubGlobal('fetch', async () => {
+    start();
+    return new Promise<Response>(() => {});
+  });
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const host = captureTwinHost();
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    async () => undefined,
+    () => config,
+    host,
+  );
+  const handler = childTwinHandler(prepare, host);
+  const saved = Object.getOwnPropertyDescriptors(globalThis);
+  const before = activeRefs();
+  try {
+    installTimerGlobals();
+    const route = { callerPid: 1 };
+    const load = handler({ cwd: '/app', ...child }, route);
+    await started;
+    expect(activeRefs()).toBe(before);
+    await vi.advanceTimersByTimeAsync(20_000);
+    const id = await load;
+    expect(typeof id).toBe('number');
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect(await handler(id, route)).toMatchObject({
+      results: [{ error: expect.stringContaining('30000ms') }],
+    });
+  } finally {
+    await prepare.cancel();
+    for (const key of [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'setImmediate',
+      'clearImmediate',
+    ])
+      Object.defineProperty(globalThis, key, saved[key]!);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
   }
 });

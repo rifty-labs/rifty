@@ -50,7 +50,12 @@ import { dirname, syncMirror } from '@riftydev/vfs';
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { declaredGapCause } from './declared-gap-cause.ts';
-import { createNoCoiInstallContext, createTwinPreparation } from './no-coi-install-context.ts';
+import {
+  captureTwinHost,
+  childTwinHandler,
+  createNoCoiInstallContext,
+  createTwinPreparation,
+} from './no-coi-install-context.ts';
 import { invocationTwins, openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import {
   type ToolchainRecoveryState,
@@ -70,42 +75,16 @@ installNoCoiChildFsOwner(
   },
   () => activeCommand?.allowedCommands,
 );
+const twinHost = captureTwinHost();
 let prepare: ReturnType<typeof createTwinPreparation>;
 async function prepareTwins(cwd: string, entry?: string) {
   return invocationTwins(await prepare(cwd, entry));
 }
 
-// Reply inside the SW's 30 s deadline. A repeat joins the owner's pending delivery.
-const schedule = globalThis.setTimeout.bind(globalThis);
-const unschedule = globalThis.clearTimeout.bind(globalThis);
-getKernelDispatcher().register('twin.prepare', async (request) => {
-  const { cwd, entry, name, version, resume } = request as {
-    cwd: string;
-    entry?: string;
-    name: string;
-    version: string;
-    resume: boolean;
-  };
-  if (
-    typeof cwd !== 'string' ||
-    (entry !== undefined && typeof entry !== 'string') ||
-    typeof name !== 'string' ||
-    typeof version !== 'string' ||
-    typeof resume !== 'boolean'
-  )
-    throw Error('invalid twin preparation request');
-  let timer: ReturnType<typeof schedule> | undefined;
-  try {
-    return await Promise.race([
-      prepare(cwd, entry, { name, version, resume }),
-      new Promise<null>((resolve) => {
-        timer = schedule(() => resolve(null), 20_000);
-      }),
-    ]);
-  } finally {
-    unschedule(timer);
-  }
-});
+getKernelDispatcher().register(
+  'twin.prepare',
+  childTwinHandler((...args) => prepare(...args), twinHost),
+);
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
   value: true,
@@ -141,6 +120,7 @@ setRuntimeWorkerFsComposition(() => {
     installContext.fs,
     () => installContext.fs.flush(),
     () => httpRegistry,
+    twinHost,
   );
 });
 
@@ -157,8 +137,9 @@ function post(message: ToolchainResult): void {
   self.postMessage({ type: 'toolchain-result', result: message });
 }
 
+const flushProject: typeof installContext.fs.flush = (options) => projectContext.fs.flush(options);
 async function flushMirror(): Promise<void> {
-  await checkedRuntimeFsFlush(() => installContext.fs.flush());
+  await checkedRuntimeFsFlush(flushProject);
 }
 
 function snapshotFiles(): ToolchainRecoveryTree {
@@ -188,7 +169,7 @@ async function installManifest(
       syncMirror().readFileBytesSync(`${input.cwd}/package.json`),
     ),
   };
-  const flush = () => installContext.fs.flush();
+  const flush = flushProject;
   // Policy precedes privileged claim writes; actual installer IO uses the same owner.
   const parts = input.cwd.split('/');
   const ancestors = parts.flatMap((part, index) =>
@@ -237,7 +218,7 @@ async function applySnapshot(
   const { applyNoCoiSnapshot } = await import('./no-coi-snapshot-application.ts');
   const bindings = await applyNoCoiSnapshot(input, {
     fs: installContext.applicationFs,
-    flush: (onProgress) => installContext.fs.flush({ onProgress }),
+    flush: (onProgress) => flushProject({ onProgress }),
     onProgress: (progress) =>
       self.postMessage({ type: 'progress', operation: 'snapshot', id, ...progress }),
   });
@@ -301,6 +282,7 @@ async function runInstalledBin(
   } finally {
     try {
       invocation?.end();
+      await prepare.cancel();
     } finally {
       const restored = restoreIdentity();
       // Only a lost ADR-0601 identity discards a failed run's live mirror.
@@ -418,7 +400,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       const fsResult = await handleWorkerFsRequest(request.input.request, {
         fs: projectFs(),
         invalidate: invalidateRuntimeWorkerModules,
-        flush: () => installContext.fs.flush(),
+        flush: flushProject,
       });
       return { fsResult };
     } finally {
@@ -456,10 +438,11 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         externalNpm: imageUrl !== undefined,
         retirement,
         prepareTwins,
+        cancelTwins: prepare.cancel,
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
         },
-        flush: () => checkedRuntimeFsFlush(() => installContext.fs.flush()),
+        flush: () => checkedRuntimeFsFlush(flushProject),
         effects: projectContext.effects,
         async install(args, context) {
           const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');

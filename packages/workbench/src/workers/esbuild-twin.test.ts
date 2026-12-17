@@ -31,7 +31,7 @@ it.each(['0.28.0', '0.28.2'])(
       async () => undefined,
       () => undefined,
     );
-    const ready = await prepare(packageRoot, bin, { name: 'esbuild', version, resume: false });
+    const ready = await prepare(packageRoot, bin, { name: 'esbuild', version });
     const loader = createModuleLoader(fs, {
       cwd: packageRoot,
       twinSubstitution: invocationTwins(ready),

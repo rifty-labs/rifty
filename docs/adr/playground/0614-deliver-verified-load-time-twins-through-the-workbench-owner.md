@@ -46,20 +46,25 @@ aborts downloads and joins those promises before project storage can change.
 
 The owner also runs guest code, so synchronous resolution cannot wait on
 that owner. Before each in-place Node invocation, including each side of a shell
-chain, inspect npm's hidden locks above the entry and cwd up to VFS root.
+chain, inspect npm's hidden locks above the resolved main and cwd up to VFS root.
 Read changed locks only. Alias names come from the lock record. No directory
 scan. A project may pay for an installed binding the program never loads.
 Delivery failures surface only on use. Resolution still checks the actual
 package, version and subpath. Only this launch's discoveries can redirect.
 
-Remember in-place failures on the parsed hint until a load reports the
-failure or the lock or registry changes. The first unrelated launch can
-still wait for a cold binding.
+The nearest physical lock holds one attempt per version across aliases. An in-place launch
+reuses it until a load consumes its error or the lock or registry changes.
+The first unrelated launch can still wait for a cold binding.
 
 Children ask over the SW bridge only on a matching load, for that version.
-The first ask attempts delivery even after a failure. At 20 s the owner
-replies pending, inside the bridge's 30 s limit. A repeat joins that attempt
-even when a failure settles between asks.
+A fresh ask replaces the attempt, including on failure. At 20 s the owner
+returns a continuation inside the bridge's 30 s limit. Kernel stdin binds
+to the physical caller. Here descendants share that caller, so each pending
+reply also needs its own ID. Resuming consumes the ID and rejoins the
+original promise even after another load. Closing the route drops the IDs.
+Command stop and parent exit abort and join outstanding delivery.
+Only delivery gates on private cache failures in the full ledger.
+The SDK captures fetch, timers and promise operations before installing guest globals.
 Both hosts allow 30 s without progress and npm's 5 min per HTTP request.
 The installer semaphore bounds parallel downloads across distinct versions.
 Each cached version gets a top-level directory with the reserved `/.rifty-twins+` prefix.

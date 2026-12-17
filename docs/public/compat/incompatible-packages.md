@@ -68,7 +68,8 @@ the lock or registry changes. Loading the binding reports the error and lets
 the next launch retry. See `backlog/distribution/nocoi-twin-delivery-and-w3`.
 The SDK reserves the `/.rifty-twins+` prefix
 for its read-only cache. Verified hits work offline with the same registry
-configuration. A package outside those locks fails by name and version.
+configuration. An ephemeral restart can lose a cache populated by a bin
+(`backlog/distribution/no-coi-bin-memory-restart`). A package outside those locks fails by name and version.
 Run `npm install` or start the program from the project directory.
 See `tests/no-coi/npm-twins.spec.ts`.
 

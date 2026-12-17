@@ -72,7 +72,9 @@ export function createTwinSubstitutionHook(
   vfs: FsSync,
   options: TwinSubstitutionOptions,
 ): TwinSubstitutionHook {
-  let rules: Map<string, TwinRedirectRule> | undefined;
+  let rules:
+    | Map<string, { rule: TwinRedirectRule; provider?: TwinSubstitutionOptions }>
+    | undefined;
   const roots = new Map<string, { root: string; realRoot: string }>();
 
   return {
@@ -85,17 +87,18 @@ export function createTwinSubstitutionHook(
       // The resolver already found the real file's scope, including links and npm aliases.
       if (!owner || typeof owner.pkg.name !== 'string') return;
       const packageName = owner.pkg.name;
-      rules ??= new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
+      rules ??= new Map(
+        options.catalogue.map((rule) => [rule.packageName, { rule, provider: options }]),
+      );
       const subpath = realPath.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
       const version = typeof owner.pkg.version === 'string' ? owner.pkg.version.trim() : '';
       if (options.accepts && !options.accepts(packageName, version, subpath, bytes)) return;
-      let rule = rules.get(packageName);
-      let provider = options;
+      let { rule, provider } = rules.get(packageName) ?? {};
+      const request = () =>
+        options.onMissingRule?.(packageName, version || 'unknown', subpath, bytes);
       if (!rule) {
-        const loaded = options.onMissingRule?.(packageName, version || 'unknown', subpath, bytes);
-        if (!loaded) return;
-        provider = loaded;
-        rule = loaded.catalogue.find((item) => item.packageName === packageName);
+        provider = request();
+        rule = provider?.catalogue.find((item) => item.packageName === packageName);
       }
       if (!rule || !Object.hasOwn(rule.redirects, subpath)) return;
       if (rule.installedSource !== undefined && utf8.decode(bytes) === rule.installedSource) return;
@@ -122,7 +125,9 @@ export function createTwinSubstitutionHook(
       let entry = inspect(roots.get(key)?.root);
       if (typeof entry === 'string') {
         roots.delete(key);
-        entry = inspect(provider.ensureTwin(twin, version));
+        // Cache the rule, never a version-specific provider. Retry failures and changed roots.
+        provider ??= request();
+        entry = inspect(provider?.ensureTwin(twin, version));
         if (typeof entry === 'string') {
           throw new NotImplementedError(
             `${feature}.${entry}`,
@@ -130,6 +135,7 @@ export function createTwinSubstitutionHook(
           );
         }
       }
+      if (!rules.has(packageName)) rules.set(packageName, { rule });
       roots.set(key, entry);
       const { target } = entry;
       options.onRedirect?.({

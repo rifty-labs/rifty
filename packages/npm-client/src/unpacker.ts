@@ -18,7 +18,7 @@
  * Anything else maps to `'other'` and is filtered out of the file map.
  */
 import { NotImplementedError } from '@riftydev/io';
-import { drainBodyBounded } from './bounded-fetch.ts';
+import { type FetchHost, drainBodyBounded } from './bounded-fetch.ts';
 
 interface TarEntry {
   name: string;
@@ -42,13 +42,14 @@ function npmFileMode(tarMode: number): number {
   return (tarMode | 0o666) & 0o777 & ~0o022;
 }
 
-async function gunzip(bytes: Uint8Array, maxBytes?: number): Promise<Uint8Array> {
+async function gunzip(bytes: Uint8Array, maxBytes?: number, host?: FetchHost): Promise<Uint8Array> {
+  const { Blob, Response, DecompressionStream } = host ?? globalThis;
   if (typeof DecompressionStream === 'function') {
     const stream = new Blob([bytes as unknown as BlobPart])
       .stream()
       .pipeThrough(new DecompressionStream('gzip'));
     if (maxBytes !== undefined)
-      return drainBodyBounded(new Response(stream), { maxBytes, label: 'expanded package' });
+      return drainBodyBounded(new Response(stream), { maxBytes, label: 'expanded package', host });
     const ab = await new Response(stream).arrayBuffer();
     return new Uint8Array(ab);
   }
@@ -184,8 +185,9 @@ export function syntheticTree(
 export async function extractPackageTarGz(
   tgz: Uint8Array,
   maxBytes?: number,
+  host?: FetchHost,
 ): Promise<PackageTree> {
-  const tar = await gunzip(tgz, maxBytes);
+  const tar = await gunzip(tgz, maxBytes, host);
   const out: Record<string, Uint8Array> = Object.create(null);
   const modes: Record<string, number> = Object.create(null);
   for (const e of parseTar(tar)) {

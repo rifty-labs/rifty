@@ -1,3 +1,4 @@
+export { resolveAsFileOrDir } from '../module-loader/resolver.ts';
 export {
   setRuntimeWorkerFsComposition,
   invalidateRuntimeWorkerModules,
