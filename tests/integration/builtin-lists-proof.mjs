@@ -60,10 +60,10 @@ process.exit(0);
 import { getKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
 import { installNodeProcessShim } from '@riftydev/runtime-js/install-process';
 const host = process;
-if (typeof getKernelPreEntryHook() !== 'function') throw new Error('no pre-entry hook');
 const { port1: ipc, port2 } = new MessageChannel();
 const [stdin, stdout, stderr] = [ipc, port2, port2];
 installNodeProcessShim({ pid: 1, ppid: 0, argv: [], env: {}, cwd: '/', stdio: { stdin, stdout, stderr, ipc } });
+if (typeof getKernelPreEntryHook() !== 'function') throw new Error('no pre-entry hook');
 host.stdout.write(JSON.stringify(listBuiltins()));
 host.exit(0);
 `,
