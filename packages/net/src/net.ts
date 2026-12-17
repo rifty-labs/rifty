@@ -31,6 +31,7 @@ import {
   peerEOF,
   responseTick,
   socketClosedBeforeConnectionError,
+  socketClosedError,
 } from './http/client-socket.ts';
 import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
 import { isLoopbackHost } from './http/loopback.ts';
@@ -112,6 +113,7 @@ export class HttpFramedSocket extends Duplex {
     if (!(this instanceof Socket)) throw error;
     // A transport failure arrives after connect returns. A client (e.g. socks)
     // may only then attach its error listener and release its timeout.
+    if (this.destroyed) this._undestroy();
     this.connecting = true;
     loopTask(() => this.destroy(error));
     return this;
@@ -132,6 +134,8 @@ export class HttpFramedSocket extends Duplex {
  */
 let socketDeprecationWarned = false;
 export class Socket extends HttpFramedSocket {
+  // Node stream core, used by net.js initSocketHandle on reconnect.
+  declare _undestroy: () => void;
   connecting = false;
 
   override _final(cb: () => void): void {
@@ -143,7 +147,7 @@ export class Socket extends HttpFramedSocket {
       this.once('close', () => cb(socketClosedBeforeConnectionError()));
       return;
     }
-    cb(Object.assign(new Error('Socket is closed'), { code: 'ERR_SOCKET_CLOSED' }));
+    cb(socketClosedError());
   }
 
   constructor(options?: { writable?: boolean }) {

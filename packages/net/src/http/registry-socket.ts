@@ -14,6 +14,8 @@ import {
   loopTask,
   peerEOF,
   responseTick,
+  socketClosedBeforeConnectionError,
+  socketClosedError,
   systemCause,
   timerDuration,
 } from './client-socket.ts';
@@ -130,6 +132,7 @@ export class RegistrySocket extends Duplex {
   #decoder = new RequestDecoder();
   #closing = false;
   #held = false;
+  #pendingTlsWrite?: () => void;
   #resume: (() => void) | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   timeout = 0;
@@ -147,21 +150,20 @@ export class RegistrySocket extends Duplex {
     // A pre-aborted signal can destroy synchronously. Install after private fields exist.
     if (signal) addAbortSignal(signal, this);
     this.ref();
-  }
-
-  // Readiness means that the virtual HTTP transport is bound. Fetch connects on the first request.
-  _construct(cb: (err?: Error) => void) {
+    // Virtual readiness. Fetch opens the network on dispatch.
     loopTask(() => {
-      if (!this.destroyed) {
-        this.connecting = false;
-        this.emit('connect');
-        this.emit('ready');
-        if (!this.destroyed && this instanceof SecureRegistrySocket) {
-          this.secureConnecting = false;
-          this.emit('secureConnect');
-        }
+      if (this.destroyed) return;
+      this.connecting = false;
+      this.emit('connect');
+      this.emit('ready');
+      if (!this.destroyed && this instanceof SecureRegistrySocket) {
+        this.secureConnecting = false;
+        this.emit('secureConnect');
       }
-      cb();
+      if (this.#pendingTlsWrite) {
+        responseTick(this.#pendingTlsWrite);
+        this.#pendingTlsWrite = undefined;
+      }
     });
   }
 
@@ -205,6 +207,31 @@ export class RegistrySocket extends Duplex {
   }
 
   override _write(chunk: Buffer, _encoding: string, cb: (error?: Error) => void) {
+    // net.js _writeGeneric: Writable queues subsequent writes behind this one.
+    // _construct would fail them all before the connection's close event.
+    if (this.connecting) {
+      const onConnect = () => {
+        this.off('close', onClose);
+        if (this.destroyed) cb(socketClosedError());
+        else this._write(chunk, _encoding, cb);
+      };
+      const onClose = () => {
+        this.off('connect', onConnect);
+        cb(socketClosedBeforeConnectionError());
+      };
+      this.once('connect', onConnect);
+      this.once('close', onClose);
+      return;
+    }
+    // A write accepted on TCP readiness still waits for TLS readiness.
+    if (this instanceof SecureRegistrySocket && this.secureConnecting) {
+      this.#pendingTlsWrite = () => {
+        if (this.destroyed)
+          cb(Object.assign(new Error('write ECANCELED'), { code: 'ECANCELED', syscall: 'write' }));
+        else this._write(chunk, _encoding, cb);
+      };
+      return;
+    }
     try {
       this.#activity();
       if (this.#exchange || this.#closing) unsupported('pipelining');
@@ -306,6 +333,10 @@ export class RegistrySocket extends Duplex {
   }
 
   override _final(cb: (err?: Error) => void) {
+    if (this.connecting) {
+      this.once('connect', () => this._final(cb));
+      return;
+    }
     if (this.#decoder.partial) {
       cb(new NotImplementedError('http.registry.socket.incomplete'));
       return;

@@ -240,3 +240,65 @@ it('Undici consumes a 205 before the next response on the same socket', async ()
   });
   expect(await run(client)).toEqual(expected);
 });
+
+it.each(['abort', 'destroy', 'end then destroy', 'connect', 'ready'])(
+  'pending writes cancelled at %s',
+  async (action) => {
+    async function run(connect: (signal: AbortSignal) => tls.TLSSocket) {
+      const controller = new AbortController();
+      const s = connect(controller.signal);
+      const out: unknown[] = [];
+      s.on('error', (e: NodeJS.ErrnoException) => out.push(e.code));
+      const close = new Promise<void>((resolve) =>
+        s.on('close', (failed) => {
+          out.push(['close', failed]);
+          resolve();
+        }),
+      );
+      const inListener = action === 'connect' || action === 'ready';
+      if (inListener) s.once(action, () => controller.abort());
+      const written = new Promise<void>((resolve) => {
+        const done = (e?: Error | null) => {
+          out.push((e as NodeJS.ErrnoException)?.code);
+          resolve();
+        };
+        if (action === 'end then destroy') s.end(get('/one'), done);
+        else s.write(get('/one'), done);
+      });
+      if (action === 'abort') controller.abort();
+      else if (!inListener) s.destroy();
+      await Promise.all([close, written]);
+      return out;
+    }
+    const expected = await run((signal) => tls.connect({ port, host: local, signal }));
+    const before = signals.length;
+    expect(await run((signal) => registry({ port: 443, host, signal }))).toEqual(expected);
+    expect(signals).toHaveLength(before);
+  },
+);
+
+it('a refused socket can reconnect after close and report the second refusal', async () => {
+  const listener = net.createServer();
+  await new Promise<void>((resolve) => listener.listen(0, local, resolve));
+  const address = listener.address();
+  if (!address || typeof address === 'string') throw Error('missing port');
+  await new Promise<void>((resolve) => listener.close(() => resolve()));
+  async function run(s: net.Socket) {
+    const events: unknown[] = [];
+    s.on('error', (e: NodeJS.ErrnoException & { feature?: string }) =>
+      events.push(
+        e.code === 'ECONNREFUSED' || e.feature === 'net.Socket.connect' ? 'refused' : e.code,
+      ),
+    );
+    for (let i = 0; i < 2; i++) {
+      const closed = new Promise<boolean>((resolve) => s.once('close', resolve));
+      s.connect(address.port, local);
+      events.push([s.connecting, s.destroyed]);
+      if (s.destroyed) break;
+      events.push(await closed);
+    }
+    return events;
+  }
+  const expected = await run(new net.Socket());
+  expect(await run(new Socket() as unknown as net.Socket)).toEqual(expected);
+});
