@@ -28,6 +28,7 @@ test('original npm installs Vite 7, builds TypeScript and serves the app in Work
       await gotoHarness(page);
       await bootOwner(page, {
         workspaceId: 'npm-vite',
+        publicProjectRoot: '/scratch',
         template: 'hidden-empty',
         registryOrigin: origin,
         persistence: 'ephemeral',
@@ -56,10 +57,12 @@ test('original npm installs Vite 7, builds TypeScript and serves the app in Work
           },
           { fixtureUrl: sealedWorkbenchFixtureUrl, files },
         );
-        await run('cd app && node /tmp/npm/bin/npm-cli.js install vite@7');
+        await run('cd /scratch/app && node /tmp/npm/bin/npm-cli.js install vite@7');
         expect(hits).toContain('/esbuild-wasm/-/esbuild-wasm-0.28.2.tgz');
-        expect(await run('cd app && node node_modules/.bin/esbuild --version')).toContain('0.28.2');
-        await run('cd app && node node_modules/.bin/vite build');
+        expect(await run('cd /scratch/app && node node_modules/.bin/esbuild --version')).toContain(
+          '0.28.2',
+        );
+        await run('cd /scratch/app && node node_modules/.bin/vite build');
         const built = await page.evaluate(
           async ({ fixtureUrl, outputs }) => {
             const f = await import(/* @vite-ignore */ fixtureUrl);
@@ -91,7 +94,7 @@ test('original npm installs Vite 7, builds TypeScript and serves the app in Work
             }),
           );
           const run = terminal.run(
-            'cd app && node node_modules/.bin/vite --host 127.0.0.1 --port 5174 --strictPort',
+            'cd /scratch/app && node node_modules/.bin/vite --host 127.0.0.1 --port 5174 --strictPort',
           );
           const url = await Promise.race([
             ready,
