@@ -387,7 +387,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 184 → 186 (ADR-0599): workers/project-revision-reach.ts (Files frame reach, helpers moved out
     // of the ratcheted workbench-project-vfs.ts), workers/scm-revision-reach.ts.
     // 186 → 187 (PR #842): workers/owner-page-ipc.ts, shared by kernel and owner bootstrap.
-    expect(packageProductionFiles).toHaveLength(187);
+    // 187 → 188 (ADR-0612): workers/npm-image.ts, loaded by the opted-in no-COI owner.
+    expect(packageProductionFiles).toHaveLength(188);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

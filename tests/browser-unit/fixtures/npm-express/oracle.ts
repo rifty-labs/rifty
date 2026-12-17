@@ -21,7 +21,7 @@ export async function withRegistry(
   ) => Promise<void>,
 ) {
   assert.equal(process.version, 'v24.16.0');
-  const npm = 'tools/node-parity-runner/fixtures/npm/npm-11.21.3.tgz';
+  const npm = 'tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz';
   assert.equal(
     createHash('sha512').update(readFileSync(npm)).digest('base64'),
     '5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg==',

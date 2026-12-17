@@ -90,6 +90,7 @@ function networkBody(
   source: ReadableStream<Uint8Array<ArrayBuffer>>,
   signal: AbortSignal,
   release: () => void,
+  processEnd?: AbortSignal,
 ): ReadableStream<Uint8Array> {
   const reader = source.getReader();
   let abort: () => void;
@@ -117,12 +118,14 @@ function networkBody(
       async pull(controller) {
         try {
           const { done, value } = await reader.read();
+          if (processEnd?.aborted) return;
           if (done) {
             controller.close();
             controller.byobRequest?.respond(0);
             release();
           } else controller.enqueue(value);
         } catch (error) {
+          if (processEnd?.aborted) return;
           // A failed body has no buffered bytes left to abort. Drop the listener's Request.
           signal.removeEventListener('abort', abort);
           controller.error(error);
@@ -239,10 +242,12 @@ function responseFromHost(
   classes: FetchClasses,
   release: () => void,
   type: 'basic' | 'cors' = 'basic',
+  processEnd?: AbortSignal,
 ): Response {
   if (response.type === 'opaque' || response.type === 'opaqueredirect')
     throw new NotImplementedError('fetch.opaqueResponse');
-  const stream = response.body === null ? null : networkBody(response.body, signal, release);
+  const stream =
+    response.body === null ? null : networkBody(response.body, signal, release, processEnd);
   if (stream === null) release();
   return classes.fromInnerResponse(
     classes.makeResponse({
@@ -257,6 +262,18 @@ function responseFromHost(
   );
 }
 
+// A reused realm must end outstanding node:http requests with their process.
+// The host transport is aborted without delivering a later error to a dead guest.
+let processEnd: AbortSignal | undefined;
+export function openCommandHttp(): () => void {
+  const controller = new AbortController();
+  processEnd = controller.signal;
+  return () => {
+    processEnd = undefined;
+    controller.abort();
+  };
+}
+
 /**
  * Preserve ADR-0181's native streaming HTTP transport, sharing only the body/ref
  * owner. Keeps the host's `'cors'` type: `node:http` reads it to know CORS may
@@ -269,18 +286,58 @@ export function createNodeNetworkFetch(
   const transport: NodeNetworkFetch = (url, init, lifetime) =>
     holdNetwork(
       async (release) => {
-        const response = await nativeFetch(url, init);
-        return responseFromHost(
-          response,
-          new URL(url),
-          init.signal ?? new AbortController().signal,
-          classes,
-          release,
-          response.type === 'cors' ? 'cors' : 'basic',
-        );
+        // RegistrySocket owns both the loop ref and the exchange abort controller.
+        const end = lifetime ? undefined : processEnd;
+        const receive = (response: Response, finish: () => void) =>
+          responseFromHost(
+            response,
+            new URL(url),
+            init.signal ?? new AbortController().signal,
+            classes,
+            finish,
+            response.type === 'cors' ? 'cors' : 'basic',
+            end,
+          );
+        if (!end) return receive(await nativeFetch(url, init), release);
+        const controller = new AbortController();
+        const abort = () => controller.abort(init.signal?.reason);
+        const close = () => {
+          done();
+          controller.abort();
+        };
+        const done = () => {
+          end.removeEventListener('abort', close);
+          init.signal?.removeEventListener('abort', abort);
+          release();
+        };
+        const response = await new Promise<Response>((resolve, reject) => {
+          end.addEventListener('abort', close, { once: true });
+          init.signal?.addEventListener('abort', abort, { once: true });
+          if (init.signal?.aborted) abort();
+          nativeFetch(url, { ...init, signal: controller.signal }).then(
+            (value) => {
+              if (!end.aborted) resolve(value);
+            },
+            (error) => {
+              if (!end.aborted) {
+                done();
+                reject(error);
+              }
+            },
+          );
+        });
+        return receive(response, done);
       },
       undefined,
       lifetime,
     );
-  return Object.assign(transport, { loop: { ref, unref } });
+  return Object.assign(transport, {
+    loop: {
+      ref,
+      unref,
+      get processEnd() {
+        return processEnd;
+      },
+    },
+  });
 }

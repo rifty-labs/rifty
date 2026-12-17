@@ -7,6 +7,7 @@ import { NODE_NETWORK_FETCH, connectHttpTls } from '../../packages/io/src/index.
 import { installHttpRegistry } from '../../packages/net/src/index.ts';
 import '../../packages/net/src/register-builtins.ts';
 import { createNodeNetworkTransport } from '../../packages/runtime-js/src/builtins/fetch/install.ts';
+import { openCommandHttp } from '../../packages/runtime-js/src/builtins/fetch/network.ts';
 import { activeRefs } from '../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
 
 const host = 'registry.test';
@@ -14,6 +15,7 @@ const local = '127.0.0.1';
 let port: number;
 const signals: AbortSignal[] = [];
 const server = createServer((req, res) => {
+  if (req.url === '/held') return;
   if (req.url === '/reset-content') return res.writeHead(205).end();
   if (req.url === '/zero') return res.writeHead(200, { 'content-length': '00' }).end();
   if (req.url === '/large') return res.end(Buffer.alloc(256 * 1024, 65));
@@ -157,6 +159,41 @@ it('keep-alive holds one loop reference and cancels only the active exchange', a
   expect(signals[before]?.aborted).toBe(false);
   expect(actual).toEqual(expected);
   expect(new Set(signals.slice(before)).size).toBe(2);
+});
+
+it('process exit releases idle and in-flight sockets without callbacks into a later command', async () => {
+  const baseline = activeRefs();
+  const end = openCommandHttp();
+  const idle = registry(443, host);
+  const held = registry(443, host);
+  try {
+    const events: string[] = [];
+    for (const socket of [idle, held])
+      for (const name of ['data', 'end', 'error', 'close'])
+        socket.on(name, () => events.push(name));
+    const started = new Promise<void>((resolve) => server.once('request', () => resolve()));
+    held.write(get('/held'));
+    await started;
+    const signal = signals.at(-1);
+    expect(activeRefs()).toBe(baseline + 2);
+    idle.unref();
+    expect(activeRefs()).toBe(baseline + 1);
+    end();
+    expect(activeRefs()).toBe(baseline);
+    expect(signal?.aborted).toBe(true);
+    expect(held.destroyed && idle.destroyed).toBe(true);
+    const next = openCommandHttp();
+    try {
+      expect(await pair(registry(443, host), '/one', host)).toEqual([2, true]);
+      expect(events).toEqual([]);
+    } finally {
+      next();
+    }
+  } finally {
+    end();
+    idle.destroy();
+    held.destroy();
+  }
 });
 
 it('a paused reader can resume a large response under backpressure', async () => {

@@ -630,12 +630,14 @@ describe('owner-child-node-executor', () => {
     expect(ctx.stdout.write).not.toHaveBeenCalled();
   });
 
-  it('a pre-aborted signal still resolves + removes (exit listener registered before abort)', async () => {
+  it('an abort during spawn still resolves + removes (exit listener registered before kill)', async () => {
     const fake = fakeHandle();
     const onExit = vi.fn();
     const ac = new AbortController();
-    ac.abort();
-    const spawn = vi.fn(() => fake.h);
+    const spawn = vi.fn(() => {
+      ac.abort();
+      return fake.h;
+    });
     const exec = createOwnerChildNodeExecutor(
       'URL',
       NODE_WORKER_RUNTIME_ENV,

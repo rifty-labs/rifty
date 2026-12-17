@@ -6,6 +6,7 @@ import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { buildSupportAssets, supportAssets } from './build-support-assets.mjs';
+import { buildNpmImage, npmAsset, npmSource } from './npm-image.mjs';
 import { LINK, metafileInputs, recordBundleInputs } from './third-party-notices.mjs';
 import { hostBuiltinAliases } from './workbench-asset-builtins.mjs';
 
@@ -169,10 +170,12 @@ async function buildPublishedWorkbenchAssets() {
     await copyFile(from, resolve(outdir, name));
   }
   await buildSupportAssets(outdir);
+  await writeFile(resolve(outdir, npmAsset), buildNpmImage());
   // Bundler inputs per emitted file, for dist/THIRD_PARTY_NOTICES.md (build:libs).
   recordBundleInputs(
     workbench,
     {
+      [resolve(outdir, npmAsset)]: [npmSource],
       ...metafileInputs(workerResult.metafile, root),
       ...metafileInputs(swResult.metafile, root),
       ...Object.fromEntries(
