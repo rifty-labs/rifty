@@ -18,6 +18,7 @@ describe('ModuleLoader public surface', () => {
     expect(Object.keys(publicLoader).sort()).toEqual([
       'ModuleLoadError',
       'createModuleLoader',
+      'createTwinSubstitutionHook',
       'preloadTsconfigPaths',
     ]);
     expect(Object.keys(nodeEntryBuiltin).sort()).toEqual([

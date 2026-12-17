@@ -1,0 +1,1 @@
+- Dev servers pre-bundle `semver/functions/satisfies.js` by name: the module loader no longer imports it, so Vite's scan does not find it.
