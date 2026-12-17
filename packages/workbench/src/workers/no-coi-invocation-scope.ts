@@ -7,7 +7,8 @@ import {
   clearTimersSince,
 } from '@riftydev/runtime-js/internal';
 import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
-import { matchesBrowserTwin, needsBrowserTwin } from '@riftydev/shadow-registry/runtime';
+import { needsBrowserTwin } from '@riftydev/shadow-registry/runtime';
+import { browserTwinHooks } from './browser-twin-hooks.ts';
 
 /**
  * One Node process run in place in the reused no-COI realm (project command,
@@ -64,7 +65,7 @@ export function invocationTwins(
     typeof source === 'function' ? { catalogue: [], results: [] } : source;
   return {
     catalogue,
-    matches: matchesBrowserTwin,
+    ...browserTwinHooks,
     onMissingRule(name, version, subpath, bytes) {
       if (!needsBrowserTwin(name, subpath, bytes)) return;
       if (typeof source === 'function') {

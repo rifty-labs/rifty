@@ -25,6 +25,9 @@ export interface TwinRedirectEvent {
 }
 
 export interface TwinSubstitutionOptions {
+  /** Only a resolved CommonJS main, never imports, preloads or require.resolve. */
+  readonly mainSource?: (fs: FsSync, id: string, dir: string | null) => string | undefined;
+  readonly accepts?: (name: string, version: string, subpath: string, bytes: Uint8Array) => boolean;
   /** Synchronous prefilter before type-marker traversal or lazy catalogue access. */
   readonly matches?: (path: string, name: string | undefined) => boolean;
   /** A child can obtain the provider synchronously on first use. */
@@ -85,6 +88,7 @@ export function createTwinSubstitutionHook(
       rules ??= new Map(options.catalogue.map((rule) => [rule.packageName, rule]));
       const subpath = realPath.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
       const version = typeof owner.pkg.version === 'string' ? owner.pkg.version.trim() : '';
+      if (options.accepts && !options.accepts(packageName, version, subpath, bytes)) return;
       let rule = rules.get(packageName);
       let provider = options;
       if (!rule) {

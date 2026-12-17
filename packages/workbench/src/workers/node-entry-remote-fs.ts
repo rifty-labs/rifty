@@ -6,8 +6,8 @@ import {
   installRemoteSyncFs,
 } from '@riftydev/runtime-js';
 import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
-import { matchesBrowserTwin } from '@riftydev/shadow-registry/runtime';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
+import { browserTwinHooks } from './browser-twin-hooks.ts';
 import { createGuestLayout } from './guest-layout.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 
@@ -25,7 +25,14 @@ export function installNodeEntryRemoteFs(
   return relay;
 }
 
-export function nodeEntryTwins(call: SyncCall): TwinSubstitutionOptions | undefined {
+function twinRoot(name: string, version: string) {
+  return `/.rifty/twins/${name.replace('/', '+')}@${version}/node_modules/${name}`;
+}
+
+export function nodeEntryTwins(
+  call: SyncCall,
+  entry?: string,
+): TwinSubstitutionOptions | undefined {
   const view = syncStore();
   if (!(view instanceof ProjectTerminalFsSync)) return;
   let rules: TwinSubstitutionOptions['catalogue'] | undefined;
@@ -39,7 +46,7 @@ export function nodeEntryTwins(call: SyncCall): TwinSubstitutionOptions | undefi
     try {
       const owner = call('twin.ensure', { name, version });
       if (typeof owner !== 'string') throw Error('missing-twin');
-      const guest = `/.rifty/twins/${name.replace('/', '+')}@${version}/node_modules/${name}`;
+      const guest = twinRoot(name, version);
       view.mountTwin(guest, owner);
       return guest;
     } catch (error) {
@@ -49,8 +56,23 @@ export function nodeEntryTwins(call: SyncCall): TwinSubstitutionOptions | undefi
       );
     }
   };
+  // A twin can start its own CLI by absolute path. A nested Worker has a fresh guest view.
+  const version = entry?.match(/^\/\.rifty\/twins\/[^/]+@(\d+\.\d+\.\d+)\/node_modules\//)?.[1];
+  if (version) {
+    for (const rule of catalogue()) {
+      const name = rule.twin.packageName;
+      if (
+        Object.values(rule.redirects).some(
+          (path) => path.startsWith('bin/') && entry === `${twinRoot(name, version)}/${path}`,
+        )
+      ) {
+        ensureTwin(name, version);
+        break;
+      }
+    }
+  }
   return {
-    matches: matchesBrowserTwin,
+    ...browserTwinHooks,
     get catalogue() {
       return catalogue();
     },

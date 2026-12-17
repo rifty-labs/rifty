@@ -1,0 +1,1 @@
+- Allow a twin provider to recognize the CommonJS main separately from imports and to preserve edited launchers.

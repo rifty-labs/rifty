@@ -65,3 +65,21 @@ The installer semaphore bounds parallel downloads across distinct versions.
 Each cached version gets a top-level directory with the reserved `/.rifty-twins+` prefix.
 Guest writes pass through the permanent project policy, including links.
 Recovery images include the cache. Reopening rechecks the digests.
+
+## Original npm’s esbuild lifecycle
+
+npm runs the package’s postinstall before publishing its hidden lock. The
+upstream script has no `rifty wasm32 LE` platform. Keep that identity and
+npm’s dependency selection. Both hosts admit a separate CommonJS main
+program only for the published esbuild installer bytes and manifest.
+Imports, edited installers and an explicit `ESBUILD_BINARY_PATH` bypass it.
+
+The program starts `node <package>/bin/esbuild --version` in a child, the
+same launcher npm links. Resolution verifies the launcher and delivers
+`esbuild-wasm` of the exact package version. Require exit zero and exact
+trimmed output. The SDK can read the manifest above this launcher as a
+discovery hint before the hidden lock exists. Keep that hint in the same
+cache as the lock hints so repeated bridge requests join the same download.
+A missing version, integrity failure or wrong CLI output fails installation.
+No hardlink, platform binary, wrapper edit or lock entry for the twin.
+Remove the adaptation when the upstream installer supports this platform.

@@ -1,0 +1,1 @@
+- Admit exact-version esbuild browser twins and recognize upstream postinstall scripts by digest.

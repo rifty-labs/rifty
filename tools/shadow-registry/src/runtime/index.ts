@@ -1,3 +1,4 @@
+export { esbuildInstallMain, esbuildLauncher } from '../twins/esbuild-install.ts';
 export {
   type PackageRuntimeBinding,
   activatePackageRuntimeAdapters,

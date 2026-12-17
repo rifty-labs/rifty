@@ -460,7 +460,11 @@ function createModuleLoaderCore(
       module.exports = requireEsm(resolved, { ...deps }) as Record<string, unknown>;
       return;
     }
-    module._compile(resolved.source, filename);
+    const source =
+      module === mainModule
+        ? opts.twinSubstitution?.mainSource?.(vfs, filename, resolved.packageRoot)
+        : undefined;
+    module._compile(source ?? resolved.source, filename);
   };
   cjsExtensions['.js'] = defaultJsExtension;
   cjsExtensions['.json'] = (module, filename) => {

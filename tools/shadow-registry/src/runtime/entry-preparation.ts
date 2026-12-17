@@ -73,6 +73,7 @@ export async function preparePackageEntryRuntime(
 // Only the trigger paths ship in Node Workers. The owner supplies rules on first use.
 // A type-only manifest may defer the name check to the parent package scope.
 const triggers = new Map([
+  ['esbuild', ['lib/main.js', 'bin/esbuild']],
   ['rollup', ['dist/native.js']],
   ['lightningcss', ['node/index.js', 'node/index.mjs']],
 ]);

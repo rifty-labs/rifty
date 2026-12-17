@@ -51,8 +51,15 @@ interface Trigger {
   failure?: PreparedTwins['results'][number];
 }
 
-function parseTriggers(bytes: Uint8Array): Trigger[] {
-  const packages = JSON.parse(new TextDecoder().decode(bytes))?.packages;
+function parseTriggers(bytes: Uint8Array, launcher: boolean): Trigger[] {
+  const manifest = JSON.parse(new TextDecoder().decode(bytes));
+  if (launcher)
+    return manifest?.name === 'esbuild' &&
+      manifest.scripts?.postinstall === 'node install.js' &&
+      typeof manifest.version === 'string'
+      ? [{ name: manifest.name, version: manifest.version }]
+      : [];
+  const packages = manifest?.packages;
   const found: Trigger[] = [];
   if (!packages || typeof packages !== 'object') return found;
   for (const [path, item] of Object.entries(packages)) {
@@ -90,7 +97,7 @@ export function createTwinLookup(fs: FsSync) {
         const bytes = fs.readFileBytesSync(path);
         let triggers: Trigger[] = [];
         try {
-          triggers = parseTriggers(bytes);
+          triggers = parseTriggers(bytes, path.endsWith('/package.json'));
         } catch {
           /* Malformed lock. Report at use. */
         }
@@ -119,7 +126,15 @@ export function createTwinLookup(fs: FsSync) {
         dir = dirname(dir);
       }
     }
-    if (entry) walk(dirname(normalizePath(isAbsolute(entry) ? entry : joinPath(cwd, entry))));
+    if (entry) {
+      const path = normalizePath(isAbsolute(entry) ? entry : joinPath(cwd, entry));
+      walk(dirname(path));
+      // npm's postinstall starts this launcher before writing the hidden lock.
+      if (path.endsWith('/bin/esbuild')) {
+        for (const item of read(joinPath(dirname(dirname(path)), 'package.json')))
+          found.set(`${item.name}@${item.version}`, item);
+      }
+    }
     walk(normalizePath(cwd));
     return [...found.values()];
   };

@@ -70,8 +70,18 @@ The SDK reserves the `/.rifty-twins+` prefix
 for its read-only cache. Verified hits work offline with the same registry
 configuration. A package outside those locks fails by name and version.
 Run `npm install` or start the program from the project directory.
-See `tests/no-coi/npm-twins.spec.ts`. Neither path runs esbuild's lifecycle
-through a twin.
+See `tests/no-coi/npm-twins.spec.ts`.
+
+⚠️ Original npm in both browser hosts uses a rifty adaptation for esbuild
+`>=0.21.5 <0.29.0` (ADR-0614). A recognized upstream `install.js` run as
+main starts the package CLI in a child and checks its actual version.
+The SDK also checks the launcher's manifest before npm writes its hidden
+lock. The CLI and `lib/main.js` load matching `esbuild-wasm` bytes.
+Imports of the installer, edited installers and an explicit
+`ESBUILD_BINARY_PATH` retain upstream behavior. An unrecognized installer
+can still refuse `rifty wasm32 LE`. The original tree and public lock stay
+free of the twin. Run `npm ci` on the destination machine to restore its
+own native binaries.
 
 For standalone loaders the caller opts into `@riftydev/shadow-registry/twins` and supplies
 `ensureTwin(name, version)` with preinstalled VFS roots. Separate loaders,

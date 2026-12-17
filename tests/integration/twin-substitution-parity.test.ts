@@ -15,6 +15,7 @@ import {
   resetSyncMirror,
   setSyncMirror,
 } from '../../packages/vfs/src/internal/index.ts';
+import { createTwinLookup } from '../../packages/workbench/src/workers/no-coi-install-context.ts';
 import { internalsShims } from '../../tools/shadow-registry/src/index.ts';
 import { builtinShadowSubstitutionCatalog } from '../../tools/shadow-registry/src/internal/index.ts';
 import { BROWSER_TWINS, TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
@@ -1040,6 +1041,90 @@ describe('real kernel worker twin entry points', () => {
     host = await twinHost();
   }, 30000);
   afterAll(() => host?.close());
+
+  it('preserves the SDK client’s installed CLI companion without a cold request', async () => {
+    const vfs = new MemoryFsSync();
+    const root = '/project/node_modules/esbuild';
+    const recipe = builtinShadowSubstitutionCatalog.recipes.find(
+      ({ id }) => id === 'rifty.shadow-substitution.esbuild.v2',
+    );
+    if (!recipe) throw Error('missing esbuild recipe');
+    for (const { path, content } of recipe.materialization.files)
+      writeText(vfs, `${root}/${path}`, content);
+    const bin = `${root}/bin/esbuild`;
+    expect(createTwinLookup(vfs)('/project', bin)).toEqual([]);
+    const result = await host.run(vfs, bin, false, ['--version']);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Not implemented: esbuild.cli');
+  }, 50000);
+
+  it('leaves a required installer and ESBUILD_BINARY_PATH to upstream', async () => {
+    const vfs = new MemoryFsSync();
+    const root = '/project/node_modules/esbuild';
+    mountTarball(vfs, 'esbuild@0.28.2', root);
+    createTwinEnsurer(vfs, [['esbuild-wasm', '0.28.2', 'esbuild-wasm@0.28.2']]);
+    writeText(vfs, '/project/require.cjs', "require('./node_modules/esbuild/install.js')");
+    for (const run of [
+      () => host.run(vfs, '/project/require.cjs'),
+      () => host.run(vfs, `${root}/install.js`, false, [], { ESBUILD_BINARY_PATH: '/not-found' }),
+    ]) {
+      const result = await run();
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('Unsupported platform: rifty wasm32 LE');
+    }
+  }, 50000);
+
+  it.each(['0.28.0', '0.28.2'] as const)(
+    'esbuild postinstall runs the exact CLI for %s and leaves upstream bytes alone',
+    async (version) => {
+      const vfs = new MemoryFsSync();
+      const root = '/project/node_modules/esbuild';
+      mountTarball(vfs, `esbuild@${version}`, root);
+      createTwinEnsurer(vfs, [['esbuild-wasm', version, `esbuild-wasm@${version}`]]);
+      vfs.mkdirSync('/project/node_modules/.bin', { recursive: true });
+      vfs.symlinkSync('../esbuild/bin/esbuild', '/project/node_modules/.bin/esbuild');
+      const tree = () =>
+        ['install.js', 'lib/main.js', 'bin/esbuild', 'package.json'].map((path) =>
+          sha256(vfs.readFileBytesSync(`${root}/${path}`)),
+        );
+      const before = tree();
+      expect(await host.run(vfs, `${root}/install.js`)).toEqual({
+        code: 0,
+        stdout: '',
+        stderr: '',
+      });
+      expect(tree()).toEqual(before);
+      expect(
+        await host.run(vfs, '/project/node_modules/.bin/esbuild', true, ['--version']),
+      ).toEqual({ code: 0, stdout: version, stderr: `[redirect] esbuild@${version}` });
+    },
+    50000,
+  );
+
+  it('esbuild postinstall reports a missing twin and a mismatched real Wasm program', async () => {
+    const vfs = new MemoryFsSync();
+    const root = '/project/node_modules/esbuild';
+    mountTarball(vfs, 'esbuild@0.28.2', root);
+    const check = () => host.run(vfs, `${root}/install.js`);
+    const missing = await check();
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain('esbuild@0.28.2.missing-twin');
+    const twin = createTwinEnsurer(vfs, [['esbuild-wasm', '0.28.2', 'esbuild-wasm@0.28.2']])(
+      'esbuild-wasm',
+      '0.28.2',
+    );
+    vfs.writeFileSync(
+      `${twin}/esbuild.wasm`,
+      readTarballEntries('esbuild-wasm@0.28.0').get('esbuild.wasm')!,
+    );
+    const mismatch = await check();
+    expect(mismatch.code).toBe(1);
+    expect(mismatch.stderr).toContain(
+      'esbuild@0.28.2: expected esbuild-wasm@0.28.2 --version, got "0.28.0"',
+    );
+    writeText(vfs, `${root}/install.js`, 'console.log("user edit")');
+    expect(await check()).toEqual({ code: 0, stdout: 'user edit', stderr: '' });
+  }, 50000);
   for (const layout of ['npm', 'pnpm'] as const) {
     it(`runs the async esbuild API in CJS and ESM on ${layout}`, async () => {
       const vfs = new MemoryFsSync();
