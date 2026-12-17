@@ -6,8 +6,7 @@
 // (`packages/runtime-js/src/builtins/deep-equal/bindings.ts`). Printed by the pinned esbuild with
 // `keepNames` and no minify, as events.
 import { fileURLToPath } from 'node:url';
-import { transform } from 'esbuild';
-import { buildModuleSet, loaderSource } from './node-module-set.mjs';
+import { buildModuleSet, printNamedLoader } from './node-module-set.mjs';
 import {
   NODE,
   cliMode,
@@ -70,31 +69,9 @@ export async function buildNodeComparisons(vendor = VENDOR, pins = PINS) {
     expected: EXPECTED,
   });
   const license = await vendored('LICENSE');
-  const printed = await transform(loaderSource('node-comparisons', 'createNodeComparisons', set), {
-    format: 'esm',
-    target: 'es2022',
-    keepNames: true,
-    legalComments: 'none',
-  });
-  // As events: esbuild's `keepNames` helper gets a null-prototype descriptor; any other helper is drift.
-  const helpers = printed.code.match(/^var __\w+ = .*$/gm) ?? [];
-  const HELPERS = [
-    'var __defProp = Object.defineProperty;',
-    'var __name = (target, value) => __defProp(target, "name", { value, configurable: true });',
-  ];
-  if (JSON.stringify(helpers) !== JSON.stringify(HELPERS))
-    throw new Error(`node-comparisons anchor drift: esbuild helpers ${JSON.stringify(helpers)}`);
-  printed.code = printed.code.replace(
-    HELPERS[1],
-    'var __name = (target, value) => __defProp(target, "name", { __proto__: null, value, configurable: true });',
-  );
-  // The loader's own `__name`: the one top-level side effect (trap io-treeshake-side-effect).
-  const own = '__name(createNodeComparisons, "createNodeComparisons");\n';
-  if (printed.code.split(own).length !== 2)
-    throw new Error('node-comparisons anchor drift: loader __name');
   return {
     ...set,
-    src: printed.code.replace(own, ''),
+    src: await printNamedLoader('node-comparisons', 'createNodeComparisons', set),
     sha: digest(),
     sources,
     license: `${nodeLicensePart(license).trimEnd()}\n`,

@@ -1,3 +1,4 @@
+export { bindPerformanceEvents } from '../builtins/perf_hooks.ts';
 export {
   setRuntimeWorkerFsComposition,
   invalidateRuntimeWorkerModules,

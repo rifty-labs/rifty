@@ -497,19 +497,6 @@ const performance: Record<string, unknown> = {
   timeOrigin: bridge.timeOrigin,
   toJSON: () => ({ timeOrigin: bridge.timeOrigin }),
 };
-for (const member of [
-  'mark',
-  'measure',
-  'getEntries',
-  'getEntriesByName',
-  'getEntriesByType',
-  'clearMarks',
-  'clearMeasures',
-  'eventLoopUtilization',
-  'timerify',
-]) {
-  performance[member] = loud(`performance.${member}`);
-}
 define('performance', performance);
 
 const INTEGER_VIEWS = [
@@ -592,13 +579,6 @@ export const CEILING_GLOBALS = [
   'Crypto',
   'CryptoKey',
   'SubtleCrypto',
-  'Performance',
-  'PerformanceEntry',
-  'PerformanceMark',
-  'PerformanceMeasure',
-  'PerformanceObserver',
-  'PerformanceObserverEntryList',
-  'PerformanceResourceTiming',
 ] as const;
 
 /** A promise-returning ceiling: rejects with the gap, as Node's async APIs reject. */
@@ -620,10 +600,6 @@ export function installCeilingGlobals(): void {
   // Not a ceiling (Node's shape, guest values); installed here so the runtime's
   // load-time detection still sees no `navigator`, as before.
   installNavigator();
-  Object.defineProperty(performance, 'nodeTiming', {
-    get: loud('performance.nodeTiming'),
-    configurable: true,
-  });
   // Node's own methods (enumerable, no `prototype`), rejecting as Node's do on a bad source.
   const streaming = {
     compileStreaming(_source: unknown): Promise<never> {
