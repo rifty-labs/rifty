@@ -1,5 +1,7 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { Parser } from 'acorn';
+import { describe, expect, it, vi } from 'vitest';
+import { detectJavaScriptKind } from './resolver-profile.ts';
 import { createResolver } from './resolver.ts';
 
 function setup(files: Readonly<Record<string, string>>): ReturnType<typeof createResolver> {
@@ -220,5 +222,161 @@ describe('Node 24 ambiguous .js syntax detection', () => {
     expect(resolver.resolve('./wrapper-collision.js', opts).kind).toBe('esm');
     expect(resolver.resolve('./invalid.js', opts).kind).toBe('cjs');
     expect(resolver.resolve('./shebang.js', opts).kind).toBe('esm');
+  });
+
+  it('classifies CommonJS with zero acorn parses and ESM/invalid files with one acorn parse', () => {
+    const resolver = setup({
+      '/app/cjs.js': 'module.exports = function add(a, b) { return a + b; };\n',
+      '/app/top-return.js': 'return 1;\n',
+      '/app/new-target.js': 'const t = new.target;\n',
+      '/app/html-comment.js': '--> legacy\nconst x = 1;\n',
+      '/app/dynamic-import.js': 'const p = import("./cjs.js");\n',
+      '/app/hashbang-cjs.js': '#!/usr/bin/env node\nmodule.exports = 1;\n',
+      '/app/esm.js': 'export const value = 1;\n',
+      '/app/redeclare-require.js': 'const require = 1;\n',
+      '/app/syntax-error.js': 'const = ;\n',
+    });
+    const opts = { fromFile: '/app/entry.cjs', esm: false } as const;
+    const parseSpy = vi.spyOn(Parser.prototype, 'parse');
+    try {
+      expect(resolver.resolve('./cjs.js', opts).kind).toBe('cjs');
+      expect(resolver.resolve('./top-return.js', opts).kind).toBe('cjs');
+      expect(resolver.resolve('./new-target.js', opts).kind).toBe('cjs');
+      expect(resolver.resolve('./html-comment.js', opts).kind).toBe('cjs');
+      expect(resolver.resolve('./dynamic-import.js', opts).kind).toBe('cjs');
+      expect(resolver.resolve('./hashbang-cjs.js', opts).kind).toBe('cjs');
+      expect(parseSpy).toHaveBeenCalledTimes(0);
+
+      expect(resolver.resolve('./esm.js', opts).kind).toBe('esm');
+      expect(parseSpy).toHaveBeenCalledTimes(1);
+
+      expect(resolver.resolve('./redeclare-require.js', opts).kind).toBe('esm');
+      expect(parseSpy).toHaveBeenCalledTimes(2);
+
+      expect(resolver.resolve('./syntax-error.js', opts).kind).toBe('cjs');
+      expect(parseSpy).toHaveBeenCalledTimes(3);
+    } finally {
+      parseSpy.mockRestore();
+    }
+  });
+
+  it('matches live Node 24 verdicts across hashbang, return, await, new.target, HTML comments, redeclared bindings, import.meta, dynamic import, and syntax errors', () => {
+    const pad = '  var _pad = 0;\n'.repeat(1000);
+    const cases: readonly (readonly [string, string, 'cjs' | 'esm'])[] = [
+      ['hashbang-cjs', '#!/usr/bin/env node\nmodule.exports = 42;\n', 'cjs'],
+      ['hashbang-esm', '#!/usr/bin/env node\nexport const x = 42;\n', 'esm'],
+      ['hashbang-cr-cjs', '#!/usr/bin/env node\rmodule.exports = 1;', 'cjs'],
+      ['hashbang-ls-esm', '#!/usr/bin/env node\u2028export const x = 1;', 'esm'],
+      ['hashbang-eof', '#!/usr/bin/env node', 'cjs'],
+      ['bom-hashbang-cjs', '\uFEFF#!/usr/bin/env node\nmodule.exports = 42;\n', 'cjs'],
+      ['bom-hashbang-esm', '\uFEFF#!/usr/bin/env node\nexport const x = 42;\n', 'cjs'],
+      ['top-return', 'return 1;\n', 'cjs'],
+      ['top-await', 'await Promise.resolve(1);\n', 'esm'],
+      ['top-await-ident', 'const await = 1;\n', 'cjs'],
+      ['async-await', 'async function f() { await 1; }\n', 'cjs'],
+      ['new-target', 'const t = new.target;\n', 'cjs'],
+      ['html-open-line1', '<!-- comment\nconst x = 1;\n', 'cjs'],
+      ['html-close-line1', '--> comment\nconst x = 1;\n', 'cjs'],
+      ['html-close-leading-ws', '  /* c */ --> comment\nconst x = 1;\n', 'cjs'],
+      ['html-open-mid', 'const x = 1;\n<!-- comment\n', 'cjs'],
+      ['html-close-mid', 'const x = 1;\n--> comment\n', 'cjs'],
+      ['redeclare-require-const', 'const require = 1;\n', 'esm'],
+      ['redeclare-module-const', 'const module = 1;\n', 'esm'],
+      ['redeclare-exports-let', 'let exports = 1;\n', 'esm'],
+      ['redeclare-filename-const', 'const __filename = 1;\n', 'esm'],
+      ['redeclare-dirname-const', 'const __dirname = 1;\n', 'esm'],
+      ['redeclare-require-class', 'class require {}\n', 'esm'],
+      ['redeclare-require-var', 'var require = 1;\n', 'cjs'],
+      ['redeclare-require-fn', 'function require() {}\n', 'cjs'],
+      ['nested-const-require', 'function f() { const require = 1; }\n', 'cjs'],
+      ['import-meta-top', 'const u = import.meta.url;\n', 'esm'],
+      [
+        'import-meta-deep-fn',
+        `function outer() {\n${pad}  function inner() { return import.meta.url; }\n}\n`,
+        'esm',
+      ],
+      ['dynamic-import', 'const p = import("node:fs");\n', 'cjs'],
+      ['trailing-line-comment', 'const x = 1; // eof', 'cjs'],
+      ['syntax-error-both', 'const = ;\n', 'cjs'],
+      ['syntax-error-unclosed', 'function (\n', 'cjs'],
+      ['wrapper-escape', '}); globalThis.__riftyDetectEscape = 1; (function () {', 'cjs'],
+    ];
+
+    Reflect.deleteProperty(globalThis, '__riftyDetectEscape');
+    try {
+      for (const [name, source, expected] of cases) {
+        expect(detectJavaScriptKind(undefined, source, true), name).toBe(expected);
+      }
+      expect(Reflect.get(globalThis, '__riftyDetectEscape')).toBeUndefined();
+    } finally {
+      Reflect.deleteProperty(globalThis, '__riftyDetectEscape');
+    }
+  });
+
+  it('ignores guest-patched Function and polluted prototypes during detection', () => {
+    const origFunction = globalThis.Function;
+    const origSlice = String.prototype.slice;
+    const origCharCodeAt = String.prototype.charCodeAt;
+    const origReplace = String.prototype.replace;
+    const origArrayIter = Array.prototype[Symbol.iterator];
+    const objProto = Object.prototype as Record<PropertyKey, unknown>;
+
+    let cjsResults: readonly ('cjs' | 'esm')[] = [];
+    let esmResults: readonly ('cjs' | 'esm')[] = [];
+    try {
+      globalThis.Function = (() => {
+        throw new Error('guest patched globalThis.Function');
+      }) as unknown as FunctionConstructor;
+      Array.prototype[Symbol.iterator] = () => {
+        throw new Error('guest patched Array.prototype[Symbol.iterator]');
+      };
+      objProto.allowReturnOutsideFunction = true;
+      objProto.onToken = () => {
+        throw new Error('guest polluted Object.prototype.onToken');
+      };
+      objProto[0] = '#';
+      objProto[1] = '!';
+
+      // ESM fallback (acorn) must still work with patched Function, Array iterator, and polluted Object.prototype.
+      esmResults = [
+        detectJavaScriptKind(undefined, 'export const x = 1;\n', true),
+        detectJavaScriptKind(undefined, '#!/usr/bin/env node\nexport const x = 1;\n', true),
+        detectJavaScriptKind(undefined, 'const require = 1;\n', true),
+        detectJavaScriptKind(undefined, 'const u = import.meta.url;\n', true),
+        detectJavaScriptKind(undefined, 'const = ;\n', true),
+      ];
+
+      // CJS fast path must additionally stay immune to String.prototype tampering.
+      String.prototype.slice = () => {
+        throw new Error('guest patched String.prototype.slice');
+      };
+      String.prototype.charCodeAt = () => {
+        throw new Error('guest patched String.prototype.charCodeAt');
+      };
+      String.prototype.replace = () => {
+        throw new Error('guest patched String.prototype.replace');
+      };
+
+      cjsResults = [
+        detectJavaScriptKind(undefined, 'module.exports = 1;\n', true),
+        detectJavaScriptKind(undefined, '#!/usr/bin/env node\nmodule.exports = 1;\n', true),
+        detectJavaScriptKind(undefined, 'return 1;\n', true),
+        detectJavaScriptKind(undefined, '--> legacy\nconst x = 1;\n', true),
+        detectJavaScriptKind(undefined, '', true),
+      ];
+    } finally {
+      globalThis.Function = origFunction;
+      String.prototype.slice = origSlice;
+      String.prototype.charCodeAt = origCharCodeAt;
+      String.prototype.replace = origReplace;
+      Array.prototype[Symbol.iterator] = origArrayIter;
+      Reflect.deleteProperty(objProto, 'allowReturnOutsideFunction');
+      Reflect.deleteProperty(objProto, 'onToken');
+      Reflect.deleteProperty(objProto, 0);
+      Reflect.deleteProperty(objProto, 1);
+    }
+
+    expect(esmResults).toEqual(['esm', 'esm', 'esm', 'esm', 'cjs']);
+    expect(cjsResults).toEqual(['cjs', 'cjs', 'cjs', 'cjs', 'cjs']);
   });
 });
