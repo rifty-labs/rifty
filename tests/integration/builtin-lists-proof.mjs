@@ -12,37 +12,37 @@ const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 /** Each group, the builtins it gives and the sources nothing else in a worker may hold. */
 const GROUPS = {
   childProcessBuiltins: {
-    from: '@riftydev/runtime-js/builtins/groups/child-process',
+    from: '@riftydev/runtime-js/internal/builtins/child-process',
     names: ['child_process'],
     sources: /\/runtime-js\/src\/builtins\/child_process/u,
   },
   workerThreadsBuiltins: {
-    from: '@riftydev/runtime-js/builtins/groups/worker-threads',
+    from: '@riftydev/runtime-js/internal/builtins/worker-threads',
     names: ['worker_threads'],
     sources: /\/runtime-js\/src\/builtins\/worker_threads/u,
   },
   vmBuiltins: {
-    from: '@riftydev/runtime-js/builtins/groups/vm',
+    from: '@riftydev/runtime-js/internal/builtins/vm',
     names: ['vm'],
     // Every realm's error stacks read callsite-projection, every boot the engine's name.
     sources:
       /\/runtime-js\/src\/builtins\/vm\/(?!callsite-projection\.ts|engine-name\.ts)|\/(?:quickjs-emscripten-core|@jitl\/quickjs-[^/]+)\//u,
   },
   wasiBuiltins: {
-    from: '@riftydev/runtime-js/builtins/groups/wasi',
+    from: '@riftydev/runtime-js/internal/builtins/wasi',
     names: ['wasi'],
     sources: /\/runtime-wasi\/src\/|\/runtime-js\/src\/builtins\/wasi\.ts/u,
   },
   netBuiltins: {
-    from: '@riftydev/net/builtins',
+    from: '@riftydev/net/internal/builtins',
     names: ['net', 'http', 'https'],
     sources: /\/net\/src\//u,
   },
 };
 
 const entrySource = (groups) => `import { registerBuiltins } from '@riftydev/io';
-import { baseBuiltins } from '@riftydev/runtime-js/builtins/groups/base';
-${groups.map((name) => `import { ${name} } from '${GROUPS[name].from}';\n`).join('')}import { startRuntimeWorker } from '@riftydev/runtime-js/runtime-worker';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+${groups.map((name) => `import { ${name} } from '${GROUPS[name].from}';\n`).join('')}import { startRuntimeWorker } from '@riftydev/runtime-js/internal/runtime-worker';
 registerBuiltins([${['baseBuiltins', ...groups].join(', ')}]);
 startRuntimeWorker();
 `;

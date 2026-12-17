@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
 
 import { registerBuiltins } from '@riftydev/io';
-import { netBuiltins } from '@riftydev/net/builtins';
-import { sqliteBuiltins } from '@riftydev/net/sqlite/builtins';
+import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { setProcessCwd } from '@riftydev/runtime-js/builtins/process';
 import { claimOwnerPageSend } from './owner-page-ipc.ts';
 import { runWorkbenchOwner } from './workbench-owner-runtime.ts';

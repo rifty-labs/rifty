@@ -90,9 +90,9 @@ const SPEC = {
     extraFiles: ['vendor'],
     sideEffects: ['./dist/register-builtins.js', './dist/sqlite/register-builtins.js'],
     addExports: {
-      // The same modules as groups, for a worker entry's list (`@riftydev/runtime-js/builtins/groups/*`).
-      './builtins': './src/builtins.ts',
-      './sqlite/builtins': './src/sqlite/builtins.ts',
+      // The same modules as groups, for a worker entry's list (`@riftydev/runtime-js/internal/builtins/*`).
+      './internal/builtins': './src/builtins.ts',
+      './internal/sqlite-builtins': './src/sqlite/builtins.ts',
     },
     keywords: ['http', 'net', 'websocket', 'sqlite'],
   },
@@ -115,12 +115,12 @@ const SPEC = {
       './internal': './src/internal/index.ts',
       // Repo-only too: the builtin groups a worker entry lists, and the boot it then calls. One
       // subpath each, so what a list leaves out is out of the entry's graph, not up to tree shaking.
-      './builtins/groups/base': './src/builtins/groups/base.ts',
-      './builtins/groups/child-process': './src/builtins/groups/child-process.ts',
-      './builtins/groups/vm': './src/builtins/groups/vm.ts',
-      './builtins/groups/wasi': './src/builtins/groups/wasi.ts',
-      './builtins/groups/worker-threads': './src/builtins/groups/worker-threads.ts',
-      './runtime-worker': './src/runtime-worker.ts',
+      './internal/builtins/base': './src/builtins/groups/base.ts',
+      './internal/builtins/child-process': './src/builtins/groups/child-process.ts',
+      './internal/builtins/vm': './src/builtins/groups/vm.ts',
+      './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
+      './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
+      './internal/runtime-worker': './src/runtime-worker.ts',
       // Over `node-entry.ts`: the published runNodeEntry has every builtin registered.
       './builtins/node-entry': './src/builtins/node-entry-public.ts',
       './ipc/exec-sync-handler': './src/ipc/exec-sync-handler.ts',

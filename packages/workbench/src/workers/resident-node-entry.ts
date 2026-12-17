@@ -4,7 +4,7 @@ import {
   listPorts,
   onRegistryChange,
 } from '@riftydev/net';
-import { createNetBuiltinOverrides } from '@riftydev/net/builtins';
+import { createNetBuiltinOverrides } from '@riftydev/net/internal/builtins';
 import {
   resetNodeProcessExit,
   riftyProcess,

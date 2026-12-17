@@ -13,8 +13,8 @@
  */
 import { registerBuiltins } from '@riftydev/io';
 import { getKernelDispatcher, readKernelProcessSpec, readKernelSyncApi } from '@riftydev/kernel';
-import { netBuiltins } from '@riftydev/net/builtins';
-import { sqliteBuiltins } from '@riftydev/net/sqlite/builtins';
+import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import {
   applyNodeProcessTerminalBootstrap,
   setProcessCwd,

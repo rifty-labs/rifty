@@ -471,7 +471,7 @@ self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?
     });
 });
 
-void import('@riftydev/runtime-js/runtime-worker')
+void import('@riftydev/runtime-js/internal/runtime-worker')
   .then(({ startRuntimeWorker }) => startRuntimeWorker().storage)
   .then(({ backend: vfsBackend, reason }) => {
     runtimeBackend = vfsBackend;

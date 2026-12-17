@@ -69,7 +69,7 @@ const runtimeTopologyRules = [
     name: 'worker-entry-lists-its-builtins',
     severity: 'error',
     comment:
-      'ADR-0616: a worker carries the builtin groups its entry lists; code the entries share takes `/internal` and `builtins/groups/*`, which register nothing',
+      'ADR-0616: a worker carries the builtin groups its entry lists; code the entries share takes `/internal` and `/internal/*`, which register nothing',
     from: {
       path: '(?:^|/)(?:runtime-js|shell|workbench)/src/',
       pathNot: [REGISTERING_ENTRY, '.test-helper.ts$'],

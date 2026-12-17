@@ -33,8 +33,8 @@
 import { registerBuiltins } from '@riftydev/io';
 import { getKernelDispatcher, globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
-import { netBuiltins } from '@riftydev/net/builtins';
-import { sqliteBuiltins } from '@riftydev/net/sqlite/builtins';
+import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import {
   adoptNodeProcessBootstrap,

@@ -43,12 +43,12 @@
     "./builtins/perf_hooks": "./src/builtins/perf_hooks.ts",
     "./builtins/fs": "./src/builtins/fs.ts",
     "./zlib-engine": "./src/zlib-engine/index.ts",
-    "./builtins/groups/base": "./src/builtins/groups/base.ts",
-    "./builtins/groups/child-process": "./src/builtins/groups/child-process.ts",
-    "./builtins/groups/vm": "./src/builtins/groups/vm.ts",
-    "./builtins/groups/wasi": "./src/builtins/groups/wasi.ts",
-    "./builtins/groups/worker-threads": "./src/builtins/groups/worker-threads.ts",
-    "./runtime-worker": "./src/runtime-worker.ts"
+    "./internal/builtins/base": "./src/builtins/groups/base.ts",
+    "./internal/builtins/child-process": "./src/builtins/groups/child-process.ts",
+    "./internal/builtins/vm": "./src/builtins/groups/vm.ts",
+    "./internal/builtins/wasi": "./src/builtins/groups/wasi.ts",
+    "./internal/builtins/worker-threads": "./src/builtins/groups/worker-threads.ts",
+    "./internal/runtime-worker": "./src/runtime-worker.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -145,29 +145,29 @@
         "types": "./dist/builtins/fs.d.ts",
         "import": "./dist/builtins/fs.js"
       },
-      "./builtins/groups/base": {
-        "types": "./dist/builtins/groups/base.d.ts",
-        "import": "./dist/builtins/groups/base.js"
+      "./internal/builtins/base": {
+        "types": "./dist/internal/builtins/base.d.ts",
+        "import": "./dist/internal/builtins/base.js"
       },
-      "./builtins/groups/child-process": {
-        "types": "./dist/builtins/groups/child-process.d.ts",
-        "import": "./dist/builtins/groups/child-process.js"
+      "./internal/builtins/child-process": {
+        "types": "./dist/internal/builtins/child-process.d.ts",
+        "import": "./dist/internal/builtins/child-process.js"
       },
-      "./builtins/groups/vm": {
-        "types": "./dist/builtins/groups/vm.d.ts",
-        "import": "./dist/builtins/groups/vm.js"
+      "./internal/builtins/vm": {
+        "types": "./dist/internal/builtins/vm.d.ts",
+        "import": "./dist/internal/builtins/vm.js"
       },
-      "./builtins/groups/wasi": {
-        "types": "./dist/builtins/groups/wasi.d.ts",
-        "import": "./dist/builtins/groups/wasi.js"
+      "./internal/builtins/wasi": {
+        "types": "./dist/internal/builtins/wasi.d.ts",
+        "import": "./dist/internal/builtins/wasi.js"
       },
-      "./builtins/groups/worker-threads": {
-        "types": "./dist/builtins/groups/worker-threads.d.ts",
-        "import": "./dist/builtins/groups/worker-threads.js"
+      "./internal/builtins/worker-threads": {
+        "types": "./dist/internal/builtins/worker-threads.d.ts",
+        "import": "./dist/internal/builtins/worker-threads.js"
       },
-      "./runtime-worker": {
-        "types": "./dist/runtime-worker.d.ts",
-        "import": "./dist/runtime-worker.js"
+      "./internal/runtime-worker": {
+        "types": "./dist/internal/runtime-worker.d.ts",
+        "import": "./dist/internal/runtime-worker.js"
       }
     }
   },

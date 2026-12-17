@@ -29,8 +29,8 @@
     "./sqlite/register-builtins": "./src/sqlite/register-builtins.ts",
     "./node-data": "./src/node-data.ts",
     "./sql.wasm": "./vendor/sql-wasm.wasm",
-    "./builtins": "./src/builtins.ts",
-    "./sqlite/builtins": "./src/sqlite/builtins.ts"
+    "./internal/builtins": "./src/builtins.ts",
+    "./internal/sqlite-builtins": "./src/sqlite/builtins.ts"
   },
   "files": ["dist", "vendor", "CHANGELOG.md"],
   "publishConfig": {
@@ -71,13 +71,13 @@
         "types": "./dist/node-data.d.ts",
         "import": "./dist/node-data.js"
       },
-      "./builtins": {
-        "types": "./dist/builtins.d.ts",
-        "import": "./dist/builtins.js"
+      "./internal/builtins": {
+        "types": "./dist/internal/builtins.d.ts",
+        "import": "./dist/internal/builtins.js"
       },
-      "./sqlite/builtins": {
-        "types": "./dist/sqlite/builtins.d.ts",
-        "import": "./dist/sqlite/builtins.js"
+      "./internal/sqlite-builtins": {
+        "types": "./dist/internal/sqlite-builtins.d.ts",
+        "import": "./dist/internal/sqlite-builtins.js"
       },
       "./sql.wasm": "./vendor/sql-wasm.wasm"
     }

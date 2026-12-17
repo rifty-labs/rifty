@@ -31,11 +31,6 @@
 // NOT inside the pre-entry hook.
 import { registerBuiltins } from '@riftydev/io';
 import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
-import { baseBuiltins } from '@riftydev/runtime-js/builtins/groups/base';
-import { childProcessBuiltins } from '@riftydev/runtime-js/builtins/groups/child-process';
-import { vmBuiltins } from '@riftydev/runtime-js/builtins/groups/vm';
-import { wasiBuiltins } from '@riftydev/runtime-js/builtins/groups/wasi';
-import { workerThreadsBuiltins } from '@riftydev/runtime-js/builtins/groups/worker-threads';
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import {
   installEventLoopKeepalive,
@@ -43,6 +38,11 @@ import {
   installHostAsyncKeepalive,
   installNodeRuntime,
 } from '@riftydev/runtime-js/internal';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
+import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
 import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
 

@@ -17,11 +17,13 @@ own by import side effect. What a worker carried could be read nowhere.
 1. `BuiltinGroup` (`@riftydev/io`) = named factories + an optional `install()`.
    `registerBuiltins(groups)` registers each group once per realm, in order. No ids, options or
    dependency solving.
-2. Groups: base, child-process, worker-threads, vm, wasi (`@riftydev/runtime-js/builtins/groups/*`),
-   net (`@riftydev/net/builtins`), sqlite (`@riftydev/net/sqlite/builtins`; ADR-0035 holds). One
-   subpath each, no barrel: leaving one out cuts the import, so no bundler has to tree-shake it
-   (esbuild emits a barrel's `import()` targets even when unused).
-3. The entry holds the list. `startRuntimeWorker()` (`./runtime-worker`) is the generic boot without
+2. Groups: base, child-process, worker-threads, vm, wasi (`@riftydev/runtime-js/internal/builtins/*`),
+   net (`@riftydev/net/internal/builtins`), sqlite (`@riftydev/net/internal/sqlite-builtins`;
+   ADR-0035 holds). Under `internal`: no public promise until the epic's composable entry.
+   One subpath each: leaving one out cuts the import, so no bundler has to tree-shake it. Measured
+   with all of them exported from `./internal` (esbuild, min): without child-process a no-COI child
+   still carries 45.6 KB of it; without vm 80 KB of lazy QuickJS files are still emitted.
+3. The entry holds the list. `startRuntimeWorker()` (`./internal/runtime-worker`) is the generic boot without
    one; `./worker` is a full list plus that call. A `kind:'url'` child realm has two entries, so two
    lists: the kernel worker entry's, then the program entry's.
 4. Code in every realm reaches an optional group only through `internal/group-hooks.ts`, which the
