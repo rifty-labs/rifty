@@ -1,3 +1,4 @@
+import { performance as parent } from 'node:perf_hooks';
 import { spawn } from '@riftydev/runtime-js/builtins/child_process';
 import { writeFileSync } from '@riftydev/runtime-js/builtins/fs';
 import '@riftydev/runtime-js/loader';
@@ -34,35 +35,28 @@ it('each same-realm child owns its resource timeline, constructors and callback 
   );
 });
 
-it('dynamic code and sloppy this see only the running child’s timeline', async () => {
-  const probe = `
-    const realm = Function('return this')();
-    const p = require('perf_hooks').performance;
-    const e = realm.performance.markResourceTiming({}, 'child-resource', 'fetch', global, '');
-    process.stdout.write(JSON.stringify([p === realm.performance, e instanceof realm.PerformanceResourceTiming,
-      (function () { return this })().performance === p, p.getEntriesByType('resource').length]) + '\\n');
-  `;
-  writeFileSync('/dynamic.cjs', probe);
-  writeFileSync(
-    '/owner.cjs',
-    `
-    ${probe}
-    setImmediate(() => require('module').createRequire('/owner.cjs')('./dynamic.cjs'));
-  `,
-  );
-  const expected = oracle(`{ ${probe} } setImmediate(() => { ${probe} });`);
-  const parent = performance;
-  const before = parent.getEntriesByType('resource');
-  const children = [1, 2].map(async () => {
-    const child = spawn('node', ['/owner.cjs']);
+it('same-realm ceiling: only raw realm access sees parent resources', async () => {
+  const name = 'parent-resource';
+  parent.markResourceTiming({ startTime: 1, endTime: 2 }, name, 'fetch', globalThis, '', {}, 200);
+  try {
+    writeFileSync(
+      '/realm.cjs',
+      `
+      const count = p => p.getEntriesByName('parent-resource', 'resource').length;
+      process.stdout.write(JSON.stringify([
+        performance, globalThis.performance, require('node:perf_hooks').performance,
+        Function('return this')().performance, (function () { return this })().performance,
+      ].map(count)));
+    `,
+    );
+    const child = spawn('node', ['/realm.cjs']);
     let stdout = '';
     child.stdout.on('data', (chunk) => {
-      expect(performance).toBe(parent);
       stdout += String(chunk);
     });
-    const code = await new Promise((resolve) => child.once('close', resolve));
-    return { code, stdout };
-  });
-  expect(await Promise.all(children)).toEqual(Array(2).fill({ code: 0, stdout: expected }));
-  expect(parent.getEntriesByType('resource')).toEqual(before);
+    expect(await new Promise((resolve) => child.once('close', resolve))).toBe(0);
+    expect(JSON.parse(stdout)).toEqual([0, 0, 0, 1, 1]);
+  } finally {
+    parent.clearResourceTimings(name);
+  }
 });

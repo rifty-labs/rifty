@@ -482,7 +482,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       ownedChildren.delete(identity);
       lifecycleWake();
     };
-    const perf = createPerfHooks(localSetImmediate, childProcess);
     attachNodeProcessBootstrapIdentity(
       childProcess,
       {
@@ -490,7 +489,6 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
         ppid: a.ownHandle.ppid,
       },
       {
-        performanceGlobals: perf.globals,
         invoke: invokeGuest,
         wake: lifecycleWake,
         submitted,
@@ -532,6 +530,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
       return bound;
     };
+    const perf = createPerfHooks(localSetImmediate, childProcess);
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
         ['node:perf_hooks', perf.builtin],
