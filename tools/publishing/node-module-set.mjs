@@ -242,11 +242,12 @@ export async function buildModuleSet({
           const e = o.st.expression;
           const assigned = e?.type === 'AssignmentExpression' ? rootName(e.left) : undefined;
           const called = e?.type === 'CallExpression' ? e.arguments[0]?.name : undefined;
-          const target =
-            assigned ??
-            (/^(?:ObjectDefinePropert(?:y|ies)|ObjectFreeze)$/.test(e?.callee?.name)
-              ? called
-              : undefined);
+          // internal/util freezes kEnumerableProperty with the primordial. A
+          // same-named global or local function can have arbitrary effects.
+          const completes =
+            /^ObjectDefinePropert(?:y|ies)$/.test(e?.callee?.name) ||
+            (e?.callee?.name === 'ObjectFreeze' && primNames.has('ObjectFreeze'));
+          const target = assigned ?? (completes ? called : undefined);
           if (target && entry.names.includes(target)) {
             o.taken = true;
             pull(o.st);
