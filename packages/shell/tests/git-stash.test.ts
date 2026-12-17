@@ -1,4 +1,4 @@
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +9,11 @@ import { git } from '../src/commands/git.ts';
 import { makeCtx } from './_ctx.ts';
 
 afterEach(() => resetSyncMirror());
+
+// Git 2.56's cmd_stash reserves status 1 for merge conflicts. The shell follows Git 2.43.
+const version = execFileSync('git', ['--version'], { encoding: 'utf8' });
+const [, major, minor] = /^git version (\d+)\.(\d+)/.exec(version) ?? [];
+const nativeRefusal = Number(major) > 2 || (major === '2' && Number(minor) >= 56) ? 128 : 1;
 
 async function pair() {
   installMemoryFs();
@@ -28,12 +33,13 @@ async function pair() {
       encoding: 'utf8',
       env: { HOME: home, PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1' },
     });
-  const run = async (...args: string[]) => {
+  const compare = async (expected: 0 | 1 | 128, ...args: string[]) => {
     const result = makeCtx({ cwd: '/r' });
     const status = await git(args, result.ctx);
     const native = oracle(...args);
+    expect(native.status, args.join(' ')).toBe(expected === 1 ? nativeRefusal : expected);
     expect({ status, stderr: result.err() }, args.join(' ')).toEqual({
-      status: native.status,
+      status: expected,
       stderr: native.stderr,
     });
     if (args[1] === 'pop' && native.stdout.includes('The stash entry is kept')) {
@@ -41,6 +47,8 @@ async function pair() {
     }
     return result.out();
   };
+  const run = (...args: string[]) => compare(0, ...args);
+  const refuse = (code: 1 | 128, ...args: string[]) => compare(code, 'stash', ...args);
   await run('init', '-b', 'main');
   const seed = async () => {
     write('first', 'one');
@@ -48,34 +56,34 @@ async function pair() {
     await run('add', '.');
     await run('commit', '-m', 'base');
   };
-  return { write, run, seed, disk, cwd, oracle };
+  return { write, run, refuse, seed, disk, cwd, oracle };
 }
 
 it('stash refusals match Git for unborn HEAD and empty or out-of-range selectors', async () => {
-  const { run, seed, write } = await pair();
-  await run('stash', 'push');
+  const { run, refuse, seed, write } = await pair();
+  await refuse(1, 'push');
   await seed();
   expect(await run('stash', 'push')).toBe('No local changes to save\n');
   for (const op of ['pop', 'apply', 'drop']) {
-    await run('stash', op);
-    await run('stash', op, 'stash@{0}');
+    await refuse(1, op);
+    await refuse(1, op, 'stash@{0}');
   }
   write('last', 'change');
   await run('stash', 'push', '-m', 'save');
-  for (const op of ['pop', 'apply', 'drop']) await run('stash', op, 'stash@{1}');
+  for (const op of ['pop', 'apply', 'drop']) await refuse(128, op, 'stash@{1}');
 });
 
 it.each(['apply', 'pop'])(
   '%s rejects an overwrite before changing any path or dropping the entry',
   async (op) => {
-    const { write, run, seed, disk } = await pair();
+    const { write, run, refuse, seed, disk } = await pair();
     await seed();
     write('first', 'new');
     write('last', 'also new');
     await run('stash', 'push', '-m', 'save');
     write('last', 'local');
     const before = await run('stash', 'list');
-    await run('stash', op);
+    await refuse(1, op);
     expect(Buffer.from(disk.readFileBytesSync('/r/first')).toString()).toBe('one');
     expect(Buffer.from(disk.readFileBytesSync('/r/last')).toString()).toBe('local');
     expect(await run('stash', 'list')).toBe(before);
@@ -83,7 +91,7 @@ it.each(['apply', 'pop'])(
 );
 
 it('an untracked collision keeps all paths and the selected stash', async () => {
-  const { write, run, seed, disk } = await pair();
+  const { write, run, refuse, seed, disk } = await pair();
   await seed();
   write('first', 'new');
   write('extra', 'staged');
@@ -91,7 +99,7 @@ it('an untracked collision keeps all paths and the selected stash', async () => 
   await run('stash', 'push', '-m', 'save');
   write('extra', 'local');
   const before = await run('stash', 'list');
-  await run('stash', 'pop');
+  await refuse(1, 'pop');
   expect(Buffer.from(disk.readFileBytesSync('/r/first')).toString()).toBe('one');
   expect(Buffer.from(disk.readFileBytesSync('/r/extra')).toString()).toBe('local');
   expect(await run('stash', 'list')).toBe(before);
@@ -119,7 +127,7 @@ it('conflicting staged changes are refused before restoring even a clean path', 
 });
 
 it('a directory in the way of an added file refuses the entire pop', async () => {
-  const { write, run, seed, disk, cwd } = await pair();
+  const { write, run, refuse, seed, disk, cwd } = await pair();
   await seed();
   write('first', 'new');
   write('extra', 'staged');
@@ -129,14 +137,14 @@ it('a directory in the way of an added file refuses the entire pop', async () =>
   disk.mkdirSync('/r/extra', {});
   write('extra/local', 'local');
   const before = await run('stash', 'list');
-  await run('stash', 'pop');
+  await refuse(1, 'pop');
   expect(Buffer.from(disk.readFileBytesSync('/r/first')).toString()).toBe('one');
   expect(Buffer.from(disk.readFileBytesSync('/r/extra/local')).toString()).toBe('local');
   expect(await run('stash', 'list')).toBe(before);
 });
 
 it('reports tracked and untracked collisions together', async () => {
-  const { write, run, seed } = await pair();
+  const { write, run, refuse, seed } = await pair();
   await seed();
   write('first', 'new');
   write('extra', 'staged');
@@ -144,7 +152,7 @@ it('reports tracked and untracked collisions together', async () => {
   await run('stash', 'push');
   write('extra', 'local');
   write('first', 'local');
-  await run('stash', 'apply');
+  await refuse(1, 'apply');
 });
 
 it('pop replaces an empty directory with the saved file', async () => {

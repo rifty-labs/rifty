@@ -554,7 +554,7 @@ const matrices = [
       [
         '`merge` / `cherry-pick` / `stash`',
         '⚠️',
-        'Clean fast-forward and non-fast-forward merge, clean cherry-pick. Stash push/create/list/pop/apply/drop supports tracked files, including ignored paths, executable bits, symlinks and `stash@{n}` selection. Fallback identity is temporary. Apply and pop refuse conflicting changes and same-file text merges before writing, without conflict markers. Directory/file replacements during push are unsupported. Overwrite refusals report Git’s stderr and exit code. Status summaries on stdout differ. Unsupported flags and extra merge/cherry-pick operands fail before mutation. No `stash --index`, `-u`, `--include-untracked`, `--all`, push pathspecs, `stash show -p`, `merge --continue`, custom strategies or conflict index state',
+        'Clean fast-forward and non-fast-forward merge, clean cherry-pick. Stash push/create/list/pop/apply/drop supports tracked files, including ignored paths, executable bits, symlinks and `stash@{n}` selection. Fallback identity is temporary. Apply and pop refuse conflicting changes and same-file text merges before writing, without conflict markers. Directory/file replacements during push are unsupported. Refusal messages and exit codes follow Git 2.43. Git 2.56 uses 128 instead of 1 for an unborn HEAD, an empty stash or an overwrite refusal. Status summaries on stdout differ. Unsupported flags and extra merge/cherry-pick operands fail before mutation. No `stash --index`, `-u`, `--include-untracked`, `--all`, push pathspecs, `stash show -p`, `merge --continue`, custom strategies or conflict index state',
       ],
       [
         '`revert <commit>`',
