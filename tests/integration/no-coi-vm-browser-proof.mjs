@@ -234,6 +234,8 @@ async function proveReadinessJoin(browser, base, { entry, quickjs }) {
     });
     await page.goto(base);
     const requested = page.waitForRequest(`${base}/quickjs.wasm`);
+    const code = Promise.all(quickjs.map((path) => page.waitForRequest(`${base}${path}`)));
+    code.catch(() => {}); // Awaited below; an earlier failure is the one to report.
     await page.evaluate((entry) => {
       const worker = new Worker(entry, { type: 'module', name: 'rifty-vm-engine=quickjs' });
       globalThis.vmBarrier = { worker, ready: false, pong: false };
@@ -251,15 +253,10 @@ async function proveReadinessJoin(browser, base, { entry, quickjs }) {
       false,
       'ready escaped while selected WASM was held',
     );
-    // One more request in sequence would delay every QuickJS boot by a round trip.
-    const late = [];
-    page.on('request', (request) => {
-      const { pathname } = new URL(request.url());
-      if (quickjs.includes(pathname)) late.push(pathname);
-    });
+    // All engine code is requested while the WASM is held: none waits for it.
+    await code;
     release();
     await page.waitForFunction(() => globalThis.vmBarrier.ready);
-    assert.deepEqual(late, [], 'QuickJS code requested only after its WASM arrived');
     await page.evaluate(() => globalThis.vmBarrier.worker.terminate());
   } finally {
     release();
