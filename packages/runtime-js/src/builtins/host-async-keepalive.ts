@@ -113,10 +113,12 @@ function holdReads(
   return stream;
 }
 
-function installBlobKeepalive(target: HostAsyncTarget): void {
+const wrappedBlobs = new WeakSet<object>();
+export function installBlobKeepalive(target: HostAsyncTarget): void {
   const blob = target.Blob?.prototype;
   const ReadableStreamCtor = target.ReadableStream;
-  if (blob === undefined) return;
+  if (blob === undefined || wrappedBlobs.has(blob)) return;
+  wrappedBlobs.add(blob);
   // Node's `arrayBuffer` returns a plain %Promise%; its `text`/`bytes` chain through `then`
   // (the guest's species), as the held copy does.
   for (const read of BLOB_READS) holdMethod(blob, read, () => true, read === 'arrayBuffer');

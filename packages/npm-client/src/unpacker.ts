@@ -17,7 +17,7 @@
  *
  * Anything else maps to `'other'` and is filtered out of the file map.
  */
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, createHostResponse, decompressHost } from '@riftydev/io';
 import { type FetchHost, drainBodyBounded } from './bounded-fetch.ts';
 
 interface TarEntry {
@@ -43,17 +43,10 @@ function npmFileMode(tarMode: number): number {
 }
 
 async function gunzip(bytes: Uint8Array, maxBytes?: number, host?: FetchHost): Promise<Uint8Array> {
-  const { Blob, Response, DecompressionStream } = host ?? globalThis;
-  if (typeof DecompressionStream === 'function') {
-    const blob = new Blob([bytes as unknown as BlobPart]);
-    const source = host ? host.blobStream.call(blob) : blob.stream();
-    const stream = source.pipeThrough(new DecompressionStream('gzip'));
-    if (maxBytes !== undefined)
-      return drainBodyBounded(new Response(stream), { maxBytes, label: 'expanded package', host });
-    const ab = await new Response(stream).arrayBuffer();
-    return new Uint8Array(ab);
-  }
-  throw new Error('No gzip support in this environment (need DecompressionStream)');
+  const response = createHostResponse(decompressHost(bytes, 'gzip'));
+  if (maxBytes !== undefined)
+    return drainBodyBounded(response, { maxBytes, label: 'expanded package', host });
+  return new Uint8Array(await response.arrayBuffer());
 }
 
 /**

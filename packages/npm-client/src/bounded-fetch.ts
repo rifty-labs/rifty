@@ -18,16 +18,9 @@ export const DEFAULT_FETCH_STALL_MS = 10_000;
 // A shared Worker can install guest globals after the owner starts.
 export type FetchHost = Pick<
   typeof globalThis,
-  | 'setTimeout'
-  | 'clearTimeout'
-  | 'Promise'
-  | 'AbortController'
-  | 'Blob'
-  | 'Response'
-  | 'DecompressionStream'
+  'setTimeout' | 'clearTimeout' | 'Promise' | 'AbortController'
 > & {
   readonly digest: SubtleCrypto['digest'];
-  readonly blobStream: Blob['stream'];
   readonly settle: Pick<PromiseConstructor, 'race' | 'all' | 'allSettled'>;
 };
 

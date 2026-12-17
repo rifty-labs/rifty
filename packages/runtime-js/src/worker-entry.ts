@@ -19,6 +19,7 @@ import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
+import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
 import { resolveVmEngineName, setVmEngineOverride } from './builtins/vm/engine-config.ts';
@@ -26,6 +27,7 @@ import { ensureVmEngineReady } from './builtins/vm/quickjs-loader.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
 import { installCloneAdmission } from './internal/clone-admission.ts';
 import { installRealmStackHook } from './internal/error-stack-hook.ts';
+import { installMessagePortReference } from './internal/message-port-ref.ts';
 import {
   isSandboxToolchainRealm,
   isSandboxToolchainResidentTransitionActive,
@@ -57,6 +59,8 @@ installProcessGlobals();
 installTimerGlobals();
 installWebGlobals();
 installAbortSignalPatch();
+// Record closed/moved ports before web stream transfer admission, as in Node workers.
+installMessagePortReference(sameRealmCallbacks);
 installCloneAdmission();
 (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
 

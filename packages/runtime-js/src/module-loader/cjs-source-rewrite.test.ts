@@ -50,7 +50,6 @@ describe('module-loader helper name Unicode escape decoding', () => {
       'const __rifty\\u0044ynamicImport = 1;',
       'const __rifty\\u0047lobalKey = 2;',
       'const \\u0024r000000 = 3;',
-      'module.exports = __riftyDynamicImport + __riftyGlobalKey + $r000000;',
     ].join('\n');
 
     const rootRun = countUnicodeEscapeDecodes(() => cjsHelperNames(source, false));
@@ -61,7 +60,17 @@ describe('module-loader helper name Unicode escape decoding', () => {
 
     const childRun = countUnicodeEscapeDecodes(() => cjsHelperNames(source, true));
     expect(childRun.decodes).toBe(1);
-    expect(childRun.result[1]).not.toBe('$r000000');
+    expect(childRun.result).toEqual([
+      '__riftyDynamicImport1',
+      '$r000001',
+      '$r000000000000',
+      'Function',
+    ]);
+  });
+
+  it('reserves each same-width helper for subsequent calls', () => {
+    const names = createSourceHelperNames('');
+    expect([names.sameLength(8), names.sameLength(8)]).toEqual(['$r000000', '$r000001']);
   });
 
   it('decodes once across the shared ESM guard and transform during module load', () => {
@@ -79,7 +88,7 @@ describe('module-loader helper name Unicode escape decoding', () => {
       'export const __rifty\\u0047lobalKey = 11;',
       'export const \\u0024r000000 = 22;',
       'export const runFn = () => new Function("return 42")();',
-      'export const writeGlobal = (k) => { const o = {}; o[k] = 1; return o[k]; };',
+      'export const writeGlobal = (k) => { globalThis[k] = 1; };',
       `export const sum = ${Array.from({ length: 20 }, (_, i) => `v${i}`).join(' + ')};`,
     ].join('\n');
     vfs.loadFixture(files);
@@ -93,6 +102,13 @@ describe('module-loader helper name Unicode escape decoding', () => {
     expect(result.__riftyGlobalKey).toBe(11);
     expect(result.$r000000).toBe(22);
     expect((result.runFn as () => number)()).toBe(42);
+    const key = Symbol('global write');
+    try {
+      (result.writeGlobal as (key: symbol) => void)(key);
+      expect(Reflect.get(globalThis, key)).toBe(1);
+    } finally {
+      Reflect.deleteProperty(globalThis, key);
+    }
     expect(result.sum).toBe(190);
   });
 

@@ -17,6 +17,10 @@ of the rifty modules it binds to (their units). The importers `check:arch`
 `node-stream-core-has-no-production-importer` allows: none before 8c-i, then the isolate guest's selection
 module.
 
+ADR-0613: `web.ts` binds the sibling `node-webstreams.js` set for browser guests.
+Same generator command, pins in `generate-node-webstreams.mjs`. The host supplies
+the process and the transfer boundary. The isolate does not install it.
+
 Proof: `tests/integration/node-streams-differential.test.ts` (the core on Node's bindings = live
 Node, and = the core on these bindings but pinned rows; what each row found:
 `docs/backlog/runtime-js/reference/stream-core-differential/README.md`), its probe of every binding

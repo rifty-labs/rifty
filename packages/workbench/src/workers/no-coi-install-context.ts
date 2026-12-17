@@ -1,3 +1,4 @@
+import { bindHostFetch } from '@riftydev/io';
 import { asyncVfs } from '@riftydev/vfs';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -32,17 +33,13 @@ export function createNoCoiInstallContext() {
 // Capture before runtime-js installs guest timers and fetch in this Worker.
 export function captureTwinHost() {
   return {
-    fetch: globalThis.fetch.bind(globalThis),
+    fetch: bindHostFetch(globalThis.fetch.bind(globalThis)),
     setTimeout: globalThis.setTimeout.bind(globalThis),
     clearTimeout: globalThis.clearTimeout.bind(globalThis),
     Promise,
     AbortController,
-    // installHostAsyncKeepalive wraps both prototypes in place.
+    // installHostAsyncKeepalive wraps the prototype in place.
     digest: crypto.subtle?.digest.bind(crypto.subtle),
-    blobStream: Blob.prototype.stream,
-    Blob,
-    Response,
-    DecompressionStream: globalThis.DecompressionStream,
     settle: {
       race: Promise.race.bind(Promise),
       all: Promise.all.bind(Promise),

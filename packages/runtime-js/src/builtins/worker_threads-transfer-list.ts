@@ -8,7 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { isMarkedAsUntransferable } from '../internal/clone-marks.ts';
+import { isGuestStream, isMarkedAsUntransferable } from '../internal/clone-marks.ts';
 import { isDetachedMessagePort } from '../internal/message-port-ref.ts';
 import { withCode } from '../internal/primordial-error.ts';
 
@@ -18,7 +18,7 @@ const MessagePortClass = globalThis.MessagePort;
 const TypeErrorClass = TypeError;
 const SymbolIterator: typeof Symbol.iterator = Symbol.iterator;
 const isArray = Array.isArray;
-/** Web streams: Node transfers them (and `FileHandle`, absent in rifty); rifty does not move them. */
+/** Fallback for hosts that retain platform streams. */
 const STREAM_KINDS = (['ReadableStream', 'WritableStream', 'TransformStream'] as const).flatMap(
   (name) => {
     const kind = (globalThis as Record<string, unknown>)[name];
@@ -82,12 +82,12 @@ export function readPostTransferList(
     throw notIterable('transferList');
   }
   const list = readIterable(argument);
-  if (list !== null) return checked(list, surface, source);
+  if (list !== null) return checkTransferList(list, surface, source);
   const transfer = (argument as { transfer?: unknown }).transfer;
   if (transfer === undefined) return [];
   const options = readIterable(transfer);
   if (options === null) throw notIterable('options.transfer');
-  return checked(options, surface, source);
+  return checkTransferList(options, surface, source);
 }
 
 /**
@@ -104,7 +104,7 @@ export function readConstructorTransferList(option: unknown): readonly Transfera
   const length = Math.min(Math.max(Math.trunc(Number(source.length)) || 0, 0), 2 ** 32 - 1);
   const list: unknown[] = [];
   for (let i = 0; i < length; i++) list.push(source[i]);
-  const transfer = checked(list, 'worker_threads.Worker');
+  const transfer = checkTransferList(list, 'worker_threads.Worker');
   if (MessagePortClass !== undefined && transfer.some((item) => item instanceof MessagePortClass)) {
     throw new NotImplementedError(
       'worker_threads.Worker.transferList.MessagePort',
@@ -115,17 +115,19 @@ export function readConstructorTransferList(option: unknown): readonly Transfera
 }
 
 /** Node's refusals first, in list order; then a kind Node moves and rifty does not, by name. */
-function checked(
+export function checkTransferList(
   list: readonly unknown[],
-  surface: string,
+  surface: string | null,
   source?: object,
 ): readonly Transferable[] {
   const seen = new Set<unknown>();
   let unsupported: string | undefined;
   for (const item of list) {
+    if (isMarkedAsUntransferable(item))
+      throw refusal('Cannot transfer object of unsupported type.');
     if (item instanceof ArrayBufferClass) {
       if (seen.has(item)) throw refusal('Transfer list contains duplicate ArrayBuffer');
-      if (isDetachedBuffer(item) || isMarkedAsUntransferable(item)) {
+      if (isDetachedBuffer(item)) {
         throw refusal('Cannot transfer object of unsupported type.');
       }
     } else if (source !== undefined && item === source) {
@@ -136,16 +138,19 @@ function checked(
         throw refusal('MessagePort in transfer list is already detached');
       }
     } else {
-      const stream = streamKind(item);
+      const guest = isGuestStream(item);
+      const stream = guest
+        ? (item as { [Symbol.toStringTag]: string })[Symbol.toStringTag]
+        : streamKind(item);
       if (stream === undefined) throw refusal('Found invalid value in transferList.');
       if (seen.has(item)) throw refusal(`Transfer list contains duplicate ${stream}`);
-      unsupported ??= stream;
+      if (!guest || surface !== null) unsupported ??= stream;
     }
     seen.add(item);
   }
   if (unsupported !== undefined) {
     throw new NotImplementedError(
-      `${surface}.transferList.${unsupported}`,
+      `${surface ?? 'structuredClone'}.transferList.${unsupported}`,
       'Node moves a web stream to the other thread; rifty does not carry it',
     );
   }

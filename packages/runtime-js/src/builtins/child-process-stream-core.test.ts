@@ -106,3 +106,21 @@ it('restores fs constructors and factories along with the previous process core'
     initial,
   );
 });
+
+it('same-realm stream consumers see the process version used by undici', async () => {
+  writeFileSync(
+    '/version.cjs',
+    `
+ const {finished}=require('stream/promises');
+ const stream=new ReadableStream({start(c){c.close()}});
+ return finished(stream).then(()=>console.log(process.version === 'v'+process.versions.node));
+ `,
+  );
+  const child = spawn('node', ['/version.cjs']);
+  let stdout = '';
+  child.stdout.on('data', (chunk) => {
+    stdout += String(chunk);
+  });
+  await new Promise((resolve) => child.once('close', resolve));
+  expect(stdout).toBe('true\n');
+});

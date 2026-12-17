@@ -1,5 +1,6 @@
 import { createHook } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
+import { browserWebStreams } from '@riftydev/io';
 import { computeIntegrity } from '@riftydev/npm-client';
 import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
@@ -84,6 +85,8 @@ it('a child archive arriving at parent exit cannot hold the guest loop or lose e
     ] as const)
       vi.stubGlobal(key, globalThis[key]);
     installTimerGlobals();
+    // The Worker installs its web streams before wrapping the host Blob prototype.
+    browserWebStreams({});
     installHostAsyncKeepalive({ Blob, SubtleCrypto, ReadableStream });
     observer.enable();
     // A pending request from an unref'd child. Release on stdout, before the terminal drain.
