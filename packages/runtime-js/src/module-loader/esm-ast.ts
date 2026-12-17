@@ -81,7 +81,7 @@ function createHelperNames(names: SourceHelperNames): TransformHelperNames {
   };
 }
 
-export type TransformEsmOnParsed = (
+type TransformEsmOnParsed = (
   program: Program,
   helperNames: SourceHelperNames,
 ) => readonly EsmEdit[];
@@ -129,7 +129,7 @@ export function transformEsm(
   }
 
   const helperNames = createSourceHelperNames(source);
-  const extraEdits = onParsed?.(program, helperNames);
+  const extraEdits = onParsed?.(program, helperNames) ?? [];
   const { helpers, declarationPlan } = planWithHelperNames(program, source, helperNames);
   const references = collectImportReferenceRewrites(
     program,
@@ -141,12 +141,8 @@ export function transformEsm(
     declarationPlan.hasTopLevelAwait && markTopLevelAwaits
       ? topLevelAwaitEdits(topLevelAwaitSites(program, source), helpers.topLevelAwait)
       : [];
-  const producers =
-    extraEdits !== undefined && extraEdits.length > 0
-      ? [declarationPlan.edits, extraEdits, references, awaitSites]
-      : [declarationPlan.edits, references, awaitSites];
-  // Rank: at an equal range the declaration plan's wrap is outermost, then guard wraps.
-  const applied = applyEdits(source, producers);
+  // At an equal range the declaration plan's wrap is outermost, then guard wraps.
+  const applied = applyEdits(source, [declarationPlan.edits, extraEdits, references, awaitSites]);
   const body = `${helpers.rebuildExports}();\n${applied.body}`;
   return {
     body,

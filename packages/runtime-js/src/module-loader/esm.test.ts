@@ -10,11 +10,16 @@
  * dying with an opaque SYNTAX_ERROR (no silent stub, no opaque parse failure).
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { Parser } from 'acorn';
+import { Parser, parse } from 'acorn';
 import { describe, expect, it, vi } from 'vitest';
-import { assertNoEsmFunctionRoutingCeiling } from './esm.ts';
+import { collectEsmFunctionRoutingEdits } from './esm.ts';
 import { routeFunctionConstructSites } from './function-construct-sites.ts';
 import { createModuleLoader } from './loader.ts';
+
+function guardEdits(source: string, id: string, key: string, fn: string) {
+  const program = parse(source, { ecmaVersion: 'latest', sourceType: 'module' });
+  return collectEsmFunctionRoutingEdits(source, program, id, key, fn);
+}
 
 describe('executeEsm TS-on-import strip step', () => {
   it('throws a directed error when a .ts module is executed with no transformSource', async () => {
@@ -81,14 +86,9 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
         return origHas.call(this, value);
       };
       globalThis.Set = CountingSet;
-      let edits: ReturnType<typeof assertNoEsmFunctionRoutingCeiling>;
+      let edits: ReturnType<typeof guardEdits>;
       try {
-        edits = assertNoEsmFunctionRoutingCeiling(
-          source,
-          '/work/guard-counts.mjs',
-          '__riftyGlobalKey',
-          '$r000000',
-        );
+        edits = guardEdits(source, '/work/guard-counts.mjs', '__riftyGlobalKey', '$r000000');
       } finally {
         globalThis.Set = OriginalSet;
         Set.prototype.has = origHas;
@@ -114,7 +114,7 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
 
   it('preserves eval/Function ceilings and hoisted-var/export shadowing in every position', () => {
     const check = (source: string) =>
-      assertNoEsmFunctionRoutingCeiling(source, '/work/adv.mjs', '__riftyGlobalKey', '$r000000');
+      guardEdits(source, '/work/adv.mjs', '__riftyGlobalKey', '$r000000');
 
     // Direct eval with import() is allowed; Function text in direct/indirect/aliased/global eval throws.
     expect(check('export const a = () => eval("import(\'./x.mjs\')");')).toEqual([]);
@@ -169,7 +169,7 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     ]) {
       const edits = check(`export const x = () => ${expr};`);
       expect(edits, expr).toHaveLength(1);
-      expect(edits[0]?.text, expr).toBe('$r000000');
+      expect(edits[0], expr).toMatchObject({ text: '$r000000' });
     }
   });
 
@@ -194,7 +194,7 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
     const clear = Set.prototype.clear;
     try {
       Set.prototype.clear = () => {};
-      assertNoEsmFunctionRoutingCeiling(source, '/work/aliases.mjs', '__key', '$r000000');
+      guardEdits(source, '/work/aliases.mjs', '__key', '$r000000');
       loader.require('/work/aliases.cjs', '/work/entry.cjs');
     } finally {
       Set.prototype.clear = clear;
@@ -217,9 +217,9 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
         });
       },
     });
-    let edits: ReturnType<typeof assertNoEsmFunctionRoutingCeiling>;
+    let edits: ReturnType<typeof guardEdits>;
     try {
-      edits = assertNoEsmFunctionRoutingCeiling(
+      edits = guardEdits(
         'Function.bind(null).call(null, "return 1"); Function.bind(null).apply(null, []);',
         '/work/bound.mjs',
         '__key',
@@ -300,16 +300,16 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
 
     try {
       // ESM guard must not recurse on inherited AST-shaped keys or read inherited scope fields.
-      const edits = assertNoEsmFunctionRoutingCeiling(
+      const edits = guardEdits(
         'export function run(x) { return [x + 1, new Function("return 42")()]; }',
         '/work/polluted.mjs',
         '__riftyGlobalKey',
         '$r000000',
       );
       expect(edits).toHaveLength(1);
-      expect(edits[0]?.text).toBe('$r000000');
+      expect(edits[0]).toMatchObject({ text: '$r000000' });
       expect(() =>
-        assertNoEsmFunctionRoutingCeiling(
+        guardEdits(
           'export const f = () => eval("Function");',
           '/work/polluted-eval.mjs',
           '__riftyGlobalKey',
@@ -353,7 +353,7 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       ].join('\n'),
       '/work/entry.mjs': [
         "import { safeKey, badKey, getSafeKey } from './keys.mjs';",
-        'export const runFn = () => new Function("return 41")() + 1;',
+        'export const runFn = () => new Function("return import(\'./keys.mjs\')")();',
         'globalThis[safeKey] = 42;',
         'globalThis[await getSafeKey()] = 7;',
         'export const values = [globalThis[safeKey], globalThis.__rifty4bAsyncKey];',
@@ -368,26 +368,47 @@ describe('ESM Function-routing guard walk counts and adversarial positions', () 
       const loader = createModuleLoader(vfs, { cwd: '/work' });
       const first = (await loader.import('/work/entry.mjs', '/work/__entry__.mjs')) as {
         values: number[];
-        runFn: () => number;
+        runFn: () => Promise<{ safeKey: string }>;
         tryBad: () => void;
       };
       expect(first.values).toEqual([42, 7]);
       // Exactly 1 acorn parse for entry.mjs + 1 for keys.mjs (was 2 for entry.mjs + 1 for keys.mjs = 3).
       expect(parseSpy).toHaveBeenCalledTimes(2);
-      // Routed Function site still executes cleanly; imported key wrap still throws the Function-write ceiling.
-      expect(first.runFn()).toBe(42);
+      await expect(first.runFn()).resolves.toMatchObject({ safeKey: '__rifty4bTestKey' });
       expect(() => first.tryBad()).toThrow(/esm-global-function-assignment/);
 
       // Registry-only invalidation re-executes entry.mjs via esmAstCache with 0 new parses.
       const beforeReload = parseSpy.mock.calls.length;
       loader.registry.invalidate('/work/entry.mjs');
-      const again = (await loader.loadById('/work/entry.mjs', true)) as { values: number[] };
+      const again = (await loader.loadById('/work/entry.mjs', true)) as typeof first;
       expect(again.values).toEqual([42, 7]);
       expect(parseSpy).toHaveBeenCalledTimes(beforeReload);
+      await expect(again.runFn()).resolves.toMatchObject({ safeKey: '__rifty4bTestKey' });
+      expect(() => again.tryBad()).toThrow(/esm-global-function-assignment/);
     } finally {
       Reflect.deleteProperty(proto, 'open');
       Reflect.deleteProperty(globalThis, '__rifty4bTestKey');
       Reflect.deleteProperty(globalThis, '__rifty4bAsyncKey');
+      parseSpy.mockRestore();
+    }
+  });
+
+  it('checks changed source at a cached id and never caches a routing failure', async () => {
+    const vfs = new MemoryFsSync();
+    const id = '/work/entry.mjs';
+    vfs.loadFixture({ [id]: 'export const value = 1;' });
+    const loader = createModuleLoader(vfs, { cwd: '/work' });
+    expect((await loader.loadById(id, true)).value).toBe(1);
+
+    vfs.loadFixture({ [id]: 'export const value = () => globalThis.Function;' });
+    const parseSpy = vi.spyOn(Parser.prototype, 'parse');
+    try {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        loader.registry.invalidate(id);
+        await expect(loader.loadById(id, true)).rejects.toThrow(/esm-global-function-assignment/);
+      }
+      expect(parseSpy).toHaveBeenCalledTimes(2);
+    } finally {
       parseSpy.mockRestore();
     }
   });

@@ -1,5 +1,6 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, primordials } from '@riftydev/io';
 import type { Edit } from './cjs-source-rewrite.ts';
+import type { EsmWrap } from './esm-edits.ts';
 
 // Property-key analysis shared by the CJS/ESM Function guards (ADR-0171) and
 // the runtime check of global-write keys that do not fold (ADR-0444).
@@ -14,20 +15,15 @@ interface KeyNode {
 const reflectOwnKeys = Reflect.ownKeys;
 const toPrimitiveSymbol = Symbol.toPrimitive;
 
-export interface GlobalWriteKeyWrap {
-  readonly start: number;
-  readonly end: number;
-  readonly open: string;
-  readonly close: string;
-}
+const { ArrayPrototypePush } = primordials;
 
 /**
  * Key of a single-key write/define/delete on a tracked global object. Returns:
  * - `true` for a load-time ceiling (folds to `'Function'` or missing/spread key),
  * - `false` when the key folds to a non-`'Function'` literal (no runtime check needed),
- * - a {@link GlobalWriteKeyWrap} describing the explicit `helperName(key)` wrap otherwise.
+ * - a {@link EsmWrap} describing the explicit `helperName(key)` wrap otherwise.
  */
-export function globalWriteKeyWrap(key: unknown, helperName: string): GlobalWriteKeyWrap | boolean {
+export function globalWriteKeyWrap(key: unknown, helperName: string): EsmWrap | boolean {
   const folded = literalString(key);
   if (folded !== undefined) return folded === 'Function';
   if (!key || typeof key !== 'object') return true;
@@ -53,7 +49,8 @@ export function globalWriteKeyMayBeFunction(
 ): boolean {
   const result = globalWriteKeyWrap(key, helperName);
   if (typeof result === 'boolean') return result;
-  edits.push(
+  ArrayPrototypePush(
+    edits,
     { start: result.start, end: result.start, text: result.open },
     { start: result.end, end: result.end, text: result.close },
   );

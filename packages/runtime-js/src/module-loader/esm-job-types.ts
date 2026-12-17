@@ -36,7 +36,7 @@ export interface EsmLoaderDeps {
   readonly workspace: string;
   readonly sourceMaps?: SourceMapRegistry;
   readonly transformSource?: TransformSourceHook;
-  readonly prepareEsmTransform?: (source: string, id: string) => PreparedEsmTransform;
+  readonly prepareEsmTransform: (source: string, id: string) => PreparedEsmTransform;
 }
 
 export interface EsmEvaluationIterator {

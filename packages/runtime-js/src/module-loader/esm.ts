@@ -1,7 +1,5 @@
 import { primordials } from '@riftydev/io';
 import type { Program } from 'acorn';
-import { parse as acornParse } from 'acorn';
-import type { Edit } from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
 import type { EsmEdit } from './esm-edits.ts';
 import {
@@ -92,55 +90,6 @@ export function collectEsmFunctionRoutingEdits(
 
   assertNoFunctionRoutingCeiling('ESM', id, ctx);
   return ctx.keyEdits;
-}
-
-/** Throws the load-time ceilings; returns the global-key check (ADR-0444) and `Function` site edits. */
-export function assertNoEsmFunctionRoutingCeiling(
-  source: string,
-  id: string,
-  keyHelperName: string,
-  functionHelperName: string,
-): readonly Edit[] {
-  if (!functionRoutingAnalysisToken.test(source)) return [];
-  let program: Program;
-  try {
-    program = acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'module',
-      allowHashBang: true,
-      locations: false,
-    }) as Program;
-  } catch {
-    return [];
-  }
-
-  const esmEdits = collectEsmFunctionRoutingEdits(
-    source,
-    program,
-    id,
-    keyHelperName,
-    functionHelperName,
-  );
-  const edits: Edit[] = [];
-  for (let i = 0; i < esmEdits.length; i++) {
-    const edit = esmEdits[i] as EsmEdit;
-    if (objectHasOwn(edit, 'open')) {
-      const wrap = edit as {
-        readonly start: number;
-        readonly end: number;
-        readonly open: string;
-        readonly close: string;
-      };
-      ArrayPrototypePush(
-        edits,
-        { start: wrap.start, end: wrap.start, text: wrap.open },
-        { start: wrap.end, end: wrap.end, text: wrap.close },
-      );
-    } else {
-      ArrayPrototypePush(edits, edit as Edit);
-    }
-  }
-  return edits;
 }
 
 function guardGlobalWriteKeyMayBeFunction(key: unknown, ctx: EsmFunctionGuardCtx): boolean {
