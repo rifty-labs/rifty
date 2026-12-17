@@ -11,6 +11,7 @@
  * `registerCommand` from the playground or test harness — keeps shell free of
  * upper-layer dependencies.
  */
+export { shellCommandExitCode } from '@riftydev/io';
 export { coreCommandNames } from './builtins.ts';
 export { img } from './commands/img.ts';
 export { mouseDemo } from './commands/mouse-demo.ts';
@@ -22,7 +23,6 @@ export {
   type RunOptions,
   type RunResult,
   type ShellOptions,
-  shellCommandExitCode,
 } from './shell.ts';
 export { tokenize, type Token } from './tokenize.ts';
 export {

@@ -1,5 +1,5 @@
 /** Page-side client for the owner-resident PTY shell (ADR-0146). */
-import { shellCommandExitCode } from '@riftydev/shell';
+import { shellCommandExitCode } from '@riftydev/io';
 import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
 import {
   type AckDeadline,
