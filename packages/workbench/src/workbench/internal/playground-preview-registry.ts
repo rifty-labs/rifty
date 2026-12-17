@@ -115,8 +115,6 @@ export function createBrowserPlaygroundPreviewAuthority(
     abort: new AbortController(),
   };
   let operationTail: Promise<void> = Promise.resolve();
-  /** Routes changed since the last control proof that succeeded: an aborted proof is still owed. */
-  let proofOwed = false;
   let recoveryPromise: Promise<void> | null = null;
   let closePromise: Promise<void> | null = null;
 
@@ -161,7 +159,6 @@ export function createBrowserPlaygroundPreviewAuthority(
       const route = mounted.get(port);
       if (route === undefined) continue;
       mounted.delete(port);
-      proofOwed = true;
       try {
         route.tearDown();
       } catch (error) {
@@ -196,8 +193,6 @@ export function createBrowserPlaygroundPreviewAuthority(
     });
     try {
       await Promise.race([dependencies.proveServiceWorkerControl(signal), aborted]);
-      // Every teardown aborts the running proof first, so an unaborted one covers them all.
-      if (!signal.aborted) proofOwed = false;
     } finally {
       detachAbort();
     }
@@ -288,7 +283,7 @@ export function createBrowserPlaygroundPreviewAuthority(
       seenPorts.add(entry.port);
     }
     if (generation !== latestGeneration) return;
-    if (!proofOwed && sameEntries(routedSnapshot, next) && mountedMatches(next)) {
+    if (sameEntries(routedSnapshot, next) && mountedMatches(next)) {
       markHealthy();
       return;
     }
@@ -310,6 +305,7 @@ export function createBrowserPlaygroundPreviewAuthority(
     }
     if (state !== 'live' || generation !== latestGeneration) return;
 
+    let routesChanged = withdrawn.size > 0;
     for (const candidate of next) {
       if (state !== 'live' || generation !== latestGeneration) return;
       const existing = mounted.get(candidate.port);
@@ -322,11 +318,11 @@ export function createBrowserPlaygroundPreviewAuthority(
         );
       }
       mounted.set(candidate.port, { entry: candidate, key, tearDown });
-      proofOwed = true;
+      routesChanged = true;
     }
 
     if (state !== 'live' || generation !== latestGeneration) return;
-    if (proofOwed || !sameEntries(routedSnapshot, next)) {
+    if (routesChanged || !sameEntries(routedSnapshot, next)) {
       try {
         await proveServiceWorkerControl(generation.abort);
       } catch (error) {
@@ -341,10 +337,9 @@ export function createBrowserPlaygroundPreviewAuthority(
     }
     if (state !== 'live' || generation !== latestGeneration) return;
     const admitted = Object.freeze([...next]);
-    if (!sameEntries(routedSnapshot, admitted)) {
-      publishRouted(admitted);
-      publishPublic(Object.freeze(admitted.map(semanticEntry)));
-    }
+    if (sameEntries(routedSnapshot, admitted)) return;
+    publishRouted(admitted);
+    publishPublic(Object.freeze(admitted.map(semanticEntry)));
     markHealthy();
   };
 
@@ -491,10 +486,11 @@ export function createBrowserPlaygroundPreviewAuthority(
           publishRouted(Object.freeze([]));
           publishPublic(Object.freeze([]));
         }
+        const routeCount = mounted.size;
         errors.push(...tearDownPorts([...mounted.keys()]));
-        if (proofOwed) {
+        if (routeCount > 0) {
           try {
-            await proveServiceWorkerControl(new AbortController());
+            await dependencies.proveServiceWorkerControl(new AbortController().signal);
           } catch (error) {
             errors.push(errorFrom(error));
           }

@@ -206,13 +206,17 @@ describe('[fault: observable-order] preview request against a closing server', (
     expect(await outcome(response)).toBe('503 No client to serve preview port 5173');
   });
 
-  it('leaves a port it never served to another copy of the package on the page', async () => {
+  it.each([
+    ['the port its own bridge served', { ports: [5173] }],
+    ['a port its own every-port bridge served', {}],
+    ['a port it never served', { ports: [3000] }],
+  ])('leaves to a live bridge of another package copy %s', async (_name, own) => {
     const h = await harness();
-    h.mount(answers('old'), { ports: [5173] })();
+    h.mount(answers('old'), own)();
     const otherCopy = await loadPackage();
-    onTestFinished(otherCopy.setupPreviewBridge(answers('other copy'), { ports: [3000] }));
+    onTestFinished(otherCopy.setupPreviewBridge(answers('other copy'), { ports: [5173] }));
 
-    expect(await outcome(h.fetch(3000))).toBe('200 other copy');
+    expect(await outcome(h.fetch(5173))).toBe('200 other copy');
   });
 
   it('answers a request that waited for readiness and got another port', async () => {

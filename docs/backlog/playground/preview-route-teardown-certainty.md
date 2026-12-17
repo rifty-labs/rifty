@@ -15,19 +15,19 @@ Salvaged from PR #158 (2026-07-19 audit draft, then under
 no repro.
 
 - `tearDownPorts` deletes `mounted` before `route.tearDown()`
-  (`playground-preview-registry.ts:158-173`); callers: invariant failure
-  `:243`, degrade `:265`, reconcile withdrawal `:307`, close `:494`.
+  (`playground-preview-registry.ts:156-168`); callers: invariant failure
+  `:238`, degrade `:260`, reconcile withdrawal `:302`, close `:490`.
   Degrade keeps the registry `live`, so a later reconcile may re-mount the
   same port.
 - Route teardown order `tearSwBridge` → `unregisterPort` → `dispose`
   (`preview-port-wiring.ts:24-28`); a throw in the first skips the other two,
   on every caller including close.
 - The SW-facing page listener is removed in `finally` even when GOODBYE throws
-  (`preview-bridge.ts:486-501`), so the retired handler cannot answer SW
-  requests (the page answers 503 for it, ADR-0271 §Correction); what remains
+  (`preview-bridge.ts:490-497`), so the retired handler cannot answer SW
+  requests (the page answers 503 instead, ADR-0271 §Correction); what remains
   is the page net-registry entry and an undisposed bridge. `registerPort` silently overwrites a same-port entry
   (`net/src/registry.ts:38-45`).
-- Close awaits SW control proof (`playground-preview-registry.ts:495-500`);
+- Close awaits SW control proof (`playground-preview-registry.ts:491-495`);
   `workbench-browser-owner.test.ts:2214` pins only a throw after GOODBYE
   was enqueued. A throw in `postHandshake` before GOODBYE is unpinned: no
   GOODBYE posted, so SW readiness may still point at a window with no

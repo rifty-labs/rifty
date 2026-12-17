@@ -1,1 +1,0 @@
-- `project.close()` settles only after the Service Worker has dropped the project's preview route. Before, a close that overtook the route's own withdrawal skipped that proof, and the next fetch of the preview URL could hang (ADR-0271 §Correction).

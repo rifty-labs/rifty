@@ -23,9 +23,9 @@ otherwise routing falls back to the historical first controlled window bridge.
   `preview-bridge.ts`.
 - Main-side wiring: `setupPreviewBridge(handler)` posts the
   `rifty:preview:ready` frame on init, `controllerchange`, and heartbeat;
-  teardown posts `rifty:preview:goodbye`. After it the page answers requests for
-  that bridge's ports with the SW's own 503 (`No client to serve preview port <port>`)
-  unless another live bridge serves them.
+  teardown posts `rifty:preview:goodbye`. From the first bridge on the page answers
+  503 (`No client to serve preview port <port>`) for every port without a live bridge,
+  counting the bridges of every copy of this package on the page.
 - Cross-realm scope statement: ADR-0017.
 
 ### Configured preview prefix

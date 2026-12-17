@@ -27,7 +27,6 @@ import {
   type SerializedRequest,
   type SerializedResponse,
   type SwProtocolVersionMismatchError,
-  noPreviewClientMessage,
 } from './protocol.ts';
 
 // Error responses need the same CORP+COEP as the success path
@@ -61,14 +60,13 @@ export async function routePreview(
   clientId: string | null,
   binding: PreviewOwnerBinding,
 ): Promise<Response> {
-  let client = await binding.resolveOwner(scope, request, clientId, match.port);
+  const client = await binding.resolveOwner(scope, request, clientId, match.port);
   if (!client) {
-    return previewErrorResponse(noPreviewClientMessage(match.port), 503);
+    return previewErrorResponse(`No client to serve preview port ${match.port}`, 503);
   }
   if (readiness.isMismatched(client.id)) {
     return previewErrorResponse('protocol version mismatch', 503);
   }
-  const waited = !readiness.isReady(client.id);
   const outcome = await readiness.waitForReady(client.id, timeoutMs);
   if (outcome === 'mismatch') {
     return previewErrorResponse('protocol version mismatch', 503);
@@ -82,16 +80,6 @@ export async function routePreview(
     }
     return previewErrorResponse(`preview-bridge not ready within ${timeoutMs}ms`, 503);
   }
-
-  if (waited) {
-    // The client was chosen before it said which ports it serves: choose again, or a page that
-    // came up with another port drops the request unanswered.
-    client = await binding.resolveOwner(scope, request, clientId, match.port);
-    if (!client || !readiness.isReady(client.id)) {
-      return previewErrorResponse(noPreviewClientMessage(match.port), 503);
-    }
-  }
-  const owner = client;
 
   const channel = new MessageChannel();
   const bodyBytes =
@@ -163,7 +151,7 @@ export async function routePreview(
       }
       resolve(new Response(body, { status: data.status, statusText: data.statusText, headers }));
     };
-    owner.postMessage(
+    client.postMessage(
       {
         type: SW_PREVIEW_REQUEST,
         requestId,
