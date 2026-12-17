@@ -567,7 +567,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             );
           },
         });
-        overrides.set('node:worker_threads', createWorkerThreadsModule(ctor));
+        const threads = createWorkerThreadsModule(ctor);
+        if (childWeb) threads.MessageChannel = childGlobal.MessageChannel;
+        overrides.set('node:worker_threads', threads);
       }
       if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {
@@ -614,6 +616,21 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     });
     for (const [name, value] of Object.entries(childWeb ?? {}))
       Object.defineProperty(childGlobal, name, { value, writable: true, configurable: true });
+    // Capture the receiving process even when called after an await.
+    if (childWeb) {
+      childGlobal.structuredClone = runtimeProxy(globalThis.structuredClone, {
+        apply(target, receiver, args) {
+          return withChildProcess(() =>
+            Reflect.apply(target, receiver === childGlobal ? globalThis : receiver, args),
+          );
+        },
+      });
+      childGlobal.MessageChannel = runtimeProxy(globalThis.MessageChannel, {
+        construct(target, args, newTarget) {
+          return withChildProcess(() => Reflect.construct(target, args, newTarget));
+        },
+      });
+    }
     const validatedFunction = new Function(
       '__stdout_write',
       '__stderr_write',
@@ -633,7 +650,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     ) as (...args: unknown[]) => unknown;
     const createChildFunction = new Function(
       'console',
-      '{ CompressionStream, DecompressionStream }',
+      '{ CompressionStream, DecompressionStream, structuredClone, MessageChannel }',
       `return (${Function.prototype.toString.call(validatedFunction)});`,
     ) as (console: Console, globals: object) => (...args: unknown[]) => unknown;
     const fn = createChildFunction(childConsole, childGlobal);

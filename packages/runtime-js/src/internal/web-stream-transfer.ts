@@ -1,11 +1,15 @@
 import { primordials as P, browserWebStreams } from '@riftydev/io';
+import { inFlightIo } from '../builtins/fs-io-submitted.ts';
+import { sameRealmCallbacks } from '../builtins/process-bootstrap-identity.ts';
 import { assertCloneable, isGuestStream, markGuestStream } from './clone-marks.ts';
 import { ref, unref } from './event-loop-keepalive.ts';
+import { messagePortOwner } from './message-port-ref.ts';
 
 const kTransfer = Symbol('messaging_transfer_symbol');
 const kTransferList = Symbol('messaging_transfer_list_symbol');
 const kDeserialize = Symbol('messaging_deserialize_symbol');
 const Channel = globalThis.MessageChannel;
+const { add, has, delete: remove } = Set.prototype;
 const clone = globalThis.structuredClone;
 const {
   defineProperty,
@@ -17,29 +21,28 @@ const {
 } = Object;
 const marker = 'rifty.webstreams.transfer.v1';
 let load: ReturnType<typeof browserWebStreams> | undefined;
-// These ports are private to Node's cross-realm source/sink. The receiving
-// side refs on demand and releases on close, even after the pair split.
-function own(port: MessagePort) {
-  let held = false;
-  const release = () => {
-    if (held) {
-      held = false;
-      unref();
-    }
-  };
-  const close = port.close.bind(port);
+// Node references the receiving end on first read/write. Charge its process
+// until close, remote error or process exit, including same-realm children.
+function own(port: MessagePort, owner = sameRealmCallbacks()) {
+  const pending = inFlightIo(owner);
+  const nativeClose = port.close.bind(port);
+  function release() {
+    if (!P.ReflectApply(remove, pending, [close])) return;
+    if (owner) owner.wake();
+    else unref();
+  }
+  function close() {
+    release();
+    nativeClose();
+  }
   Object.assign(port, {
     ref() {
-      if (!held) {
-        held = true;
-        ref();
-      }
+      if (P.ReflectApply(has, pending, [close]) || owner?.retired()) return;
+      P.ReflectApply(add, pending, [close]);
+      if (!owner) ref();
     },
     unref: release,
-    close() {
-      release();
-      close();
-    },
+    close,
   });
   // Blink never reports peer close. Node's writable sink leaves the port
   // open after its peer's terminal error, even after the writer rejects.
@@ -83,7 +86,7 @@ export function installWebStreams(module: Record<string, unknown>) {
     get() {
       if (cache.has(this)) return cache.get(this);
       const data = Reflect.apply(read, this, []);
-      const result = receiveStreams(data);
+      const result = receiveStreams(data, this.target);
       if (data !== result) cache.set(this, result);
       return result;
     },
@@ -115,10 +118,6 @@ export function sendStreams<T>(
   transfer: readonly Transferable[],
   send: (value: unknown, list: readonly Transferable[]) => T,
 ): T {
-  if (!containsStream(transfer)) {
-    assertCloneable(value);
-    return send(value, transfer);
-  }
   const sources: Movable[] = [];
   const moved: Transferable[] = [];
   const seen = new Set();
@@ -130,11 +129,11 @@ export function sendStreams<T>(
     if (seen.has(item)) throw new DOMException('The transfer list is invalid.', 'DataCloneError');
     seen.add(item);
     const stream = item as unknown as Movable;
-    const more = stream[kTransferList]();
     sources.push(stream);
-    for (const member of more) move(member);
   }
   for (const item of transfer) move(item);
+  // Node visits explicit entries before appending implicit transfer lists.
+  for (const source of sources) for (const member of source[kTransferList]()) move(member);
   // A transform implicitly transfers both ends, including aliases in the message.
   assertCloneable(value, sources);
   // V8 serializes the message before invoking Node's transfer hooks.
@@ -161,7 +160,7 @@ export function sendStreams<T>(
     for (const [source, d] of hidden) defineProperty(source, 'constructor', d);
   }
 }
-export function receiveStreams(raw: unknown): unknown {
+export function receiveStreams(raw: unknown, target?: EventTarget | null): unknown {
   if (!load || !raw || typeof raw !== 'object' || !Object.hasOwn(raw, marker)) return raw;
   const packet = raw as Packet;
   const entries = packet[marker];
@@ -186,7 +185,7 @@ export function receiveStreams(raw: unknown): unknown {
     defineProperties(stream, descriptors);
 
     markGuestStream(stream);
-    if (data.port) own(data.port);
+    if (data.port) own(data.port, target ? messagePortOwner(target) : sameRealmCallbacks());
     stream[kDeserialize](data);
   }
   return packet.value;

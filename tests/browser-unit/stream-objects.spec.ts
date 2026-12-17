@@ -606,6 +606,49 @@ test('same-realm child drains web compression before exiting', async ({ page }) 
   const oracle = await runNodeOracle(source);
   expect(oracle.code, oracle.stderr).toBe(0);
   expect(oracle.stdout).toContain('250000');
+  await expectChild(page, source, oracle);
+});
+
+test('same-realm child drains transferred reads after await and MessagePort delivery', async ({
+  page,
+}) => {
+  const source = `
+(async()=>{
+  const make = () => {
+    let i = 0;
+    return new ReadableStream({pull(c){ if (i === 250) c.close(); else c.enqueue(i++); }});
+  };
+  const consume = async (r) => {
+    let n=0;
+    for await (const chunk of r) n++;
+    return n;
+  };
+  await Promise.resolve();
+  const src = make();
+  const n = await consume(structuredClone(src, {transfer: [src]}));
+  const {port1,port2} = new MessageChannel();
+  const timeout = setTimeout(()=>console.error('missing message'),3000);
+  port2.onmessage=async ({data})=>{
+    clearTimeout(timeout);
+    port1.close();
+    port2.close();
+    console.log(JSON.stringify([n,await consume(data)]));
+  };
+  const r=make();
+  port1.postMessage(r,[r]);
+})();
+`;
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout.trim()).toBe('[250,250]');
+  await expectChild(page, source, oracle);
+});
+
+async function expectChild(
+  page: Page,
+  source: string,
+  oracle: Awaited<ReturnType<typeof runNodeOracle>>,
+) {
   await page.goto('/unit-harness.html');
   const output = await page.evaluate(
     async ({ root, source }) => {
@@ -616,14 +659,14 @@ test('same-realm child drains web compression before exiting', async ({ page }) 
         workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
       });
       try {
-        await runtime.fs.writeFile('/compression.cjs', source);
+        await runtime.fs.writeFile('/child.cjs', source);
         const done = new Promise<string>((resolve) =>
           runtime.on((event) => {
             if (event.type === 'stdout' && event.chunk.startsWith('child:')) resolve(event.chunk);
           }),
         );
         const result = await runtime.eval(`
-        const child = require('node:child_process').spawn('node', ['/compression.cjs']);
+        const child = require('node:child_process').spawn('node', ['/child.cjs']);
         let output = '';
         child.stdout.on('data', chunk => output += chunk);
         child.stderr.on('data', chunk => output += chunk);
@@ -639,4 +682,4 @@ test('same-realm child drains web compression before exiting', async ({ page }) 
     { root: process.cwd(), source },
   );
   expect(output.trim()).toBe(`child:${oracle.code}:${oracle.stdout.trim()}`);
-});
+}

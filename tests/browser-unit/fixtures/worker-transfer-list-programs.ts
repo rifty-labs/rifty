@@ -105,6 +105,8 @@ if (workerData === 'forms') {
     argv: ['main.js'],
   },
   {
+    // Pinned, declared: a web stream in the list (both directions, and the constructor's) is a
+    // NotImplementedError after the list's own checks; Node moves it. Compat process.md ❌.
     name: 'worker-transfer-list-stream',
     files: {
       'main.js': `const { Worker } = require('node:worker_threads');

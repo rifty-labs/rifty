@@ -1,1 +1,1 @@
-- Bind Node web streams before Fetch. Preserve their identity through Blob, compression, structured clone and Worker transfers. Supply process.version to same-realm children.
+- Bind Node web streams before Fetch. Preserve their identity through Blob, compression, structured clone and local MessageChannel transfers. Supply process.version to same-realm children.

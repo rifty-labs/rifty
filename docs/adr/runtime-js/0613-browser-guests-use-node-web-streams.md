@@ -21,7 +21,8 @@ Install once before the ADR-0541 Fetch classes. The network and Blob adapters al
 pull from native readers. Their outer byte streams now use Node's constructors.
 Remove the reader proxies, Response witnesses and releaseLock probes.
 
-Use Node's transfer hooks and private MessageChannels. Chromium moves the ports and
+For structured clone and guest MessageChannels use Node's transfer hooks.
+Chromium moves the private ports and
 clones both message and stream references in one graph. Restore the instances in
 place to preserve aliases and cycles. Invoke the transfer hook after serialization
 of the message so a failed clone leaves the sender unlocked.
@@ -30,7 +31,8 @@ of the message so a failed clone leaves the sender unlocked.
 
 Same-realm children share the realm's stream classes. Each child binds the two
 compression constructors to its own zlib so pending work holds that child open.
-Cross-realm transfer requires rifty at both ends. Native serialization still sees
+The receiving process owns pending transfers through its submitted I/O set.
+Worker thread transfers keep the named refusal. Native serialization still sees
 enumerable expandos. Clone admission has the same accessor ceiling as Fetch objects.
 The browser scheduler still differs from Node for ticks inside promise reactions.
 Proof in `browser-stream-objects/web.cjs`, the per-host operation tables and

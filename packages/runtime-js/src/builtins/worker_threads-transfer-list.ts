@@ -117,15 +117,17 @@ export function readConstructorTransferList(option: unknown): readonly Transfera
 /** Node's refusals first, in list order; then a kind Node moves and rifty does not, by name. */
 export function checkTransferList(
   list: readonly unknown[],
-  surface: string,
+  surface: string | null,
   source?: object,
 ): readonly Transferable[] {
   const seen = new Set<unknown>();
   let unsupported: string | undefined;
   for (const item of list) {
+    if (isMarkedAsUntransferable(item))
+      throw refusal('Cannot transfer object of unsupported type.');
     if (item instanceof ArrayBufferClass) {
       if (seen.has(item)) throw refusal('Transfer list contains duplicate ArrayBuffer');
-      if (isDetachedBuffer(item) || isMarkedAsUntransferable(item)) {
+      if (isDetachedBuffer(item)) {
         throw refusal('Cannot transfer object of unsupported type.');
       }
     } else if (source !== undefined && item === source) {
@@ -135,22 +137,20 @@ export function checkTransferList(
       if (isDetachedMessagePort(item)) {
         throw refusal('MessagePort in transfer list is already detached');
       }
-    } else if (isGuestStream(item)) {
-      if (seen.has(item))
-        throw refusal(
-          `Transfer list contains duplicate ${(item as { [Symbol.toStringTag]: string })[Symbol.toStringTag]}`,
-        );
     } else {
-      const stream = streamKind(item);
+      const guest = isGuestStream(item);
+      const stream = guest
+        ? (item as { [Symbol.toStringTag]: string })[Symbol.toStringTag]
+        : streamKind(item);
       if (stream === undefined) throw refusal('Found invalid value in transferList.');
       if (seen.has(item)) throw refusal(`Transfer list contains duplicate ${stream}`);
-      unsupported ??= stream;
+      if (!guest || surface !== null) unsupported ??= stream;
     }
     seen.add(item);
   }
   if (unsupported !== undefined) {
     throw new NotImplementedError(
-      `${surface}.transferList.${unsupported}`,
+      `${surface ?? 'structuredClone'}.transferList.${unsupported}`,
       'Node moves a web stream to the other thread; rifty does not carry it',
     );
   }

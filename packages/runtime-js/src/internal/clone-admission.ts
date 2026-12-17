@@ -51,11 +51,9 @@ export function installCloneAdmission(): void {
       if (read && containsStream(read.list)) {
         // Blink can reject a detached buffer or source port AFTER serializing
         // the value. Check first, before a Node transfer hook locks a stream.
-        const list = checkTransferList(
-          read.list,
-          native.name,
-          receiver instanceof MessagePort ? receiver : undefined,
-        );
+        const port = receiver instanceof MessagePort ? receiver : undefined;
+        const worker = transfer === 'sequence' && !port;
+        const list = checkTransferList(read.list, worker ? 'Worker.postMessage' : null, port);
         return sendStreams(args[0], list, (value, moved) => {
           setOwn(forwarded, 0, value);
           setOwn(forwarded, 1, read.forward(moved));

@@ -519,6 +519,31 @@ async function main() {
     );
     return [outcome, buf.byteLength];
   });
+  await run('marked streams cannot be transferred', async () => {
+    const { markAsUntransferable } = require('node:worker_threads');
+    const errors = [];
+    for (const s of [new ReadableStream(), new WritableStream(), new TransformStream()]) {
+      markAsUntransferable(s);
+      try {
+        structuredClone(s, { transfer: [s] });
+      } catch (e) {
+        errors.push([e.name, e.message, s.locked ?? s.readable.locked]);
+      }
+    }
+    return errors;
+  });
+  await run('explicit transfers precede implicit sides', async () => {
+    const ts = new TransformStream();
+    const r = new ReadableStream();
+    const reader = r.getReader();
+    try {
+      structuredClone([ts, r], { transfer: [ts, r] });
+    } catch (e) {
+      return [e.name, e.message, ts.readable.locked, ts.writable.locked];
+    } finally {
+      reader.releaseLock();
+    }
+  });
   await run('transform transfer', async () => {
     const ts = new TransformStream();
     const [pair, r, w] = structuredClone([ts, ts.readable, ts.writable], { transfer: [ts] });
