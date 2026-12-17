@@ -1,0 +1,1 @@
+- The two-terminal npm install tests wait for the first install to reach its gate before checking command order, removing a 20 ms timing assumption (#897).

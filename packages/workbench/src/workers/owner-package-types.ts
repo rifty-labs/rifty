@@ -76,6 +76,7 @@ export interface OwnerPackageStateOptions {
 
 export interface OwnerPackageState {
   readonly mutations: PackageMutationExecutor;
+  prepareNpmImage(signal: AbortSignal, mount: () => Promise<void>): Promise<void>;
   /** Register, activate, and install/reuse one exact project through one FIFO admission. */
   activateAndEnsure(
     config: FirstMaterializationOwnerPackageConfig,

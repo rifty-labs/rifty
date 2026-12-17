@@ -30,7 +30,10 @@ function projectIntent(privateRoot: string, intent: VfsMutationIntent): VfsMutat
       throw new VfsError('EROFS', '/.rifty/twins');
   };
   if ('path' in intent) {
-    check(intent.path, intent.kind === 'rm' || intent.kind === 'replace');
+    check(
+      intent.path,
+      intent.kind === 'rm' || intent.kind === 'replace' || intent.kind === 'replace-contents',
+    );
     return contains(privateRoot, intent.path) ? null : intent;
   }
   check(intent.targetPath, true);

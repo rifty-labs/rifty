@@ -53,6 +53,8 @@ import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
+import { installSqliteFiles } from '../glue/sqlite-files.ts';
+import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
@@ -111,6 +113,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
       syncApi.callBinary,
       launch.remoteFsRoot,
       launch.publicRoot,
+      !!nodeWorkerRuntimeConfig.npmImageUrl,
     );
 
     // This realm owns the dispatcher for every kernel Worker it creates. Relay
@@ -122,6 +125,13 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());
+    installSqliteRelay(getKernelDispatcher(), sqliteCall(syncApi));
+    installSqliteFiles(
+      sqliteCall(syncApi),
+      launch.remoteFsRoot,
+      launch.publicRoot,
+      !!nodeWorkerRuntimeConfig.npmImageUrl,
+    );
     installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => remoteFs, undefined, {
       getVfs: () => syncMirror(),
     });
@@ -129,7 +139,9 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // This machine's `/bin/sh` is the rifty shell over this realm's sync mirror (ADR-0595);
   // the Shell itself loads on the first `sh` a guest runs.
-  installChildCommandExecutor(createShellChildCommands());
+  installChildCommandExecutor(
+    createShellChildCommands({ externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl }),
+  );
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.
   // Install before Vite prep and both run/serve branches: user code may require

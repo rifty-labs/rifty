@@ -5,6 +5,7 @@
  * keeps a second, drifting option parser from appearing beside it.
  */
 import { normalizePreviewPrefix } from '@riftydev/io';
+import { isLoopbackHost } from '@riftydev/net';
 import {
   DEFAULT_READY_TIMEOUT_MS,
   configurePreviewServiceWorkerUrl,
@@ -70,6 +71,8 @@ export interface WorkbenchOptions {
    * normalized, `/` allowed; omission keeps `/home/project`.
    */
   readonly publicProjectRoot?: string;
+  /** Provisional. Serve original npm and npx from the matching same-origin asset. */
+  readonly npmImageUrl?: string;
 }
 
 export interface ValidatedOptions {
@@ -134,10 +137,31 @@ export function validateWorkbenchOptions(
     throw new TypeError('storage.persistence must be required, preferred, or ephemeral');
   }
   const namespace = validateOwnerStorageNamespace(storage.namespace);
+  const npmImageUrl =
+    root.npmImageUrl === undefined
+      ? undefined
+      : resolveUrlReference(root.npmImageUrl, 'npmImageUrl', urlContext.apiBaseUrl);
+  if (
+    npmImageUrl &&
+    (!isHttp(npmImageUrl) ||
+      npmImageUrl.origin !== urlContext.clientUrl.origin ||
+      npmImageUrl.username ||
+      npmImageUrl.password)
+  ) {
+    throw new TypeError('npmImageUrl must be a same-origin HTTP(S) URL without credentials');
+  }
+  if (npmImageUrl && packageAcquisition.mode === 'registry') {
+    const registry = packageAcquisition.registryOrigin ?? packageAcquisition.registryUrl;
+    if (isLoopbackHost(new URL(registry).hostname)) {
+      throw new TypeError(
+        'Original npm needs a non-loopback packageAcquisition.registryOrigin for a loopback proxy',
+      );
+    }
+  }
   const publicProjectRoot =
     root.publicProjectRoot === undefined
       ? undefined
-      : assertPublicProjectRoot(root.publicProjectRoot);
+      : assertPublicProjectRoot(root.publicProjectRoot, !!npmImageUrl);
 
   const serviceWorkerUrl = riftyServiceWorkerUrl(
     serviceWorker.url,
@@ -203,6 +227,7 @@ export function validateWorkbenchOptions(
         ...(ioReportTimeoutMs === undefined ? {} : { ioReportTimeoutMs }),
       }),
       packageAcquisition,
+      ...(npmImageUrl && { npmImageUrl: npmImageUrl.href }),
       ...(publicProjectRoot === undefined ? {} : { publicProjectRoot }),
     }),
     storage: Object.freeze({

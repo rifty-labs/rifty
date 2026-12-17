@@ -43,3 +43,47 @@ export async function writeWorktreeEntry(
   // Default umask 0o022 (adapter's create modes).
   if (Boolean(existing.mode & 0o100) !== exec) await fs.chmod(path, exec ? 0o755 : 0o644);
 }
+
+/** Plan removals without traversing obstructing links. Restore also replaces the blockers. */
+export async function planWorktreeChanges(
+  fs: GitFs['promises'],
+  abs: (path: string) => string,
+  target: ReadonlySet<string>,
+  remove: readonly string[],
+) {
+  const blockers = new Set<string>();
+  const unlink = new Set<string>();
+  const directories = new Set<string>();
+  for (const path of [...target, ...remove]) {
+    let parent = '';
+    let reachable = true;
+    let replacingDirectory = false;
+    for (const part of path.split('/').slice(0, -1)) {
+      parent = parent ? `${parent}/${part}` : part;
+      const entry = await fs.lstat(abs(parent)).catch(absentOnProbe);
+      if (entry === false || !entry.isDirectory()) {
+        if (entry && target.has(path)) blockers.add(parent);
+        reachable = false;
+        break;
+      }
+      if (target.has(parent)) replacingDirectory = true;
+      if (replacingDirectory) directories.add(parent);
+    }
+    if (!reachable) continue;
+    const entry = await fs.lstat(abs(path)).catch(absentOnProbe);
+    if (!entry) continue;
+    if (target.has(path)) {
+      if (entry.isDirectory()) directories.add(path);
+    } else if (!entry.isDirectory()) unlink.add(path);
+  }
+
+  // No recursive rm. A directory is removable only when all its entries have a planned removal.
+  for (const dir of directories) {
+    for (const name of await fs.readdir(abs(dir))) {
+      const child = `${dir}/${name}`;
+      if (!unlink.has(child) && !directories.has(child))
+        throw new NotImplementedError('git.restore.untracked-obstruction', child);
+    }
+  }
+  return { blockers, unlink, directories: [...directories].sort((a, b) => b.length - a.length) };
+}

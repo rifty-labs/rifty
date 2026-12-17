@@ -462,13 +462,13 @@ const matrices = [
       ['`init` / `remove`', '✅', 'Local index + object writes over the Memory VFS'],
       [
         '`add <pathspec…>` / `add .` / `-A` / `-u` / `-f`',
-        '✅',
-        "ALL-OR-NOTHING (a single unmatched pathspec stages nothing → `fatal: pathspec … did not match`); a gone-but-tracked path stages its deletion; an explicit `.gitignore`-ignored path is refused (`-f` overrides, including ignored children reached via `.`/directory pathspecs); no pathspec → git's `Nothing specified, nothing added.` (exit 0). Unknown flag → `NotImplementedError('git.add.<flag>')` (exit 128), never silently dropped",
+        '⚠️',
+        "An unmatched pathspec prevents staging. Missing tracked files stage as deletions. Use `-f` to include ignored files. Explicit operand diagnostics and replacement writes can differ from Git (backlog `shell/git-add-paths`). No pathspec prints git's `Nothing specified, nothing added.` (exit 0). Unknown flags throw `NotImplementedError('git.add.<flag>')` (exit 128).",
       ],
       [
         '`.gitignore` honored',
         '⚠️',
-        'Ignored paths are excluded from `git status`, `git add .` and `git diff`. A symlinked `.gitignore` is staged as a link and supplies no rules. Status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
+        'Ignore rules apply to untracked paths. Tracked edits remain visible to diff and staging. Nested negation can still expose an ignored file in status or skip a re-included file in add (backlog `shell/git-ignore-pruning`). A symlinked `.gitignore` is staged as a link and supplies no rules. Facade status reads `info/exclude` through relative and absolute `gitdir:` files for standalone Git directories. Linked worktrees using `commondir` are unsupported (shared refs, objects and excludes).',
       ],
       [
         'Repository guard',
@@ -487,8 +487,8 @@ const matrices = [
       ],
       [
         '`status --porcelain`',
-        '✅',
-        'Byte-exact vs git 2.50.1 (frozen golden fixtures); path-sorted XY codes',
+        '⚠️',
+        'Matches frozen Git 2.50.1 fixtures. Ignored replacements can produce extra untracked rows (backlog `shell/git-status-ignored-replacements`).',
       ],
       [
         '`log` / `log --oneline` / `-n` / `--format` / `<ref>` / `a..b` / `-- <path>`',
@@ -508,8 +508,8 @@ const matrices = [
       ],
       [
         '`checkout [--] <pathspec>` / `<tree-ish> -- <pathspec>` (restore)',
-        '✅',
-        'Restore worktree from the index (or from a tree-ish, +index); HEAD untouched; silent like git',
+        '⚠️',
+        'Restore the worktree from the index or restore both from a tree-ish. HEAD stays unchanged. Restoring a regular file over an existing directory fails with `EISDIR` (backlog `shell/git-checkout-replacement-directory`).',
       ],
       [
         'checkout `--orphan` / `-B` / `--patch` / `--merge` / `--ours`·`--theirs` / `--track` / `-` / glob pathspec / reflog revspec (`@{…}`)',
@@ -525,6 +525,11 @@ const matrices = [
         '`restore [--staged] [--source=<tree>] <pathspec>`',
         '✅',
         "Restore worktree from index/tree, or `--staged` unstage (index ← HEAD); `--source=HEAD~1` parent arithmetic works; silent like git. `--staged --source` → `NotImplementedError('git.restore.staged-source')`; no-match → pathspec-miss (exit 1)",
+      ],
+      [
+        '`restore --staged --worktree`',
+        '⚠️',
+        'Restores HEAD and removes staged additions. Replacing a directory that also holds untracked entries stops before writes with `git.restore.untracked-obstruction`. Native Git can delete those entries.',
       ],
       [
         '`reset <path>` / `reset --soft|--mixed|--hard <rev>`',
@@ -549,7 +554,7 @@ const matrices = [
       [
         '`merge` / `cherry-pick` / `stash`',
         '⚠️',
-        "Backed by isomorphic-git primitives and covered for clean fast-forward/non-fast-forward merge, clean cherry-pick, and tracked-file stash push/list/pop/apply/drop with `stash@{n}` selection. Stash uses temporary identity without persisting fallback `user.name`/`user.email` into config. Extra merge/cherry-pick operands and unsupported flags loud-throw before mutation. isomorphic-git's stash is tracked-files only: `stash -u`/`--include-untracked`/`--all` → `NotImplementedError('git.stash.include-untracked')`; `stash push <pathspec>` → `git.stash.pathspec`; `stash show -p` is not implemented. Complex conflict workflows (`merge --continue`, custom strategies, conflict marker/index state) remain loud ceilings",
+        'Clean fast-forward and non-fast-forward merge, clean cherry-pick. Stash push/create/list/pop/apply/drop supports tracked files, including ignored paths, executable bits, symlinks and `stash@{n}` selection. Fallback identity is temporary. Earlier isomorphic-git stashes use their original reader with its mode and ignore limitations. Unrecognized formats and native stashes with an untracked-files parent are refused. For new stashes, apply and pop refuse same-path conflicts, exact rename/delete conflicts and same-file text merges before writing, without conflict markers. Renames with edits can miss conflicts (backlog `shell/git-state-workflows-reflog-conflicts-patches`). Push rejects directory/file replacements. Empty parents can remain and pop refuses nonempty directories even with ignored children (backlog `shell/git-stash-directories`). A failed push or drop can leave the reflog and ref inconsistent (backlog `shell/git-stash-drop-read-failure`). Refusal messages and exit codes follow Git 2.43. Git 2.56 uses 128 instead of 1 for an unborn HEAD, an empty stash or an overwrite refusal. Status summaries on stdout differ. Unsupported flags and extra merge/cherry-pick operands fail before mutation. No `stash --index`, `-u`, `--include-untracked`, `--all`, push pathspecs, `stash show -p`, `merge --continue`, custom strategies or conflict index state',
       ],
       [
         '`revert <commit>`',

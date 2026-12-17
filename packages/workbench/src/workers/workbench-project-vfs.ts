@@ -1,9 +1,11 @@
 import {
   type VfsMutationGuard,
   type VfsMutationIntent,
+  type VfsPathPreflight,
   isAbsolute,
   normalizePath,
 } from '@riftydev/vfs';
+import { isInstallStampPath } from '../glue/install-stamp.ts';
 import {
   handleOwnerVfsCommitRequest,
   handleOwnerVfsDurabilityRequest,
@@ -19,6 +21,7 @@ import {
   applyPackageAwareHostCommit,
   hostCommitMutationIntent,
 } from '../glue/package-mutation-executor.ts';
+import { deferred } from '../glue/pty-client-pending.ts';
 import { collectSnapshot } from '../glue/vfs-snapshot-port.ts';
 import { ClosedHandleError } from '../workbench/errors.ts';
 import type {
@@ -30,15 +33,15 @@ import {
   type OwnerVfsAppliedRevision,
   unionReach,
 } from './owner-vfs-applied-journal.ts';
-import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import { projectState } from './project-revision-reach.ts';
-import { atomicDirectory, atomicFile, projectReads } from './workbench-project-vfs-reads.ts';
+import {
+  type ProjectReadOptions,
+  atomicDirectory,
+  atomicFile,
+  projectReads,
+} from './workbench-project-vfs-reads.ts';
 
-export interface WorkbenchProjectVfsOptions {
-  readonly projectRoot: string;
-  /** The guest's path of `projectRoot`: a link the guest wrote is read in its namespace. */
-  readonly publicRoot: string;
-  readonly authority: OwnerVfsAuthority;
+export interface WorkbenchProjectVfsOptions extends ProjectReadOptions {
   readonly appliedMutations: OwnerVfsAppliedMutations;
   readonly packageMutations: PackageMutationExecutor;
   readonly durability: OwnerVfsDurabilityReceipt['durability'];
@@ -56,8 +59,7 @@ export interface WorkbenchProjectVfsOptions {
 export interface WorkbenchProjectVfs {
   handleFrame(frame: PageProjectVfsFrame): void | Promise<void>;
   publishSnapshot(): void;
-  /** Every consumed owner revision, published or not, with its reach (`unionReach`); no
-   * private journal cursor escapes. A state frame, when one is due, precedes the call. */
+  /** Every consumed revision, after its corresponding state frame when due. */
   subscribeRevisions(listener: RevisionListener): () => void;
   /** Package FIFO + applied semantic evidence + publication before settlement. */
   readonly mutationGuard: VfsMutationGuard;
@@ -87,22 +89,6 @@ export type RevisionListener = (treeRevision: number, reach: readonly string[] |
 export type WorkbenchRecoverableMutationResult<T> =
   | { readonly status: 'committed'; readonly value: T }
   | { readonly status: 'recoverable-failure'; readonly error: Error };
-
-interface DeferredCompletion {
-  readonly promise: Promise<void>;
-  resolve(): void;
-  reject(error: Error): void;
-}
-
-function deferredCompletion(): DeferredCompletion {
-  let resolve!: () => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<void>((done, fail) => {
-    resolve = done;
-    reject = fail;
-  });
-  return { promise, resolve, reject };
-}
 
 function errorFrom(error: unknown): Error {
   return error instanceof Error ? error : new Error(String(error));
@@ -144,7 +130,7 @@ function commitPaths(request: HostCommitRequest): readonly string[] {
 }
 
 function readError(error: unknown): { readonly name: string; readonly message: string } {
-  const failure = error instanceof Error ? error : new Error(String(error));
+  const failure = errorFrom(error);
   return {
     name: failure.name.length > 0 ? failure.name : 'Error',
     message: failure.message,
@@ -156,7 +142,7 @@ export function createWorkbenchProjectVfs(
   options: WorkbenchProjectVfsOptions,
 ): WorkbenchProjectVfs {
   const projectRoot = assertProjectRoot(options);
-  const reads = projectReads(options.authority, options.publicRoot, projectRoot);
+  const reads = projectReads(options);
   const cursor = options.appliedMutations.openCursor();
   const pending = new Set<Promise<void>>();
   let accepting = true;
@@ -455,21 +441,32 @@ export function createWorkbenchProjectVfs(
   ): Promise<void> => {
     const treeRevision = options.authority.treeRevision;
     if (treeRevision <= priorTreeRevision) return;
+    if (
+      intents.some((i) => i.kind === 'replace-contents') &&
+      cursor
+        .peek()
+        .every((r) => r.treeRevision <= priorTreeRevision || r.paths?.every(isInstallStampPath))
+    )
+      return;
     await options.recordMutation?.(kind, treeRevision, intents);
   };
 
   const admitMutation = <T>(
     intents: readonly VfsMutationIntent[],
     mutationKind: 'guest' | null,
-    apply: () => MutationOutcome<T> | Promise<MutationOutcome<T>>,
+    apply: (preflight?: VfsPathPreflight) => MutationOutcome<T> | Promise<MutationOutcome<T>>,
   ): Promise<T> => {
     if (fatalError !== null) return Promise.reject(fatalError);
     const operation = (async () => {
       await startPublicationAdmission();
       try {
-        const outcome = await activePackageMutations.guardedMutation(intents, () =>
-          applyMutation(intents, mutationKind, apply),
-        );
+        const outcome = await activePackageMutations.guardedMutation(intents, (preflight) => {
+          const check: VfsPathPreflight = async (paths) => {
+            if (fatalError !== null) throw fatalError;
+            await preflight?.(paths);
+          };
+          return applyMutation(intents, mutationKind, () => apply(preflight && check));
+        });
         return settleMutationOutcome(outcome);
       } finally {
         finishPublicationAdmission();
@@ -480,9 +477,9 @@ export function createWorkbenchProjectVfs(
   };
 
   const mutationGuard: VfsMutationGuard = (intents, apply) => {
-    return admitMutation(intents, 'guest', async () => {
+    return admitMutation(intents, 'guest', async (preflight) => {
       try {
-        return { kind: 'publish-success', value: await apply() };
+        return { kind: 'publish-success', value: await apply(preflight) };
       } catch (error) {
         return { kind: 'publish-failure', error };
       }
@@ -599,7 +596,7 @@ export function createWorkbenchProjectVfs(
   ): Promise<void> => {
     await startPublicationAdmission();
     let publicationFailure: Error | null = null;
-    const completed = deferredCompletion();
+    const completed = deferred<void>();
     const task = track(completed.promise);
     try {
       handleOwnerVfsCommitRequest({
