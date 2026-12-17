@@ -421,6 +421,7 @@ describe('worker-runtime-dedup', () => {
     'unknown-pkg',
     'acorn?other',
     'ignore/other',
+    'isomorphic-git/other',
   ])('rejects unresolved static and dynamic edges in lazy chunks (%s)', async (spec) => {
     const { emit, violations } = await sdkFixture('import("./lazy.js");');
     await emit('lazy.js', `export * from "${spec}"; import("${spec}");`, 'runtime-js/src/lazy.ts');
@@ -429,7 +430,7 @@ describe('worker-runtime-dedup', () => {
     expect(errors).toContain(`unresolved dynamic import in lazy.js: ${spec}`);
   });
 
-  it.each(['acorn', 'ignore'])(
+  it.each(['acorn', 'ignore', 'isomorphic-git/managers', 'isomorphic-git/models'])(
     'allows the %s external for both edge kinds, only in the SDK',
     async (spec) => {
       const code = `import "${spec}"; import("${spec}");`;

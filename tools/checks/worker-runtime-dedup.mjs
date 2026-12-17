@@ -312,6 +312,8 @@ const SDK_EXTERNALS = new Set([
   'cjs-module-lexer',
   'ignore',
   'isomorphic-git',
+  'isomorphic-git/managers',
+  'isomorphic-git/models',
   'semver/functions/satisfies.js',
   'semver/functions/valid.js',
   'semver/ranges/subset.js',

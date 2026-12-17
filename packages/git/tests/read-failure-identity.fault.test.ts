@@ -919,6 +919,88 @@ it('[fault: provenance-lie] restore reads the selected blob before removing an o
   expect(await fs.promises.readlink('/r/src')).toBe('target');
 });
 
+it.each(['file', 'directory'] as const)(
+  '[fault: torn-state] add never publishes conflicting paths when replacing a tracked %s',
+  async (shape) => {
+    const { fs, g, vfs } = await seededRepo();
+    const disk = syncOf(vfs);
+    await vfs.writeFile('/r/.gitignore', 'src/\n');
+    const leaf = 'src/main.js';
+    const child = `${leaf}/child`;
+    disk.rmSync(`/r/${leaf}`, {});
+    disk.mkdirSync(`/r/${leaf}`, {});
+    await vfs.writeFile(`/r/${child}`, 'nested');
+    if (shape === 'directory') {
+      await g.remove(leaf);
+      await g.add(child, { force: true });
+      await g.commit({ message: 'directory', author: ID });
+      disk.renameSync(`/r/${leaf}`, '/r/old');
+      await vfs.writeFile(`/r/${leaf}`, 'flat');
+    }
+    const failure = new VfsError('EACCES', '/r/.git/index', 'after index write');
+    const { lstat, writeFile } = fs.promises;
+    let written = false;
+    vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (path, data, opts) => {
+      await writeFile(path, data, opts);
+      if (path === failure.path) written = true;
+    });
+    vi.spyOn(fs.promises, 'lstat').mockImplementation(async (path) => {
+      if (path === failure.path && written) {
+        written = false;
+        throw failure;
+      }
+      return lstat(path);
+    });
+    await expect(g.add(leaf, { force: true })).rejects.toBe(failure);
+    vi.restoreAllMocks();
+    const index = await g.listFiles();
+    expect(index).toEqual([shape === 'file' ? child : leaf]);
+    expect((await g.diff({ kind: 'staged' })).map((entry) => entry.filepath)).toContain(
+      shape === 'file' ? leaf : child,
+    );
+  },
+);
+
+it.each(['success', 'read', 'write'] as const)(
+  '[fault: torn-state] add publishes a file-to-directory replacement once (%s)',
+  async (fault) => {
+    const { fs, g, vfs } = await seededRepo();
+    const disk = syncOf(vfs);
+    await vfs.writeFile('/r/.gitignore', 'src/\n');
+    await vfs.writeFile('/r/src/main.js', 'staged only');
+    await g.add('src/main.js');
+    const index = '/r/.git/index';
+    const before = await fs.promises.readFile(index);
+    disk.rmSync('/r/src/main.js', {});
+    disk.mkdirSync('/r/src/main.js', {});
+    const child = '/r/src/main.js/child';
+    await vfs.writeFile(child, 'child');
+    const failure = new VfsError('EACCES', fault === 'read' ? child : index, 'one-shot refusal');
+    if (fault === 'read') failReadsOf(fs, failure);
+    const { writeFile } = fs.promises;
+    let attempts = 0;
+    let published = 0;
+    vi.spyOn(fs.promises, 'writeFile').mockImplementation(async (path, data, opts) => {
+      if (path === index && ++attempts === 1 && fault === 'write') throw failure;
+      await writeFile(path, data, opts);
+      if (path === index) published++;
+    });
+    const result = await settlement(g.add('src/main.js', { force: true }));
+    vi.restoreAllMocks();
+    if (fault === 'success') {
+      expect(result.rejected).toBe(false);
+      expect(await g.listFiles()).toEqual(['src/main.js/child']);
+      expect(published).toBe(1);
+    } else {
+      expect.soft(result.rejected).toBe(true);
+      expect.soft(result.value).toBe(failure);
+      expect.soft(published).toBe(0);
+      expect(await fs.promises.readFile(index)).toEqual(before);
+    }
+    expect(attempts).toBe(fault === 'read' ? 0 : 1);
+  },
+);
+
 it('[fault: provenance-lie] an abandoned diff subtree cannot poison the next operation', async () => {
   const { fs, vfs, g } = await seededRepo();
   await vfs.writeFile('/r/.gitignore', 'src\n');

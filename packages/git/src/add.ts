@@ -1,6 +1,8 @@
 import { dirname, joinPath, normalizePath } from '@riftydev/vfs';
 import ignore, { type Ignore } from 'ignore';
 import git from 'isomorphic-git';
+import { GitConfigManager, GitIndexManager } from 'isomorphic-git/managers';
+import { FileSystem } from 'isomorphic-git/models';
 import { PathspecError } from './errors.ts';
 import { absentOnProbe } from './exact-read-failures.ts';
 import type { GitFs, GitStat } from './fs-adapter.ts';
@@ -40,7 +42,17 @@ export async function isIgnoredForAdd(
   return false;
 }
 
-/** Only the index can admit ignored leaves. Never force a directory into git.add. */
+// worktreeLinksAsLeaves supplies an already resolved pointer, including physical link/.. paths.
+async function indexDirectory(fs: GitFs, dir: string): Promise<string> {
+  const dotgit = joinPath(dir, '.git');
+  if (!(await fs.promises.stat(dotgit)).isFile()) return dotgit;
+  const pointer = await fs.promises.readFile(dotgit, 'utf8');
+  if (typeof pointer !== 'string' || !pointer.startsWith('gitdir: '))
+    throw new Error('Invalid gitdir file');
+  return pointer.slice(8);
+}
+
+/** Publish the selected additions and deletions together, including file/directory replacements. */
 export async function addPath(
   fs: GitFs,
   dir: string,
@@ -60,52 +72,72 @@ export async function addPath(
     if (entry.isSymbolicLink()) throw new Error(`pathspec '${spec}' is beyond a symbolic link`);
   }
 
-  const args = { fs, dir, cache: {} };
-  const index = await git.listFiles(args);
-  const missing = new Set(
-    index.filter((p) => (!directoryOnly || p !== filepath) && pathspecMatch(p, filepath)),
-  );
-  if (update && !missing.size) return;
-  const root = await fs.promises.lstat(joinPath(dir, filepath)).catch(absentOnProbe);
-  if (directoryOnly && root && root.isSymbolicLink())
-    throw new Error(`pathspec '${spec}' is beyond a symbolic link`);
-  if (directoryOnly && (!root || !root.isDirectory()) && !missing.size)
-    throw new PathspecError(spec);
-  if (!root && !missing.size) return git.add({ ...args, filepath, force });
-  const parents = new Set<string>();
-  for (const file of missing) {
-    for (let p = dirname(file); p !== '.' && !parents.has(p); p = dirname(p)) parents.add(p);
-  }
-  const files: string[] = [];
-  // Visit only this subtree. Finish selection before writing or settling the operation.
-  async function visit(path: string, entry: GitStat): Promise<void> {
-    const directory = entry.isDirectory();
-    const tracked = directory ? parents.has(path) : missing.delete(path);
-    if (
-      path !== '.' &&
-      !tracked &&
-      (update || (!force && (await isIgnoredForAdd(fs, dir, path, directory))))
-    )
-      return;
-    if (!directory) {
-      files.push(path);
-      return;
-    }
-    for (const name of await fs.promises.readdir(joinPath(dir, path))) {
-      if (name === '.git') continue;
-      const child = joinPath(path, name);
-      if (update && !missing.has(child) && !parents.has(child)) continue;
-      await visit(child, await fs.promises.lstat(joinPath(dir, child)));
-    }
-  }
-  if (root && (!directoryOnly || root.isDirectory())) await visit(filepath, root);
-  if (files.length) {
-    await git.add({ ...args, filepath: files, force: true });
-    // An explicit descendant can replace an indexed file outside the selected subtree.
-    const ancestor = index.find(
-      (path) => (directoryOnly && filepath === path) || filepath.startsWith(`${path}/`),
+  const gitdir = await indexDirectory(fs, dir);
+  const io = new FileSystem(fs);
+  // FileSystem.write retries every failure after mkdir. The index directory already exists.
+  io.write = (path, bytes) => fs.promises.writeFile(path, bytes);
+  await GitIndexManager.acquire({ fs: io, gitdir, cache: {} }, async (stage) => {
+    const index: string[] = stage.entries.map(({ path }) => path);
+    const missing = new Set(
+      index.filter((p) => (!directoryOnly || p !== filepath) && pathspecMatch(p, filepath)),
     );
-    if (ancestor) missing.add(ancestor);
-  }
-  for (const path of missing) await git.remove({ ...args, filepath: path });
+    if (update && !missing.size) return;
+    const root = await fs.promises.lstat(joinPath(dir, filepath)).catch(absentOnProbe);
+    if (directoryOnly && root && root.isSymbolicLink())
+      throw new Error(`pathspec '${spec}' is beyond a symbolic link`);
+    if (directoryOnly && (!root || !root.isDirectory()) && !missing.size)
+      throw new PathspecError(spec);
+    if (!root && !missing.size) {
+      if (!force && (await isIgnoredForAdd(fs, dir, filepath, false))) return;
+      throw new git.Errors.NotFoundError(filepath);
+    }
+    const parents = new Set<string>();
+    for (const file of missing) {
+      for (let p = dirname(file); p !== '.' && !parents.has(p); p = dirname(p)) parents.add(p);
+    }
+    const files = new Map<string, GitStat>();
+    // Visit only this subtree. Finish selection before writing or settling the operation.
+    async function visit(path: string, entry: GitStat): Promise<void> {
+      const directory = entry.isDirectory();
+      const tracked = directory ? parents.has(path) : missing.delete(path);
+      if (
+        path !== '.' &&
+        !tracked &&
+        (update || (!force && (await isIgnoredForAdd(fs, dir, path, directory))))
+      )
+        return;
+      if (!directory) {
+        files.set(path, entry);
+        return;
+      }
+      for (const name of await fs.promises.readdir(joinPath(dir, path))) {
+        if (name === '.git') continue;
+        const child = joinPath(path, name);
+        if (update && !missing.has(child) && !parents.has(child)) continue;
+        await visit(child, await fs.promises.lstat(joinPath(dir, child)));
+      }
+    }
+    if (root && (!directoryOnly || root.isDirectory())) await visit(filepath, root);
+    if (files.size) {
+      // An explicit descendant can replace an indexed file outside the selected subtree.
+      const ancestor = index.find(
+        (path) => (directoryOnly && filepath === path) || filepath.startsWith(`${path}/`),
+      );
+      if (ancestor) missing.add(ancestor);
+    }
+    for (const filepath of missing) stage.delete({ filepath });
+    if (!files.size) return;
+
+    const config = await GitConfigManager.get({ fs: io, gitdir });
+    const autocrlf = await config.get('core.autocrlf');
+    for (const [filepath, stats] of files) {
+      const path = joinPath(dir, filepath);
+      const blob = stats.isSymbolicLink()
+        ? await io.readlink(path)
+        : await io.read(path, { autocrlf });
+      if (!blob || typeof blob === 'string') throw new git.Errors.NotFoundError(filepath);
+      const oid = await git.writeBlob({ fs, gitdir, blob });
+      stage.insert({ filepath, stats, oid });
+    }
+  });
 }
