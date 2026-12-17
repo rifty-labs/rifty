@@ -52,14 +52,23 @@ function storeIndex(dir: string, bytes: string) {
   }
 }
 
-// The reporter samples progress on a timer. Keep the final totals and all notices.
-function output(stdout: string) {
-  return stdout
+// pnpm ends progress at importing_done, before waitTillAllFetchingsFinish.
+// With nothing to import even the last reused count is a sample. Native Node
+// reported 3, 19, 32 and 65 for the same tree. Check the entire line and range.
+function output(stdout: string, phase: string) {
+  const text = stdout
     .replace(/^Progress: resolved \d+, reused \d+, downloaded \d+, added \d+\n/gm, '')
     .replace(
       /^Done in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m) using pnpm /m,
       'Done in <time> using pnpm ',
     );
+  if (phase !== 'repeat') return text;
+  const done = /^Progress: resolved 65, reused (\d+), downloaded 0, added 0, done$/m;
+  expect(text).toMatch(done);
+  return text.replace(done, (line, count: string) => {
+    expect(Number(count)).toBeLessThanOrEqual(65);
+    return line.replace(/reused \d+/, 'reused <sample>');
+  });
 }
 
 async function sequence(dir: string, node: Run, cli: string, hits: string[]) {
@@ -79,7 +88,7 @@ async function sequence(dir: string, node: Run, cli: string, hits: string[]) {
         linked,
         index: storeIndex(dir, index),
         requests,
-        stdout: output(result.stdout),
+        stdout: output(result.stdout, phase),
         stderr: result.stderr,
       };
     });
