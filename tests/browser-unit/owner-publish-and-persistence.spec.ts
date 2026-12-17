@@ -9,8 +9,12 @@ import {
   sealedWorkbenchFixtureUrl,
   writeOwnerFile,
 } from './fixtures.ts';
+import { installOwnerFrameTap } from './owner-reaction-scope-tap.ts';
 
-test('public file mutation acknowledges bytes and publishes a fresh snapshot', async ({ page }) => {
+test('public file mutation publishes page state and Files before acknowledgement', async ({
+  page,
+}) => {
+  await page.addInitScript(installOwnerFrameTap);
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'bu-publish',
@@ -28,10 +32,26 @@ test('public file mutation acknowledges bytes and publishes a fresh snapshot', a
       },
     );
     try {
-      await fixture.writeProjectText('/scratch/push-probe.txt', 'push-probe');
+      const tap = window.__ownerFrames;
+      if (!tap) throw new Error('missing owner frame tap');
+      tap.mark();
+      const receipt = await project.files.writeFile(
+        '/push-probe.txt',
+        new TextEncoder().encode('push-probe'),
+        { expectedVersion: null },
+      );
+      const atAck = {
+        frames: [...tap.commits],
+        published: observed.some((paths) => paths.includes('/push-probe.txt')),
+        versionMatches:
+          project.files
+            .snapshot()
+            .entries.find((e: { path: string }) => e.path === '/push-probe.txt')?.version ===
+          receipt.version,
+      };
       const read = await project.files.readFile('/push-probe.txt');
       return {
-        observed,
+        atAck,
         readBack: new TextDecoder().decode(read.bytes),
       };
     } finally {
@@ -39,7 +59,11 @@ test('public file mutation acknowledges bytes and publishes a fresh snapshot', a
     }
   }, sealedWorkbenchFixtureUrl);
 
-  expect(result.observed.some((paths) => paths.includes('/push-probe.txt'))).toBe(true);
+  expect(result.atAck).toEqual({
+    frames: ['workbench:project-vfs-state', 'rifty:owner-vfs-commit-ack'],
+    published: true,
+    versionMatches: true,
+  });
   expect(result.readBack).toBe('push-probe');
 });
 

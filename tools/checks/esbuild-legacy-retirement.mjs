@@ -75,6 +75,8 @@ export const ALLOWED_COORDINATION_SOURCES = Object.freeze([
   // A MessageChannel per turn, posted and read in the same realm: a yield between Brotli steps
   // (ADR-0546), carries no asset or message across realms.
   'packages/workbench/src/glue/brotli-in-turns.ts',
+  // Inspected owner updates on the existing kernel IPC port. No runtime asset distribution.
+  'packages/workbench/src/workers/owner-page-ipc.ts',
 ]);
 
 const SELF = new Set([

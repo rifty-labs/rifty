@@ -806,7 +806,11 @@ describe('browser Workbench owner transport', () => {
 
   it('spawns one run-to-completion owner with no config or binding in process env', () => {
     expect(workbenchOwnerSpawnSpec(input)).toEqual({
-      entry: { kind: 'url', url: '/workers/workbench-owner.js' },
+      entry: {
+        kind: 'url',
+        url: '/workers/workbench-owner.js',
+        bootstrap: { protocol: 'rifty.workbench-owner/v1', payload: null },
+      },
       argv: ['rifty', 'workbench-owner'],
       env: {},
       cwd: '/',
