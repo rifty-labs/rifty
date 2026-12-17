@@ -137,7 +137,10 @@ it('a Worker that fails first still rejects after the registration outcome, with
   expect(seen.filter((line) => line.startsWith('rejected'))).toEqual([]);
   registration.reject(new Error('no SW'));
   await settled();
-  expect(seen.slice(-2)).toEqual([
+  // The Worker's own log line comes when it crashes; the opening's error still comes last.
+  expect(seen).toEqual([
+    'register',
+    expect.stringContaining('[worker error] boom'),
     '[rifty] service worker registration failed: no SW',
     expect.stringContaining('toolchain Worker crashed during handshake: boom'),
   ]);

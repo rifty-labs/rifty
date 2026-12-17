@@ -252,6 +252,8 @@ export const COI_REQUIRED_MESSAGE =
  *
  * Boot order is load-bearing and matches the playground: COI must hold before
  * any SAB-backed IPC, and the VFS surface must exist before the first `fs.*`.
+ * Toolchain mode starts its Worker while the service worker registers, unless
+ * `workerUrl` is a `blob:`; the opening settles after both.
  * Degradations are non-fatal and surfaced on the result — VFS init failure
  * falls back to memory (`vfs.reason`), SW registration failure sets `swError`.
  *

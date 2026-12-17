@@ -1,2 +1,2 @@
-- `no-coi-toolchain-worker` asks for the whole owner graph, or a child process's own, in one step instead of three; on a slow network the no-COI sandbox is ready sooner. Serve its emitted chunks together, as before.
+- `no-coi-toolchain-worker` asks for the whole owner graph in one step instead of three; on a slow network the no-COI sandbox is ready sooner. The owner also fetches the child process's module. Serve its emitted chunks together, as before.
 - A toolchain Worker module that fails to load or throws while loading rejects `createSandbox()` with the reason once the Service Worker registration has settled; it was the startup deadline without one. In a child process it is that process's stderr and exit code 1.
