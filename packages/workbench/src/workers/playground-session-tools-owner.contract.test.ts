@@ -660,11 +660,17 @@ describe('owner-resident Playground session tools', () => {
     expect(frames).toHaveLength(beforeDuplicate);
 
     const closeRequestId = 'owner-close';
-    await service.handle({
+    expect(service.closing).toBe(false);
+    await service.handle({ type: 'workbench:playground-session-tools-draining' });
+    expect(service.closing).toBe(true);
+    await expect(call({ type: 'scm:refresh' })).resolves.toMatchObject({ type: 'scm:snapshot' });
+    const closing = service.handle({
       type: 'workbench:playground-session-tools-request',
       requestId: closeRequestId,
       operation: { type: 'close' },
     });
+    expect(service.closing).toBe(true);
+    await closing;
     expect(
       frames.find(
         (frame) =>

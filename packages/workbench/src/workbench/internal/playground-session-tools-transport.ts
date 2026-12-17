@@ -32,6 +32,7 @@ import {
 import { createPlaygroundTypeScriptAdapter } from './playground-typescript.ts';
 import { createTsLanguageServiceClient } from './typescript-relay-client.ts';
 
+const PAGE_DRAIN = 'workbench:playground-session-tools-draining' as const;
 const PAGE_REQUEST = 'workbench:playground-session-tools-request' as const;
 const PAGE_TS_REQUEST = 'workbench:playground-session-tools-ts-request' as const;
 const OWNER_RESPONSE = 'workbench:playground-session-tools-response' as const;
@@ -82,6 +83,7 @@ export type PlaygroundSessionToolsOperationalHealth =
     };
 
 export type PagePlaygroundSessionToolsFrame =
+  | { readonly type: typeof PAGE_DRAIN }
   | {
       readonly type: typeof PAGE_REQUEST;
       readonly requestId: string;
@@ -725,6 +727,10 @@ export function inspectPagePlaygroundSessionToolsFrame(
 ): PagePlaygroundSessionToolsFrame {
   const record = plainRecord(value, 'page session tools frame');
   const type = stringField(record, 'type', 'page session tools frame type');
+  if (type === PAGE_DRAIN) {
+    exact(record, ['type'], 'page session tools frame');
+    return Object.freeze({ type });
+  }
   if (type === PAGE_REQUEST) {
     exact(record, ['type', 'requestId', 'operation'], 'page session tools frame');
     return Object.freeze({
@@ -1149,14 +1155,15 @@ export function createBrowserPlaygroundSessionTools(
     accepting = false;
     closePromise = (async () => {
       const failures: unknown[] = [];
-      await Promise.allSettled([...admitted]);
-      if (tsInitialized) {
-        try {
-          await tsClient.disposeLanguageService();
-        } catch (error) {
-          failures.push(error);
-        }
+      // A pending tool or TS disposal can itself be waiting behind a queued guest.
+      try {
+        if (admitted.size || tsInitialized) emit({ type: PAGE_DRAIN });
+      } catch (error) {
+        failures.push(error);
       }
+      await Promise.allSettled(admitted);
+      if (tsInitialized)
+        await tsClient.disposeLanguageService().catch((error) => failures.push(error));
       try {
         resultType(await request({ type: 'close' }), 'closed');
       } catch (error) {
