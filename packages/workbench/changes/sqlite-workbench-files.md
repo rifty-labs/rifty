@@ -1,0 +1,1 @@
+- Share SQLite files across COI commands, child processes and Workers, including OPFS reloads. Refuse existing WAL databases at open.

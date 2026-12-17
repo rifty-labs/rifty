@@ -1,0 +1,1 @@
+- Cancel guarded file range writes and removals still waiting when their caller exits.

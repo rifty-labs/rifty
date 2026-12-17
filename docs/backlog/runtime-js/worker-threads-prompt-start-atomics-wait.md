@@ -43,6 +43,39 @@ not show the creator was already blocked: its store may land before the wait);
 with sync `fs` it does not — the deadlock after start is the sync `fs` relay.
 A flag not seen within the bound gives `value=4`, a loud mismatch.
 
+Run `node parent.mjs` in an empty project with these two files. Linux Node
+24.16.0 printed `ok 1`, then `after 1`. Chromium COI Workbench printed
+`timed-out 0`, then `after 1` (production Workers, 2026-12-17).
+This probe includes message delivery. The read and compute controls above isolate
+the relay. A guest busy loop remains unmeasured.
+
+`parent.mjs`
+
+```js
+import {Worker} from 'node:worker_threads';
+const flag=new Int32Array(new SharedArrayBuffer(4));
+const w=new Worker(new URL('./writer.mjs',import.meta.url),{workerData:flag});
+await new Promise((resolve,reject)=>{w.once('message',resolve);w.once('error',reject)});
+w.postMessage('write');
+console.log(Atomics.wait(flag,0,0,1500),Atomics.load(flag,0));
+await new Promise(resolve=>w.once('message',resolve));
+console.log('after',Atomics.load(flag,0));
+```
+
+`writer.mjs`
+
+```js
+import {parentPort,workerData} from 'node:worker_threads';
+import {writeFileSync} from 'node:fs';
+parentPort.once('message',()=>{
+  writeFileSync('active.txt','ok');
+  Atomics.store(workerData,0,1);
+  Atomics.notify(workerData,0);
+  parentPort.postMessage('done');
+});
+parentPort.postMessage('ready');
+```
+
 Earlier repros of row 1: 2026-07-15 `Atomics.wait(…, 2000)` → rifty
 `timed-out`, Node `ok`; 2026-10-16 twin-refine evidence `WAIT timed-out 5010`.
 esbuild-wasm `*Sync` has this shape (post a SAB, `Atomics.wait` without a bound),

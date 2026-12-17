@@ -18,6 +18,7 @@ import {
   installOwnerSyncRuntimeHandlers,
 } from '../glue/owner-sync-runtime-handlers.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
+import { installSqliteOwner } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { serializeWorkbenchOwnerError } from '../workbench/errors.ts';
@@ -463,29 +464,26 @@ export async function runWorkbenchOwner(ipc: KernelIpc): Promise<void> {
     async () => (await loadTwinDelivery()).BROWSER_TWINS,
   );
   installInheritedNodeSpawn(getKernelDispatcher(), packageState.reserveChildAdmission);
-  installOwnerSyncRuntimeHandlers(
-    getKernelDispatcher(),
-    () => terminalFs,
-    createWorkbenchOwnerChildVfsMutationGuard({
-      activeProject: () =>
-        activeProjectRoot === null || activeProjectVfs === null
-          ? null
-          : { root: activeProjectRoot, vfs: activeProjectVfs },
-    }),
-    {
-      getVfs: () =>
-        new ProjectTerminalFsSync(
-          terminalFs,
-          createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
-        ),
-      runWorker: createOwnerExecSyncRunner(
-        config.deployment.workers.node,
-        nodeWorkerRuntimeEnv,
-        () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
-        packageState.reserveChildAdmission,
+  const childGuard = createWorkbenchOwnerChildVfsMutationGuard({
+    activeProject: () =>
+      activeProjectRoot === null || activeProjectVfs === null
+        ? null
+        : { root: activeProjectRoot, vfs: activeProjectVfs },
+  });
+  installSqliteOwner(getKernelDispatcher(), () => terminalFs, childGuard);
+  installOwnerSyncRuntimeHandlers(getKernelDispatcher(), () => terminalFs, childGuard, {
+    getVfs: () =>
+      new ProjectTerminalFsSync(
+        terminalFs,
+        createGuestLayout(publicRoot, requireActiveProjectRoot(), !!npmImageUrl),
       ),
-    },
-  );
+    runWorker: createOwnerExecSyncRunner(
+      config.deployment.workers.node,
+      nodeWorkerRuntimeEnv,
+      () => ({ remoteFsRoot: requireActiveProjectRoot(), publicRoot }),
+      packageState.reserveChildAdmission,
+    ),
+  });
 
   if (closeAuthority === undefined) {
     throw new Error('Workbench owner close authority was not constructed');
