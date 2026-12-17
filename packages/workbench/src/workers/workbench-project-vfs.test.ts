@@ -12,6 +12,7 @@ import type {
   PageProjectVfsFrame,
 } from '../workbench/project-vfs-protocol.ts';
 import { type OwnerPackageConfig, createOwnerPackageState } from './owner-package-state.ts';
+import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { playgroundMutationIsDirty } from './playground-package-mutations.ts';
 import { createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
@@ -112,7 +113,7 @@ function harness(
   const packageState = createOwnerPackageState({
     initial: packageConfig,
     vfs: memory.vfs,
-    fsSync: authority,
+    fsSync: followingOwnerAuthority(authority, new LinkResolvingFsSync(authority)),
     installStampClaims,
     flush: () => authority.flush(),
     nodeWorkerRuntimeEnv: {},
@@ -142,6 +143,7 @@ function harness(
   });
   return {
     authority,
+    installStampClaims,
     emitted,
     vfs,
     contentReads: rawFs.contentReads,
@@ -1949,7 +1951,7 @@ describe('guest file publication against full collection', () => {
     const observed: string[][] = [];
     mirror.subscribe(() => observed.push(mirror.readdirSync(dir).map((entry) => entry.name)));
     let previous = h.authority.treeRevision;
-    const apply = async (target: string, bytes: Uint8Array, full = false) => {
+    const apply = async (target: string, bytes: Uint8Array, type = 'file-update') => {
       const count = h.emitted.length;
       await h.vfs.mutationGuard([{ kind: 'write', path: target }], () =>
         fs.writeFileSync(target, bytes),
@@ -1958,7 +1960,7 @@ describe('guest file publication against full collection', () => {
       const state = inspectOwnerProjectVfsFrame(structuredClone(h.emitted.at(-1)));
       if (state.type !== 'workbench:project-vfs-state') throw new Error('missing state');
       expect(state.fromTreeRevision).toBe(previous);
-      expect(state.frame.type).toBe(full ? 'snapshot' : 'file-update');
+      expect(state.frame.type).toBe(type);
       mirror.update(state.frame);
       previous = h.authority.treeRevision;
       const truth = collectSnapshot(h.authority, ROOT);
@@ -1978,13 +1980,203 @@ describe('guest file publication against full collection', () => {
     await apply(path, encoder.encode('small again'));
     await apply(`${dir}/A.bin`, encoder.encode('distinct'));
     expect(mirror.readFileBytesSync(`${ROOT}/src/alias`)).toEqual(encoder.encode('small again'));
-    await apply(`${dir}/node_modules/private`, encoder.encode('hidden'), true);
+    await apply(`${dir}/node_modules/private`, encoder.encode('hidden'), 'dir-versions');
     await h.vfs.mutationGuard([{ kind: 'write', path: `${ROOT}/node_modules/hidden` }], () =>
       fs.writeFileSync(`${ROOT}/node_modules/hidden`, encoder.encode('private')),
     );
-    await apply(path, encoder.encode('after gap'), true);
+    await apply(path, encoder.encode('after gap'), 'snapshot');
     await apply(path, encoder.encode('after full'));
     expect(observed).toHaveLength(9);
+    await h.vfs.close();
+  });
+});
+
+describe('nested excluded directory publication', () => {
+  const app = `${ROOT}/src`;
+  const modules = `${app}/node_modules`;
+  const path = `${modules}/x`;
+
+  it.each(['hidden', 'recovered', 'failed recording', 'claim'] as const)(
+    'publishes a complete snapshot for %s revisions',
+    async (fault) => {
+      const failure = new Error(fault);
+      const h = harness(undefined, undefined, async () => {
+        if (fault === 'failed recording') throw failure;
+      });
+      const fs = h.authority;
+      fs.mkdirSync(modules, {});
+      h.vfs.publishSnapshot();
+      const fromTreeRevision = fs.treeRevision;
+      const write = () => fs.writeFileSync(path, encoder.encode('new'));
+      const intents = [{ kind: 'write', path }] as const;
+      if (fault === 'hidden') {
+        fs.writeFileSync(`${OUTSIDE}/secret.ts`, encoder.encode('hidden'));
+        await h.vfs.publicationBarrier();
+      } else if (fault === 'recovered') {
+        await expect(
+          h.vfs.recoverableMutation(intents, () => {
+            write();
+            fs.rmSync(path, {});
+            return { status: 'recoverable-failure', error: failure };
+          }),
+        ).rejects.toBe(failure);
+      }
+      if (fault === 'failed recording') {
+        await expect(h.vfs.mutationGuard(intents, write)).rejects.toBe(failure);
+        await h.vfs.publicationBarrier();
+      } else if (fault === 'claim') {
+        await h.vfs.mutationGuard(intents, () =>
+          h.installStampClaims.write(app, encoder.encode('claim'), { mkdirTree: false }),
+        );
+      } else {
+        expect(h.emitted).toHaveLength(1);
+        await h.vfs.mutationGuard(intents, write);
+      }
+      expect(h.emitted.slice(1)).toEqual([
+        {
+          type: 'workbench:project-vfs-state',
+          fromTreeRevision,
+          mutations: [],
+          frame: collectSnapshot(fs, ROOT),
+        },
+      ]);
+      await h.vfs.close();
+    },
+  );
+
+  it('publishes the full tree when the next admitted write overtakes failed recording', async () => {
+    const failure = new Error('recording failed');
+    const entered = deferred<void>();
+    const release = deferred<void>();
+    const h = harness(undefined, undefined, async (_kind, _revision, intents) => {
+      if (intents.some((intent) => 'path' in intent && intent.path === path)) {
+        throw failure;
+      }
+    });
+    h.authority.mkdirSync(modules, {});
+    h.vfs.publishSnapshot();
+    const fromTreeRevision = h.authority.treeRevision;
+    const write = (file: string) =>
+      h.vfs.mutationGuard([{ kind: 'write', path: file }], async () => {
+        h.authority.writeFileSync(file, encoder.encode(file));
+        if (file === path) {
+          entered.resolve();
+          await release.promise;
+        }
+      });
+    const first = write(path);
+    await entered.promise;
+    const second = write(`${modules}/y`);
+    release.resolve();
+    await expect(first).rejects.toBe(failure);
+    await second;
+    expect(h.emitted.slice(1)).toEqual([
+      {
+        type: 'workbench:project-vfs-state',
+        fromTreeRevision,
+        mutations: [],
+        frame: collectSnapshot(h.authority, ROOT),
+      },
+    ]);
+    await h.vfs.close();
+  });
+
+  it('matches full collection at every revision across mixed hidden and visible changes', async () => {
+    const h = harness();
+    const fs = new LinkResolvingFsSync(h.authority);
+    const dist = `${app}/nested/dist`;
+    const other = `${ROOT}/other/node_modules`;
+    for (const dir of [modules, dist, other]) fs.mkdirSync(dir, { recursive: true });
+    h.vfs.publishSnapshot();
+    const mirror = new SnapshotFs(ROOT);
+    mirror.bindOwner(OWNER_EPOCH);
+    mirror.update(collectSnapshot(h.authority, ROOT));
+    let revision = h.authority.treeRevision;
+    mirror.subscribeRevisions((frame) => {
+      revision = frame.treeRevision;
+    });
+    const apply = async (intents: readonly VfsMutationIntent[], mutate: () => void) => {
+      const count = h.emitted.length;
+      h.contentReads.length = 0;
+      h.directoryReads.length = 0;
+      await h.vfs.mutationGuard(intents, mutate);
+      expect(h.emitted).toHaveLength(count + 1);
+      const state = inspectOwnerProjectVfsFrame(structuredClone(h.emitted[count]));
+      if (state.type !== 'workbench:project-vfs-state') throw new Error('missing state');
+      expect(state.fromTreeRevision).toBe(revision);
+      if (state.frame.type === 'dir-versions') {
+        expect(h.directoryReads).not.toContain(ROOT);
+        expect(h.contentReads).not.toContain(`${app}/nested/child.ts`);
+      }
+      mirror.update(state.frame);
+      const full = collectSnapshot(h.authority, ROOT);
+      expect(revision).toBe(full.treeRevision);
+      const expected = new SnapshotFs(ROOT);
+      expected.bindOwner(OWNER_EPOCH);
+      expected.update(full);
+      expect(mirror.entries()).toEqual(expected.entries());
+      expect(mirror.nodeModulesPresent).toBe(full.nodeModulesPresent);
+      return state.frame;
+    };
+
+    const paths = [path, `${dist}/x`, `${other}/x`];
+    const batch = await apply(
+      paths.map((path) => ({ kind: 'write', path })),
+      () => {
+        for (const file of paths) fs.writeFileSync(file, encoder.encode('first'));
+      },
+    );
+    expect(batch.type).toBe('dir-versions');
+    expect(batch.entries.map((entry) => entry.path)).toEqual([
+      app,
+      `${app}/nested`,
+      `${ROOT}/other`,
+    ]);
+    const remove = (path: string) =>
+      apply([{ kind: 'rm', path }], () => fs.rmSync(path, { recursive: true }));
+    const link = (path: string, target: string) =>
+      apply([{ kind: 'symlink', path }], () => fs.symlinkSync(target, path));
+    const write = (path: string) =>
+      apply([{ kind: 'write', path }], () => fs.writeFileSync(path, encoder.encode(path)));
+    await remove(other);
+    expect((await remove(modules)).type).toBe('snapshot');
+    expect(mirror.nodeModulesPresent).toBe(false);
+    await link(modules, 'nested');
+    expect(mirror.readlinkSync(modules)).toBe('nested');
+    await write(`${modules}/visible`);
+    await remove(modules);
+    await write(modules);
+    expect(mirror.readFileBytesSync(modules)).toEqual(encoder.encode(modules));
+    await remove(modules);
+
+    let seed = 611;
+    const random = (limit: number) => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return Math.floor((seed / 2 ** 32) * limit);
+    };
+    for (let i = 0; i < 160; i++) {
+      const dirs = [modules, other, dist];
+      const dir = dirs[random(dirs.length)] as string;
+      const file = `${dir}/f${random(4)}`;
+      const action = random(8);
+      if (!fs.existsSync(dir)) {
+        const frame = await apply([{ kind: 'mkdir', path: dir }], () => fs.mkdirSync(dir, {}));
+        expect(frame.type).toBe('snapshot');
+      } else if (action === 0) {
+        expect((await remove(dir)).type).toBe('snapshot');
+      } else if (action === 1 && !fs.existsSync(file)) {
+        await link(file, `${app}/main.ts`);
+      } else if (action === 2 && fs.existsSync(file)) {
+        await remove(file);
+      } else if (action <= 4 && fs.existsSync(file)) {
+        const target = `${random(2) && fs.existsSync(dist) ? dist : app}/moved-${i}`;
+        await apply([{ kind: 'rename', sourcePath: file, targetPath: target }], () =>
+          fs.renameSync(file, target),
+        );
+      } else {
+        await write(file);
+      }
+    }
     await h.vfs.close();
   });
 });
