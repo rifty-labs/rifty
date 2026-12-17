@@ -7,10 +7,13 @@ import {
   VfsError,
   type VfsMutationGuard,
   type VfsMutationIntent,
+  basename,
+  dirname,
+  joinPath,
   normalizePath,
 } from '@riftydev/vfs';
 import { LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
-import { lstatOrNull } from '../glue/vfs-entries.ts';
+import { lstatOrNull, replacedParent } from '../glue/vfs-entries.ts';
 import {
   type GuestLayout,
   type GuestMount,
@@ -89,7 +92,7 @@ function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
   const relative =
     resolved.mount.guest === '/' ? guestPath : guestPath.slice(resolved.mount.guest.length);
   if (relative === '/.rifty' || relative.startsWith('/.rifty/')) {
-    throw new TypeError('Invalid project path');
+    throw new TypeError(`Invalid project path: ${guestPath}`);
   }
 }
 
@@ -165,7 +168,7 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
   }
 
   /** A path whose entry may be removed or replaced: never a mount point or ancestor. */
-  private removable(path: string): MountResolution {
+  removable(path: string): MountResolution {
     const guest = normalizePath(path);
     const resolved = this.resolve(guest, true);
     if (
@@ -494,14 +497,17 @@ function projectIntent(layout: GuestLayout, intent: VfsMutationIntent): VfsMutat
       return target.mount.area === 'project' ? { kind: intent.kind, path: target.owner } : null;
     }
     case 'rm':
+    case 'replace-contents':
     case 'replace': {
+      if (intent.kind === 'replace-contents' && normalizePath(intent.path) === layout.publicRoot)
+        return { ...intent, path: layout.projectRoot };
       const virtual = ancestor(intent.path);
       if (virtual !== null) throw MOUNT_POINT(virtual, 'replaced or removed');
       const target = at(intent.path);
       if (target === null) return null;
-      if (isMountPoint(intent.path, target))
+      if (intent.kind !== 'replace-contents' && isMountPoint(intent.path, target))
         throw MOUNT_POINT(target.mount.guest, 'replaced or removed');
-      return target.mount.area === 'project' ? { kind: intent.kind, path: target.owner } : null;
+      return target.mount.area === 'project' ? { ...intent, path: target.owner } : null;
     }
     case 'rename':
     case 'copy': {
@@ -558,6 +564,35 @@ function guestPhysical(
   return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
 }
 
+/** Only a non-directory being replaced cuts off the current link walk. An index
+ * removal can name an unreachable leaf, which still needs the lexical policy check. */
+function worktreeEndpoint(
+  fs: LinkResolvingFsSync,
+  path: string,
+  entries: ReadonlySet<string>,
+): string {
+  const walk = (resolve: () => string): string | null => {
+    try {
+      return resolve();
+    } catch (error) {
+      if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
+        return null;
+      throw error;
+    }
+  };
+  return (
+    walk(() => {
+      const parent = replacedParent(fs, path, entries);
+      return parent === null
+        ? fs.canonical(path, false, true)
+        : fs.canonical(parent, false, true) + path.slice(parent.length);
+    }) ??
+    // A write goes through a link whose directory does not exist yet.
+    walk(() => joinPath(fs.canonical(dirname(path), true, true), basename(path))) ??
+    path
+  );
+}
+
 export interface ProjectTerminalNamespace {
   readonly layout: GuestLayout;
   /** The guest namespace, links followed in it (ADR-0596). */
@@ -597,7 +632,8 @@ export function createProjectTerminalNamespace(options: {
     if (guest === null) throw new TypeError('Owner entry is outside the guest namespace');
     return guest;
   };
-  const fileSystem = linkView(new ProjectTerminalFsSync(options.fileSystem, layout));
+  const store = new ProjectTerminalFsSync(options.fileSystem, layout);
+  const fileSystem = linkView(store);
   const ownerFileSystem = new LinkResolvingFsSync(options.fileSystem, {
     realm: ownerLinkRealm(() => layout),
   });
@@ -613,7 +649,23 @@ export function createProjectTerminalNamespace(options: {
               .filter((intent): intent is VfsMutationIntent => intent !== null);
             // Private areas persist in the owner authority without project publication.
             if (project.length === 0) return apply();
-            const guarded = ownerMutationGuard(project, apply);
+            const guarded = ownerMutationGuard(project, (preflight) => {
+              if (!preflight) return apply();
+              return apply(async (paths) => {
+                try {
+                  const targets = new Set<string>();
+                  const entries = new Set(paths);
+                  for (const path of paths) {
+                    const physical = worktreeEndpoint(fileSystem, path, entries);
+                    // Every mount enforces the write policy, including private aliases.
+                    targets.add(store.removable(physical).owner);
+                  }
+                  await preflight([...targets]);
+                } catch (error) {
+                  rethrowNamespaceError(layout, error);
+                }
+              });
+            });
             return guarded instanceof Promise
               ? guarded.catch((error: unknown) => rethrowNamespaceError(layout, error))
               : guarded;

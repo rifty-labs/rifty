@@ -1,13 +1,13 @@
+import { primordials } from '@riftydev/io';
 import type { Program } from 'acorn';
-import { parse as acornParse } from 'acorn';
-import type { Edit } from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
+import type { EsmEdit } from './esm-edits.ts';
 import {
   assertNoFunctionRoutingCeiling,
   routeFunctionConstructSites,
 } from './function-construct-sites.ts';
 import {
-  globalWriteKeyMayBeFunction,
+  globalWriteKeyWrap,
   isComputedMember,
   isEvalIdentifierCall,
   literalString,
@@ -16,6 +16,7 @@ import {
   unwrapChain as unwrapGuardChain,
 } from './global-write-key.ts';
 
+const { ArrayPrototypePush } = primordials;
 const objectHasOwn = Object.hasOwn;
 
 interface GuardNodeShape {
@@ -38,7 +39,7 @@ interface EsmFunctionGuardCtx {
   readonly isShadowed: (name: string) => boolean;
   readonly keyHelperName: string;
   readonly functionHelperName: string;
-  readonly keyEdits: Edit[];
+  readonly keyEdits: EsmEdit[];
   hasGlobalFunctionWrite: boolean;
   hasGlobalFunctionRead: boolean;
   hasDynamicFunctionScope: boolean;
@@ -56,26 +57,15 @@ const functionRoutingAnalysisToken =
   /\bFunction\b|\bconstructor\b|\bglobalThis\b|\bglobal\b|\bObject\b|\bReflect\b|__define(?:Getter|Setter)__|\beval\b|\bwith\b/;
 const directEvalImportProbeHelper = '__riftyDynamicImport';
 
-/** Throws the load-time ceilings; returns the global-key check (ADR-0444) and `Function` site edits. */
-export function assertNoEsmFunctionRoutingCeiling(
+/** Runs the ESM Function-routing guard over a pre-parsed AST and returns explicit `EsmEdit` items. */
+export function collectEsmFunctionRoutingEdits(
   source: string,
+  program: Program,
   id: string,
   keyHelperName: string,
   functionHelperName: string,
-): readonly Edit[] {
+): readonly EsmEdit[] {
   if (!functionRoutingAnalysisToken.test(source)) return [];
-  let program: Program;
-  try {
-    program = acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'module',
-      allowHashBang: true,
-      locations: false,
-    }) as Program;
-  } catch {
-    return [];
-  }
-
   const rootScope = createGuardScope();
   const body = program.body as unknown as GuardNodeShape[];
   predeclareGuardFunctionScope(body, rootScope);
@@ -100,6 +90,13 @@ export function assertNoEsmFunctionRoutingCeiling(
 
   assertNoFunctionRoutingCeiling('ESM', id, ctx);
   return ctx.keyEdits;
+}
+
+function guardGlobalWriteKeyMayBeFunction(key: unknown, ctx: EsmFunctionGuardCtx): boolean {
+  const result = globalWriteKeyWrap(key, ctx.keyHelperName);
+  if (typeof result === 'boolean') return result;
+  ArrayPrototypePush(ctx.keyEdits, result);
+  return false;
 }
 
 function createGuardScope(): GuardScope {
@@ -1236,7 +1233,7 @@ function isGlobalFunctionReadMember(node: GuardNodeShape, ctx: EsmFunctionGuardC
 function isGlobalFunctionWriteMember(node: GuardNodeShape, ctx: EsmFunctionGuardCtx): boolean {
   if (!isGlobalObjectExpression(node.object, ctx)) return false;
   if (!isComputedMember(node)) return staticPropertyName(node) === 'Function';
-  return globalWriteKeyMayBeFunction(node.property, ctx.keyHelperName, ctx.keyEdits);
+  return guardGlobalWriteKeyMayBeFunction(node.property, ctx);
 }
 
 function guardExpressionMayBeHostFunction(node: unknown, ctx: EsmFunctionGuardCtx): boolean {
@@ -1369,7 +1366,7 @@ function isCalledGlobalRead(node: GuardNodeShape, ctx: EsmFunctionGuardCtx): boo
 
 function calledGlobalReadKeyCheck(node: GuardNodeShape, ctx: EsmFunctionGuardCtx): boolean {
   ctx.hasCalledGlobalRead = true;
-  return globalWriteKeyMayBeFunction(node.property, ctx.keyHelperName, ctx.keyEdits);
+  return guardGlobalWriteKeyMayBeFunction(node.property, ctx);
 }
 
 function guardCalleeMayBeDerivedHostFunction(node: unknown, ctx: EsmFunctionGuardCtx): boolean {
@@ -1460,14 +1457,14 @@ function isGlobalFunctionMutationCall(node: GuardNodeShape, ctx: EsmFunctionGuar
     if (propertyName === 'defineProperties') {
       return objectMayContainFunctionKey(args[1]);
     }
-    return globalWriteKeyMayBeFunction(args[1], ctx.keyHelperName, ctx.keyEdits);
+    return guardGlobalWriteKeyMayBeFunction(args[1], ctx);
   }
 
   if (
     isGlobalObjectExpression(object, ctx) &&
     (propertyName === '__defineGetter__' || propertyName === '__defineSetter__')
   ) {
-    return globalWriteKeyMayBeFunction(args[0], ctx.keyHelperName, ctx.keyEdits);
+    return guardGlobalWriteKeyMayBeFunction(args[0], ctx);
   }
 
   return false;

@@ -1190,3 +1190,104 @@ describe('package mutation routing over links (ADR-0596)', () => {
     ).toEqual([]);
   });
 });
+
+it('checks the full resolved contents batch before changing any install claim', async () => {
+  const { mutations, stamps, owner } = await harness();
+  const scope = [{ kind: 'replace-contents', path: ROOT }] as const;
+  const path = installStampPath(ROOT);
+  const original = owner.readFileBytesSync(path).slice();
+  await expect(
+    mutations.guardedMutation(scope, async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      await check([`${ROOT}/package.json`, path]);
+    }),
+  ).rejects.toMatchObject({ code: 'EPERM', path });
+  expect(owner.readFileBytesSync(path)).toEqual(original);
+  await mutations.guardedMutation(scope, async (check) => {
+    if (!check) throw new Error('Missing preflight');
+    await check([`${ROOT}/a`]);
+    expect(owner.readFileBytesSync(path)).toEqual(original);
+  });
+  await mutations.guardedMutation(scope, async (check) => {
+    if (!check) throw new Error('Missing preflight');
+    await check([`${ROOT}/package.json`]);
+    expect(owner.readFileBytesSync(path)).not.toEqual(original);
+    expect((await stamps.check({ root: ROOT, slug: PROJECT.slug })).status).not.toBe('trusted');
+  });
+});
+
+it('defers mixed pathspec claims until the entire directory has been checked', async () => {
+  const { mutations, owner } = await harness();
+  const stamp = installStampPath(ROOT);
+  const original = owner.readFileBytesSync(stamp).slice();
+  await expect(
+    mutations.guardedMutation(
+      [
+        { kind: 'write', path: `${ROOT}/.git` },
+        { kind: 'replace-contents', path: ROOT },
+        { kind: 'replace', path: `${ROOT}/package.json` },
+      ],
+      async (check) => {
+        if (!check) throw new Error('Missing preflight');
+        await check([`${ROOT}/package.json`, stamp]);
+      },
+    ),
+  ).rejects.toMatchObject({ code: 'EPERM', path: stamp });
+  expect(owner.readFileBytesSync(stamp)).toEqual(original);
+});
+
+it('cannot submit claims after leaving the FIFO slot or more than once', async () => {
+  const { mutations, owner } = await harness();
+  const stamp = installStampPath(ROOT);
+  const original = owner.readFileBytesSync(stamp).slice();
+  const late = await mutations.guardedMutation(
+    [{ kind: 'replace-contents', path: ROOT }],
+    async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      return check;
+    },
+  );
+  await expect(late([`${ROOT}/package.json`])).rejects.toThrow(/preflight/);
+  await mutations.guardedMutation([{ kind: 'replace-contents', path: ROOT }], async (check) => {
+    if (!check) throw new Error('Missing preflight');
+    await check([`${ROOT}/ordinary`]);
+    await expect(check([`${ROOT}/package.json`])).rejects.toThrow(/preflight/);
+  });
+  expect(owner.readFileBytesSync(stamp)).toEqual(original);
+});
+
+it('fences a producer that writes a manifest without submitting its contents plan', async () => {
+  const { mutations, owner } = await harness();
+  await expect(
+    mutations.guardedMutation([{ kind: 'replace-contents', path: ROOT }], async () => {
+      owner.writeFileSync(`${ROOT}/package.json`, enc.encode('{}'));
+    }),
+  ).rejects.toThrow(/preflight/i);
+  expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe(PACKAGE_JSON);
+});
+
+it('refuses ambiguous contents scopes before entering a producer', async () => {
+  const { mutations } = await harness();
+  await expect(
+    mutations.guardedMutation(
+      [
+        { kind: 'replace-contents', path: ROOT },
+        { kind: 'replace-contents', path: `${ROOT}/other` },
+      ],
+      async () => {
+        throw new Error('entered producer');
+      },
+    ),
+  ).rejects.toThrow(/multiple contents scopes/);
+});
+
+it('does not allow preparation outside a nested contents scope', async () => {
+  const { mutations, owner } = await harness();
+  await expect(
+    mutations.guardedMutation(
+      [{ kind: 'replace-contents', path: `${ROOT}/sub`, prepare: ['../package.json'] }],
+      async () => owner.writeFileSync(`${ROOT}/package.json`, enc.encode('bad')),
+    ),
+  ).rejects.toThrow(/preflight/);
+  expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe(PACKAGE_JSON);
+});

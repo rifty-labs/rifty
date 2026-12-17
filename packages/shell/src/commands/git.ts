@@ -12,6 +12,7 @@
  */
 import {
   EMPTY_COMMIT_MESSAGE_ERROR,
+  StashRefusal,
   type SupportedStatusEntry,
   assertSupportedTransport,
   commitRefusal,
@@ -22,6 +23,7 @@ import {
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
 import {
+  VfsError,
   type VfsMutationIntent,
   asyncVfs,
   guardVfsMutations,
@@ -61,11 +63,6 @@ function commandVfs(ctx: CommandContext): Vfs | null {
   return ctx.fileSystem ? syncVfs(ctx.fileSystem) : asyncVfs();
 }
 
-/**
- * The facade returned by {@link makeGit}. Its named interface (`Git`) is not on
- * the package's public surface, so we derive it from the factory's return type
- * (public API only — no deep import of package internals).
- */
 type Git = ReturnType<typeof makeGit>;
 
 /** One command-wide strict ingress: no status-dependent shell path acts on a gap. */
@@ -81,7 +78,6 @@ interface ShellGit {
   readonly assertPortablePaths?: PortablePathAssertion;
 }
 
-/** Bind Git to the Shell host's synchronous namespace authority. */
 function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
   const hostAssertion = ctx.assertPortablePaths;
   if (hostAssertion === undefined) {
@@ -89,15 +85,16 @@ function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
   }
 
   let accepted: Set<string> | undefined;
-  const assertPortablePaths: PortablePathAssertion = (paths) => {
+  const assertPortablePaths: PortablePathAssertion = async (paths) => {
     const plan = [...new Set(paths.map(normalizePath))].sort();
-    if (plan.length === 0) return;
     if (accepted !== undefined) {
       const prior = accepted;
       if (plan.every((path) => prior.has(path))) return;
       throw new Error('Git worktree path plan expanded after its first preflight');
     }
-    hostAssertion(plan);
+    ctx.signal?.throwIfAborted();
+    await hostAssertion(plan);
+    ctx.signal?.throwIfAborted();
     accepted = new Set(plan);
   };
   return {
@@ -107,14 +104,14 @@ function makeShellGit(dir: string, ctx: CommandContext): ShellGit {
 }
 
 /** Publish one complete repo-relative path set as deterministic absolutes. */
-function assertRepoPaths(
+async function assertRepoPaths(
   assertion: PortablePathAssertion | undefined,
   root: string,
   paths: Iterable<string>,
-): void {
+): Promise<void> {
   if (assertion === undefined) return;
   const absolute = [...new Set(paths)].map((path) => normalizePath(joinPath(root, path))).sort();
-  if (absolute.length > 0) assertion(absolute);
+  await assertion(absolute);
 }
 
 const DEFAULT_AUTHOR_NAME = 'rifty';
@@ -1263,13 +1260,19 @@ async function doGitRm(
     for (const p of matches) removals.add(p);
   }
   try {
-    assertRepoPaths(ctx.assertPortablePaths, root, removals);
+    await assertRepoPaths(ctx.assertPortablePaths, root, removals);
   } catch (e) {
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }
   for (const p of removals) {
-    if (!cached) await vfs.rm(normalizePath(joinPath(root, p)), { force: true });
+    if (!cached) {
+      try {
+        await vfs.rm(joinPath(root, p), { force: true });
+      } catch (e) {
+        if (!(e instanceof VfsError && e.code === 'ENOTDIR')) throw e;
+      }
+    }
     await g.remove(p);
     ctx.stdout.write(`rm '${p}'\n`);
   }
@@ -1337,7 +1340,7 @@ async function doGitMv(
       ctx.stderr.write(`fatal: destination exists, source=${src}, destination=${dst}\n`);
       return 128;
     }
-    ctx.assertPortablePaths?.([srcAbs, finalDstAbs].sort());
+    await ctx.assertPortablePaths?.([srcAbs, finalDstAbs].sort());
     const parent = finalDstAbs.slice(0, finalDstAbs.lastIndexOf('/')) || '/';
     await vfs.mkdir(parent, { recursive: true });
     // rename(2), as git's: the entry itself moves — a link stays a link, the mode stays.
@@ -1508,7 +1511,7 @@ async function doRevert(
       return renderCheckoutError(new NotImplementedError('git.revert.non-commit'), ctx);
     }
     const actions = await planCleanRevert(g, object);
-    assertRepoPaths(
+    await assertRepoPaths(
       ctx.assertPortablePaths,
       root,
       actions.map((action) => action.filepath),
@@ -1924,11 +1927,16 @@ async function doApply(
     const scopedPatch = filterPatchTextForCwd(patch, root, ctx.cwd);
     const files = filterPatchFilesForCwd(parseUnifiedPatch(scopedPatch), root, ctx.cwd);
     const actions = await planApply(vfs, root, files);
-    assertRepoPaths(
-      ctx.assertPortablePaths,
-      root,
-      actions.map((action) => action.filepath),
-    );
+    if (ctx.assertPortablePaths) {
+      const fs = commandFileSystem(ctx);
+      await ctx.assertPortablePaths(
+        actions.flatMap((action) => {
+          const path = joinPath(root, action.filepath);
+          // A patch writes through a final link, but deletion removes the link itself.
+          return action.kind === 'write' ? [path, fs.canonical(path, true, true)] : [path];
+        }),
+      );
+    }
     for (const action of actions) {
       if (action.kind === 'delete') {
         await removeRepoFile(vfs, root, action.filepath);
@@ -2026,7 +2034,7 @@ async function doStash(
       const tracked = (await strictStatus(g))
         .filter(({ status }) => status[0] !== '0' || status[2] !== '0')
         .map(({ filepath }) => filepath);
-      assertRepoPaths(ctx.assertPortablePaths, root, tracked);
+      await assertRepoPaths(ctx.assertPortablePaths, root, tracked);
     }
     const invoke = (): ReturnType<Git['stash']> =>
       g.stash(op as Parameters<Git['stash']>[0], message, refIdx);
@@ -2059,6 +2067,10 @@ async function doStash(
     }
     return 0;
   } catch (e) {
+    if (e instanceof StashRefusal) {
+      ctx.stderr.write(`${e.message}\n`);
+      return 1;
+    }
     ctx.stderr.write(`fatal: ${e instanceof Error ? e.message : String(e)}\n`);
     return 128;
   }
@@ -2441,19 +2453,7 @@ async function findRepoRoot(vfs: Vfs, start: string): Promise<string | null> {
   }
 }
 
-/**
- * `git <subcommand> ...` — version control over `@riftydev/git` (isomorphic-git)
- * on the ambient VFS. Local verbs (init/status/add/commit/log/diff/branch) run;
- * network verbs (clone/fetch/pull/push) drive smart-HTTP and surface any failure
- * (unsupported transport, CORS wall, network error) as exit 128. Unknown/missing
- * subcommand → exit 1.
- */
-/**
- * Real git subcommands rifty does NOT implement (browser git subset, ADR-0167).
- * These throw a directed "not implemented" (exit 128) — never silently absent and
- * never mislabeled as a typo. A subcommand outside both this set and the dispatch
- * below is a genuine "not a git command" (exit 1, matching real git's wording).
- */
+/** Known but unsupported verbs give a directed diagnostic (ADR-0167). */
 const UNIMPLEMENTED_SUBCOMMANDS = new Set([
   'rebase',
   'reflog',
@@ -2652,7 +2652,9 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   }
   if (sub === 'reset') {
     if (args.slice(1).includes('')) return null;
-    return args.includes('--hard') ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
+    const flags = args.slice(1, args.includes('--') ? args.indexOf('--') : undefined);
+    const mode = flags.filter((t) => t === '--hard' || t === '--soft' || t === '--mixed').at(-1);
+    return mode === '--hard' ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
   }
   if (sub === 'rm') {
     let cached = false;
@@ -2722,12 +2724,40 @@ async function gitMutationPlan(
       expectedRepoRoot: null,
     };
   }
+  // Journal candidates must cover the physical writes even when cwd names a link.
+  const physicalRoot = commandFileSystem(ctx).realpathSync(root);
   const metadata: VfsMutationIntent = {
     kind: 'write',
-    path: normalizePath(joinPath(root, '.git')),
+    path: joinPath(physicalRoot, '.git'),
   };
   const mapPathspec = makeRepoPathspecMapper(root, ctx.cwd);
-  const repoReplacement: VfsMutationIntent[] = [metadata, { kind: 'replace', path: root }];
+  const worktreeContents: VfsMutationIntent[] = [
+    metadata,
+    {
+      kind: 'replace-contents',
+      path: physicalRoot,
+      ...(sub === 'pull'
+        ? {
+            prepare: [
+              '.git/objects',
+              '.git/refs/remotes',
+              '.git/refs/tags',
+              '.git/shallow',
+              '.git/packed-refs',
+            ],
+          }
+        : {}),
+    },
+  ];
+  const pathIntents = (specs: readonly string[], kind: 'replace' | 'rm'): VfsMutationIntent[] => [
+    ...worktreeContents,
+    ...specs
+      .filter((spec) => spec !== '.' && spec !== '.git' && !hasGlobMeta(spec))
+      .map((spec) => ({
+        kind,
+        path: mappedRepoPath(physicalRoot, spec),
+      })),
+  ];
 
   if (sub === 'checkout') {
     let prepared: PreparedCheckoutPlan;
@@ -2753,17 +2783,7 @@ async function gitMutationPlan(
       };
     }
     const intents =
-      prepared.kind === 'switch'
-        ? repoReplacement
-        : [
-            metadata,
-            ...prepared.pathspecs.map(
-              (pathspec): VfsMutationIntent => ({
-                kind: 'replace',
-                path: mappedRepoPath(root, pathspec),
-              }),
-            ),
-          ];
+      prepared.kind === 'switch' ? worktreeContents : pathIntents(prepared.pathspecs, 'replace');
     return {
       intents,
       verifyRepoRoot: true,
@@ -2792,17 +2812,7 @@ async function gitMutationPlan(
         prepared: { kind: 'restore', plan: prepared },
       };
     }
-    const intents: VfsMutationIntent[] = [metadata];
-    if (prepared.worktree) {
-      intents.push(
-        ...prepared.pathspecs.map(
-          (pathspec): VfsMutationIntent => ({
-            kind: 'replace',
-            path: mappedRepoPath(root, pathspec),
-          }),
-        ),
-      );
-    }
+    const intents = prepared.worktree ? pathIntents(prepared.pathspecs, 'replace') : [metadata];
     return {
       intents,
       verifyRepoRoot: true,
@@ -2815,11 +2825,11 @@ async function gitMutationPlan(
   if (descriptor.kind === 'metadata') {
     intents = [
       descriptor.path === 'config'
-        ? { kind: 'write', path: normalizePath(joinPath(root, '.git/config')) }
+        ? { kind: 'write', path: joinPath(physicalRoot, '.git/config') }
         : metadata,
     ];
   } else if (descriptor.kind === 'worktree') {
-    intents = repoReplacement;
+    intents = worktreeContents;
   } else if (descriptor.kind === 'rm') {
     let specs: string[];
     try {
@@ -2827,19 +2837,7 @@ async function gitMutationPlan(
     } catch {
       return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }
-    intents = descriptor.cached
-      ? [metadata]
-      : specs.length === 0 || specs.some(hasGlobMeta)
-        ? repoReplacement
-        : [
-            metadata,
-            ...specs.map(
-              (spec): VfsMutationIntent => ({
-                kind: 'rm',
-                path: mappedRepoPath(root, spec),
-              }),
-            ),
-          ];
+    intents = descriptor.cached ? [metadata] : pathIntents(specs, 'rm');
   } else {
     const [rawSrc, rawDst] = descriptor.rawOperands;
     if (rawSrc === '') return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
@@ -2850,8 +2848,8 @@ async function gitMutationPlan(
       return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }
     const [source, target] = operands;
-    const sourcePath = mappedRepoPath(root, source);
-    const requestedTarget = mappedRepoPath(root, target);
+    const sourcePath = mappedRepoPath(physicalRoot, source);
+    const requestedTarget = mappedRepoPath(physicalRoot, target);
     const targetIsDirectory = await vfs
       .readdir(requestedTarget)
       .then(() => true)
@@ -3013,7 +3011,7 @@ export const git: ShellCommand = async (args, ctx) => {
   const plan = await gitMutationPlan(args, ctx, vfs);
   if (plan === null) return runGit(args, ctx);
   if (plan.intents.length === 0) return runGit(args, ctx, plan.prepared);
-  return await guardVfsMutations(ctx.mutationGuard, plan.intents, async () => {
+  return await guardVfsMutations(ctx.mutationGuard, plan.intents, async (preflight) => {
     const revalidated = await gitMutationPlan(args, ctx, vfs);
     if (revalidated === null || !sameGitMutationPlan(plan, revalidated)) {
       const actualRepoRoot = revalidated?.expectedRepoRoot ?? null;
@@ -3026,6 +3024,12 @@ export const git: ShellCommand = async (args, ctx) => {
       );
       return 128;
     }
-    return runGit(args, ctx, revalidated.prepared);
+    if (!preflight) return runGit(args, ctx, revalidated.prepared);
+    const assertPortablePaths: PortablePathAssertion = async (paths) => {
+      await ctx.assertPortablePaths?.(paths);
+      ctx.signal?.throwIfAborted();
+      await preflight(paths);
+    };
+    return runGit(args, { ...ctx, assertPortablePaths }, revalidated.prepared);
   });
 };

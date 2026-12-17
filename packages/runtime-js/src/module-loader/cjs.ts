@@ -1,10 +1,9 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs';
-
-const objectHasOwn = Object.hasOwn;
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
+import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import { type Edit, applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
@@ -34,6 +33,9 @@ import {
 import type { ResolvedModule } from './resolver.ts';
 import type { Resolver } from './resolver.ts';
 
+const objectHasOwn = Object.hasOwn;
+const ownDescriptor = Object.getOwnPropertyDescriptor;
+const getPrototypeOf = Object.getPrototypeOf;
 const jsonStringifyPrimordial = JSON.stringify;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const reflectApplyPrimordial = Reflect.apply;
@@ -87,6 +89,8 @@ export interface CjsLoaderDeps {
   readonly extensions: CjsExtensions;
   /** Loader-owned `.js` identity; replacements own unregistered suffixes. */
   readonly defaultJsExtension: CjsExtensionHook;
+  /** Loader-owned `.json` identity; only untouched default hooks reuse the just-read source. */
+  readonly defaultJsonExtension?: CjsExtensionHook;
   /** Create a require bound to `fromFile`, including the shared extensions table. */
   makeRequire(fromFile: string, parent?: CjsModule): CjsRequire;
   /**
@@ -1874,44 +1878,42 @@ export function initialiseDetachedCjsRecord(
   return initialiseCjsRecord(record, deps, undefined, { filename, path: '.' });
 }
 
-function attachCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
-  if (parent !== undefined && !parent.children.includes(child)) parent.children.push(child);
-}
-
 function detachFailedCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
   if (parent === undefined) return;
   const index = parent.children.indexOf(child);
   if (index !== -1) parent.children.splice(index, 1);
 }
 
-function findRegisteredExtension(filename: string, extensions: CjsExtensions): string | undefined {
+function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {
+  const entry = ownDescriptor(extensions, key);
+  return entry !== undefined && !objectHasOwn(entry, 'value');
+}
+
+function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
+  // Even a getter returning the default may rewrite the file before dispatch.
+  let reuseSource = getPrototypeOf(deps.extensions) === null;
   const name = stringSlice(filename, stringLastIndexOf(filename, '/') + 1);
-  let startIndex = 0;
-  while (startIndex < name.length) {
-    const index = stringIndexOf(name, '.', startIndex);
-    if (index === -1) break;
-    startIndex = index + 1;
-    if (index === 0) continue;
-    const extension = stringSlice(name, index);
-    if ((extensions as Record<string, unknown>)[extension]) return extension;
+  let registered: string | undefined;
+  for (
+    let index = stringIndexOf(name, '.', 1);
+    index !== -1;
+    index = stringIndexOf(name, '.', index + 1)
+  ) {
+    const suffix = stringSlice(name, index);
+    reuseSource &&= !hasExtensionAccessor(deps.extensions, suffix);
+    if (deps.extensions[suffix]) {
+      registered = suffix;
+      break;
+    }
   }
-  return undefined;
-}
-
-interface CjsExtensionSelection {
-  readonly key: string;
-  readonly hook: unknown;
-  readonly usesLoaderDefaultJs: boolean;
-}
-
-function selectCjsExtension(filename: string, deps: CjsLoaderDeps): CjsExtensionSelection {
-  const registeredExtension = findRegisteredExtension(filename, deps.extensions);
-  const key = registeredExtension ?? '.js';
-  const hook: unknown = deps.extensions[key];
+  const key = registered ?? '.js';
+  if (registered === undefined) reuseSource &&= !hasExtensionAccessor(deps.extensions, key);
+  const hook = deps.extensions[key];
   return {
     key,
     hook,
-    usesLoaderDefaultJs: registeredExtension === undefined && hook === deps.defaultJsExtension,
+    reuseSource,
+    usesLoaderDefaultJs: registered === undefined && hook === deps.defaultJsExtension,
   };
 }
 
@@ -1927,16 +1929,18 @@ export function executeCjs(
   resolved: ResolvedModule,
   deps: CjsLoaderDeps,
   parent?: CjsModule,
+  stagePendingResolved?: (resolved: ResolvedModule) => void,
 ): Record<string, unknown> {
   const { registry, cjsCache: cache } = deps;
+  // A guest cache accessor can edit the file during lookup or publication.
+  const stage =
+    cache && getPrototypeOf(cache) === null && !objectHasOwn(cache, resolved.id)
+      ? stagePendingResolved
+      : undefined;
   let existing = registry.get(resolved.id);
-  // Node Module._load reads `require.cache` first: a guest's entry wins, a deleted one reloads.
-  const visible = cache?.[resolved.id];
-  if (visible !== undefined && visible !== existing) {
-    attachCjsChild(parent, visible);
-    return visible.exports;
-  }
-  if (cache !== undefined && visible === undefined && existing?.state === 'loaded') {
+  const cachedHit = cachedExports(cache?.[resolved.id], existing, parent);
+  if (cachedHit !== CJS_CACHE_MISS) return cachedHit as Record<string, unknown>;
+  if (cache !== undefined && existing?.state === 'loaded') {
     registry.invalidate(resolved.id);
     existing = undefined;
   }
@@ -1977,8 +1981,16 @@ export function executeCjs(
       return record.exports;
     }
 
-    assertCjsExtensionHook(selection.hook, selection.key);
-    reflectApplyPrimordial(selection.hook, deps.extensions, [moduleObject, resolved.id]);
+    const hook = selection.hook;
+    assertCjsExtensionHook(hook, selection.key);
+    if (
+      selection.reuseSource &&
+      (hook === deps.defaultJsExtension || hook === deps.defaultJsonExtension)
+    ) {
+      // Both defaults consume the source before any guest code can run.
+      stage?.(resolved);
+    }
+    reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
   } catch (error) {
     if (cache?.[resolved.id] === record) delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);
