@@ -2,12 +2,6 @@ const fs = require('node:fs');
 const { createHash } = require('node:crypto');
 const { join } = require('node:path');
 
-if (process.argv[2] === 'remove') {
-  fs.rmSync('node_modules', { recursive: true });
-  if (fs.existsSync('node_modules')) throw Error('node_modules survived removal');
-  process.exit(0);
-}
-
 const tree = [];
 let linked = 0;
 function visit(path) {
@@ -59,3 +53,8 @@ console.log(
     index: fs.existsSync(join(store, 'index.db')),
   }),
 );
+
+if (process.argv[2] === 'remove') {
+  fs.rmSync('node_modules', { recursive: true });
+  if (fs.existsSync('node_modules')) throw Error('node_modules survived removal');
+}

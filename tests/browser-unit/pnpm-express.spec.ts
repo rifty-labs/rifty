@@ -1,9 +1,18 @@
 import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  cpSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
+import { buildWorkbenchWorkerGraph } from '../../tools/publishing/build-workbench-assets.mjs';
 import { manifest } from './fixtures/npm-express/oracle.ts';
 import { serve, setup } from './fixtures/npm-express/scenario.ts';
 import { inWorkbench } from './fixtures/npm-express/workbench.ts';
@@ -13,25 +22,46 @@ const inspect = readFileSync(
   new URL('./fixtures/pnpm-express/inspect.cjs', import.meta.url),
   'utf8',
 );
-const root = resolve('tests/node_modules/pnpm');
 type Run = (args: string[]) => Promise<{ stdout: string; stderr: string }>;
 
 async function sequence(node: Run, cli: string, hits: string[]) {
-  const version = await node([cli, '--version']);
-  expect(version.stdout).toBe('11.5.2\n');
-  async function install(...args: string[]) {
+  async function install(args: string[], remove = false) {
     const result = await node([cli, 'install', ...args]);
     expect(result.stderr).toBe('');
-    const { stdout } = await node(['../inspect.cjs']);
+    expect(result.stdout).toContain('using pnpm v11.5.2\n');
+    const { stdout } = await node(remove ? ['../inspect.cjs', 'remove'] : ['../inspect.cjs']);
     const { linked, index, ...project } = JSON.parse(stdout);
     return { project, linked, index, requests: hits.splice(0).sort() };
   }
-  const cold = await install('express');
-  const repeat = await install('express');
-  await node(['../inspect.cjs', 'remove']);
-  const frozen = await install('--frozen-lockfile');
+  const cold = await install(['express']);
+  const repeat = await install(['express'], true);
+  const frozen = await install(['--frozen-lockfile']);
   const answer = await node(['serve.cjs']);
   return { cold, repeat, frozen, answer: answer.stdout };
+}
+
+// The Vite dev graph loads thousands of modules for each pnpm Worker.
+// Serve the production ESM graph from a fresh, Vite-ignored directory.
+async function assets(outdir: string) {
+  const { workerResult, entryOutputs, wasmSources } = await buildWorkbenchWorkerGraph({
+    outdir,
+    includeNoCoiToolchain: false,
+    footer: '',
+  });
+  for (const file of workerResult.outputFiles) writeFileSync(file.path, file.contents);
+  for (const [name, source] of Object.entries(wasmSources))
+    copyFileSync(source, join(outdir, name));
+  const base = `/@fs${outdir.replaceAll('\\', '/')}/`;
+  return {
+    workers: {
+      owner: base + entryOutputs['owner-worker'],
+      kernel: base + entryOutputs['kernel-worker'],
+      node: base + entryOutputs['node-worker'],
+      devServer: base + entryOutputs['dev-server-worker'],
+      typescript: base + entryOutputs['typescript-worker'],
+    },
+    wasm: { sqlite: `${base}sql-wasm.wasm` },
+  };
 }
 
 test('original pnpm installs Express, repeats, restores frozen and serves in Workbench', async ({
@@ -40,9 +70,13 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
   test.setTimeout(600_000);
   expect(process.version).toBe('v24.16.0');
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-express-'));
+  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
   const mask = process.umask(0o022);
   const registry = await replay(dir);
   try {
+    // Keep optional modules from resolving through the repository's node_modules.
+    const root = join(dir, 'package');
+    cpSync(resolve('tests/node_modules/pnpm'), root, { recursive: true, dereference: true });
     const cwd = join(dir, 'app');
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), manifest);
@@ -62,7 +96,7 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
     const input = await setup(page, root, inspect);
     const actual = await inWorkbench(
       page,
-      { ...input, registryUrl: registry.registryUrl },
+      { ...input, registryUrl: registry.registryUrl, workerAssets: await assets(outdir) },
       (node) => sequence((args) => node(args.join(' ')), '/tmp/npm/bin/pnpm.mjs', registry.hits),
     );
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
@@ -85,6 +119,7 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
   } finally {
     process.umask(mask);
     registry.close();
+    rmSync(outdir, { recursive: true, force: true });
     rmSync(dir, { recursive: true, force: true });
   }
 });

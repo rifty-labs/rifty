@@ -1,5 +1,6 @@
 import { type Page, expect } from '@playwright/test';
 import {
+  type BootOwnerOptions,
   bootOwner,
   closeOwner,
   execLine,
@@ -23,13 +24,15 @@ export async function inWorkbench<T>(
     url,
     unpack,
     registryUrl,
-  }: Awaited<ReturnType<typeof setup>> & { registryUrl?: string },
+    workerAssets,
+  }: Awaited<ReturnType<typeof setup>> & Pick<BootOwnerOptions, 'registryUrl' | 'workerAssets'>,
   run: (node: (args: string) => Promise<Output>) => Promise<T>,
 ) {
   await gotoHarness(page);
   await bootOwner(page, {
     workspaceId: 'npm-express',
     registryUrl,
+    workerAssets,
     registryOrigin: origin,
     template: 'hidden-empty',
     persistence: 'ephemeral',
