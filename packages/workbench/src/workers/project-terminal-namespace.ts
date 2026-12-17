@@ -100,8 +100,8 @@ function assertNotReserved(resolved: GuestResolution, guestPath: string): void {
  * guest path, so a link may cross mounts).
  */
 export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
-  // Private mounts (`/tmp`, `/home/rifty`) cannot be removed or renamed through any
-  // guest or project API while the project is open; cache each root after creation/check.
+  // The guest cannot remove a mount point. Its backing directory lives outside
+  // the project tree and outlasts this view, unlike a colliding project entry.
   private readonly ensuredPrivateMounts = new Set<string>();
 
   constructor(
@@ -115,15 +115,11 @@ export class ProjectTerminalFsSync implements FsSync, ReadFileHeadSource {
     assertNotReserved(resolved, guest);
     if (resolved.kind === 'mount' && resolved.mount.area !== 'project') {
       assertNoCollision(this.layout, this.inner, resolved.mount);
-      // A project-owned mount exists from its first use (no publication at open).
-      if (!this.ensuredPrivateMounts.has(resolved.mount.owner)) {
-        const existing = lstatOrNull(this.inner, resolved.mount.owner);
-        if (existing === null) {
-          this.inner.mkdirSync(resolved.mount.owner, { recursive: true });
-          this.ensuredPrivateMounts.add(resolved.mount.owner);
-        } else if (existing.isDirectory) {
-          this.ensuredPrivateMounts.add(resolved.mount.owner);
-        }
+      const root = resolved.mount.owner;
+      if (!this.ensuredPrivateMounts.has(root)) {
+        const existing = lstatOrNull(this.inner, root);
+        if (existing === null) this.inner.mkdirSync(root, { recursive: true });
+        if (existing === null || existing.isDirectory) this.ensuredPrivateMounts.add(root);
       }
     }
     return resolved;
