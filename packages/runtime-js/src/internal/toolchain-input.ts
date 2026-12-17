@@ -1,4 +1,4 @@
-import { dirname, normalizePath } from '@riftydev/vfs';
+import { dirname, normalizePath } from '@riftydev/vfs/internal/pure';
 import type {
   ToolchainActivationState,
   ToolchainApplySnapshotRequest,
