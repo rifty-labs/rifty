@@ -75,13 +75,12 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     if (name === 'toolchain') {
       roots.push(
         ...Object.entries(result.metafile.outputs)
-          .filter(
-            ([, output]) =>
-              output.entryPoint === 'node_modules/@riftydev/runtime-js/dist/worker.js',
+          .filter(([, output]) =>
+            output.entryPoint?.includes('/@riftydev/workbench/dist/no-coi-toolchain-owner-'),
           )
           .map(([path]) => path),
       );
-      if (roots.length !== 2) throw new Error('Missing automatic runtime-worker boot output');
+      if (roots.length !== 2) throw new Error('Missing toolchain owner boot output');
     }
     const eager = new Set();
     const pending = [...roots];

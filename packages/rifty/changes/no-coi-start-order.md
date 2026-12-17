@@ -1,0 +1,1 @@
+- The no-COI sandbox opens sooner: the toolchain Worker starts while the Service Worker registers, not after it. The opening still settles after both, with the same result, `swError` and errors.

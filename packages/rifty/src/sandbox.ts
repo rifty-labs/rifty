@@ -323,7 +323,9 @@ async function bootSandbox(
     });
     const workerUrl = String(options.toolchain.workerUrl);
     const registry = sandboxRegistry(options.toolchain);
-    const { swError } = await bootServiceWorker(options, deps, logger);
+    // Neither Worker needs the other before `toolchainReady`, so both start now. The opening
+    // settles after both: a registration failure is reported before a toolchain one rejects.
+    const serviceWorker = bootServiceWorker(options, deps, logger);
     return bootToolchainSandbox(
       {
         ...startup,
@@ -331,12 +333,11 @@ async function bootSandbox(
         ...registry,
         vmEngine: startup.vmEngine ?? 'rewrite',
         capabilities,
-        childProcesses: !options.skipServiceWorker && swError === undefined,
-        ...(swError === undefined ? {} : { swError }),
+        serviceWorker,
       },
       logger,
       events,
-    );
+    ).finally(() => serviceWorker);
   }
 
   const vfs = await bootVfs(
@@ -413,8 +414,7 @@ async function bootToolchainSandbox(
     readonly registryUrl?: string;
     readonly vmEngine: NonNullable<RuntimeOptions['vmEngine']>;
     readonly capabilities: CapabilityCheck;
-    readonly swError?: string;
-    readonly childProcesses: boolean;
+    readonly serviceWorker: ReturnType<typeof bootServiceWorker>;
   },
   logger: Pick<Console, 'warn' | 'error'>,
   events: ReturnType<typeof createSandboxEvents>,
@@ -430,8 +430,7 @@ async function bootToolchainSandbox(
   };
   const connectChildren = async (): Promise<void> => {
     closeChildBridge();
-    if (!options.childProcesses || typeof navigator === 'undefined' || !navigator.serviceWorker)
-      return;
+    if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
     const channel = new MessageChannel();
     try {
       childBridge = await connectSyncFsBridge((bytes, reply, caller) =>
@@ -447,11 +446,13 @@ async function bootToolchainSandbox(
     }
   };
   let vfs: VfsBootInfo;
+  let sw: Awaited<typeof options.serviceWorker>;
   const detachStartup = logToolchainStartup(current, logger);
   const detachOpening = current.on(events.emit);
   try {
     await current.toolchainReady;
-    if (options.childProcesses) await connectChildren();
+    sw = await options.serviceWorker;
+    if (sw.active) await connectChildren();
     vfs = current.toolchainVfs;
   } catch (error) {
     current.dispose();
@@ -652,7 +653,7 @@ async function bootToolchainSandbox(
       const detachStartup = logToolchainStartup(current, logger);
       try {
         await current.toolchainReady;
-        if (options.childProcesses) await connectChildren();
+        if (sw.active) await connectChildren();
         vfs = current.toolchainVfs;
       } finally {
         detachStartup();
@@ -740,7 +741,7 @@ async function bootToolchainSandbox(
             },
       ],
     }),
-    ...(options.swError === undefined ? {} : { swError: options.swError }),
+    ...(sw.swError === undefined ? {} : { swError: sw.swError }),
     restart,
     stopResident() {
       return replaceWorker({ stop: true });
@@ -749,20 +750,21 @@ async function bootToolchainSandbox(
   };
 }
 
+/** Never rejects: a failed registration leaves the sandbox without preview and child processes. */
 async function bootServiceWorker(
   options: CreateSandboxOptions,
   deps: SandboxDeps,
   logger: Pick<Console, 'warn'>,
-): Promise<{ readonly swError?: string }> {
-  if (options.skipServiceWorker) return {};
+): Promise<{ readonly active: boolean; readonly swError?: string }> {
+  if (options.skipServiceWorker) return { active: false };
   const registerSw = deps.registerSw ?? ((url: string) => registerServiceWorker(url));
   try {
     await registerSw(options.serviceWorkerUrl ?? '/sw.js');
-    return {};
+    return { active: true };
   } catch (err) {
     const swError = reasonOf(err);
     logger.warn(`[rifty] service worker registration failed: ${swError}`);
-    return { swError };
+    return { active: false, swError };
   }
 }
 
