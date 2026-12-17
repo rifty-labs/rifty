@@ -59,12 +59,82 @@ for (const [label, value] of [
 `,
 };
 
+// Fork IPC uses a codec (Node sends tagged data). Inside the fork and a thread,
+// structured-clone sends must still refuse it. Node has no realm postMessage,
+// so its MessagePort is the oracle for that extra browser surface.
+const guestCloneProgram: AdvancedIpcProgram = {
+  name: 'guest-clone',
+  main: `const { fork } = require('node:child_process');
+// Playwright's NODE_PATH would expose workspace packages to the empty Node project.
+const child = fork('child.cjs', [], { serialization: 'advanced', env: { ...process.env, NODE_PATH: '' } });
+child.on('message', (message) => console.log('guest', JSON.stringify(message)));
+child.on('exit', (code) => {
+  process.exitCode = code ?? 1;
+  console.log('exit', code);
+});`,
+  files: {
+    'child.cjs': `const { Worker, MessageChannel, markAsUncloneable } = require('node:worker_threads');
+const check = require('./check.cjs');
+for (const id of ['@riftydev/workbench/owner-page-ipc', '@riftydev/runtime-js/internal']) {
+  try { require(id); } catch (error) { if (error.code === 'MODULE_NOT_FOUND') continue; throw error; }
+  throw new Error('guest imported ' + id);
+}
+const tagged = { ok: true };
+markAsUncloneable(tagged);
+process.send({ tagged });
+const { port1, port2 } = new MessageChannel();
+const port = (v, list) => port1.postMessage(v, list);
+process.send(check('fork', port));
+process.send(check('realm', typeof WorkerGlobalScope === 'undefined' ? port : (v, list) => globalThis.postMessage(v, list)));
+port1.close();
+port2.close();
+const w = new Worker(require('node:path').join(__dirname, 'thread.cjs'));
+process.send(check('worker', (v, list) => w.postMessage(v, list)));
+w.on('message', (row) => process.send(row));
+w.postMessage('go');`,
+    'thread.cjs': `const { parentPort } = require('node:worker_threads');
+parentPort.once('message', () => parentPort.postMessage(require('./check.cjs')('thread', (v, list) => parentPort.postMessage(v, list))));`,
+    'check.cjs': `const { MessageChannel, markAsUncloneable, markAsUntransferable } = require('node:worker_threads');
+module.exports = (surface, post) => {
+  const marked = {};
+  markAsUncloneable(marked);
+  const buffer = new ArrayBuffer(8);
+  markAsUntransferable(buffer);
+  const moved = new ArrayBuffer(8);
+  structuredClone(moved, { transfer: [moved] });
+  const results = [surface];
+  const cases = [
+    [{ kind: 'ipc:message', payload: marked }, []],
+    [new Error('tag', { cause: marked }), []],
+    [buffer, [buffer]],
+    [moved, [moved]],
+  ];
+  if (surface === 'worker' || surface === 'thread') {
+    const { port1, port2 } = new MessageChannel();
+    structuredClone(port1, { transfer: [port1] }).close();
+    port2.close();
+    cases.push([port1, [port1]]);
+  }
+  for (const [value, list] of cases) {
+    try { post(value, list); results.push('sent'); }
+    catch (e) {
+      // Blink supplies its own detached-buffer wording on web postMessage.
+      const web = surface === 'fork' || surface === 'realm';
+      results.push([e.name, e.code, web && value === moved ? null : e.message]);
+    }
+  }
+  return [...results, buffer.byteLength];
+};`,
+  },
+};
+
 export const parityPrograms: readonly AdvancedIpcProgram[] = [
   fromParityCase('values', advancedValues),
   fromParityCase('fault', advancedFault),
   fromParityCase('options', advancedOptions),
   fromParityCase('same-realm-program', advancedSameRealm),
   fetchClassesProgram,
+  guestCloneProgram,
 ];
 
 /**

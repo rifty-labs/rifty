@@ -38,11 +38,13 @@ import {
 import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { installNodeRuntime } from '@riftydev/runtime-js/install-process';
 import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
+import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
 
 setKernelPreEntryHook((spec) => {
-  const devServer =
-    spec.entry.kind === 'url' &&
-    spec.entry.bootstrap?.protocol === DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL;
+  const protocol = spec.entry.kind === 'url' ? spec.entry.bootstrap?.protocol : undefined;
+  // Capture this port before installNodeRuntime wraps MessagePort for guest transfers and marks.
+  if (protocol === OWNER_BOOTSTRAP) bindOwnerPagePort(spec.stdio.ipc);
+  const devServer = protocol === DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL;
   return installNodeRuntime(spec, devServer ? 'node' : undefined);
 });
 
