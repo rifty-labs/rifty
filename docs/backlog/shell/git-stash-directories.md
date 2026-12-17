@@ -5,7 +5,7 @@ title: Git stash leaves empty parents and refuses ignored directory replacements
 created: 2026-12-17
 why: A directory left by push can block creating a file, and pop can stop where Git replaces ignored children.
 sources: [Git 2.43.0 on Linux, Node 24.16.0, docs/public/compat/git.md]
-code: [packages/git/src/git.ts, packages/git/src/worktree-entry.ts]
+code: [packages/git/src/git.ts, packages/git/src/git-stash.ts, packages/git/src/worktree-entry.ts]
 ---
 
 ## Context
@@ -23,5 +23,12 @@ leaf and `g.stash('push')` / `g.stash('pop')`.
   the child and stash, refusing with ENOTEMPTY on 1eb6d5a58 and an untracked
   directory diagnostic on 0f9acf1b5.
 
-Both differences predate #896. Replacing a directory would discard local
+Git 2.43.0 and 2.56.1 also replace an empty nested directory at the
+destination, or an ignored file blocking an added path (rule `sub`,
+force-add `sub/new`, push, create file `sub`, pop). On cf674b2a0 both
+stop before writes. With a tracked sibling `sub/other` and no ignore
+rule, replacing the whole directory with a file makes Git report an
+untracked obstruction and Rifty report a tracked change.
+
+The first two differences predate #896. Replacing a directory would discard local
 data. The related checkout case is in `shell/git-checkout-replacement-directory`.

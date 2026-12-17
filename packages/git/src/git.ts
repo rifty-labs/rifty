@@ -650,7 +650,9 @@ export function makeGit(opts: MakeGitOptions): Git {
 
   const api: Git = {
     async init() {
+      const fresh = !(await gatedFs.lstat(abs('.git')).catch(absentOnProbe));
       await git.init({ fs, dir, defaultBranch: 'main' });
+      if (fresh) await git.setConfig({ fs, dir, path: 'core.ignorecase', value: 'false' });
     },
     async add(filepath, addOpts = {}) {
       await addPath(carrier.statusFs(), dir, filepath, addOpts.force);

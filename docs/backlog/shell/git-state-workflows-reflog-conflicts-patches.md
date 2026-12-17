@@ -6,7 +6,7 @@ created: 2026-06-23
 why: The local git surface now covers clean agent workflows, including clean revert/apply, but stateful recovery and conflict workflows need a real git-state layer, not one-off porcelain flags.
 user_story: As a developer or agent working in rifty, I want to recover prior refs, resolve merge/cherry-pick conflicts, and apply/revert patches with real git state semantics.
 sources: [ADR-0167, docs/public/compat/git.md, docs/backlog/shell/git-command-isomorphic.md]
-code: [packages/git/src/git.ts, packages/shell/src/commands/git.ts]
+code: [packages/git/src/git.ts, packages/git/src/git-stash.ts, packages/shell/src/commands/git.ts]
 ---
 
 ## Contract
@@ -26,9 +26,17 @@ Implement only when the state model is real and parity-tested:
   (one, two, three, four, each LF-terminated). Delete it, run `git stash push`,
   then `git mv src/plain src/new && echo five >> src/new && git add src/new`.
   Git 2.43.0 reports rename/delete on `git stash pop` and keeps the stash.
-  Over Memory VFS use `makeGit`, remove the old file, write the five lines
+  Over Memory VFS use `makeGit`, delete the file, call `g.stash('push')`,
+  remove the restored file and write the five lines
   at the new path, stage both paths with `g.add` and call `g.stash('pop')`.
-  Rifty silently drops the entry. Exact blob matches are a separate case.
+  Rifty silently drops the entry.
+- Exact blob matches can cross file kinds. Commit regular f containing
+  `target` without LF, delete f and run `git stash push`. Then
+  `git rm f && ln -s target other && git add other && git stash pop`.
+  Git 2.43.0 and 2.56.1 succeed. On cf674b2a0 the same blob ID triggers
+  `git.stash.conflict` despite the regular-to-link change. Likewise when f and other
+  are empty regular files, Git pops cleanly while the shared empty blob
+  triggers the same refusal.
 
 ## Non-Negotiables
 

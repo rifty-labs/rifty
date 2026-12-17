@@ -344,3 +344,46 @@ it('pop refuses a saved mode change over a staged directory before writing', asy
   expect(disk.readdirSync('/r/src').map((e) => e.name)).not.toContain('link-before');
   expect(Buffer.from(disk.readFileBytesSync('/r/src/plain/child')).toString()).toBe('local');
 });
+
+it('pop protects an untracked case mismatch in a freshly initialized repository', async () => {
+  const { native, g, write, stage, compare, link } = await pair(false);
+  write('.gitignore', 'NEW\n');
+  await stage('.gitignore');
+  native('commit', '-qm', 'rules');
+  await g.commit({ author, message: 'rules' });
+  link('src/new', 'tool');
+  await stage('src/new');
+  native('stash', 'push');
+  await g.stash('push');
+  write('src/new', 'valuable');
+  expect(() => native('stash', 'pop')).toThrow('untracked working tree files');
+  await expect(g.stash('pop')).rejects.toThrow('untracked working tree files');
+  await compare();
+});
+
+it('pop of a stash from the previous writer preserves unrelated links, executables and ignored paths', async () => {
+  const { native, g, repo, write, stage, compare } = await pair(false);
+  write('.gitignore', 'src/other\n');
+  write('src/other', 'ignored tracked');
+  await stage('.gitignore', 'src/other');
+  native('commit', '-qm', 'ignored');
+  await g.commit({ author, message: 'ignored' });
+  write('src/plain', 'saved');
+  native('stash', 'push');
+  await git.stash({ ...repo, op: 'push' });
+  await compare();
+  native('stash', 'pop');
+  await g.stash('pop');
+  await compare();
+});
+
+it('re-initializing keeps an explicit core.ignorecase setting', async () => {
+  const { g, disk, native } = await pair(false);
+  native('config', 'core.ignorecase', 'true');
+  native('init', '-q');
+  expect(native('config', '--get', 'core.ignorecase')).toBe('true');
+  await g.setConfig('core.ignorecase', 'true');
+  const config = disk.readFileBytesSync('/r/.git/config').slice();
+  await g.init();
+  expect(disk.readFileBytesSync('/r/.git/config')).toEqual(config);
+});

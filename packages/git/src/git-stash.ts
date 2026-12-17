@@ -163,8 +163,17 @@ export async function stashChanges(
     if (!oid) throw new StashRefusal('No stash entries found.');
     const { commit } = await git.readCommit({ ...repo, oid });
     await preflight([oid, ...commit.parent]);
-    const parent = commit.parent[0];
-    if (!parent) throw new StashRefusal('Not a stash-like commit');
+    const [parent, second] = commit.parent;
+    if (!parent || !second) throw new StashRefusal('Not a stash-like commit');
+    // The previous writer omits ignored paths and flattens modes. Its own
+    // reader compares blob IDs instead of treating the tree as a full snapshot.
+    const marker = (await git.readCommit({ ...repo, oid: second })).commit.message;
+    if (/^stash-(Index|WorkDir): WIP on /.test(marker)) {
+      await git.stash({ ...repo, op, refIdx });
+      return;
+    }
+    if (!marker.startsWith('index on '))
+      throw new StashRefusal('Cannot safely apply an unrecognized stash format.');
     const deletedByBoth = new Set<string>();
     const dirty: string[] = [];
     const untracked: string[] = [];
