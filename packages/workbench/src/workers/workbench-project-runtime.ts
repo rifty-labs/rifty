@@ -4,7 +4,7 @@ import {
   NODE_PROCESS_IDENTITY,
   RIFTY_LOGIN_ENV,
   classifyNodeInvocation,
-} from '@riftydev/runtime-js';
+} from '@riftydev/runtime-js/internal';
 import { binNameOf, createPreviewScope } from '@riftydev/shadow-registry/runtime/common';
 import {
   type BinExecutor,

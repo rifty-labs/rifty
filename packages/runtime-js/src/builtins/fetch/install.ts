@@ -1,6 +1,13 @@
-import { HOST_FETCH, NODE_NETWORK_FETCH, type NodeNetworkFetch } from '@riftydev/io';
+import {
+  HOST_FETCH,
+  NODE_NETWORK_FETCH,
+  type NodeNetworkFetch,
+  loadBuiltin,
+  registerBuiltins,
+} from '@riftydev/io';
+import { markAsUncloneable } from '../../internal/clone-marks.ts';
 import { Buffer } from '../buffer.ts';
-import { ensureRuntimeJsBuiltinsRegistered, loadBuiltin } from '../index.ts';
+import { baseBuiltins } from '../groups/base.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import createFetchClasses, { type FetchClasses } from './generated/classes.js';
 import { createGuestFetch, createNodeNetworkFetch } from './network.ts';
@@ -21,7 +28,7 @@ const codec =
   };
 
 function nodeFetchClasses(): FetchClasses {
-  ensureRuntimeJsBuiltinsRegistered();
+  registerBuiltins([baseBuiltins]);
   return createFetchClasses(
     (id) => {
       if (id === 'node:zlib')
@@ -30,6 +37,8 @@ function nodeFetchClasses(): FetchClasses {
           createInflateRaw: codec('createInflateRaw'),
           createZstdDecompress: codec('createZstdDecompress'),
         };
+      // Its one use of threads, the same function; a realm may carry no `worker_threads`.
+      if (id === 'node:worker_threads') return { markAsUncloneable };
       const builtin = loadBuiltin(id);
       if (builtin == null) throw new Error(`Fetch requires builtin ${id}`);
       return builtin;

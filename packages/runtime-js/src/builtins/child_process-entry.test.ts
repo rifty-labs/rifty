@@ -29,6 +29,7 @@ it('the standalone child_process subpath provides entry-local aliases before reg
 });
 
 it('children start with their own builtins even when the parent changes its exports', async () => {
+  await import('./index.ts');
   const { createModuleLoader } = await import('../module-loader/loader.ts');
   const loader = createModuleLoader(syncMirror());
   const cp = loader.require('child_process') as typeof import('./child_process.ts').default;

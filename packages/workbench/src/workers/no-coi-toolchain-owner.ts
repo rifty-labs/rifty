@@ -6,15 +6,6 @@ import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
 
 import { NotImplementedError } from '@riftydev/io';
 import { dispatchToPort, installHttpRegistry, serveCrossRealmPreview } from '@riftydev/net';
-import { registerNetBuiltins } from '@riftydev/net/register-builtins';
-import {
-  type SerializedRuntimeError,
-  awaitDrain,
-  installEventLoopKeepalive,
-  installFetchKeepalive,
-  installHostAsyncKeepalive,
-} from '@riftydev/runtime-js';
-import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -22,22 +13,28 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
+  type SerializedRuntimeError,
   type ToolchainActivationState,
   type ToolchainCommandResult,
   type ToolchainRequest,
   type ToolchainResult,
   type ToolchainResultValue,
+  awaitDrain,
   captureNodeProcessIdentity,
   checkedRuntimeFsFlush,
   claimSandboxToolchainResidentTransition,
   exitNodeProcessNaturally,
   handleWorkerFsRequest,
+  installEventLoopKeepalive,
+  installFetchKeepalive,
+  installHostAsyncKeepalive,
   installNoCoiChildFsOwner,
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
   markSharedRealm,
   openCommandStdio,
   releaseSandboxToolchainResidentTransition,
+  runNodeEntry,
   serializeRuntimeError,
   setRuntimeWorkerFsComposition,
   takeUnhandledRejection,
@@ -72,7 +69,6 @@ installRealmStackHook();
 installEventLoopKeepalive();
 // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
 markSharedRealm();
-registerNetBuiltins();
 const closeToolchainWorker = installToolchainCloseSignal();
 
 let runtimeBackend: 'opfs' | 'memory' | null = null;
@@ -475,8 +471,8 @@ self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?
     });
 });
 
-void import('@riftydev/runtime-js/worker')
-  .then(({ runtimeWorkerStorage }) => runtimeWorkerStorage)
+void import('@riftydev/runtime-js/internal/runtime-worker')
+  .then(({ startRuntimeWorker }) => startRuntimeWorker().storage)
   .then(({ backend: vfsBackend, reason }) => {
     runtimeBackend = vfsBackend;
     installFetchKeepalive();

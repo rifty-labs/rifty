@@ -64,7 +64,7 @@ const LOCATION_BOUND: Readonly<Record<string, string>> = {
 /** Inlined files whose location tokens are not location reads (same text bundled or not). */
 const LOCATION_INERT: Readonly<Record<string, string>> = {
   'packages/runtime-js/src/internal/node-startup-options.ts': 'import.meta.resolve: in a comment',
-  'packages/runtime-js/src/ipc/install-process.ts': 'import.meta.resolve: in a comment',
+  'packages/runtime-js/src/ipc/node-runtime.ts': 'import.meta.resolve: in a comment',
   'packages/runtime-js/src/module-loader/import-meta-resolve-parent.ts':
     'import.meta.resolve: in a comment and a string',
 };

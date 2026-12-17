@@ -22,7 +22,7 @@
  * wires the owner's `syncMirror()` and realm process.
  */
 
-import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
+import { runNodeEntry } from '@riftydev/runtime-js/internal';
 import type { BinExecutor, CommandContext, Writer } from '@riftydev/shell';
 import { type FsSync, syncMirror } from '@riftydev/vfs';
 

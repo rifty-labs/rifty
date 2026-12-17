@@ -35,7 +35,7 @@ import type { TwinSubstitutionOptions } from '../module-loader/twin-substitution
 import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/inspect.ts';
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
-import { refreshRuntimeJsProcessBuiltin } from './index.ts';
+import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import {
   type UncaughtOrigin,

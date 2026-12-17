@@ -35,14 +35,20 @@
     "./builtins/console": "./src/builtins/console.ts",
     "./builtins/module": "./src/builtins/module.ts",
     "./builtins/child_process": "./src/builtins/child_process.ts",
-    "./builtins/node-entry": "./src/builtins/node-entry.ts",
+    "./builtins/node-entry": "./src/builtins/node-entry-public.ts",
     "./builtins/node-entry-url": "./src/builtins/node-entry-url.ts",
     "./builtins/process-identity": "./src/builtins/process-identity.ts",
     "./builtins/os": "./src/builtins/os.ts",
     "./builtins/path": "./src/builtins/path.ts",
     "./builtins/perf_hooks": "./src/builtins/perf_hooks.ts",
     "./builtins/fs": "./src/builtins/fs.ts",
-    "./zlib-engine": "./src/zlib-engine/index.ts"
+    "./zlib-engine": "./src/zlib-engine/index.ts",
+    "./internal/builtins/base": "./src/builtins/groups/base.ts",
+    "./internal/builtins/child-process": "./src/builtins/groups/child-process.ts",
+    "./internal/builtins/vm": "./src/builtins/groups/vm.ts",
+    "./internal/builtins/wasi": "./src/builtins/groups/wasi.ts",
+    "./internal/builtins/worker-threads": "./src/builtins/groups/worker-threads.ts",
+    "./internal/runtime-worker": "./src/runtime-worker.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -138,6 +144,30 @@
       "./builtins/fs": {
         "types": "./dist/builtins/fs.d.ts",
         "import": "./dist/builtins/fs.js"
+      },
+      "./internal/builtins/base": {
+        "types": "./dist/internal/builtins/base.d.ts",
+        "import": "./dist/internal/builtins/base.js"
+      },
+      "./internal/builtins/child-process": {
+        "types": "./dist/internal/builtins/child-process.d.ts",
+        "import": "./dist/internal/builtins/child-process.js"
+      },
+      "./internal/builtins/vm": {
+        "types": "./dist/internal/builtins/vm.d.ts",
+        "import": "./dist/internal/builtins/vm.js"
+      },
+      "./internal/builtins/wasi": {
+        "types": "./dist/internal/builtins/wasi.d.ts",
+        "import": "./dist/internal/builtins/wasi.js"
+      },
+      "./internal/builtins/worker-threads": {
+        "types": "./dist/internal/builtins/worker-threads.d.ts",
+        "import": "./dist/internal/builtins/worker-threads.js"
+      },
+      "./internal/runtime-worker": {
+        "types": "./dist/internal/runtime-worker.d.ts",
+        "import": "./dist/internal/runtime-worker.js"
       }
     }
   },
@@ -146,14 +176,14 @@
     "build": "tsup"
   },
   "dependencies": {
-    "@jitl/quickjs-wasmfile-release-sync": "^0.32.0",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
     "@riftydev/io": "workspace:*",
     "@riftydev/kernel": "workspace:*",
     "@riftydev/runtime-wasi": "workspace:*",
     "@riftydev/vfs": "workspace:*",
     "acorn": "^8.14.0",
     "cjs-module-lexer": "2.2.0",
-    "quickjs-emscripten-core": "^0.32.0",
+    "quickjs-emscripten-core": "0.32.0",
     "semver": "7.8.4",
     "typescript": "5.9.3"
   },

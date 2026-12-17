@@ -1,12 +1,28 @@
-import { installHttpRegistry } from '@riftydev/net';
-import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 /// <reference lib="webworker" />
-import { installChildCommandExecutor } from '@riftydev/runtime-js';
-import { NO_COI_CHILD_NAME, installNoCoiChildWorker } from '@riftydev/runtime-js/internal';
+import { registerBuiltins } from '@riftydev/io';
+import { installHttpRegistry } from '@riftydev/net';
+import { netBuiltins } from '@riftydev/net/internal/builtins';
+import {
+  NO_COI_CHILD_NAME,
+  installChildCommandExecutor,
+  installNoCoiChildWorker,
+} from '@riftydev/runtime-js/internal';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
+import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 
 declare const self: DedicatedWorkerGlobalScope;
-registerNetBuiltins();
+registerBuiltins([
+  netBuiltins,
+  baseBuiltins,
+  childProcessBuiltins,
+  workerThreadsBuiltins,
+  vmBuiltins,
+  wasiBuiltins,
+]);
 // Owner and child alike: `/bin/sh` is the rifty shell over the realm's sync mirror (ADR-0595).
 installChildCommandExecutor(createShellChildCommands());
 if (self.name === NO_COI_CHILD_NAME) installNoCoiChildWorker(installHttpRegistry);

@@ -1,4 +1,4 @@
-import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js';
+import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js/internal';
 import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell';
 import {
   type FsStat,

@@ -131,6 +131,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0594 | An import job holds the event loop only through its host work; a drained loop ends an unsettled ES module entry as Node |
 | 0595 | child_process commands run by the host's executor |
 | 0601 | Report guest architecture as wasm32 |
+| 0616 | A worker entry lists its builtin groups |
 
 ### runtime-wasi
 

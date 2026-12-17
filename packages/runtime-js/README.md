@@ -34,7 +34,9 @@ the compiler. Inlining bundlers defer its evaluation, not its transfer.
 src/
 ├── index.ts            # public API
 ├── host.ts             # main-thread controller (spawnRuntime)
-├── worker-entry.ts     # Worker entry point
+├── worker-entry.ts     # Worker entry point: its list of builtin groups, then the boot
+├── runtime-worker.ts   # the boot (startRuntimeWorker), for an entry with its own list
+├── builtins/groups/    # what an entry can list (ADR-0616)
 ├── worker-fs-rpc.ts    # Worker-owned VFS read/write RPC
 ├── protocol.ts         # message types between host and worker
 ├── env/

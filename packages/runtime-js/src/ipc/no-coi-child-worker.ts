@@ -7,27 +7,27 @@ import {
   publishKernelSyncApi,
 } from '@riftydev/kernel';
 import { installFetchKeepalive } from '../builtins/fetch-keepalive.ts';
+import { refreshRuntimeJsProcessBuiltin } from '../builtins/groups/base.ts';
 import { installHostAsyncKeepalive } from '../builtins/host-async-keepalive.ts';
-import { refreshRuntimeJsProcessBuiltin } from '../builtins/index.ts';
 import { buildNodeEntryWorkerEntry } from '../builtins/node-entry-runtime-config.ts';
 import { runNodeEntry } from '../builtins/node-entry.ts';
 import { setActiveNodeProcessBootstrap } from '../builtins/process-bootstrap-identity.ts';
 import { exitNodeProcessNaturally } from '../builtins/process-lifecycle-events.ts';
 import { type NodeProcess, bindNodeProcessDescendantAuthority } from '../builtins/process.ts';
 import { installTimerGlobals } from '../builtins/timers.ts';
-import { setVmEngineOverride } from '../builtins/vm/engine-config.ts';
+import { setVmEngineOverride } from '../builtins/vm/engine-name.ts';
 import {
   awaitDrain,
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
 import { installConsole } from '../repl/console.ts';
-import { installNodeRuntime } from './install-process.ts';
 import {
   type NoCoiChildTransport,
   createNoCoiChildSyncApi,
   setNoCoiChildTransport,
 } from './no-coi-child-transport.ts';
+import { installNodeRuntime } from './node-runtime.ts';
 import { installRemoteSyncFs } from './sync-rpc-fs.ts';
 
 export interface NoCoiChildInit {

@@ -75,9 +75,10 @@ export async function buildWorkbenchWorkerGraph({
       Object.entries({
         ...hostBuiltinAliases,
         '@riftydev/workbench/kernel-worker': '@riftydev/workbench/kernel-worker',
-        '@riftydev/runtime-js/install-process': '@riftydev/runtime-js/install-process',
       }).map(([name, target]) => [name, requireWorkbench.resolve(target)]),
     ),
+    // The kernel wrapper here resolves what workbench does. No alias: it would catch `/internal/*` too.
+    nodePaths: [resolve(workbench, 'node_modules')],
     define: { __filename: '"/typescript.js"', __dirname: '"/"' },
     // Node-only fallbacks must disappear from the emitted graph below.
     external: ['node:*'],
@@ -90,7 +91,7 @@ export async function buildWorkbenchWorkerGraph({
     .filter(([, output]) =>
       [
         'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
-        'packages/runtime-js/src/worker-entry.ts',
+        'packages/runtime-js/src/runtime-worker.ts',
       ].includes(output.entryPoint),
     )
     .map(([path]) => path);

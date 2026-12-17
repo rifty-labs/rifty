@@ -91,7 +91,8 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
         ...Object.entries(result.metafile.outputs)
           .filter(
             ([, output]) =>
-              output.entryPoint === 'node_modules/@riftydev/runtime-js/dist/worker.js',
+              output.entryPoint ===
+              'node_modules/@riftydev/runtime-js/dist/internal/runtime-worker.js',
           )
           .map(([path]) => path),
       );
