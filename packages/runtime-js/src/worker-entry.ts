@@ -136,7 +136,7 @@ let vmEngineLoad: Promise<void> | undefined;
 
 /**
  * The async point before guest code for the engine it selected (ADR-0142): boot joins it, and so
- * does each eval, for a selection made after boot (`vm-config`, `__RIFTY_VM_ENGINE`). One attempt
+ * does each request, for a selection made after boot (`vm-config`, `__RIFTY_VM_ENGINE`). One attempt
  * a realm: a failure is reported here and thrown by the program's `vm` call; the rest still runs.
  */
 function selectedVmEngineLoad(): Promise<void> | undefined {
@@ -144,6 +144,7 @@ function selectedVmEngineLoad(): Promise<void> | undefined {
   vmEngineLoad ??= ensureVmEngineReady().then(
     () => undefined,
     (err: unknown) => {
+      if (resolveVmEngineName() !== 'quickjs') return; // Deselected while it was loading.
       const reason = err instanceof Error ? err.message : String(err);
       post({ type: 'stderr', chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n` });
     },
@@ -160,7 +161,8 @@ function selectedVmEngineLoad(): Promise<void> | undefined {
 // e2e) lands on the wired backend.
 const boot = (async () => {
   // Started before storage, joined after it; a `vm-config` in between still decides the join.
-  void selectedVmEngineLoad();
+  // A microtask: a wrapper's body, after its static import of this entry, publishes the WASM URL.
+  void Promise.resolve().then(selectedVmEngineLoad);
   let backend: 'opfs' | 'memory';
   let reason: string | undefined;
   try {
@@ -245,8 +247,8 @@ self.addEventListener('message', async (event: MessageEvent<RuntimeHostMessage>)
   // `eval`/`load-fixture` need the wired backend + loader. Awaiting `boot` lets
   // an eval posted before readiness run against the wired tree instead of being lost.
   const { loader } = await boot;
-  // Nothing to wait for (rewrite selected) adds no turn.
-  const engineLoad = msg.type === 'eval' ? selectedVmEngineLoad() : undefined;
+  // Every request waits, not only `eval`: they keep their order. Rewrite selected adds no turn.
+  const engineLoad = selectedVmEngineLoad();
   if (engineLoad !== undefined) await engineLoad;
   switch (msg.type) {
     case 'load-fixture': {

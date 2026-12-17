@@ -66,11 +66,12 @@ visible to the later dev-server or Node-entry copy.
 > never ran the import still finds it. Selection stays per operation (ADR-0142 D1); the
 > sync surface looks the engine up and throws when it is not there — `not preloaded`, or
 > `failed to load: <reason>` after a failed code or WASM fetch. Async points: worker
-> boot (started before storage, joined after it), pre-entry (ADR-0351) and each eval of
-> the runtime worker, so a selection made after boot (`vm-config`, `__RIFTY_VM_ENGINE`)
-> is loaded before the next eval; one attempt a realm there. Switching to an engine the
-> realm never loaded inside one program still throws: a sync call cannot wait for a
-> fetch.
+> boot (started before storage, a microtask after the entry so a wrapper body still
+> publishes the URL; joined after storage), pre-entry (ADR-0351) and each request of the
+> runtime worker (`fs` too: requests keep their order), so a selection made after boot
+> (`vm-config`, `__RIFTY_VM_ENGINE`) is loaded before the next eval; one attempt a realm
+> there. Switching to an engine the realm never loaded inside one program still throws: a
+> sync call cannot wait for a fetch.
 
 ## Proof contract
 
