@@ -53,6 +53,13 @@ const startup = runtimeWorkerOptionsFromName(self.name);
 const selectedVmEngine = startup.vmEngine;
 if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 
+// A statically importing owner still needs the host functions after guest setup.
+export const runtimeWorkerHost = {
+  fetch: globalThis.fetch,
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+};
+
 installRealmStackHook();
 installSymbolDisposePolyfill();
 installProcessGlobals();

@@ -102,17 +102,18 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     )?.[0];
     if (entry === undefined) throw new Error(`Missing ${name} entry output`);
     const roots = [entry];
-    // This import() runs before toolchain-ready. It is boot, not first-use code.
+    // Both import()s run before toolchain-ready. They are boot, not first-use code.
     if (name === 'toolchain') {
       roots.push(
         ...Object.entries(result.metafile.outputs)
-          .filter(
-            ([, output]) =>
-              output.entryPoint === 'node_modules/@riftydev/runtime-js/dist/worker.js',
+          .filter(([, output]) =>
+            /\/@riftydev\/workbench\/dist\/no-coi-(?:toolchain-owner|child-entry)-/u.test(
+              output.entryPoint ?? '',
+            ),
           )
           .map(([path]) => path),
       );
-      if (roots.length !== 2) throw new Error('Missing automatic runtime-worker boot output');
+      if (roots.length !== 3) throw new Error('Missing toolchain owner or child boot output');
     }
     const eager = new Set();
     const pending = [...roots];

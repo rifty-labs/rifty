@@ -30,12 +30,14 @@ export function createNoCoiInstallContext() {
   });
 }
 
-// Capture before runtime-js installs guest timers and fetch in this Worker.
-export function captureTwinHost() {
+// The runtime Worker has already installed guest timers and fetch when the owner starts.
+export function captureTwinHost(
+  platform: Pick<typeof globalThis, 'fetch' | 'setTimeout' | 'clearTimeout'> = globalThis,
+) {
   return {
-    fetch: bindHostFetch(globalThis.fetch.bind(globalThis)),
-    setTimeout: globalThis.setTimeout.bind(globalThis),
-    clearTimeout: globalThis.clearTimeout.bind(globalThis),
+    fetch: bindHostFetch(platform.fetch.bind(globalThis)),
+    setTimeout: platform.setTimeout.bind(globalThis),
+    clearTimeout: platform.clearTimeout.bind(globalThis),
     Promise,
     AbortController,
     // installHostAsyncKeepalive wraps the prototype in place.

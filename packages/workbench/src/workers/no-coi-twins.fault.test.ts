@@ -571,7 +571,11 @@ it('owner deadlines survive installed guest timers without holding the parent lo
     return new Promise<Response>(() => {});
   });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const host = captureTwinHost();
+  const saved = Object.getOwnPropertyDescriptors(globalThis);
+  const platform = { fetch, setTimeout, clearTimeout };
+  const before = activeRefs();
+  installTimerGlobals();
+  const host = captureTwinHost(platform);
   const prepare = createTwinPreparation(
     fs,
     fs,
@@ -581,10 +585,7 @@ it('owner deadlines survive installed guest timers without holding the parent lo
     host,
   );
   const handler = childTwinHandler(prepare, host);
-  const saved = Object.getOwnPropertyDescriptors(globalThis);
-  const before = activeRefs();
   try {
-    installTimerGlobals();
     const route = { callerPid: 1 };
     const load = handler({ cwd: '/app', ...child }, route);
     await started;
