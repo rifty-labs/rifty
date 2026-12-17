@@ -23,6 +23,9 @@ own by import side effect. What a worker carried could be read nowhere.
    One subpath each: leaving one out cuts the import, so no bundler has to tree-shake it. Measured
    with all of them exported from `./internal` (esbuild, min): without child-process a no-COI child
    still carries 45.6 KB of it; without vm 80 KB of lazy QuickJS files are still emitted.
+   `./internal/worker-realm` (a kernel worker's setup and the RPC file system) is apart from
+   `./internal` for the same reason: with the module loader beside it, splitting gave every kernel
+   worker +219.5 KB min.
 3. The entry holds the list. `startRuntimeWorker()` (`./internal/runtime-worker`) is the generic boot without
    one; `./worker` is a full list plus that call. A `kind:'url'` child realm has two entries, so two
    lists: the kernel worker entry's, then the program entry's.
@@ -30,11 +33,13 @@ own by import side effect. What a worker carried could be read nowhere.
    group's `install()` fills (the loader's own `child_process`, the threads of a same-realm child,
    the QuickJS preload). Unset = the realm does not carry the group.
 5. A host that names no list keeps everything: `.`, `./loader`, `./install-process` and
-   `./builtins/node-entry` register all at load and again in their factories, as a bundler may drop
-   the load-time call. `./internal` registers nothing now: it is the repo's own seam.
+   `./builtins/node-entry` register all at load and again in the functions that need them, as Rollup
+   and webpack drop the load-time call. `./internal` registers nothing now: it is the repo's own seam.
    Only `./install-process` adds the QuickJS loader: the isolate guest takes the others, and the
-   engine it cannot run would ship in it.
-   `check:arch` (`worker-entry-lists-its-builtins`) keeps worker code off the registering entries.
+   engine it cannot run would ship in it. Both lists register the same `vm` group, so a public entry
+   loaded into a realm with a list replaces nothing.
+   `check:arch` (`worker-entry-lists-its-builtins`) keeps the code of runtime-js, shell, workbench and the
+   playground's workers off the registering entries; imports through another package it does not follow.
 6. The order of a list is `module.builtinModules`' order. A group may hold a place in it for
    another's name (`child_process: undefined` in base).
 
@@ -45,6 +50,8 @@ own by import side effect. What a worker carried could be read nowhere.
   booted in a browser (`tests/integration/builtin-lists-proof.mjs`).
 - An unlisted module is "not found" to a program. Telling which capability to add is the epic's next
   step; no shipped entry leaves one out until then.
-- About 0.4 KB of list and registration per worker, and more names in the imports between a
-  consumer's chunks: +1.3 KB min of the generic worker's 1.39 MB, +3.0 KB of the no-COI one's 1.53 MB.
+- About 0.4 KB of list and registration per worker, and more names in the imports between chunks.
+  Min, against `main` 6e58012be: an embedder's generic worker +1.5 KB of 1.31 MB, its no-COI toolchain
+  worker +3.2 KB of 1.49 MB (gzip +2.5 KB); the workbench's own graph: kernel worker +3.0 KB of 1.30 MB,
+  with the owner +3.8 KB, with the dev server +14.3 KB of 2.01 MB, the TypeScript worker −107.7 KB of 4.89 MB.
 - ~3 KB of `vm/` stays without vm: every realm's error stacks use its call-site projection.

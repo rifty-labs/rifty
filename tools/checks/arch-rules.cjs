@@ -71,8 +71,13 @@ const runtimeTopologyRules = [
     comment:
       'ADR-0616: a worker carries the builtin groups its entry lists; code the entries share takes `/internal` and `/internal/*`, which register nothing',
     from: {
-      path: '(?:^|/)(?:runtime-js|shell|workbench)/src/',
-      pathNot: [REGISTERING_ENTRY, '.test-helper.ts$'],
+      path: '(?:^|/)(?:(?:runtime-js|shell|workbench)/src|playground/src/workers)/',
+      // The playground's generic worker is the public `./worker`.
+      pathNot: [
+        REGISTERING_ENTRY,
+        '.test-helper.ts$',
+        '/playground/src/workers/worker-entry\\.ts$',
+      ],
     },
     to: { path: REGISTERING_ENTRY },
   },

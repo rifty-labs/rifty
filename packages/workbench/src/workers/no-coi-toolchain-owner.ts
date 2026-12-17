@@ -25,9 +25,6 @@ import {
   claimSandboxToolchainResidentTransition,
   exitNodeProcessNaturally,
   handleWorkerFsRequest,
-  installEventLoopKeepalive,
-  installFetchKeepalive,
-  installHostAsyncKeepalive,
   installNoCoiChildFsOwner,
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
@@ -42,6 +39,11 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from '@riftydev/runtime-js/internal';
+import {
+  installEventLoopKeepalive,
+  installFetchKeepalive,
+  installHostAsyncKeepalive,
+} from '@riftydev/runtime-js/internal/worker-realm';
 import { dirname, syncMirror } from '@riftydev/vfs';
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';

@@ -47,14 +47,31 @@ registerBuiltins([${['baseBuiltins', ...groups].join(', ')}]);
 startRuntimeWorker();
 `;
 
-/** A host that names no list: its loader has all runtime-js has, whatever its bundler drops. */
-const HOST = `import { listBuiltins } from '@riftydev/io';
+/** Hosts that name no list: each has all runtime-js has, whatever its bundler drops. */
+const HOSTS = {
+  loader: `import { listBuiltins } from '@riftydev/io';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 createModuleLoader(new MemoryFsSync());
 console.log(JSON.stringify(listBuiltins()));
 process.exit(0);
-`;
+`,
+  'install-process': `import { listBuiltins } from '@riftydev/io';
+import { getKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
+import { installNodeProcessShim } from '@riftydev/runtime-js/install-process';
+const host = process;
+const { port1: ipc, port2 } = new MessageChannel();
+const [stdin, stdout, stderr] = [ipc, port2, port2];
+installNodeProcessShim({ pid: 1, ppid: 0, argv: [], env: {}, cwd: '/', stdio: { stdin, stdout, stderr, ipc } });
+if (typeof getKernelPreEntryHook() !== 'function') throw new Error('no pre-entry hook');
+host.stdout.write(JSON.stringify(listBuiltins()));
+host.exit(0);
+`,
+  root: `import * as runtime from '@riftydev/sdk/runtime';
+console.log(JSON.stringify(runtime.listBuiltins()));
+process.exit(0);
+`,
+};
 
 const posix = (path) => path.replaceAll('\\', '/');
 
@@ -153,7 +170,7 @@ async function heldSources(inputs, pattern) {
 
 /**
  * Over the packed packages, with esbuild and Rollup: an entry that leaves a group out holds none of
- * its code and still runs programs; a host's loader still has every builtin.
+ * its code and still runs programs; a host that lists none still has every builtin.
  */
 export async function provePackedBuiltinLists(root) {
   const directory = resolve(root, 'builtin-lists');
@@ -187,7 +204,7 @@ export async function provePackedBuiltinLists(root) {
         url: `/${posix(relative(root, resolve(outdir, 'entry.js')))}`,
       });
     }
-    await proveHostLoader(root, directory, bundler);
+    for (const host of Object.keys(HOSTS)) await proveHost(root, directory, bundler, host);
   }
   await proveComposedWorkersRun(root, rows);
   for (const bundler of Object.keys(BUNDLERS)) {
@@ -202,17 +219,21 @@ export async function provePackedBuiltinLists(root) {
   }
 }
 
-async function proveHostLoader(root, directory, bundler) {
-  const entry = resolve(directory, 'host.mjs');
-  await writeFile(entry, HOST);
-  const outdir = resolve(directory, bundler, 'host');
+async function proveHost(root, directory, bundler, host) {
+  const entry = resolve(directory, `host-${host}.mjs`);
+  await writeFile(entry, HOSTS[host]);
+  const outdir = resolve(directory, bundler, `host-${host}`);
   await BUNDLERS[bundler](root, entry, outdir);
   const list = (path) =>
     JSON.parse(execFileSync(process.execPath, [path], { encoding: 'utf8', timeout: 30_000 }));
   const unbundled = list(entry);
   for (const name of ['vm', 'wasi', 'worker_threads', 'child_process', 'fs'])
-    assert(unbundled.includes(name), `packed loader without ${name}`);
-  assert.deepEqual(list(resolve(outdir, 'entry.js')), unbundled, `${bundler}: lost a registration`);
+    assert(unbundled.includes(name), `packed ${host} without ${name}`);
+  assert.deepEqual(
+    list(resolve(outdir, 'entry.js')),
+    unbundled,
+    `${bundler} ${host}: lost a registration`,
+  );
 }
 
 const PROGRAM = `const { builtinModules } = require('module');

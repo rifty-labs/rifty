@@ -37,6 +37,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './internal/builtins/wasi',
   './internal/builtins/worker-threads',
   './internal/runtime-worker',
+  './internal/worker-realm',
   './worker',
   './install-process',
   './ipc/exec-sync-handler',
@@ -192,7 +193,8 @@ describe('packed Workbench consumer TypeScript contract', () => {
       expect(
         imports
           .filter(
-            ({ specifier, isStatic }) => isStatic && specifier === '@riftydev/runtime-js/internal',
+            ({ specifier, isStatic }) =>
+              isStatic && specifier === '@riftydev/runtime-js/internal/worker-realm',
           )
           .flatMap(({ named }) => named),
       ).toContain('QUICKJS_WASM_URL_ENV');

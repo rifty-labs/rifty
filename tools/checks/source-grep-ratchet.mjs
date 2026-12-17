@@ -79,8 +79,8 @@ export const ALLOWLIST = [
   {
     file: 'packages/workbench/src/workers/kernel-worker-entry.test.ts',
     count: 5,
-    digest: 'd50b1842ff79',
-    why: 'contract = emitted-bundle shape (explicit bindings keep Vite from tree-shaking the setup chunk) — unobservable at node runtime; import executes installWorkerEntry worker wiring; 2026-12-17: the installer binding comes from runtime-js/internal (ADR-0616)',
+    digest: '8cce9d00a2f2',
+    why: 'contract = emitted-bundle shape (explicit bindings keep Vite from tree-shaking the setup chunk) — unobservable at node runtime; import executes installWorkerEntry worker wiring; 2026-12-17: the installer binding comes from runtime-js/internal/worker-realm (ADR-0616)',
   },
 
   {
