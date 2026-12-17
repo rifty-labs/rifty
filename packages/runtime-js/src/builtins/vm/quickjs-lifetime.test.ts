@@ -12,6 +12,7 @@
 
 import type { QuickJSContext } from 'quickjs-emscripten-core';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { membraneHost } from './membrane-host.ts';
 import { Membrane } from './membrane.ts';
 import { ensureVmEngineReady, getQuickJsModuleSync } from './quickjs-loader.ts';
 
@@ -26,7 +27,7 @@ function freshContext(): QuickJSContext {
 describe('ContextLifetime — no-abort disposal guarantee', () => {
   it('disposes safely when no wrapper-backed handle is live (only infra)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     // A primitive completion creates NO host wrapper, but `wrapGuestToHost`
     // lazy-installs the idOf registry (infra) — so teardown exercises infra
     // disposal followed by `ctx.dispose()` with zero live wrappers.
@@ -40,7 +41,7 @@ describe('ContextLifetime — no-abort disposal guarantee', () => {
 
   it('defers disposal while a wrapper-backed handle is live, then disposes on release', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const h = ctx.unwrapResult(ctx.evalCode('({a:1})'));
     const wrapper = membrane.wrapGuestToHost(h) as object;
     h.dispose();
@@ -58,7 +59,7 @@ describe('ContextLifetime — no-abort disposal guarantee', () => {
 
   it('one wrapper per guest id; releasing it evicts the identity-cache entry', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const h = ctx.unwrapResult(ctx.evalCode('({a:1})'));
     const w1 = membrane.wrapGuestToHost(h);
     const w2 = membrane.wrapGuestToHost(h); // same guest id → cache hit → same wrapper
@@ -92,7 +93,7 @@ const gcIt = maybeGc ? it : it.skip;
 describe('ContextLifetime — GC-driven reclaim (needs --expose-gc)', () => {
   gcIt('a GC-collected wrapper frees its guest handle (bounds growth)', async () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     // Create many object wrappers, dropping every reference each iteration.
     for (let i = 0; i < 50; i++) {
       const h = ctx.unwrapResult(ctx.evalCode(`({i:${i}})`));
@@ -127,7 +128,7 @@ describe('ContextLifetime — leak-safe wrapper construction (review regression)
 
   it('a throwing OUT-marshal element leaks no live handle (no abort on dispose)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const h = ctx.unwrapResult(ctx.evalCode(`[ ${THROWING_ELEMENT} ]`));
     // Marshalling OUT must throw (the element's brand probe throws).
     expect(() => membrane.wrapGuestToHost(h)).toThrow(/boom/);
@@ -142,7 +143,7 @@ describe('ContextLifetime — leak-safe wrapper construction (review regression)
 
   it('a throwing OUT-marshal of a nested array element leaks no live handle (no abort)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const h = ctx.unwrapResult(ctx.evalCode(`[ [ ${THROWING_ELEMENT} ] ]`));
     // The OUTER array marshals its element (the inner array) → the inner array
     // marshals its throwing element → throws. Both wrapper constructions are in
@@ -158,7 +159,7 @@ describe('ContextLifetime — leak-safe wrapper construction (review regression)
 describe('exotic mirroring + symbols — identity & disposal (T10)', () => {
   it('same guest Date returned twice → same host wrapper; release tears down clean', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     ctx.unwrapResult(ctx.evalCode('globalThis.D = new Date(5)')).dispose();
     const h1 = ctx.unwrapResult(ctx.evalCode('D'));
     const h2 = ctx.unwrapResult(ctx.evalCode('D'));
@@ -179,7 +180,7 @@ describe('exotic mirroring + symbols — identity & disposal (T10)', () => {
 
   it('host Date round-trips IN then OUT to the SAME host object (#14)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const hostDate = new Date(1000);
     const seed = membrane.marshalHostToGuest(hostDate);
     ctx.setProp(ctx.global, 'hd', seed);
@@ -193,7 +194,7 @@ describe('exotic mirroring + symbols — identity & disposal (T10)', () => {
 
   it('guest unique symbol OUT: same symbol → same host symbol, fresh (not ===), desc preserved', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     ctx.unwrapResult(ctx.evalCode('globalThis.S = Symbol("x")')).dispose();
     const h1 = ctx.unwrapResult(ctx.evalCode('S'));
     const h2 = ctx.unwrapResult(ctx.evalCode('S'));
@@ -210,7 +211,7 @@ describe('exotic mirroring + symbols — identity & disposal (T10)', () => {
 
   it('well-known symbol OUT is the SHARED host symbol (=== Symbol.iterator)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const h = ctx.unwrapResult(ctx.evalCode('Symbol.iterator'));
     expect(membrane.wrapGuestToHost(h)).toBe(Symbol.iterator);
     h.dispose();
@@ -220,7 +221,7 @@ describe('exotic mirroring + symbols — identity & disposal (T10)', () => {
 
   it('host symbol round-trips IN then OUT to the SAME host symbol', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const hostSym = Symbol('hs');
     const seed = membrane.marshalHostToGuest(hostSym);
     ctx.setProp(ctx.global, 's', seed);
@@ -236,7 +237,7 @@ describe('exotic mirroring + symbols — identity & disposal (T10)', () => {
 describe('error marshalling — identity & disposal (T11)', () => {
   it('OUT guest error: cross-realm shape (instanceof FALSE, ctor.name/name/message/stack faithful)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     // The engine inspects the {error} handle (no unwrapResult) and marshals it.
     const res = ctx.evalCode('throw new TypeError("boom")');
     expect('error' in res && res.error !== undefined).toBe(true);
@@ -271,7 +272,7 @@ describe('error marshalling — identity & disposal (T11)', () => {
 
   it('non-Error throw marshals as the raw primitive (catch sees 42)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const res = ctx.evalCode('throw 42');
     const errH = (res as { error: import('quickjs-emscripten-core').QuickJSHandle }).error;
     expect(membrane.wrapGuestError(errH)).toBe(42); // primitive, not an Error wrapper
@@ -283,7 +284,7 @@ describe('error marshalling — identity & disposal (T11)', () => {
 
   it('same guest error marshalled twice → same host wrapper (identity-cached)', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     ctx.unwrapResult(ctx.evalCode('globalThis.E = new RangeError("r")')).dispose();
     const h1 = ctx.unwrapResult(ctx.evalCode('E'));
     const h2 = ctx.unwrapResult(ctx.evalCode('E'));
@@ -300,7 +301,7 @@ describe('error marshalling — identity & disposal (T11)', () => {
 
   it('IN host error thrown from a seeded host fn → guest exception with faithful ctor.name/message', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const hostFn = (): never => {
       throw new RangeError('hostboom');
     };
@@ -321,7 +322,7 @@ describe('error marshalling — identity & disposal (T11)', () => {
 describe('bidirectional callables (T9)', () => {
   it('host fn seeded into the guest is callable; args marshal OUT, result marshals IN', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     let seenType = '';
     let seenIsArr = true;
     const hostFn = (x: unknown): unknown => {
@@ -351,7 +352,7 @@ describe('bidirectional callables (T9)', () => {
 
   it('same host fn → same guest fn handle (inbound identity) and round-trips back', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     const hostFn = (): number => 1;
     const a = membrane.marshalHostToGuest(hostFn);
     const b = membrane.marshalHostToGuest(hostFn);
@@ -368,7 +369,7 @@ describe('bidirectional callables (T9)', () => {
 
   it('guest callback passed to a host fn is held + callable AFTER the run', () => {
     const ctx = freshContext();
-    const membrane = new Membrane(ctx);
+    const membrane = new Membrane(ctx, membraneHost);
     let stored: ((...a: unknown[]) => unknown) | undefined;
     const keep = (cb: unknown): void => {
       stored = cb as (...a: unknown[]) => unknown;

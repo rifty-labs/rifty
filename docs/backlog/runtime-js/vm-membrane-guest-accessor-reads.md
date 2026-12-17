@@ -15,7 +15,7 @@ Run from the repository root with Node v24.16.0 and installed workspace dependen
 ```sh
 node --experimental-transform-types --input-type=module <<'EOF'
 import vm from 'node:vm';
-import { quickjsEngine as q } from './packages/runtime-js/src/builtins/vm/quickjs-engine.ts';
+import { quickjsEngine as q } from './packages/runtime-js/src/builtins/vm/quickjs-realm.ts';
 import { ensureVmEngineReady } from './packages/runtime-js/src/builtins/vm/quickjs-loader.ts';
 await ensureVmEngineReady();
 for (const engine of [vm, q]) {
