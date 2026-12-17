@@ -1,4 +1,4 @@
-import { type Page, expect } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import {
   type BootOwnerOptions,
   bootOwner,
@@ -51,7 +51,8 @@ export async function inWorkbench<T>(
     // Interception disables Chromium's module cache. Release the upload
     // route before pnpm starts its worker pool on the direct fixture URL.
     if (registryUrl) await page.unrouteAll();
-    const ready = await execLine(page, 'node unpack.cjs npm.bin /tmp/npm');
+    const ready = await test.step('unpack', () =>
+      execLine(page, 'node unpack.cjs npm.bin /tmp/npm'));
     expect(ready.exit, ready.out).toBe(0);
     const node = async (args: string): Promise<Output> => {
       const r = await execLine(page, `node run.cjs ${args}`);

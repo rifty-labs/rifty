@@ -10,8 +10,10 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
+import { unpack } from 'msgpackr/unpack';
 import { buildWorkbenchWorkerGraph } from '../../tools/publishing/build-workbench-assets.mjs';
 import { manifest } from './fixtures/npm-express/oracle.ts';
 import { serve, setup } from './fixtures/npm-express/scenario.ts';
@@ -24,20 +26,69 @@ const inspect = readFileSync(
 );
 type Run = (args: string[]) => Promise<{ stdout: string; stderr: string }>;
 
-async function sequence(node: Run, cli: string, hits: string[]) {
-  async function install(args: string[], remove = false) {
-    const result = await node([cli, 'install', ...args]);
+// Open each snapshot with native SQLite. Compare logical records, independent of
+// physical page order and the time pnpm verified each file.
+function storeIndex(dir: string, bytes: string) {
+  const path = join(dir, 'snapshot.db');
+  writeFileSync(path, Buffer.from(bytes, 'base64'));
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    expect(db.prepare('PRAGMA integrity_check').all()).toEqual([{ integrity_check: 'ok' }]);
+    const rows = db.prepare('SELECT key, data FROM package_index ORDER BY key').all();
+    expect(rows).toHaveLength(65);
+    return rows.map(({ key, data }) => {
+      const record = unpack(data as Uint8Array) as {
+        files: Record<string, { checkedAt?: number }>;
+      };
+      for (const file of Object.values(record.files)) {
+        if (!Number.isSafeInteger(file.checkedAt) || !file.checkedAt)
+          throw Error('invalid checkedAt');
+        file.checkedAt = undefined;
+      }
+      return [key, record];
+    });
+  } finally {
+    db.close();
+  }
+}
+
+// The reporter samples progress on a timer. Keep the final totals and all notices.
+function output(stdout: string) {
+  return stdout
+    .replace(/^Progress: resolved \d+, reused \d+, downloaded \d+, added \d+\n/gm, '')
+    .replace(
+      /^Done in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m) using pnpm /m,
+      'Done in <time> using pnpm ',
+    );
+}
+
+async function sequence(dir: string, node: Run, cli: string, hits: string[]) {
+  async function install(phase: string, args: string[], remove = false) {
+    const result = await test.step(phase, () => node([cli, ...args]));
     expect(result.stderr).toBe('');
     expect(result.stdout).toContain('using pnpm v11.5.2\n');
-    const { stdout } = await node(remove ? ['../inspect.cjs', 'remove'] : ['../inspect.cjs']);
-    const { linked, index, ...project } = JSON.parse(stdout);
-    return { project, linked, index, requests: hits.splice(0).sort() };
+    const requests = hits.splice(0).sort();
+    return test.step(`inspect ${phase}`, async () => {
+      const { stdout, stderr } = await node(
+        remove ? ['../inspect.cjs', 'remove'] : ['../inspect.cjs'],
+      );
+      expect(stderr).toBe('');
+      const { linked, index, ...project } = JSON.parse(stdout);
+      return {
+        project,
+        linked,
+        index: storeIndex(dir, index),
+        requests,
+        stdout: output(result.stdout),
+        stderr: result.stderr,
+      };
+    });
   }
-  const cold = await install(['express']);
-  const repeat = await install(['express'], true);
-  const frozen = await install(['--frozen-lockfile']);
-  const answer = await node(['serve.cjs']);
-  return { cold, repeat, frozen, answer: answer.stdout };
+  const cold = await install('cold', ['add', 'express']);
+  const repeat = await install('repeat', ['add', 'express'], true);
+  const frozen = await install('frozen', ['install', '--frozen-lockfile']);
+  const { stdout, stderr } = await test.step('serve', () => node(['serve.cjs']));
+  return { cold, repeat, frozen, answer: { stdout, stderr } };
 }
 
 // The Vite dev graph loads thousands of modules for each pnpm Worker.
@@ -76,45 +127,50 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
   try {
     // Keep optional modules from resolving through the repository's node_modules.
     const root = join(dir, 'package');
-    cpSync(resolve('tests/node_modules/pnpm'), root, { recursive: true, dereference: true });
+    await test.step('stage Node pnpm', async () =>
+      cpSync(resolve('tests/node_modules/pnpm'), root, { recursive: true, dereference: true }));
     const cwd = join(dir, 'app');
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), manifest);
     writeFileSync(join(cwd, 'serve.cjs'), serve);
     writeFileSync(join(dir, 'inspect.cjs'), inspect);
     // execFile rejects non-zero exits; inWorkbench checks both the shell and guest exits.
-    const expected = await sequence(
-      (args) =>
-        promisify(execFile)(process.execPath, args, { cwd, env: registry.env, timeout: 60_000 }),
-      join(root, 'bin/pnpm.mjs'),
-      registry.hits,
-    );
-    expect(expected.answer).toBe('200 hello express\n');
+    const expected = await test.step('Node', () =>
+      sequence(
+        dir,
+        (args) =>
+          promisify(execFile)(process.execPath, args, {
+            cwd,
+            env: registry.env,
+            timeout: 60_000,
+            maxBuffer: 2 * 1024 * 1024,
+          }),
+        join(root, 'bin/pnpm.mjs'),
+        registry.hits,
+      ));
+    expect(expected.answer).toEqual({ stdout: '200 hello express\n', stderr: '' });
     expect(expected.cold.requests).toEqual([...registry.entries.keys()].sort());
     const tarballs = expected.cold.requests.filter((key) => key.endsWith('.tgz'));
     expect(tarballs).toHaveLength(65);
-    const input = await setup(page, root, inspect);
-    const actual = await inWorkbench(
-      page,
-      { ...input, registryUrl: registry.registryUrl, workerAssets: await assets(outdir) },
-      (node) => sequence((args) => node(args.join(' ')), '/tmp/npm/bin/pnpm.mjs', registry.hits),
-    );
+    const input = await setup(page, dir, inspect);
+    const actual = await test.step('Workbench', async () =>
+      inWorkbench(
+        page,
+        { ...input, registryUrl: registry.registryUrl, workerAssets: await assets(outdir) },
+        (node) =>
+          sequence(dir, (args) => node(args.join(' ')), '/tmp/npm/bin/pnpm.mjs', registry.hits),
+      ));
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
-    expect(actual.answer).toBe(expected.answer);
+    expect(actual.answer).toEqual(expected.answer);
     for (const phase of ['cold', 'repeat', 'frozen'] as const) {
-      expect(actual[phase].project, phase).toEqual(expected[phase].project);
-      // Known differences in store identity and index visibility (package-tooling.md).
-      expect(expected[phase]).toMatchObject({
-        linked: 563,
-        index: true,
-        project: { contentFiles: 526 },
-      });
-      expect(actual[phase]).toMatchObject({ linked: 0, index: false });
-      if (phase === 'cold') expect(actual[phase].requests).toEqual(expected[phase].requests);
-      else {
-        expect(expected[phase].requests).toEqual([]);
-        expect(actual[phase].requests).toEqual(tarballs);
-      }
+      const { linked, ...guest } = actual[phase];
+      const { linked: nativeLinks, ...oracle } = expected[phase];
+      if (phase !== 'cold') expect(oracle.requests).toEqual([]);
+      expect(oracle.project.contentFiles).toBe(526);
+      expect(guest, phase).toEqual(oracle);
+      // Memory VFS copies store content (backlog/runtime-js/fs-hard-links.md).
+      expect(nativeLinks).toBe(563);
+      expect(linked).toBe(0);
     }
   } finally {
     process.umask(mask);

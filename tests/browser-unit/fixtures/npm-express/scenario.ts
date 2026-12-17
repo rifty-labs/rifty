@@ -22,7 +22,7 @@ export function npmRecordings(source = archive) {
   return responses;
 }
 
-export async function setup(page: Page, dir: string, inspection=inspect) {
+export async function setup(page: Page, dir: string, inspection = inspect) {
   const files = new Map<string, Buffer>();
   const exec: string[] = [];
   const root = join(dir, 'package');

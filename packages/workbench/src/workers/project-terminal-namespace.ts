@@ -12,8 +12,8 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs';
-import { lstatOrNull, replacedParent } from '../glue/vfs-entries.ts';
 import { LinkResolvingFsSync, linkView, retainOwner } from '@riftydev/vfs/internal';
+import { lstatOrNull, replacedParent } from '../glue/vfs-entries.ts';
 import {
   type GuestLayout,
   type GuestMount,

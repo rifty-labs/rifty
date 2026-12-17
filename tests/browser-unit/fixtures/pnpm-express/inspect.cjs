@@ -42,15 +42,39 @@ function visit(path) {
 const store = join(process.env.HOME, '.local/share/pnpm/store/v11');
 const files = join(store, 'files');
 visit('.');
+const contents = fs
+  .readdirSync(files)
+  .sort()
+  .flatMap((dir) =>
+    fs
+      .readdirSync(join(files, dir))
+      .sort()
+      .map((name) => {
+        const path = join(dir, name);
+        const st = fs.lstatSync(join(files, path));
+        if (!st.isFile()) throw Error(path);
+        return [
+          path,
+          st.mode & 0o7777,
+          st.size,
+          createHash('sha256')
+            .update(fs.readFileSync(join(files, path)))
+            .digest('hex'),
+        ];
+      }),
+  );
+const index = join(store, 'index.db');
+if (fs.existsSync(`${index}-wal`) && fs.statSync(`${index}-wal`).size)
+  throw Error('uncheckpointed store');
+
 console.log(
   JSON.stringify({
     tree,
     lock: fs.readFileSync('pnpm-lock.yaml', 'base64'),
-    contentFiles: fs
-      .readdirSync(files)
-      .reduce((n, dir) => n + fs.readdirSync(join(files, dir)).length, 0),
+    contentFiles: contents.length,
+    contentDigest: createHash('sha256').update(JSON.stringify(contents)).digest('hex'),
     linked,
-    index: fs.existsSync(join(store, 'index.db')),
+    index: fs.readFileSync(index, 'base64'),
   }),
 );
 

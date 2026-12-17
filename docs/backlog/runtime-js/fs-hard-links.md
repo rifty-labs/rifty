@@ -17,7 +17,7 @@ two names has no store. WASI `path_link` is the same gap (`E_NOSYS`,
 `runtime-wasi/vfs-symlinks`) — this item owns the VFS mechanism. Symbolic links are real
 (ADR-0596).
 
-2026-12-17 — pnpm 11.5.2 `install express`, repeat, then `install --frozen-lockfile`
+2026-12-17 — pnpm 11.5.2 `add express`, repeat, then `install --frozen-lockfile`
 after removing `node_modules` (Chromium Workbench, `tests/browser-unit/pnpm-express.spec.ts`).
 Each tree has 563 files with `nlink > 1` on Linux Node 24.16.0, zero in Workbench.
 Both stores have 526 content files. pnpm copies on link refusal. Contents and

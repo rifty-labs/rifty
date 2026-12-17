@@ -18,6 +18,7 @@
     "@riftydev/workbench": "workspace:*"
   },
   "devDependencies": {
+    "msgpackr": "1.11.8",
     "pnpm": "11.5.2",
     "stackback": "0.0.2",
     "tar": "7.5.22",
