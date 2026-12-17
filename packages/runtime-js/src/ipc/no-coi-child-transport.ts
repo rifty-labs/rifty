@@ -17,9 +17,14 @@ export const NO_COI_CHILD_NAME = 'rifty-no-coi-node-child/v1';
 export interface NoCoiChildTransport {
   readonly endpoint: string;
   readonly httpRegistry?: string;
+  readonly npmImageUrl?: string;
   readonly workerUrl: string;
 }
 let transport: NoCoiChildTransport | null = null;
+let ownerImageUrl: string | undefined;
+export function noCoiNpmImageUrl(): string | undefined {
+  return transport?.npmImageUrl ?? ownerImageUrl;
+}
 const callers = new Map<string, { callerPid: number }>();
 
 export function openNoCoiChildRoute(inherited: boolean): {
@@ -67,6 +72,7 @@ export function installNoCoiChildFsOwner(
     const frame = (event as MessageEvent).data;
     if (!event.isTrusted || frame?.type !== 'no-coi-http-registry') return;
     target.removeEventListener('message', configure);
+    ownerImageUrl = frame.npmImageUrl;
     registry = frame.config;
     installRegistry(registry);
   };
@@ -83,6 +89,7 @@ export function installNoCoiChildFsOwner(
     setNoCoiChildTransport({
       endpoint: event.data.endpoint,
       workerUrl: event.data.workerUrl,
+      ...(ownerImageUrl ? { npmImageUrl: ownerImageUrl } : {}),
       ...(registry ? { httpRegistry: registry } : {}),
     });
     const dispatcher = getKernelDispatcher();

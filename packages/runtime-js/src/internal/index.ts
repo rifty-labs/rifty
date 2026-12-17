@@ -2,7 +2,11 @@ export {
   setRuntimeWorkerFsComposition,
   invalidateRuntimeWorkerModules,
 } from './worker-fs-composition.ts';
-export { installNoCoiChildFsOwner, NO_COI_CHILD_NAME } from '../ipc/no-coi-child-transport.ts';
+export {
+  installNoCoiChildFsOwner,
+  noCoiNpmImageUrl,
+  NO_COI_CHILD_NAME,
+} from '../ipc/no-coi-child-transport.ts';
 export { installNoCoiChildWorker } from '../ipc/no-coi-child-worker.ts';
 export { installConsole } from '../repl/console.ts';
 // Node's error text pieces, for host-side Node-shaped modules (isolate guest, ADR-0557 §6).

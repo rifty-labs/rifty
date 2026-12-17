@@ -35,6 +35,7 @@ async function setup(page: Page, dir: string) {
   await serveSteps(page, () => new Map([['npm', { files }]]));
   return {
     origin: new URL(registryUpstream({})).origin,
+    project: { manifest, serve, inspect },
     url: `${STEP_URL}npm`,
     unpack: `${UNPACK}
 for(const file of ${JSON.stringify(exec)}) fs.chmodSync(path.join(dir,file),0o755);

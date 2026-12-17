@@ -34,6 +34,7 @@ import { type NoCoiInvocationScope, openNoCoiInvocationScope } from './no-coi-in
 import { resolveNodeEntry } from './node-entry-resolve.ts';
 
 interface CommandHooks {
+  readonly externalNpm?: boolean;
   readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
@@ -245,6 +246,7 @@ export async function runNoCoiProjectCommand(
       env,
       fileSystem: hooks.fs,
       allowBackground: false,
+      externalNpx: hooks.externalNpm,
       assertCommand(name) {
         // Only executed commands replace provenance; skipped branches retain it.
         registryFailure = undefined;
@@ -265,27 +267,28 @@ export async function runNoCoiProjectCommand(
           ctx,
         ),
     });
-    shell.registerCommand(
-      'npm',
-      createNpmScriptShellCommand(
-        {
-          vfs: new SyncMirrorVfs(),
-          runScript: (_name, command, ctx) =>
-            runNestedShellCommand(makeShell(ctx.cwd, ctx.env), command, ctx),
-        },
-        install === undefined
-          ? undefined
-          : async (args, context) => {
-              try {
-                return await install(args, context);
-              } catch (error) {
-                if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
-                  registryFailure = error;
-                throw error;
-              }
-            },
-      ),
-    );
+    if (!hooks.externalNpm)
+      shell.registerCommand(
+        'npm',
+        createNpmScriptShellCommand(
+          {
+            vfs: new SyncMirrorVfs(),
+            runScript: (_name, command, ctx) =>
+              runNestedShellCommand(makeShell(ctx.cwd, ctx.env), command, ctx),
+          },
+          install === undefined
+            ? undefined
+            : async (args, context) => {
+                try {
+                  return await install(args, context);
+                } catch (error) {
+                  if ((error as { name?: unknown } | null)?.name === 'SandboxRegistryMissingError')
+                    registryFailure = error;
+                  throw error;
+                }
+              },
+        ),
+      );
     shell.registerCommand('node', async (args, ctx) => {
       const invocation = classifyNodeInvocation(args);
       switch (invocation.kind) {

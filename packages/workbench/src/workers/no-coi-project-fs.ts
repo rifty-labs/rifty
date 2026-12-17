@@ -6,6 +6,7 @@ import {
   dirname,
   normalizePath,
 } from '@riftydev/vfs';
+import type { npmMount } from './npm-image.ts';
 
 export interface NoCoiProjectFsPolicy {
   readonly root: string;
@@ -24,6 +25,8 @@ export interface NoCoiProjectFs extends NoCoiProjectFsInner {
 
 export interface NoCoiProjectFsController {
   readonly fs: NoCoiProjectFs;
+  readonly imageMounted: boolean;
+  mount(image: ReturnType<typeof npmMount>): void;
   activate(policy: NoCoiProjectFsPolicy): () => void;
   effects(): 'no' | 'yes' | 'unknown';
   assertWritable(path: string): void;
@@ -46,11 +49,14 @@ function contains(root: string, path: string): boolean {
  * path to the policy (a write through a link into a readonly path is `EROFS`).
  */
 export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFsController {
+  let image: ReturnType<typeof npmMount> | undefined;
+  const source = (path: string) => image?.source(absolute(path)) ?? inner;
   let active: readonly string[] | null = null;
   let applied: 'no' | 'yes' | 'unknown' = 'no';
 
   function writable(path: string, destructive = false): string {
     const normalized = absolute(path);
+    image?.protect(normalized, destructive);
     if (
       active?.some(
         (readonlyPath) =>
@@ -77,19 +83,22 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
   }
 
   const fs: NoCoiProjectFs = {
-    existsSync: (path) => inner.existsSync(absolute(path)),
-    readFileBytesSync: (path) => new Uint8Array(inner.readFileBytesSync(absolute(path))),
+    existsSync: (path) => source(path).existsSync(absolute(path)),
+    readFileBytesSync: (path) => new Uint8Array(source(path).readFileBytesSync(absolute(path))),
     readFileRangeSync: (path, position, length) =>
-      new Uint8Array(inner.readFileRangeSync(absolute(path), position, length)),
-    readdirSync: (path) => inner.readdirSync(absolute(path)).map((entry) => ({ ...entry })),
-    statSync: (path) => ({ ...inner.statSync(absolute(path)) }),
+      new Uint8Array(source(path).readFileRangeSync(absolute(path), position, length)),
+    readdirSync: (path) =>
+      (image?.readdir(absolute(path)) ?? inner.readdirSync(absolute(path))).map((entry) => ({
+        ...entry,
+      })),
+    statSync: (path) => ({ ...source(path).statSync(absolute(path)) }),
     statSyncOrNull(path) {
-      const stat = inner.statSyncOrNull(absolute(path));
+      const stat = source(path).statSyncOrNull(absolute(path));
       return stat === null ? null : { ...stat };
     },
-    lstatSync: (path) => ({ ...inner.lstatSync(absolute(path)) }),
-    readlinkSync: (path) => inner.readlinkSync(absolute(path)),
-    realpathSync: (path) => inner.realpathSync(absolute(path)),
+    lstatSync: (path) => ({ ...source(path).lstatSync(absolute(path)) }),
+    readlinkSync: (path) => source(path).readlinkSync(absolute(path)),
+    realpathSync: (path) => source(path).realpathSync(absolute(path)),
     writeFileSync(path, data, mode) {
       const target = writable(path);
       const bytes = new Uint8Array(data);
@@ -131,12 +140,16 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     copyFileSync(source, target) {
       const from = absolute(source);
       const to = writable(target);
-      mutate(() => inner.copyFileSync(from, to));
+      mutate(() => {
+        if (!image?.copy(from, to, true)) inner.copyFileSync(from, to);
+      });
     },
     cpSync(source, target, options) {
       const from = absolute(source);
       const to = writable(target, true);
-      mutate(() => inner.cpSync(from, to, options));
+      mutate(() => {
+        if (!image?.copy(from, to, false)) inner.cpSync(from, to, options);
+      });
     },
     renameSync(source, target) {
       const from = writable(source, true);
@@ -165,6 +178,12 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
 
   return Object.freeze({
     fs,
+    get imageMounted() {
+      return image !== undefined;
+    },
+    mount(next: ReturnType<typeof npmMount>) {
+      image = next;
+    },
     activate(policy: NoCoiProjectFsPolicy): () => void {
       if (active !== null) throw new Error('project filesystem policy is already active');
       if (typeof policy !== 'object' || policy === null || absolute(policy.root) !== policy.root) {

@@ -36,6 +36,7 @@ import {
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
   markSharedRealm,
+  noCoiNpmImageUrl,
   openCommandStdio,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
@@ -103,7 +104,7 @@ async function flushMirror(): Promise<void> {
 
 function snapshotFiles(): ToolchainRecoveryTree {
   // A dirent names a link; the walk records it, never follows it (ADR-0596).
-  return readRecoveryTree(syncMirror(), installContext.readRecoveryFile);
+  return readRecoveryTree(installContext.fs, installContext.readRecoveryFile);
 }
 
 function activationSnapshot(
@@ -374,9 +375,19 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     let command: ToolchainCommandResult;
     let unsettled = false;
     try {
+      const imageUrl = noCoiNpmImageUrl();
+      if (imageUrl !== undefined) {
+        const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
+        assertFreshSandbox(installContext.fs);
+        if (!projectContext.imageMounted) {
+          const image = await fetchNpmImage(imageUrl, controller.signal);
+          projectContext.mount(npmMount(installContext.fs, image));
+        }
+      }
       const { runNoCoiProjectCommand } = await import('./no-coi-project-command.ts');
       command = await runNoCoiProjectCommand(input, controller.signal, {
         fs: projectContext.fs,
+        externalNpm: imageUrl !== undefined,
         retirement,
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });

@@ -464,6 +464,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0598 | Isolate guest structuredClone is a JS port of V8's ValueSerializer and Node's Message::Serialize |
 | 0599 | Owner reactions run only for revisions whose reach they read |
 | 0611 | Publish one contiguous guest file change over the existing project revision chain |
+| 0612 | Mount original npm for opted-in no-COI project commands |
 
 ## Superseded (removed)
 

@@ -3,6 +3,7 @@ import type { ToolchainCreateSandboxOptions } from './sandbox.ts';
 
 export function sandboxRegistry({
   registryUrl,
+  npmImageUrl,
   registryOrigin: origin,
 }: ToolchainCreateSandboxOptions['toolchain']) {
   if (
@@ -13,7 +14,9 @@ export function sandboxRegistry({
   )
     throw new TypeError('toolchain.registryUrl must be a non-empty string without NUL');
 
-  if (origin === undefined) return registryUrl === undefined ? {} : { registryUrl };
+  const npm = npmImageUrl === undefined ? {} : { npmImageUrl: imageLocation(npmImageUrl) };
+  if (origin === undefined && (npmImageUrl === undefined || registryUrl === undefined))
+    return { ...npm, ...(registryUrl === undefined ? {} : { registryUrl }) };
   if (!registryUrl) throw new TypeError('toolchain.registryOrigin requires registryUrl');
   const base = new URL(registryUrl, globalThis.location?.href);
   if (
@@ -23,8 +26,29 @@ export function sandboxRegistry({
     /[?#]/.test(base.href)
   )
     throw new TypeError('toolchain.registryUrl must be a credential-free HTTP(S) path');
+  if (origin === undefined) return { ...npm, registryUrl: base.href };
+  const upstream = registryOrigin(origin);
   return {
+    ...npm,
     registryUrl: base.href,
-    httpRegistry: JSON.stringify({ origin: registryOrigin(origin), base: base.href }),
+    registryOrigin: upstream,
+    httpRegistry: JSON.stringify({ origin: upstream, base: base.href }),
   };
+}
+
+function imageLocation(value: string | URL): string {
+  if (
+    !(value instanceof URL) &&
+    (typeof value !== 'string' || !value.trim() || value.includes('\0'))
+  )
+    throw new TypeError('toolchain.npmImageUrl must name an npm image');
+  const image = new URL(value, globalThis.location.href);
+  if (
+    image.origin !== globalThis.location.origin ||
+    !['http:', 'https:'].includes(image.protocol) ||
+    image.username ||
+    image.password
+  )
+    throw new TypeError('toolchain.npmImageUrl must be a same-origin HTTP(S) URL');
+  return image.href;
 }

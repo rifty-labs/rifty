@@ -274,7 +274,47 @@ means no flush-count event; failures never synthesize completion. These are sepa
 operation counts, not a percentage of the whole opening. Dispose/restart cancels
 old requests; their late frames cannot update the replacement operation.
 
-### Registry connection for shell installs
+### Original npm and npx (provisional, no COI)
+
+For a **new sandbox**, serve the matching Workbench `dist/assets/npm-11.21.3.bin`
+unchanged on the page origin as `application/octet-stream` (already compressed,
+no HTTP `Content-Encoding` required). Use matching SDK and Worker assets.
+
+```ts
+const sandbox = await createSandbox({
+  requireCrossOriginIsolation: false,
+  serviceWorkerUrl: '/sw.js',
+  storage: { namespace: 'new-app', persistence: 'required' },
+  toolchain: {
+    workerUrl: '/assets/no-coi-toolchain-worker.js',
+    npmImageUrl: '/assets/npm-11.21.3.bin',
+    registryUrl: '/npm-registry',
+    registryOrigin, // public upstream origin served by the proxy
+  },
+})
+await sandbox.fs.writeFile('/app/package.json', '{"name":"app","private":true}')
+const app = sandbox.project({ root: '/app' })
+const result = await app.run('npm install express').completion
+```
+
+The first project command in each Worker loads and verifies the image (~3 MB transfer,
+12 MB decoded). Missing, corrupt or cancelled loads report an error without running
+the command. The next command can try again. Omit `npmImageUrl` to keep the default
+commands and fetch no image. The login environment sets `npm_config_registry` to
+the upstream origin (or the registry URL without mapping). Without a registry the
+login default is npm's offline mode. Explicit `env` replaces the login environment,
+including PATH. Normal npm configuration applies. These defaults do not restrict network access.
+
+`/usr/local/bin/npm` and `npx` link to the unmodified CLI. npm's files and links are
+read-only. Global installs share the sandbox's writable prefix. Lifecycle scripts run
+with guest permissions. Use the controlling Service Worker for child processes.
+The built-in client's native package substitutions do not apply.
+
+Host `toolchain.install` and snapshots keep their existing behavior. Keep them in
+separate storage. Project commands in original npm mode refuse any sandbox containing
+a client install stamp, since `npm ci` could partially erase a protected tree.
+
+### Registry connection for default shell installs
 
 Set `toolchain.registryOrigin` beside `registryUrl` to route guest
 HTTP(S) requests for one public origin through that base, resolved on the page.
