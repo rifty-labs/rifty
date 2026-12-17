@@ -161,6 +161,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0315 | Report the effective virtual server address |
 | 0354 | Preview WebSocket browser Origin propagation |
 | 0600 | http.Agent and https.Agent run as in Node; the transport takes the connection Node would make |
+| 0615 | Build sql.js with public SQLite VFS exports |
 
 ### service-worker
 
@@ -527,6 +528,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |
 | 0181 D2 «constructing a custom agent throws», D3 `new https.Agent()` / custom `agent` instance | 0600 / note 2026-12-11 (§Corrections) | `https.Agent` constructs and rides the fetch egress; its TLS options and own connection creation refused |
