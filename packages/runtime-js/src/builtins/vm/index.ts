@@ -21,7 +21,6 @@ import {
   type ContextObject,
   VM_CONTEXT,
   isVmContext,
-  setContextCodeGeneration,
 } from './types.ts';
 
 /**
@@ -371,10 +370,7 @@ export function createContext<T extends Record<string, unknown> = Record<string,
     enumerable: false,
     value: true,
   });
-  if (codeGeneration) {
-    setContextCodeGeneration(context, codeGeneration);
-  }
-  engine.initContext(context);
+  engine.initContext(context, codeGeneration);
   return context;
 }
 
