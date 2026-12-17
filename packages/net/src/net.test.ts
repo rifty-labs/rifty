@@ -111,3 +111,14 @@ it('unconnected Socket subclasses deliver the failed write, error and close', as
   await new Promise<void>((resolve) => setImmediate(resolve));
   expect(trace).toEqual(['ERR_SOCKET_CLOSED', 'ERR_SOCKET_CLOSED', 'close']);
 });
+
+// Node 24.16: even a refused connection returns before it emits error and close(true).
+// socks installs the client's error listener only after socket.connect returns.
+it('reports a transport refusal to the connecting Socket, then closes it', async () => {
+  const socket = new Socket();
+  const trace: unknown[] = [];
+  expect(socket.connect({ host: '127.0.0.1', port: 1 })).toBe(socket);
+  socket.on('error', (e) => trace.push((e as { feature: string }).feature));
+  const failed = await new Promise((resolve) => socket.once('close', resolve));
+  expect([trace, failed]).toEqual([['net.Socket.connect'], true]);
+});

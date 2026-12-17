@@ -148,5 +148,6 @@ export {
   NODE_NETWORK_FETCH,
   fetchHost,
   fetchNodeNetwork,
+  nodeNetworkLoop,
   type NodeNetworkFetch,
 } from './host-fetch.ts';

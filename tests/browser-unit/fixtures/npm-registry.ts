@@ -217,7 +217,6 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     expect(expected.redirect).toBe('/followed');
     const refusal = (request: string) => `Not implemented: http.registry.credentials (${request})`;
     const declared: Record<string, unknown> = {
-      positional: 'tls.connect',
       tlsPort: 'tls.connect',
       tlsFresh: 'tls.connect',
       tcpPort: 'net.connect',
@@ -237,7 +236,9 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
         : { worker: 'worker_threads.Worker' }),
       http: 'net.connect',
       https: 'tls.connect',
-      socks5h: 'net.Socket.connect',
+      // socks wraps the socket's asynchronous error in its own Error.
+      socks5h:
+        'Not implemented: net.Socket.connect (browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports)',
       raw: 'tls.connect',
       host: 'http.Agent.host',
       port: 'http.Agent.port',

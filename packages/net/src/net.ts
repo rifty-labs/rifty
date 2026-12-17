@@ -27,7 +27,6 @@ import { claimPort, releasePort } from './cross-realm/port-claim.ts';
 import { connectHttp, hasIntent } from './http/agent-connect.ts';
 import { connResetException } from './http/client-connection.ts';
 import {
-  type ClientSocket,
   DirectSocket,
   handleCompletion,
   loopTask,
@@ -37,6 +36,7 @@ import {
 import { ConnectRefusal, connectRefusal } from './http/connect-options.ts';
 import { isLoopbackHost } from './http/loopback.ts';
 import { checkShouldUseProxy, parseProxyConfigFromEnv } from './http/proxy-config.ts';
+import { registryConnect } from './http/registry-socket.ts';
 import { isIP, isIPv4, isIPv6 } from './ip-address.ts';
 import { localServer } from './port-registrations.ts';
 import {
@@ -88,19 +88,28 @@ export class HttpFramedSocket extends Duplex {
   _destroy(err: Error | null, cb: (err: Error | null) => void): void {
     cb(err);
     // Node closes a socket without a handle on the next tick.
-    if (this instanceof Socket) responseTick(() => this.emit('close'));
-    else responseTick(() => deferTask(() => this.emit('close', !!err)));
+    if (this instanceof Socket) {
+      const connecting = this.connecting;
+      this.connecting = false;
+      responseTick(() => (connecting ? this.emit('close', !!err) : this.emit('close')));
+    } else responseTick(() => deferTask(() => this.emit('close', !!err)));
   }
 
   /**
    * Raw TCP connect is not supported — the port registry routes via HTTP
    * `Request`/`Response`, not byte streams. Use `fetch()` for client traffic.
    */
-  connect(..._args: unknown[]): never {
-    throw new NotImplementedError(
+  connect(..._args: unknown[]): this {
+    const error = new NotImplementedError(
       'net.Socket.connect',
       'browser runtimes cannot open raw TCP sockets; use http/fetch/WebSocket transports',
     );
+    if (!(this instanceof Socket)) throw error;
+    // A transport failure arrives after connect returns. A client (e.g. socks)
+    // may only then attach its error listener and release its timeout.
+    this.connecting = true;
+    loopTask(() => this.destroy(error));
+    return this;
   }
 
   collected(): Uint8Array {
@@ -118,7 +127,7 @@ export class HttpFramedSocket extends Duplex {
  */
 let socketDeprecationWarned = false;
 export class Socket extends HttpFramedSocket {
-  readonly connecting = false;
+  connecting = false;
 
   override _final(cb: () => void): void {
     cb();
@@ -289,7 +298,7 @@ export function createServer(handler?: (socket: HttpFramedSocket) => void): Serv
   return new Server(handler);
 }
 
-export function connect(...args: unknown[]): ClientSocket {
+export function connect(...args: unknown[]) {
   const [first, second] = args;
   const options: Record<string, unknown> =
     typeof first === 'number' || (typeof first === 'string' && Number(first) >= 0)
@@ -297,6 +306,8 @@ export function connect(...args: unknown[]): ClientSocket {
       : (first as Record<string, unknown>);
   const host = options?.host || 'localhost';
   if (hasIntent(options)) return connectHttp(options, false);
+  const registry = registryConnect(args, false);
+  if (registry) return registry;
   if (
     !options ||
     typeof options !== 'object' ||
