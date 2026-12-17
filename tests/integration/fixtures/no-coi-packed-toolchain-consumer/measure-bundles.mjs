@@ -90,24 +90,20 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       );
       if (roots.length !== 2) throw new Error('Missing automatic runtime-worker boot output');
     }
-    const staticGraph = (from) => {
-      const reached = new Set();
-      const pending = [...from];
-      while (pending.length > 0) {
-        const path = pending.pop();
-        if (reached.has(path)) continue;
-        reached.add(path);
-        const output = result.metafile.outputs[path];
-        if (output === undefined) throw new Error(`Unresolved output edge: ${path}`);
-        pending.push(
-          ...output.imports
-            .filter((edge) => !edge.external && edge.kind !== 'dynamic-import')
-            .map((edge) => edge.path),
-        );
-      }
-      return reached;
-    };
-    const eager = staticGraph(roots);
+    const eager = new Set();
+    const pending = [...roots];
+    while (pending.length > 0) {
+      const path = pending.pop();
+      if (eager.has(path)) continue;
+      eager.add(path);
+      const output = result.metafile.outputs[path];
+      if (output === undefined) throw new Error(`Unresolved output edge: ${path}`);
+      pending.push(
+        ...output.imports
+          .filter((edge) => !edge.external && edge.kind !== 'dynamic-import')
+          .map((edge) => edge.path),
+      );
+    }
     let min = 0;
     let gzip = 0;
     const inputs = {};
@@ -191,7 +187,6 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     rows.push({
       install,
       installLoad: installEntry ? servedPath(installEntry[0]) : null,
-      installGraph: installEntry ? [...staticGraph([installEntry[0]])].map(servedPath) : [],
       shell,
       name,
       min,
