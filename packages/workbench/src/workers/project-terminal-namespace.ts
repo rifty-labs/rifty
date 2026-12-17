@@ -7,6 +7,9 @@ import {
   VfsError,
   type VfsMutationGuard,
   type VfsMutationIntent,
+  basename,
+  dirname,
+  joinPath,
   normalizePath,
 } from '@riftydev/vfs';
 import { LinkResolvingFsSync, linkView } from '@riftydev/vfs/internal';
@@ -562,16 +565,26 @@ function worktreeEndpoint(
   path: string,
   entries: ReadonlySet<string>,
 ): string {
-  try {
-    const parent = replacedParent(fs, path, entries);
-    return parent === null
-      ? fs.canonical(path, false, true)
-      : fs.canonical(parent, false, true) + path.slice(parent.length);
-  } catch (error) {
-    if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
-      return path;
-    throw error;
-  }
+  const walk = (resolve: () => string): string | null => {
+    try {
+      return resolve();
+    } catch (error) {
+      if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
+        return null;
+      throw error;
+    }
+  };
+  return (
+    walk(() => {
+      const parent = replacedParent(fs, path, entries);
+      return parent === null
+        ? fs.canonical(path, false, true)
+        : fs.canonical(parent, false, true) + path.slice(parent.length);
+    }) ??
+    // A write goes through a link whose directory does not exist yet.
+    walk(() => joinPath(fs.canonical(dirname(path), true, true), basename(path))) ??
+    path
+  );
 }
 
 export interface ProjectTerminalNamespace {

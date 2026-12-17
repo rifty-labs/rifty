@@ -2534,6 +2534,68 @@ it('hard reset never unlinks a removed child through an obstructing parent link'
   expect(fs.readFileBytesSync(`${cwd}/a`)).toEqual(encoder.encode('base'));
 });
 
+it.each(['reset --hard feature', 'restore --source feature -- .', 'merge feature'])(
+  'refuses git %s through a link to a missing node_modules before the first file',
+  async (command) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    const run = async (args: string) => {
+      const result = await shell.run(`git ${args}`);
+      expect(result.exitCode, result.stderr).toBe(0);
+    };
+    const first = `${cwd}/00-first`;
+    const dir = `${cwd}/sub`;
+    await run('init');
+    fs.writeFileSync(first, encoder.encode('base'));
+    await run('add 00-first');
+    await run('commit -m base');
+    await run('checkout -b feature');
+    fs.writeFileSync(first, encoder.encode('feature'));
+    fs.mkdirSync(dir, {});
+    fs.writeFileSync(`${dir}/.rifty-install-stamp.json`, encoder.encode('foreign'));
+    await run('add 00-first sub');
+    await run('commit -m feature');
+    await run('checkout main');
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(`${cwd}/node_modules`, { recursive: true, force: true });
+    fs.symlinkSync(`${cwd}/node_modules`, dir);
+    const index = fs.readFileBytesSync(`${cwd}/.git/index`).slice();
+    const head = fs.readFileBytesSync(`${cwd}/.git/refs/heads/main`).slice();
+    const result = await shell.run(`git ${command}`);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain('node_modules/.rifty-install-stamp.json');
+    expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('base'));
+    expect(fs.readFileBytesSync(`${cwd}/.git/index`)).toEqual(index);
+    expect(fs.readFileBytesSync(`${cwd}/.git/refs/heads/main`)).toEqual(head);
+  },
+);
+
+it('git mv through a private alias publishes project facts', async () => {
+  const h = harness();
+  const { shell, fs, cwd } = gitTerminal(h);
+  fs.writeFileSync(`${cwd}/package.json`, encoder.encode('{}'));
+  fs.mkdirSync(`${cwd}/node_modules`, { recursive: true });
+  h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+  h.vfs.publishSnapshot();
+  for (const command of ['git init', 'git add package.json', 'git commit -m base']) {
+    const result = await shell.run(command);
+    expect(result.exitCode, result.stderr).toBe(0);
+  }
+  fs.symlinkSync(cwd, '/tmp/alias');
+  const run = async (command: string) => {
+    const before = h.emitted.length;
+    const result = await shell.run(command);
+    expect(result.exitCode, result.stderr).toBe(0);
+    return JSON.stringify(h.emitted.slice(before));
+  };
+  await run('cd /tmp/alias');
+  expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('stamp'));
+  expect(await run('git mv package.json moved.json')).toContain(`${ROOT}/moved.json`);
+  expect(fs.existsSync(`${cwd}/package.json`)).toBe(false);
+  expect(h.installStampClaims.read(ROOT)).not.toEqual(encoder.encode('stamp'));
+});
+
 it.each(['/tmp', '/home/rifty'])(
   'checks private stamp aliases in %s before the first file',
   async (mount) => {

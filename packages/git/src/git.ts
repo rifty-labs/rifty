@@ -631,7 +631,7 @@ export function makeGit(opts: MakeGitOptions): Git {
     ]);
     // Read the replacements before discarding staged descendants or their index entries.
     const blobs = new Map<string, Uint8Array>();
-    if (remove.length || plan?.directories.length) {
+    if (remove.length || blockers.size || plan?.directories.length) {
       for (const { oid } of matched)
         if (!blobs.has(oid)) blobs.set(oid, (await git.readBlob({ fs, dir, oid })).blob);
     }

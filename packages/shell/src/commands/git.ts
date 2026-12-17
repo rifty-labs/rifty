@@ -2679,7 +2679,7 @@ function describeRepoMutation(args: string[]): RepoMutationDescriptor | null {
   if (sub === 'reset') {
     if (args.slice(1).includes('')) return null;
     const flags = args.slice(1, args.includes('--') ? args.indexOf('--') : undefined);
-    const mode = flags.findLast((t) => t === '--hard' || t === '--soft' || t === '--mixed');
+    const mode = flags.filter((t) => t === '--hard' || t === '--soft' || t === '--mixed').at(-1);
     return mode === '--hard' ? { kind: 'worktree' } : { kind: 'metadata', path: 'git' };
   }
   if (sub === 'rm') {
@@ -2851,7 +2851,7 @@ async function gitMutationPlan(
   if (descriptor.kind === 'metadata') {
     intents = [
       descriptor.path === 'config'
-        ? { kind: 'write', path: normalizePath(joinPath(root, '.git/config')) }
+        ? { kind: 'write', path: joinPath(physicalRoot, '.git/config') }
         : metadata,
     ];
   } else if (descriptor.kind === 'worktree') {
@@ -2874,8 +2874,8 @@ async function gitMutationPlan(
       return { intents: [], verifyRepoRoot: true, expectedRepoRoot: root };
     }
     const [source, target] = operands;
-    const sourcePath = mappedRepoPath(root, source);
-    const requestedTarget = mappedRepoPath(root, target);
+    const sourcePath = mappedRepoPath(physicalRoot, source);
+    const requestedTarget = mappedRepoPath(physicalRoot, target);
     const targetIsDirectory = await vfs
       .readdir(requestedTarget)
       .then(() => true)
