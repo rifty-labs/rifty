@@ -92,6 +92,7 @@ const BUNDLERS = {
     const require = createRequire(resolve(repoRoot, 'apps/playground/package.json'));
     const vite = resolve(dirname(require.resolve('vite/package.json')), 'dist/node/index.js');
     const { build } = await import(pathToFileURL(vite).href);
+    const { NODE_ENV } = process.env;
     const result = await build({
       root,
       configFile: false,
@@ -107,6 +108,10 @@ const BUNDLERS = {
           output: { entryFileNames: '[name].js', chunkFileNames: '[name]-[hash].js' },
         },
       },
+    }).finally(() => {
+      // Vite leaves `production` behind; the journey's `npm install` would then skip devDependencies.
+      if (NODE_ENV === undefined) Reflect.deleteProperty(process.env, 'NODE_ENV');
+      else process.env.NODE_ENV = NODE_ENV;
     });
     const chunks = result.output.filter((output) => output.type === 'chunk');
     return {
