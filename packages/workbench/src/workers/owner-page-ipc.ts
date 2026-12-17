@@ -6,6 +6,7 @@ export const OWNER_BOOTSTRAP = 'rifty.workbench-owner/v1';
 // project opens. Guest objects cross a Worker boundary before reaching it.
 let post: ((frame: IpcFrame) => void) | undefined;
 
+/** Bind before installNodeRuntime wraps MessagePort for guest transfers and marks. */
 export function bindOwnerPagePort(port: MessagePort): void {
   post = port.postMessage.bind(port);
 }
