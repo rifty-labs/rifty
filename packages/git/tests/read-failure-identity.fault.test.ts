@@ -762,3 +762,32 @@ it('absence stays trustworthy: EISDIR ref-directory probes stay semantic absence
   const rejected = await rejectedValue(g.resolveRef('feat'));
   expect((rejected as { code?: unknown } | undefined)?.code).toBe('NotFoundError');
 });
+
+it.each(['.gitignore', '.git/info/exclude'])(
+  '[fault: quota-perm-fail] status preserves the exact read failure for %s',
+  async (path) => {
+    const { vfs, fs, g } = await seededRepo();
+    await vfs.mkdir('/r/.git/info', { recursive: true });
+    await vfs.writeFile(`/r/${path}`, '*.log\n');
+    await vfs.writeFile('/r/a.log', 'x');
+    await vfs.writeFile('/r/b.log', 'y');
+    const failure = new VfsError('EACCES', `/r/${path}`, 'unreadable rules');
+    failReadsOf(fs, failure);
+    await expect(g.status()).rejects.toBe(failure);
+    vi.restoreAllMocks();
+    expect((await g.status()).some((e) => e.filepath.endsWith('.log'))).toBe(false);
+  },
+);
+
+it('[fault: quota-perm-fail] a failed directory probe stays loud even on an ignored path', async () => {
+  const { vfs, fs, g } = await seededRepo();
+  await vfs.writeFile('/r/.gitignore', 'hidden\n');
+  await vfs.writeFile('/r/hidden', 'x');
+  const failure = new VfsError('EIO', '/r/hidden', 'failed type probe');
+  const lstat = fs.promises.lstat.bind(fs.promises);
+  vi.spyOn(fs.promises, 'lstat').mockImplementation(async (path) => {
+    if (path === failure.path) throw failure;
+    return lstat(path);
+  });
+  await expect(g.status()).rejects.toBe(failure);
+});

@@ -31,7 +31,7 @@ import { worktreeLinksAsLeaves } from './fs-adapter.ts';
 import { riftyGitHttp } from './http-plugin.ts';
 import { lineDiff } from './line-diff.ts';
 import { firstUnmatched, pathspecMatch } from './pathspec.ts';
-import { isGitStatusMatrixCode, statusSkips } from './status.ts';
+import { isGitStatusMatrixCode, statusMatrix, statusSkips } from './status.ts';
 import type {
   CheckoutInput,
   CheckoutResult,
@@ -691,7 +691,7 @@ export function makeGit(opts: MakeGitOptions): Git {
       await git.remove({ fs, dir, filepath });
     },
     async status() {
-      const matrix = await git.statusMatrix({ fs, dir, refresh: false });
+      const matrix = await statusMatrix(carrier.fs, dir);
       return matrix.map(([filepath, head, workdir, stage]): StatusEntry => {
         const rawStatusMatrixCode = `${head}${workdir}${stage}`;
         return isGitStatusMatrixCode(rawStatusMatrixCode)

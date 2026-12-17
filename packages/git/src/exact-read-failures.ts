@@ -78,31 +78,25 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
   const assertNoLatchedFailure = (): void => {
     if (current !== null && current.failure !== NO_FAILURE) throw current.failure;
   };
+  // status uses lstat inside readdir, whose rejection is swallowed even for an ignored entry.
+  const checkedRead = async <T>(read: () => Promise<T>): Promise<T> => {
+    const issuer = current;
+    try {
+      return await read();
+    } catch (error) {
+      capture(issuer, error);
+      throw error;
+    }
+  };
   const inner = base.promises;
   const fs: GitFs = {
     promises: {
       // Verb-by-verb delegation (never a spread): prototype-carried and
       // receiver-bound GitFs implementations stay valid.
-      async readFile(p, opts) {
-        const issuer = current;
-        try {
-          return await inner.readFile(p, opts);
-        } catch (error) {
-          // isomorphic-git probes `readFile()` with NO path at fs-capability
-          // detection (per facade call); that rejection is the designed probe.
-          if (p !== undefined) capture(issuer, error);
-          throw error;
-        }
-      },
-      async readdir(p) {
-        const issuer = current;
-        try {
-          return await inner.readdir(p);
-        } catch (error) {
-          capture(issuer, error);
-          throw error;
-        }
-      },
+      // isomorphic-git probes readFile() with NO path at fs-capability detection.
+      readFile: async (p, opts) =>
+        p === undefined ? inner.readFile(p, opts) : checkedRead(() => inner.readFile(p, opts)),
+      readdir: (p) => checkedRead(() => inner.readdir(p)),
       // Write verbs fail-stop on a latched READ failure only; write-direction
       // swallows inside isomorphic-git and facade catch-alls are a separate
       // axis. TODO(backlog: shell/isogit-write-failure-swallows)
@@ -123,7 +117,7 @@ export function carryExactReadFailures(base: GitFs): ExactReadFailureCarrier {
         await inner.rmdir(p);
       },
       stat: (p) => inner.stat(p),
-      lstat: (p) => inner.lstat(p),
+      lstat: (p) => checkedRead(() => inner.lstat(p)),
       readlink: (p) => inner.readlink(p),
       symlink: (target, p) => inner.symlink(target, p),
       chmod: (p, mode) => inner.chmod(p, mode),
