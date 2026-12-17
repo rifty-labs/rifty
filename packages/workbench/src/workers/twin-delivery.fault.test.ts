@@ -38,10 +38,11 @@ const version = '4.70.1';
 const origin = 'https://registry.test';
 const base = 'https://proxy.test/npm';
 const request = { name, version };
-const root = '/projects/app/guest/twins';
+const root = '/projects/app';
 const tarball = `${origin}/@rollup/wasm-node/-/wasm-node-4.70.1.tgz`;
 function registry(urlInMetadata = tarball) {
   const fs = new MemoryFsSync();
+  fs.mkdirSync(root, { recursive: true });
   const hits: string[] = [];
   let corrupt = false;
   let offline = false;
@@ -70,7 +71,7 @@ function registry(urlInMetadata = tarball) {
   const open = (flush = async (_dir: string) => {}, route = base) =>
     createTwinDelivery({
       fs,
-      cacheRoot: root,
+      cachePrefix: `${root}/.twin+`,
       flush: async (dir) => {
         await flush(dir);
         return true;
@@ -110,10 +111,10 @@ it('refuses invalid RPC input and corrupt tarballs before publication', async ()
   await expect(ensure({ name, version: '../../4.70.1' })).rejects.toThrow();
   await expect(ensure({ name: 'other', version })).rejects.toThrow();
   expect(hits).toEqual([]);
-  expect(fs.existsSync('/projects')).toBe(false);
+  expect(fs.readdirSync(root)).toEqual([]);
   breakIntegrity();
   await expect(ensure(request)).rejects.toThrow(/EINTEGRITY/);
-  // Cache setup precedes download. An invalid archive leaves the scoped root empty.
+  // Only the empty version directory may survive an invalid archive.
   const entries = fs.readdirSync(root);
   expect(entries).toHaveLength(1);
   expect(fs.readdirSync(`${root}/${entries[0]?.name}`)).toEqual([]);
@@ -127,8 +128,8 @@ it('refuses other origins before fetching a tarball', async () => {
 it('requires a successful flush before releasing the root, even after a failed attempt', async () => {
   const { open, hits, disconnect } = registry();
   let blocked = true;
-  const ensure = open(async (dir) => {
-    if (blocked && dirname(dir) !== root) throw Error('quota');
+  const ensure = open(async () => {
+    if (blocked) throw Error('quota');
   });
   await expect(ensure(request)).rejects.toThrow(/quota/);
   await expect(ensure(request)).rejects.toThrow(/quota/);
@@ -189,10 +190,21 @@ function project(fs: FsSync, fetcher = registry().fetcher) {
 it('reacquires a removed scratch cache on reuse of the project key', async () => {
   const { fetcher, hits } = registry();
   const { open, load, authority } = project(new MemoryFsSync(), fetcher);
+  authority.mkdirSync('/projects/app/tree', { recursive: true });
   const first = open();
   const path = await load();
+  expect(dirname(dirname(path))).toBe(root);
+  const guest = new ProjectTerminalFsSync(
+    authority,
+    createGuestLayout('/home/project', '/projects/app/tree'),
+  );
+  expect(guest.readdirSync('/home/project/..').map((e) => e.name)).not.toContain(
+    dirname(path).split('/').at(-1),
+  );
   await first();
   authority.rmSync('/projects/app', { recursive: true });
+  expect(authority.existsSync(path)).toBe(false);
+  authority.mkdirSync('/projects/app/tree', { recursive: true });
   const second = open();
   expect(await load()).toBe(path);
   expect(authority.existsSync(path)).toBe(true);
@@ -250,6 +262,7 @@ it('heals failed OPFS publication and ignores unrelated ledger entries, even pas
       },
       rm: async () => {},
     });
+    fs.mkdirSync('/projects/app/tree', { recursive: true });
     const { open, load, authority } = project(fs);
     const close = open();
     for (let i = 0; i < 25; i++) authority.writeFileSync(`/other${i}`, new Uint8Array([1]));
@@ -278,11 +291,11 @@ it('joins publication before permitting project removal', async () => {
   const { fetcher, fs } = registry();
   const session = createTwinDelivery({
     fs,
-    cacheRoot: root,
+    cachePrefix: `${root}/.twin+`,
     registry: twinRegistry(origin, base, fetcher),
     registryKey: base,
     async flush(dir) {
-      if (dirname(dir) === root) return true;
+      if (!fs.existsSync(`${dir}/.rifty-twin-ready.json`)) return true;
       started();
       await disk;
       return true;
@@ -366,91 +379,15 @@ function nativeReplica(fault: (step: string) => void, batches: string[][] = []) 
   return directory as unknown as FileSystemDirectoryHandle;
 }
 
-it('refuses to download when the shared cache root cannot persist', async () => {
-  const directory = nativeReplica((step) => {
-    if (step === 'segment.write') throw new DOMException('full', 'QuotaExceededError');
-  });
-  const { fetcher, hits } = registry();
-  try {
-    const { fsSync } = await installOpfsFs(directory, { layout: 'replica' });
-    const { open, load } = project(fsSync, fetcher);
-    const close = open();
-    await expect(load()).rejects.toThrow(/^twin cache root persistence failed$/);
-    expect(hits).toEqual([]);
-    await close();
-    fsSync.closeAll();
-  } finally {
-    resetSyncMirror();
-    vi.unstubAllGlobals();
-  }
-});
-
-it.each(['retry', 'reopen'])(
-  'checks root durability before a %s after quota failure',
-  async (mode) => {
-    let full = false;
-    const batches: string[][] = [];
-    const directory = nativeReplica((step) => {
-      if (full && step === 'segment.write') throw new DOMException('full', 'QuotaExceededError');
-    }, batches);
-    const { fetcher, hits } = registry();
-    try {
-      const { fsSync, vfs } = await installOpfsFs(directory, { layout: 'replica' });
-      const db = '/projects/app/tree/data.db';
-      const modules = '/projects/app/tree/node_modules';
-      fsSync.mkdirSync(modules, { recursive: true });
-      fsSync.writeFileSync(db, new Uint8Array([123]));
-      expect((await fsSync.flush()).total).toBe(0);
-      batches.length = 0;
-      const { open, load } = project(fsSync, async (url, init) => {
-        const scope = batches[0]?.at(-1);
-        if (!scope) throw Error('no cache creation attempted');
-        expect(await vfs.exists(scope)).toBe(true);
-        return fetcher(url, init);
-      });
-      let close = open();
-      const first = { name: 'lightningcss-wasm', version: '1.33.0' };
-      full = true;
-      await expect(load(first)).rejects.toThrow(/^twin cache root persistence failed$/);
-      if (mode === 'reopen') {
-        await close();
-        close = open();
-      }
-      await expect(load(first)).rejects.toThrow(/^twin cache root persistence failed$/);
-      expect(hits).toEqual([]);
-      expect(await vfs.readFile(db)).toEqual(new Uint8Array([123]));
-      await fsSync.syncFile(db);
-      expect(fsSync.isPersistenceClean(modules)).toBe(true);
-      full = false;
-      const path = await load();
-      const scope = dirname(dirname(path));
-      expect(batches).toHaveLength(4);
-      for (const batch of batches.slice(0, 3)) {
-        expect(batch).toContain(scope);
-        expect(batch.filter((p) => ![dirname(root), root, scope].includes(p))).toEqual([]);
-      }
-      expect(await vfs.exists(path)).toBe(true);
-      expect(hits).toHaveLength(2);
-      expect((await fsSync.flush()).total).toBe(0);
-      await close();
-      fsSync.closeAll();
-    } finally {
-      resetSyncMirror();
-      vi.unstubAllGlobals();
-    }
-  },
-);
-
-it('recreates missing native parents on per-file OPFS after quota clears', async () => {
-  const dirs = new Set(['/projects', '/projects/app', '/projects/app/tree']);
-  let full = true;
+function perFileOpfs(full: () => boolean) {
+  const dirs = new Set<string>();
   class Directory {
     constructor(readonly path: string) {}
     async getDirectoryHandle(name: string, options: { create: boolean }) {
       const child = `${this.path}/${name}`;
       if (!dirs.has(child)) {
         if (!options.create) throw new DOMException('missing', 'NotFoundError');
-        if (full) throw new DOMException('full', 'QuotaExceededError');
+        if (full()) throw new DOMException('full', 'QuotaExceededError');
         dirs.add(child);
       }
       return new Directory(child);
@@ -466,40 +403,88 @@ it('recreates missing native parents on per-file OPFS after quota clears', async
       createWritable() {}
     },
   );
+  return new OpfsFsSync(new Directory('') as unknown as FileSystemDirectoryHandle, {
+    readFile: async () => {
+      throw Error('unexpected disk read');
+    },
+    writeFile: async (path) => {
+      if (!dirs.has(dirname(path))) throw new DOMException('missing', 'NotFoundError');
+    },
+    rm: async () => {},
+  });
+}
+
+it.each(
+  ['replica', 'per-file'].flatMap((layout) =>
+    ['retry', 'reopen'].map((mode) => ({ layout, mode })),
+  ),
+)('keeps guest writes clean across $layout quota failure and $mode', async ({ layout, mode }) => {
+  let full = false;
+  const batches: string[][] = [];
+  const { fetcher, hits } = registry();
   try {
-    const fs = new OpfsFsSync(new Directory('') as unknown as FileSystemDirectoryHandle, {
-      readFile: async () => {
-        throw Error('unexpected disk read');
-      },
-      writeFile: async (path) => {
-        if (!dirs.has(dirname(path))) throw new DOMException('missing', 'NotFoundError');
-      },
-      rm: async () => {},
+    const replica =
+      layout === 'replica'
+        ? await installOpfsFs(
+            nativeReplica((step) => {
+              if (full && step === 'segment.write')
+                throw new DOMException('full', 'QuotaExceededError');
+            }, batches),
+            { layout: 'replica' },
+          )
+        : undefined;
+    const fs = replica?.fsSync ?? perFileOpfs(() => full);
+    const tree = '/projects/app/tree';
+    fs.mkdirSync(`${tree}/node_modules`, { recursive: true });
+    fs.writeFileSync(`${tree}/data.db`, new Uint8Array([123]));
+    expect((await fs.flush()).total).toBe(0);
+    batches.length = 0;
+    const { open, load } = project(fs, async (url, init) => {
+      if (replica) expect(await replica.vfs.exists(batches[0]?.[0] ?? '')).toBe(true);
+      return fetcher(url, init);
     });
-    fs.mkdirSync('/projects/app/tree', { recursive: true });
-    expect((await fs.flush()).total).toBe(0);
-    const { fetcher, hits } = registry();
-    const { open, load } = project(fs, fetcher);
-    const close = open();
-    await expect(load()).rejects.toThrow(/^twin cache root persistence failed$/);
+    let close = open();
+    full = true;
+    await expect(load()).rejects.toThrow(/twin cache .*persistence failed/);
+    if (mode === 'reopen') {
+      await close();
+      close = open();
+    }
+    await expect(load()).rejects.toThrow(/twin cache .*persistence failed/);
     expect(hits).toEqual([]);
-    await close();
+    await fs.syncFile(`${tree}/data.db`);
+    expect(fs.isPersistenceClean(`${tree}/node_modules`)).toBe(true);
+    expect(fs.existsSync(`${root}/guest`)).toBe(false);
+    const setup = batches.splice(0);
     full = false;
-    const finish = open();
+    const guest = new ProjectTerminalFsSync(fs, createGuestLayout('/home/project', tree));
+    guest.writeFileSync('/tmp/guest-data', new Uint8Array([42]));
+    await fs.flush();
+    batches.length = 0;
     const path = await load();
-    expect(dirs.has(path)).toBe(true);
+    await guest.syncFile('/tmp/guest-data');
+    expect(guest.readFileBytesSync('/tmp/guest-data')).toEqual(new Uint8Array([42]));
     expect((await fs.flush()).total).toBe(0);
-    await finish();
+    expect(hits).toHaveLength(2);
+    if (replica) {
+      expectVersionPaths(setup, dirname(path));
+      expectVersionPaths(batches, dirname(path));
+      expect(await replica.vfs.exists(path)).toBe(true);
+    }
+    await close();
     fs.closeAll();
   } finally {
+    resetSyncMirror();
     vi.unstubAllGlobals();
   }
 });
 
 function expectVersionPaths(batches: string[][], versionDir: string) {
-  expect(batches.length).toBeGreaterThan(0);
+  expect(batches[0]).toContain(versionDir);
   for (const paths of batches) {
-    expect(paths).toContain(versionDir);
+    // Setup and cleanup replace the directory. Publication commits the receipt inside it.
+    if (!paths.includes(versionDir))
+      expect(paths).toContain(`${versionDir}/.rifty-twin-ready.json`);
     expect(
       paths.filter((path) => path !== versionDir && !path.startsWith(`${versionDir}/`)),
     ).toEqual([]);
@@ -536,6 +521,7 @@ it.each(
     );
     const { fetcher, disconnect } = registry();
     let second = false;
+    let injected = false;
     try {
       const { fsSync, vfs } = await installOpfsFs(directory, { layout: 'replica' });
       const tree = '/projects/app/tree';
@@ -548,7 +534,14 @@ it.each(
       batches.length = 0;
       const { open, load } = project(fsSync, async (url, init) => {
         if (!second) return fetcher(url, init);
-        if (url.endsWith('.tgz')) return new Response(data);
+        if (url.endsWith('.tgz')) {
+          if (!injected) {
+            if (stage === 'cleanup') pending.push('segment.write');
+            pending.push(step);
+            injected = true;
+          }
+          return new Response(data);
+        }
         const dist = {
           tarball: tarball.replace(version, other.version),
           integrity: await computeIntegrity(data),
@@ -558,12 +551,9 @@ it.each(
       const close = open();
       const first = await load();
       await close();
-      const scope = dirname(dirname(first));
-      expect.soft(batches.shift()).toEqual([dirname(root), root, scope]);
+      expect(dirname(dirname(first))).toBe(root);
       expectVersionPaths(batches, dirname(first));
       let finish = open();
-      if (stage === 'cleanup') pending.push('segment.write');
-      pending.push(step);
       second = true;
       await expect(load(other)).rejects.toThrow(/^twin cache persistence failed$/);
       expect(pending).toEqual([]);
@@ -573,12 +563,12 @@ it.each(
       const report = await fsSync.flush();
       if (stage === 'publication') expect(report.total).toBe(0);
       // A fault before native write has no segment header. Check the full ledger too.
-      const failedDir = `${scope}/@rollup+wasm-node@${other.version}`;
+      const failedDir = dirname(first).replace(version, other.version);
       expect(
         report.anyFailure?.((path) => path !== failedDir && !path.startsWith(`${failedDir}/`)),
       ).toBe(false);
       if (stage === 'cleanup' && step === 'head.write') {
-        // Recheck the shared root while the other version still has a dirty subtree.
+        expect(report.total).toBeGreaterThan(0);
         await finish();
         finish = open();
       }

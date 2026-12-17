@@ -1,5 +1,5 @@
 import { BROWSER_TWINS } from '@riftydev/shadow-registry/twins';
-import { type FsSync, dirname } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
 import type { RegistryClient } from './registry.ts';
 import { matchesRange } from './semver.ts';
 import { computeIntegrity } from './tarball-cache.ts';
@@ -10,8 +10,8 @@ type TwinCatalogueEntry = (typeof BROWSER_TWINS)[number];
 
 interface Delivery {
   readonly fs: FsSync;
-  readonly cacheRoot: string;
-  readonly flush: (dir: string, scope: 'entry' | 'tree') => Promise<boolean>;
+  readonly cachePrefix: string;
+  readonly flush: (dir: string) => Promise<boolean>;
   readonly registry: RegistryClient;
   readonly registryKey: string;
 }
@@ -107,13 +107,6 @@ async function fetchPackage(
   return { ...tree, record: await receipt(tree.files, integrity) };
 }
 
-// A recursive mkdir also charges existing ancestors to a failed OPFS batch.
-function makeMissingDirs(fs: FsSync, path: string) {
-  const missing: string[] = [];
-  for (let dir = path; dir !== '/' && !fs.existsSync(dir); dir = dirname(dir)) missing.push(dir);
-  for (const dir of missing.reverse()) fs.mkdirSync(dir, {});
-}
-
 // Keep an empty directory after cleanup so even a failed deletion is replayed
 // as a whole-subtree replacement on the next attempt.
 function resetVersion(fs: FsSync, dir: string) {
@@ -127,34 +120,10 @@ export interface TwinDelivery {
 }
 
 export function createTwinDelivery(options: Delivery): TwinDelivery {
-  const { fs, flush, cacheRoot } = options;
+  const { fs, flush, cachePrefix } = options;
   const session = new AbortController();
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
-  let cache: Promise<string> | undefined;
-  async function prepareCache() {
-    const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
-    session.signal.throwIfAborted();
-    const path = `${cacheRoot}/${scope.replaceAll('/', '_')}`;
-    // Failed mkdirs remain visible in the sync mirror. Only replay failed,
-    // empty entries, never a healthy root with a dirty version underneath.
-    if (fs.existsSync(path)) {
-      const failed: string[] = [];
-      for (const dir of [path, cacheRoot, dirname(cacheRoot)]) {
-        if (await flush(dir, 'entry')) break;
-        failed.push(dir);
-      }
-      session.signal.throwIfAborted();
-      if (!failed.length) return path;
-      for (const dir of failed) {
-        if (fs.readdirSync(dir).length) break;
-        fs.rmSync(dir, {});
-      }
-    }
-    makeMissingDirs(fs, path);
-    if (!(await flush(path, 'entry'))) throw Error('twin cache root persistence failed');
-    return path;
-  }
   async function download(rule: TwinCatalogueEntry, version: string) {
     session.signal.throwIfAborted();
     const request = new AbortController();
@@ -169,25 +138,29 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     }
   }
   async function provide(rule: TwinCatalogueEntry, version: string) {
-    cache ??= prepareCache().catch((error) => {
-      cache = undefined;
-      throw error;
-    });
-    const dir = `${await cache}/${rule.twin.packageName.replace('/', '+')}@${version}`;
+    const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
+    const dir = `${cachePrefix}${scope.replaceAll('/', '_')}+${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (!(await verified(fs, dir, rule, version)) || !(await flush(dir, 'tree'))) {
-      const { files, modes, record } = await download(rule, version);
+    if (!(await verified(fs, dir, rule, version)) || !(await flush(dir))) {
       session.signal.throwIfAborted();
       resetVersion(fs, dir);
+      if (!(await flush(dir))) throw Error('twin cache persistence failed');
+      const { files, modes, record } = await download(rule, version);
+      session.signal.throwIfAborted();
+      // Recursive mkdir would charge shared ancestors to a failed OPFS batch.
+      fs.mkdirSync(root, {});
       for (const [path, bytes] of Object.entries(files)) {
-        const file = `${root}/${path}`;
-        makeMissingDirs(fs, dirname(file));
-        fs.writeFileSync(file, bytes, modes[path]);
+        let parent = root;
+        for (const part of path.split('/').slice(0, -1)) {
+          parent += `/${part}`;
+          if (!fs.existsSync(parent)) fs.mkdirSync(parent, {});
+        }
+        fs.writeFileSync(`${root}/${path}`, bytes, modes[path]);
       }
       fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
-      if (!(await flush(dir, 'tree'))) {
+      if (!(await flush(dir))) {
         resetVersion(fs, dir);
-        await flush(dir, 'tree');
+        await flush(dir);
         throw Error('twin cache persistence failed');
       }
     }

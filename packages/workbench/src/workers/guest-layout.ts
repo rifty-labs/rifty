@@ -7,6 +7,7 @@ import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
  * next mount segment; every other guest path is absent.
  */
 export const DEFAULT_PUBLIC_PROJECT_ROOT = '/home/project';
+export const TWIN_PREFIX = '.twin+';
 export const GUEST_TMP = '/tmp';
 export const GUEST_HOME = '/home/rifty';
 

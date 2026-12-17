@@ -589,7 +589,7 @@ describe('owner sync runtime child relay views', () => {
 
 it('denies direct child RPC writes to the owner twin cache and its commit record', async () => {
   const { owner, dispatcher } = await harness({ projectPublication: true });
-  const dir = '/guest/twins/store';
+  const dir = '/.twin+scope+@rollup+wasm-node@4.63.1';
   owner.mkdirSync(dir, { recursive: true });
   const file = `${dir}/.rifty-twin-ready.json`;
   owner.writeFileSync(file, enc.encode('verified'));
@@ -603,7 +603,7 @@ it('denies direct child RPC writes to the owner twin cache and its commit record
 
 it('protects the twin cache when a child targets the memory store root', async () => {
   const { owner, dispatcher } = await harness({ projectPublication: true });
-  const cache = '/guest/twins/store';
+  const cache = '/.twin+scope+@rollup+wasm-node@4.63.1';
   owner.mkdirSync(cache, { recursive: true });
   const reply = await roundTrip(dispatcher, FS_METHODS.rm, {
     path: '/',

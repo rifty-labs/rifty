@@ -5,14 +5,17 @@ import {
   VfsError,
   type VfsMutationGuard,
   type VfsMutationIntent,
+  dirname,
   normalizePath,
 } from '@riftydev/vfs';
 import { reportHasFailure } from '../glue/install-stamp.ts';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import type { NormalizedWorkbenchPackageAcquisition } from '../workbench/internal/workbench-package-acquisition.ts';
-import { contains, guestPrivateRoot } from './guest-layout.ts';
+import { TWIN_PREFIX, contains, guestPrivateRoot } from './guest-layout.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
+
+const twinPrefix = (root: string) => normalizePath(`${dirname(root)}/${TWIN_PREFIX}`);
 
 /**
  * The project-publication intent for one child intent, or `null` when it writes
@@ -20,10 +23,10 @@ import type { WorkbenchProjectVfs } from './workbench-project-vfs.ts';
  * owner authority, never published as project files).
  */
 function projectIntent(privateRoot: string, intent: VfsMutationIntent): VfsMutationIntent | null {
-  const cache = normalizePath(`${privateRoot}/twins`);
+  const cache = twinPrefix(privateRoot);
   const check = (raw: string, destructive: boolean) => {
     const path = normalizePath(raw);
-    if (contains(cache, path) || (destructive && contains(path, cache)))
+    if (path.startsWith(cache) || (destructive && contains(path, cache)))
       throw new VfsError('EROFS', '/.rifty/twins');
   };
   if ('path' in intent) {
@@ -101,15 +104,10 @@ export function installProjectTwins(
     delivery ??= loadTwinDelivery().then(({ createTwinDelivery }) =>
       createTwinDelivery({
         fs: authority,
-        cacheRoot: `${guestPrivateRoot(projectRoot)}/twins`,
-        flush: async (dir, scope) => {
+        cachePrefix: twinPrefix(projectRoot),
+        flush: async (dir) => {
           const report = await authority.flush();
-          return (
-            !report ||
-            !reportHasFailure(report, (path) =>
-              scope === 'entry' ? path === dir : contains(dir, path),
-            )
-          );
+          return !report || !reportHasFailure(report, (path) => contains(dir, path));
         },
         registry: twinRegistry(registryOrigin, registryUrl, fetcher),
         registryKey: JSON.stringify([registryOrigin, registryUrl]),

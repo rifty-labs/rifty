@@ -19,14 +19,12 @@ hit requests a root. Nested Workers relay both calls.
 The owner validates the rule and registry scope, verifies SHA-512 against
 the exact twin's metadata, extracts into private storage and records file
 digests last. Gate the mount on this version's subtree in the full
-persistence ledger. Before downloading, prepare the registry cache root
-once per project session. Retry failed setup by recreating only empty
-directories with failed entries in the ledger. A sibling version's failed
-writes do not invalidate the root. Create missing directories individually. A
-recursive mkdir would charge existing parents to a failed replica batch.
-Publication and cleanup touch only the version directory and its contents.
-Delete plus recreate in one replica batch clears stale descendants even
-on retry after failed cleanup. On reopen verify every file against the record.
+persistence ledger. Each version owns one flat `.twin+` directory beside
+`tree`, keyed by registry, name and version. Project open gates on container
+durability. Save and reset carry the directories with the project. Before
+download, persist the empty version directory. Delete plus recreate on
+retry clears failed subtrees. Non-recursive mkdir keeps every mutation
+inside the version, including quota recovery. On reopen verify every file against the record.
 
 Mechanism sweep (fault classes, Class-kill) — npm-client installer-walk
 shares pending tarballs and installer-sources shares metadata for one install.
