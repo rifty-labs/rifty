@@ -11,7 +11,7 @@ type TwinCatalogueEntry = (typeof BROWSER_TWINS)[number];
 interface Delivery {
   readonly fs: FsSync;
   readonly cacheRoot: string;
-  readonly flush: (dir: string) => Promise<boolean>;
+  readonly flush: (dir: string, scope: 'entry' | 'tree') => Promise<boolean>;
   readonly registry: RegistryClient;
   readonly registryKey: string;
 }
@@ -112,7 +112,6 @@ function makeMissingDirs(fs: FsSync, path: string) {
   const missing: string[] = [];
   for (let dir = path; dir !== '/' && !fs.existsSync(dir); dir = dirname(dir)) missing.push(dir);
   for (const dir of missing.reverse()) fs.mkdirSync(dir, {});
-  return missing.length > 0;
 }
 
 // Keep an empty directory after cleanup so even a failed deletion is replayed
@@ -137,8 +136,23 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
     session.signal.throwIfAborted();
     const path = `${cacheRoot}/${scope.replaceAll('/', '_')}`;
-    if (makeMissingDirs(fs, path) && !(await flush(path)))
-      throw Error('twin cache root persistence failed');
+    // Failed mkdirs remain visible in the sync mirror. Only replay failed,
+    // empty entries, never a healthy root with a dirty version underneath.
+    if (fs.existsSync(path)) {
+      const failed: string[] = [];
+      for (const dir of [path, cacheRoot, dirname(cacheRoot)]) {
+        if (await flush(dir, 'entry')) break;
+        failed.push(dir);
+      }
+      session.signal.throwIfAborted();
+      if (!failed.length) return path;
+      for (const dir of failed) {
+        if (fs.readdirSync(dir).length) break;
+        fs.rmSync(dir, {});
+      }
+    }
+    makeMissingDirs(fs, path);
+    if (!(await flush(path, 'entry'))) throw Error('twin cache root persistence failed');
     return path;
   }
   async function download(rule: TwinCatalogueEntry, version: string) {
@@ -155,10 +169,13 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     }
   }
   async function provide(rule: TwinCatalogueEntry, version: string) {
-    cache ??= prepareCache();
+    cache ??= prepareCache().catch((error) => {
+      cache = undefined;
+      throw error;
+    });
     const dir = `${await cache}/${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (!(await verified(fs, dir, rule, version)) || !(await flush(dir))) {
+    if (!(await verified(fs, dir, rule, version)) || !(await flush(dir, 'tree'))) {
       const { files, modes, record } = await download(rule, version);
       session.signal.throwIfAborted();
       resetVersion(fs, dir);
@@ -168,9 +185,9 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
         fs.writeFileSync(file, bytes, modes[path]);
       }
       fs.writeFileSync(`${dir}/${marker}`, encode.encode(record));
-      if (!(await flush(dir))) {
+      if (!(await flush(dir, 'tree'))) {
         resetVersion(fs, dir);
-        await flush(dir);
+        await flush(dir, 'tree');
         throw Error('twin cache persistence failed');
       }
     }

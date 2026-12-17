@@ -102,9 +102,14 @@ export function installProjectTwins(
       createTwinDelivery({
         fs: authority,
         cacheRoot: `${guestPrivateRoot(projectRoot)}/twins`,
-        flush: async (dir) => {
+        flush: async (dir, scope) => {
           const report = await authority.flush();
-          return !report || !reportHasFailure(report, (path) => contains(dir, path));
+          return (
+            !report ||
+            !reportHasFailure(report, (path) =>
+              scope === 'entry' ? path === dir : contains(dir, path),
+            )
+          );
         },
         registry: twinRegistry(registryOrigin, registryUrl, fetcher),
         registryKey: JSON.stringify([registryOrigin, registryUrl]),

@@ -385,6 +385,117 @@ it('refuses to download when the shared cache root cannot persist', async () => 
   }
 });
 
+it.each(['retry', 'reopen'])(
+  'checks root durability before a %s after quota failure',
+  async (mode) => {
+    let full = false;
+    const batches: string[][] = [];
+    const directory = nativeReplica((step) => {
+      if (full && step === 'segment.write') throw new DOMException('full', 'QuotaExceededError');
+    }, batches);
+    const { fetcher, hits } = registry();
+    try {
+      const { fsSync, vfs } = await installOpfsFs(directory, { layout: 'replica' });
+      const db = '/projects/app/tree/data.db';
+      const modules = '/projects/app/tree/node_modules';
+      fsSync.mkdirSync(modules, { recursive: true });
+      fsSync.writeFileSync(db, new Uint8Array([123]));
+      expect((await fsSync.flush()).total).toBe(0);
+      batches.length = 0;
+      const { open, load } = project(fsSync, async (url, init) => {
+        const scope = batches[0]?.at(-1);
+        if (!scope) throw Error('no cache creation attempted');
+        expect(await vfs.exists(scope)).toBe(true);
+        return fetcher(url, init);
+      });
+      let close = open();
+      const first = { name: 'lightningcss-wasm', version: '1.33.0' };
+      full = true;
+      await expect(load(first)).rejects.toThrow(/^twin cache root persistence failed$/);
+      if (mode === 'reopen') {
+        await close();
+        close = open();
+      }
+      await expect(load(first)).rejects.toThrow(/^twin cache root persistence failed$/);
+      expect(hits).toEqual([]);
+      expect(await vfs.readFile(db)).toEqual(new Uint8Array([123]));
+      await fsSync.syncFile(db);
+      expect(fsSync.isPersistenceClean(modules)).toBe(true);
+      full = false;
+      const path = await load();
+      const scope = dirname(dirname(path));
+      expect(batches).toHaveLength(4);
+      for (const batch of batches.slice(0, 3)) {
+        expect(batch).toContain(scope);
+        expect(batch.filter((p) => ![dirname(root), root, scope].includes(p))).toEqual([]);
+      }
+      expect(await vfs.exists(path)).toBe(true);
+      expect(hits).toHaveLength(2);
+      expect((await fsSync.flush()).total).toBe(0);
+      await close();
+      fsSync.closeAll();
+    } finally {
+      resetSyncMirror();
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
+it('recreates missing native parents on per-file OPFS after quota clears', async () => {
+  const dirs = new Set(['/projects', '/projects/app', '/projects/app/tree']);
+  let full = true;
+  class Directory {
+    constructor(readonly path: string) {}
+    async getDirectoryHandle(name: string, options: { create: boolean }) {
+      const child = `${this.path}/${name}`;
+      if (!dirs.has(child)) {
+        if (!options.create) throw new DOMException('missing', 'NotFoundError');
+        if (full) throw new DOMException('full', 'QuotaExceededError');
+        dirs.add(child);
+      }
+      return new Directory(child);
+    }
+    async removeEntry(name: string) {
+      if (!dirs.delete(`${this.path}/${name}`)) throw new DOMException('missing', 'NotFoundError');
+    }
+  }
+  vi.stubGlobal(
+    'FileSystemFileHandle',
+    class {
+      createSyncAccessHandle() {}
+      createWritable() {}
+    },
+  );
+  try {
+    const fs = new OpfsFsSync(new Directory('') as unknown as FileSystemDirectoryHandle, {
+      readFile: async () => {
+        throw Error('unexpected disk read');
+      },
+      writeFile: async (path) => {
+        if (!dirs.has(dirname(path))) throw new DOMException('missing', 'NotFoundError');
+      },
+      rm: async () => {},
+    });
+    fs.mkdirSync('/projects/app/tree', { recursive: true });
+    expect((await fs.flush()).total).toBe(0);
+    const { fetcher, hits } = registry();
+    const { open, load } = project(fs, fetcher);
+    const close = open();
+    await expect(load()).rejects.toThrow(/^twin cache root persistence failed$/);
+    expect(hits).toEqual([]);
+    await close();
+    full = false;
+    const finish = open();
+    const path = await load();
+    expect(dirs.has(path)).toBe(true);
+    expect((await fs.flush()).total).toBe(0);
+    await finish();
+    fs.closeAll();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 function expectVersionPaths(batches: string[][], versionDir: string) {
   expect(batches.length).toBeGreaterThan(0);
   for (const paths of batches) {
@@ -450,7 +561,7 @@ it.each(
       const scope = dirname(dirname(first));
       expect.soft(batches.shift()).toEqual([dirname(root), root, scope]);
       expectVersionPaths(batches, dirname(first));
-      const finish = open();
+      let finish = open();
       if (stage === 'cleanup') pending.push('segment.write');
       pending.push(step);
       second = true;
@@ -466,6 +577,11 @@ it.each(
       expect(
         report.anyFailure?.((path) => path !== failedDir && !path.startsWith(`${failedDir}/`)),
       ).toBe(false);
+      if (stage === 'cleanup' && step === 'head.write') {
+        // Recheck the shared root while the other version still has a dirty subtree.
+        await finish();
+        finish = open();
+      }
       second = false;
       disconnect();
       await expect.soft(load()).resolves.toBe(first);
