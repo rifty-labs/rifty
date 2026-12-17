@@ -8,14 +8,11 @@ Order; each is one PR.
 4. Honest absence (I5), with the ADR
 5. The stock owner worker composed from capabilities (I4)
 6. The same for the child worker and the service worker
-7. Public composition entry, the frontend-build set, packed-consumer proof, budget (I1, I2, I6)
+7. Public composition entry, the frontend-build set, packed-consumer proof that uncomposed code is in no emitted file, budget (I1, I2, I6); beside the set, each its own bench line: OPFS storage (the project survives a reload), shell (`npm run build`)
 
 ## Open questions
 
-- Does «минимальный размер» mean bytes fetched, or also bytes shipped — owner: user — goal Challenge 1; "fetched" alone is reachable by loading on first use
-- Does the frontend-build set keep the project across a page reload (OPFS in the set) — owner: user — goal Challenge 2
-- Does `npm run build` through `project.run()` work in the frontend-build set (shell in the set), or only `runBin` — owner: user — goal Challenge 3
-- Does I3 also hold against the pre-epic baseline, and what spread counts as "not slower" — owner: agent — base and head of each PR on one quiet machine
+- Does I3 also hold against the pre-epic baseline, and what proves "not slower" when the bench answers "within spread" — owner: agent — base and head of each PR on one quiet machine
 - Shell + git out of the install path (goal Challenge 1) as part of item 2 — owner: agent — build it, then `pnpm bench:no-coi-build report`
 - Which lighter variants clear 20 KB (legacy `url`, deep-equal, SharedArrayBuffer kernel code) — owner: agent — the bench of item 1, then a speed/size prototype
 

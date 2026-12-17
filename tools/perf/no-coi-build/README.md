@@ -5,7 +5,7 @@ A page without COOP/COEP opens the sandbox, installs `project/` (Vite 7.3.6, Rea
 `docs/backlog/epics/no-coi-composable-sandbox`.
 
 ```sh
-flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build run --out perf/no-coi-build-<name>.json  # 3 rounds
+flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build run --out perf/no-coi-build-<name>.json  # 5 rounds
 pnpm bench:no-coi-build report <file>             # its tables
 pnpm bench:no-coi-build report <base> <head>      # the difference
 ```
@@ -17,22 +17,30 @@ one quiet machine, one after the other: bytes compare across machines, times and
 
 - **Sandbox**: `consumer/` (page, worker, service worker) bundled by esbuild, minified, from the
   packages' `dist/` through `publishConfig.exports`, as an embedder's bundler would. Checked
-  2026-12-17 against packed and installed tarballs: same file set, total size within 0.05 %.
+  2026-12-17 against packed and installed tarballs: rifty's own files are the same. npm packages are
+  the workspace's versions; a fresh `npm install` takes the newest in range (that day: worker −26 KB).
 - **Bytes**: files the server sent, from its log, in one traced run per storage. `gzip` is what is
-  sent. A file belongs to the first artifact that asked for it; `child loads` is everything the
-  child evaluates, most of it from the HTTP cache. `beforeReady` ends when `createSandbox()`
-  resolves, `untilBuilt` when `vite build` exits. npm answers are counted apart.
+  sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
+  `child loads` is everything the child evaluates, most of it from the HTTP cache. `beforeReady`
+  ends when `createSandbox()` resolves, `untilBuilt` when `vite build` exits. npm tarballs are
+  counted apart, package metadata not at all. A file the bundler emits and nobody fetches is not
+  counted: these bytes do not show that a capability is absent from the artifacts.
 - **Source groups**: each minified byte goes through the bundle's source map to its source file;
   the group is read off the path (`builtin:<module>`, `<package>/<dir>`, `npm:<package>`).
 - **Time**: `bootMs` runs from navigation to ready, `installMs` and `buildMs` around the SDK call.
   Every run has a fresh browser profile on disk and an empty HTTP cache.
+- **within spread**: the runs of base and head overlap, so the difference is not given. It proves
+  neither a gain nor "not slower". Ranges of 5 runs part by chance in about 1 row of 100, of 3 runs
+  in 1 of 10; a machine that got busier between the two files parts them too.
 - **Networks**: `localhost`, and `fast-4g` (165 ms per request, 1,012,500 B/s shared by everything,
   the registry included). HTTP/1.1, so at most 6 requests at once. Registry answers come from a
-  disk cache: npm's speed is not measured.
-- **Memory**: after a full GC, `jsHeap` = live JS objects, `buffers` = ArrayBuffer storage (file
-  contents). Between the steps, not the peak inside them.
-- **dist**: every run's files against `npm ci && vite build` in this Node, byte for byte. A
-  difference is written to the result and shown, never hidden; runs that differ from each other, in
-  `dist` or in the number of rifty files fetched, stop the bench.
+  disk cache (`node_modules/.cache/rifty-no-coi-build`): npm's speed is not measured. Package
+  metadata stays as first fetched; delete the cache on both sides or on neither.
+- **Memory**: after a full GC, `jsHeap` = live JS objects, `backing` = ArrayBuffers (file contents)
+  and strings V8 keeps outside the heap. Page and worker only. Between the steps, not the peak inside them.
+- **dist**: every run's files against `npm ci && vite build` in this Node, byte for byte. The
+  report names every file that differs, and the esbuild of each side: the lockfile's in Node, its
+  substitute in rifty. Runs that differ from each other, in `dist` or in the rifty files fetched in
+  either phase, stop the bench.
 
 Not a CI lane, no budget.

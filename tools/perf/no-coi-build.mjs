@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * A page without COOP/COEP installs and builds a real Vite project (`no-coi-build/README.md`).
- *   pnpm bench:no-coi-build run --out <file> [--runs 3]
+ *   pnpm bench:no-coi-build run --out <file> [--runs 5]
  *   pnpm bench:no-coi-build report <file> [<head file>]
  */
 import { execFileSync } from 'node:child_process';
@@ -54,13 +54,30 @@ function buildInNode() {
     cpSync(PROJECT, dir, { recursive: true });
     run('npm', ['ci', '--no-audit', '--no-fund']);
     run(process.execPath, ['node_modules/vite/bin/vite.js', 'build']);
-    return { dist: readTree(join(dir, 'dist')), npm: run('npm', ['--version']).trim() };
+    return {
+      dist: readTree(join(dir, 'dist')),
+      esbuild: readJson(join(dir, 'node_modules/esbuild/package.json')).version,
+      npm: run('npm', ['--version']).trim(),
+    };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
+const riftyPaths = (log) =>
+  JSON.stringify(
+    log
+      .filter(({ kind }) => kind === 'rifty')
+      .map(({ path }) => path)
+      .sort(),
+  );
+
 async function measure(out, runs) {
+  // The code that is measured, not what the checkout became meanwhile; a result file is not code.
+  const source = {
+    gitSha: git('rev-parse', 'HEAD'),
+    dirty: git('status', '--porcelain', '--', '.', ':!perf/no-coi-build-*.json') !== '',
+  };
   execFileSync('pnpm', ['build:libs'], { cwd: ROOT, stdio: 'inherit' });
   const files = await bundleSandbox(ROOT);
   const project = readTree(PROJECT);
@@ -80,12 +97,15 @@ async function measure(out, runs) {
   };
 
   const storages = {};
+  const tracedRuns = {};
   let browser;
   for (const storage of Object.keys(STORAGES)) {
     const traced = await scenario(storage, 'localhost', true);
     browser = traced.browserVersion;
+    tracedRuns[storage] = traced;
     storages[storage] = {
       ...accountBytes(traced, files),
+      esbuild: { node: node.esbuild, rifty: traced.esbuild },
       dist: distDifferences(node.dist, traced.dist),
       samples: Object.fromEntries(Object.keys(NETWORKS).map((network) => [network, []])),
     };
@@ -93,15 +113,15 @@ async function measure(out, runs) {
   for (let round = 0; round < runs; round++) {
     for (const [storage, record] of Object.entries(storages)) {
       for (const network of Object.keys(NETWORKS)) {
-        const { time, memory, dist, untilBuilt } = await scenario(storage, network);
-        const differences = distDifferences(node.dist, dist);
-        if (JSON.stringify(differences) !== JSON.stringify(record.dist))
+        const run = await scenario(storage, network);
+        const traced = tracedRuns[storage];
+        if (JSON.stringify(run.dist) !== JSON.stringify(traced.dist))
           throw new Error(`${storage} ${network}: dist changed between runs`);
-        const fetched = untilBuilt.filter(({ kind }) => kind === 'rifty').length;
-        if (fetched !== record.bytes.untilBuilt.total.files.length)
-          throw new Error(
-            `${storage} ${network}: ${fetched} rifty files fetched, traced run differs`,
-          );
+        for (const phase of ['beforeReady', 'untilBuilt']) {
+          if (riftyPaths(run[phase]) !== riftyPaths(traced[phase]))
+            throw new Error(`${storage} ${network}: not the traced run's rifty files ${phase}`);
+        }
+        const { time, memory } = run;
         record.samples[network].push({ time, memory });
       }
     }
@@ -110,8 +130,7 @@ async function measure(out, runs) {
   const result = {
     schemaVersion: 1,
     generatedAt: new Date().toISOString(),
-    gitSha: git('rev-parse', 'HEAD'),
-    dirty: git('status', '--porcelain') !== '',
+    ...source,
     scenarioSha256: createHash('sha256').update(JSON.stringify(project)).digest('hex'),
     environment: {
       node: process.version,
@@ -136,7 +155,7 @@ async function measure(out, runs) {
 const { positionals, values } = parseArgs({
   args: process.argv.slice(2).filter((argument) => argument !== '--'),
   allowPositionals: true,
-  options: { out: { type: 'string' }, runs: { type: 'string', default: '3' } },
+  options: { out: { type: 'string' }, runs: { type: 'string', default: '5' } },
 });
 const [command, ...paths] = positionals;
 const runs = Number(values.runs);

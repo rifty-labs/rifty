@@ -1,6 +1,6 @@
 /**
  * The embedder's origin: the page without COOP/COEP, rifty's files, and the npm registry behind
- * `/npm-registry/`. Every answer is logged with its wire size, so bytes are read, not computed.
+ * `/npm-registry/`. Every answer is logged.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -64,7 +64,7 @@ export async function startBenchServer({ files, upstream, cacheDir, network }) {
     if (file !== undefined) {
       // The browser asks for the service worker script again to see if it changed: a 304.
       if (request.headers['if-none-match'] === file.etag) return { status: 304 };
-      log.push({ kind: 'rifty', path, bytes: file.gzip.length });
+      log.push({ kind: 'rifty', path });
       return {
         type: 'text/javascript',
         encoding: 'gzip',

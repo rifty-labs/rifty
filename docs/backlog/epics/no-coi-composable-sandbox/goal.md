@@ -33,8 +33,8 @@ I1 — false only as the scenario states it: nothing composes a frontend-build s
 sandbox the rest holds today, 22 of 22 runs (memory and OPFS): install and `vite build` finish,
 `dist/` is byte-equal to Node's. Node's side ran esbuild 0.28.2 from the lockfile, rifty its
 substitute 0.28.0 (no-COI recipe): equal here, no proof for other projects.
-I2 — false: no set exists. The worker fetches, until the build ends, KB min: isomorphic-git +
-@riftydev/git 174.0, shell 132.0, vm + QuickJS glue 82.5, WASI 16.8, worker_threads 14.0.
+I2 — false: no set exists. The worker fetches, until the build ends, KB min: git 285.5 (isomorphic-git,
+@riftydev/git and the npm packages only they import), shell 132.0, vm + QuickJS glue 82.5, WASI 16.8, worker_threads 14.0.
 Whether the build needs one of them is proven only by taking it out.
 I3 — nothing to compare yet; the full sandbox's side (localhost medians, ms, memory / OPFS): boot
 306 / 359, install 3889 / 5308, build 6216 / 5641.
@@ -69,13 +69,15 @@ evidence, not the user's full conversation; the facts below were checked against
    install because `glue/npm-shell-command.ts` takes `shellCommandExitCode` from the shell barrel;
    moving that import plus lazy QuickJS "should remove about 387 KB for every embedder with no
    composition API" (read from the import graph, not built). Does «минимальный размер» mean bytes
-   fetched, or also bytes shipped? Open: map.
+   fetched, or also bytes shipped? Taken: Decisions. Correction: with the npm packages only git
+   imports, shell + git are 421.6 KB min and the saving about 500 KB.
 2. user — does the set survive a page reload? The scenario passes in memory too, so I2 forces OPFS
-   out of the set; then a reload reinstalls (25–30 s, 21.2 MB on `fast-4g`). Open: map.
+   out of the set; then a reload reinstalls (25–30 s, 21.2 MB on `fast-4g`). Taken: Decisions.
 3. user — does `npm run build` work in the set? `project.run()` goes through `Shell`, which I2 drops
-   while the scenario uses `runBin`. Open: map.
+   while the scenario uses `runBin`. Taken: Decisions.
 4. agent — I3 compares only with the full sandbox on the same commit: a slowdown common to both
-   passes, and no noise rule is named (five identical runs spread 1.3–1.7×). Open: map.
+   passes, and no noise rule is named (five identical runs spread 1.3–1.7×). The bench now gives no
+   difference where the runs overlap; the rest is open: map.
 5. agent — I5 also meets ADR-0443 §1 ("cannot supply"; rifty supplies `http`) and ADR-0348 §2 (no
    speculative export table); Vite links `STATUS_CODES, createServer, get` from `node:http` by
    name, so an absent module needs its export names. For the ADR of map item 4.
@@ -92,6 +94,13 @@ evidence, not the user's full conversation; the facts below were checked against
   a plain build. Partly supersedes ADR-0443 §2; the ADR comes with that PR.
 - PR #760 is a source of ideas and code for small PRs, closed when this goal is done (user,
   2026-12-17).
+- Taken by the manager, 2026-12-17, the user may overturn:
+  - «минимальный размер» is counted in bytes fetched until the build ends; code of an uncomposed
+    capability is also absent from the artifacts (Outcome).
+  - OPFS storage is the embedder's choice beside the set. The smallest set, the one I2 speaks of, runs
+    in memory; adding storage keeps the project across a page reload. Both are measured.
+  - The set runs tools with `runBin`. `npm run <script>` needs the shell capability and is measured as
+    its own line.
 - "Builds" is `vite build`. Dev server, HMR and preview come with the server capability.
 - rejected route: runtime flags — violates Outcome (the code still ships).
 - rejected route: a second, smaller worker beside the stock one — violates I4.

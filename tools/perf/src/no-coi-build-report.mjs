@@ -14,12 +14,12 @@ function sumBytes(paths, files) {
 }
 
 /**
- * Bytes of one traced run. A file belongs to the first artifact that asked for it: what the child
- * takes from the HTTP cache costs the network nothing, so it is counted apart, as `childLoads`.
+ * Bytes of one traced run. A file belongs to the realm that runs it, not to the page that creates
+ * the worker. What the child shares with the worker comes from the HTTP cache: `childLoads`.
  */
 export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
   const ownerOf = (path) => {
-    const owner = ['sw', 'page', 'worker', 'child'].find((realm) => loaded[realm].has(path));
+    const owner = ['sw', 'worker', 'page', 'child'].find((realm) => loaded[realm].has(path));
     if (owner === undefined) throw new Error(`no realm asked for ${path}`);
     return owner;
   };
@@ -48,7 +48,13 @@ export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
       files,
     ),
     groups,
-    npm: { requests: npm.length, bytes: npm.reduce((sum, entry) => sum + entry.bytes, 0) },
+    npm: {
+      requests: npm.length,
+      // Not the metadata: it grows with every release of a package, whatever rifty does.
+      tarballBytes: npm
+        .filter(({ path }) => path.endsWith('.tgz'))
+        .reduce((sum, entry) => sum + entry.bytes, 0),
+    },
   };
 }
 
@@ -70,10 +76,11 @@ const summary = (values) => ({
 const KB = (bytes) => (bytes / 1000).toFixed(1);
 const signed = (text) => (text.startsWith('-') ? text : `+${text}`);
 
-/** Rows `{ name, value, text }` of one result file; `value` is what a delta is taken over. */
+/** Rows `{ name, value, text, range }` of one result; a delta is over `value`, `range` is its runs. */
 function rowsOf(result) {
   const rows = [];
-  const add = (name, value, text = KB(value)) => rows.push({ name, value, text });
+  const add = (name, value, text = KB(value), range = [value, value]) =>
+    rows.push({ name, value, text, range });
   for (const [storage, record] of Object.entries(result.storages)) {
     for (const phase of PHASES) {
       for (const artifact of ['total', ...ARTIFACTS]) {
@@ -83,26 +90,26 @@ function rowsOf(result) {
       }
     }
     add(`${storage} · child loads (HTTP cache included) · min KB`, record.childLoads.min);
-    add(`${storage} · npm packages · KB`, record.npm.bytes);
+    add(`${storage} · npm tarballs · KB`, record.npm.tarballBytes);
     add(`${storage} · dist files unlike Node's`, record.dist.length, String(record.dist.length));
     for (const [network, samples] of Object.entries(record.samples)) {
       for (const step of ['bootMs', 'installMs', 'buildMs']) {
         const { median: middle, min, max } = summary(samples.map(({ time }) => time[step]));
         const text = `${middle.toFixed(0)} (${min.toFixed(0)}–${max.toFixed(0)})`;
-        add(`${storage} · ${network} · ${step}`, middle, text);
+        add(`${storage} · ${network} · ${step}`, middle, text, [min, max]);
       }
     }
     const measured = Object.values(record.samples).flat();
     for (const moment of ['afterBoot', 'afterBuild']) {
       for (const realm of ['worker', 'page']) {
-        for (const part of ['jsHeap', 'buffers']) {
+        for (const part of ['jsHeap', 'backing']) {
           const {
             median: middle,
             min,
             max,
           } = summary(measured.map(({ memory }) => memory[moment][realm][part]));
           const text = `${KB(middle)} (${KB(min)}–${KB(max)})`;
-          add(`${storage} · ${moment} · ${realm} ${part} KB`, middle, text);
+          add(`${storage} · ${moment} · ${realm} ${part} KB`, middle, text, [min, max]);
         }
       }
     }
@@ -110,8 +117,8 @@ function rowsOf(result) {
   return rows;
 }
 
-function groupRows(base, head) {
-  const of = (result) => Object.values(result.storages)[0].groups;
+function groupRows(base, head, storage) {
+  const of = (result) => result.storages[storage].groups;
   const names = new Set([base, head].flatMap((r) => Object.keys(of(r).untilBuilt)));
   return [...names]
     .map((name) => ({
@@ -139,13 +146,30 @@ export function renderReport(base, head = base) {
   const lines = [];
   if (JSON.stringify(base.environment) !== JSON.stringify(head.environment))
     lines.push('Different environments: times and memory are not comparable.', '');
+  for (const [side, result] of single ? [['', head]] : Object.entries({ base, head })) {
+    for (const [storage, { esbuild, dist }] of Object.entries(result.storages)) {
+      const where = [side, storage].filter(Boolean).join(' · ');
+      const size = (bytes) => (bytes === null ? 'absent' : `${bytes} B`);
+      lines.push(
+        `${where} · esbuild: Node ${esbuild.node}, rifty ${esbuild.rifty}`,
+        ...dist.map(
+          ({ path, node, rifty }) =>
+            `${where} · dist/${path}: Node ${size(node)}, rifty ${size(rifty)}`,
+        ),
+      );
+    }
+  }
+  lines.push('');
   const headRows = new Map(rowsOf(head).map((row) => [row.name, row]));
   lines.push(
     table(
       single ? ['', label(head)] : ['', label(base), label(head), 'Δ', 'Δ %'],
-      rowsOf(base).map(({ name, value, text }) => {
+      rowsOf(base).map(({ name, value, text, range }) => {
         if (single) return [name, text];
         const other = headRows.get(name);
+        const measured = range[0] !== range[1] || other.range[0] !== other.range[1];
+        if (measured && range[0] <= other.range[1] && other.range[0] <= range[1])
+          return [name, text, other.text, 'within spread', ''];
         const delta = other.value - value;
         const unit = /(?:Ms|Node's)$/u.test(name) ? delta.toFixed(0) : KB(delta);
         const share = value === 0 ? '' : signed(((delta / value) * 100).toFixed(1));
@@ -153,19 +177,20 @@ export function renderReport(base, head = base) {
       }),
     ),
   );
-  const rows = groupRows(base, head);
   const weight = single ? ({ cells }) => cells[1] : ({ cells }) => Math.abs(cells[5]);
-  rows.sort((a, b) => weight(b) - weight(a));
-  lines.push(
-    '',
-    single ? 'Min bytes by source group' : 'Min bytes by source group (changed groups only)',
-    '',
-    table(
-      single
-        ? ['group', 'before ready', 'until built']
-        : ['group', 'before ready', 'head', 'Δ', 'until built', 'head', 'Δ'],
-      rows.map(({ name, cells }) => [name, ...cells]),
-    ),
-  );
+  for (const storage of Object.keys(base.storages)) {
+    const rows = groupRows(base, head, storage).sort((a, b) => weight(b) - weight(a));
+    lines.push(
+      '',
+      `${storage} · min bytes by source group${single ? '' : ' (changed groups only)'}`,
+      '',
+      table(
+        single
+          ? ['group', 'before ready', 'until built']
+          : ['group', 'before ready', 'head', 'Δ', 'until built', 'head', 'Δ'],
+        rows.map(({ name, cells }) => [name, ...cells]),
+      ),
+    );
+  }
   return lines.join('\n');
 }

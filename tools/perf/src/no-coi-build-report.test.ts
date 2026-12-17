@@ -42,13 +42,13 @@ describe('no-COI build bench accounting', () => {
     );
   });
 
-  it('counts a file once, for the artifact that fetched it, and the child’s cache hits apart', () => {
+  it('counts a file once, for the realm that runs it, and the child’s cache hits apart', () => {
     const files = new Map([
       ['/page/page.js', file(100, 10, 'sdk')],
       ['/worker/worker.js', file(1000, 100, 'kernel')],
       ['/worker/late.js', file(50, 5, 'npm-client')],
     ]);
-    const rifty = (path: string) => ({ kind: 'rifty', path, bytes: 0 });
+    const rifty = (path: string) => ({ kind: 'rifty', path });
     const beforeReady = [rifty('/page/page.js'), rifty('/worker/worker.js')];
     const counted = accountBytes(
       {
@@ -56,10 +56,11 @@ describe('no-COI build bench accounting', () => {
         untilBuilt: [
           ...beforeReady,
           { kind: 'npm', path: 'vite/-/vite-7.3.6.tgz', bytes: 7 },
+          { kind: 'npm', path: 'esbuild-wasm', bytes: 1000 },
           rifty('/worker/late.js'),
         ],
         loaded: {
-          page: new Set(['/page/page.js']),
+          page: new Set(['/page/page.js', '/worker/worker.js']), // it creates the worker
           worker: new Set(['/worker/worker.js', '/worker/late.js']),
           child: new Set(['/worker/worker.js', '/__rifty_sync_fs/1']),
           sw: new Set(),
@@ -68,6 +69,7 @@ describe('no-COI build bench accounting', () => {
       files,
     );
     expect(counted.bytes.beforeReady.total).toMatchObject({ min: 1100, gzip: 110 });
+    expect(counted.bytes.beforeReady.page).toMatchObject({ min: 100, gzip: 10 });
     expect(counted.bytes.untilBuilt.worker).toMatchObject({ min: 1050, gzip: 105 });
     expect(counted.bytes.untilBuilt.child).toMatchObject({ min: 0, gzip: 0 });
     expect(counted.childLoads).toMatchObject({ min: 1000, gzip: 100 });
@@ -76,7 +78,7 @@ describe('no-COI build bench accounting', () => {
       'worker kernel': 1000,
       'worker npm-client': 50,
     });
-    expect(counted.npm).toEqual({ requests: 1, bytes: 7 });
+    expect(counted.npm).toEqual({ requests: 2, tarballBytes: 7 });
   });
 
   it('reports a dist file that differs, is missing or is extra', () => {
@@ -93,59 +95,79 @@ describe('no-COI build bench accounting', () => {
     ]);
   });
 
-  it('compares two results, and refuses two scenarios', () => {
-    const result = (worker: number, buildMs: number) => {
-      const sized = (min: number) => ({ min, gzip: min / 10, files: [] });
-      const phase = {
-        total: sized(worker),
-        page: sized(0),
-        worker: sized(worker),
-        child: sized(0),
-        sw: sized(0),
-      };
-      const heap = {
-        page: { jsHeap: 1, buffers: 1 },
-        worker: { jsHeap: 1, buffers: 1 },
-      };
-      return {
-        gitSha: '0123456789abcdef',
-        dirty: false,
-        scenarioSha256: 'scenario',
-        networks: {},
-        environment: {},
-        storages: {
-          memory: {
-            bytes: { beforeReady: phase, untilBuilt: phase },
-            childLoads: sized(0),
-            groups: {
-              beforeReady: { 'worker vm': worker, 'worker fs': 5 },
-              untilBuilt: { 'worker vm': worker, 'worker fs': 5 },
-            },
-            npm: { requests: 0, bytes: 0 },
-            dist: [],
-            samples: {
-              localhost: [
-                {
-                  time: { bootMs: 1, installMs: 1, buildMs },
-                  memory: { afterBoot: heap, afterBuild: heap },
-                },
-              ],
-            },
-          },
-        },
-      };
+  const result = (worker: number, buildMs: number[], more: object = {}) => {
+    const sized = (min: number) => ({ min, gzip: min / 10, files: [] });
+    const phase = {
+      total: sized(worker),
+      page: sized(0),
+      worker: sized(worker),
+      child: sized(0),
+      sw: sized(0),
     };
-    const report = renderReport(result(200_000, 100), result(150_000, 110));
+    const heap = {
+      page: { jsHeap: 1, backing: 1 },
+      worker: { jsHeap: 1, backing: 1 },
+    };
+    const groups = { 'worker vm': worker, 'worker fs': 5 };
+    const storage = {
+      bytes: { beforeReady: phase, untilBuilt: phase },
+      childLoads: sized(0),
+      groups: { beforeReady: groups, untilBuilt: groups },
+      npm: { requests: 0, tarballBytes: 0 },
+      esbuild: { node: '0.28.2', rifty: '0.28.0' },
+      dist: [],
+      samples: {
+        localhost: buildMs.map((ms) => ({
+          time: { bootMs: 1, installMs: 1, buildMs: ms },
+          memory: { afterBoot: heap, afterBuild: heap },
+        })),
+      },
+    };
+    return {
+      gitSha: '0123456789abcdef',
+      dirty: false,
+      scenarioSha256: 'scenario',
+      networks: {},
+      environment: {},
+      storages: { memory: storage, opfs: { ...storage, ...more } },
+    };
+  };
+
+  it('compares two results, and refuses two scenarios', () => {
+    const report = renderReport(result(200_000, [100, 102, 104]), result(150_000, [110, 112, 114]));
     expect(report).toContain(
       '| memory · beforeReady · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
     );
     expect(report).toContain(
-      '| memory · localhost · buildMs | 100 (100–100) | 110 (110–110) | +10 | +10.0 |',
+      '| memory · localhost · buildMs | 102 (100–104) | 112 (110–114) | +10 | +9.8 |',
     );
     expect(report).toContain('| worker vm | 200000 | 150000 | -50000 | 200000 | 150000 | -50000 |');
     expect(report).not.toContain('worker fs');
     expect(() =>
-      renderReport(result(1, 1), { ...result(1, 1), scenarioSha256: 'another' }),
+      renderReport(result(1, [1]), { ...result(1, [1]), scenarioSha256: 'another' }),
     ).toThrow('not comparable: scenarioSha256 differs');
+  });
+
+  it('gives no difference where the runs of both sides overlap', () => {
+    const report = renderReport(result(1, [100, 200, 300]), result(1, [90, 120, 210]));
+    expect(report).toContain(
+      '| memory · localhost · buildMs | 200 (100–300) | 120 (90–210) | within spread |  |',
+    );
+  });
+
+  it('names the two esbuilds and every dist file unlike Node’s, per storage', () => {
+    const dist = [{ path: 'assets/a.js', node: 14, rifty: null }];
+    const base = result(1, [1]);
+    const report = renderReport(base, result(1, [1], { dist }));
+    expect(report).toContain('esbuild: Node 0.28.2, rifty 0.28.0');
+    expect(report).toContain('head · opfs · dist/assets/a.js: Node 14 B, rifty absent');
+    expect(renderReport(base)).not.toContain('dist/assets');
+  });
+
+  it('lists the source groups of each storage', () => {
+    const groups = { 'worker vm': 1, 'worker opfs': 7 };
+    const head = result(1, [1], { groups: { beforeReady: groups, untilBuilt: groups } });
+    const report = renderReport(result(1, [1]), head);
+    expect(report).toContain('| worker opfs | 0 | 7 | 7 | 0 | 7 | 7 |');
   });
 });

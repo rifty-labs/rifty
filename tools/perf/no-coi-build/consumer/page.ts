@@ -56,6 +56,11 @@ const bench = {
       if (exitCode !== 0) throw new Error(`vite build exited ${exitCode}\n${output.join('')}`);
     });
   },
+  async esbuild(): Promise<string> {
+    const { sandbox } = await opened;
+    const manifest = await sandbox.fs.readFile(`${ROOT}/node_modules/esbuild/package.json`);
+    return JSON.parse(new TextDecoder().decode(manifest)).version;
+  },
   async dist() {
     const { sandbox } = await opened;
     const files: Record<string, string> = {};

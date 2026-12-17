@@ -71,7 +71,7 @@ async function attachCdp(profileDir, trace) {
     loaded,
     close: () => socket.close(),
     version: async () => (await send('Browser.getVersion')).product,
-    /** Live bytes after a full GC: JS objects, and what ArrayBuffers (file contents) hold. */
+    /** Live bytes after a full GC: JS objects; ArrayBuffers and strings V8 keeps outside the heap. */
     async heap(realm) {
       const ids = [...sessions].filter(([, name]) => name === realm).map(([id]) => id);
       const readings = await Promise.all(
@@ -83,7 +83,7 @@ async function attachCdp(profileDir, trace) {
       // The launch page is a second, empty `page` target: the bench page is the larger one.
       const [live] = readings.sort((a, b) => b.usedSize - a.usedSize);
       if (live === undefined) throw new Error(`no live ${realm} realm`);
-      return { jsHeap: live.usedSize, buffers: live.backingStorageSize };
+      return { jsHeap: live.usedSize, backing: live.backingStorageSize };
     },
   };
 }
@@ -126,6 +126,7 @@ export async function runScenario({ server, project, persistence, trace }) {
     const requestsAtBuilt = server.log.length;
     const afterBuild = await memory();
     const dist = await call('dist');
+    const esbuild = await call('esbuild');
     const browserVersion = await cdp.version();
     cdp.close();
     if (server.failures.length > 0) throw new Error(server.failures.join('\n'));
@@ -136,6 +137,7 @@ export async function runScenario({ server, project, persistence, trace }) {
       untilBuilt: server.log.slice(0, requestsAtBuilt),
       loaded: cdp.loaded,
       dist,
+      esbuild,
       browserVersion,
     };
   } finally {
