@@ -73,7 +73,11 @@ const runtimeTopologyRules = [
     from: {
       path: '(?:^|/)(?:(?:runtime-js|shell|workbench)/src|playground/src/workers)/',
       // The playground's generic worker is the public `./worker`.
-      pathNot: [REGISTERING_ENTRY, '.test-helper.ts$', '/playground/src/workers/worker-entry\\.ts$'],
+      pathNot: [
+        REGISTERING_ENTRY,
+        '.test-helper.ts$',
+        '/playground/src/workers/worker-entry\\.ts$',
+      ],
     },
     to: { path: REGISTERING_ENTRY },
   },
