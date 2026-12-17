@@ -13,6 +13,7 @@ export async function provePackedInstallLoading(root, report) {
     const host = report.rows.find((row) => row.name === 'toolchainHost').entry;
     await provePendingImport(browser, base, host, worker);
     await proveShellLoadsOnCommand(browser, base, host, worker);
+    await provePartsLoadOnUse(browser, base, host, worker);
     for (const operation of ['install', 'restore'])
       for (const fault of [false, true]) {
         const context = await browser.newContext();
@@ -181,6 +182,125 @@ async function proveShellLoadsOnCommand(browser, base, host, worker) {
     assert.equal(runs[1].status, 'exited');
     assert.equal(runs[1].exitCode, 127);
     assert.match(runs[1].output, /no-such-program: command not found/u);
+  } finally {
+    await context.close();
+  }
+}
+
+/**
+ * The stamp authority and the npm command are fetched by the run that uses them; the twin hook with
+ * its `semver` by none of these. A failed load names the file, leaves no install, and a new Worker
+ * installs: a realm keeps a failed `import()` (html#6768), so it cannot retry itself.
+ */
+async function provePartsLoadOnUse(browser, base, host, worker) {
+  for (const [part, paths] of Object.entries(worker.parts))
+    assert.deepEqual(
+      paths.filter((path) => worker.eager.includes(path)),
+      [],
+      `boot loads ${part}`,
+    );
+  const context = await browser.newContext();
+  try {
+    /** One page and Worker over the context's OPFS; `fetched` = the parts it asked for. */
+    const open = async (blocked = []) => {
+      const page = await context.newPage();
+      const requests = [];
+      page.on('request', (request) => requests.push(new URL(request.url()).pathname));
+      for (const path of blocked) await page.route(`${base}${path}`, (route) => route.abort());
+      await page.goto(base);
+      const backend = await page.evaluate(
+        async ({ host, worker }) => {
+          const { spawnToolchainRuntime } = await import(host);
+          const runtime = spawnToolchainRuntime({
+            workerUrl: worker,
+            storage: { namespace: 'install-parts', persistence: 'required' },
+          });
+          globalThis.partsProof = { runtime };
+          return await runtime.toolchainReady;
+        },
+        { host, worker: worker.entry },
+      );
+      assert.equal(backend, 'opfs');
+      return {
+        fetched: () =>
+          Object.keys(worker.parts).filter((part) =>
+            requests.some((path) => worker.parts[part].includes(path)),
+          ),
+        run: (operation, argument) => page.evaluate(operation, argument),
+        async close() {
+          await page.evaluate(() => globalThis.partsProof.runtime.dispose());
+          await page.close();
+        },
+      };
+    };
+    const registryUrl = `${base}/registry`;
+    const install = async ({ registryUrl }) => {
+      const { runtime } = globalThis.partsProof;
+      await runtime.fs.writeFile(
+        '/workspace/package.json',
+        '{"name":"parts-on-use","version":"1.0.0"}',
+      );
+      let error = null;
+      try {
+        await runtime.toolchain.install({ cwd: '/workspace', registryUrl });
+      } catch (e) {
+        error = e.message;
+      }
+      const entries = await runtime.fs.readdir('/workspace');
+      return { error, entries: entries.map((entry) => entry.name).sort() };
+    };
+
+    const failed = await open(worker.parts.claims);
+    const refusal = await failed.run(install, { registryUrl });
+    assert.match(refusal.error ?? '', /Failed to fetch dynamically imported module: .+\.js/u);
+    assert.deepEqual(refusal.entries, ['package.json'], 'a failed load left half an install');
+    await failed.close();
+
+    const installing = await open();
+    assert.deepEqual(installing.fetched(), []);
+    const installed = await installing.run(install, { registryUrl });
+    assert.equal(installed.error, null);
+    assert(installed.entries.includes('package-lock.json'));
+    assert.deepEqual(installing.fetched(), ['claims'], 'a programmatic install');
+    await installing.close();
+
+    const saved = await open();
+    const exitCode = await saved.run(async () => {
+      const { runtime } = globalThis.partsProof;
+      await runtime.toolchain.open({ cwd: '/workspace' });
+      const binPath = '/workspace/node_modules/.bin/probe';
+      await runtime.fs.mkdir('/workspace/node_modules/.bin', { recursive: true });
+      await runtime.fs.writeFile('/workspace/bin.js', 'process.exitCode = 7;');
+      await runtime.fs.writeFile(binPath, "import('../../bin.js')");
+      return (await runtime.toolchain.runBin({ cwd: '/workspace', binPath, args: [] })).exitCode;
+    });
+    assert.equal(exitCode, 7);
+    assert.deepEqual(saved.fetched(), [], 'a saved project: open and runBin');
+    const command = await saved.run(
+      async ({ registryUrl }) => {
+        let output = '';
+        const { result } = globalThis.partsProof.runtime.command(
+          {
+            project: { root: '/workspace' },
+            command: 'npm install',
+            cwd: '/workspace',
+            env: {},
+            registryUrl,
+          },
+          {
+            started() {},
+            output(chunk) {
+              output += chunk;
+            },
+          },
+        );
+        return { exitCode: (await result).exitCode, output };
+      },
+      { registryUrl },
+    );
+    assert.equal(command.exitCode, 0, command.output);
+    assert.deepEqual(saved.fetched(), ['claims', 'npmCommand'], '`npm install` as a command');
+    await saved.close();
   } finally {
     await context.close();
   }
