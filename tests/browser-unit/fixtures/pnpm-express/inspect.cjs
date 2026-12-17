@@ -13,7 +13,14 @@ function visit(path) {
     for (const name of fs.readdirSync(path).sort()) visit(join(path, name));
   } else {
     if (st.nlink > 1) linked++;
-    const bytes = fs.readFileSync(path);
+    let bytes = fs.readFileSync(path);
+    // pnpm embeds the absolute project root in the package's private shell shim.
+    if (path.endsWith('/node_modules/semver/node_modules/.bin/semver')) {
+      const shim = bytes.toString('utf8');
+      const prefix = `${process.cwd()}/node_modules/`;
+      if (!shim.includes(`# cmd-shim-target=${prefix}`)) throw Error(path);
+      bytes = Buffer.from(shim.replaceAll(prefix, './node_modules/'));
+    }
     if (
       path === 'node_modules/.modules.yaml' ||
       path === 'node_modules/.pnpm-workspace-state-v1.json'
@@ -47,53 +54,61 @@ function visit(path) {
 const store = join(process.env.HOME, '.local/share/pnpm/store/v11');
 const files = join(store, 'files');
 visit('.');
-const contents = fs
-  .readdirSync(files)
-  .sort()
-  .flatMap((dir) =>
-    fs
-      .readdirSync(join(files, dir))
-      .sort()
-      .map((name) => {
-        const path = join(dir, name);
-        const st = fs.lstatSync(join(files, path));
-        if (!st.isFile()) throw Error(path);
-        return [
-          path,
-          st.mode & 0o7777,
-          st.size,
-          createHash('sha256')
-            .update(fs.readFileSync(join(files, path)))
-            .digest('hex'),
-        ];
-      }),
-  );
-const index = join(store, 'index.db');
-// A standalone export must need neither Node's WAL nor Workbench's rollback journal.
-for (const sidecar of [`${index}-wal`, `${index}-journal`]) {
-  if (fs.existsSync(sidecar) && fs.statSync(sidecar).size)
-    throw Error(`unsettled store: ${sidecar}`);
+const project = { tree, lock: fs.readFileSync('pnpm-lock.yaml', 'base64') };
+if (process.argv[2] === 'tree') {
+  console.log(JSON.stringify(project));
+} else {
+  inspectStore();
 }
 
-console.log(
-  JSON.stringify({
-    tree,
-    lock: fs.readFileSync('pnpm-lock.yaml', 'base64'),
-    contentFiles: contents.length,
-    contentDigest: createHash('sha256').update(JSON.stringify(contents)).digest('hex'),
-    linked,
-    index: fs.readFileSync(index, 'base64'),
-  }),
-);
+function inspectStore() {
+  const contents = fs
+    .readdirSync(files)
+    .sort()
+    .flatMap((dir) =>
+      fs
+        .readdirSync(join(files, dir))
+        .sort()
+        .map((name) => {
+          const path = join(dir, name);
+          const st = fs.lstatSync(join(files, path));
+          if (!st.isFile()) throw Error(path);
+          return [
+            path,
+            st.mode & 0o7777,
+            st.size,
+            createHash('sha256')
+              .update(fs.readFileSync(join(files, path)))
+              .digest('hex'),
+          ];
+        }),
+    );
+  const index = join(store, 'index.db');
+  // A standalone export must need neither Node's WAL nor Workbench's rollback journal.
+  for (const sidecar of [`${index}-wal`, `${index}-journal`]) {
+    if (fs.existsSync(sidecar) && fs.statSync(sidecar).size)
+      throw Error(`unsettled store: ${sidecar}`);
+  }
 
-const stale = JSON.stringify({ name: 'app', private: true, dependencies: { express: '^4.0.0' } });
-if (process.argv[2] === 'repeat') {
-  fs.rmSync('node_modules', { recursive: true });
-  if (fs.existsSync('node_modules')) throw Error('node_modules survived removal');
-  fs.copyFileSync('package.json', '../current.json');
-  fs.writeFileSync('package.json', stale);
-} else if (process.argv[2] === 'stale') {
-  if (fs.existsSync('node_modules') || fs.readFileSync('package.json', 'utf8') !== stale)
-    throw Error('frozen refusal changed the project');
-  fs.renameSync('../current.json', 'package.json');
+  console.log(
+    JSON.stringify({
+      ...project,
+      contentFiles: contents.length,
+      contentDigest: createHash('sha256').update(JSON.stringify(contents)).digest('hex'),
+      linked,
+      index: fs.readFileSync(index, 'base64'),
+    }),
+  );
+
+  const stale = JSON.stringify({ name: 'app', private: true, dependencies: { express: '^4.0.0' } });
+  if (process.argv[2] === 'repeat') {
+    fs.rmSync('node_modules', { recursive: true });
+    if (fs.existsSync('node_modules')) throw Error('node_modules survived removal');
+    fs.copyFileSync('package.json', '../current.json');
+    fs.writeFileSync('package.json', stale);
+  } else if (process.argv[2] === 'stale') {
+    if (fs.existsSync('node_modules') || fs.readFileSync('package.json', 'utf8') !== stale)
+      throw Error('frozen refusal changed the project');
+    fs.renameSync('../current.json', 'package.json');
+  }
 }

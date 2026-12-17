@@ -84,7 +84,7 @@ async function sequence(
   await reopen?.();
   const version = await run('pnpm --version');
   const after = await run('node serve.cjs');
-  const inspect = await run('node inspect.cjs');
+  const inspect = await run('node inspect.cjs tree');
   expect(inspect.stderr).toBe('');
   const { tree, lock } = JSON.parse(inspect.stdout);
   expect(takeRequests()).toEqual([]);
@@ -143,15 +143,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       );
     const options = {
       workspaceId: 'pnpm-terminal',
-      plan: {
-        kind: 'node-cli',
-        id: 'scratch',
-        starterId: 'pnpm-terminal',
-        templateId: 'pnpm-terminal',
-        entryPath: '/serve.cjs',
-        firstMaterialization: { kind: 'install' },
-        files: Object.fromEntries(Object.entries(files).map(([name, text]) => [`/${name}`, text])),
-      },
+      template: 'hidden-empty',
       persistence: 'required',
       namespace: 'pnpm-terminal',
       npmImageUrl: '/assets/npm.bin',
@@ -161,36 +153,48 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     } as const;
     await bootOwner(page, options);
     try {
-      const actual = await sequence(
-        async (line) => {
-          const result = await page.evaluate(
-            async ({ url, line }) => {
-              const f = await import(/* @vite-ignore */ url);
-              const terminal = f.currentProject().terminals.open();
-              const output = { stdout: '', stderr: '' };
-              const detach = terminal.attach((s: string, stream: 'stdout' | 'stderr') => {
-                output[stream] += s;
-              });
-              try {
-                const command = terminal.run(line);
-                const exit = await command.exited;
-                await command.close();
-                return { ...output, code: exit.code };
-              } finally {
-                detach();
+      // Workbench seeds its own Git repository and root manifest. Start with
+      // the same unmodified app directory and PATH-based commands on both hosts.
+      const open = (initial: boolean) =>
+        page.evaluateHandle(
+          async ({ url, initial, files }) => {
+            const f = await import(/* @vite-ignore */ url);
+            if (initial)
+              for (const [name, text] of Object.entries(files)) {
+                await f.writeProjectText(`/scratch/app/${name}`, text);
               }
-            },
-            { url: sealedWorkbenchFixtureUrl, line },
-          );
-          expect(result.code, result.stderr + result.stdout).toBe(0);
-          return { stdout: result.stdout, stderr: result.stderr };
-        },
-        registry.takeRequests,
-        async () => {
-          await closeOwner(page);
-          await bootOwner(page, options);
-        },
-      );
+            return f.currentProject().terminals.open();
+          },
+          { url: sealedWorkbenchFixtureUrl, initial, files },
+        );
+      let terminal = await open(true);
+      const run = async (line: string) => {
+        const result = await terminal.evaluate(async (t, line) => {
+          const output = { stdout: '', stderr: '' };
+          const detach = t.attach((s: string, stream: 'stdout' | 'stderr') => {
+            output[stream] += s;
+          });
+          try {
+            const command = t.run(line);
+            const exit = await command.exited;
+            await command.close();
+            return { ...output, code: exit.code };
+          } finally {
+            detach();
+          }
+        }, line);
+        expect(result.code, result.stderr + result.stdout).toBe(0);
+        return { stdout: result.stdout, stderr: result.stderr };
+      };
+      await run('cd app');
+      const actual = await sequence(run, registry.takeRequests, async () => {
+        await terminal.dispose();
+        await closeOwner(page);
+        await bootOwner(page, options);
+        terminal = await open(false);
+        await run('cd app');
+      });
+      await terminal.dispose();
       expect(actual).toEqual(expected);
       expect(external).toEqual([]);
     } finally {
