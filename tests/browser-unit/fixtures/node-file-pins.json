@@ -1529,7 +1529,11 @@
       "stderr": "",
       "exitCode": 0
     },
-    "worker-error-order": "node",
+    "worker-error-order": {
+      "stdout": "post-then-throw message before\npost-then-throw error Error true [object Error] \"Error\" \"after post\"  - \"Error: after post\"\npost-then-throw exit 1\nin-message-handler message got\nin-message-handler error Error true [object Error] \"Error\" \"in handler\"  - \"Error: in handler\"\nin-message-handler exit 1\npost-uncloneable-caught message still open DataCloneError\npost-uncloneable-caught exit 0\npost-getter-throws-caught message still open getter boom\npost-getter-throws-caught error Error true [object Error] \"Error\" \"fatal after\"  - \"Error: fatal after\"\npost-getter-throws-caught exit 1\npost-getter-throws error Error true [object Error] \"Error\" \"getter boom\"  - \"Error: getter boom\"\npost-getter-throws exit 1\n",
+      "stderr": "",
+      "exitCode": 0
+    },
     "worker-error-thread-listeners": {
       "stdout": "exit-listener-code message thread exit 1\nexit-listener-code error Error true [object Error] \"Error\" \"exit listener sets 9\"  - \"Error: exit listener sets 9\"\nexit-listener-code exit 9\nlistener-throws error Error true [object Error] \"Error\" \"listener threw\"  - \"Error: listener threw\"\nlistener-throws exit 1\nlistener-handles message handled handled one\nlistener-handles exit 0\n",
       "stderr": "",

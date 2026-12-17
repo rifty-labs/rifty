@@ -1,0 +1,1 @@
+- COI parity checks every Worker message, fatal error and exit in `worker-error-order` while allowing live Node's two ports to deliver a message and error in either order. Workbench stays pinned to message first.
