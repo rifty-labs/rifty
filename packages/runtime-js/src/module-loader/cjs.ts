@@ -1,5 +1,9 @@
 import { NotImplementedError } from '@riftydev/io';
 import { basename, dirname, joinPath } from '@riftydev/vfs';
+
+const objectHasOwn = Object.hasOwn;
+const arrayIncludesPrimordial = Array.prototype.includes;
+const arrayPushPrimordial = Array.prototype.push;
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
@@ -85,6 +89,10 @@ export interface CjsLoaderDeps {
   readonly extensions: CjsExtensions;
   /** Loader-owned `.js` identity; replacements own unregistered suffixes. */
   readonly defaultJsExtension: CjsExtensionHook;
+  /** Loader-owned `.json` identity; only untouched default hooks reuse the just-read source. */
+  readonly defaultJsonExtension?: CjsExtensionHook;
+  /** Runs `fn` with `resolved` staged for an untouched default `.js`/`.json` extension hook. */
+  withPendingResolved?<T>(resolved: ResolvedModule, fn: () => T): T;
   /** Create a require bound to `fromFile`, including the shared extensions table. */
   makeRequire(fromFile: string, parent?: CjsModule): CjsRequire;
   /**
@@ -1862,7 +1870,41 @@ export function initialiseDetachedCjsRecord(
 }
 
 function attachCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
-  if (parent !== undefined && !parent.children.includes(child)) parent.children.push(child);
+  if (
+    parent !== undefined &&
+    !reflectApplyPrimordial(arrayIncludesPrimordial, parent.children, [child])
+  ) {
+    reflectApplyPrimordial(arrayPushPrimordial, parent.children, [child]);
+  }
+}
+
+export const CJS_CACHE_MISS = Symbol('cjsCacheMiss');
+
+/**
+ * Node `Module._load` cache lookup: checks `require.cache` (`cjsCache`) own properties first so a
+ * guest's synthetic entry wins and a deleted entry triggers a fresh load. Shared by `executeCjs`
+ * and `loader.ts` so cached `require()` hits skip re-reading source bytes from VFS.
+ */
+export function tryLoadCachedCjs(
+  id: string,
+  registry: ModuleRegistry,
+  cache: Record<string, CjsModule> | undefined,
+  parent?: CjsModule,
+): unknown {
+  if (cache === undefined) return CJS_CACHE_MISS;
+  const visible = objectHasOwn(cache, id) ? cache[id] : undefined;
+  if (visible === undefined) return CJS_CACHE_MISS;
+  const existing = registry.get(id);
+  if (visible !== existing) {
+    attachCjsChild(parent, visible);
+    return visible.exports;
+  }
+  if (existing && (existing.state === 'loaded' || existing.state === 'loading')) {
+    const cached = existing as CjsModule;
+    attachCjsChild(parent, cached);
+    return cached.exports;
+  }
+  return CJS_CACHE_MISS;
 }
 
 function detachFailedCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
@@ -1916,14 +1958,10 @@ export function executeCjs(
   parent?: CjsModule,
 ): Record<string, unknown> {
   const { registry, cjsCache: cache } = deps;
+  const cachedHit = tryLoadCachedCjs(resolved.id, registry, cache, parent);
+  if (cachedHit !== CJS_CACHE_MISS) return cachedHit as Record<string, unknown>;
   let existing = registry.get(resolved.id);
-  // Node Module._load reads `require.cache` first: a guest's entry wins, a deleted one reloads.
-  const visible = cache?.[resolved.id];
-  if (visible !== undefined && visible !== existing) {
-    attachCjsChild(parent, visible);
-    return visible.exports;
-  }
-  if (cache !== undefined && visible === undefined && existing?.state === 'loaded') {
+  if (cache !== undefined && existing?.state === 'loaded') {
     registry.invalidate(resolved.id);
     existing = undefined;
   }
@@ -1964,8 +2002,17 @@ export function executeCjs(
       return record.exports;
     }
 
-    assertCjsExtensionHook(selection.hook, selection.key);
-    reflectApplyPrimordial(selection.hook, deps.extensions, [moduleObject, resolved.id]);
+    const hook = selection.hook;
+    assertCjsExtensionHook(hook, selection.key);
+    const invoke = () => reflectApplyPrimordial(hook, deps.extensions, [moduleObject, resolved.id]);
+    if (
+      deps.withPendingResolved !== undefined &&
+      (hook === deps.defaultJsExtension || hook === deps.defaultJsonExtension)
+    ) {
+      deps.withPendingResolved(resolved, invoke);
+    } else {
+      invoke();
+    }
   } catch (error) {
     if (cache?.[resolved.id] === record) delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);

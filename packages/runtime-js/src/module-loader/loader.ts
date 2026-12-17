@@ -16,14 +16,15 @@ import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { createDefaultCjsExtensions } from './cjs-default-extensions.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
-  type CjsExtensionHook,
-  type CjsExtensions,
+  CJS_CACHE_MISS,
   type CjsRequire,
   createRequireParent,
   executeCjs,
   initialiseDetachedCjsRecord,
+  tryLoadCachedCjs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { type TransformResult, transformEsm } from './esm-ast.ts';
@@ -445,33 +446,20 @@ function createModuleLoaderCore(
     resolver,
     loadBuiltin: loadBuiltinForLoader,
   });
-  const cjsExtensions = Object.create(null) as CjsExtensions;
   const loadDefaultEsm = (resolved: ResolvedModule): unknown => {
     const value = requireEsm(resolved, { ...deps });
     if (stringEndsWith(resolved.id, '.js')) defaultRequiredEsm.add(resolved.id);
     return value;
   };
-  const defaultJsExtension: CjsExtensionHook = (module, filename) => {
-    const resolved = readResolvedById(filename);
-    if (resolved.kind === 'esm') {
-      // A replaced `.js` hook may delegate to the captured Node default. The
-      // hook's CJS projection stays cached independently while the default
-      // translator enters the primary ESM job.
-      module.exports = requireEsm(resolved, { ...deps }) as Record<string, unknown>;
-      return;
-    }
-    module._compile(resolved.source, filename);
-  };
-  cjsExtensions['.js'] = defaultJsExtension;
-  cjsExtensions['.json'] = (module, filename) => {
-    module.exports = JSON.parse(readResolvedById(filename).source) as Record<string, unknown>;
-  };
-  cjsExtensions['.node'] = (_module, filename) => {
-    throw new NotImplementedError(
-      'module-loader.native-addon',
-      `cannot load native addon ${filename} in the browser runtime`,
-    );
-  };
+  const {
+    extensions: cjsExtensions,
+    defaultJsExtension,
+    defaultJsonExtension,
+    withPendingResolved,
+  } = createDefaultCjsExtensions(
+    (filename) => readResolvedById(filename),
+    (resolved) => requireEsm(resolved, { ...deps }),
+  );
   const cwd = opts.cwd ?? STUB_FROM_FILE_DEFAULT;
   const workspace = opts.workspace ?? opts.cwd ?? STUB_FROM_FILE_DEFAULT;
   // Strip cache: real transform providers can be expensive, so re-stripping
@@ -521,6 +509,8 @@ function createModuleLoaderCore(
     childGlobal,
     extensions: cjsExtensions,
     defaultJsExtension,
+    defaultJsonExtension,
+    withPendingResolved,
     makeRequire,
     cjsCache,
     workspace,
@@ -617,11 +607,20 @@ function createModuleLoaderCore(
     return resolver.resolve(id, { fromFile: id, esm });
   }
 
+  function requireSync(specifier: string, from: string, parent?: CjsModule): unknown {
+    const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+    if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+    if (opts.twinSubstitution === undefined && pendingMain?.id !== target.path) {
+      const cacheRegistry = customJsRegistry.has(target.path) ? customJsRegistry : registry;
+      const cached = tryLoadCachedCjs(target.path, cacheRegistry, cjsCache, parent);
+      if (cached !== CJS_CACHE_MISS) return cached;
+    }
+    return deps.loadSync(resolver.readResolved(target.path), parent);
+  }
+
   function makeRequire(from: string, parent?: CjsModule): CjsRequire {
-    const req = ((specifier: string): unknown => {
-      const resolved = resolver.resolve(specifier, { fromFile: from, esm: false });
-      return deps.loadSync(resolved, parent);
-    }) as CjsRequire;
+    const req = ((specifier: string): unknown =>
+      requireSync(specifier, from, parent)) as CjsRequire;
     req.resolve = (specifier: string): string =>
       resolver.resolve(specifier, { fromFile: from, esm: false }).id;
     req.cache = cjsCache;
@@ -636,11 +635,7 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      const resolved = resolver.resolve(specifier, { fromFile: from, esm: false });
-      if (resolved.kind === 'builtin') {
-        return loadBuiltinForLoader(resolved.id);
-      }
-      return deps.loadSync(resolved);
+      return requireSync(specifier, from);
     },
     async import(specifier, from = cwd) {
       importStarted();

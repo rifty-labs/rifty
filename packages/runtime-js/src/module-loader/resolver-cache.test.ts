@@ -358,3 +358,230 @@ describe('resolver builtin resolution makes zero VFS calls', () => {
     expect(cjs.withBuiltins).toBe(cjs.bare);
   });
 });
+
+describe('CJS require cache hit skips re-reading bytes and first-load double reads', () => {
+  it('reads each CJS .js, .json, and symlinked file once on first load and zero times on cached re-requires', () => {
+    const { fs, reads } = countingFs();
+    fs.loadFixture({
+      '/app/package.json': JSON.stringify({ name: 'app', type: 'commonjs' }),
+      '/app/target.js': 'module.exports = { v: 1 };\n',
+      '/app/data.json': JSON.stringify({ ok: true }),
+      '/app/a.js':
+        "const t1 = require('./target.js');\nconst t2 = require('./target.js');\nconst d1 = require('./data.json');\nconst d2 = require('./data.json');\nconst s1 = require('./link.js');\nconst s2 = require('./link.js');\nmodule.exports = { same: t1 === t2 && t1 === s1 && s1 === s2, d: d1 === d2 && d1.ok };\n",
+      '/app/b.js':
+        "const t = require('./target.js');\nconst d = require('./data.json');\nconst s = require('./link.js');\nmodule.exports = { v: t.v, ok: d.ok, same: t === s };\n",
+    });
+    fs.symlinkSync('/app/target.js', '/app/link.js');
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+
+    expect(loader.require('./a.js', '/app/entry.js')).toEqual({ same: true, d: true });
+    expect(loader.require('./b.js', '/app/entry.js')).toEqual({ v: 1, ok: true, same: true });
+
+    // Every file is read exactly once on first load (no defaultJs/Json double-read, no cached re-read).
+    // (For `/app/link.js`, first sight reads through the symlink to `/app/target.js`; subsequent hits read 0.)
+    expect(reads.get('/app/a.js')).toBe(1);
+    expect(reads.get('/app/b.js')).toBe(1);
+    expect(reads.get('/app/data.json')).toBe(1);
+    expect(reads.get('/app/target.js')).toBe(2); // once via ./target.js, once on first sight of ./link.js
+  });
+
+  it('matches Node 24.16.0 for rewrite on disk, deleted file, retargeted symlink, and package.json changes', () => {
+    const { fs, reads } = countingFs();
+    fs.loadFixture({
+      '/app/rewritten.js': 'module.exports = 1;\n',
+      '/app/deleted.js': "module.exports = 'alive';\n",
+      '/app/targetA.js': "module.exports = 'A';\n",
+      '/app/targetB.js': "module.exports = 'B';\n",
+      '/app/realA/index.js': "module.exports = 'pkgA';\n",
+      '/app/realB/index.js': "module.exports = 'pkgB';\n",
+      '/app/node_modules/pkg-main/package.json': JSON.stringify({
+        name: 'pkg-main',
+        main: 'a.js',
+      }),
+      '/app/node_modules/pkg-main/a.js': "module.exports = 'mainA';\n",
+      '/app/node_modules/pkg-main/b.js': "module.exports = 'mainB';\n",
+      '/app/node_modules/pkg-exp/package.json': JSON.stringify({
+        name: 'pkg-exp',
+        exports: { '.': './a.js' },
+      }),
+      '/app/node_modules/pkg-exp/a.js': "module.exports = 'expA';\n",
+      '/app/node_modules/pkg-exp/b.js': "module.exports = 'expB';\n",
+      '/app/driver.js': 'module.exports = { req: require };\n',
+      '/app/driver2.js': 'module.exports = { req: require };\n',
+    });
+    fs.symlinkSync('/app/targetA.js', '/app/link.js');
+    fs.symlinkSync('/app/realA', '/app/node_modules/sympkg');
+
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const { req } = loader.require('/app/driver.js', '/app/entry.js') as {
+      req: ((s: string) => unknown) & { cache: Record<string, unknown> };
+    };
+    const { req: req2 } = loader.require('/app/driver2.js', '/app/entry.js') as {
+      req: (s: string) => unknown;
+    };
+
+    // 1. Rewrite on disk: cached returns old exports without re-reading; delete require.cache reloads.
+    expect(req('./rewritten.js')).toBe(1);
+    const readsBeforeRewrite = reads.get('/app/rewritten.js') ?? 0;
+    fs.loadFixture({ '/app/rewritten.js': 'module.exports = 2;\n' });
+    expect(req('./rewritten.js')).toBe(1);
+    expect(reads.get('/app/rewritten.js')).toBe(readsBeforeRewrite);
+    Reflect.deleteProperty(req.cache, '/app/rewritten.js');
+    expect(req('./rewritten.js')).toBe(2);
+    expect(reads.get('/app/rewritten.js')).toBe(readsBeforeRewrite + 1);
+
+    // 2a. Deleted file: cached returns exports from same and sibling caller (Node 24.16.0); delete cache throws ENOENT.
+    expect(req('./deleted.js')).toBe('alive');
+    fs.rmSync('/app/deleted.js', { recursive: false });
+    expect(req('./deleted.js')).toBe('alive');
+    expect(req2('./deleted.js')).toBe('alive');
+    Reflect.deleteProperty(req.cache, '/app/deleted.js');
+    expect(() => req('./deleted.js')).toThrow(/ENOENT/);
+
+    // 2b. Retargeted file symlink and bare package symlink: matches Node 24.16.0 _pathCache.
+    expect(req('./link.js')).toBe('A');
+    fs.rmSync('/app/link.js', { recursive: false });
+    fs.symlinkSync('/app/targetB.js', '/app/link.js');
+    expect(req('./link.js')).toBe('A');
+    Reflect.deleteProperty(req.cache, '/app/targetA.js');
+    expect(req('./link.js')).toBe('A');
+
+    expect(req('sympkg')).toBe('pkgA');
+    fs.rmSync('/app/node_modules/sympkg', { recursive: false });
+    fs.symlinkSync('/app/realB', '/app/node_modules/sympkg');
+    expect(req('sympkg')).toBe('pkgA');
+    Reflect.deleteProperty(req.cache, '/app/realA/index.js');
+    expect(req('sympkg')).toBe('pkgA');
+
+    // 3. package.json main / exports changed: matches Node 24.16.0 manifest + _pathCache until invalidate().
+    expect(req('pkg-main')).toBe('mainA');
+    fs.loadFixture({
+      '/app/node_modules/pkg-main/package.json': JSON.stringify({
+        name: 'pkg-main',
+        main: 'b.js',
+      }),
+    });
+    expect(req('pkg-main')).toBe('mainA');
+    Reflect.deleteProperty(req.cache, '/app/node_modules/pkg-main/a.js');
+    expect(req('pkg-main')).toBe('mainA');
+
+    expect(req('pkg-exp')).toBe('expA');
+    fs.loadFixture({
+      '/app/node_modules/pkg-exp/package.json': JSON.stringify({
+        name: 'pkg-exp',
+        exports: { '.': './b.js' },
+      }),
+    });
+    expect(req('pkg-exp')).toBe('expA');
+    Reflect.deleteProperty(req.cache, '/app/node_modules/pkg-exp/a.js');
+    expect(req('pkg-exp')).toBe('expA');
+
+    // loader.invalidate() drops resolver caches so retargeted symlinks and updated manifests take effect.
+    loader.invalidate();
+    expect(loader.require('./link.js', '/app/driver.js')).toBe('B');
+    expect(loader.require('sympkg', '/app/driver.js')).toBe('pkgB');
+    expect(loader.require('pkg-main', '/app/driver.js')).toBe('mainB');
+    expect(loader.require('pkg-exp', '/app/driver.js')).toBe('expB');
+  });
+
+  it('matches Node 24.16.0 for custom/replaced require.extensions[.js/.json] and custom suffix hooks', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/app/a.js': "module.exports = 'origA';\n",
+      '/app/b.js': "module.exports = 'origB';\n",
+      '/app/c.custom': "module.exports = 'origC';\n",
+      '/app/d.json': JSON.stringify({ v: 1 }),
+      '/app/driver.js': 'module.exports = { req: require };\n',
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const { req } = loader.require('/app/driver.js', '/app/entry.js') as {
+      req: ((s: string) => unknown) & {
+        cache: Record<string, unknown>;
+        extensions: Record<string, (m: unknown, fn: string) => void>;
+      };
+    };
+
+    const origJs = req.extensions['.js'];
+    const origJson = req.extensions['.json'];
+    const calls: string[] = [];
+
+    expect(req('./a.js')).toBe('origA');
+
+    req.extensions['.js'] = function (mod, fn) {
+      calls.push(`js:${fn}`);
+      // Mutate file on disk before delegating to captured default: must NOT read stale pendingResolved.
+      if (fn === '/app/b.js') fs.loadFixture({ '/app/b.js': "module.exports = 'mutatedB';\n" });
+      origJs?.call(this, mod, fn);
+    };
+    req.extensions['.json'] = function (mod, fn) {
+      calls.push(`json:${fn}`);
+      if (fn === '/app/d.json') fs.loadFixture({ '/app/d.json': JSON.stringify({ v: 99 }) });
+      origJson?.call(this, mod, fn);
+    };
+    req.extensions['.custom'] = function (mod, fn) {
+      calls.push(`custom:${fn}`);
+      fs.loadFixture({ '/app/c.custom': "module.exports = 'mutatedC';\n" });
+      origJs?.call(this, mod, fn);
+    };
+
+    // Cached a.js does not fire custom .js hook; uncached b.js/d.json/c.custom do and see fresh disk writes.
+    expect(req('./a.js')).toBe('origA');
+    expect(req('./b.js')).toBe('mutatedB');
+    expect(req('./b.js')).toBe('mutatedB');
+    expect(req('./d.json')).toEqual({ v: 99 });
+    expect(req('./d.json')).toEqual({ v: 99 });
+    expect(req('./c.custom')).toBe('mutatedC');
+    expect(req('./c.custom')).toBe('mutatedC');
+
+    // Deleting require.cache[a] makes custom .js hook fire again.
+    Reflect.deleteProperty(req.cache, '/app/a.js');
+    expect(req('./a.js')).toBe('origA');
+    expect(calls).toEqual([
+      'js:/app/b.js',
+      'json:/app/d.json',
+      'custom:/app/c.custom',
+      'js:/app/a.js',
+    ]);
+
+    // Restoring default extensions + deleting cache reads fresh file on disk.
+    if (origJs) req.extensions['.js'] = origJs;
+    if (origJson) req.extensions['.json'] = origJson;
+    Reflect.deleteProperty(req.extensions, '.custom');
+    Reflect.deleteProperty(req.cache, '/app/a.js');
+    fs.loadFixture({ '/app/a.js': "module.exports = 'restoredA';\n" });
+    expect(req('./a.js')).toBe('restoredA');
+  });
+
+  it('ignores polluted Object.prototype entries and replaced Array.prototype methods on cached CJS require', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({
+      '/app/dep.js': "module.exports = 'real';\n",
+      '/app/caller.js':
+        "const a = require('./dep.js');\nconst b = require('./dep.js');\nmodule.exports = [a, b];\n",
+    });
+    const loader = createModuleLoader(fs, { cwd: '/app' });
+    const proto = Object.prototype as Record<string, unknown>;
+    const origIncludes = Array.prototype.includes;
+    const origPush = Array.prototype.push;
+    proto['/app/dep.js'] = { exports: 'polluted' };
+    let first: unknown;
+    let cached: unknown;
+    try {
+      first = loader.require('/app/caller.js', '/app/entry.js');
+      // Also test cached re-require with tampered Array.prototype.includes/push.
+      Array.prototype.includes = () => {
+        throw new Error('tampered Array.prototype.includes');
+      };
+      Array.prototype.push = () => {
+        throw new Error('tampered Array.prototype.push');
+      };
+      cached = loader.require('/app/dep.js', '/app/caller.js');
+    } finally {
+      Array.prototype.includes = origIncludes;
+      Array.prototype.push = origPush;
+      Reflect.deleteProperty(proto, '/app/dep.js');
+    }
+    expect(first).toEqual(['real', 'real']);
+    expect(cached).toBe('real');
+  });
+});
