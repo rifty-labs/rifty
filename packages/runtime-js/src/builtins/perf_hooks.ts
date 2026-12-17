@@ -67,7 +67,8 @@ export function createPerfHooks(schedule: Schedule, process: object) {
     'internal/v8/startup_snapshot': { namespace: { isBuildingSnapshot: () => false } },
     // The only WebIDL conversion here is unsigned long, without clamp/enforceRange.
     'internal/webidl': { convertToInt: (_name: string, value: number) => +value >>> 0 },
-    'internal/worker/js_transferable': { structuredClone },
+    // A bare reference reserves the identifier in esbuild and renames the isolate's public function.
+    'internal/worker/js_transferable': { structuredClone: globalThis.structuredClone },
     'rifty/io-errors': { kIsNodeError },
     'perf/util': {
       kEmptyObject: Object.freeze(Object.create(null)),
