@@ -59,7 +59,7 @@ export interface RuntimeOptions {
 }
 
 export type ToolchainRuntimeOptions = RuntimeOptions &
-  RuntimeStartupOptions & { readonly httpRegistry?: string };
+  RuntimeStartupOptions & { readonly httpRegistry?: string; readonly npmImageUrl?: string };
 
 export type RuntimeEvent =
   | RuntimeProgressEvent
@@ -384,8 +384,12 @@ function createRuntimeController(
             );
             break;
           }
-          if (opts.httpRegistry)
-            peer.postMessage({ type: 'no-coi-http-registry', config: opts.httpRegistry });
+          if (opts.httpRegistry || opts.npmImageUrl)
+            peer.postMessage({
+              type: 'no-coi-http-registry',
+              config: opts.httpRegistry,
+              npmImageUrl: opts.npmImageUrl,
+            });
           toolchainBackend = decoded;
           toolchainReason = msg.vfsReason;
           settleToolchainReady();

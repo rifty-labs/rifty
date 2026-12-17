@@ -17,7 +17,7 @@ export type SandboxProjectOptions = ToolchainProjectOptions;
 export interface SandboxCommandOptions {
   /** Relative to project.root; defaults to project.root for every invocation. */
   readonly cwd?: string;
-  /** This call's `process.env`, exactly; omitted: the login env (`HOME`, `USER`, `SHELL`, `PATH`). No earlier call's env changes. The JS realm is shared (README). */
+  /** This call's `process.env`, exactly; omitted: the login env (including npm configuration in original npm mode). No earlier call's env changes. The JS realm is shared (README). */
   readonly env?: Readonly<Record<string, string>>;
 }
 
@@ -55,6 +55,8 @@ export interface SandboxProject {
 
 interface ProjectOwner {
   readonly registryUrl?: string;
+  readonly npmImageUrl?: string;
+  readonly registryOrigin?: string;
   current(): ToolchainRuntimeController;
   mutate<T>(operation: () => Promise<T>): Promise<T>;
   replace(target: ToolchainRuntimeController): Promise<'replaced' | 'terminated'>;
@@ -84,6 +86,15 @@ export function createSandboxProject(
   owner: ProjectOwner,
 ): SandboxProject {
   const project = validateProjectOptions(input);
+  const login =
+    owner.npmImageUrl === undefined
+      ? RIFTY_LOGIN_ENV
+      : {
+          ...RIFTY_LOGIN_ENV,
+          ...(owner.registryUrl === undefined
+            ? { npm_config_offline: 'true' }
+            : { npm_config_registry: owner.registryOrigin ?? owner.registryUrl }),
+        };
   const fs = delegateSandboxFs(
     () => owner.current().projectFs(project),
     (operation) => owner.mutate(operation),
@@ -127,7 +138,7 @@ export function createSandboxProject(
             command,
             cwd: options.cwd ?? project.root,
             // No env: a login session's, as a process a real machine starts; a given env is exact.
-            env: options.env ?? RIFTY_LOGIN_ENV,
+            env: options.env ?? login,
             ...(owner.registryUrl === undefined ? {} : { registryUrl: owner.registryUrl }),
           },
           {

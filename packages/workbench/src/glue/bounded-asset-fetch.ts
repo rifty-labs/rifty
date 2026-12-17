@@ -14,6 +14,7 @@ export interface ByteStreamBounds {
 }
 
 export interface AssetFetchOptions extends ByteStreamBounds {
+  readonly signal?: AbortSignal;
   readonly headerTimeoutMs?: number;
   readonly fetchImpl?: (input: string | URL, init?: RequestInit) => Promise<Response>;
 }
@@ -109,7 +110,23 @@ export async function fetchAssetBytesBounded(
   url: string | URL,
   options: AssetFetchOptions,
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const { signal } = options;
+  signal?.throwIfAborted();
   const controller = new AbortController();
+  const abort = () => controller.abort(signal?.reason);
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    return await readAsset(url, options, controller);
+  } finally {
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+async function readAsset(
+  url: string | URL,
+  options: AssetFetchOptions,
+  controller: AbortController,
+): Promise<Uint8Array<ArrayBuffer>> {
   const maxBytes = positiveBound(options.maxBytes ?? DEFAULT_ASSET_MAX_BYTES, 'asset byte cap');
   const response = await waitForHeaders(url, options, controller);
   if (!response.ok) {
