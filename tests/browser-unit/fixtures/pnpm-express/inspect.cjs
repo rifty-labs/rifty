@@ -64,8 +64,11 @@ const contents = fs
       }),
   );
 const index = join(store, 'index.db');
-if (fs.existsSync(`${index}-wal`) && fs.statSync(`${index}-wal`).size)
-  throw Error('uncheckpointed store');
+// A standalone export must need neither Node's WAL nor Workbench's rollback journal.
+for (const sidecar of [`${index}-wal`, `${index}-journal`]) {
+  if (fs.existsSync(sidecar) && fs.statSync(sidecar).size)
+    throw Error(`unsettled store: ${sidecar}`);
+}
 
 console.log(
   JSON.stringify({
@@ -78,7 +81,14 @@ console.log(
   }),
 );
 
-if (process.argv[2] === 'remove') {
+const stale = JSON.stringify({ name: 'app', private: true, dependencies: { express: '^4.0.0' } });
+if (process.argv[2] === 'repeat') {
   fs.rmSync('node_modules', { recursive: true });
   if (fs.existsSync('node_modules')) throw Error('node_modules survived removal');
+  fs.copyFileSync('package.json', '../current.json');
+  fs.writeFileSync('package.json', stale);
+} else if (process.argv[2] === 'stale') {
+  if (fs.existsSync('node_modules') || fs.readFileSync('package.json', 'utf8') !== stale)
+    throw Error('frozen refusal changed the project');
+  fs.renameSync('../current.json', 'package.json');
 }

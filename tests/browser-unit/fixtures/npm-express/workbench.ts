@@ -26,7 +26,7 @@ export async function inWorkbench<T>(
     registryUrl,
     workerAssets,
   }: Awaited<ReturnType<typeof setup>> & Pick<BootOwnerOptions, 'registryUrl' | 'workerAssets'>,
-  run: (node: (args: string) => Promise<Output>) => Promise<T>,
+  run: (node: (args: string, expectedExit?: number) => Promise<Output>) => Promise<T>,
 ) {
   await gotoHarness(page);
   await bootOwner(page, {
@@ -48,17 +48,14 @@ export async function inWorkbench<T>(
       },
       { fixtureUrl: sealedWorkbenchFixtureUrl, unpack, url, runner },
     );
-    // Interception disables Chromium's module cache. Release the upload
-    // route before pnpm starts its worker pool on the direct fixture URL.
-    if (registryUrl) await page.unrouteAll();
     const ready = await test.step('unpack', () =>
       execLine(page, 'node unpack.cjs npm.bin /tmp/npm'));
     expect(ready.exit, ready.out).toBe(0);
-    const node = async (args: string): Promise<Output> => {
+    const node = async (args: string, expectedExit = 0): Promise<Output> => {
       const r = await execLine(page, `node run.cjs ${args}`);
       expect(r.exit, r.out).toBe(0);
       const result: Output = JSON.parse(r.out);
-      expect(result.exitCode, result.stderr + result.stdout).toBe(0);
+      expect(result.exitCode, result.stderr + result.stdout).toBe(expectedExit);
       return result;
     };
     return await run(node);

@@ -37,6 +37,7 @@ const VFS_ERROR_CODES = new Set<VfsErrorCode>([
   'EPERM',
   'EINVAL',
   'EACCES',
+  'EROFS',
   'EDQUOT',
   'EIO',
   'ELOOP',

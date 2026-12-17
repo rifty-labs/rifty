@@ -22,6 +22,18 @@ export function npmRecordings(source = archive) {
   return responses;
 }
 
+export async function blockExternalRequests(page: Page) {
+  const external: string[] = [];
+  await page.context().route(
+    (url) => /^https?:$/.test(url.protocol) && !['localhost', '127.0.0.1'].includes(url.hostname),
+    (route) => {
+      external.push(route.request().url());
+      return route.abort();
+    },
+  );
+  return external;
+}
+
 export async function setup(page: Page, dir: string, inspection = inspect) {
   const files = new Map<string, Buffer>();
   const exec: string[] = [];
@@ -163,15 +175,7 @@ export async function expressTable(
         const { pathname, search } = new URL(route.request().url());
         return route.continue({ url: origin + pathname.slice('/npm-registry'.length) + search });
       });
-      const external: string[] = [];
-      await page.context().route(
-        (url) =>
-          /^https?:$/.test(url.protocol) && !['localhost', '127.0.0.1'].includes(url.hostname),
-        (route) => {
-          external.push(route.request().url());
-          return route.abort();
-        },
-      );
+      const external = await blockExternalRequests(page);
       const actual = await run({ ...input, lockfile });
       expect(external).toEqual([]);
       expect(await page.evaluate(() => crossOriginIsolated)).toBe(host !== 'sdk');

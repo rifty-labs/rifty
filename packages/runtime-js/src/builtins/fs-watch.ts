@@ -186,6 +186,7 @@ function snapshotFile(p: string, follow = true): FileSnapshot {
  * miss existence flips and file↔dir swaps — OPFS entries can legitimately
  * carry size 0 / mtime 0, making those transitions otherwise invisible.
  */
+// TODO(backlog: runtime-js/fs-watch-ctime) A ctime-only chown escapes both comparisons.
 function snapshotChanged(a: FileSnapshot, b: FileSnapshot): boolean {
   return (
     a.exists !== b.exists ||

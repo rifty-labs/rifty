@@ -35,7 +35,10 @@ export async function replay(dir: string) {
   const secure = https({ key: cert.keyPem, cert: cert.certPem }, serve);
   const server = createServer(serve);
   server.on('connect', (req, socket, head) => {
-    if (req.url !== `${registry.hostname}:443` || head.length) return socket.destroy();
+    if (req.url !== `${registry.hostname}:443` || head.length) {
+      hits.push(`CONNECT ${req.url}`);
+      return socket.destroy();
+    }
     socket.write('HTTP/1.1 200 Connection Established\r\n\r\n');
     secure.emit('connection', socket);
   });
@@ -50,7 +53,13 @@ export async function replay(dir: string) {
     registryUrl,
     hits,
     entries,
-    env: { HOME: dir, TMPDIR: dir, HTTPS_PROXY: registryUrl, NODE_EXTRA_CA_CERTS: pem },
+    env: {
+      HOME: dir,
+      TMPDIR: dir,
+      HTTP_PROXY: registryUrl,
+      HTTPS_PROXY: registryUrl,
+      NODE_EXTRA_CA_CERTS: pem,
+    },
     close() {
       server.close();
       server.closeAllConnections();

@@ -1,9 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /** A Linux owner can retain uid/gid. The syscall still changes metadata. */
-export default {
-  cwd: '/project',
-  code: `const fs=require('node:fs'), uid=process.getuid(), gid=process.getgid();
+const checks = `const fs=require('node:fs'), uid=process.getuid(), gid=process.getgid();
 const out={};
 const error=f=>{try{f();return 'ok'}catch(e){return [e.code,e.syscall,e.message]}};
 fs.writeFileSync('f','data');fs.mkdirSync('d');fs.symlinkSync('f','link');
@@ -29,5 +27,14 @@ fs.chown('f',-1,0xffffffff,async function(err){
  try{await fs.promises.chown('absent',uid,gid)}catch(e){out.missing=[e.code,e.syscall,e.path]}
  fs.chown('gone',uid,gid,e=>{out.error=[e.code,e.syscall,e.path];console.log(JSON.stringify(out))});
 });
-sync=false;`,
+sync=false;`;
+
+// The default harness exposes the host process. Use the guest login and its FS relay.
+export default {
+  cwd: '/project',
+  kind: 'child-worker',
+  expectedPhysicalWorkers: 1,
+  code: `require('node:child_process').spawn('node', ['-e', ${JSON.stringify(checks)}],
+  {stdio:'inherit'}).on('close', code=>console.log('exit',code));`,
+  expected: /"target":\[true,true,1023\].*\nexit 0$/,
 } satisfies ParityCase;

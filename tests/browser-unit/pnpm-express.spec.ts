@@ -11,12 +11,11 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { promisify } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { unpack } from 'msgpackr/unpack';
 import { buildWorkbenchWorkerGraph } from '../../tools/publishing/build-workbench-assets.mjs';
 import { manifest } from './fixtures/npm-express/oracle.ts';
-import { serve, setup } from './fixtures/npm-express/scenario.ts';
+import { blockExternalRequests, serve, setup } from './fixtures/npm-express/scenario.ts';
 import { inWorkbench } from './fixtures/npm-express/workbench.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
@@ -24,12 +23,12 @@ const inspect = readFileSync(
   new URL('./fixtures/pnpm-express/inspect.cjs', import.meta.url),
   'utf8',
 );
-type Run = (args: string[]) => Promise<{ stdout: string; stderr: string }>;
+type Run = (args: string[], expectedExit?: number) => Promise<{ stdout: string; stderr: string }>;
 
 // Open each snapshot with native SQLite. Compare logical records, independent of
 // physical page order and the time pnpm verified each file.
 function storeIndex(dir: string, bytes: string) {
-  const path = join(dir, 'snapshot.db');
+  const path = join(mkdtempSync(join(dir, 'snapshot-')), 'index.db');
   writeFileSync(path, Buffer.from(bytes, 'base64'));
   const db = new DatabaseSync(path, { readOnly: true });
   try {
@@ -62,6 +61,13 @@ function output(stdout: string, phase: string) {
       /^Done in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m) using pnpm /m,
       'Done in <time> using pnpm ',
     );
+  // pnpm starts its update check concurrently. Its complete box can even follow Done.
+  if (phase === 'cold') {
+    const notice = text.match(/\n {3}╭─+╮\n(?: {3}│[^\n]*│\n)+ {3}╰─+╯\n\n/)?.[0];
+    if (!notice) throw Error(`Missing pnpm update notice: ${text}`);
+    expect(notice).toContain('Update available! 11.5.2 → 12.29.0');
+    return { notice, install: text.replace(notice, '') };
+  }
   if (phase !== 'repeat') return text;
   const done = /^Progress: resolved 65, reused (\d+), downloaded 0, added 0, done$/m;
   expect(text).toMatch(done);
@@ -72,15 +78,14 @@ function output(stdout: string, phase: string) {
 }
 
 async function sequence(dir: string, node: Run, cli: string, hits: string[]) {
-  async function install(phase: string, args: string[], remove = false) {
-    const result = await test.step(phase, () => node([cli, ...args]));
+  async function install(phase: string, args: string[]) {
+    const result = await test.step(phase, () => node([cli, ...args], phase === 'stale' ? 1 : 0));
     expect(result.stderr).toBe('');
-    expect(result.stdout).toContain('using pnpm v11.5.2\n');
+    if (phase === 'stale') expect(result.stdout).toContain('[ERR_PNPM_OUTDATED_LOCKFILE]');
+    else expect(result.stdout).toContain('using pnpm v11.5.2\n');
     const requests = hits.splice(0).sort();
     return test.step(`inspect ${phase}`, async () => {
-      const { stdout, stderr } = await node(
-        remove ? ['../inspect.cjs', 'remove'] : ['../inspect.cjs'],
-      );
+      const { stdout, stderr } = await node(['../inspect.cjs', phase]);
       expect(stderr).toBe('');
       const { linked, index, ...project } = JSON.parse(stdout);
       return {
@@ -94,10 +99,13 @@ async function sequence(dir: string, node: Run, cli: string, hits: string[]) {
     });
   }
   const cold = await install('cold', ['add', 'express']);
-  const repeat = await install('repeat', ['add', 'express'], true);
-  const frozen = await install('frozen', ['install', '--frozen-lockfile']);
+  const repeat = await install('repeat', ['add', 'express']);
+  const restore = ['install', '--frozen-lockfile'];
+  const stale = await install('stale', restore);
+  expect(stale.project.lock).toBe(repeat.project.lock);
+  const frozen = await install('frozen', restore);
   const { stdout, stderr } = await test.step('serve', () => node(['serve.cjs']));
-  return { cold, repeat, frozen, answer: { stdout, stderr } };
+  return { cold, repeat, stale, frozen, answer: { stdout, stderr } };
 }
 
 // The Vite dev graph loads thousands of modules for each pnpm Worker.
@@ -143,42 +151,57 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
     writeFileSync(join(cwd, 'package.json'), manifest);
     writeFileSync(join(cwd, 'serve.cjs'), serve);
     writeFileSync(join(dir, 'inspect.cjs'), inspect);
-    // execFile rejects non-zero exits; inWorkbench checks both the shell and guest exits.
-    const expected = await test.step('Node', () =>
-      sequence(
-        dir,
-        (args) =>
-          promisify(execFile)(process.execPath, args, {
+    const native: Run = (args, expectedExit = 0) =>
+      new Promise((resolve, reject) => {
+        execFile(
+          process.execPath,
+          args,
+          {
             cwd,
             env: registry.env,
             timeout: 60_000,
             maxBuffer: 2 * 1024 * 1024,
-          }),
-        join(root, 'bin/pnpm.mjs'),
-        registry.hits,
-      ));
+          },
+          (error, stdout, stderr) => {
+            if (error ? error.code !== expectedExit : expectedExit !== 0)
+              reject(error ?? new Error(`Unexpected success: ${stdout}`));
+            else resolve({ stdout, stderr });
+          },
+        );
+      });
+    const expected = await test.step('Node', () =>
+      sequence(dir, native, join(root, 'bin/pnpm.mjs'), registry.hits));
+    expect(registry.hits).toEqual([]);
     expect(expected.answer).toEqual({ stdout: '200 hello express\n', stderr: '' });
     expect(expected.cold.requests).toEqual([...registry.entries.keys()].sort());
     const tarballs = expected.cold.requests.filter((key) => key.endsWith('.tgz'));
     expect(tarballs).toHaveLength(65);
+    const external = await blockExternalRequests(page);
     const input = await setup(page, dir, inspect);
     const actual = await test.step('Workbench', async () =>
       inWorkbench(
         page,
         { ...input, registryUrl: registry.registryUrl, workerAssets: await assets(outdir) },
         (node) =>
-          sequence(dir, (args) => node(args.join(' ')), '/tmp/npm/bin/pnpm.mjs', registry.hits),
+          sequence(
+            dir,
+            (args, exit) => node(args.join(' '), exit),
+            '/tmp/npm/bin/pnpm.mjs',
+            registry.hits,
+          ),
       ));
+    expect(external).toEqual([]);
+    expect(registry.hits).toEqual([]);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
     expect(actual.answer).toEqual(expected.answer);
-    for (const phase of ['cold', 'repeat', 'frozen'] as const) {
+    for (const phase of ['cold', 'repeat', 'stale', 'frozen'] as const) {
       const { linked, ...guest } = actual[phase];
       const { linked: nativeLinks, ...oracle } = expected[phase];
       if (phase !== 'cold') expect(oracle.requests).toEqual([]);
       expect(oracle.project.contentFiles).toBe(526);
       expect(guest, phase).toEqual(oracle);
       // Memory VFS copies store content (backlog/runtime-js/fs-hard-links.md).
-      expect(nativeLinks).toBe(563);
+      expect(nativeLinks).toBe(phase === 'stale' ? 0 : 563);
       expect(linked).toBe(0);
     }
   } finally {
