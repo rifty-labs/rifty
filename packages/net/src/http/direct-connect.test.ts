@@ -3,8 +3,14 @@ import { bridgeCrossRealmPreview } from '../cross-realm/preview-port.ts';
 import net from '../net.ts';
 import { allocateEphemeralPort, registerPort, unregisterPort } from '../registry.ts';
 import { ClientRequest } from './client-request.ts';
-import type { ClientSocket } from './client-socket.ts';
+import { ClientSocket } from './client-socket.ts';
 import http from './index.ts';
+
+function localConnect(options: unknown) {
+  const socket = net.connect(options);
+  if (!(socket instanceof ClientSocket)) throw Error('expected a local HTTP socket');
+  return socket;
+}
 
 const hits: string[] = [];
 const port = allocateEphemeralPort();
@@ -59,7 +65,7 @@ it('a fresh connection can use copied options, the assigned connection cannot ch
   const agent = new http.Agent();
   agent.createConnection = (o) => {
     saved = o;
-    const socket: ClientSocket = net.connect(o);
+    const socket: ClientSocket = localConnect(o);
     expect(socket.connecting).toBe(true);
     socket.once('connect', () => {
       expect(socket.connecting).toBe(false);
@@ -97,7 +103,7 @@ it('changing the registration loses the connection even if the handler is reused
   registerPort(port, handler, Symbol());
   const agent = new http.Agent();
   agent.createConnection = (o) => {
-    const socket = net.connect(o);
+    const socket = localConnect(o);
     socket.once('connect', () => {
       unregisterPort(port);
       registerPort(port, handler, Symbol());
@@ -168,7 +174,7 @@ it('two connections are independent and neither accepts raw bytes', async () => 
   listen('unexpected');
   const agent = new http.Agent();
   agent.createConnection = (o) => {
-    const s = net.connect(o);
+    const s = localConnect(o);
     const other = net.connect(o);
     try {
       expect(other).not.toBe(s);
@@ -194,7 +200,7 @@ it('two fresh sockets can be assigned in reverse without swapping requests', asy
   const sockets: ClientSocket[] = [];
   agent.createConnection = (o, done) => {
     const slot = sockets.length;
-    sockets.push(net.connect(o));
+    sockets.push(localConnect(o));
     pending.push(() => (done as (err: null, socket: unknown) => void)(null, sockets[1 - slot]));
     return undefined;
   };
@@ -225,7 +231,7 @@ it('rejects a foreign socket returned asynchronously after a direct connect', as
   const agent = new http.Agent();
   const opened: ClientSocket[] = [];
   agent.createConnection = (o, done) => {
-    opened.push(net.connect(o));
+    opened.push(localConnect(o));
     queueMicrotask(() => {
       (done as (err: null, socket: unknown) => void)(null, new net.Socket({ writable: false }));
     });
@@ -243,7 +249,7 @@ it('a construction throw leaves the unreturned socket with its creator', async (
   const agent = new http.Agent();
   const opened: ClientSocket[] = [];
   agent.createConnection = (o) => {
-    opened.push(net.connect(o));
+    opened.push(localConnect(o));
     throw Error('stop');
   };
   await expect(request(agent)).rejects.toThrow('stop');
@@ -293,7 +299,7 @@ it('passing options to a different caller opens an independent connection', asyn
   class A extends http.Agent {
     override createSocket(...args: Parameters<typeof http.Agent.prototype.createSocket>) {
       const [req, o] = args;
-      if (!('onSocket' in req)) return void extra.push(net.connect(o));
+      if (!('onSocket' in req)) return void extra.push(localConnect(o));
       Reflect.apply(this.createSocket, this, [{ getHeader() {} }, o, () => {}]);
       super.createSocket(...args);
     }
@@ -313,7 +319,7 @@ it('a synchronous createSocket callback refuses a foreign socket on the request'
   const foreign = new net.Socket({ writable: false });
   const opened: ClientSocket[] = [];
   agent.createSocket = (_req, o, cb) => {
-    opened.push(net.connect(o));
+    opened.push(localConnect(o));
     Reflect.apply(cb, undefined, [null, foreign]);
   };
   expect(await request(agent)).toMatchObject({ feature: 'http.ClientRequest.onSocket' });
@@ -380,7 +386,7 @@ it('a pending cancellation owns the late connect error when its server closes', 
   const events: unknown[] = [];
   let closed: Promise<void> | undefined;
   agent.createConnection = (o) => {
-    const socket = net.connect(o);
+    const socket = localConnect(o);
     closed = new Promise<void>((resolve) => socket.once('close', () => resolve()));
     return socket;
   };
@@ -504,7 +510,7 @@ it('queued delegation delivers the error before assignment despite independent c
   const inner = new http.Agent({ maxSockets: 1 });
   const released: Promise<void>[] = [];
   inner.createConnection = (o) => {
-    const socket = net.connect(o);
+    const socket = localConnect(o);
     released.push(new Promise<void>((resolve) => socket.once('close', () => resolve())));
     return socket;
   };
@@ -689,7 +695,7 @@ it('an error handed over with a socket returns its slot to the queue', async () 
   const opened: ClientSocket[] = [];
   const closed: Promise<void>[] = [];
   agent.createConnection = (o) => {
-    const s = net.connect(o);
+    const s = localConnect(o);
     opened.push(s);
     closed.push(new Promise<void>((resolve) => s.once('close', () => resolve())));
     return s;
@@ -723,7 +729,7 @@ it('an adopted socket stays with its request after a refused operation', async (
   const agent = new http.Agent();
   const ready: boolean[] = [];
   agent.createConnection = (o) => {
-    const socket = net.connect(o);
+    const socket = localConnect(o);
     socket.once('connect', () => {
       expect(() => socket.read()).toThrow(/net.Socket.read/);
       expect(() => socket.write('raw')).toThrow(/net.Socket.write/);
@@ -791,7 +797,7 @@ it.each(['refusal', 'guest'])(
     };
     const callback = new Promise<void>((resolve) => {
       agent.createConnection = (options, done) => {
-        const socket = net.connect(options);
+        const socket = localConnect(options);
         socket.once('close', () => {
           (done as (err: Error) => void)(late);
           resolve();
