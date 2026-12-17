@@ -1,4 +1,5 @@
 import { RegistryClient } from '@riftydev/npm-client';
+import { Shell } from '@riftydev/shell';
 import type { VfsMutationIntent } from '@riftydev/vfs';
 import { LinkResolvingFsSync, MemoryFsSync, createMemoryFs } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
@@ -11,10 +12,12 @@ import type {
   OwnerProjectVfsFrame,
   PageProjectVfsFrame,
 } from '../workbench/project-vfs-protocol.ts';
+import { createGuestLayout } from './guest-layout.ts';
 import { type OwnerPackageConfig, createOwnerPackageState } from './owner-package-state.ts';
 import { followingOwnerAuthority } from './owner-vfs-authority-view.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { playgroundMutationIsDirty } from './playground-package-mutations.ts';
+import { createProjectTerminalNamespace } from './project-terminal-namespace.ts';
 import { createWorkbenchProjectVfs } from './workbench-project-vfs.ts';
 
 const ROOT = '/.rifty/workbench/v2/projects/project-a/tree';
@@ -2203,4 +2206,484 @@ describe('nested excluded directory publication', () => {
     }
     await h.vfs.close();
   });
+});
+
+it.each(['src/main.ts', '.git/index', '.git/HEAD'])(
+  'refuses a contents write to %s when a producer omits preflight',
+  async (name) => {
+    const h = harness();
+    h.authority.mkdirSync(`${ROOT}/.git`, {});
+    h.vfs.publishSnapshot();
+    const revision = h.authority.treeRevision;
+    await expect(
+      h.vfs.mutationGuard(
+        [
+          { kind: 'write', path: `${ROOT}/.git` },
+          { kind: 'replace-contents', path: ROOT },
+        ],
+        () => h.authority.writeFileSync(`${ROOT}/${name}`, encoder.encode('early')),
+      ),
+    ).rejects.toThrow(/preflight/i);
+    expect(h.authority.treeRevision).toBe(revision);
+  },
+);
+
+function gitTerminal(h: ReturnType<typeof harness>) {
+  const cwd = '/home/project';
+  const ns = createProjectTerminalNamespace({
+    layout: createGuestLayout(cwd, ROOT),
+    fileSystem: h.authority,
+    mutationGuard: h.vfs.mutationGuard,
+    assertPortablePaths: (paths) => h.authority.assertPortablePaths(paths),
+  });
+  const shell = new Shell({
+    cwd,
+    fileSystem: ns.fileSystem,
+    mutationGuard: ns.mutationGuard,
+    assertPortablePaths: ns.assertPortablePaths,
+    env: {
+      GIT_AUTHOR_NAME: 'Test',
+      GIT_AUTHOR_EMAIL: 'test@example.com',
+      GIT_COMMITTER_NAME: 'Test',
+      GIT_COMMITTER_EMAIL: 'test@example.com',
+    },
+  });
+  return { shell, fs: ns.fileSystem, cwd };
+}
+
+it('checks aliased stamp targets before an ordinary patch hunk', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  expect((await shell.run('git init')).exitCode).toBe(0);
+  fs.mkdirSync(`${cwd}/node_modules`, {});
+  fs.symlinkSync('node_modules', `${cwd}/z`);
+  const path = 'z/.rifty-install-stamp.json';
+  fs.writeFileSync(
+    `${cwd}/p`,
+    encoder.encode(
+      [
+        'diff --git a/a b/a',
+        'new file mode 100644',
+        '--- /dev/null',
+        '+++ b/a',
+        '@@ -0,0 +1 @@',
+        '+first',
+        `diff --git a/${path} b/${path}`,
+        'new file mode 100644',
+        '--- /dev/null',
+        `+++ b/${path}`,
+        '@@ -0,0 +1 @@',
+        '+incoming',
+        '',
+      ].join('\n'),
+    ),
+  );
+  const result = await shell.run('git apply p');
+  expect(result.stderr).toContain('/home/project/node_modules/.rifty-install-stamp.json');
+  expect(fs.existsSync(`${cwd}/a`)).toBe(false);
+});
+
+it('a failed contents operation with only a claim transition does not mark the project dirty', async () => {
+  const recorded: number[] = [];
+  const h = harness(undefined, undefined, async (_, revision) => {
+    recorded.push(revision);
+  });
+  h.authority.mkdirSync(`${ROOT}/node_modules`, {});
+  h.installStampClaims.write(ROOT, encoder.encode('invalid'), { mkdirTree: false });
+  h.vfs.publishSnapshot();
+  const before = h.emitted.length;
+  await expect(
+    h.vfs.mutationGuard([{ kind: 'replace-contents', path: ROOT }], async (check) => {
+      if (!check) throw new Error('Missing preflight');
+      await check([`${ROOT}/package.json`]);
+      throw new Error('conflict');
+    }),
+  ).rejects.toThrow('conflict');
+  expect(h.installStampClaims.read(ROOT)).toBeNull();
+  expect(recorded).toEqual([]);
+  expect(h.emitted.length).toBe(before);
+});
+
+it('admits a patch against a final link at the manifest it writes', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  expect((await shell.run('git init')).exitCode).toBe(0);
+  fs.mkdirSync(`${cwd}/node_modules`, {});
+  fs.writeFileSync(`${cwd}/package.json`, encoder.encode('{}\n'));
+  fs.symlinkSync('package.json', `${cwd}/alias`);
+  h.installStampClaims.write(ROOT, encoder.encode('invalid'), { mkdirTree: false });
+  fs.writeFileSync(
+    `${cwd}/p`,
+    encoder.encode(
+      'diff --git a/alias b/alias\n--- a/alias\n+++ b/alias\n@@ -1 +1 @@\n-{}\n+{"name":"updated"}\n',
+    ),
+  );
+  const result = await shell.run('git apply p');
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(h.installStampClaims.read(ROOT)).toBeNull();
+});
+
+it.each(['restore --source HEAD -- package.json missing', 'checkout -- node_modules'])(
+  'keeps the claim on an unmatched path in %s',
+  async (cmd) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    fs.writeFileSync(`${cwd}/package.json`, encoder.encode('{}\n'));
+    for (const command of ['git init', 'git add package.json', 'git commit -m base']) {
+      const result = await shell.run(command);
+      expect(result.exitCode, result.stderr).toBe(0);
+    }
+    fs.mkdirSync(`${cwd}/node_modules`, {});
+    h.installStampClaims.write(ROOT, encoder.encode('invalid'), { mkdirTree: false });
+    const result = await shell.run(`git ${cmd}`);
+    expect(result.stderr).toContain('pathspec');
+    expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('invalid'));
+  },
+);
+
+it('keeps two terminals serialized after a conflicting merge', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  const second = gitTerminal(h).shell;
+  const write = (value: string) => fs.writeFileSync(`${cwd}/file`, encoder.encode(value));
+  const run = async (command: string) => {
+    const result = await shell.run(`git ${command}`);
+    expect(result.exitCode, result.stderr).toBe(0);
+  };
+  await run('init');
+  write('base\n');
+  await run('add file');
+  await run('commit -m base');
+  await run('checkout -b feature');
+  write('feature\n');
+  await run('add file');
+  await run('commit -m feature');
+  await run('switch main');
+  write('main\n');
+  await run('add file');
+  await run('commit -m main');
+  const conflict = await shell.run('git merge feature');
+  expect(conflict.exitCode).not.toBe(0);
+  expect(conflict.stderr).toMatch(/conflict/i);
+  expect(fs.readFileBytesSync(`${cwd}/file`)).toEqual(encoder.encode('main\n'));
+  const results = await Promise.all([
+    shell.run('git switch feature'),
+    second.run('git switch main'),
+  ]);
+  for (const result of results) expect(result.exitCode, result.stderr).toBe(0);
+  expect(fs.readFileBytesSync(`${cwd}/file`)).toEqual(encoder.encode('main\n'));
+  expect((await second.run('git branch')).stdout).toContain('* main');
+});
+
+it('checks an alias below a directory also named in the tree union', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  const first = `${cwd}/00-first`;
+  const dir = `${cwd}/a`;
+  const child = `${dir}/b`;
+  const stamp = '.rifty-install-stamp.json';
+  const run = async (line: string) => {
+    const result = await shell.run(line);
+    expect(result.exitCode, result.stderr).toBe(0);
+  };
+  await run('git init');
+  fs.writeFileSync(first, encoder.encode('target'));
+  fs.writeFileSync(dir, encoder.encode('file'));
+  await run('git add 00-first a');
+  await run('git commit -m base');
+  await run('git checkout -b current');
+  await run('git rm a');
+  fs.mkdirSync(child, { recursive: true });
+  fs.writeFileSync(`${child}/${stamp}`, encoder.encode('tracked'));
+  fs.writeFileSync(first, encoder.encode('current'));
+  await run(`git add 00-first a/b/${stamp}`);
+  await run('git commit -m current');
+  fs.rmSync(child, { recursive: true });
+  fs.mkdirSync(`${cwd}/node_modules`, {});
+  fs.symlinkSync('../node_modules', child);
+  h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+  const index = fs.readFileBytesSync(`${cwd}/.git/index`).slice();
+  const result = await shell.run('git reset --hard main');
+  expect(result.stderr).toContain(`${cwd}/node_modules/${stamp}`);
+  expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('current'));
+  expect(fs.readFileBytesSync(`${cwd}/.git/index`)).toEqual(index);
+  expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('stamp'));
+});
+
+it.each(['file', 'dangling', 'loop'])(
+  'unstages a missing addition behind a %s without disturbing its parent',
+  async (kind) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    for (const cmd of [
+      'git init',
+      'git add src/main.ts',
+      'git commit -m base',
+      'git add src/nested/child.ts',
+    ]) {
+      const result = await shell.run(cmd);
+      expect(result.exitCode, result.stderr).toBe(0);
+    }
+    const dir = `${cwd}/src/nested`;
+    fs.rmSync(dir, { recursive: true });
+    if (kind === 'file') fs.writeFileSync(dir, encoder.encode('other'));
+    else fs.symlinkSync(kind === 'loop' ? 'nested' : 'gone', dir);
+    const result = await shell.run('git restore -S -W -- .');
+    expect(result.exitCode, result.stderr).toBe(0);
+    expect(fs.lstatSync(dir).isDirectory).toBe(false);
+    expect((await shell.run('git show :src/nested/child.ts')).exitCode).not.toBe(0);
+  },
+);
+
+it('a nested contents operation cannot write the enclosing project before preflight', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  await expect(
+    h.vfs.mutationGuard([{ kind: 'replace-contents', path: `${ROOT}/src` }], () => {
+      h.authority.writeFileSync(`${ROOT}/package.json`, encoder.encode('{}'));
+    }),
+  ).rejects.toThrow(/preflight/);
+  expect(h.authority.existsSync(`${ROOT}/package.json`)).toBe(false);
+});
+
+it('reset treats --hard after the delimiter as an index path', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  fs.writeFileSync(`${cwd}/--hard`, encoder.encode('staged'));
+  for (const cmd of [
+    'git init',
+    'git add src/main.ts',
+    'git commit -m base',
+    'git add -- --hard',
+    'git reset -- --hard',
+  ]) {
+    const result = await shell.run(cmd);
+    expect(result.exitCode, cmd + result.stderr).toBe(0);
+  }
+  expect((await shell.run('git show :--hard')).exitCode).not.toBe(0);
+});
+
+it('removes the index entry behind an obstructing file on forced git rm', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  for (const cmd of ['git init', 'git add src/nested/child.ts', 'git commit -m base']) {
+    const result = await shell.run(cmd);
+    expect(result.exitCode, result.stderr).toBe(0);
+  }
+  const dir = `${cwd}/src/nested`;
+  fs.rmSync(dir, { recursive: true });
+  fs.writeFileSync(dir, encoder.encode('other'));
+  const result = await shell.run('git rm -f src/nested/child.ts');
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(fs.readFileBytesSync(dir)).toEqual(encoder.encode('other'));
+  expect((await shell.run('git show :src/nested/child.ts')).exitCode).not.toBe(0);
+});
+
+it('publishes physical replacement facts for a repository opened through a link', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  fs.symlinkSync('src', `${cwd}/alias`);
+  for (const command of ['cd alias', 'git init', 'git add main.ts', 'git commit -m base']) {
+    const result = await shell.run(command);
+    expect(result.exitCode, result.stderr).toBe(0);
+  }
+  fs.writeFileSync(`${cwd}/src/main.ts`, encoder.encode('edit'));
+  const result = await shell.run('git restore .');
+  expect(result.exitCode, result.stderr).toBe(0);
+  expect(h.emitted.at(-1)).toMatchObject({
+    type: 'workbench:project-vfs-state',
+    mutations: [{ kind: 'reset', rootPath: `${ROOT}/src/main.ts` }],
+  });
+});
+
+it('hard reset never unlinks a removed child through an obstructing parent link', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell, fs, cwd } = gitTerminal(h);
+  const run = async (command: string) => {
+    const result = await shell.run(`git ${command}`);
+    expect(result.exitCode, result.stderr).toBe(0);
+  };
+  await run('init');
+  fs.writeFileSync(`${cwd}/a`, encoder.encode('base'));
+  await run('add a');
+  await run('commit -m base');
+  await run('checkout -b current');
+  await run('rm a');
+  fs.mkdirSync(`${cwd}/a`, {});
+  fs.writeFileSync(`${cwd}/a/package.json`, encoder.encode('tracked'));
+  await run('add a/package.json');
+  await run('commit -m current');
+  fs.rmSync(`${cwd}/a`, { recursive: true });
+  fs.writeFileSync(`${cwd}/package.json`, encoder.encode('protected'));
+  fs.symlinkSync('.', `${cwd}/a`);
+  fs.mkdirSync(`${cwd}/node_modules`, {});
+  h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+  await run('reset --hard main');
+  expect(fs.readFileBytesSync(`${cwd}/package.json`)).toEqual(encoder.encode('protected'));
+  expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('stamp'));
+  expect(fs.readFileBytesSync(`${cwd}/a`)).toEqual(encoder.encode('base'));
+});
+
+it.each([
+  'reset --hard feature',
+  'restore --source feature -- .',
+  'merge feature',
+  'stash apply',
+  'stash pop',
+])(
+  'refuses git %s through a link to a missing node_modules before the first file',
+  async (command) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    const run = async (args: string) => {
+      const result = await shell.run(`git ${args}`);
+      expect(result.exitCode, result.stderr).toBe(0);
+    };
+    const first = `${cwd}/00-first`;
+    const dir = `${cwd}/sub`;
+    await run('init');
+    fs.writeFileSync(first, encoder.encode('base'));
+    await run('add 00-first');
+    await run('commit -m base');
+    const stash = command.startsWith('stash ');
+    if (!stash) await run('checkout -b feature');
+    fs.writeFileSync(first, encoder.encode('feature'));
+    fs.mkdirSync(dir, {});
+    fs.writeFileSync(`${dir}/.rifty-install-stamp.json`, encoder.encode('foreign'));
+    await run('add 00-first sub');
+    if (stash) await run('stash push -m feature');
+    else {
+      await run('commit -m feature');
+      await run('checkout main');
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+    fs.rmSync(`${cwd}/node_modules`, { recursive: true, force: true });
+    fs.symlinkSync(`${cwd}/node_modules`, dir);
+    const index = fs.readFileBytesSync(`${cwd}/.git/index`).slice();
+    const head = fs.readFileBytesSync(`${cwd}/.git/refs/heads/main`).slice();
+    const saved = stash && fs.readFileBytesSync(`${cwd}/.git/refs/stash`).slice();
+    const result = await shell.run(`git ${command}`);
+    if (saved) expect(fs.readFileBytesSync(`${cwd}/.git/refs/stash`)).toEqual(saved);
+    expect(result.exitCode).not.toBe(0);
+    expect(result.stderr).toContain('node_modules/.rifty-install-stamp.json');
+    expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('base'));
+    expect(fs.readFileBytesSync(`${cwd}/.git/index`)).toEqual(index);
+    expect(fs.readFileBytesSync(`${cwd}/.git/refs/heads/main`)).toEqual(head);
+  },
+);
+
+it('git mv through a private alias publishes project facts', async () => {
+  const h = harness();
+  const { shell, fs, cwd } = gitTerminal(h);
+  fs.writeFileSync(`${cwd}/package.json`, encoder.encode('{}'));
+  fs.mkdirSync(`${cwd}/node_modules`, { recursive: true });
+  h.installStampClaims.write(ROOT, encoder.encode('stamp'), { mkdirTree: false });
+  h.vfs.publishSnapshot();
+  for (const command of ['git init', 'git add package.json', 'git commit -m base']) {
+    const result = await shell.run(command);
+    expect(result.exitCode, result.stderr).toBe(0);
+  }
+  fs.symlinkSync(cwd, '/tmp/alias');
+  const run = async (command: string) => {
+    const before = h.emitted.length;
+    const result = await shell.run(command);
+    expect(result.exitCode, result.stderr).toBe(0);
+    return JSON.stringify(h.emitted.slice(before));
+  };
+  await run('cd /tmp/alias');
+  expect(h.installStampClaims.read(ROOT)).toEqual(encoder.encode('stamp'));
+  expect(await run('git mv package.json moved.json')).toContain(`${ROOT}/moved.json`);
+  expect(fs.existsSync(`${cwd}/package.json`)).toBe(false);
+  expect(h.installStampClaims.read(ROOT)).not.toEqual(encoder.encode('stamp'));
+});
+
+it.each(['/tmp', '/home/rifty'])(
+  'checks private stamp aliases in %s before the first file',
+  async (mount) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    const stamp = '.rifty-install-stamp.json';
+    const first = `${cwd}/00-first`;
+    const dir = `${cwd}/sub`;
+    fs.writeFileSync(first, encoder.encode('base'));
+    fs.mkdirSync(dir, {});
+    fs.writeFileSync(`${dir}/${stamp}`, encoder.encode('foreign'));
+    for (const command of ['git init', 'git add 00-first sub', 'git commit -m base']) {
+      const result = await shell.run(command);
+      expect(result.exitCode, result.stderr).toBe(0);
+    }
+    fs.writeFileSync(first, encoder.encode('edit'));
+    fs.rmSync(dir, { recursive: true });
+    fs.mkdirSync(`${mount}/node_modules`, { recursive: true });
+    fs.symlinkSync(`${mount}/node_modules`, dir);
+    const before = fs.readFileBytesSync(`${cwd}/.git/index`).slice();
+    const result = await shell.run('git reset --hard HEAD');
+    expect(result.stderr).toContain(`${mount}/node_modules/${stamp}`);
+    expect(fs.readFileBytesSync(first)).toEqual(encoder.encode('edit'));
+    expect(fs.readFileBytesSync(`${cwd}/.git/index`)).toEqual(before);
+  },
+);
+
+it.each(['apply', 'pop'])(
+  'empty stash %s returns the Git error without starting background log writes',
+  async (op) => {
+    const h = harness();
+    h.vfs.publishSnapshot();
+    const { shell, fs, cwd } = gitTerminal(h);
+    for (const command of ['git init', 'git add src/main.ts', 'git commit -m base']) {
+      const result = await shell.run(command);
+      expect(result.exitCode, result.stderr).toBe(0);
+    }
+    const before = h.authority.treeRevision;
+    const unhandled: unknown[] = [];
+    const capture = (reason: unknown) => unhandled.push(reason);
+    process.on('unhandledRejection', capture);
+    try {
+      const result = await shell.run(`git stash ${op}`);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandled).toEqual([]);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr).toBe('No stash entries found.\n');
+    } finally {
+      process.off('unhandledRejection', capture);
+    }
+    expect(h.authority.treeRevision).toBe(before);
+    expect(fs.existsSync(`${cwd}/.git/logs`)).toBe(false);
+  },
+);
+
+it.each(['mixed', 'soft'])('reset --hard --%s uses the final mode for admission', async (mode) => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell } = gitTerminal(h);
+  for (const cmd of [
+    'git init',
+    'git add src/main.ts',
+    'git commit -m base',
+    `git reset --hard --${mode} HEAD`,
+  ]) {
+    const result = await shell.run(cmd);
+    expect(result.exitCode, result.stderr).toBe(0);
+  }
+});
+
+it('a metadata pathspec misses before touching the worktree', async () => {
+  const h = harness();
+  h.vfs.publishSnapshot();
+  const { shell } = gitTerminal(h);
+  expect((await shell.run('git init')).exitCode).toBe(0);
+  const result = await shell.run('git restore -- .git');
+  expect(result.stderr).toContain("pathspec '.git'");
 });

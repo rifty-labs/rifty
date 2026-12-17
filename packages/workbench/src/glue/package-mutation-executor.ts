@@ -2,12 +2,14 @@ import {
   type FsSync,
   VfsError,
   type VfsMutationIntent,
+  type VfsPathPreflight,
   basename,
   dirname,
   joinPath,
   normalizePath,
 } from '@riftydev/vfs';
 import { linkView, walkPath } from '@riftydev/vfs/internal';
+import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
 import type {
   PackageAcquisitionAuthority,
   PackageAcquisitionProject,
@@ -15,7 +17,7 @@ import type {
 } from '../workers/package-acquisition-authority.ts';
 import { installStampPath, installTreeDir, readInstallStampSync } from './install-stamp.ts';
 import type { HostCommitAck, HostCommitRequest } from './owner-vfs-protocol.ts';
-import { lstatOrNull } from './vfs-entries.ts';
+import { lstatOrNull, replacedParent } from './vfs-entries.ts';
 
 export interface PackageMutationTarget {
   readonly root: string;
@@ -43,7 +45,7 @@ export interface PackageMutationExecutor {
   /** Every writer enters the package FIFO; claim discovery runs at its head. */
   guardedMutation<T>(
     intents: PackageMutationIntents,
-    mutate: () => Promise<T>,
+    mutate: (preflight?: VfsPathPreflight) => Promise<T>,
     preflight?: PackageEditPreflight<T>,
   ): Promise<T>;
   reset(target: PackageMutationTarget, prepare: PackageResetPreparation): Promise<void>;
@@ -56,7 +58,7 @@ export interface PackageMutationExecutor {
 
 export interface PackageMutationExecutorOptions {
   readonly packages: PackageAcquisitionAuthority;
-  readonly fs: FsSync;
+  readonly fs: OwnerVfsAuthority;
   readonly assertPortablePaths: (paths: readonly string[]) => void;
   readonly activeProject: () => PackageAcquisitionProject;
 }
@@ -65,12 +67,19 @@ export interface PackageMutationExecutorOptions {
 export function createPackageMutationExecutor(
   options: PackageMutationExecutorOptions,
 ): PackageMutationExecutor {
-  const transitions = (intents: readonly VfsMutationIntent[]): PackageMutationTransition[] => {
+  const transitions = (
+    intents: readonly VfsMutationIntent[],
+    entries?: ReadonlySet<string>,
+  ): PackageMutationTransition[] => {
     assertPortableVfsMutationIntents(options.assertPortablePaths, intents);
+    // A replaced parent already covers the claim. Never scan into its old link target.
+    const reachable = entries
+      ? intents.filter((i) => i.kind !== 'replace' || !replacedParent(options.fs, i.path, entries))
+      : intents;
     return discoverPackageMutationTransitions(
       options.fs,
       options.packages.knownProjects?.() ?? [],
-      intents,
+      reachable,
     );
   };
   const preflight = async <T>(
@@ -100,20 +109,42 @@ export function createPackageMutationExecutor(
   return {
     guardedMutation: <T>(
       intents: PackageMutationIntents,
-      mutate: () => Promise<T>,
+      mutate: (preflight?: VfsPathPreflight) => Promise<T>,
       check?: PackageEditPreflight<T>,
     ) =>
-      settled<T>(
-        (settle) =>
-          options.packages.dispatch({
-            type: 'guarded-mutation',
-            ...(check ? { preflight: () => preflight(check, settle) } : {}),
-            resolveTransitions: () =>
-              transitions(typeof intents === 'function' ? intents() : intents),
-            mutate: async () => settle(await mutate()),
-          }),
-        'guarded package mutation did not settle',
-      ),
+      settled<T>((settle) => {
+        let scope: Extract<VfsMutationIntent, { kind: 'replace-contents' }> | undefined;
+        return options.packages.dispatch({
+          type: 'guarded-mutation',
+          ...(check ? { preflight: () => preflight(check, settle) } : {}),
+          resolveTransitions: () => {
+            const batch = typeof intents === 'function' ? intents() : intents;
+            const scopes = batch.filter((i) => i.kind === 'replace-contents');
+            if (scopes.length > 1) throw new Error('multiple contents scopes in one mutation');
+            scope = scopes[0];
+            if (!scope) return transitions(batch);
+            // Pathspecs are journal candidates. Only the resolved batch can change claims.
+            assertPortableVfsMutationIntents(options.assertPortablePaths, batch);
+            return [];
+          },
+          mutate: async (admit) => {
+            if (!scope) return settle(await mutate());
+            settle(
+              await options.fs.withPathPreflight(
+                options.activeProject().root,
+                scope,
+                async (paths) => {
+                  const targets = paths.map(
+                    (path): VfsMutationIntent => ({ kind: 'replace', path }),
+                  );
+                  await admit(transitions(targets, new Set(paths)));
+                },
+                mutate,
+              ),
+            );
+          },
+        });
+      }, 'guarded package mutation did not settle'),
     reset: (target, prepare) =>
       options.packages.dispatch({
         type: 'reset',
@@ -370,6 +401,23 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
   return sourcePath === null || targetPath === null ? null : { ...intent, sourcePath, targetPath };
 }
 
+// A canonical path unchanged by the walk has no linked parent. mkdir and rm
+// may still name a final link. Only a creation can lack its last entry.
+function plainPath(fs: FsSync, op: VfsMutationIntent, actual?: VfsMutationIntent) {
+  if (!('path' in op) || !actual || !('path' in actual)) return;
+  const { kind, path } = op;
+  if (path !== actual.path || path !== normalizePath(path) || path === '/') return;
+  if (!['write', 'mkdir', 'chmod', 'utimes', 'rm'].includes(kind)) return;
+  try {
+    const entry = lstatOrNull(fs, path);
+    if (entry) return !entry.isSymbolicLink && (kind !== 'rm' || entry.isFile) ? path : undefined;
+    if ((kind === 'write' || kind === 'mkdir') && fs.lstatSync(dirname(path)).isDirectory)
+      return path;
+  } catch {
+    // An inconclusive probe keeps full discovery.
+  }
+}
+
 /** Discover current claims from known live projects plus markers in affected scopes. */
 export function discoverPackageMutationTransitions(
   fs: FsSync,
@@ -389,6 +437,13 @@ export function discoverPackageMutationTransitions(
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);
     for (const path of mutationScanPaths(intent)) scanStampRoots(fs, path, candidateRoots);
+  }
+  const only = requested.length === 1 && requested[0];
+  const path = only && plainPath(fs, only, intents[0]);
+  if (path) {
+    for (const root of candidateRoots) {
+      if (packageMutationImpactForPath(path, root) === 'none') candidateRoots.delete(root);
+    }
   }
   const physicalRoots = physicalStampRoots(fs, candidateRoots);
   const invalidRoots = new Set<string>();

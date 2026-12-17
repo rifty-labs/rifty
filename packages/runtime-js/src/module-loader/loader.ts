@@ -1,14 +1,11 @@
 import { NotImplementedError, createHttpBuiltins } from '@riftydev/io';
 import { type FsSync, joinPath } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
-import { type Node as AcornNode, parse as acornParse } from 'acorn';
 import childProcess, { createChildProcessBuiltin } from '../builtins/child_process.ts';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
-import { firstGuestFrame, markFatalDecorated } from '../builtins/fatal-report.ts';
 import { loadBuiltin } from '../builtins/index.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
-import { nodeFatalReportInstalled } from '../builtins/process-lifecycle-events.ts';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
@@ -16,6 +13,7 @@ import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
+import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -26,8 +24,9 @@ import {
   initialiseDetachedCjsRecord,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
-import { type TransformResult, transformEsm } from './esm-ast.ts';
+import { transformEsm } from './esm-ast.ts';
 import { currentJob } from './esm-job-state.ts';
+import type { PreparedEsmTransform } from './esm-job-types.ts';
 import {
   type TransformSourceHook,
   executeEsm,
@@ -35,12 +34,19 @@ import {
   requireEsm,
 } from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
+import { collectEsmFunctionRoutingEdits } from './esm.ts';
 import type { NamespaceBox } from './namespace-box.ts';
+import {
+  type NodeEvalCompiler,
+  parsesAsJavaScriptScript,
+  prepareNodeEvalCompiler,
+  projectNodeEvalError,
+} from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
-import type { TwinSubstitutionOptions } from './twin-substitution.ts';
+import type { TwinSubstitution } from './twin-substitution.ts';
 import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export type { TransformSourceHook } from './esm-job.ts';
@@ -71,7 +77,7 @@ export interface ModuleLoaderOptions {
   /** Nearest tsconfig discovery; requires await preloadTsconfigPaths() first (ADR-0382). */
   readonly autoDiscoverTsconfigPaths?: boolean;
   /** Optional load-time native-package → twin redirect hook. */
-  readonly twinSubstitution?: TwinSubstitutionOptions;
+  readonly twinSubstitution?: TwinSubstitution;
 }
 
 export interface ModuleLoader {
@@ -106,8 +112,11 @@ const STUB_FROM_FILE_DEFAULT = '/__entry__';
 // biome-ignore lint/security/noGlobalEval: exact unwrapped Node CLI eval seam.
 const indirectEvalPrimordial = globalThis.eval;
 const objectDefinePropertyPrimordial = Object.defineProperty;
+const jsonParsePrimordial = JSON.parse;
 const reflectApplyPrimordial = Reflect.apply;
 const stringEndsWithPrimordial = String.prototype.endsWith;
+
+export { prepareNodeEvalCompiler, projectNodeEvalError };
 
 function stringEndsWith(value: string, suffix: string): boolean {
   return reflectApplyPrimordial(stringEndsWithPrimordial, value, [suffix]) as boolean;
@@ -125,15 +134,6 @@ interface ModuleLoaderCore {
     explicitCommonJs: boolean,
     compiler?: NodeEvalCompiler,
   ): unknown;
-}
-
-interface AcornSyntaxFailure extends Error {
-  readonly loc?: {
-    readonly line: number;
-    readonly column: number;
-  };
-  readonly pos?: number;
-  readonly raisedAt?: number;
 }
 
 setSameRealmLoader(
@@ -160,218 +160,6 @@ function createLoaderModuleBuiltin(
     return makeRequire(createRequirePath(from));
   }
   return bindModuleCreateRequire(source, createRequire);
-}
-
-function parsesAsJavaScriptScript(source: string): boolean {
-  try {
-    acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowAwaitOutsideFunction: false,
-      allowReturnOutsideFunction: false,
-      allowHashBang: true,
-    });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-function isAcornNode(value: unknown): value is AcornNode {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) return false;
-  const record = value as Record<string, unknown>;
-  return (
-    typeof record.type === 'string' &&
-    typeof record.start === 'number' &&
-    typeof record.end === 'number'
-  );
-}
-
-function sourceOffset(source: string, line: number, column: number): number | null {
-  let offset = 0;
-  for (let current = 1; current < line; current += 1) {
-    const newline = source.indexOf('\n', offset);
-    if (newline === -1) return null;
-    offset = newline + 1;
-  }
-  return offset + column;
-}
-
-function nodeEvalThrowLocation(
-  source: string,
-  frameLine: number,
-  frameColumn: number,
-): { readonly line: number; readonly column: number } | null {
-  const position = sourceOffset(source, frameLine, frameColumn);
-  if (position === null) return null;
-  let root: AcornNode;
-  try {
-    root = acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowAwaitOutsideFunction: false,
-      allowReturnOutsideFunction: false,
-      allowHashBang: true,
-      locations: true,
-    });
-  } catch {
-    return null;
-  }
-  let best: AcornNode | null = null;
-  const pending: AcornNode[] = [root];
-  while (pending.length > 0) {
-    const node = pending.pop();
-    if (node === undefined) break;
-    if (
-      node.type === 'ThrowStatement' &&
-      node.start <= position &&
-      position < node.end &&
-      (best === null || node.start > best.start)
-    ) {
-      best = node;
-    }
-    for (const value of Object.values(node as unknown as Record<string, unknown>)) {
-      if (Array.isArray(value)) {
-        for (const child of value) {
-          if (isAcornNode(child)) pending.push(child);
-        }
-      } else if (isAcornNode(value)) {
-        pending.push(value);
-      }
-    }
-  }
-  const start = best?.loc?.start;
-  return start === undefined || start === null ? null : { line: start.line, column: start.column };
-}
-
-function nodeEvalSyntaxPrelude(
-  source: string,
-  error: SyntaxError,
-  compiler?: NodeEvalCompiler,
-): string | null {
-  let parsed: AcornSyntaxFailure | null = null;
-  try {
-    acornParse(source, {
-      ecmaVersion: 'latest',
-      sourceType: 'script',
-      allowAwaitOutsideFunction: false,
-      allowReturnOutsideFunction: false,
-      allowHashBang: true,
-    });
-  } catch (failure) {
-    parsed = failure as AcornSyntaxFailure;
-  }
-  if (parsed === null) return null;
-  let line = parsed?.loc?.line ?? 1;
-  let column = parsed?.loc?.column ?? 0;
-  let width = Math.max(1, (parsed?.raisedAt ?? column + 1) - (parsed?.pos ?? column));
-  if (
-    error.message === 'Missing initializer in const declaration' &&
-    typeof parsed.pos === 'number'
-  ) {
-    const marker = compiler?.nodeEvalConstBindingMarker(source, parsed.pos) ?? null;
-    if (marker !== null) {
-      line = marker.line;
-      column = marker.column;
-      width = marker.width;
-    }
-  }
-  const lineText = source.split('\n')[line - 1] ?? '';
-  const explanation =
-    error.message === 'Illegal return statement'
-      ? 'Return statement is not allowed here\n'
-      : error.message.startsWith('Unexpected token') && lineText[column] === ';'
-        ? 'Expression expected\n'
-        : '';
-  return `[eval]:${line}\n${lineText}\n${' '.repeat(column)}${'^'.repeat(width)}\n${explanation}\n`;
-}
-
-function nodeEvalStackThroughUserFrame(stack: string): string | null {
-  const lines = stack.split('\n');
-  const frameIndex = lines.findIndex((line) =>
-    /^\s+at (?:eval \()?\[eval\]:\d+:\d+\)?$/u.test(line),
-  );
-  if (frameIndex === -1) return null;
-  const frame = /(?:eval \()?\[eval\]:(\d+):(\d+)\)?/u.exec(lines[frameIndex] ?? '');
-  if (frame === null) return null;
-  lines[frameIndex] = `    at [eval]:${frame[1]}:${frame[2]}`;
-  return lines.slice(0, frameIndex + 1).join('\n');
-}
-
-function nodeEvalFirstCallbackFrame(stack: string): string | null {
-  return (
-    stack
-      .split('\n')
-      .find((line) => /^\s+at (?:[A-Za-z0-9_$.[\]<> ]+ \()?\[eval\]:\d+:\d+\)?$/u.test(line)) ??
-    null
-  );
-}
-
-function nodeEvalHasTimerWrapperFrame(stack: string): boolean {
-  return stack
-    .split('\n')
-    .some(
-      (line) =>
-        /^\s+at Timeout\.(?:_onTimeout|eval \[as _onTimeout\]) \(/u.test(line) ||
-        /\/builtins\/timers\.[cm]?[jt]s:\d+:\d+\)?$/u.test(line),
-    );
-}
-
-/** Project the host eval frame to Node's sole claimed `[eval]` user frame. */
-export function projectNodeEvalError(
-  error: unknown,
-  source: string,
-  origin: 'sync' | 'unhandled' | 'uncaught' = 'sync',
-  compiler?: NodeEvalCompiler,
-): unknown {
-  if (!(error instanceof Error)) return error;
-  // `stack` is read once. The isolate's report reads a throwing `stack` as Node
-  // does (the error's own text and the hint): leave such an error to it.
-  let ownStack: string | undefined;
-  try {
-    ownStack = error.stack;
-  } catch (thrown) {
-    if (nodeFatalReportInstalled()) return error;
-    throw thrown;
-  }
-  const firstLine = (ownStack ?? `${error.name}: ${error.message}`).split('\n')[0] ?? error.message;
-  if (error instanceof SyntaxError) {
-    const prelude = nodeEvalSyntaxPrelude(source, error, compiler);
-    if (prelude !== null) {
-      error.stack = `${prelude}${firstLine}`;
-      markFatalDecorated(error);
-      return error;
-    }
-  }
-  const stack = ownStack ?? firstLine;
-  // A file's frame leads (a required module threw): the isolate's report heads it.
-  if (nodeFatalReportInstalled() && !(firstGuestFrame(stack)?.includes('[eval]') ?? true))
-    return error;
-  const frame = /(?:eval \()?\[eval\]:(\d+):(\d+)\)?/u.exec(stack);
-  if (frame === null) return error;
-  const frameLine = Number(frame[1]);
-  const frameColumn = Number(frame[2]);
-  const thrown = nodeEvalThrowLocation(source, frameLine, Math.max(0, frameColumn - 1));
-  if (origin === 'sync' && thrown === null) {
-    error.stack = nodeEvalStackThroughUserFrame(stack) ?? stack;
-    return error;
-  }
-  markFatalDecorated(error);
-  const useThrowLocation =
-    thrown !== null &&
-    (origin === 'sync' || (origin === 'uncaught' && nodeEvalHasTimerWrapperFrame(stack)));
-  const preludeLine = useThrowLocation ? thrown.line : frameLine;
-  const lineText = source.split('\n')[preludeLine - 1] ?? '';
-  const caretColumn = useThrowLocation ? thrown.column : Math.max(0, frameColumn - 1);
-  const callbackFrame = origin === 'uncaught' ? nodeEvalFirstCallbackFrame(stack) : null;
-  error.stack =
-    `[eval]:${String(preludeLine)}\n${lineText}\n${' '.repeat(caretColumn)}^\n\n` +
-    `${firstLine}${
-      callbackFrame === null
-        ? `\n    at [eval]:${String(frameLine)}:${String(frameColumn)}`
-        : `\n${callbackFrame}`
-    }`;
-  return error;
 }
 
 function installNodeEvalCjsBindings(moduleObject: CjsModule, require: CjsRequire): void {
@@ -445,14 +233,28 @@ function createModuleLoaderCore(
     resolver,
     loadBuiltin: loadBuiltinForLoader,
   });
-  const cjsExtensions = Object.create(null) as CjsExtensions;
   const loadDefaultEsm = (resolved: ResolvedModule): unknown => {
     const value = requireEsm(resolved, { ...deps });
     if (stringEndsWith(resolved.id, '.js')) defaultRequiredEsm.add(resolved.id);
     return value;
   };
+  const cjsExtensions = Object.create(null) as CjsExtensions;
+  let pendingResolved: ResolvedModule | undefined;
+  const consumePendingResolved = (filename: string): ResolvedModule => {
+    if (pendingResolved?.id === filename) {
+      const hit = pendingResolved;
+      pendingResolved = undefined;
+      return hit;
+    }
+    return readResolvedById(filename);
+  };
+  // Only synchronous require has just read the original file. Import edges can
+  // be preloaded, custom projections change kind, and twins can redirect again.
+  const stagePendingResolved = (resolved: ResolvedModule) => {
+    if (!resolved.twinCandidate) pendingResolved = resolved;
+  };
   const defaultJsExtension: CjsExtensionHook = (module, filename) => {
-    const resolved = readResolvedById(filename);
+    const resolved = consumePendingResolved(filename);
     if (resolved.kind === 'esm') {
       // A replaced `.js` hook may delegate to the captured Node default. The
       // hook's CJS projection stays cached independently while the default
@@ -462,10 +264,14 @@ function createModuleLoaderCore(
     }
     module._compile(resolved.source, filename);
   };
-  cjsExtensions['.js'] = defaultJsExtension;
-  cjsExtensions['.json'] = (module, filename) => {
-    module.exports = JSON.parse(readResolvedById(filename).source) as Record<string, unknown>;
+  const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
+    module.exports = jsonParsePrimordial(consumePendingResolved(filename).source) as Record<
+      string,
+      unknown
+    >;
   };
+  cjsExtensions['.js'] = defaultJsExtension;
+  cjsExtensions['.json'] = defaultJsonExtension;
   cjsExtensions['.node'] = (_module, filename) => {
     throw new NotImplementedError(
       'module-loader.native-addon',
@@ -500,19 +306,26 @@ function createModuleLoaderCore(
       return extracted.code;
     });
 
-  // ESM AST cache: `transformEsm` (acorn parse + walk) is the heaviest
+  // ESM AST cache: `transformEsm` (acorn parse + guard + walk) is the heaviest
   // per-module CPU step. Cache by id but validate the transformed JS text, so a
   // changed TS source at the same path cannot reuse a stale AST.
   const esmAstCache = new Map<
     string,
-    { readonly source: string; readonly result: TransformResult }
+    { readonly source: string; readonly prepared: PreparedEsmTransform }
   >();
-  const cachedTransformEsm = (source: string, id: string): TransformResult => {
+  const cachedTransformEsm = (source: string, id: string): PreparedEsmTransform => {
     const hit = esmAstCache.get(id);
-    if (hit?.source === source) return hit.result;
-    const out = transformEsm(source, id, !isSharedRealm());
-    esmAstCache.set(id, { source, result: out });
-    return out;
+    if (hit?.source === source) return hit.prepared;
+    let globalKeyCheck = '';
+    let functionHelper = '';
+    const transformed = transformEsm(source, id, !isSharedRealm(), (program, helperNames) => {
+      globalKeyCheck = helperNames.unique('__riftyGlobalKey');
+      functionHelper = helperNames.sameLength('Function'.length);
+      return collectEsmFunctionRoutingEdits(source, program, id, globalKeyCheck, functionHelper);
+    });
+    const prepared: PreparedEsmTransform = { transformed, globalKeyCheck, functionHelper };
+    esmAstCache.set(id, { source, prepared });
+    return prepared;
   };
 
   const deps = {
@@ -521,12 +334,13 @@ function createModuleLoaderCore(
     childGlobal,
     extensions: cjsExtensions,
     defaultJsExtension,
+    defaultJsonExtension,
     makeRequire,
     cjsCache,
     workspace,
     sourceMaps,
     transformSource: cachedTransform,
-    transformEsm: cachedTransformEsm,
+    prepareEsmTransform: cachedTransformEsm,
     staticImportNames: cjsInterop.staticImportNames,
     resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule {
       return resolver.resolve(specifier, { fromFile, esm });
@@ -565,13 +379,7 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') {
         return loadDefaultEsm(resolved);
       }
-      return executeCjs(
-        resolved,
-        {
-          ...deps,
-        },
-        parent,
-      );
+      return executeCjs(resolved, { ...deps }, parent, stagePendingResolved);
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.loadSyncForImport(resolved, () => executeCjs(resolved, { ...deps }));
@@ -618,9 +426,16 @@ function createModuleLoaderCore(
   }
 
   function makeRequire(from: string, parent?: CjsModule): CjsRequire {
+    // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
+    // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
-      const resolved = resolver.resolve(specifier, { fromFile: from, esm: false });
-      return deps.loadSync(resolved, parent);
+      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+      if (target.canonical && pendingMain?.id !== target.path) {
+        const cached = tryLoadCachedCjs(target.path, registry, cjsCache, parent);
+        if (cached !== CJS_CACHE_MISS) return cached;
+      }
+      return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
     req.resolve = (specifier: string): string =>
       resolver.resolve(specifier, { fromFile: from, esm: false }).id;
@@ -636,11 +451,13 @@ function createModuleLoaderCore(
 
   const loader: ModuleLoader = {
     require(specifier, from = cwd) {
-      const resolved = resolver.resolve(specifier, { fromFile: from, esm: false });
-      if (resolved.kind === 'builtin') {
-        return loadBuiltinForLoader(resolved.id);
+      const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
+      if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
+      if (target.canonical && pendingMain?.id !== target.path) {
+        const cached = tryLoadCachedCjs(target.path, registry, cjsCache);
+        if (cached !== CJS_CACHE_MISS) return cached;
       }
-      return deps.loadSync(resolved);
+      return deps.loadSync(resolver.readResolved(target.path));
     },
     async import(specifier, from = cwd) {
       importStarted();
@@ -759,7 +576,7 @@ export function createNodeEvalScriptRunner(opts: {
   readonly cwd: string;
   readonly explicitCommonJs: boolean;
   readonly compiler?: NodeEvalCompiler;
-  readonly twinSubstitution?: TwinSubstitutionOptions;
+  readonly twinSubstitution?: TwinSubstitution;
 }): NodeEvalScriptRunner {
   const core = createModuleLoaderCore(opts.vfs, {
     cwd: opts.cwd,
@@ -769,14 +586,4 @@ export function createNodeEvalScriptRunner(opts: {
     registry: core.loader.registry,
     run: (source) => core.runNodeEvalScript(source, opts.explicitCommonJs, opts.compiler),
   };
-}
-
-type NodeEvalCompiler = typeof import('./node-eval-typescript.ts');
-
-/** Undefined keeps valid JavaScript on its original synchronous path. */
-export function prepareNodeEvalCompiler(source: string): Promise<NodeEvalCompiler> | undefined {
-  if (parsesAsJavaScriptScript(source)) return undefined;
-  return import('./node-eval-typescript.ts').catch((cause: unknown) => {
-    throw new Error('TypeScript compiler chunk failed to load', { cause });
-  });
 }

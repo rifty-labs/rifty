@@ -164,6 +164,7 @@ export function startFile(
   path: string,
   args: readonly string[],
   at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
+  externalNpx: boolean,
   depth = 0,
 ): FileStart {
   if (depth === MAX_INTERPRETERS) {
@@ -187,6 +188,7 @@ export function startFile(
       const machine = (name: string): FileStart | null => {
         if (name === 'node') return { kind: 'node', options: words, argv: [path, ...args] };
         if (name === 'sh') throw shellScriptFileRefusal(path);
+        if (externalNpx && name === 'npx') return null;
         if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
         return null;
       };
@@ -196,7 +198,7 @@ export function startFile(
         const candidate = normalizePath(isAbsolute(program) ? program : joinPath(at.cwd, program));
         const found = pathKind(fs, candidate);
         if (found === 'file') {
-          const started = startFile(fs, candidate, argv, at, depth + 1);
+          const started = startFile(fs, candidate, argv, at, externalNpx, depth + 1);
           return started.kind === 'no-interpreter'
             ? { kind: 'env-miss', program, denied: false }
             : started;
@@ -218,7 +220,7 @@ export function startFile(
         const candidate = joinPath(dir, program);
         const found = pathKind(fs, candidate);
         if (found === 'file') {
-          const started = startFile(fs, candidate, argv, at, depth + 1);
+          const started = startFile(fs, candidate, argv, at, externalNpx, depth + 1);
           if (started.kind !== 'no-interpreter') return started;
           continue;
         }
@@ -295,8 +297,9 @@ export async function runFile(
   path: string,
   args: string[],
   ctx: CommandContext,
+  externalNpx: boolean,
 ): Promise<ShellCommandResult> {
-  const started = startFile(fs, path, args, ctx);
+  const started = startFile(fs, path, args, ctx, externalNpx);
   switch (started.kind) {
     case 'node':
       if (started.options.length === 0) {

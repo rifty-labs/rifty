@@ -23,6 +23,7 @@ import { runForegroundChild } from '../glue/run-foreground-child.ts';
 import { isBinShimPath } from './bin-entry-path.ts';
 import {
   type ReserveOwnerChildAdmission,
+  admitOwnerChild,
   observeOwnerChildExit,
   projectOwnerChildRuntimeBindings,
 } from './owner-child-admission.ts';
@@ -91,6 +92,7 @@ export function createOwnerChildBinExecutor(
     const reservation = await reserveAdmission(req.shimPath);
     let handle: BinWorkerHandle;
     try {
+      admitOwnerChild(reservation, ctx.signal);
       hooks.onStart?.(req, ctx);
       const spawned = globalProcessManager.spawnWorker(
         req.shimPath,
@@ -108,6 +110,8 @@ export function createOwnerChildBinExecutor(
       handle = spawned;
     } catch (error) {
       reservation.abortBeforeSpawn(error);
+      if (ctx.signal?.aborted && error === ctx.signal.reason)
+        return { code: null, signal: 'SIGTERM' };
       throw error;
     }
     const physicalExit = observeOwnerChildExit(handle);

@@ -1,0 +1,1 @@
+- Workbench terminals can opt in to the original npm 11.21.3 and npx with `npmImageUrl`. The verified image is read-only. Other global packages belong to the project.

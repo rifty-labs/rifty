@@ -36,6 +36,7 @@ import {
   installRealmStackHook,
   invalidateRuntimeWorkerModules,
   markSharedRealm,
+  noCoiNpmImageUrl,
   openCommandStdio,
   releaseSandboxToolchainResidentTransition,
   serializeRuntimeError,
@@ -59,7 +60,7 @@ import {
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
-installNoCoiChildFsOwner(self, installHttpRegistry);
+installNoCoiChildFsOwner(self, installHttpRegistry, () => activeCommand?.allowedCommands);
 
 const TOOLCHAIN_REALM = Symbol.for('rifty.runtime-js.sandbox-toolchain.v1');
 Object.defineProperty(globalThis, TOOLCHAIN_REALM, {
@@ -82,12 +83,21 @@ let activationCwd: string | null = null;
 let activationBindings: ToolchainActivationState['bindings'] = [];
 // A failed run or flush keeps the live mirror until a command or runBin can hand it off.
 const retirement = { afterFlush: false };
-let activeCommand: { id: number; controller: AbortController } | null = null;
+let activeCommand: {
+  id: number;
+  controller: AbortController;
+  allowedCommands?: readonly string[];
+} | null = null;
 setRuntimeWorkerFsComposition(() => {
   installContext = createNoCoiInstallContext();
   projectContext = createNoCoiProjectFs(installContext.fs);
   setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
 });
+
+// One link view for the lifetime of an opted-in sandbox, including before first mount.
+function projectFs() {
+  return noCoiNpmImageUrl() === undefined ? projectContext.fs : syncMirror();
+}
 
 function installationSlug(registryUrl: string): string {
   return JSON.stringify(['rifty.no-coi-install/v1', registryUrl]);
@@ -103,7 +113,7 @@ async function flushMirror(): Promise<void> {
 
 function snapshotFiles(): ToolchainRecoveryTree {
   // A dirent names a link; the walk records it, never follows it (ADR-0596).
-  return readRecoveryTree(syncMirror(), installContext.readRecoveryFile);
+  return readRecoveryTree(installContext.fs, installContext.readRecoveryFile);
 }
 
 function activationSnapshot(
@@ -120,7 +130,11 @@ async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
   npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
 ) {
-  const { installToolchainPackages } = await import('./no-coi-toolchain-install.ts');
+  // One wait for both, before the first write: a chunk that fails to load leaves nothing behind.
+  const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
+    import('./no-coi-toolchain-install.ts'),
+    installContext.installClaims(),
+  ]);
   const identity = {
     root: input.cwd,
     slug: installationSlug(input.registryUrl),
@@ -143,15 +157,15 @@ async function installManifest(
   for (const root of ancestors) {
     const prior = await readInstallStamp(new SyncMirrorVfs(), root);
     if (prior === null) continue;
-    const ancestorClaim = await installContext.stamps.demote({ root, slug: prior.slug }, { flush });
-    await installContext.stamps.prepareTreeMutation(ancestorClaim);
+    const ancestorClaim = await stamps.demote({ root, slug: prior.slug }, { flush });
+    await stamps.prepareTreeMutation(ancestorClaim);
   }
-  const claim = await installContext.stamps.demote(identity, { flush });
-  await installContext.stamps.prepareTreeMutation(claim);
-  const result = await installToolchainPackages(input, installContext.installerVfs, npm);
+  const claim = await stamps.demote(identity, { flush });
+  await stamps.prepareTreeMutation(claim);
+  const result = await installToolchainPackages(input, installerVfs, npm);
   if (result.packageJsonText !== undefined) identity.packageJsonText = result.packageJsonText;
   await flushMirror();
-  const promotion = await installContext.stamps.promote(identity, {
+  const promotion = await stamps.promote(identity, {
     epoch: claim.epoch,
     packages: result.packages,
     flush,
@@ -351,7 +365,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     }
     try {
       const fsResult = await handleWorkerFsRequest(request.input.request, {
-        fs: projectContext.fs,
+        fs: projectFs(),
         invalidate: invalidateRuntimeWorkerModules,
         flush: () => installContext.fs.flush(),
       });
@@ -369,14 +383,26 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       throw new Error('toolchain realm is already owned');
     }
     const controller = new AbortController();
-    activeCommand = { id: request.id, controller };
+    const imageUrl = noCoiNpmImageUrl();
+    activeCommand = {
+      id: request.id,
+      controller,
+      allowedCommands: imageUrl === undefined ? undefined : input.project.allowedCommands,
+    };
     self.postMessage({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
     let unsettled = false;
     try {
+      if (imageUrl !== undefined && !projectContext.imageMounted) {
+        const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
+        assertFreshSandbox(installContext.fs);
+        const image = await fetchNpmImage(imageUrl, controller.signal);
+        projectContext.mount(npmMount(installContext.fs, image));
+      }
       const { runNoCoiProjectCommand } = await import('./no-coi-project-command.ts');
       command = await runNoCoiProjectCommand(input, controller.signal, {
-        fs: projectContext.fs,
+        fs: projectFs(),
+        externalNpm: imageUrl !== undefined,
         retirement,
         onOutput(chunk, stream) {
           self.postMessage({ type: 'toolchain-command-output', id: request.id, chunk, stream });
@@ -428,6 +454,10 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     return { activationState: await applySnapshot(request.input, request.id) };
   if (request.op === 'open') return { activationState: await openInstallation(request.input) };
   if (request.op === 'install') {
+    if (noCoiNpmImageUrl() !== undefined)
+      throw new Error(
+        'toolchain.install uses npm-client and cannot be mixed with original npm. Run npm install in the project.',
+      );
     return { activationState: await installManifest(request.input) };
   }
   if (request.op === 'run-bin') return await runInstalledBin(request.input);

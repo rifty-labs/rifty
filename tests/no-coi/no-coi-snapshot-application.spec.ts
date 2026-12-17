@@ -115,6 +115,47 @@ async function nativeReplace(page: Page, path: string, directory: boolean) {
   });
 }
 
+for (const [name, source] of [
+  ['natural exit', 'process.exitCode = 0;'],
+  [
+    'replaced codec',
+    `globalThis.DecompressionStream = class { constructor() { throw Error('guest codec'); } };`,
+  ],
+  [
+    'replaced body globals',
+    `
+    Blob.prototype.stream = () => { throw Error('guest blob'); };
+    globalThis.Response = class { constructor() { throw Error('guest response'); } };
+  `,
+  ],
+] as const) {
+  test(`apply a gzip snapshot after runBin in the same Worker: ${name}`, async ({
+    page,
+    context,
+  }) => {
+    await serve(context);
+    await boot(page);
+    try {
+      const binPath = '/project/node_modules/.bin/done';
+      await invoke(page, 'write', ['/project/done.cjs', source]);
+      await invoke(page, 'write', [binPath, "#!/usr/bin/env node\nimport('../../done.cjs');\n"]);
+      expect(await invoke(page, 'runBin', [binPath])).toMatchObject({ exitCode: 0 });
+      await invoke(page, 'beginApply', [descriptor(), true]);
+      await expect
+        .poll(() => invoke(page, 'state'), { timeout: 20_000 })
+        .toMatchObject({
+          applicationState: 'succeeded',
+        });
+      const manifest = await invoke<string>(page, 'read', [
+        '/project/node_modules/ms/package.json',
+      ]);
+      expect(JSON.parse(manifest).version).toBe('2.0.0');
+    } finally {
+      await invoke(page, 'dispose');
+    }
+  });
+}
+
 test('producer application, saved edits, same-ID conflicts/force and explicit changed artifact', async ({
   page,
   context,

@@ -1,6 +1,7 @@
 /** Root bindings for host-side kernel and net consumers. The isolate selects its own module. */
 import { readBuiltinUncached } from '../builtin-registry.ts';
 import { NotImplementedError } from '../errors.ts';
+import { captureHostStreams } from '../host-fetch.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
@@ -34,6 +35,7 @@ type Core = typeof standalone.default &
 let web: ReturnType<typeof createWebStreams> | undefined;
 export function browserWebStreams(transfer: object) {
   web ??= createWebStreams(rootCore.load, streamProcess(), transfer);
+  captureHostStreams(web('internal/webstreams/readablestream'), rootCore.stream.isDisturbed);
   const classes = web('stream/web');
   for (const name of primordials.ObjectKeys(classes)) {
     const ctor = classes[name] as { prototype: object };

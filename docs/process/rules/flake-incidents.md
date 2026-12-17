@@ -73,3 +73,14 @@ Refused because the run has more than one red job, or the red has no failing tes
 Owner: whoever fixes the product, or updates the lock / compat matrix when the drift is real. No re-run, no hold (never **fix first**), no revert rule: the nightly gates nothing. **Closes by hand**, never on its own (the sentry has no close-on-green): with the fix's `Fixes #<issue>`, or when the drift is real, closed with a pointer to the compat ⚠️ row or backlog item the lane was updated to. A red of a scheduled nightly created after the close reopens it, as a push to `main` does: a close holds only once the night is green. A nightly run started by hand (`workflow_dispatch`) is not filed; one cancelled by hand files its jobs cancelled on a runner (no gate tells that from a timeout).
 
 Issues are public: test id, one assertion line, branch, run links; a field naming an internal host is withheld (ADR-0583). A sentry failure (API limit, lost logs) reds only the flake-sentry run, never a PR. The snapshot prune leaves a snapshot it got a 5xx for to the next prune (a warning); any other prune failure reds the run.
+
+## Local observation · 2026-12-17 · #858
+
+`execsync-stdin.spec.ts` · `nested.cjs pipe` · unchanged 20 s command bound.
+The initial branch timeout also occurred on clean main 4705cf273 under load
+(20,000.863 ms). Main's earlier full run passed the case in 11.3 s.
+Head af10ef084 passed the command in 10,910.018 ms. Both started four guest
+Workers. The first three loaded the same 465 package paths each, with no
+Workbench `errors.ts` request. Main timed out during the fourth (331 paths,
+464 on head). Its 47 owner RPCs exactly prefix head's 60 excluding 216
+release-file polls (276 total). Classified as load. No retry or bound change.

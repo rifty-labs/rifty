@@ -71,6 +71,8 @@ export interface ChildCommandExecutor {
 export interface ShellChildCommandOptions {
   /** The namespace commands run in; the ambient sync mirror when omitted. */
   readonly fileSystem?: () => FsSync;
+  readonly assertCommand?: (name: string) => void;
+  readonly externalNpx?: () => boolean;
 }
 
 const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
@@ -115,7 +117,10 @@ const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio. */
-function shellProgram(args: readonly string[], fileSystem: ShellChildCommandOptions['fileSystem']) {
+function shellProgram(
+  args: readonly string[],
+  { fileSystem, externalNpx, assertCommand }: ShellChildCommandOptions,
+) {
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     if (args[1] === undefined) {
       io.stderr.write('sh: 0: -c requires an argument\n');
@@ -129,6 +134,8 @@ function shellProgram(args: readonly string[], fileSystem: ShellChildCommandOpti
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       binSh: true,
+      externalNpx: externalNpx?.(),
+      assertCommand,
       execBin: async (path, argv, ctx) =>
         shellExit(await io.spawn('node', [path, ...argv], stdioOf(ctx))),
     });
@@ -158,7 +165,7 @@ function shellProgram(args: readonly string[], fileSystem: ShellChildCommandOpti
 
 function shellLookup(
   args: readonly string[],
-  fileSystem: ShellChildCommandOptions['fileSystem'],
+  options: ShellChildCommandOptions,
 ): ChildCommandLookup {
   if (args[0] !== '-c' || args.length > 2) {
     return {
@@ -169,7 +176,7 @@ function shellLookup(
       ),
     };
   }
-  return { kind: 'program', run: shellProgram(args, fileSystem) };
+  return { kind: 'program', run: shellProgram(args, options) };
 }
 
 function fileLookup(
@@ -177,10 +184,11 @@ function fileLookup(
   path: string,
   args: readonly string[],
   at: Parameters<ChildCommandExecutor['lookup']>[2],
+  externalNpx: boolean,
 ): ChildCommandLookup {
   let started: ReturnType<typeof startFile>;
   try {
-    started = startFile(fs, path, args, at);
+    started = startFile(fs, path, args, at, externalNpx);
   } catch (error) {
     if (error instanceof NotImplementedError) return { kind: 'refusal', error };
     throw error;
@@ -244,24 +252,27 @@ export function createShellChildCommands(
   const fileSystem = options.fileSystem;
   return {
     lookup(file, args, at) {
+      const externalNpx = options.externalNpx?.() ?? false;
+      const programAt = (name: string) =>
+        name === 'npx' && externalNpx ? null : programLookup(name, at.programs);
       const fs = fileSystem?.() ?? syncMirror();
       if (file.includes('/')) {
         const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
-        if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
+        if (SH_PATHS.has(path)) return shellLookup(args, options);
         const stat = statLookup(fs, path);
-        if (stat === 'file') return fileLookup(fs, path, args, at);
+        if (stat === 'file') return fileLookup(fs, path, args, at, externalNpx);
         const program = stat === 'ENOENT' ? programDirName(path) : undefined;
-        return (program && programLookup(program, at.programs)) || { kind: 'error', code: stat };
+        return (program && programAt(program)) || { kind: 'error', code: stat };
       }
       if (file === '') return { kind: 'error', code: 'ENOENT' };
       let denied = false;
       // execvp, in PATH order: a file, or this machine's program in a program dir.
       for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
         const path = joinPath(dir, file);
-        if (SH_PATHS.has(path)) return shellLookup(args, fileSystem);
+        if (SH_PATHS.has(path)) return shellLookup(args, options);
         const stat = statLookup(fs, path);
         if (stat === 'file') {
-          const found = fileLookup(fs, path, args, at);
+          const found = fileLookup(fs, path, args, at, externalNpx);
           // An `execve` ENOENT (an interpreter this machine lacks) goes on searching.
           if (found.kind !== 'error') return found;
           continue;
@@ -271,7 +282,7 @@ export function createShellChildCommands(
           denied = true;
           continue;
         }
-        const program = isProgramDir(dir, file) ? programLookup(file, at.programs) : null;
+        const program = isProgramDir(dir, file) ? programAt(file) : null;
         if (program !== null) return program;
       }
       return { kind: 'error', code: denied ? 'EACCES' : 'ENOENT' };

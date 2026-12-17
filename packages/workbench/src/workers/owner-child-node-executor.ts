@@ -27,6 +27,7 @@ import {
 import { type GuestRoots, guestRootsLayout, resolveGuestPath } from './guest-layout.ts';
 import {
   type ReserveOwnerChildAdmission,
+  admitOwnerChild,
   observeOwnerChildExit,
   projectOwnerChildRuntimeBindings,
 } from './owner-child-admission.ts';
@@ -51,6 +52,11 @@ type OwnerExecSyncSpawn = (
 ) => OwnerExecSyncChild;
 
 const spawnOwnerExecSyncChild: OwnerExecSyncSpawn = ({ input, ...spec }, parentPid) => {
+  // The FIFO wait can outlive the caller. The kernel rejects a terminating parent,
+  // but a retired PID is already absent from its table. PID 1 is the owner itself.
+  if (parentPid !== 1 && globalProcessManager.get(parentPid) === null) {
+    throw new Error(`execSync: parent PID ${parentPid} has exited`);
+  }
   const handle = globalProcessManager.spawnWorker('node', spec, parentPid, {
     cwd: spec.cwd,
   });
@@ -94,11 +100,15 @@ export function createOwnerExecSyncRunner(
 ): OwnerExecSyncRunner {
   return async (spec, context) => {
     const guestRoots = getActiveGuestRoots();
-    const entry = resolveGuestPath(guestRootsLayout(guestRoots), spec.entryPath);
+    const entry = resolveGuestPath(
+      guestRootsLayout(guestRoots, nodeWorkerRuntimeEnv),
+      spec.entryPath,
+    );
     if (entry.kind !== 'mount') throw new TypeError('execSync entry is outside the guest mounts');
     const reservation = await reserveAdmission(entry.owner);
     let child: OwnerExecSyncChild;
     try {
+      admitOwnerChild(reservation);
       const projectedBindings = projectOwnerChildRuntimeBindings(
         reservation.snapshot.runtimeBindings,
         guestRoots,
@@ -311,6 +321,7 @@ export function createOwnerChildNodeExecutor(
     const reservation = await reserveAdmission(typeof execution === 'string' ? execution : ctx.cwd);
     let handle: NodeChildHandle;
     try {
+      admitOwnerChild(reservation, ctx.signal);
       handle = spawn(
         buildNodeChildSpawnSpec(
           execution,
@@ -330,6 +341,8 @@ export function createOwnerChildNodeExecutor(
       );
     } catch (error) {
       reservation.abortBeforeSpawn(error);
+      if (ctx.signal?.aborted && error === ctx.signal.reason)
+        return { code: null, signal: 'SIGTERM' };
       throw error;
     }
     const physicalExit = observeOwnerChildExit(handle);

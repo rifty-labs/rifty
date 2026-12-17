@@ -78,6 +78,8 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
     readonly workerUrl: string | URL;
     readonly registryUrl?: string;
     readonly registryOrigin?: string;
+    /** Provisional. Same-origin npm image for new project commands. */
+    readonly npmImageUrl?: string | URL;
   };
 }
 
@@ -409,8 +411,8 @@ function logToolchainStartup(
 
 async function bootToolchainSandbox(
   options: ToolchainRuntimeOptions & {
-    readonly workerUrl: string;
     readonly registryUrl?: string;
+    readonly registryOrigin?: string;
     readonly vmEngine: NonNullable<RuntimeOptions['vmEngine']>;
     readonly capabilities: CapabilityCheck;
     readonly swError?: string;
@@ -686,6 +688,8 @@ async function bootToolchainSandbox(
       assertOperable();
       return createSandboxProject(projectOptions, {
         registryUrl: options.registryUrl,
+        npmImageUrl: options.npmImageUrl,
+        registryOrigin: options.registryOrigin,
         current() {
           assertOperable();
           return current;

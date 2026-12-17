@@ -49,12 +49,7 @@ export interface ShellOptions {
   env?: Record<string, string>;
   /** Instance-local file namespace; omitted calls resolve the ambient sync mirror. */
   fileSystem?: FsSync;
-  /**
-   * Injected by the host to run a resolved VFS Node entry (ADR-0137/0362).
-   * Execution needs a Worker realm the shell layer can't reach, so the
-   * playground wires it; absent ⇒ a found entry reports exit 126 rather than
-   * the 127 of a genuine miss.
-   */
+  /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
   execBin?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
@@ -71,6 +66,8 @@ export interface ShellOptions {
    * reports the first `PATH` hit's bad interpreter.
    */
   binSh?: boolean;
+  /** The host provides npx as a file on PATH. */
+  externalNpx?: boolean;
 }
 
 export interface RunResult {
@@ -234,7 +231,7 @@ export class Shell {
         this._cwd = p;
       },
       // `which` projects the same live result used by execution and discovery.
-      (n) => this.commandResolver.resolve(n, this._cwd, this.vars()),
+      (n, ctx) => this.commandResolver.resolve(n, ctx.cwd, this.vars(ctx.env)),
       () => this.listBackgroundJobs(),
       // `help` is a synopsis of the registered registry, not installed bins.
       () => this.registeredCommandNames(),
@@ -250,14 +247,15 @@ export class Shell {
         assertCommand: this.assertCommand,
       }),
     );
-    this.commands.set(
-      'npx',
-      npx(
-        (name, cwd) => this.commandResolver.resolveBin(name, cwd),
-        this.execBin,
-        this.assertCommand,
-      ),
-    );
+    if (!options.externalNpx)
+      this.commands.set(
+        'npx',
+        npx(
+          (name, cwd) => this.commandResolver.resolveBin(name, cwd),
+          this.execBin,
+          this.assertCommand,
+        ),
+      );
   }
 
   get cwd(): string {
@@ -269,9 +267,9 @@ export class Shell {
   }
 
   /** The variables a line reads: dash gives an unset `PATH` its default, not exported. */
-  private vars(): Readonly<Record<string, string>> {
-    if (!this.binSh || this.env.PATH !== undefined) return this.env;
-    return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...this.env };
+  private vars(env = this.env): Readonly<Record<string, string>> {
+    if (!this.binSh || env.PATH !== undefined) return env;
+    return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
   }
 
   envSnapshot(): Record<string, string> {
@@ -288,13 +286,13 @@ export class Shell {
   }
 
   commandNames(): readonly string[] {
-    return this.commandResolver.names(this._cwd);
+    return this.commandResolver.names(this._cwd, this.vars().PATH);
   }
 
   complete(line: string, cursor: number): ShellCompletionResult | null {
     return createShellCompleter({
       mode: () => 'dev',
-      commandNames: () => this.commandResolver.names(this._cwd),
+      commandNames: () => this.commandNames(),
       cwd: () => this._cwd,
       readdirSync: (path) => this.activeFileSystem().readdirSync(path),
     })(line, cursor);
@@ -570,6 +568,7 @@ export class Shell {
       assertCommand: this.assertCommand,
       allowBackground: this.allowBackground,
       binSh: this.binSh,
+      externalNpx: !this.commands.has('npx'),
     });
     for (const [name, command] of this.customCommands) shell.registerCommand(name, command);
     return shell;
@@ -846,6 +845,7 @@ export class Shell {
               resolution.path,
               a,
               c,
+              !this.commands.has('npx'),
             );
 
     let commandResult: ShellCommandResult = 0;

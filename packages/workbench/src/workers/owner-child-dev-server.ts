@@ -31,6 +31,7 @@ import type { GuestRoots } from './guest-layout.ts';
 import type { NodeWorkerRuntimeConfig } from './node-worker-runtime-config.ts';
 import {
   type ReserveOwnerChildAdmission,
+  admitOwnerChild,
   observeOwnerChildExit,
   projectOwnerChildRuntimeBindings,
 } from './owner-child-admission.ts';
@@ -159,6 +160,7 @@ export function createOwnerChildDevServer(
       const reservation = await reserveAdmission(opts.params.cfg.entryPath);
       let handle: DevServerChildHandle;
       try {
+        admitOwnerChild(reservation, opts.signal);
         handle = spawn(
           buildDevServerChildSpawnSpec(
             opts.params,
@@ -169,6 +171,8 @@ export function createOwnerChildDevServer(
         );
       } catch (error) {
         reservation.abortBeforeSpawn(error);
+        if (opts.signal.aborted && error === opts.signal.reason)
+          throw new DevServerRunError(error, { code: null, signal: 'SIGTERM' });
         throw error;
       }
       const admissionExit = observeOwnerChildExit(handle);

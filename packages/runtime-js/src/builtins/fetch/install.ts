@@ -1,4 +1,4 @@
-import { HOST_FETCH, NODE_NETWORK_FETCH, type NodeNetworkFetch } from '@riftydev/io';
+import { HOST_FETCH, NODE_NETWORK_FETCH, type NodeNetworkFetch, bindHostFetch } from '@riftydev/io';
 import { installWebStreams } from '../../internal/web-stream-transfer.ts';
 import { Buffer } from '../buffer.ts';
 import { installBlobKeepalive } from '../host-async-keepalive.ts';
@@ -55,7 +55,7 @@ export function installNodeFetch(target: FetchTarget = globalThis): void {
   const realm = globalThis as typeof globalThis & { [HOST_FETCH]?: typeof fetch };
   const nativeFetch =
     target === globalThis
-      ? (realm[HOST_FETCH] ?? target.fetch.bind(target))
+      ? (realm[HOST_FETCH] ?? bindHostFetch(target.fetch.bind(target)))
       : target.fetch.bind(target);
   if (target === globalThis && !Object.hasOwn(realm, HOST_FETCH))
     Object.defineProperty(realm, HOST_FETCH, { value: nativeFetch });

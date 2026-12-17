@@ -1,0 +1,1 @@
+- Keep snapshot and npm image compression on host streams so a snapshot can be reapplied after a toolchain build exits.

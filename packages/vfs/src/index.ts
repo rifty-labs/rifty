@@ -39,6 +39,7 @@ export {
   guardVfsMutations,
   type VfsMutationGuard,
   type VfsMutationIntent,
+  type VfsPathPreflight,
 } from './mutation-intent.ts';
 
 export type { FsStat, StatMetadata } from './stat-metadata.ts';
