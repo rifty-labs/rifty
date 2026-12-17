@@ -1,6 +1,8 @@
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 
+type FollowingOwnerAuthority = OwnerVfsAuthority & { readonly linkView: LinkResolvingFsSync };
+
 /**
  * `authority` whose FsSync members follow links through `view` (a link view over it that reads a
  * guest's link in the guest namespace, ADR-0596 §2), for owner code reading project paths
@@ -10,8 +12,9 @@ import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';
 export function followingOwnerAuthority(
   authority: OwnerVfsAuthority,
   view: LinkResolvingFsSync,
-): OwnerVfsAuthority {
+): FollowingOwnerAuthority {
   return Object.freeze({
+    linkView: view,
     get ownerEpoch() {
       return authority.ownerEpoch;
     },
@@ -48,5 +51,5 @@ export function followingOwnerAuthority(
     assertPortablePaths: (paths) => authority.assertPortablePaths(paths),
     flush: (options) => authority.flush(options),
     fence: async () => authority.fence?.(),
-  } satisfies OwnerVfsAuthority);
+  } satisfies FollowingOwnerAuthority);
 }

@@ -7,7 +7,7 @@ import {
   joinPath,
   normalizePath,
 } from '@riftydev/vfs';
-import { linkView, walkPath } from '@riftydev/vfs/internal';
+import { type LinkResolvingFsSync, linkView, walkPath } from '@riftydev/vfs/internal';
 import type {
   PackageAcquisitionAuthority,
   PackageAcquisitionProject,
@@ -337,11 +337,11 @@ function mutationScanPaths(intent: VfsMutationIntent): readonly string[] {
  * name the call creates stays as written; a walk that fails (dangling, loop, a file as a
  * directory) is `null`: the call fails the same, nothing to route.
  */
-function physicalPath(fs: FsSync, path: string, follow: boolean): string | null {
+function physicalPath(fs: LinkResolvingFsSync, path: string, follow: boolean): string | null {
   if (normalizePath(path) === '/') return '/';
   try {
     // `fs`'s own walk (a guest's link read where it was written, ADR-0596 §2).
-    return linkView(fs).canonical(walkPath(path), follow, true);
+    return fs.canonical(walkPath(path), follow, true);
   } catch (error) {
     if (error instanceof VfsError && ['ENOENT', 'ENOTDIR', 'ELOOP'].includes(error.code))
       return null;
@@ -358,7 +358,10 @@ const FOLLOWS_FINAL: ReadonlySet<VfsMutationIntent['kind']> = new Set([
 ]);
 
 /** `intent` at the entries it reaches, or `null` when a path's walk fails. */
-function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationIntent | null {
+function physicalIntent(
+  fs: LinkResolvingFsSync,
+  intent: VfsMutationIntent,
+): VfsMutationIntent | null {
   const follow = FOLLOWS_FINAL.has(intent.kind);
   if ('path' in intent) {
     const path = physicalPath(fs, intent.path, follow);
@@ -372,7 +375,7 @@ function physicalIntent(fs: FsSync, intent: VfsMutationIntent): VfsMutationInten
 
 /** Discover current claims from known live projects plus markers in affected scopes. */
 export function discoverPackageMutationTransitions(
-  fs: FsSync,
+  fs: FsSync & { readonly linkView?: LinkResolvingFsSync },
   knownProjects: readonly PackageAcquisitionProject[],
   requested: readonly VfsMutationIntent[],
 ): PackageMutationTransition[] {
@@ -383,8 +386,10 @@ export function discoverPackageMutationTransitions(
     projects.set(root, { ...project, root });
     candidateRoots.add(root);
   }
+  // A following owner wraps an existing guest-aware view. Wrapping it again loses the realm.
+  const view = fs.linkView ?? linkView(fs);
   const intents = requested
-    .map((intent) => physicalIntent(fs, intent))
+    .map((intent) => physicalIntent(view, intent))
     .filter((intent): intent is VfsMutationIntent => intent !== null);
   for (const intent of intents) {
     for (const path of mutationPaths(intent)) addPathDerivedStampRoots(path, candidateRoots);

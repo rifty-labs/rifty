@@ -3,6 +3,7 @@ import { createMemoryFs, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it, vi } from 'vitest';
 import { createGuestLayout } from '../workers/guest-layout.ts';
 import { ownerLinkRealm } from '../workers/owner-link-realm.ts';
+import { followingOwnerAuthority } from '../workers/owner-vfs-authority-view.ts';
 import {
   createOwnerVfsAuthority,
   createOwnerVfsAuthorityComposition,
@@ -845,17 +846,62 @@ describe('physical install stamp discovery', () => {
     expect(reads.mock.calls.filter(([path]) => path === marker)).toHaveLength(1);
   });
 
+  it('resolves guest-absolute aliases with the same realm as the owner write', async () => {
+    const { owner } = await harness();
+    const layout = createGuestLayout('/home/project', ROOT);
+    const view = followingOwnerAuthority(
+      owner,
+      linkView(owner, { realm: ownerLinkRealm(() => layout) }),
+    );
+    const manifest = `${ROOT}/manifest`;
+    const deps = `${ROOT}/deps`;
+    owner.symlinkSync('/home/project/package.json', manifest);
+    owner.symlinkSync('/home/project/node_modules', deps);
+    const discover = (path: string) =>
+      discoverPackageMutationTransitions(view, [PROJECT], [{ kind: 'write', path }]);
+
+    expect(discover(manifest)).toEqual([{ mode: 'demote', project: PROJECT }]);
+    expect(discover(deps)).toEqual([{ mode: 'revoke', root: ROOT }]);
+    expect(discover(`${deps}/pkg/index.js`)).toEqual([]);
+    view.writeFileSync(manifest, enc.encode('{}'));
+    expect(dec.decode(owner.readFileBytesSync(`${ROOT}/package.json`))).toBe('{}');
+  });
+
+  it.each(['package.json', 'node_modules'])(
+    'revokes a corrupt known claim exactly once for %s',
+    (name) => {
+      const { fsSync } = createMemoryFs();
+      fsSync.loadFixture({ [installStampPath(ROOT)]: '{' });
+      expect(
+        discoverPackageMutationTransitions(
+          fsSync,
+          [PROJECT],
+          [
+            { kind: 'write', path: `${ROOT}/src.js` },
+            { kind: 'write', path: `${ROOT}/${name}` },
+          ],
+        ),
+      ).toEqual([{ mode: 'revoke', root: ROOT }]);
+    },
+  );
+
   it('does not follow an unrelated stamp path into an unbacked guest directory', () => {
     const { fsSync } = createMemoryFs();
     fsSync.mkdirSync(ROOT, {});
     fsSync.symlinkSync('/home', `${ROOT}/node_modules`);
     const layout = createGuestLayout('/home/project', ROOT);
-    const owner = linkView(fsSync, { realm: ownerLinkRealm(() => layout) });
+    fsSync.symlinkSync('/home/project/package.json', `${ROOT}/manifest`);
+    const authority = createOwnerVfsAuthority(fsSync);
+    const owner = followingOwnerAuthority(
+      authority,
+      linkView(authority, { realm: ownerLinkRealm(() => layout) }),
+    );
     const discover = (path: string) =>
       discoverPackageMutationTransitions(owner, [PROJECT], [{ kind: 'write', path }]);
 
     expect(discover(`${ROOT}/src.js`)).toEqual([]);
     expect(() => discover(`${ROOT}/package.json`)).toThrow('vfs.links.realm-target-unbacked');
+    expect(() => discover(`${ROOT}/manifest`)).toThrow('vfs.links.realm-target-unbacked');
   });
 
   it('reads only the affected stamp when a known nested project has a corrupt one', () => {

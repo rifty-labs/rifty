@@ -377,7 +377,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       this.#claimGuard.firstInTransfer(source, target) ?? this.#claimGuard.firstInSubtree(target);
     if (carriedClaim) throw reservedInstallClaimError(carriedClaim);
     this.#assertRevisionAvailable();
-    const removed = [...this.#trackedSubtree(source), ...this.#trackedSubtree(target)];
+    // A successful rename replaces at most one entry (ENOTEMPTY). Refresh assigns it below.
+    const removed = this.#trackedSubtree(source);
     this.#fs.renameSync(source, target);
     this.#recordMutation(
       [this.#parentWithinRoot(source), this.#parentWithinRoot(target)],
