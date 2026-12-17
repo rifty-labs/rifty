@@ -24,15 +24,16 @@ interface GuardNodeShape {
 }
 
 interface GuardScope {
-  readonly bindings: Set<string>;
-  readonly globalAliases: Set<string>;
-  readonly maybeFunctionAliases: Set<string>;
-  readonly maybeDerivedFunctionAliases: Set<string>;
-  readonly maybeEvalAliases: Set<string>;
+  bindings?: Set<string>;
+  globalAliases?: Set<string>;
+  maybeFunctionAliases?: Set<string>;
+  maybeDerivedFunctionAliases?: Set<string>;
+  maybeEvalAliases?: Set<string>;
 }
 
 interface EsmFunctionGuardCtx {
   readonly scopes: GuardScope[];
+  readonly isShadowed: (name: string) => boolean;
   readonly keyHelperName: string;
   readonly functionHelperName: string;
   readonly keyEdits: Edit[];
@@ -79,6 +80,7 @@ export function assertNoEsmFunctionRoutingCeiling(
   predeclareGuardLexicalScope(body, rootScope);
   const ctx: EsmFunctionGuardCtx = {
     scopes: [rootScope],
+    isShadowed: (name) => isGuardShadowed(ctx, name),
     keyHelperName,
     functionHelperName,
     keyEdits: [],
@@ -99,13 +101,7 @@ export function assertNoEsmFunctionRoutingCeiling(
 }
 
 function createGuardScope(): GuardScope {
-  return {
-    bindings: new Set(),
-    globalAliases: new Set(),
-    maybeFunctionAliases: new Set(),
-    maybeDerivedFunctionAliases: new Set(),
-    maybeEvalAliases: new Set(),
-  };
+  return {};
 }
 
 function pushGuardScope(ctx: EsmFunctionGuardCtx, scope: GuardScope = createGuardScope()): void {
@@ -122,18 +118,29 @@ function topGuardScope(ctx: EsmFunctionGuardCtx): GuardScope {
   return scope;
 }
 
+type GuardScopeField = keyof GuardScope;
+
+function addGuardScopeEntry(scope: GuardScope, field: GuardScopeField, name: string): void {
+  const existing = scope[field];
+  if (existing !== undefined) {
+    existing.add(name);
+    return;
+  }
+  scope[field] = new Set([name]);
+}
+
 function addGuardBinding(scope: GuardScope, name: string | undefined): void {
   if (!name) return;
-  scope.bindings.add(name);
-  scope.globalAliases.delete(name);
-  scope.maybeFunctionAliases.delete(name);
-  scope.maybeDerivedFunctionAliases.delete(name);
-  scope.maybeEvalAliases.delete(name);
+  addGuardScopeEntry(scope, 'bindings', name);
+  scope.globalAliases?.delete(name);
+  scope.maybeFunctionAliases?.delete(name);
+  scope.maybeDerivedFunctionAliases?.delete(name);
+  scope.maybeEvalAliases?.delete(name);
 }
 
 function isGuardShadowed(ctx: EsmFunctionGuardCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
-    if (ctx.scopes[i]?.bindings.has(name)) return true;
+    if (ctx.scopes[i]?.bindings?.has(name)) return true;
   }
   return false;
 }
@@ -142,8 +149,8 @@ function markGuardGlobalAlias(ctx: EsmFunctionGuardCtx, name: string | undefined
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.globalAliases.add(name);
+    if (!scope?.bindings?.has(name)) continue;
+    addGuardScopeEntry(scope, 'globalAliases', name);
     return;
   }
 }
@@ -152,8 +159,8 @@ function unmarkGuardGlobalAlias(ctx: EsmFunctionGuardCtx, name: string | undefin
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.globalAliases.delete(name);
+    if (!scope?.bindings?.has(name)) continue;
+    scope.globalAliases?.delete(name);
     return;
   }
 }
@@ -161,8 +168,8 @@ function unmarkGuardGlobalAlias(ctx: EsmFunctionGuardCtx, name: string | undefin
 function isGuardGlobalAlias(ctx: EsmFunctionGuardCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    return scope.globalAliases.has(name);
+    if (!scope?.bindings?.has(name)) continue;
+    return scope.globalAliases?.has(name) === true;
   }
   return false;
 }
@@ -171,8 +178,8 @@ function markGuardMaybeFunctionAlias(ctx: EsmFunctionGuardCtx, name: string | un
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeFunctionAliases.add(name);
+    if (!scope?.bindings?.has(name)) continue;
+    addGuardScopeEntry(scope, 'maybeFunctionAliases', name);
     return;
   }
 }
@@ -181,8 +188,8 @@ function unmarkGuardMaybeFunctionAlias(ctx: EsmFunctionGuardCtx, name: string | 
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeFunctionAliases.delete(name);
+    if (!scope?.bindings?.has(name)) continue;
+    scope.maybeFunctionAliases?.delete(name);
     return;
   }
 }
@@ -190,8 +197,8 @@ function unmarkGuardMaybeFunctionAlias(ctx: EsmFunctionGuardCtx, name: string | 
 function isGuardMaybeFunctionAlias(ctx: EsmFunctionGuardCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    return scope.maybeFunctionAliases.has(name);
+    if (!scope?.bindings?.has(name)) continue;
+    return scope.maybeFunctionAliases?.has(name) === true;
   }
   return false;
 }
@@ -203,8 +210,8 @@ function markGuardMaybeDerivedFunctionAlias(
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeDerivedFunctionAliases.add(name);
+    if (!scope?.bindings?.has(name)) continue;
+    addGuardScopeEntry(scope, 'maybeDerivedFunctionAliases', name);
     return;
   }
 }
@@ -216,8 +223,8 @@ function unmarkGuardMaybeDerivedFunctionAlias(
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeDerivedFunctionAliases.delete(name);
+    if (!scope?.bindings?.has(name)) continue;
+    scope.maybeDerivedFunctionAliases?.delete(name);
     return;
   }
 }
@@ -225,8 +232,8 @@ function unmarkGuardMaybeDerivedFunctionAlias(
 function isGuardMaybeDerivedFunctionAlias(ctx: EsmFunctionGuardCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    return scope.maybeDerivedFunctionAliases.has(name);
+    if (!scope?.bindings?.has(name)) continue;
+    return scope.maybeDerivedFunctionAliases?.has(name) === true;
   }
   return false;
 }
@@ -235,8 +242,8 @@ function markGuardMaybeEvalAlias(ctx: EsmFunctionGuardCtx, name: string | undefi
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeEvalAliases.add(name);
+    if (!scope?.bindings?.has(name)) continue;
+    addGuardScopeEntry(scope, 'maybeEvalAliases', name);
     return;
   }
 }
@@ -245,8 +252,8 @@ function unmarkGuardMaybeEvalAlias(ctx: EsmFunctionGuardCtx, name: string | unde
   if (!name) return;
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    scope.maybeEvalAliases.delete(name);
+    if (!scope?.bindings?.has(name)) continue;
+    scope.maybeEvalAliases?.delete(name);
     return;
   }
 }
@@ -254,8 +261,8 @@ function unmarkGuardMaybeEvalAlias(ctx: EsmFunctionGuardCtx, name: string | unde
 function isGuardMaybeEvalAlias(ctx: EsmFunctionGuardCtx, name: string): boolean {
   for (let i = ctx.scopes.length - 1; i >= 0; i--) {
     const scope = ctx.scopes[i];
-    if (!scope?.bindings.has(name)) continue;
-    return scope.maybeEvalAliases.has(name);
+    if (!scope?.bindings?.has(name)) continue;
+    return scope.maybeEvalAliases?.has(name) === true;
   }
   return false;
 }
@@ -313,39 +320,53 @@ function predeclareGuardFunctionScope(body: readonly GuardNodeShape[], scope: Gu
 function collectGuardFunctionScopeBindings(node: unknown, scope: GuardScope): void {
   if (!node || typeof node !== 'object') return;
   const n = node as GuardNodeShape;
-  if (typeof n.type !== 'string') return;
   switch (n.type) {
     case 'FunctionDeclaration':
       addGuardBinding(scope, (n.id as { name?: string } | undefined)?.name);
       return;
-    case 'FunctionExpression':
-    case 'ArrowFunctionExpression':
-    case 'ClassExpression':
-      return;
-    case 'ClassDeclaration':
-      return;
     case 'VariableDeclaration':
       if ((n as unknown as { kind?: string }).kind === 'var') declareGuardVariable(scope, n);
       return;
-    default:
-      for (const key of Object.keys(n)) {
-        if (
-          key === 'type' ||
-          key === 'start' ||
-          key === 'end' ||
-          key === 'loc' ||
-          key === 'range'
-        ) {
-          continue;
-        }
-        const value = n[key];
-        if (!value) continue;
-        if (Array.isArray(value)) {
-          for (const item of value) collectGuardFunctionScopeBindings(item, scope);
-        } else if (typeof value === 'object') {
-          collectGuardFunctionScopeBindings(value, scope);
-        }
-      }
+    case 'BlockStatement':
+      for (const s of (n as unknown as { body: GuardNodeShape[] }).body)
+        collectGuardFunctionScopeBindings(s, scope);
+      return;
+    case 'IfStatement':
+      collectGuardFunctionScopeBindings(n.consequent, scope);
+      collectGuardFunctionScopeBindings(n.alternate, scope);
+      return;
+    case 'ForStatement':
+      collectGuardFunctionScopeBindings(n.init, scope);
+      collectGuardFunctionScopeBindings(n.body, scope);
+      return;
+    case 'ForInStatement':
+    case 'ForOfStatement':
+      collectGuardFunctionScopeBindings(n.left, scope);
+      collectGuardFunctionScopeBindings(n.body, scope);
+      return;
+    case 'WhileStatement':
+    case 'DoWhileStatement':
+    case 'LabeledStatement':
+    case 'WithStatement':
+      collectGuardFunctionScopeBindings(n.body, scope);
+      return;
+    case 'TryStatement':
+      collectGuardFunctionScopeBindings(n.block, scope);
+      collectGuardFunctionScopeBindings(
+        (n.handler as GuardNodeShape | null | undefined)?.body,
+        scope,
+      );
+      collectGuardFunctionScopeBindings(n.finalizer, scope);
+      return;
+    case 'SwitchStatement':
+      for (const c of (n as unknown as { cases?: GuardNodeShape[] }).cases ?? [])
+        for (const s of (c as unknown as { consequent?: GuardNodeShape[] }).consequent ?? [])
+          collectGuardFunctionScopeBindings(s, scope);
+      return;
+    case 'ExportNamedDeclaration':
+    case 'ExportDefaultDeclaration':
+      collectGuardFunctionScopeBindings(n.declaration, scope);
+      return;
   }
 }
 
@@ -368,12 +389,6 @@ function walkEsmFunctionGuard(node: unknown, ctx: EsmFunctionGuardCtx): void {
   if (!node || typeof node !== 'object') return;
   const n = node as GuardNodeShape;
   if (typeof n.type !== 'string') return;
-  routeFunctionConstructSites(
-    n,
-    (name) => isGuardShadowed(ctx, name),
-    ctx.functionHelperName,
-    ctx.keyEdits,
-  );
   switch (n.type) {
     case 'Program':
       for (const child of (n as unknown as { body: GuardNodeShape[] }).body) {
@@ -400,10 +415,7 @@ function walkEsmFunctionGuard(node: unknown, ctx: EsmFunctionGuardCtx): void {
         walkGuardPatternExpressions(declId, ctx);
         if (decl.init) walkEsmFunctionGuard(decl.init, ctx);
         if (decl.init) {
-          updateGuardGlobalAliasesFromPatternValue(declId, decl.init, ctx);
-          updateGuardMaybeFunctionAliasesFromPatternValue(declId, decl.init, ctx);
-          updateGuardMaybeDerivedFunctionAliasesFromPatternValue(declId, decl.init, ctx);
-          updateGuardMaybeEvalAliasesFromPatternValue(declId, decl.init, ctx);
+          updateGuardAliasesFromPatternValue(declId, decl.init, ctx);
         }
       }
       return;
@@ -461,6 +473,7 @@ function walkEsmFunctionGuard(node: unknown, ctx: EsmFunctionGuardCtx): void {
       if ((n as unknown as { computed?: boolean }).computed) walkEsmFunctionGuard(n.property, ctx);
       return;
     case 'CallExpression': {
+      routeFunctionConstructSites(n, ctx.isShadowed, ctx.functionHelperName, ctx.keyEdits);
       const callee = n.callee as GuardNodeShape | undefined;
       const args = (n as unknown as { arguments?: unknown[] }).arguments ?? [];
       if (isGlobalFunctionMutationCall(n, ctx)) {
@@ -476,6 +489,8 @@ function walkEsmFunctionGuard(node: unknown, ctx: EsmFunctionGuardCtx): void {
         ctx.hasDerivedHostFunctionConstructor = true;
       }
       const canRouteDirectEvalImport =
+        callee?.type === 'Identifier' &&
+        callee.name === 'eval' &&
         rewriteDirectEvalImportCallArgument(
           n,
           directEvalImportProbeHelper,
@@ -493,6 +508,7 @@ function walkEsmFunctionGuard(node: unknown, ctx: EsmFunctionGuardCtx): void {
       return;
     }
     case 'NewExpression': {
+      routeFunctionConstructSites(n, ctx.isShadowed, ctx.functionHelperName, ctx.keyEdits);
       const callee = n.callee as GuardNodeShape | undefined;
       const args = (n as unknown as { arguments?: unknown[] }).arguments ?? [];
       if (guardCalleeMayBeHostFunction(callee, ctx)) {
@@ -505,13 +521,15 @@ function walkEsmFunctionGuard(node: unknown, ctx: EsmFunctionGuardCtx): void {
       for (const arg of args) walkEsmFunctionGuard(arg, ctx);
       return;
     }
+    case 'TaggedTemplateExpression':
+      routeFunctionConstructSites(n, ctx.isShadowed, ctx.functionHelperName, ctx.keyEdits);
+      walkEsmFunctionGuard(n.tag, ctx);
+      walkEsmFunctionGuard(n.quasi, ctx);
+      return;
     case 'AssignmentExpression': {
       walkGuardAssignmentTarget(n.left, ctx);
       walkEsmFunctionGuard(n.right, ctx);
-      updateGuardGlobalAliasesFromPatternValue(n.left, n.right, ctx);
-      updateGuardMaybeFunctionAliasesFromPatternValue(n.left, n.right, ctx);
-      updateGuardMaybeDerivedFunctionAliasesFromPatternValue(n.left, n.right, ctx);
-      updateGuardMaybeEvalAliasesFromPatternValue(n.left, n.right, ctx);
+      updateGuardAliasesFromPatternValue(n.left, n.right, ctx);
       return;
     }
     case 'UpdateExpression':
@@ -757,7 +775,7 @@ function walkGuardAssignmentPatternTarget(pattern: unknown, ctx: EsmFunctionGuar
 }
 
 function walkGuardDefault(n: GuardNodeShape, ctx: EsmFunctionGuardCtx): void {
-  for (const key of Object.keys(n)) {
+  for (const key in n) {
     if (key === 'type' || key === 'start' || key === 'end' || key === 'loc' || key === 'range') {
       continue;
     }
@@ -781,72 +799,61 @@ function evalArgumentMayTouchFunction(node: unknown): boolean {
   );
 }
 
-function updateGuardGlobalAliasesFromPatternValue(
+function updateGuardAliasesFromPatternValue(
   pattern: unknown,
   value: unknown,
   ctx: EsmFunctionGuardCtx,
 ): void {
-  const targetNames = new Set<string>();
-  collectGuardPatternBindingNames(pattern, targetNames);
-  if (targetNames.size === 0) return;
-
-  const aliasNames = new Set<string>();
-  collectGuardGlobalAliasNamesFromPatternValue(pattern, value, ctx, aliasNames);
-  for (const name of targetNames) {
-    if (aliasNames.has(name)) markGuardGlobalAlias(ctx, name);
+  if (!pattern || typeof pattern !== 'object') return;
+  const pat = pattern as GuardNodeShape;
+  if (pat.type === 'MemberExpression') return;
+  if (pat.type === 'Identifier') {
+    const name = (pat as unknown as { name?: string }).name;
+    if (!name) return;
+    if (isGlobalObjectExpression(value, ctx)) markGuardGlobalAlias(ctx, name);
     else unmarkGuardGlobalAlias(ctx, name);
-  }
-}
-
-function updateGuardMaybeFunctionAliasesFromPatternValue(
-  pattern: unknown,
-  value: unknown,
-  ctx: EsmFunctionGuardCtx,
-): void {
-  const targetNames = new Set<string>();
-  collectGuardPatternBindingNames(pattern, targetNames);
-  if (targetNames.size === 0) return;
-
-  const aliasNames = new Set<string>();
-  collectGuardMaybeFunctionAliasNamesFromPatternValue(pattern, value, ctx, aliasNames);
-  for (const name of targetNames) {
-    if (aliasNames.has(name)) markGuardMaybeFunctionAlias(ctx, name);
+    if (guardExpressionMayBeHostFunction(value, ctx)) markGuardMaybeFunctionAlias(ctx, name);
     else unmarkGuardMaybeFunctionAlias(ctx, name);
-  }
-}
-
-function updateGuardMaybeDerivedFunctionAliasesFromPatternValue(
-  pattern: unknown,
-  value: unknown,
-  ctx: EsmFunctionGuardCtx,
-): void {
-  const targetNames = new Set<string>();
-  collectGuardPatternBindingNames(pattern, targetNames);
-  if (targetNames.size === 0) return;
-
-  const aliasNames = new Set<string>();
-  collectGuardMaybeDerivedFunctionAliasNamesFromPatternValue(pattern, value, ctx, aliasNames);
-  for (const name of targetNames) {
-    if (aliasNames.has(name)) markGuardMaybeDerivedFunctionAlias(ctx, name);
+    if (guardExpressionMayBeDerivedHostFunction(value, ctx))
+      markGuardMaybeDerivedFunctionAlias(ctx, name);
     else unmarkGuardMaybeDerivedFunctionAlias(ctx, name);
+    if (guardExpressionMayBeGlobalEval(value, ctx)) markGuardMaybeEvalAlias(ctx, name);
+    else unmarkGuardMaybeEvalAlias(ctx, name);
+    return;
   }
-}
-
-function updateGuardMaybeEvalAliasesFromPatternValue(
-  pattern: unknown,
-  value: unknown,
-  ctx: EsmFunctionGuardCtx,
-): void {
   const targetNames = new Set<string>();
   collectGuardPatternBindingNames(pattern, targetNames);
   if (targetNames.size === 0) return;
 
   const aliasNames = new Set<string>();
-  collectGuardMaybeEvalAliasNamesFromPatternValue(pattern, value, ctx, aliasNames);
-  for (const name of targetNames) {
-    if (aliasNames.has(name)) markGuardMaybeEvalAlias(ctx, name);
-    else unmarkGuardMaybeEvalAlias(ctx, name);
-  }
+  const apply = (
+    collect: (p: unknown, v: unknown, c: EsmFunctionGuardCtx, out: Set<string>) => void,
+    mark: (c: EsmFunctionGuardCtx, n: string) => void,
+    unmark: (c: EsmFunctionGuardCtx, n: string) => void,
+  ) => {
+    aliasNames.clear();
+    collect(pattern, value, ctx, aliasNames);
+    for (const name of targetNames) {
+      if (aliasNames.has(name)) mark(ctx, name);
+      else unmark(ctx, name);
+    }
+  };
+  apply(collectGuardGlobalAliasNamesFromPatternValue, markGuardGlobalAlias, unmarkGuardGlobalAlias);
+  apply(
+    collectGuardMaybeFunctionAliasNamesFromPatternValue,
+    markGuardMaybeFunctionAlias,
+    unmarkGuardMaybeFunctionAlias,
+  );
+  apply(
+    collectGuardMaybeDerivedFunctionAliasNamesFromPatternValue,
+    markGuardMaybeDerivedFunctionAlias,
+    unmarkGuardMaybeDerivedFunctionAlias,
+  );
+  apply(
+    collectGuardMaybeEvalAliasNamesFromPatternValue,
+    markGuardMaybeEvalAlias,
+    unmarkGuardMaybeEvalAlias,
+  );
 }
 
 function collectGuardMaybeDerivedFunctionAliasNamesFromPatternValue(

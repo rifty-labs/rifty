@@ -18,6 +18,31 @@ function decodedNames(source: string): string {
   });
 }
 
+const DIGIT_ZERO = 48;
+const DIGIT_NINE = 57;
+
+function digitTailStart(text: string): number {
+  let i = text.length;
+  while (i > 0) {
+    const code = text.charCodeAt(i - 1);
+    if (code < DIGIT_ZERO || code > DIGIT_NINE) break;
+    i--;
+  }
+  return i;
+}
+
+function hasDigitTailWithPrefix(sortedTails: readonly string[], digits: string): boolean {
+  let lo = 0;
+  let hi = sortedTails.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    const item = sortedTails[mid];
+    if (item !== undefined && item < digits) lo = mid + 1;
+    else hi = mid;
+  }
+  return sortedTails[lo]?.startsWith(digits) === true;
+}
+
 /**
  * Decodes `\u` escapes in `sourceText` once for picking collision-free helper
  * names. Callers must drop the returned handle after picking names so the
@@ -26,8 +51,47 @@ function decodedNames(source: string): string {
 export function createSourceHelperNames(sourceText: string): SourceHelperNames {
   const source = decodedNames(sourceText);
   const used = new Set<string>();
+  const prefixDigitTails = new Map<string, readonly string[]>();
+
+  function digitTailsFor(prefix: string): readonly string[] {
+    const cached = prefixDigitTails.get(prefix);
+    if (cached !== undefined) return cached;
+    const seen = new Set<string>();
+    let at = source.indexOf(prefix);
+    while (at !== -1) {
+      const start = at + prefix.length;
+      let end = start;
+      while (end < source.length) {
+        const code = source.charCodeAt(end);
+        if (code < DIGIT_ZERO || code > DIGIT_NINE) break;
+        end++;
+      }
+      if (end > start) seen.add(source.slice(start, end));
+      at = source.indexOf(prefix, at + 1);
+    }
+    const tails = [...seen].sort();
+    prefixDigitTails.set(prefix, tails);
+    return tails;
+  }
+
   return {
     unique(base: string): string {
+      const split = digitTailStart(base);
+      if (split > 0 && split < base.length) {
+        const prefix = base.slice(0, split);
+        const baseDigits = base.slice(split);
+        const tails = digitTailsFor(prefix);
+        let digits = baseDigits;
+        let candidate = base;
+        let suffix = 0;
+        while (used.has(candidate) || hasDigitTailWithPrefix(tails, digits)) {
+          suffix++;
+          digits = `${baseDigits}${suffix}`;
+          candidate = `${prefix}${digits}`;
+        }
+        used.add(candidate);
+        return candidate;
+      }
       let candidate = base;
       let suffix = 0;
       while (used.has(candidate) || source.includes(candidate)) {

@@ -109,4 +109,66 @@ describe('module-loader helper name Unicode escape decoding', () => {
     const cjs = countUnicodeEscapeDecodes(() => cjsHelperNames('module.exports = 1;', false));
     expect(cjs.decodes).toBe(0);
   });
+
+  it('indexes numbered helper prefixes instead of scanning the full source per import and handles adversarial names', () => {
+    const countFullIncludes = (source: string) => {
+      let scans = 0;
+      const original = String.prototype.includes;
+      String.prototype.includes = function (
+        this: string,
+        search: string,
+        position?: number,
+      ): boolean {
+        if (this.length >= source.length - 32 && search !== '\\u') scans += 1;
+        return Reflect.apply(original, this, [search, position]) as boolean;
+      };
+      try {
+        return { result: transformEsm(source, '/work/numbered.mjs'), scans };
+      } finally {
+        String.prototype.includes = original;
+      }
+    };
+
+    const makeSource = (importCount: number, extraBody = '') => {
+      const imports = Array.from(
+        { length: importCount },
+        (_, i) => `import { v${i} } from './d${i}.mjs';`,
+      );
+      return [
+        ...imports,
+        extraBody,
+        `export const total = ${Array.from({ length: importCount }, (_, i) => `v${i}`).join(' + ')};`,
+      ].join('\n');
+    };
+
+    // Absent `__m`: full-source includes count must stay constant regardless of import count.
+    const small = countFullIncludes(makeSource(2));
+    const large = countFullIncludes(makeSource(40));
+    expect(large.scans).toBe(small.scans);
+
+    // Adversarial `__m` digit runs, trailing non-digits, and `\u` escapes must pick exact same names.
+    const adversarial = makeSource(
+      10,
+      [
+        'const __m0 = 1;',
+        'const __m01 = 2;',
+        'const __m012 = 3;',
+        'const __m1a = 4;',
+        'const __m2_ = 5;',
+        'const __\\u006d3 = 6;',
+        'const __m\\u0034 = 7;',
+        'const __m699 = 8;',
+      ].join('\n'),
+    );
+    const adv = countFullIncludes(adversarial);
+    expect(adv.scans).toBe(small.scans);
+    expect(adv.result.instantiationBody).toContain('const __m02 =');
+    expect(adv.result.instantiationBody).toContain('const __m11 =');
+    expect(adv.result.instantiationBody).toContain('const __m21 =');
+    expect(adv.result.instantiationBody).toContain('const __m31 =');
+    expect(adv.result.instantiationBody).toContain('const __m41 =');
+    expect(adv.result.instantiationBody).toContain('const __m5 =');
+    // `__m699` starts with `6`, so `__m6` collides as a substring (`source.includes('__m6') === true`).
+    expect(adv.result.instantiationBody).toContain('const __m61 =');
+  });
 });

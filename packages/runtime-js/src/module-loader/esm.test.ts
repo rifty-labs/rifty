@@ -10,7 +10,9 @@
  * dying with an opaque SYNTAX_ERROR (no silent stub, no opaque parse failure).
  */
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { assertNoEsmFunctionRoutingCeiling } from './esm.ts';
+import { routeFunctionConstructSites } from './function-construct-sites.ts';
 import { createModuleLoader } from './loader.ts';
 
 describe('executeEsm TS-on-import strip step', () => {
@@ -29,5 +31,184 @@ describe('executeEsm TS-on-import strip step', () => {
     await expect(loader.import('./main.ts', '/work/__entry__.ts')).rejects.toThrow(
       /TS transform not configured/,
     );
+  });
+});
+
+describe('ESM Function-routing guard walk counts and adversarial positions', () => {
+  it('gates routeFunctionConstructSites on Call/New/TaggedTemplate, lazily allocates Sets, and avoids Object.keys', () => {
+    // Non-call AST nodes must short-circuit before calling isShadowed.
+    let shadowedChecks = 0;
+    const dummyEdits: { start: number; end: number; text: string }[] = [];
+    routeFunctionConstructSites(
+      { type: 'Identifier', start: 0, end: 1, name: 'x' },
+      () => {
+        shadowedChecks += 1;
+        return false;
+      },
+      '$r000000',
+      dummyEdits,
+    );
+    expect(shadowedChecks).toBe(0);
+    expect(dummyEdits).toEqual([]);
+
+    const measure = (blockCount: number) => {
+      const blocks = Array.from({ length: blockCount }, (_, i) => `{ x = ${i} + 1; }`).join('\n');
+      const source = [
+        'const g = globalThis;',
+        'export function run(x) {',
+        blocks,
+        '  return [new Function("return 1"), Function`return 2`];',
+        '}',
+        'export { g };',
+      ].join('\n');
+
+      const keysSpy = vi.spyOn(Object, 'keys');
+      const OriginalSet = globalThis.Set;
+      const origHas = Set.prototype.has;
+      let setAllocations = 0;
+      let reflectChecks = 0;
+      let functionChecks = 0;
+      const CountingSet = new Proxy(OriginalSet, {
+        construct(target, args, newTarget) {
+          setAllocations += 1;
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
+      Set.prototype.has = function (this: Set<unknown>, value: unknown): boolean {
+        if (value === 'Reflect') reflectChecks += 1;
+        if (value === 'Function') functionChecks += 1;
+        return origHas.call(this, value);
+      };
+      globalThis.Set = CountingSet;
+      let edits: ReturnType<typeof assertNoEsmFunctionRoutingCeiling>;
+      try {
+        edits = assertNoEsmFunctionRoutingCeiling(
+          source,
+          '/work/guard-counts.mjs',
+          '__riftyGlobalKey',
+          '$r000000',
+        );
+      } finally {
+        globalThis.Set = OriginalSet;
+        Set.prototype.has = origHas;
+      }
+      const objectKeysCalls = keysSpy.mock.calls.length;
+      keysSpy.mockRestore();
+      expect(edits).toHaveLength(2);
+      return { setAllocations, reflectChecks, functionChecks, objectKeysCalls };
+    };
+
+    const small = measure(2);
+    const large = measure(40);
+    // No Reflect.* call -> zero Reflect shadow probes (was 1 per AST node per scope).
+    expect(large.reflectChecks).toBe(0);
+    // Adding 38 empty blocks adds zero Function shadow probes and zero Set allocations.
+    expect(large.functionChecks).toBe(small.functionChecks);
+    expect(large.setAllocations).toBe(small.setAllocations);
+    expect(large.setAllocations).toBeLessThanOrEqual(4);
+    // Guard walk and var-hoist prepass make zero Object.keys calls (only acorn's parseTopLevel calls it once).
+    expect(large.objectKeysCalls).toBe(small.objectKeysCalls);
+    expect(large.objectKeysCalls).toBeLessThanOrEqual(1);
+  });
+
+  it('preserves eval/Function ceilings and hoisted-var/export shadowing in every position', () => {
+    const check = (source: string) =>
+      assertNoEsmFunctionRoutingCeiling(source, '/work/adv.mjs', '__riftyGlobalKey', '$r000000');
+
+    // Direct eval with import() is allowed; Function text in direct/indirect/aliased/global eval throws.
+    expect(check('export const a = () => eval("import(\'./x.mjs\')");')).toEqual([]);
+    expect(() => check('export const a = () => eval("Function");')).toThrow(
+      /esm-dynamic-function-scope/,
+    );
+    expect(() => check('export const a = () => (0, eval)("Function");')).toThrow(
+      /esm-dynamic-function-scope/,
+    );
+    expect(() => check('export const a = () => globalThis.eval("Function");')).toThrow(
+      /esm-dynamic-function-scope/,
+    );
+    expect(() => check('const e = eval; export const a = () => e("Function");')).toThrow(
+      /esm-dynamic-function-scope/,
+    );
+    // Shadowed eval via parameter or hoisted var inside an inner block stays allowed.
+    expect(check('export function f(eval) { return eval("Function"); }')).toEqual([]);
+    expect(
+      check('export function f(c) { if (c) { var eval = (s) => s; } return eval("Function"); }'),
+    ).toEqual([]);
+    // Exported Function declaration/var shadows global Function at module scope (no rewrite, no throw).
+    expect(check('export var Function = (s) => s; export const r = new Function("x");')).toEqual(
+      [],
+    );
+    expect(
+      check('export function Function(s) { return s; } export const r = Function("x");'),
+    ).toEqual([]);
+    // Every routed Function shape still emits the exact $r000000 replacement.
+    for (const expr of [
+      'new Function("return 1")',
+      'Function("return 1")',
+      'Function?.("return 1")',
+      'Function`return 1`',
+      'Function.call(null, "return 1")',
+      'Function.apply(null, ["return 1"])',
+      'Function.bind(null)("return 1")',
+      'new (Function.bind(null))("return 1")',
+      'Function.bind(null).call(null, "return 1")',
+      'Function.bind(null).apply(null, ["return 1"])',
+      'Reflect.apply(Function, null, ["return 1"])',
+      'Reflect.construct(Function, ["return 1"])',
+    ]) {
+      const edits = check(`export const x = () => ${expr};`);
+      expect(edits, expr).toHaveLength(1);
+      expect(edits[0]?.text, expr).toBe('$r000000');
+    }
+  });
+
+  it('keeps CJS Function-routing guard walk counts scale-invariant across empty blocks', () => {
+    const measureCjs = (blockCount: number) => {
+      const blocks = Array.from({ length: blockCount }, (_, i) => `{ x = ${i} + 1; }`).join('\n');
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        '/work/mod.cjs': [
+          'function run(x) {',
+          blocks,
+          '  return new Function("return 42")();',
+          '}',
+          'module.exports = run(0);',
+        ].join('\n'),
+      });
+      const loader = createModuleLoader(vfs, { cwd: '/work' });
+
+      const OriginalSet = globalThis.Set;
+      const origHas = Set.prototype.has;
+      let setAllocations = 0;
+      let reflectChecks = 0;
+      let functionChecks = 0;
+      const CountingSet = new Proxy(OriginalSet, {
+        construct(target, args, newTarget) {
+          setAllocations += 1;
+          return Reflect.construct(target, args, newTarget);
+        },
+      });
+      Set.prototype.has = function (this: Set<unknown>, value: unknown): boolean {
+        if (value === 'Reflect') reflectChecks += 1;
+        if (value === 'Function') functionChecks += 1;
+        return origHas.call(this, value);
+      };
+      globalThis.Set = CountingSet;
+      let result: unknown;
+      try {
+        result = loader.require('/work/mod.cjs', '/work/__entry__.cjs');
+      } finally {
+        globalThis.Set = OriginalSet;
+        Set.prototype.has = origHas;
+      }
+      expect(result).toBe(42);
+      return { setAllocations, reflectChecks, functionChecks };
+    };
+
+    const small = measureCjs(2);
+    const large = measureCjs(40);
+    expect(large.reflectChecks).toBe(0);
+    expect(large.functionChecks).toBe(small.functionChecks);
+    expect(large.setAllocations).toBe(small.setAllocations);
   });
 });
