@@ -132,26 +132,6 @@ async function handleEval(req: EvalRequest): Promise<EvalResult> {
   return result;
 }
 
-let vmEngineLoad: Promise<void> | undefined;
-
-/**
- * The async point before guest code for the engine it selected (ADR-0142): boot joins it, and so
- * does each request, for a selection made after boot (`vm-config`, `__RIFTY_VM_ENGINE`). One attempt
- * a realm: a failure is reported here and thrown by the program's `vm` call; the rest still runs.
- */
-function selectedVmEngineLoad(): Promise<void> | undefined {
-  if (resolveVmEngineName() !== 'quickjs') return undefined;
-  vmEngineLoad ??= ensureVmEngineReady().then(
-    () => undefined,
-    (err: unknown) => {
-      if (resolveVmEngineName() !== 'quickjs') return; // Deselected while it was loading.
-      const reason = err instanceof Error ? err.message : String(err);
-      post({ type: 'stderr', chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n` });
-    },
-  );
-  return vmEngineLoad;
-}
-
 // Async boot (ADR-0072): VFS backend selection (OPFS vs memory) is async, so the
 // loader + REPL bindings are built behind `boot`. The message listener attaches
 // SYNCHRONOUSLY (below) so an early `eval`/`load-fixture` is received and handled
@@ -160,9 +140,6 @@ function selectedVmEngineLoad(): Promise<void> | undefined {
 // posted only after `boot` resolves, so a post-marker write (OPFS round-trip
 // e2e) lands on the wired backend.
 const boot = (async () => {
-  // Started before storage, joined after it; a `vm-config` in between still decides the join.
-  // A microtask: a wrapper's body, after its static import of this entry, publishes the WASM URL.
-  void Promise.resolve().then(selectedVmEngineLoad);
   let backend: 'opfs' | 'memory';
   let reason: string | undefined;
   try {
@@ -192,7 +169,17 @@ const boot = (async () => {
   if (backend === 'memory')
     post({ type: 'progress', operation: 'boot', phase: 'storage-admitted' });
 
-  await selectedVmEngineLoad();
+  // Preload the QuickJS WASM engine into the boot promise (ADR-0142) so a
+  // SYNCHRONOUS `vm.*` sandbox call in evaled code always finds the engine ready
+  // (`getQuickJsModuleSync`). Eval awaits `boot`, so an early eval calling
+  // `vm.runInNewContext` is safe. On preload failure, log + continue — the
+  // opt-in rewrite engine still works without QuickJS.
+  try {
+    if (resolveVmEngineName() === 'quickjs') await ensureVmEngineReady();
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    post({ type: 'stderr', chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n` });
+  }
 
   // Build the loader from the active sync mirror (ADR-0014 + ADR-0037 +
   // ADR-0072): `node:fs` reads `syncMirror()` live and the loader captures the
@@ -247,9 +234,6 @@ self.addEventListener('message', async (event: MessageEvent<RuntimeHostMessage>)
   // `eval`/`load-fixture` need the wired backend + loader. Awaiting `boot` lets
   // an eval posted before readiness run against the wired tree instead of being lost.
   const { loader } = await boot;
-  // Every request waits, not only `eval`: they keep their order. Rewrite selected adds no turn.
-  const engineLoad = selectedVmEngineLoad();
-  if (engineLoad !== undefined) await engineLoad;
   switch (msg.type) {
     case 'load-fixture': {
       if (isSandboxToolchainResidentTransitionActive()) {

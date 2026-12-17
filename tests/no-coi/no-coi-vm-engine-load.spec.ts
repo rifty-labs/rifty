@@ -185,49 +185,17 @@ function evalInGenericWorker(
   );
 }
 
-test('a generic worker starts QuickJS before storage; a later vm-config rewrite neither waits for it nor reports its failure', async ({
+test('a vm-config rewrite sent at construction decides before the load: no QuickJS request', async ({
   page,
 }) => {
-  let release: () => void = () => {};
-  const held = new Promise<void>((resolve) => {
-    release = resolve;
-  });
-  await page.context().route('**/quickjs.wasm', async (route) => {
-    await held;
-    await route.abort();
-  });
+  const requests = engineRequests(page);
   await page.goto('/no-coi-harness.html');
-  const requested = page.waitForRequest('**/quickjs.wasm');
   const written = await evalInGenericWorker(page, {
     code: `${vmProgram}; void 0`,
     frames: [{ type: 'vm-config', engine: 'rewrite' }],
   });
   expect(written.stdout).toBe(rewritten);
-  await requested;
-  // An eval joins the load while it is held, so it ends after the worker handled the failure.
-  await page.evaluate(
-    () =>
-      new Promise<void>((joined) => {
-        const worker = Reflect.get(globalThis, 'vmWorker') as Worker;
-        const settled = new Promise<string>((resolve) => {
-          let stderr = '';
-          worker.addEventListener('message', ({ data }) => {
-            if (data.type === 'stderr') stderr += data.chunk;
-            if (data.type === 'stdout') joined();
-            if (data.type === 'result') resolve(stderr);
-          });
-        });
-        Reflect.set(globalThis, 'vmSettled', settled);
-        const code = `const load = globalThis.__rifty.quickjsModulePromise.then(
-            () => console.error('loaded'), () => {});
-          console.log('joined');
-          await load;
-          await new Promise((done) => setTimeout(done)); void 0`;
-        worker.postMessage({ type: 'eval', request: { id: 2, code } });
-      }),
-  );
-  release();
-  expect(await page.evaluate(() => Reflect.get(globalThis, 'vmSettled'))).toBe('');
+  expect(requests).toEqual([]);
 });
 
 test('a wrapper publishes the WASM URL after its static import of the worker (ADR-0352)', async ({
@@ -249,51 +217,39 @@ test('a wrapper publishes the WASM URL after its static import of the worker (AD
   expect(written).toEqual({ stdout: isolated, stderr: '' });
 });
 
-for (const late of [false, true]) {
-  test(`an eval and the fs request after it keep their order ${late ? 'after a late selection' : 'before ready'}`, async ({
-    page,
-  }) => {
-    await page.goto('/no-coi-harness.html');
-    const read = await page.evaluate(
-      ({ root, late }) =>
-        new Promise<unknown>((resolve, reject) => {
-          const worker = new Worker(`/@fs${root}/packages/runtime-js/src/worker-entry.ts`, {
-            type: 'module',
-            ...(late ? { name: 'rifty-vm-engine=rewrite' } : {}),
-          });
-          Reflect.set(globalThis, 'vmWorker', worker);
-          const send = () => {
-            const code = "require('node:fs').writeFileSync('/order.txt', 'written'); void 0";
-            worker.postMessage({ type: 'eval', request: { id: 1, code } });
-            worker.postMessage({
-              type: 'fs',
-              request: { id: 2, op: 'readFile', path: '/order.txt', encoding: 'utf8' },
-            });
-          };
-          worker.addEventListener('error', (event) => reject(new Error(event.message)));
-          worker.addEventListener('message', ({ data }) => {
-            if (data.type === 'ready' && late) {
-              worker.postMessage({ type: 'vm-config', engine: 'quickjs' });
-              send();
-            }
-            if (data.type === 'fs-result') resolve(data.result);
-          });
-          if (!late) send();
-        }),
-      { root, late },
-    );
-    expect(read).toMatchObject({ ok: true, value: 'written' });
-  });
-}
+test('an eval and the fs request after it, both sent before ready, keep their order', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const read = await page.evaluate(
+    (root) =>
+      new Promise<unknown>((resolve, reject) => {
+        const worker = new Worker(`/@fs${root}/packages/runtime-js/src/worker-entry.ts`, {
+          type: 'module',
+        });
+        Reflect.set(globalThis, 'vmWorker', worker);
+        worker.addEventListener('error', (event) => reject(new Error(event.message)));
+        worker.addEventListener('message', ({ data }) => {
+          if (data.type === 'fs-result') resolve(data.result);
+        });
+        const code = "require('node:fs').writeFileSync('/order.txt', 'written'); void 0";
+        worker.postMessage({ type: 'eval', request: { id: 1, code } });
+        worker.postMessage({
+          type: 'fs',
+          request: { id: 2, op: 'readFile', path: '/order.txt', encoding: 'utf8' },
+        });
+      }),
+    root,
+  );
+  expect(read).toMatchObject({ ok: true, value: 'written' });
+});
 
 for (const { route, select } of [
   { route: 'a vm-config frame', select: 'frame' },
   { route: 'process.env', select: "process.env.__RIFTY_VM_ENGINE = 'quickjs';" },
   { route: 'globalThis', select: "globalThis.__RIFTY_VM_ENGINE = 'quickjs';" },
 ]) {
-  test(`selected after boot by ${route}: a sync call throws, the next eval finds it loaded`, async ({
-    page,
-  }) => {
+  test(`selected after boot by ${route}: never loaded, the vm call throws`, async ({ page }) => {
     const requests = engineRequests(page);
     await page.goto('/no-coi-harness.html');
     await page.evaluate(async (root) => {
@@ -333,11 +289,12 @@ for (const { route, select } of [
         Reflect.get(globalThis, 'vmWorker').postMessage({ type: 'vm-config', engine: 'quickjs' }),
       );
     } else {
-      expect(await evaluate(`${select} require('node:vm').runInNewContext('1')`)).toMatchObject({
-        ok: false,
-        message: expect.stringContaining('QuickJS vm engine not preloaded'),
-      });
+      expect(await evaluate(`${select} void 0`)).toMatchObject({ ok: true });
     }
-    expect(await evaluate(`${vmProgram}; void 0`)).toMatchObject({ ok: true, stdout: isolated });
+    expect(await evaluate(`${vmProgram}; void 0`)).toMatchObject({
+      ok: false,
+      message: expect.stringContaining('QuickJS vm engine not preloaded'),
+    });
+    expect(requests).toEqual([]);
   });
 }
