@@ -384,7 +384,7 @@ export function installPreviewInterceptor(
   return () => handle.teardown();
 }
 
-/** Requests a bridge of this page took, shared by every copy of this package on it (two bundles, a module reload). */
+/** Requests a bridge of this page took, shared by every copy of this or a later version on it (two bundles, a module reload). */
 function takenPreviewRequests(): WeakSet<MessageEvent> {
   const key = Symbol.for('rifty.service-worker.taken-preview-requests.v1');
   const page = globalThis as { [key: symbol]: WeakSet<MessageEvent> | undefined };
