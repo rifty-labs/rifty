@@ -541,3 +541,40 @@ it('keeps the provider receiver and leaves a main that compiles another file alo
   expect(await run('/app/install.js')).toBe('replaced');
   expect(await run('/app/main.js')).toBe('original');
 });
+
+it('decides the main override without reading guest module fields', async () => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0' },
+    {
+      'install.js': 'module.exports = "original";',
+      'other.js': 'module.exports = "other ran";',
+      'getter.js': `const other = require.resolve('./other.js');
+Object.defineProperty(module, 'filename', { get() { throw Error('read filename'); } });
+require.extensions['.js'](module, other);`,
+      'assign.js': `const install = require.resolve('./install.js');
+module.filename = install;
+require.extensions['.js'](module, install);`,
+    },
+  );
+  const run = async (entry: string) => {
+    const loader = createModuleLoader(vfs, {
+      cwd: '/app',
+      twinSubstitution: twins({
+        catalogue: [],
+        ensureTwin: () => null,
+        mainSource: (_fs, id) =>
+          id.endsWith('/install.js') ? 'module.exports = "replaced";' : undefined,
+      }),
+    });
+    let main: { exports: unknown } | undefined;
+    await importNodeMain(loader, entry, entry, (module) => {
+      main = module;
+    });
+    return main?.exports;
+  };
+  expect(await run('/app/getter.js')).toBe('other ran');
+  expect(await run('/app/assign.js')).toBe('original');
+});

@@ -193,6 +193,8 @@ function createModuleLoaderCore(
   // Node `Module._cache`, the object every `require.cache` is (null prototype).
   const cjsCache = Object.create(null) as Record<string, CjsModule>;
   let mainModule: CjsModule | undefined;
+  // The claimed main's own file. Guest code can rewrite `module.filename`.
+  let mainId: string | undefined;
   let mainEsm: string | undefined;
   let pendingMain: { readonly id: string; onMain(module: CjsModule): void } | undefined;
   // Node's replaceable `.js` translator publishes a CJS `require.cache`
@@ -263,7 +265,7 @@ function createModuleLoaderCore(
       return;
     }
     const source =
-      module === mainModule && filename === module.filename
+      module === mainModule && filename === mainId
         ? resolver.mainSource?.(filename, resolved.packageRoot)
         : undefined;
     module._compile(source ?? resolved.source, filename);
@@ -357,6 +359,7 @@ function createModuleLoaderCore(
       // Node Module._load(isMain): process.mainModule, then `id` '.'.
       return (module) => {
         mainModule = module;
+        mainId = id;
         (module as { id: string }).id = '.';
         claim.onMain(module);
       };

@@ -26,10 +26,13 @@ load, main 10/10 (`message`, `error`).
 `error` before/after PR #888 (2026-12-18, COI, 10 runs each, load 15–54): main
 `99ea1ba5d` no `'error'` 10/10; #888 head `5d1c056ca` Node's line 10/10; that
 head with main's `runtime-js/src/builtins/node-entry.ts` no `'error'` 10/10. By
-reading: main's `entryOrigin` resolved the thrown entry again, a sync file read
-served through the owner realm, which spins 300 ms; the thread posted
-`ipc:error` only after `terminate()`. #888 dropped that re-resolve, so the
-frame is read during the spin. The row no longer exercises the cut.
+reading (PR #888 round-3 reviews): main's `entryOrigin` resolved the thrown entry
+again, a sync file read served by the owner realm, which spins 300 ms and then
+kills the thread inside `terminate()`; `ipc:error` was never posted. #888 dropped
+that re-resolve: the thread posts `ipc:error` during the spin, the owner reads it
+after `terminate()` but before the deferred `_closeControl()` (`ipc:error`,
+unlike `ipc:message`, ignores the disconnect). PR #888 head `aa729a8e3`: 20/20,
+load 6–10. The row no longer exercises the cut.
 
 Node: `node --expose-internals -p "require('internal/worker').Worker.toString()"`
 (v24.16.0) — `[kOnExit]` runs `drainMessagePort(this[kPublicPort])` and
