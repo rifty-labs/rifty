@@ -27,7 +27,8 @@ otherwise routing falls back to the historical first controlled window bridge.
   503 (`No client to serve preview port <port>`) for every request no bridge took,
   counting the bridges of every copy of this package on the page. Serve previews only
   through `setupPreviewBridge` of one `@riftydev/*` version per page: a preview served by
-  a copy of 0.12.0 or older, or by the page's own `rifty:preview:request` listener, gets that 503.
+  a copy of 0.12.0 or older, or by the page's own `rifty:preview:request` listener, gets that 503 whenever it
+  replies later than one task after the request arrived.
 - Cross-realm scope statement: ADR-0017.
 
 ### Configured preview prefix
