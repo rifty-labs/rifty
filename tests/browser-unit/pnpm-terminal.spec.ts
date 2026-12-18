@@ -77,15 +77,16 @@ function npmStderr(stderr: string) {
 }
 
 const done = 'Progress: resolved 66, reused 0, downloaded 66, added 66, done\n';
-// From the final progress line through Done. Earlier redraws stay out, and so
-// does pnpm's concurrent update notice, which can even follow Done.
+// The package count, then everything from the final progress line on. Progress
+// redraws stay out, and so does pnpm's concurrent update notice, which can even
+// follow Done.
 function summary(stdout: string) {
-  const text = stdout
+  const packages = stripVTControlCharacters(stdout).match(/^Packages: \+\d+$/m)?.[0];
+  const tail = stdout
     .slice(stdout.lastIndexOf(done))
-    .replace(/\n {3}╭─+╮\n(?: {3}│[^\n]*│\n)+ {3}╰─+╯\n\n/, '');
-  const end = text.match(/^Done in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m) using pnpm v11\.5\.2\n/m);
-  if (!end || end.index === undefined) throw Error(`Missing pnpm summary: ${stdout}`);
-  return `${text.slice(0, end.index)}Done in <time> using pnpm v11.5.2\n`;
+    .replace(/\n {3}╭─+╮\n(?: {3}│[^\n]*│\n)+ {3}╰─+╯\n\n/, '')
+    .replace(/^Done in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m) using /m, 'Done in <time> using ');
+  return `${packages}\n${tail}`;
 }
 
 type Output = { stdout: string; stderr: string };
@@ -95,6 +96,7 @@ async function sequence(
   reopen?: () => Promise<void>,
 ) {
   const install = await run('npm install -g pnpm@11.5.2');
+  // invariant: npm's cli/entry.js never awaits its update check. parity: tests/browser-unit/npm-express.spec.ts
   expect(['', notice]).toContain(npmStderr(install.stderr));
   const installed = duration(install.stdout);
   const globalRequests = takeRequests();
@@ -157,7 +159,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     ]);
     expect(expected.installed).toBe('\nadded 1 package in <time>\n');
     expect(expected.added).toBe(
-      `${done}\ndependencies:\n+ express 5.3.0\n\nDone in <time> using pnpm v11.5.2\n`,
+      `Packages: +66\n${done}\ndependencies:\n+ express 5.3.0\n+ semver 7.8.4\n\nDone in <time> using pnpm v11.5.2\n`,
     );
     expect(expected.global).toContainEqual([
       'bin/pnpm',

@@ -267,8 +267,8 @@ Keep this setting until the shell runs `#!/bin/sh` files
 It does not enable shell scripts themselves.
 
 `pnpm dlx` and `pnpx` exit 1 today with or without the setting. They install
-into their own cache project, which does not read the project's
-`pnpm-workspace.yaml` and still gets `#!/bin/sh` launchers.
+into their own cache project, which still gets `#!/bin/sh` launchers when the
+setting is in the project's `pnpm-workspace.yaml`.
 
 Other limits:
 
