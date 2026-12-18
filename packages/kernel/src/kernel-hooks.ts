@@ -7,6 +7,12 @@ import type { WorkerSpawnSpec } from './worker-entry.ts';
 
 declare const WorkerGlobalScope: unknown;
 
+/** A dedicated Worker: has `postMessage`, lacks `window`. A Service or shared Worker has no parent. */
+export const isDedicatedWorker =
+  typeof WorkerGlobalScope !== 'undefined' &&
+  typeof (globalThis as { postMessage?: unknown }).postMessage === 'function' &&
+  typeof (globalThis as { window?: unknown }).window === 'undefined';
+
 /**
  * Optional pre-entry hook signature. The kernel calls the hook (when
  * registered) right after publishing the {@link KernelProcessSpec} and
@@ -97,8 +103,7 @@ function refuseInitWithoutBootstrap(event: Event): void {
   );
 }
 
-if (typeof WorkerGlobalScope !== 'undefined')
-  globalThis.addEventListener?.('message', refuseInitWithoutBootstrap);
+if (isDedicatedWorker) globalThis.addEventListener('message', refuseInitWithoutBootstrap);
 
 /** The bootstrap answers `init` from here on. */
 export function bootstrapInstalled(): void {

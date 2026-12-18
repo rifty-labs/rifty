@@ -46,6 +46,7 @@ import {
   getKernelDrainHook,
   getKernelFatalStatusHook,
   getKernelPreEntryHook,
+  isDedicatedWorker,
 } from './kernel-hooks.ts';
 import {
   KERNEL_SYNC_BINARY_CALL_KEY,
@@ -554,14 +555,7 @@ export function installWorkerEntry(
   target.addEventListener('message', onMessage as unknown as EventListener);
 }
 
-// Auto-install when loaded as a real Worker: `self` is a
-// DedicatedWorkerGlobalScope (has `postMessage`, lacks `window`).
-declare const WorkerGlobalScope: { prototype: object } | undefined;
-const isWorkerRealm =
-  typeof WorkerGlobalScope !== 'undefined' &&
-  typeof (globalThis as unknown as { postMessage?: unknown }).postMessage === 'function' &&
-  typeof (globalThis as unknown as { window?: unknown }).window === 'undefined';
-
-if (isWorkerRealm) {
+// Auto-install when loaded as a real Worker.
+if (isDedicatedWorker) {
   installWorkerEntry();
 }
