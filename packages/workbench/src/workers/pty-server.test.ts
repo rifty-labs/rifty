@@ -1301,6 +1301,50 @@ describe('pty-server', () => {
     await server.close();
   });
 
+  it('a transport fault acking queued stdin during the hang-up fails the close, not the actor', async () => {
+    const out: OwnerToPageFrame[] = [];
+    const disposed: string[] = [];
+    const server = createPtyServer({
+      send: (frame) => {
+        if (frame.type === 'pty:stdin-ack') throw new Error('transport closed on stdin-ack');
+        out.push(frame);
+      },
+      makeShell: (_seed, sid) =>
+        Object.assign(new Shell({ cwd: '/', env: {} }), {
+          dispose: async () => void disposed.push(sid),
+        }),
+    });
+    const unreadStdin = async (sid: string) => {
+      server.handleFrame({ type: 'pty:open', sid });
+      const run = server.handleFrame({
+        type: 'pty:exec',
+        sid,
+        rid: 'r1',
+        line: 'sleep 30',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      server.handleFrame({
+        type: 'pty:stdin',
+        sid,
+        rid: 'r1',
+        opId: 'in-1',
+        data: new TextEncoder().encode('x'),
+      });
+      return { run };
+    };
+    const runs = [await unreadStdin('s1'), await unreadStdin('s2'), await unreadStdin('s3')];
+    await server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    expect(out).toContainEqual(
+      expect.objectContaining({ type: 'pty:close-ack', opId: 'close-1', ok: false }),
+    );
+    await expect(server.close()).rejects.toThrow();
+    await Promise.all(runs.map(({ run }) => run));
+    expect(disposed.sort()).toEqual(['s1', 's2', 's3']);
+  });
+
   it('a hang-up whose owner shutdown fails rejects ProjectTerminal.close() with that failure', async () => {
     const { server, terminal } = hangupTerminal({
       makeShell: () =>

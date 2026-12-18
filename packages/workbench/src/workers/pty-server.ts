@@ -15,11 +15,8 @@ import type {
   PtyStream,
 } from '../glue/pty-protocol.ts';
 
-/**
- * Async stdin pipe fed by `pty:stdin` frames; `read()` resolves a queued chunk,
- * or `null` at EOF (mirrors the WASI `fd_read` model). Moved from
- * `terminal-manager.ts` — its sole owner is now this server (S2 drops the PAGE copy).
- */
+/** Async stdin pipe fed by `pty:stdin` frames; `read()` resolves a queued chunk,
+ * or `null` at EOF (mirrors the WASI `fd_read` model). */
 class StdinQueue implements StdinReader {
   readonly #chunks: Array<{
     readonly data: Uint8Array;
@@ -500,10 +497,14 @@ class PtySessionActor {
     this.#lifetime.abort();
     const run = this.#active;
     run?.controller.abort();
-    // Hang-up: the run's reads end (EOF) before the wait, so a builtin blocked on input settles.
-    run?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} hung up`));
     this.#shutdownPromise = (async () => {
       const failures: unknown[] = [];
+      try {
+        // Hang-up: reads end (EOF) before the wait, so a builtin blocked on input settles.
+        run?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} hung up`));
+      } catch (error) {
+        failures.push(error); // a queued input's ack failed (transport): still wait + dispose
+      }
       try {
         await run?.done;
       } catch (error) {
