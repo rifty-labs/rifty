@@ -50,10 +50,14 @@ export function assertClientBundleBudgets(report, boot) {
       else if (bytes > ceiling) failures.push(`${name}: ${metric} ${bytes} B exceeds ${ceiling} B`);
     }
     if (!['generic', 'toolchain'].includes(name)) continue;
+    // What runs a program (ADR-0620): fetched at every start beside opening, not awaited by ready.
+    const runner = row.runner?.eager ?? [];
     if (!Array.isArray(row.compiler) || row.compiler.length === 0)
       failures.push(`${name}: missing compiler provenance`);
     else if (row.compiler.some((path) => row.eager.includes(path)))
       failures.push(`${name}: TypeScript compiler in eager graph`);
+    else if (row.compiler.some((path) => runner.includes(path)))
+      failures.push(`${name}: TypeScript compiler in what runs a program`);
     const observations = boot.rows.filter((observation) => observation.name === name);
     if (observations.length === 0) failures.push(`${name}: missing browser boot observation`);
     const observedJs = new Set(
@@ -62,7 +66,8 @@ export function assertClientBundleBudgets(report, boot) {
       ),
     );
     for (const path of observedJs) {
-      if (!row.eager.includes(path)) failures.push(`${name}: unaccounted boot JS ${path}`);
+      if (!row.eager.includes(path) && !runner.includes(path))
+        failures.push(`${name}: unaccounted boot JS ${path}`);
     }
   }
   if (failures.length) throw new Error(`Client bundle budget failed:\n${failures.join('\n')}`);

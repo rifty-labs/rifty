@@ -49,10 +49,12 @@ Hazards found on the way:
   opening lost its gain (0.99 of main against 0.85; first child 1.00 against 0.98).
 - One promise (`program`) gates every handler that needs it: run-bin, start-bin, command, eval,
   stdin, registry config. Handlers chain on it in arrival order; no new queue. An fs request
-  behind a waiting eval waits on the same promise.
-- Every other toolchain operation (install, open, apply snapshot, project fs, restore) waits for
-  the install or its failure before it starts, so none runs across the switch. On failure they
-  run without it.
+  (the sandbox's or a project's) behind a waiting eval waits on the same promise.
+- A program op claims the realm (resident transition) once it has the runner, not while it waits:
+  an eval or fs is refused as busy if the realm was owned when it arrived.
+- Install, open, apply snapshot and restore wait for the install or its failure before they
+  start, so none runs across the switch. On failure they run without it. Fs (root and project)
+  does not wait: it crosses the switch, as the drain watchdog below.
 - `@riftydev/runtime-js` splits its worker boot (`internal/runtime-worker-boot`, program source
   injected) from the program (`runtime-program.ts`). The generic worker installs both at start, as
   before. The owner imports its pre-ready needs from that subpath: the `./internal` barrel's
@@ -62,7 +64,8 @@ Hazards found on the way:
   `vm` call's error (ADR-0142); fs works; `sandbox.restart()` loads it again. Loading it before
   ready would split the child's graph one file more.
 - A drain watchdog timer is cleared by the `clearTimeout` current when it was armed.
-- Load failure: `SandboxProgramLoadError` per program, naming the reason and `sandbox.restart()`.
+- Load failure: `SandboxProgramLoadError` per program (`sandboxErrorKind`: `program-load`), naming
+  the reason and `sandbox.restart()`.
   Chromium keeps a failed `import()` for the Worker's life; no retry in place.
 
 ## Consequences
