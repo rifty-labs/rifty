@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
@@ -9,8 +17,16 @@ import { type ScriptEnd, runScriptFile } from '../src/script-execution.ts';
 /** Prints its arguments, all of stdin and `X`/`NODE_PATH`, exits 7. */
 const CHILD =
   "let i='';process.stdin.on('data',d=>i+=d).on('end',()=>{console.log(JSON.stringify([process.argv.slice(2),i,process.env.X,process.env.NODE_PATH]));process.exitCode=7})";
-/** Both shells search the same program dirs: `node` is this machine's `/usr/bin/node`. */
-const ENV = { PATH: '/usr/bin:/bin' };
+/**
+ * `node` for dash and the handoff: the Node running these tests, first on `PATH` (a runner
+ * may have none in `/usr/bin`). rifty's machine keeps it at `/usr/bin/node` (this dir is not
+ * in its file system); dash's output reads `<NODE_DIR>/` as `/usr/bin/`, nothing else.
+ */
+const NODE_DIR = mkdtempSync(join(tmpdir(), 'rifty-sh-node-'));
+symlinkSync(process.execPath, join(NODE_DIR, 'node'));
+afterAll(() => rmSync(NODE_DIR, { recursive: true, force: true }));
+const ENV = { PATH: `${NODE_DIR}:/usr/bin:/bin` };
+const asRifty = (text: string): string => text.replaceAll(`${NODE_DIR}/`, '/usr/bin/');
 
 const FILES: Readonly<Record<string, [string, number]>> = {
   tool: ['#!/bin/sh\necho "tool:$0:$#:$1"', 0o755],
@@ -86,7 +102,7 @@ function dash(cwd: string, args: readonly string[], input = '') {
     encoding: 'utf8',
   });
   closeSync(fd);
-  return [r.status, r.stdout, r.stderr] as const;
+  return [r.status, asRifty(r.stdout), asRifty(r.stderr)] as const;
 }
 
 /** Each row runs `dash ./test.sh <args>` live and the same file through rifty's executor. */
@@ -117,6 +133,7 @@ const rows: [name: string, source: string, args?: string[]][] = [
     'lookup',
     'command -v echo; command -v absent >/dev/null 2>&1 || echo missing; command -v /bin/sh',
   ],
+  ['command -v node', 'command -v node; echo "$?"'],
   ['command -v status', 'command -v absent; echo "$?"; PATH=/absent command -v node; echo "$?"'],
   ['program on PATH', 'PATH=/absent uname; echo "$?"; uname; PATH=/absent; dirname a/b; echo "$?"'],
   ['redirects', '(echo hi >&2) 2>&1 > /dev/null; (echo bye >&2) >/dev/null 2>&1; echo err >&2'],

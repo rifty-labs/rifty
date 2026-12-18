@@ -1,5 +1,13 @@
 import { spawnSync } from 'node:child_process';
-import { closeSync, mkdirSync, mkdtempSync, openSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  closeSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
@@ -153,8 +161,9 @@ class Generator {
     echo: () => this.words(3),
     exit: () => this.pick(['', '0', '3', '"$?"']),
     export: () => `${this.pick(['v', 'w'])}${this.chance(0.6) ? `=${this.pick(VALUES)}` : ''}`,
+    // Not `node`: dash finds the test's Node outside `/usr/bin` (script-execution.test.ts rows it).
     command: () =>
-      `-v ${this.pick([...Object.keys(COMMANDS), 'sh', 'node', 'tool', './tool', 'absent', '/bin/sh', 'cat', 'printf'])}`,
+      `-v ${this.pick([...Object.keys(COMMANDS), 'sh', 'tool', './tool', 'absent', '/bin/sh', 'cat', 'printf'])}`,
     test: () => this.test(),
     '[': () => `${this.test()} ]`,
     dirname: () => this.pick(['"$0"', 'a/b', '//a', "''", '"x/$v"', 'x/', '/', '.']),
@@ -225,8 +234,16 @@ class Generator {
 /** Prints its arguments, all of stdin and `v`/`w`/`X` from its environment, exits 7. */
 const CHILD =
   "let i='';process.stdin.on('data',d=>i+=d).on('end',()=>{const e=process.env;console.log(JSON.stringify([process.argv.slice(2),i,e.v,e.w,e.X]));process.exitCode=7})";
-/** Both shells search the same program dirs: `node` is this machine's `/usr/bin/node`. */
-const ENV = { PATH: '/usr/bin:/bin' };
+/**
+ * `node` for dash and the handoff: the Node running these tests, first on `PATH` (a runner
+ * may have none in `/usr/bin`). rifty's machine keeps it at `/usr/bin/node` (this dir is not
+ * in its file system); dash's output reads `<NODE_DIR>/` as `/usr/bin/`, nothing else.
+ */
+const NODE_DIR = mkdtempSync(join(tmpdir(), 'rifty-sh-node-'));
+symlinkSync(process.execPath, join(NODE_DIR, 'node'));
+afterAll(() => rmSync(NODE_DIR, { recursive: true, force: true }));
+const ENV = { PATH: `${NODE_DIR}:/usr/bin:/bin` };
+const asRifty = (text: string): string => text.replaceAll(`${NODE_DIR}/`, '/usr/bin/');
 const INPUT = 'in\nput\n';
 const FILES: Readonly<Record<string, [string, number]>> = {
   tool: ['#!/bin/sh\necho "tool:$0:$#:$1:$v"', 0o755],
@@ -275,7 +292,7 @@ function run(cwd: string, file: string, argv: readonly string[], env: Record<str
 
 function dash(cwd: string, args: readonly string[]) {
   const r = run(cwd, '/bin/dash', ['./test.sh', ...args], ENV);
-  return [r.status, r.stdout, r.stderr] as const;
+  return [r.status, asRifty(r.stdout), asRifty(r.stderr)] as const;
 }
 
 function start(fs: MemoryFsSync, cwd: string, args: readonly string[]) {
