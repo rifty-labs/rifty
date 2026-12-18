@@ -1354,6 +1354,35 @@ describe('pty-server', () => {
     await server.close();
   });
 
+  // Frames as postMessage tasks: the Stop's failed exit leaves the owner before it sees the close.
+  it('a close behind a Stop that already failed preparation resolves; the Stop keeps that failure', async () => {
+    const preparing = deferred();
+    const client = createPtyClient({
+      send: (frame) => setTimeout(() => void server.handleFrame(frame), 0),
+    });
+    const server = createPtyServer({
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      send: (frame) => setTimeout(() => client.onFrame(frame), 0),
+      prepareShell: async (signal) => {
+        preparing.resolve();
+        await aborted(signal);
+        throw new Error('npm image aborted');
+      },
+    });
+    const terminal = createProjectTerminal({
+      id: 's1',
+      port: { ...client, closed: new Promise(() => {}), isAlive: () => true },
+    });
+    const run = terminal.run('echo unexpected');
+    await run.ready;
+    await preparing.promise;
+    const stopped = run.stop();
+    void stopped.catch(() => {});
+    await expect(terminal.close()).resolves.toBeUndefined();
+    await expect(stopped).rejects.toThrow('npm image aborted');
+    await server.close();
+  });
+
   it('a transport fault acking queued stdin during the hang-up fails the close, not the actor', async () => {
     const out: OwnerToPageFrame[] = [];
     const disposed: string[] = [];

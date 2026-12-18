@@ -1,3 +1,3 @@
 - `ProjectTerminal.close()` during a run hangs it up: the run's stdin ends before the owner waits for it, so a builtin reading the terminal (`cat`, `wc`) no longer holds the session open forever.
-- A close while the owner prepares the shell ends the run as interrupted (SIGINT, 130) instead of a failed exit, so `close()` resolves and a pending `stop()` resolves with it; a Stop alone there keeps its failed exit (`npm image aborted`).
+- A close while the owner prepares the shell ends the run as interrupted (SIGINT, 130) instead of a failed exit; a Stop there keeps preparation's abort error. `close()` no longer rejects with its run's own failed exit (that stays on `exited`/`stop()`), so a close right behind such a Stop resolves.
 - A hang-up whose queued terminal input cannot be acknowledged (owner transport fault) fails that close and still disposes the session; `server.close()` still closes every sibling.

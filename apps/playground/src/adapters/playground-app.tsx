@@ -612,7 +612,7 @@ export function App(props: AppProps) {
           if (bound() !== project) return;
           persistTerminalSession(project, run.id); // throws once the owner died, as on main: no toast
           setRunState('stopped');
-          if (failure !== undefined) flashSessionError(project, run.id, failure);
+          if (typeof failure === 'string') flashSessionError(project, run.id, failure);
         });
       return project;
     } catch (error) {
