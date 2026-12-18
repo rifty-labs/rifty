@@ -54,16 +54,19 @@ I5 — false: a builtin left unregistered fails on import, not on use. runtime-j
 I6 — false: `tools/checks/client-bundle-budget.mjs` caps four start graphs (main, sw, generic,
 toolchain), no set and no bytes fetched after ready. Today: 1652.0 KB min / 538.3 gzip before
 ready, 2226.7 / 717.3 until the build ends.
-Snapshot route, 2026-12-18, 17e8bb8e1 (main 26ed5d4a3 + the route in the bench; raw:
-perf/no-coi-build-baseline.json, schema 2). Snapshot: `produceDependencySnapshot`, frozen, gzip
-21918.4 KB, the embedder's data, counted apart. I1 — with the stock sandbox it holds, memory and
-OPFS: apply and `vite build` finish, `dist/` byte-equal to Node's, no npm request. I6 — 1693.8 KB min
-/ 550.6 gzip before ready, 1878.9 / 613.4 until built; the install route 1874.7 / 610.7 until built:
-the snapshot route fetches the installer too (backlog distribution/no-coi-snapshot-route-fetches-installer.md).
-I1 also held in all 20 timed runs of each route on 9d48ac445. I3, the same 5 rounds (machine's load not
-recorded), localhost medians ms, memory / OPFS: boot 217 / 259, apply 3992 / 5187, build 4756 /
-4941; install route: install 1590 / 2945, build 4777 / 4920. Applying the snapshot takes longer
-than installing (backlog distribution/no-coi-snapshot-apply-slower-than-install.md). -->
+Snapshot route, 2026-12-18, d92d008ad (main 26ed5d4a3 + the route in the bench; raw:
+perf/no-coi-build-baseline.json, schema 2). Snapshot: `produceDependencySnapshot`, frozen, Brotli
+11905.3 KB served with `Content-Encoding: br` (packages/workbench/README.md; raw gzip 21918.4), the
+embedder's data, counted apart. I1 — with the stock sandbox it holds, memory and OPFS: apply and
+`vite build` finish, `dist/` byte-equal to Node's, no npm request. I6 — 1693.8 KB min / 550.6 gzip
+before ready, 1878.9 / 613.4 until built; the install route 1874.7 / 610.7 until built: the snapshot
+route fetches the installer too, pulled by apply (backlog
+distribution/no-coi-snapshot-route-fetches-installer.md).
+I1 also held in all 20 timed runs of each route on 7bf3d9c83. I3, the same 5 rounds, load average 8
+rising to 47, localhost medians ms, memory / OPFS: boot 314 / 389, apply 5592 / 7329, build 7234 /
+7110; install route: install 2235 / 7335, build 6995 / 10180. Every apply/install pair's ranges
+overlap; on 9d48ac445 (raw gzip, load not recorded) localhost apply took longer than install
+(backlog distribution/no-coi-snapshot-apply-slower-than-install.md). -->
 
 - I1. The scenario completes, from the snapshot and, with install composed, after `npm install`;
   `dist/` is byte-equal to real Node's for the same lockfile.
