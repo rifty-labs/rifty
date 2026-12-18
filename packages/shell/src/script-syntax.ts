@@ -2,17 +2,17 @@
 import { NotImplementedError } from '@riftydev/io';
 import { MISSING_BUILTIN_NAMES } from './command-names.ts';
 
-type Part = { quoted: boolean } & (
+export type Part = { quoted: boolean } & (
   | { kind: 'literal'; text: string }
   | { kind: 'parameter'; name: string }
   | { kind: 'substitution'; body: Program }
 );
-interface Word {
+export interface Word {
   at: number;
   raw: string;
   parts: Part[];
 }
-interface Redirect {
+export interface Redirect {
   fd: number;
   op: '>' | '>>' | '<' | '>&';
   target: Word;
@@ -25,14 +25,14 @@ interface Branch {
   condition: Program;
   body: Program;
 }
-type Command = { redirects: Redirect[] } & (
+export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }
   | { kind: 'if'; branches: Branch[]; otherwise: Program }
   | { kind: 'case'; subject: Word; arms: Arm[] }
   | { kind: 'subshell'; body: Program }
 );
 type Join = ';' | '&&' | '||';
-type Program = { join: Join; stages: Command[] }[];
+export type Program = { join: Join; stages: Command[] }[];
 type Token = Word | { at: number; raw: string; fd?: number };
 
 const endings = new Set(['in', 'then', 'elif', 'else', 'fi', 'do', 'done', 'esac', '}']);
