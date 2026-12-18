@@ -41,6 +41,10 @@ const bench = {
       await sandbox.fs.writeFile(target, Uint8Array.fromBase64(base64));
     }
   },
+  async applySnapshot(snapshot: { assetUrl: string; snapshotId: string; templateId: string }) {
+    const { sandbox } = await opened;
+    return timed(() => sandbox.toolchain.applySnapshot({ cwd: ROOT, snapshot }));
+  },
   async install() {
     const { sandbox } = await opened;
     return timed(() => sandbox.toolchain.install({ cwd: ROOT, registryUrl: '/npm-registry' }));

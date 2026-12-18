@@ -1,6 +1,6 @@
 /**
- * The embedder's origin: the page without COOP/COEP, rifty's files, and the npm registry behind
- * `/npm-registry/`. Every answer is logged.
+ * The embedder's origin: the page without COOP/COEP, rifty's files, the npm registry behind
+ * `/npm-registry/` and the dependency snapshot at `SNAPSHOT_PATH`. Every answer is logged.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
@@ -18,6 +18,8 @@ export const NETWORKS = {
 const PAGE =
   '<!doctype html><meta charset="utf-8"><title>rifty no-COI build bench</title><link rel="icon" href="data:,"><script type="module" src="/page/page.js"></script>';
 const CHUNK = 16 * 1024;
+/** The producer's gzip archive as it is, as a static host serves a file (no Content-Encoding). */
+export const SNAPSHOT_PATH = '/snapshot/no-coi-build.tar.gz';
 
 /** Registry answers, kept on disk: npm's speed is not part of the measurement. */
 function registryCache(upstream, dir) {
@@ -38,7 +40,8 @@ function registryCache(upstream, dir) {
   };
 }
 
-export async function startBenchServer({ files, upstream, cacheDir, network }) {
+/** `snapshot`: the produced archive, or undefined where the route has none. */
+export async function startBenchServer({ files, upstream, cacheDir, network, snapshot }) {
   const registry = registryCache(upstream, cacheDir);
   const profile = NETWORKS[network];
   const log = [];
@@ -72,6 +75,10 @@ export async function startBenchServer({ files, upstream, cacheDir, network }) {
         body: file.gzip,
         cache: path === '/sw.js' ? 'no-cache' : 'public, max-age=31536000, immutable',
       };
+    }
+    if (path === SNAPSHOT_PATH && snapshot !== undefined) {
+      log.push({ kind: 'snapshot', path, bytes: snapshot.length });
+      return { type: 'application/gzip', body: snapshot, cache: 'no-store' };
     }
     if (path.startsWith('/npm-registry/')) {
       const name = path.slice('/npm-registry/'.length);
