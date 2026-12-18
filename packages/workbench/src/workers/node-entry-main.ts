@@ -48,8 +48,8 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import { exitNodeProcessNaturally } from '@riftydev/runtime-js/internal';
 import { type TwinSubstitution, createTwinSubstitutionHook } from '@riftydev/runtime-js/loader';
-import { createShellChildCommands, literalExec } from '@riftydev/shell/child-commands';
-import { joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { createShellChildCommands } from '@riftydev/shell/child-commands';
+import { syncMirror } from '@riftydev/vfs';
 import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
@@ -84,7 +84,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   const bin = launch.kind === 'program' && launch.bin;
   const nodeServe = launch.kind === 'eval' || (launch.kind === 'program' && launch.nodeServe);
   const previewScope = launch.kind === 'worker-thread' ? undefined : launch.previewScope;
-  let entryPath = launch.kind === 'eval' ? undefined : proc.argv[1];
+  const entryPath = launch.kind === 'eval' ? undefined : proc.argv[1];
   function requiredEntryPath(value: unknown): string {
     if (typeof value !== 'string' || value === '') {
       throw new Error('node-entry-bootstrap: missing entry path (process.argv[1])');
@@ -143,19 +143,6 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   installChildCommandExecutor(
     createShellChildCommands({ externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl }),
   );
-
-  if (launch.kind === 'program' && launch.shellFile) {
-    const { program, argv } = literalExec(requiredEntryPath(entryPath));
-    const target = createShellChildCommands().lookup(program, argv, {
-      cwd: proc.cwd(),
-      env: proc.env as Record<string, string>,
-      programs: ['node'],
-    });
-    if (target.kind !== 'machine' || target.name !== 'node') throw Error('expected node');
-    console.log(`PRE_EXEC ${proc.pid} ${proc.ppid}`);
-    entryPath = normalizePath(argv[0]!.startsWith('/') ? argv[0]! : joinPath(proc.cwd(), argv[0]!));
-    proc.argv = [proc.execPath, entryPath, ...argv.slice(1)];
-  }
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.
   // Install before Vite prep and both run/serve branches: user code may require

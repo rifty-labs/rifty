@@ -18,7 +18,7 @@ import {
   programDirName,
   startFile,
 } from './executable-file.ts';
-import { ScriptSyntaxError, parseScript } from './script-syntax.ts';
+import { ScriptSyntaxError } from './script-syntax.ts';
 import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
 
 export interface ChildCommandOutput {
@@ -49,7 +49,6 @@ export interface ChildCommandIo extends ChildCommandStdio {
 export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandExit>;
 
 export type ChildCommandLookup =
-  | { readonly kind: 'script'; readonly argv: readonly string[] }
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
   | { readonly kind: 'node'; readonly argv: readonly string[] }
@@ -169,7 +168,6 @@ function shellLookup(
   args: readonly string[],
   options: ShellChildCommandOptions,
 ): ChildCommandLookup {
-  if (args[0] && !args[0].startsWith('-')) return { kind: 'script', argv: args };
   if (args[0] !== '-c' || args.length > 2) {
     return {
       kind: 'refusal',
@@ -292,28 +290,4 @@ export function createShellChildCommands(
       return { kind: 'error', code: denied ? 'EACCES' : 'ENOENT' };
     },
   };
-}
-
-// Throwaway probe. Accept a single literal exec of a program on PATH.
-export function literalExec(file: string) {
-  const tree = parseScript(new TextDecoder().decode(syncMirror().readFileBytesSync(file)), file);
-  const command = tree[0]?.stages[0];
-  if (
-    tree.length !== 1 ||
-    tree[0]?.stages.length !== 1 ||
-    command?.kind !== 'simple' ||
-    command.assignments.length ||
-    command.redirects.length
-  )
-    throw Error('expected simple command');
-  const [builtin, program, ...argv] = command.words.map((w) =>
-    w.parts
-      .map((p) => {
-        if (p.kind !== 'literal') throw Error('expected literal');
-        return p.text;
-      })
-      .join(''),
-  );
-  if (builtin !== 'exec' || !program || !argv.length) throw Error('expected exec program file');
-  return { program, argv };
 }
