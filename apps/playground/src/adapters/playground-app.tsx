@@ -285,13 +285,13 @@ export function App(props: AppProps) {
     return session;
   }
 
-  function persistTerminalSession(project: BoundProject, id: string): boolean {
+  function persistTerminalSession(project: BoundProject, id: string): void {
+    // A tab closed while its line ran (hang-up, ADR-0619) has no state left to persist.
     const session = project.terminal.sessions().find((candidate) => candidate.id === id);
-    if (session === undefined) return false; // its tab closed while it ran: a hang-up (ADR-0619)
+    if (session === undefined) return;
     const { cwd, env } = session;
     latestTerminalState = Object.freeze({ cwd, env: Object.freeze({ ...env }) });
     void props.terminalPersistence.saveState(latestTerminalState);
-    return true;
   }
 
   function activeStarterId(): string {
@@ -598,8 +598,8 @@ export function App(props: AppProps) {
         },
         (error: unknown) => {
           releaseTypeScriptBoot();
-          if (bound() !== project) return;
-          flashError(`Project start failed: ${errorMessage(error)}`);
+          if (bound() === project && project.terminal.sessions().some((s) => s.id === run.id))
+            flashError(`Project start failed: ${errorMessage(error)}`); // else: a hang-up (ADR-0619)
         },
       );
       void run.exited.then(
@@ -610,9 +610,9 @@ export function App(props: AppProps) {
         },
         (error: unknown) => {
           if (bound() !== project) return;
+          persistTerminalSession(project, run.id);
           setRunState('stopped');
-          if (persistTerminalSession(project, run.id))
-            flashError(`Project process failed: ${errorMessage(error)}`);
+          flashError(`Project process failed: ${errorMessage(error)}`);
         },
       );
       return project;
