@@ -2,7 +2,6 @@ import { MONO_FONT_STACK } from '../glue/fonts.ts';
 import type { NodeServerProjectSpec } from './project-spec.ts';
 
 export const SOCKET_LAB_SERVER_SOURCE = `// Socket Lab, running in your browser.
-// The passing rows exercise real rifty socket semantics; ceiling rows must fail loud.
 import { createServer, request } from 'node:http';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -179,9 +178,8 @@ wss.on('connection', (socket) => {
   });
 });
 
-server.listen(port, () => {
-  console.log('socket lab listening on port ' + port);
-});
+let selfTestsInFlight;
+server.listen(port, () => console.log('socket lab listening on port ' + port));
 
 async function route(req, res) {
   const url = new URL(req.url || '/', 'http://socket-lab.local');
@@ -207,7 +205,9 @@ async function route(req, res) {
     return;
   }
   if (url.pathname === '/api/self-test/all') {
-    sendJson(res, 200, { port, results: await runAllSelfTests() });
+    // Overlapping runs would both bind the framed probe's temporary port.
+    selfTestsInFlight ??= runAllSelfTests().finally(() => { selfTestsInFlight = undefined; });
+    sendJson(res, 200, { port, results: await selfTestsInFlight });
     return;
   }
   if (url.pathname === '/api/self-test/external-ws') {

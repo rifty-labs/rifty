@@ -25,7 +25,8 @@ own by import side effect. What a worker carried could be read nowhere.
    still carries 45.6 KB of it; without vm 80 KB of lazy QuickJS files are still emitted.
    `./internal/worker-realm` (a kernel worker's setup and the RPC file system) is apart from
    `./internal` for the same reason: with the module loader beside it, splitting gave every kernel
-   worker +219.5 KB min.
+   worker +219.5 KB min. `./internal/twin-substitution` (the twin hook) likewise: from
+   `./internal` it put `semver` into every no-COI owner and child (+17.5 KB min).
 3. The entry holds the list. `startRuntimeWorker()` (`./internal/runtime-worker`) is the generic boot without
    one; `./worker` is a full list plus that call. A `kind:'url'` child realm has two entries, so two
    lists: the kernel worker entry's, then the program entry's.
@@ -51,7 +52,9 @@ own by import side effect. What a worker carried could be read nowhere.
 - An unlisted module is "not found" to a program. Telling which capability to add is the epic's next
   step; no shipped entry leaves one out until then.
 - About 0.4 KB of list and registration per worker, and more names in the imports between chunks.
-  Min, against `main` 6e58012be: an embedder's generic worker +1.5 KB of 1.31 MB, its no-COI toolchain
-  worker +3.2 KB of 1.49 MB (gzip +2.5 KB); the workbench's own graph: kernel worker +3.0 KB of 1.30 MB,
-  with the owner +3.8 KB, with the dev server +14.3 KB of 2.01 MB, the TypeScript worker −107.7 KB of 4.89 MB.
+  Min, against `main` eef3413d2, what a worker loads before it runs: an embedder's generic worker
+  +0.6 KB of 1.42 MB, its no-COI owner and child +2.3 KB of 1.62 / 1.59 MB (gzip +1.0 KB); the
+  workbench's own graph: kernel worker +2.6 KB of 1.43 MB, with the owner +3.3 KB, no-COI owner and
+  child +3.3 / +3.2 KB, with the dev server −5.7 KB of 2.21 MB (no `semver` now), the TypeScript
+  worker −106.7 KB of 5.02 MB.
 - ~3 KB of `vm/` stays without vm: every realm's error stacks use its call-site projection.

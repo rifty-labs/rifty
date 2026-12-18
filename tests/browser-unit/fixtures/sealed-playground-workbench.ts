@@ -25,6 +25,8 @@ export interface SealedWorkbenchBootOptions {
   readonly snapshotOnly?: boolean;
   readonly registryOrigin?: string;
   readonly npmImageUrl?: string;
+  readonly registryUrl?: string;
+  readonly workerAssets?: HostAssets;
   readonly namespace?: string;
   /** #255: host budget of owner durability-progress SILENCE; unset = shipped 60 s. */
   readonly ownerOperationSilenceTimeoutMs?: number;
@@ -33,7 +35,7 @@ export interface SealedWorkbenchBootOptions {
   readonly publicProjectRoot?: string;
 }
 
-interface HostAssets {
+export interface HostAssets {
   readonly workers: {
     readonly owner: string;
     readonly kernel: string;
@@ -241,7 +243,10 @@ export async function openSealedWorkbenchFixture(
   options: SealedWorkbenchBootOptions,
 ): Promise<void> {
   if (active !== null) await closeSealedWorkbenchFixture();
-  const [assets, plan] = await Promise.all([hostAssets(), projectPlan(options)]);
+  const [assets, plan] = await Promise.all([
+    options.workerAssets ?? hostAssets(),
+    projectPlan(options),
+  ]);
   const ownerWorkerUrl = new URL(assets.workers.owner, location.href);
   const ownerWorkerBaseUrl = new URL('.', ownerWorkerUrl);
   const ownerWorkerReference = ownerWorkerUrl.href.slice(ownerWorkerBaseUrl.href.length);
@@ -266,7 +271,7 @@ export async function openSealedWorkbenchFixture(
       packageAcquisition: options.snapshotOnly
         ? { mode: 'snapshot-only' }
         : {
-            registryUrl: '/npm-registry',
+            registryUrl: options.registryUrl ?? '/npm-registry',
             ...(options.registryOrigin ? { registryOrigin: options.registryOrigin } : {}),
           },
       storage: {

@@ -15,5 +15,8 @@ registerBuiltins([
   wasiBuiltins,
 ]);
 
-export const { backend: runtimeWorkerBackend, storage: runtimeWorkerStorage } =
-  startRuntimeWorker();
+export const {
+  backend: runtimeWorkerBackend,
+  storage: runtimeWorkerStorage,
+  host: runtimeWorkerHost,
+} = startRuntimeWorker();

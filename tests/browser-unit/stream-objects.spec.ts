@@ -6,7 +6,7 @@
  *    file-backed `process.stdout` (`process-file-stdout.ts`).
  * 2. Blocking CI gate asserts two columns (`live Node v24.16.0` | `Workbench today`) for
  *    Workbench's host-specific objects:
- *      - Chromium native `stream/web.{ReadableStream,WritableStream,TransformStream,CompressionStream,DecompressionStream}`
+ *      - Node `stream/web.{ReadableStream,WritableStream,TransformStream,CompressionStream,DecompressionStream}`
  *      - Workbench file-backed `process.stdout` (`node … > out`, `process-file-stdout.ts`)
  *      - Workbench kernel `worker-stdin-writer` (`child_process.spawn('node', …).stdin`)
  *    Other `core` instances have no rows here, owner `runtime-js/stream-core-node-sources`.
@@ -23,6 +23,8 @@
  */
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -42,6 +44,7 @@ import {
   responseRows,
 } from '../integration/browser-stream-objects/response.ts';
 import { socketObjects } from '../integration/browser-stream-objects/socket-ops.ts';
+import { webStreamProgram } from '../integration/browser-stream-objects/web.ts';
 import {
   bootOwner,
   closeOwner,
@@ -80,11 +83,11 @@ fs.writeFileSync('file-stdout-class.txt', isCore ? 'core' : 'other ' + (v?.const
 `;
 
 const WORKBENCH_OP_OWNERS: Readonly<Record<string, string>> = {
-  'stream/web.ReadableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.WritableStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.TransformStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.CompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
-  'stream/web.DecompressionStream': 'runtime-js/stream-web-streams-in-finished-pipeline',
+  'stream/web.ReadableStream': 'ADR-0613',
+  'stream/web.WritableStream': 'ADR-0613',
+  'stream/web.TransformStream': 'ADR-0613',
+  'stream/web.CompressionStream': 'ADR-0613',
+  'stream/web.DecompressionStream': 'ADR-0613',
   'process.stdout (file)': 'runtime-js/stream-core-node-sources',
   'child.stdin (worker-stdin-writer)': 'runtime-js/stream-core-node-sources',
 };
@@ -96,21 +99,21 @@ const WORKBENCH_OP_OWNERS: Readonly<Record<string, string>> = {
  * so no Workbench `other` object can slip through undocumented).
  */
 const WORKBENCH_OTHER_COVERAGE: Readonly<Record<string, string>> = {
-  'stream/web ReadableStream': 'measured here (Chromium WHATWG ReadableStream)',
+  'stream/web ReadableStream': 'measured here (Node WHATWG ReadableStream)',
   "new Blob(['hi']).stream()":
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
   'new Request(…).body':
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
   'new Response(…).body':
-    'returns Chromium WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
-  'stream/web WritableStream': 'measured here (Chromium WHATWG WritableStream)',
-  'stream/web TransformStream': 'measured here (Chromium WHATWG TransformStream)',
+    'returns Node WHATWG ReadableStream (measured here via `stream/web.ReadableStream`)',
+  'stream/web WritableStream': 'measured here (Node WHATWG WritableStream)',
+  'stream/web TransformStream': 'measured here (Node WHATWG TransformStream)',
   'stream/web TextEncoderStream':
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
   'stream/web TextDecoderStream':
     'identical 26-op behavior to TransformStream (measured here via `stream/web.TransformStream`)',
-  'stream/web CompressionStream': 'measured here (Chromium WHATWG CompressionStream)',
-  'stream/web DecompressionStream': 'measured here (Chromium WHATWG DecompressionStream)',
+  'stream/web CompressionStream': 'measured here (Node WHATWG CompressionStream)',
+  'stream/web DecompressionStream': 'measured here (Node WHATWG DecompressionStream)',
   'crypto Hash': 'shared factory — measured in-process (`crypto.Hash`)',
   "crypto.createHash('sha256')": 'shared factory — measured in-process (`crypto.Hash`)',
   'crypto Hmac': 'shared factory — measured in-process (`crypto.Hmac`)',
@@ -401,7 +404,7 @@ test('COI Workbench: classifies all live-Node stream entries + runtime objects +
   }
 });
 
-test('COI Workbench: Chromium WHATWG web streams × 26 ops (Node | today)', async ({ page }) => {
+test('COI Workbench: Node WHATWG web streams × 26 ops (Node | today)', async ({ page }) => {
   test.setTimeout(180_000);
   const webObjects = [
     'stream/web.ReadableStream',
@@ -570,4 +573,166 @@ test('COI Workbench: socket operations and programs on the installed stream core
   } finally {
     await closeOwner(page);
   }
+});
+
+test('web stream lifecycle and transfers vs Node', async ({ page }) => {
+  const source = webStreamProgram();
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout).toContain('WEB|');
+
+  await bootWithFiles(page, 'bu-web-lifecycle', { '/ops.cjs': source });
+  try {
+    const result = await execLine(page, 'node ops.cjs');
+    expect(result.exit, result.out).toBe(0);
+    expect(result.out.replaceAll('\r', '')).toContain(oracle.stdout.trim());
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('same-realm child drains web compression before exiting', async ({ page }) => {
+  const source = `
+    const web = require('node:stream/web');
+    const local = require('node:module').createRequire(process.argv[1]);
+    const path = require('node:path').join(require('node:path').dirname(process.argv[1]), 'codec.cjs');
+    require('node:fs').writeFileSync(path, 'module.exports = [CompressionStream, DecompressionStream]');
+    const [Compress, Decompress] = local('./codec.cjs');
+    const cs = new CompressionStream('gzip');
+    const ds = new Decompress('gzip');
+    const src = new ReadableStream({start(c) { c.enqueue(new Uint8Array(250000)); c.close(); }});
+    new Response(src.pipeThrough(cs).pipeThrough(ds)).arrayBuffer().then(b =>
+      console.log(JSON.stringify([cs instanceof web.CompressionStream, Compress === CompressionStream,
+        ds instanceof globalThis.DecompressionStream, Decompress === web.DecompressionStream, b.byteLength])));
+  `;
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout).toContain('250000');
+  await expectChild(page, source, oracle);
+});
+
+test('same-realm child drains transferred reads after await and MessagePort delivery', async ({
+  page,
+}) => {
+  const source = `
+(async()=>{
+  const make = () => {
+    let i = 0;
+    return new ReadableStream({pull(c){ if (i === 250) c.close(); else c.enqueue(i++); }});
+  };
+  const consume = async (r) => {
+    let n=0;
+    for await (const chunk of r) n++;
+    return n;
+  };
+  await Promise.resolve();
+  const src = make();
+  const n = await consume(structuredClone(src, {transfer: [src]}));
+  const {port1,port2} = new MessageChannel();
+  const timeout = setTimeout(()=>console.error('missing message'),3000);
+  port2.onmessage=async ({data})=>{
+    clearTimeout(timeout);
+    port1.close();
+    port2.close();
+    console.log(JSON.stringify([n,await consume(data)]));
+  };
+  const r=make();
+  port1.postMessage(r,[r]);
+})();
+`;
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout.trim()).toBe('[250,250]');
+  await expectChild(page, source, oracle);
+});
+
+async function expectChild(
+  page: Page,
+  source: string,
+  oracle: Awaited<ReturnType<typeof runNodeOracle>>,
+) {
+  await page.goto('/unit-harness.html');
+  const output = await page.evaluate(
+    async ({ root, source }) => {
+      const { spawnRuntime } = (await import(
+        /* @vite-ignore */ `/@fs${root}/packages/runtime-js/src/host.ts`
+      )) as typeof import('../../packages/runtime-js/src/host.ts');
+      const runtime = spawnRuntime({
+        workerUrl: `/@fs${root}/packages/runtime-js/src/worker-entry.ts`,
+      });
+      try {
+        await runtime.fs.writeFile('/child.cjs', source);
+        const done = new Promise<string>((resolve) =>
+          runtime.on((event) => {
+            if (event.type === 'stdout' && event.chunk.startsWith('child:')) resolve(event.chunk);
+          }),
+        );
+        const result = await runtime.eval(`
+        const child = require('node:child_process').spawn('node', ['/child.cjs']);
+        let output = '';
+        child.stdout.on('data', chunk => output += chunk);
+        child.stderr.on('data', chunk => output += chunk);
+        child.on('close', code => console.log('child:' + code + ':' + output.trim()));
+        child.stdin.end();
+      `);
+        if (!result.ok) throw new Error(JSON.stringify(result));
+        return await done;
+      } finally {
+        runtime.dispose();
+      }
+    },
+    { root: process.cwd(), source },
+  );
+  expect(output.trim()).toBe(`child:${oracle.code}:${oracle.stdout.trim()}`);
+}
+
+test('same-realm child drains pending Blob and Fetch body reads', async ({ page }) => {
+  const server = createServer((_, response) => {
+    response.setHeader('access-control-allow-origin', '*');
+    response.write('hello-');
+    setTimeout(() => response.end('world'), 50);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/stream`;
+    for (const [setup, expected] of [
+      ['consume(new Blob([new Uint8Array(16777216)]).stream())', '16777216'],
+      [`fetch('${url}').then(response=>consume(response.body))`, '11'],
+    ] as const) {
+      const source = `
+        const {finished} = require('node:stream/promises');
+        function consume(body) {
+          const done = finished(body);
+          (async()=>{
+            let length=0;
+            for await (const chunk of body) length += chunk.byteLength;
+            await done;
+            console.log(String(length));
+          })();
+        }
+        ${setup};
+      `;
+      const oracle = await runNodeOracle(source);
+      expect(oracle.code, oracle.stderr).toBe(0);
+      expect(oracle.stdout.trim()).toBe(expected);
+      await expectChild(page, source, oracle);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('same-realm child can exit with a full fetch queue after a partial read', async ({ page }) => {
+  const source = `
+    fetch('data:text/plain,' + 'x'.repeat(65537)).then(async res => {
+      const reader = res.body.getReader({ mode: 'byob' });
+      const { value } = await reader.read(new Uint8Array(1));
+      console.log(String(value[0]));
+    });
+  `;
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout.trim()).toBe('120');
+  await expectChild(page, source, oracle);
 });

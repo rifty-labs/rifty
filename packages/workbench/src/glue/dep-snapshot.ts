@@ -9,6 +9,7 @@
  * and integrity-verified cache closure that produced the tree (ADR-0346).
  * V4 tar envelopes normalize to v3; frozen v5 omits replay archives explicitly.
  */
+import { decompressHost } from '@riftydev/io';
 import {
   TARBALL_CACHE_ROOT,
   computeIntegrity,
@@ -393,10 +394,10 @@ async function fetchDepSnapshotBytes(
   let decoded: Uint8Array<ArrayBuffer> = bytes;
   if (gzipped) {
     try {
-      decoded = await drainByteStreamBounded(
-        new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')),
-        { label: `dependency snapshot ${url} decompression`, maxBytes: SNAPSHOT_MAX_BYTES },
-      );
+      decoded = await drainByteStreamBounded(decompressHost(bytes, 'gzip'), {
+        label: `dependency snapshot ${url} decompression`,
+        maxBytes: SNAPSHOT_MAX_BYTES,
+      });
     } catch (error) {
       throw new DepSnapshotFetchError(url, 'decompress', error);
     }

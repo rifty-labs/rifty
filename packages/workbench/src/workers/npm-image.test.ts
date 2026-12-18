@@ -8,7 +8,8 @@ import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { buildNpmImage, npmSource } from '../../../../tools/publishing/npm-image.mjs';
 import { createInstallClaimFs } from './install-claim-fs.ts';
-import { createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import { fetchNpmImage, npmMount } from './npm-image.ts';
 
 let image: Awaited<ReturnType<typeof fetchNpmImage>>;
@@ -206,4 +207,86 @@ it('backs a virtual parent on the first successful sibling creation', () => {
     if (op === 'mkdir') expect(view.statSync(target).isDirectory).toBe(true);
     else expect(new TextDecoder().decode(view.readFileBytesSync(target)), op).toBe('content');
   }
+});
+
+it('the same link view protects the mounted image and twin receipts before and after mount', () => {
+  const store = createInstallClaimFs(new MemoryFsSync()).fs;
+  const project = createNoCoiProjectFs(store);
+  const view = linkView(project.fs);
+  const dir = `${TWIN_CACHE_PREFIX}scope+@rollup+wasm-node@4.63.1`;
+  const receipt = `${dir}/.rifty-twin-ready.json`;
+  store.loadFixture({ [receipt]: 'verified' });
+  view.symlinkSync(dir, '/cache');
+  view.symlinkSync(root, '/cli');
+  const writeReceipt = () => view.writeFileSync('/cache/.rifty-twin-ready.json', new Uint8Array());
+  expect(writeReceipt).toThrow(expect.objectContaining({ code: 'EROFS' }));
+  project.mount(npmMount(store, image));
+  const release = project.activate({ root: '/' });
+  try {
+    for (const path of ['/cache/.rifty-twin-ready.json', '/cli/package.json']) {
+      expect(view.statSync(path).isFile).toBe(true);
+      expect(() => view.writeFileSync(path, new Uint8Array())).toThrow(
+        expect.objectContaining({ code: 'EROFS' }),
+      );
+      expect(() => view.copyFileSync(`${bin}/npm`, path)).toThrow(
+        expect.objectContaining({ code: 'EROFS' }),
+      );
+    }
+    expect(() => view.renameSync(dir, '/unprotected')).toThrow(
+      expect.objectContaining({ code: 'EROFS' }),
+    );
+    expect(() => view.rmSync('/usr/local', { recursive: true })).toThrow(
+      expect.objectContaining({ code: 'EROFS' }),
+    );
+    expect(new TextDecoder().decode(view.readFileBytesSync(receipt))).toBe('verified');
+    expect(project.effects()).toBe('no');
+  } finally {
+    release();
+  }
+});
+
+it('externalNpm resolves the mounted commands and still checks project admission', async () => {
+  const store = createInstallClaimFs(new MemoryFsSync()).fs;
+  const project = createNoCoiProjectFs(store);
+  const fs = linkView(project.fs);
+  project.mount(npmMount(store, image));
+  const run = async (command: string, allowedCommands: string[]) => {
+    let stdout = '';
+    let stderr = '';
+    const result = await runNoCoiProjectCommand(
+      {
+        project: { root: '/', allowedCommands },
+        cwd: '/',
+        env: { PATH: '/usr/local/bin:/usr/bin' },
+        command,
+      },
+      new AbortController().signal,
+      {
+        fs,
+        externalNpm: true,
+        flush: async () => 'memory',
+        effects: project.effects,
+        onOutput(chunk, stream) {
+          if (stream === 'stdout') stdout += chunk;
+          else stderr += chunk;
+        },
+      },
+    );
+    return { ...result, stdout, stderr };
+  };
+  expect(await run('which npm npx', ['which'])).toMatchObject({
+    status: 'exited',
+    exitCode: 0,
+    stdout: '/usr/local/bin/npm\n/usr/local/bin/npx\n',
+    stderr: '',
+  });
+  const denied = await run('npm --version', ['which']);
+  // A top-level refusal precedes process creation. The npm script case exits through sh.
+  expect(denied).toMatchObject({
+    status: 'failed',
+    exitCode: null,
+    stdout: '',
+    stderr: '',
+    error: { code: 'EACCES', message: 'Command is prohibited: npm' },
+  });
 });

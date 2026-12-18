@@ -1,4 +1,4 @@
-import { fetchHost } from '@riftydev/io';
+import { decompressHost, fetchHost } from '@riftydev/io';
 import { type FsSync, VfsError, dirname } from '@riftydev/vfs';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from '../glue/bounded-asset-fetch.ts';
@@ -23,10 +23,10 @@ export async function fetchNpmImage(url: string, signal: AbortSignal, base = '')
           redirect: 'error',
         }),
     });
-    const bytes = await drainByteStreamBounded(
-      new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip')),
-      { label, maxBytes: decodedSize },
-    );
+    const bytes = await drainByteStreamBounded(decompressHost(compressed, 'gzip'), {
+      label,
+      maxBytes: decodedSize,
+    });
     if ((await sha256Identity(bytes)) !== digest) throw new Error('digest mismatch');
     signal.throwIfAborted();
     // Only the build-pinned index reaches the parser. Memory nodes reference slices of one buffer.

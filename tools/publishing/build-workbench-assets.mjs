@@ -93,14 +93,16 @@ export async function buildWorkbenchWorkerGraph({
     write: false,
   });
   // ADR-0381: unconditional runtime boot must not pull in the eval compiler.
+  // The no-COI entry boots through an import() of the owner's or the child's graph.
+  const bootEntries = includeNoCoiToolchain
+    ? ['no-coi-toolchain-worker', 'no-coi-toolchain-owner', 'no-coi-child-entry'].map(
+        (name) => `packages/workbench/src/workers/${name}.ts`,
+      )
+    : [];
   const eager = Object.entries(workerResult.metafile.outputs)
-    .filter(([, output]) =>
-      [
-        'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
-        'packages/runtime-js/src/runtime-worker.ts',
-      ].includes(output.entryPoint),
-    )
+    .filter(([, output]) => bootEntries.includes(output.entryPoint))
     .map(([path]) => path);
+  assert.equal(eager.length, bootEntries.length, 'Missing no-COI boot entry in the worker graph');
   const visited = new Set();
   for (const path of eager) {
     if (visited.has(path)) continue;

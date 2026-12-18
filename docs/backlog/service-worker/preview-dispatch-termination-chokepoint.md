@@ -12,7 +12,7 @@ code: [packages/service-worker/src/route-preview.ts, packages/net/src/cross-real
 
 ## Context
 
-Chain: SW `routePreview` (MessageChannel reply-await — UNBOUNDED, `route-preview.ts:108-164`) → page `bridgeCrossRealmPreview` (30s no-progress timer, 502 on dispose) → worker `serveCrossRealmPreview` (accept frame) → `dispatchToPort` → vite/user server. Loopback `http.request` (ADR-0180) rides the same broker. Some terminal events are already honest (owner-departed 503, bridge-disposed 502) — pin them; the rest park. Blocked by the hang diagnosis: its evidence decides where terminal events are observable.
+Chain: SW `routePreview` (MessageChannel reply-await — UNBOUNDED, `route-preview.ts:108-164`) → page `bridgeCrossRealmPreview` (30s no-progress timer, 502 on dispose) → worker `serveCrossRealmPreview` (accept frame) → `dispatchToPort` → vite/user server. Loopback `http.request` (ADR-0180) rides the same broker. Some terminal events are already honest (owner-departed 503, bridge-disposed 502, request no page bridge took 503 — ADR-0271 §Correction) — pin them; the rest park. Blocked by the hang diagnosis: its evidence decides where terminal events are observable.
 
 ## Acceptance
 

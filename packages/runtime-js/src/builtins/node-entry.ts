@@ -37,6 +37,7 @@ import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 import { importNodeMain } from './node-entry-main.ts';
+import { installPerformance } from './perf_hooks.ts';
 import {
   type UncaughtOrigin,
   completeNodeProcessFatal,
@@ -244,6 +245,7 @@ function exportedPromise(ns: Record<string, unknown>): PromiseLike<unknown> | nu
 /** Import the resolved Node entry (or a `.bin` launcher's target) via the loader. */
 export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   refreshRuntimeJsProcessBuiltin();
+  installPerformance();
   // A reused in-process process (no-COI) starts without a previous run's main.
   const process = (globalThis as { process?: object }).process;
   if (process !== undefined) reflectDeletePropertyPrimordial(process, 'mainModule');

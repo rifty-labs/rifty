@@ -6,7 +6,11 @@ import {
   dirname,
   normalizePath,
 } from '@riftydev/vfs';
+import { reportHasFailure } from '../glue/install-stamp.ts';
 import type { npmMount } from './npm-image.ts';
+
+// One top-level owner namespace. In particular the receipt cannot have a guest-created parent link.
+export const TWIN_CACHE_PREFIX = '/.rifty-twins+';
 
 export interface NoCoiProjectFsPolicy {
   readonly root: string;
@@ -20,6 +24,7 @@ export interface NoCoiProjectFsInner extends FsSync {
 }
 
 export interface NoCoiProjectFs extends NoCoiProjectFsInner {
+  flush(options?: FlushOptions): Promise<PersistFailureReport | undefined>;
   loadFixture(files: Readonly<Record<string, string>>): void;
 }
 
@@ -58,6 +63,8 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
     const normalized = absolute(path);
     image?.protect(normalized, destructive);
     if (
+      normalized.startsWith(TWIN_CACHE_PREFIX) ||
+      (destructive && contains(normalized, TWIN_CACHE_PREFIX)) ||
       active?.some(
         (readonlyPath) =>
           contains(readonlyPath, normalized) || (destructive && contains(normalized, readonlyPath)),
@@ -196,7 +203,13 @@ export function createNoCoiProjectFs(inner: NoCoiProjectFsInner): NoCoiProjectFs
         }
       });
     },
-    ...(inner.flush === undefined ? {} : { flush: inner.flush.bind(inner) }),
+    async flush(options) {
+      const report = await inner.flush?.(options);
+      // Only delivery judges private cache persistence. The guest gate queries the full ledger.
+      if (report?.total && !reportHasFailure(report, (path) => !path.startsWith(TWIN_CACHE_PREFIX)))
+        return { total: 0, failures: [] };
+      return report;
+    },
     ...(inner.fence === undefined ? {} : { fence: inner.fence.bind(inner) }),
   };
 

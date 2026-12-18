@@ -14,6 +14,7 @@ import {
   wrapFunction,
   wrapMethod,
 } from './host-async-hold.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 type Construct = new (...args: unknown[]) => object;
 
@@ -81,12 +82,13 @@ function holdReads(
   ReadableStreamCtor: typeof ReadableStream,
   source: ReadableStream<Uint8Array<ArrayBuffer>>,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
+  const owner = sameRealmCallbacks();
   let reader: object | null = null;
   const pull = (controller: ReadableByteStreamController): Promise<void> => {
     reader ??= reflectApply(nativeGetReader as AnyFunction, source, []) as object;
     return reflectApply(
       promiseThen,
-      hold(reflectApply(nativeRead as AnyFunction, reader, []), false),
+      hold(reflectApply(nativeRead as AnyFunction, reader, []), false, owner),
       [
         ({ done, value }: ReadableStreamReadResult<Uint8Array<ArrayBuffer>>) => {
           if (done) {
@@ -113,10 +115,12 @@ function holdReads(
   return stream;
 }
 
-function installBlobKeepalive(target: HostAsyncTarget): void {
+const wrappedBlobs = new WeakSet<object>();
+export function installBlobKeepalive(target: HostAsyncTarget): void {
   const blob = target.Blob?.prototype;
   const ReadableStreamCtor = target.ReadableStream;
-  if (blob === undefined) return;
+  if (blob === undefined || wrappedBlobs.has(blob)) return;
+  wrappedBlobs.add(blob);
   // Node's `arrayBuffer` returns a plain %Promise%; its `text`/`bytes` chain through `then`
   // (the guest's species), as the held copy does.
   for (const read of BLOB_READS) holdMethod(blob, read, () => true, read === 'arrayBuffer');

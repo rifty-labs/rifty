@@ -1,0 +1,1 @@
+- Support Node 24 resource timing on global `performance` and `node:perf_hooks`, with guest-local entries, observers and buffer events.

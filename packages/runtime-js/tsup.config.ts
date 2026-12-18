@@ -34,6 +34,7 @@ export default defineConfig({
     'internal/builtins/worker-threads': 'src/builtins/groups/worker-threads.ts',
     'internal/runtime-worker': 'src/runtime-worker.ts',
     'internal/worker-realm': 'src/worker-realm.ts',
+    'internal/twin-substitution': 'src/module-loader/twin-substitution.ts',
   },
   format: ['esm'],
   dts: true,

@@ -53,6 +53,7 @@ export function twinRegistry(origin: string, base: string, fetcher: Fetcher = fe
   return new RegistryClient({
     baseUrl: origin,
     maxRetries: 0,
+    stallTimeoutMs: 30_000,
     fetch: (url, init) => {
       const target = new URL(url);
       if (target.origin !== origin || target.username || target.password || target.hash)

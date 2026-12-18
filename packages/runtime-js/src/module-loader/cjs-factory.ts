@@ -1,3 +1,5 @@
+import { CHILD_GLOBALS } from './cjs-source-rewrite.ts';
+
 // biome-ignore lint/security/noGlobalEval: validated CJS function bodies need native source coordinates.
 const indirectEval = eval;
 const objectDefineProperty = Object.defineProperty;
@@ -44,6 +46,7 @@ export function compileCjsFactory(
   helpers: readonly string[],
   source: string,
   filename: string,
+  childGlobal?: object,
 ): (...helperValues: unknown[]) => Factory {
   const sourceURL = `\n//# sourceURL=${filename}`;
   // The source alone must be a function body (Node compileFunction): only
@@ -51,20 +54,25 @@ export function compileCjsFactory(
   // run a line outside it. The wrapper text is never part of this check.
   new Function(...NODE_PARAMS, `${source}${sourceURL}`);
   const body = asWrappedBody(source);
-  if (/[\r\n\u2028\u2029]/.test(filename)) {
-    return new Function(...helpers, `return function(${NODE_WRAPPER}){${body}\n}${sourceURL}`) as (
-      ...helperValues: unknown[]
-    ) => Factory;
-  }
-  // Anonymous + strict keeps function-name bindings and callee reflection out.
-  const prefix = `(function(${helpers.join(',')}){return function(${NODE_WRAPPER}){`;
-  const outer = indirectEval(`${prefix}${body}\n}})${sourceURL}`) as (
-    ...helperValues: unknown[]
-  ) => Factory;
-  lineOnePrefix.set(filename, prefix.length);
+  // Child aliases are bound after the body so adding one costs no source columns.
+  // V8 infers "eval" for the anonymous factory on the ordinary indirect-eval path.
+  const head = childGlobal ? 'this.eval=' : 'return ';
+  const tail = childGlobal ? `;let ${CHILD_GLOBALS}=this.globals;return this.eval;` : '';
+  const wrapper = `${head}function(${NODE_WRAPPER}){`;
+  const definition = `${wrapper}${body}\n}${tail}`;
+  const prefix = `(function(${helpers.join(',')}){`;
+  const multiline = /[\r\n\u2028\u2029]/.test(filename);
+  const outer = (
+    multiline
+      ? new Function(...helpers, `${definition}${sourceURL}`)
+      : indirectEval(`${prefix}${definition}})${sourceURL}`)
+  ) as (...helperValues: unknown[]) => Factory;
+  if (!multiline) lineOnePrefix.set(filename, prefix.length + wrapper.length);
   return (...helperValues) => {
-    const factory = outer(...helperValues);
-    objectDefineProperty(factory, 'name', { value: 'Object.<anonymous>' });
+    const factory = childGlobal
+      ? outer.call({ __proto__: null, globals: childGlobal }, ...helperValues)
+      : outer(...helperValues);
+    if (!multiline) objectDefineProperty(factory, 'name', { value: 'Object.<anonymous>' });
     return factory;
   };
 }

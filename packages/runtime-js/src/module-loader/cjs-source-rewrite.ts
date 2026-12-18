@@ -133,24 +133,15 @@ export function applyEdits(source: string, edits: readonly Edit[]): string {
 }
 
 // Both compilers close over the child's own aliases outside the guest body.
-export const CHILD_GLOBALS = '{process,globalThis,global}';
+export const CHILD_GLOBALS =
+  '{process,globalThis,global,performance,Performance,PerformanceEntry,PerformanceMark,PerformanceMeasure,PerformanceObserver,PerformanceObserverEntryList,PerformanceResourceTiming,CompressionStream,DecompressionStream,structuredClone,MessageChannel}';
 
-export function cjsHelperNames(
-  source: string,
-  child: boolean,
-): [string, string, string, ...string[]] {
-  const helperNames = createSourceHelperNames(source);
-  let dynamic = helperNames.unique('__riftyDynamicImport');
-  let key = helperNames.unique('__riftyGlobalKey');
-  // CJS line-one offsets are keyed by filename. Fit the extra parameter within
-  // the original prefix and keep the rewritten Function identifier eight columns.
-  if (child) {
-    const width = dynamic.length + key.length - CHILD_GLOBALS.length - 1;
-    dynamic = helperNames.sameLength(Math.floor(width / 2));
-    key = helperNames.sameLength(width - dynamic.length);
-  }
-  const routed = helperNames.sameLength('Function'.length);
-  const names: [string, string, string, ...string[]] = [dynamic, routed, key, 'Function'];
-  if (child) names.push(CHILD_GLOBALS);
-  return names;
+export function cjsHelperNames(source: string, child: boolean): [string, string, string, string] {
+  const names = createSourceHelperNames(source);
+  const dynamic = names.unique('__riftyDynamicImport');
+  let key = names.unique('__riftyGlobalKey');
+  // The child factory's "this.eval=" is three columns wider than "return ".
+  if (child) key = names.sameLength(key.length - 3);
+  const routed = names.sameLength('Function'.length);
+  return [dynamic, routed, key, 'Function'];
 }

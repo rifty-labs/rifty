@@ -614,6 +614,13 @@ export class LinkResolvingFsSync implements FsSync {
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     this.#one(path, (p) => this.store.rmSync(p, options));
   }
+  /** Like readFileReal, expose the followed path without a second walk. */
+  statReal(path: string) {
+    return this.#one(path, (p) => ({
+      path: normalizeAbsolute(p),
+      stat: this.store.statSyncOrNull(p),
+    }));
+  }
   statSync(path: string): FsStat {
     return this.#one(path, (p) => this.store.statSync(p));
   }
@@ -677,6 +684,9 @@ export class LinkResolvingFsSync implements FsSync {
   symlinkSync(target: string, path: string): void {
     this.#one(path, (p) => this.store.symlinkSync(target, p));
   }
+  retainOwnerSync(path: string): void {
+    this.#one(path, (p) => retainOwner(this.store, p));
+  }
   chmodSync(path: string, mode: number): void {
     this.#one(path, (p) => this.store.chmodSync(p, mode));
   }
@@ -691,6 +701,19 @@ export class LinkResolvingFsSync implements FsSync {
 /** `fs` as a view that follows links in `fs`'s own namespace (`fs` itself when it is one). */
 export function linkView(fs: FsSync, options?: LinkViewOptions): LinkResolvingFsSync {
   return fs instanceof LinkResolvingFsSync ? fs : new LinkResolvingFsSync(fs, options);
+}
+
+/** Linux chown on the single owner still updates ctime and clears S_ISUID and
+ * executable S_ISGID on files. Keep stat and chmod in one turn at the store,
+ * including across a worker relay, so another chmod cannot be overwritten. */
+export function retainOwner(fs: FsSync, path: string): void {
+  if ('retainOwnerSync' in fs && typeof fs.retainOwnerSync === 'function') {
+    fs.retainOwnerSync(path);
+    return;
+  }
+  const { mode, isFile } = fs.statSync(path);
+  if (mode === undefined) throw new NotImplementedError('fs.chown', 'store has no modes');
+  fs.chmodSync(path, isFile ? mode & ~(mode & 0o010 ? 0o6000 : 0o4000) : mode);
 }
 
 /** The store under a namespace view, or `fs` itself. */

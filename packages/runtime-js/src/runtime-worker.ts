@@ -19,12 +19,14 @@ import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
+import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
 import { loadSelectedVmEngine, setVmEngineOverride } from './builtins/vm/engine-name.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
 import { installCloneAdmission } from './internal/clone-admission.ts';
 import { installRealmStackHook } from './internal/error-stack-hook.ts';
+import { installMessagePortReference } from './internal/message-port-ref.ts';
 import {
   isSandboxToolchainRealm,
   isSandboxToolchainResidentTransitionActive,
@@ -55,17 +57,30 @@ export function startRuntimeWorker(): {
   /** Selected backend after the runtime Worker has one authoritative VFS. */
   readonly backend: Promise<'opfs' | 'memory'>;
   readonly storage: Promise<{ backend: 'opfs' | 'memory'; reason: string | undefined }>;
+  /** The host functions before guest setup: a statically importing owner still needs them. */
+  readonly host: {
+    readonly fetch: typeof fetch;
+    readonly setTimeout: typeof setTimeout;
+    readonly clearTimeout: typeof clearTimeout;
+  };
 } {
   const startup = runtimeWorkerOptionsFromName(self.name);
   const selectedVmEngine = startup.vmEngine;
   if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 
+  const host = {
+    fetch: globalThis.fetch,
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
   installRealmStackHook();
   installSymbolDisposePolyfill();
   installProcessGlobals();
   installTimerGlobals();
   installWebGlobals();
   installAbortSignalPatch();
+  // Record closed/moved ports before web stream transfer admission, as in Node workers.
+  installMessagePortReference(sameRealmCallbacks);
   installCloneAdmission();
   (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
 
@@ -321,5 +336,6 @@ export function startRuntimeWorker(): {
   return {
     backend: boot.then(({ backend }) => backend),
     storage: boot.then(({ backend, reason }) => ({ backend, reason })),
+    host,
   };
 }
