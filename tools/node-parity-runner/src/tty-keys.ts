@@ -1,35 +1,15 @@
 /**
  * `kind: 'tty-keys'` (ADR-0619): typed keys against a real terminal. Node runs
  * under an OS PTY; rifty runs the real `TerminalLineDiscipline` in front of the
- * real runtime process. The program writes {@link TTY_STEP_MARKER} + `\n`
+ * real runtime process. The program writes `TTY_STEP_MARKER` (`tty-keys-transcript.ts`) + `\n`
  * whenever it is ready for the next write; each write is one `ttyKeys`
  * entry, so chunking is causal, never timed. The compared output is the whole
  * terminal transcript (echo + program output) without markers.
  */
 import type { NodeProcess } from '@riftydev/runtime-js/builtins/process';
 import { TerminalLineDiscipline } from '@riftydev/shell';
+import { ttyKeyDriver } from './tty-keys-transcript.ts';
 import type { ParityCase } from './types.ts';
-
-export const TTY_STEP_MARKER = '__RIFTY_TTY_STEP__';
-
-/** Markers (each written as `marker\n`) removed; the PTY's ONLCR (`\r\n` for `\n`) folded back. */
-export function ttyKeysTranscript(raw: string): string {
-  return raw.replace(/\r\n/gu, '\n').replaceAll(`${TTY_STEP_MARKER}\n`, '');
-}
-
-/** Writes key `i` after the program's `i+1`-th marker. */
-export function ttyKeyDriver(
-  keys: readonly string[],
-  write: (key: string) => void,
-): (output: string) => void {
-  let seen = '';
-  let sent = 0;
-  return (output) => {
-    seen += output;
-    const markers = seen.split(TTY_STEP_MARKER).length - 1;
-    while (sent < Math.min(markers, keys.length)) write(keys[sent++] as string);
-  };
-}
 
 const STEP_FRAME = 'rifty:parity-tty-step';
 
