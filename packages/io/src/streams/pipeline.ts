@@ -217,9 +217,7 @@ function isStream(value: unknown): boolean {
 }
 
 /**
- * Node waits on a web stream's internal closed promise; a host web stream shows its end only to
- * its reader (`for await`, `pipeTo`, `tee` hold internal ones): `finished`/`pipeline` over one are
- * loud until Node's web streams (backlog runtime-js/stream-web-streams-in-finished-pipeline).
+ * Legacy standalone core only. Guests use Node's generated streams (ADR-0613).
  */
 function isWebStream(value: unknown): boolean {
   if (value === null || typeof value !== 'object') return false;

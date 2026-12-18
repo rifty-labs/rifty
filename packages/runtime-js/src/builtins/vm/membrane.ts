@@ -125,15 +125,13 @@
  * trap/callback are disposed immediately (Scope / explicit). The QuickJSContext is
  * disposed ONLY when it is pending-dispose AND no wrapper-backed handle is live
  * (refcount, NOT finalizer ordering), so `ctx.dispose()` never trips the
- * leaked-handle abort. Normal runs NEVER dispose the context (Node has no
- * vm-context teardown — the realm lives until GC).
+ * leaked-handle abort. Normal runs NEVER dispose it: in Node the realm lives until GC.
  */
 
-import { primordials } from '@riftydev/io';
 import type { QuickJSContext, QuickJSHandle } from 'quickjs-emscripten-core';
 import { Scope } from 'quickjs-emscripten-core';
-import { proxyIdentity, runtimeProxy } from '../../internal/proxy-identity.ts';
 import { ContextLifetime } from './context-lifetime.ts';
+import type { MembraneHost } from './membrane-host.ts';
 import { guestProxyIdentity } from './proxy-identity.ts';
 
 /**
@@ -328,8 +326,8 @@ const WELL_KNOWN_SYMBOL_NAMES = [
 ] as const;
 
 const DISPOSAL_KEYS = [
-  ['dispose', primordials.SymbolDispose],
-  ['asyncDispose', primordials.SymbolAsyncDispose],
+  ['dispose', 'SymbolDispose'],
+  ['asyncDispose', 'SymbolAsyncDispose'],
 ] as const;
 
 // One entry per host identity. Aliases can reach a function before its disposer slot does.
@@ -343,6 +341,7 @@ type InboundSeed = {
 
 export class Membrane {
   readonly #ctx: QuickJSContext;
+  readonly #host: MembraneHost;
   /**
    * guest object id → a WEAK ref to its single host wrapper (identity cache).
    * WeakRef so the cache does NOT pin the wrapper — otherwise the wrapper would
@@ -393,8 +392,7 @@ export class Membrane {
   readonly #inboundSymbols = new Map<symbol, QuickJSHandle>();
   /**
    * guest UNIQUE-symbol id → the ORIGINAL host symbol it was seeded from, so the
-   * round-trip OUT (`#wrapSymbol`) recovers THAT host symbol (`=== hostSym`). The
-   * symbol analogue of `#hostOrigins` (which is object-only).
+   * round-trip OUT (`#wrapSymbol`) recovers THAT host symbol (`#hostOrigins` for symbols).
    */
   readonly #symbolOrigins = new Map<number, symbol>();
   /**
@@ -425,9 +423,8 @@ export class Membrane {
    */
   readonly #errorProtos = new Map<string, object>();
   /**
-   * Cached guest factory functions for IN exotic construction (the API has no
-   * `callConstructor` — QUICKJS_API.md). Keyed by factory source; each is an
-   * infra-tracked guest fn handle (disposed at teardown), so re-marshalling is cheap.
+   * Cached guest factories for IN exotic construction (no `callConstructor`: QUICKJS_API.md).
+   * Keyed by factory source; each is an infra-tracked guest fn handle (disposed at teardown).
    */
   readonly #exoticFactories = new Map<string, QuickJSHandle>();
   /** Lazily-installed guest exotic rebrand closure (`EXOTIC_REBRAND_BOOTSTRAP`), infra-tracked. */
@@ -445,8 +442,9 @@ export class Membrane {
   // retain only its distinct disposable roots, never the context object.
   #boundary: { keys?: readonly string[]; receivers?: readonly object[] } = {};
 
-  constructor(ctx: QuickJSContext) {
+  constructor(ctx: QuickJSContext, host: MembraneHost) {
     this.#ctx = ctx;
+    this.#host = host;
     this.#lifetime = new ContextLifetime(ctx, (id, wrapper) => {
       const current = this.#wrappers.get(id)?.deref();
       if (current === undefined || current === wrapper) this.#wrappers.delete(id);
@@ -456,7 +454,8 @@ export class Membrane {
     Scope.withScope((scope) => {
       const ctor = scope.manage(ctx.getProp(ctx.global, 'Symbol'));
       for (const [name, key] of DISPOSAL_KEYS) {
-        ctx.defineProp(ctor, name, { value: scope.manage(this.#marshalInboundSymbol(key)) });
+        const symbol = this.#marshalInboundSymbol(host.primordials[key]);
+        ctx.defineProp(ctor, name, { value: scope.manage(symbol) });
       }
     });
   }
@@ -623,8 +622,9 @@ export class Membrane {
   #refreshDisposers(entry: InboundSeed, value: object): void {
     const seed = entry.handle;
     // Only refresh the two host slots. Leave guest additions alone and never invoke accessors.
-    for (const [slot, key] of DISPOSAL_KEYS) {
-      const method = primordials.ObjectGetOwnPropertyDescriptor(value, key)?.value;
+    for (const [slot, symbol] of DISPOSAL_KEYS) {
+      const key = this.#host.primordials[symbol];
+      const method = this.#host.primordials.ObjectGetOwnPropertyDescriptor(value, key)?.value;
       const next = typeof method === 'function' || method === null ? method : undefined;
       if (entry[slot] === next) continue;
       // A nested alias can arrive before the root that owes one last refresh.
@@ -643,11 +643,11 @@ export class Membrane {
   #syncReceiver(guest: QuickJSHandle, host: object, toGuest: boolean): void {
     const keys = new Set([...Object.keys(host), ...this.#ownEnumerableKeys(guest)]);
     for (const key of keys) {
-      const h = primordials.ObjectGetOwnPropertyDescriptor(host, key);
+      const h = this.#host.primordials.ObjectGetOwnPropertyDescriptor(host, key);
       if (h && (!h.enumerable || !('value' in h))) continue;
       const g = this.#reflectDescriptor(guest, key);
       if (g && (!g.enumerable || !('value' in g))) continue;
-      if (h && g && primordials.ObjectIs(h.value, g.value)) continue;
+      if (h && g && this.#host.primordials.ObjectIs(h.value, g.value)) continue;
       if (toGuest) {
         if (h) this.#reflectSet(guest, key, h.value);
         else this.#reflectDelete(guest, key);
@@ -916,7 +916,7 @@ export class Membrane {
     const existing = this.#wrappers.get(id)?.deref();
     if (existing !== undefined) return existing;
     const wrapper = make() as object;
-    proxyIdentity().record(wrapper, this.#isProxy(handle));
+    this.#host.proxyIdentity().record(wrapper, this.#isProxy(handle));
     this.#wrappers.set(id, new WeakRef(wrapper));
     return wrapper;
   }
@@ -967,7 +967,7 @@ export class Membrane {
     const target: unknown[] = [];
     // biome-ignore lint/style/useConst: the tracked dup (alive while the wrapper is), late-bound into the trap.
     let guest!: QuickJSHandle;
-    const wrapper = runtimeProxy(target, {
+    const wrapper = this.#host.runtimeProxy(target, {
       getPrototypeOf: () => null,
       // `constructor` is the context's (Node: realms differ); the rest runs off the target.
       get: (t, key, r) =>
@@ -1075,7 +1075,7 @@ export class Membrane {
       this.#syncTargetWith(target, guest, () => this.#wrappedGuestProto(guest), key);
     };
 
-    const wrapper = runtimeProxy(target, {
+    const wrapper = this.#host.runtimeProxy(target, {
       getPrototypeOf: () => this.#wrappedGuestProto(guest),
       get(_t, key) {
         if (typeof key === 'symbol' && !hasSymbolKey(key)) return undefined;
@@ -1422,7 +1422,7 @@ export class Membrane {
     // and redefine the thunk's own `name`/`length` (both configurable on a fn) so
     // the Proxy surfaces them. Done BEFORE the Proxy so the wrapper is final.
     this.#copyFnNameLength(handle, thunk);
-    const wrapper = runtimeProxy(thunk, { getPrototypeOf: () => null });
+    const wrapper = this.#host.runtimeProxy(thunk, { getPrototypeOf: () => null });
     // dup+track the guest handle (and record the OUT round-trip) via the shared
     // leak-safe path. While the host HOLDS the wrapper (e.g. `stored = cb`), the
     // dup stays alive, so calling it AFTER the run does `callFunction` on a

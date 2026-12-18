@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { makeGit } from '../src/git.ts';
 import { gitFsOf, memoryVfs, syncOf } from './memory-fs.ts';
 
@@ -24,7 +24,7 @@ const statusOf = async (g: ReturnType<typeof makeGit>): Promise<string> =>
 
 // Oracle: `status()` itself. A skipped path leaves status unchanged under any write below it.
 describe('statusSkips mirrors statusMatrix pruning', () => {
-  it('does not trust info/exclude through a gitdir file that status does not read', async () => {
+  it('does not memoize exclusions that can change outside the worktree through a gitdir file', async () => {
     const { vfs, g } = await repo(null);
     syncOf(vfs).renameSync('/r/.git', '/metadata');
     await vfs.writeFile('/r/.git', 'gitdir: /metadata\n');
@@ -33,6 +33,8 @@ describe('statusSkips mirrors statusMatrix pruning', () => {
     const skip = await g.statusSkips('generated');
     await vfs.mkdir('/r/generated', { recursive: true });
     await vfs.writeFile('/r/generated/x', 'x');
+    expect((await g.status()).map((e) => e.filepath)).not.toContain('generated/x');
+    await vfs.writeFile('/metadata/info/exclude', '');
     expect(await g.status()).toContainEqual(
       expect.objectContaining({ filepath: 'generated/x', status: '020' }),
     );
@@ -98,4 +100,11 @@ describe('statusSkips mirrors statusMatrix pruning', () => {
     await vfs.writeFile('/r/build/a.js', 'x');
     expect(await statusOf(g)).toBe(before);
   });
+});
+
+it('tracked status probes never need ignore rules', async () => {
+  const { vfs, g } = await repo('keep.txt\n');
+  const reads = vi.spyOn(syncOf(vfs), 'readFileBytesSync');
+  expect(await g.statusSkips('keep.txt')).toBe(false);
+  expect(reads.mock.calls.some(([p]) => p?.endsWith('/.gitignore'))).toBe(false);
 });

@@ -35,6 +35,7 @@ import {
 import {
   beginNodeProcessNaturalExit,
   bindNodeAborted,
+  bindPerformanceEvents,
   describeReceived,
   executeFileHandleDefaultTransfer,
   fatalReportText,
@@ -578,6 +579,7 @@ function setUp(): void {
   });
   // Node's `events` reads its `internal/event_target` (statics on an EventTarget, `once`/`on`/
   // `addAbortListener` with `kResistStopPropagation`): this one, before any read.
+  bindPerformanceEvents(events.eventTarget);
   bindNodeEventTarget(events.eventTarget as unknown as Parameters<typeof bindNodeEventTarget>[0]);
   const g = globalThis as unknown as PortGlobals;
   portGlobals = {

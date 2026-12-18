@@ -422,3 +422,48 @@ describe('child_process lookup (execvp)', () => {
     expect(exit).toEqual({ code: 1, signal: null });
   });
 });
+
+describe('external npm tools follow the invocation PATH', () => {
+  const env = { PATH: '/bin:/usr/local/bin' };
+  const fileSystem = new MemoryFsSync();
+  fileSystem.loadFixture({
+    '/p/script': '#!/usr/bin/env npx\n',
+    '/usr/local/bin/npx': NODE_BIN,
+    '/custom/npx': NODE_BIN,
+  });
+
+  it('which in sh uses the unexported default PATH unless overridden', async () => {
+    const shell = new Shell({ cwd: '/p', env: {}, binSh: true, fileSystem, externalNpx: true });
+    expect(await shell.run('which npx')).toMatchObject({ stdout: '/usr/local/bin/npx\n' });
+    expect(await shell.run('PATH=/bin which npx')).toMatchObject({ exitCode: 1 });
+    expect(shell.envSnapshot()).not.toHaveProperty('PATH');
+  });
+
+  it('which follows an inline PATH for that invocation only', async () => {
+    const shell = new Shell({ cwd: '/p', env, fileSystem, externalNpx: true });
+    expect(await shell.run('PATH=/custom which npx')).toMatchObject({ stdout: '/custom/npx\n' });
+    expect(await shell.run('which npx')).toMatchObject({ stdout: '/usr/local/bin/npx\n' });
+    expect(await shell.run('PATH=/bin which npx')).toMatchObject({ exitCode: 1, stdout: '' });
+  });
+
+  it.each(['./script', 'env ./script'])(
+    '%s skips an absent builtin before the npx file',
+    async (line) => {
+      const { calls, execBin } = recording();
+      const shell = new Shell({ cwd: '/p', env, fileSystem, externalNpx: true, execBin });
+      expect((await shell.run(line)).exitCode).toBe(0);
+      expect(calls).toEqual(['/usr/local/bin/npx /p/script']);
+    },
+  );
+
+  it('a child uses the same interpreter lookup without changing builtin mode', () => {
+    const at = { cwd: '/p', env, programs: ['node'] };
+    const lookup = (external: boolean) =>
+      createShellChildCommands({
+        fileSystem: () => fileSystem,
+        externalNpx: () => external,
+      }).lookup('./script', [], at);
+    expect(lookup(false).kind).toBe('refusal');
+    expect(lookup(true)).toEqual({ kind: 'node', argv: ['/usr/local/bin/npx', '/p/script'] });
+  });
+});

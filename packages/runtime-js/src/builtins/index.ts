@@ -41,7 +41,7 @@ import moduleModule from './module.ts';
 import { dgram, dns, readline, tls, http2 } from './null-net-stubs.ts';
 import osModule from './os.ts';
 import pathModule from './path.ts';
-import perfHooksModule from './perf_hooks.ts';
+import { defaultPerfHooks } from './perf_hooks.ts';
 import { bindFileStdoutFactory } from './process-file-stdout.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { installRootStreams } from './process-streams.ts';
@@ -116,8 +116,6 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('fs', () => fsModule);
   registerBuiltin('fs/promises', () => fsPromises);
   registerBuiltin('stream/consumers', () => streamConsumers);
-  // `node:stream/web` re-exports the host WHATWG globals (Node's impl IS the
-  // WHATWG API). Registered beside `stream`/`stream/promises`/`stream/consumers`.
   registerBuiltin('stream/web', () => streamWebModule);
   // #26 PART B: install the execSync SAB handler on first require, not at startup.
   registerBuiltin('child_process', () => {
@@ -130,7 +128,7 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('console', () => consoleModule);
   registerBuiltin('diagnostics_channel', () => diagnosticsChannelModule);
   registerBuiltin('module', () => moduleModule);
-  registerBuiltin('perf_hooks', () => perfHooksModule);
+  registerBuiltin('perf_hooks', defaultPerfHooks);
   registerBuiltin('tty', () => ttyModule);
   registerBuiltin('string_decoder', () => stringDecoderModule);
   registerBuiltin('dns', () => dns);

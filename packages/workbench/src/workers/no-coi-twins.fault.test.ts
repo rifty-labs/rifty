@@ -7,15 +7,15 @@ import { activeRefs } from '@riftydev/runtime-js/internal';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync, linkView, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
+import { captureTwinHost } from './no-coi-install-context.ts';
+import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 import {
-  captureTwinHost,
   childTwinHandler,
   createTwinLookup,
   createTwinPreparation,
-} from './no-coi-install-context.ts';
-import { invocationTwins } from './no-coi-invocation-scope.ts';
-import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
-import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
+} from './no-coi-twin-preparation.ts';
+import { invocationTwins, twinOptions } from './no-coi-twin-rules.ts';
 
 class ObservedFs extends MemoryFsSync {
   stats: string[] = [];
@@ -107,11 +107,12 @@ it('defers registry refusal to the exact entry, preserves the installed shim and
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => undefined,
   );
   const loader = async (cwd: string) =>
-    createModuleLoader(fs, { cwd, twinSubstitution: invocationTwins(await prepare(cwd)) });
+    createModuleLoader(fs, { cwd, twinSubstitution: await invocationTwins(await prepare(cwd)) });
   const active = await loader('/app');
   expect(active.require(`${root}/nested/dist/native.js`)).toBe(42);
   expect(() => active.require(script)).toThrow(
@@ -148,6 +149,7 @@ it('only a fresh child load, consumption or a changed lock retries delivery', as
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => config,
   );
@@ -166,7 +168,7 @@ it('only a fresh child load, consumption or a changed lock retries delivery', as
     const saved = await prepare('/app');
     await prepare('/app');
     expect(attempts).toBe(3);
-    expect(() => invocationTwins(saved).ensureTwin('@rollup/wasm-node', child.version)).toThrow(
+    expect(() => twinOptions(saved).ensureTwin('@rollup/wasm-node', child.version)).toThrow(
       /Run the command again/,
     );
     await prepare('/app');
@@ -205,6 +207,7 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => JSON.stringify({ origin, base }),
   );
@@ -243,7 +246,7 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
   const loader = async () =>
     createModuleLoader(fs, {
       cwd: '/app',
-      twinSubstitution: invocationTwins(await prepare('/app')),
+      twinSubstitution: await invocationTwins(await prepare('/app')),
     });
   const original = Object.getOwnPropertyDescriptor(globalThis, 'process');
   try {
@@ -273,7 +276,7 @@ it('waits once for a stalled hint, reports it at use and recovers on the next la
     let asks = 0;
     const child = createModuleLoader(fs, {
       cwd: '/app',
-      twinSubstitution: invocationTwins(() => {
+      twinSubstitution: await invocationTwins(() => {
         asks++;
         return delivered;
       }),
@@ -312,6 +315,7 @@ it('discovers a directory main and a linked entry from the main file’s real di
   const prepare = createTwinPreparation(
     view,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => undefined,
   );
@@ -353,6 +357,7 @@ function rollupProject() {
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => config,
   );
@@ -456,12 +461,13 @@ it('an ordinary main still costs two main stats and one source read plus failed 
   const prepare = createTwinPreparation(
     linkView(fs),
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => undefined,
   );
   const loader = createModuleLoader(fs, {
     cwd: '/ss',
-    twinSubstitution: invocationTwins(await prepare('/ss', file)),
+    twinSubstitution: await invocationTwins(await prepare('/ss', file)),
   });
   expect(loader.resolver.resolve(file, { fromFile: file, esm: true }).id).toBe(file);
   expect(stats.filter((path) => path === file)).toEqual([file, file]);
@@ -526,6 +532,7 @@ it('one physical hidden lock retains its failure through linked and direct launc
   const prepare = createTwinPreparation(
     linkView(fs),
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => config,
   );
@@ -564,19 +571,21 @@ it('owner deadlines survive installed guest timers without holding the parent lo
     return new Promise<Response>(() => {});
   });
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
-  const host = captureTwinHost();
+  const saved = Object.getOwnPropertyDescriptors(globalThis);
+  const platform = { fetch, setTimeout, clearTimeout };
+  const before = activeRefs();
+  installTimerGlobals();
+  const host = captureTwinHost(platform);
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => config,
     host,
   );
   const handler = childTwinHandler(prepare, host);
-  const saved = Object.getOwnPropertyDescriptors(globalThis);
-  const before = activeRefs();
   try {
-    installTimerGlobals();
     const route = { callerPid: 1 };
     const load = handler({ cwd: '/app', ...child }, route);
     await started;

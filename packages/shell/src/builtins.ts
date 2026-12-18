@@ -12,7 +12,6 @@
  */
 
 import { CORE_COMMAND_NAMES } from './command-names.ts';
-import type { CommandResolution } from './command-resolver.ts';
 import { basename } from './commands/basename.ts';
 import { cat } from './commands/cat.ts';
 import { cd } from './commands/cd.ts';
@@ -48,7 +47,7 @@ export function coreCommandNames(): string[] {
 
 export function builtinCommands(
   setCwd: (p: string) => void,
-  resolveCommand: (name: string) => CommandResolution,
+  resolveCommand: Parameters<typeof which>[0],
   listJobs: () => readonly ShellJobListItem[],
   listRegisteredCommandNames: () => readonly string[],
 ): Record<string, ShellCommand> {

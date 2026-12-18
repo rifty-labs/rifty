@@ -9,9 +9,10 @@ import { MemoryFsSync, installOpfsFs, linkView, resetSyncMirror } from '@riftyde
 import { expect, it, vi } from 'vitest';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import { createGuestLayout } from './guest-layout.ts';
-import { captureTwinHost, createTwinPreparation } from './no-coi-install-context.ts';
+import { captureTwinHost } from './no-coi-install-context.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { createTwinPreparation } from './no-coi-twin-preparation.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import { installProjectTwins } from './workbench-owner-child-vfs.ts';
@@ -706,6 +707,7 @@ it('uses the owner clock and fetch through archive extraction after guest global
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => JSON.stringify({ origin, base }),
     host,

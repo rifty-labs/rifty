@@ -50,6 +50,17 @@ function realmMarks(): CloneMarks {
 }
 
 const marks = realmMarks();
+const streams = new WeakSet<object>();
+let hasStreams = false;
+
+export function markGuestStream(value: object) {
+  hasStreams = true;
+  apply(weakAdd, streams, [value]);
+}
+
+export function isGuestStream(value: unknown): boolean {
+  return hasStreams && apply(weakHas, streams, [value]) === true;
+}
 
 // Primordials captured at load: the walk runs in a realm the guest may have
 // patched (`Set.prototype`, array iteration, `Object.prototype` accessors …) and
@@ -141,13 +152,20 @@ function refuseTagged(value: object): void {
   if (apply(weakHas, marks.uncloneable, [value]) === true) throw dataCloneError();
 }
 
-function walk(value: unknown, visited: WeakSet<object>): void {
+function walk(value: unknown, visited: WeakSet<object>, transfer?: readonly unknown[]): void {
   if (!isObjectLike(value) || typeof value === 'function') return;
   if (apply(weakHas, visited, [value]) === true) return;
   apply(weakAdd, visited, [value]);
   if (installedProxyIdentity()?.isProxy(value) === true) return;
+  if (isGuestStream(value)) {
+    if (transfer) for (let i = 0; i < transfer.length; i++) if (transfer[i] === value) return;
+    throw new DOMExceptionCtor(
+      'Object that needs transfer was found in message but not listed in transferList',
+      'DataCloneError',
+    );
+  }
   if (isArray(value)) {
-    walkOwnData(value, visited);
+    walkOwnData(value, visited, transfer);
     return;
   }
   // Views are leaves. Check their slot before Map and Set each throw on a view.
@@ -155,24 +173,24 @@ function walk(value: unknown, visited: WeakSet<object>): void {
   if (branded(mapBrand, value)) {
     apply(mapForEach, value, [
       (entry: unknown, key: unknown) => {
-        walk(key, visited);
-        walk(entry, visited);
+        walk(key, visited, transfer);
+        walk(entry, visited, transfer);
       },
     ]);
     return;
   }
   if (branded(setBrand, value)) {
-    apply(setForEach, value, [(entry: unknown) => walk(entry, visited)]);
+    apply(setForEach, value, [(entry: unknown) => walk(entry, visited, transfer)]);
     return;
   }
   if (isIntrinsic(value)) return;
   refuseTagged(value);
   if (errorBrand(value)) {
     const cause = getDescriptor(value, 'cause');
-    if (cause !== undefined && isData(cause)) walk(cause.value, visited);
+    if (cause !== undefined && isData(cause)) walk(cause.value, visited, transfer);
     return;
   }
-  walkOwnData(value, visited);
+  walkOwnData(value, visited, transfer);
 }
 
 /** Descriptor is a fresh object; `in` would also see a guest `Object.prototype.value` accessor. */
@@ -181,14 +199,18 @@ function isData(descriptor: PropertyDescriptor): boolean {
 }
 
 /** Own enumerable string-keyed data properties; accessors are never read. */
-function walkOwnData(source: object, visited: WeakSet<object>): void {
+function walkOwnData(
+  source: object,
+  visited: WeakSet<object>,
+  transfer?: readonly unknown[],
+): void {
   const keys = ownKeys(source);
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i];
     if (typeof key !== 'string') continue;
     const descriptor = getDescriptor(source, key);
     if (descriptor !== undefined && descriptor.enumerable === true && isData(descriptor)) {
-      walk(descriptor.value, visited);
+      walk(descriptor.value, visited, transfer);
     }
   }
 }
@@ -197,9 +219,9 @@ function walkOwnData(source: object, visited: WeakSet<object>): void {
  * Throw the realm's `DOMException('Cannot clone object of unsupported type.',
  * 'DataCloneError')` when `value`'s clone graph reaches a tagged ordinary
  * object or Error through data properties. Returns at once while this realm has
- * no `markAsUncloneable` tag.
+ * no `markAsUncloneable` tag or guest streams.
  */
-export function assertCloneable(value: unknown): void {
-  if (!marks.state.any) return;
-  walk(value, new WeakSetCtor());
+export function assertCloneable(value: unknown, transfer?: readonly unknown[]): void {
+  if (!marks.state.any && !hasStreams) return;
+  walk(value, new WeakSetCtor(), transfer);
 }

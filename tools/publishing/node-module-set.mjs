@@ -10,6 +10,7 @@
 // Checked: sha256 per file (vendorReader); bound ids and members, internalBinding ids, host globals
 // read against `expected` — a new upstream input is drift, not a silent gap.
 import { createRequire } from 'node:module';
+import { transform } from 'esbuild';
 
 // acorn: runtime-js's own dependency, not a root one (a root `node_modules/acorn` changes the
 // playground bundle's CJS interop, measured 2026-11-26). Pinned: its AST is the slicer's input.
@@ -234,16 +235,20 @@ export async function buildModuleSet({
         if (entry === header) continue;
         for (const m of entry.names) take.add(m);
         pull(entry.st);
-        // Statements that finish a taken binding: `x.y… = …` / ObjectDefineProperty(ies)(x, …).
-        // Any other top-level call on it (`ObjectFreeze(x)`, `ObjectSetPrototypeOf(x, …)`) refuses:
+        // Statements that finish a taken binding: `x.y… = …`, ObjectDefineProperty(ies), ObjectFreeze.
+        // Any other top-level call on it (`ObjectSetPrototypeOf(x, …)`) refuses:
         // dropped, the selection would differ from Node's module without a word.
         for (const o of others) {
           if (o.taken) continue;
           const e = o.st.expression;
           const assigned = e?.type === 'AssignmentExpression' ? rootName(e.left) : undefined;
           const called = e?.type === 'CallExpression' ? e.arguments[0]?.name : undefined;
-          const target =
-            assigned ?? (/^ObjectDefineProperties?$/.test(e?.callee?.name) ? called : undefined);
+          // internal/util freezes kEnumerableProperty with the primordial. A
+          // same-named global or local function can have arbitrary effects.
+          const completes =
+            /^ObjectDefinePropert(?:y|ies)$/.test(e?.callee?.name) ||
+            (e?.callee?.name === 'ObjectFreeze' && primNames.has('ObjectFreeze'));
+          const target = assigned ?? (completes ? (called ?? rootName(e.arguments[0])) : undefined);
           if (target && entry.names.includes(target)) {
             o.taken = true;
             pull(o.st);
@@ -396,4 +401,24 @@ ${modules.map(({ id, text }) => `${JSON.stringify(id)}: function (exports, requi
   return load;
 }
 `;
+}
+
+// Keep Node's names under minification. esbuild defines them during guest execution,
+// when Object.prototype can contain descriptor fields. Refuse unrecognised helpers.
+export async function printNamedLoader(label, factory, set, epilogues) {
+  const { code } = await transform(loaderSource(label, factory, set, epilogues), {
+    format: 'esm',
+    target: 'es2022',
+    keepNames: true,
+    legalComments: 'none',
+  });
+  const helpers = code.match(/^var __\w+ = .*$/gm) ?? [];
+  const name =
+    'var __name = (target, value) => __defProp(target, "name", { value, configurable: true });';
+  if (JSON.stringify(helpers) !== JSON.stringify(['var __defProp = Object.defineProperty;', name]))
+    throw new Error(`${label} anchor drift: esbuild helpers ${JSON.stringify(helpers)}`);
+  // Drop the loader's only top-level side effect (trap io-treeshake-side-effect).
+  const own = `__name(${factory}, "${factory}");\n`;
+  if (code.split(own).length !== 2) throw new Error(`${label} anchor drift: loader __name`);
+  return code.replace(name, name.replace('{ value', '{ __proto__: null, value')).replace(own, '');
 }

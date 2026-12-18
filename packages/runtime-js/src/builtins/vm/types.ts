@@ -19,21 +19,6 @@ export interface ContextCodeGeneration {
 
 export type ContextObject = Record<string, unknown> & { [VM_CONTEXT]?: true };
 
-const contextCodeGeneration = new WeakMap<ContextObject, ContextCodeGeneration>();
-
-export function setContextCodeGeneration(
-  context: ContextObject,
-  policy: ContextCodeGeneration,
-): void {
-  contextCodeGeneration.set(context, policy);
-}
-
-export function getContextCodeGeneration(
-  context: ContextObject,
-): ContextCodeGeneration | undefined {
-  return contextCodeGeneration.get(context);
-}
-
 /** Shared `vm.isContext` predicate (used by the public surface and the engines). */
 export function isVmContext(value: unknown): boolean {
   return (
@@ -53,7 +38,7 @@ export interface CompiledScript {
 export interface VmEngine {
   readonly name: 'quickjs' | 'rewrite';
   /** Called when a fresh object is contextified (createContext). */
-  initContext(context: ContextObject): void;
+  initContext(context: ContextObject, codeGeneration?: ContextCodeGeneration): void;
   /** Run source against a contextified object; return the completion value. */
   runInContext(code: string, context: ContextObject, filename?: string): unknown;
   /** vm.Script support: precompile + run. */

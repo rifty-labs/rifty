@@ -1,4 +1,5 @@
 export { resolveAsFileOrDir } from '../module-loader/resolver.ts';
+export { bindPerformanceEvents } from '../builtins/perf_hooks.ts';
 export {
   setRuntimeWorkerFsComposition,
   invalidateRuntimeWorkerModules,

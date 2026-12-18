@@ -397,6 +397,26 @@ describe('worker-runtime-dedup', () => {
     return { root, dist, emit, violations };
   }
 
+  it('admits only the public stash imports in the SDK', async () => {
+    const code =
+      'import "ignore"; import "isomorphic-git/managers"; import "isomorphic-git/models";';
+    const { violations } = await sdkFixture(code);
+    expect(violations()).toBe('');
+    const isolated = mkdtempSync(join(dir, 'isolated-'));
+    const guest = join(isolated, 'packages/isolate-guest/dist');
+    mkdirSync(guest, { recursive: true });
+    writeFileSync(join(guest, 'guest.js'), code);
+    const errors = assertOneRuntimePerRealm(inspectIsolateGuest(isolated)).join('\n');
+    expect(errors).toContain('unresolved static import in guest.js: ignore');
+    for (const entry of ['managers', 'models']) {
+      expect(errors).toContain(`unresolved static import in guest.js: isomorphic-git/${entry}`);
+    }
+    const other = await sdkFixture('import "isomorphic-git/private";');
+    expect(other.violations()).toContain(
+      'unresolved static import in entry.js: isomorphic-git/private',
+    );
+  });
+
   it('requires provenance for markerless code even under a lazy re-export', async () => {
     const { dist, violations } = await sdkFixture('import("./bridge.js");');
     writeFileSync(join(dist, 'bridge.js'), 'export * from "./other.js";');

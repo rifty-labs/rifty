@@ -73,8 +73,8 @@ export interface CommandContext {
   readonly signal?: AbortSignal;
   /** Host policy boundary for authoritative VFS mutations. */
   readonly mutationGuard?: VfsMutationGuard;
-  /** Synchronous namespace policy over one complete absolute-path plan. */
-  readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
+  /** Namespace policy over one complete absolute-path plan. */
+  readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void | Promise<void>;
 }
 
 export type ShellCommand = (args: string[], ctx: CommandContext) => Promise<ShellCommandResult>;

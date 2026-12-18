@@ -79,6 +79,7 @@ export interface OwnerVfsAuthority extends FsSync {
     ) => HostCommitAck | Promise<HostCommitAck>,
     publishSnapshot: () => void,
   ): Promise<OwnerVfsCommitTerminal>;
+  readonly withPathPreflight: InstallClaimGuard['withPreflight'];
   /** Preflight actual absolute ingress targets before any batch mutation. */
   assertPortablePaths(paths: readonly string[]): void;
   /** `options.onProgress` (ADR-0359) forwards to the drain owner when the
@@ -159,6 +160,7 @@ export function createOwnerVfsAuthorityComposition(
 class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   readonly #fs: FsSync;
   readonly #claimGuard: InstallClaimGuard;
+  readonly withPathPreflight: InstallClaimGuard['withPreflight'];
   readonly #initialRoots: readonly string[];
   readonly #entries = new Map<string, TrackedEntry>();
   readonly #appliedJournal: OwnerVfsAppliedJournal;
@@ -173,6 +175,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   ) {
     this.#fs = fs;
     this.#claimGuard = new InstallClaimGuard(fs);
+    this.withPathPreflight = this.#claimGuard.withPreflight.bind(this.#claimGuard);
     this.ownerEpoch = options.ownerEpoch ?? createOwnerEpoch();
     if (this.ownerEpoch.length === 0) throw new Error('owner VFS epoch must be non-empty');
     this.#appliedJournal = createOwnerVfsAppliedJournal(this.ownerEpoch);
@@ -241,7 +244,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   writeFileSync(path: string, data: Uint8Array, mode?: number): void {
     const normalized = normalizeOwnerPath(path);
-    this.assertPortablePaths([normalized]);
+    this.#claimGuard.assertWrites([normalized]);
     this.#assertRevisionAvailable();
     this.#fs.writeFileSync(normalized, new Uint8Array(data), mode);
     this.#recordMutation([normalized], [], [], [], [normalized]);
@@ -261,7 +264,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   symlinkSync(target: string, path: string): void {
     const normalized = normalizeOwnerPath(path);
-    this.assertPortablePaths([normalized]);
+    this.#claimGuard.assertWrites([normalized]);
     this.#assertRevisionAvailable();
     this.#fs.symlinkSync(target, normalized);
     this.#recordMutation([normalized], [], [], [], [normalized]);
@@ -278,7 +281,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   /** Recorded as a whole write (ADR-0576 §2): the same mutation, the bytes it moved are the range. */
   writeFileRangeSync(path: string, data: Uint8Array, position: number | null): number {
     const normalized = normalizeOwnerPath(path);
-    this.assertPortablePaths([normalized]);
+    this.#claimGuard.assertWrites([normalized]);
     this.#assertRevisionAvailable();
     const end = this.#fs.writeFileRangeSync(normalized, data, position);
     this.#recordMutation([normalized], [], [], [], [normalized]);
@@ -291,7 +294,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   mkdirSync(path: string, options: { recursive?: boolean; mode?: number }): void {
     const normalized = normalizeOwnerPath(path);
-    this.assertPortablePaths([normalized]);
+    this.#claimGuard.assertWrites([normalized]);
     const missing = this.#missingDirectories(normalized);
     if (missing.length > 0) this.#assertRevisionAvailable();
     this.#fs.mkdirSync(normalized, options);
@@ -300,7 +303,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     const normalized = normalizeOwnerPath(path);
-    this.assertPortablePaths([normalized]);
+    this.#claimGuard.assertWrites([normalized]);
     const nestedClaim = this.#claimGuard.firstInSubtree(normalized);
     if (nestedClaim) throw reservedInstallClaimError(nestedClaim);
     const tracked = this.#trackedSubtree(normalized);
@@ -327,7 +330,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   #setMetadata(path: string, apply: (normalized: string) => void): void {
     const normalized = normalizeOwnerPath(path);
-    this.assertPortablePaths([normalized]);
+    this.#claimGuard.assertWrites([normalized]);
     if (this.#entries.has(normalized)) this.#assertRevisionAvailable();
     apply(normalized);
     this.#recordMutation([normalized]);
@@ -336,7 +339,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   copyFileSync(src: string, dst: string): void {
     const source = normalizeOwnerPath(src);
     const target = normalizeOwnerPath(dst);
-    this.assertPortablePaths([source, target]);
+    this.#claimGuard.assertWrites([source, target]);
     this.#assertRevisionAvailable();
     this.#fs.copyFileSync(source, target);
     this.#recordMutation([target], [], [], [], [target]);
@@ -345,7 +348,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   cpSync(src: string, dst: string, options: { recursive?: boolean } = {}): void {
     const source = normalizeOwnerPath(src);
     const target = normalizeOwnerPath(dst);
-    this.assertPortablePaths([source, target]);
+    this.#claimGuard.assertWrites([source, target]);
     const sourceStat = this.#fs.lstatSync(source);
     if (!sourceStat.isDirectory) {
       applyCopyEntry(this, { source, target, kind: entryKind(sourceStat) as 'file' | 'link' });
@@ -368,7 +371,7 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
   renameSync(src: string, dst: string): void {
     const source = normalizeOwnerPath(src);
     const target = normalizeOwnerPath(dst);
-    this.assertPortablePaths([source, target]);
+    this.#claimGuard.assertWrites([source, target]);
     if (source === target) {
       this.#fs.renameSync(source, target);
       return;
@@ -377,7 +380,8 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
       this.#claimGuard.firstInTransfer(source, target) ?? this.#claimGuard.firstInSubtree(target);
     if (carriedClaim) throw reservedInstallClaimError(carriedClaim);
     this.#assertRevisionAvailable();
-    const removed = [...this.#trackedSubtree(source), ...this.#trackedSubtree(target)];
+    // A successful rename replaces at most one entry (ENOTEMPTY). Refresh assigns it below.
+    const removed = this.#trackedSubtree(source);
     this.#fs.renameSync(source, target);
     this.#recordMutation(
       [this.#parentWithinRoot(source), this.#parentWithinRoot(target)],
@@ -621,9 +625,11 @@ class OwnerVfsAuthorityImpl implements OwnerVfsAuthority {
 
   #trackedSubtree(root: string): string[] {
     const logicalRoot = this.#logicalRoot(root);
+    const own = this.#entries.get(root);
+    if (own !== undefined && own.kind !== 'dir') return [root];
     const paths: string[] = [];
     for (const path of this.#entries.keys()) {
-      if (this.#logicalRoot(path) === logicalRoot && (path === root || descendantOf(path, root))) {
+      if ((path === root || descendantOf(path, root)) && this.#logicalRoot(path) === logicalRoot) {
         paths.push(path);
       }
     }

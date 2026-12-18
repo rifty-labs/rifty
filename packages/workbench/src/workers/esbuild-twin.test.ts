@@ -4,8 +4,9 @@ import { computeIntegrity } from '@riftydev/npm-client';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
-import { createTwinPreparation } from './no-coi-install-context.ts';
-import { invocationTwins } from './no-coi-invocation-scope.ts';
+import { TWIN_CACHE_PREFIX } from './no-coi-project-fs.ts';
+import { createTwinPreparation } from './no-coi-twin-preparation.ts';
+import { invocationTwins, twinOptions } from './no-coi-twin-rules.ts';
 
 const packageRoot = '/project/node_modules/esbuild';
 const bin = `${packageRoot}/bin/esbuild`;
@@ -30,13 +31,14 @@ it.each(['0.28.0', '0.28.2'])(
     const prepare = createTwinPreparation(
       fs,
       fs,
+      TWIN_CACHE_PREFIX,
       async () => undefined,
       () => undefined,
     );
     const ready = await prepare(packageRoot, bin, { name: 'esbuild', version });
     const loader = createModuleLoader(fs, {
       cwd: packageRoot,
-      twinSubstitution: invocationTwins(ready),
+      twinSubstitution: await invocationTwins(ready),
     });
     expect(() => loader.resolver.resolve(bin, { fromFile: '/', esm: false })).toThrow(
       `esbuild@${version}.delivery (esbuild-wasm@${version}: Error: no connected HTTP registry`,
@@ -44,7 +46,7 @@ it.each(['0.28.0', '0.28.2'])(
   },
 );
 
-it('preserves edited API entries, including a binary override left by upstream postinstall', () => {
+it('preserves edited API entries, including a binary override left by upstream postinstall', async () => {
   const fs = fixture('0.28.2');
   const api = `${packageRoot}/lib/main.js`;
   const source = new TextDecoder().decode(fs.readFileBytesSync(api));
@@ -56,7 +58,7 @@ it('preserves edited API entries, including a binary override left by upstream p
     fs.loadFixture({ [api]: edit });
     const loader = createModuleLoader(fs, {
       cwd: '/project',
-      twinSubstitution: invocationTwins({ catalogue: [], results: [] }),
+      twinSubstitution: await invocationTwins({ catalogue: [], results: [] }),
     });
     const resolved = loader.resolver.resolve('esbuild', {
       fromFile: '/project/app.js',
@@ -87,6 +89,7 @@ it.each([false, true])(
     const prepare = createTwinPreparation(
       fs,
       fs,
+      TWIN_CACHE_PREFIX,
       async () => undefined,
       () => JSON.stringify({ origin, base }),
     );
@@ -111,7 +114,7 @@ it.each([false, true])(
         });
       online = true;
       const ready = await prepare('/project', bin);
-      const root = invocationTwins(ready).ensureTwin(name, version);
+      const root = twinOptions(ready).ensureTwin(name, version);
       expect(fs.existsSync(`${root}/esbuild.wasm`)).toBe(true);
       expect(requests).toBe(3);
     } finally {
@@ -120,7 +123,7 @@ it.each([false, true])(
   },
 );
 
-it('keeps local entries executable even outside the catalogue range', () => {
+it('keeps local entries executable even outside the catalogue range', async () => {
   const fs = fixture('0.28.2');
   const manifest = `${packageRoot}/package.json`;
   fs.loadFixture({
@@ -131,7 +134,7 @@ it('keeps local entries executable even outside the catalogue range', () => {
   });
   const loader = createModuleLoader(fs, {
     cwd: '/project',
-    twinSubstitution: invocationTwins({ catalogue: [], results: [] }),
+    twinSubstitution: await invocationTwins({ catalogue: [], results: [] }),
   });
   expect(loader.require(bin)).toBe('local');
 });

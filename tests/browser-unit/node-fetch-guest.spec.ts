@@ -271,9 +271,7 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
       await writeOwnerFile(page, '/scratch/locked-override.cjs', lockedOverrideSource);
       const lockedOverride = await runOwnerCommand(page, 'node locked-override.cjs', 20_000);
       expect(lockedOverride.exit, lockedOverride.out).toBe(0);
-      expect(rows(lockedOverride.out)).toEqual([
-        'FETCH|locked-override=["NotImplementedError","fetch.abortBodyState",0,true,65]',
-      ]);
+      expect(rows(lockedOverride.out)).toEqual(rows(lockedOracle.stdout));
       // User-approved browser transport ceiling, deliberately distinct from Node's wire behavior.
       await writeOwnerFile(
         page,
@@ -347,4 +345,35 @@ test('Node Fetch goal: multipart network response has one body state', async ({ 
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+
+test('host bodies consume guest stream bytes on demand and propagate cancellation and errors', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  const result = await page.evaluate(
+    async (url) => {
+      const workerModule = await import(/* @vite-ignore */ `${url}?worker&url`);
+      const worker = new Worker(workerModule.default, { type: 'module' });
+      try {
+        return await new Promise((resolve, reject) => {
+          worker.onmessage = ({ data }) => resolve(data);
+          worker.onerror = (event) => reject(new Error(event.message));
+        });
+      } finally {
+        worker.terminate();
+      }
+    },
+    `/@fs${fileURLToPath(new URL('./fixtures/host-stream-body-worker.ts', import.meta.url))}`,
+  );
+  expect(result).toEqual({
+    before: 0,
+    bytes: [1, 0, 255, 2, 0, 255],
+    cancelled: 'stop',
+    refused: [true, true, true, true],
+    requestInput: [true, true, false, 'native'],
+    texts: ['blob', 'response', 'request'],
+    failure: 'broken',
+    sameTextError: true,
+  });
 });

@@ -76,6 +76,7 @@ function pageFrames(): readonly PagePlaygroundSessionToolsFrame[] {
       requestId: '2',
       operation: { type: 'scm:diff', change: snapshot.changes[0]! },
     },
+    { type: 'workbench:playground-session-tools-draining' },
     ...(['stage', 'unstage', 'discard'] as const).map(
       (operation, index): PagePlaygroundSessionToolsFrame => ({
         type: 'workbench:playground-session-tools-request',
@@ -510,6 +511,7 @@ function documentsController() {
 }
 
 interface RouteHarness {
+  readonly drains: number[];
   readonly sent: PagePlaygroundSessionToolsFrame[];
   readonly send: (frame: PagePlaygroundSessionToolsFrame) => boolean;
   readonly subscribe: (listener: (frame: unknown) => void) => () => void;
@@ -518,12 +520,15 @@ interface RouteHarness {
 }
 
 function routeHarness(): RouteHarness {
+  const drains: number[] = [];
   const sent: PagePlaygroundSessionToolsFrame[] = [];
   const listeners = new Set<(frame: unknown) => void>();
   return {
     sent,
+    drains,
     send(frame) {
-      sent.push(structuredClone(frame));
+      if (frame.type === 'workbench:playground-session-tools-draining') drains.push(sent.length);
+      else sent.push(structuredClone(frame));
       return true;
     },
     subscribe(listener) {
@@ -1008,6 +1013,7 @@ describe('browser session-tools lifecycle and proxies', () => {
     await vi.waitFor(() => expect(route.sent).toHaveLength(1));
     const close = lifecycle.close();
     expect(lifecycle.close()).toBe(close);
+    expect(route.drains).toEqual([1]);
     await expect(lifecycle.tools.scm.refresh()).rejects.toBeInstanceOf(ClosedHandleError);
     expect(() => lifecycle.tools.previews.snapshot()).toThrow(ClosedHandleError);
     expect(route.sent).toHaveLength(1);

@@ -34,6 +34,7 @@ import { Console } from './console.ts';
 import { completeSubmittedIo } from './fs-io-submitted.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import osModule, { childOsModule } from './os.ts';
+import { createPerfHooks, publishPerformance } from './perf_hooks.ts';
 import {
   attachNodeProcessBootstrapIdentity,
   sameRealmCallbacks,
@@ -394,6 +395,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       platform: NODE_PROCESS_IDENTITY.platform,
       arch: NODE_PROCESS_IDENTITY.arch,
       // Own mutable copy (ADR-0150), read with the brand by Node detectors (ADR-0345).
+      version: NODE_PROCESS_IDENTITY.version,
       versions: { ...NODE_PROCESS_IDENTITY.versions },
       pid: a.ownHandle.pid,
       ppid: a.ownHandle.ppid,
@@ -472,7 +474,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessIdentity(childProcess);
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
-    const { stream, fs, loadZlib } = withChildProcess(() =>
+    const { stream, fs, loadZlib, childWebStreams } = withChildProcess(() =>
       processStreams(childProcess, invokeGuest),
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
@@ -529,8 +531,16 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       }
       return bound;
     };
+    const perf = createPerfHooks(localSetImmediate, childProcess);
+    let zlib: Record<string, unknown> | undefined;
+    const getZlib = () => {
+      zlib ??= zlibModule(loadZlib, sameRealmCallbacks(childProcess));
+      return zlib;
+    };
+    const childWeb = childWebStreams(getZlib);
     function entryRequire() {
       const overrides = new Map<string, Record<string, unknown>>([
+        ['node:perf_hooks', perf.builtin],
         ['node:stream', stream],
         ['node:stream/promises', stream.promises],
         ['node:fs', fs],
@@ -560,14 +570,14 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             );
           },
         });
-        overrides.set('node:worker_threads', createWorkerThreadsModule(ctor));
+        const threads = createWorkerThreadsModule(ctor);
+        if (childWeb) threads.MessageChannel = childGlobal.MessageChannel;
+        overrides.set('node:worker_threads', threads);
       }
-      let zlib: Record<string, unknown> | undefined;
+      if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {
         get(id: string) {
-          if (id !== 'node:zlib') return overrides.get(id);
-          zlib ??= zlibModule(loadZlib, sameRealmCallbacks(childProcess));
-          return zlib;
+          return id === 'node:zlib' ? getZlib() : overrides.get(id);
         },
       };
       // Construct before entry, while the child's process and environment are active.
@@ -589,6 +599,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       };
     }
     const childGlobal = Object.create(globalThis) as Record<PropertyKey, unknown>;
+    publishPerformance(childGlobal, perf.globals);
     Object.defineProperties(childGlobal, {
       process: {
         value: childProcess,
@@ -607,6 +618,23 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       setImmediate: { value: localSetImmediate, configurable: true },
       clearImmediate: { value: localClearImmediate, configurable: true },
     });
+    for (const [name, value] of Object.entries(childWeb ?? {}))
+      Object.defineProperty(childGlobal, name, { value, writable: true, configurable: true });
+    // Capture the receiving process even when called after an await.
+    if (childWeb) {
+      childGlobal.structuredClone = runtimeProxy(globalThis.structuredClone, {
+        apply(target, receiver, args) {
+          return withChildProcess(() =>
+            Reflect.apply(target, receiver === childGlobal ? globalThis : receiver, args),
+          );
+        },
+      });
+      childGlobal.MessageChannel = runtimeProxy(globalThis.MessageChannel, {
+        construct(target, args, newTarget) {
+          return withChildProcess(() => Reflect.construct(target, args, newTarget));
+        },
+      });
+    }
     const validatedFunction = new Function(
       '__stdout_write',
       '__stderr_write',
@@ -626,9 +654,10 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     ) as (...args: unknown[]) => unknown;
     const createChildFunction = new Function(
       'console',
+      `{${Object.keys(perf.globals).join(',')}, CompressionStream, DecompressionStream, structuredClone, MessageChannel}`,
       `return (${Function.prototype.toString.call(validatedFunction)});`,
-    ) as (console: Console) => (...args: unknown[]) => unknown;
-    const fn = createChildFunction(childConsole);
+    ) as (console: Console, globals: object) => (...args: unknown[]) => unknown;
+    const fn = createChildFunction(childConsole, childGlobal);
     let result: unknown;
     invokeGuest(() => {
       result = fn(

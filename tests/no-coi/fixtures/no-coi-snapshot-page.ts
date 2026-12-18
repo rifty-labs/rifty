@@ -48,9 +48,9 @@ export async function apply(
 ) {
   await sandbox.toolchain.applySnapshot({ cwd: '/project', snapshot, force });
 }
-export function beginApply(snapshot: { assetUrl: string; snapshotId: string; templateId: string }) {
+export function beginApply(snapshot: Parameters<typeof apply>[0], force = false) {
   applicationState = 'pending';
-  application = apply(snapshot).then(
+  application = apply(snapshot, force).then(
     () => {
       applicationState = 'succeeded';
       return applicationState;
@@ -86,6 +86,10 @@ export async function evaluate(source: string) {
 }
 export function dispose() {
   sandbox.dispose();
+}
+
+export function runBin(binPath: string) {
+  return sandbox.toolchain.runBin({ cwd: '/project', binPath, args: [] });
 }
 
 export async function startLocalServer() {

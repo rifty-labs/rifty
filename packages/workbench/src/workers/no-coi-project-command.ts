@@ -38,10 +38,7 @@ import { resolveNodeEntry } from './node-entry-resolve.ts';
 interface CommandHooks {
   readonly externalNpm?: boolean;
   cancelTwins?(): Promise<void>;
-  prepareTwins?(
-    cwd: string,
-    entry?: string,
-  ): Promise<NonNullable<RunNodeEntryOptions['twinSubstitution']>>;
+  prepareTwins?(cwd: string, entry?: string): Promise<RunNodeEntryOptions['twinSubstitution']>;
   readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
@@ -195,12 +192,13 @@ export async function runNoCoiProjectCommand(
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
         invocation.end();
-        await hooks.cancelTwins?.();
+        // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
         resetNodeProcessExit(riftyProcess);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
+        await hooks.cancelTwins?.();
       }
     }
   };

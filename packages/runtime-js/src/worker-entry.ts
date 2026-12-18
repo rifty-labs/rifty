@@ -19,6 +19,7 @@ import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
 import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
+import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
 import { installTimerGlobals } from './builtins/timers.ts';
 import { resolveVmEngineName, setVmEngineOverride } from './builtins/vm/engine-config.ts';
@@ -26,6 +27,7 @@ import { ensureVmEngineReady } from './builtins/vm/quickjs-loader.ts';
 import { installWebGlobals } from './builtins/web-globals.ts';
 import { installCloneAdmission } from './internal/clone-admission.ts';
 import { installRealmStackHook } from './internal/error-stack-hook.ts';
+import { installMessagePortReference } from './internal/message-port-ref.ts';
 import {
   isSandboxToolchainRealm,
   isSandboxToolchainResidentTransitionActive,
@@ -37,7 +39,7 @@ import {
 } from './internal/worker-fs-composition.ts';
 import { publishRuntimeGlobal } from './internal/worker-globals.ts';
 import { runtimeWorkerOptionsFromName } from './internal/worker-startup-options.ts';
-import { createModuleLoader } from './module-loader/index.ts';
+import { createModuleLoader } from './module-loader/loader.ts';
 import type { EvalRequest, EvalResult, HostMessage, ToolchainWorkerMessage } from './protocol.ts';
 import { installConsole } from './repl/console.ts';
 import { evalInRepl } from './repl/eval.ts';
@@ -51,12 +53,21 @@ const startup = runtimeWorkerOptionsFromName(self.name);
 const selectedVmEngine = startup.vmEngine;
 if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 
+// A statically importing owner still needs the host functions after guest setup.
+export const runtimeWorkerHost = {
+  fetch: globalThis.fetch,
+  setTimeout: globalThis.setTimeout,
+  clearTimeout: globalThis.clearTimeout,
+};
+
 installRealmStackHook();
 installSymbolDisposePolyfill();
 installProcessGlobals();
 installTimerGlobals();
 installWebGlobals();
 installAbortSignalPatch();
+// Record closed/moved ports before web stream transfer admission, as in Node workers.
+installMessagePortReference(sameRealmCallbacks);
 installCloneAdmission();
 (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
 

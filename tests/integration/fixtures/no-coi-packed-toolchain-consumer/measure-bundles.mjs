@@ -8,20 +8,27 @@ const root = dirname(fileURLToPath(import.meta.url));
 
 export async function measureClientBundles({ injectLeaks = false } = {}) {
   const rows = [];
-  const compilerInputs = new Map();
-  async function isCompilerInput(input) {
-    if (input.endsWith('/typescript/lib/typescript.js')) return true;
+  const runtimeSources = new Map();
+  /** Whether a packed runtime-js file was built from the source with this path suffix. */
+  async function isBuiltFrom(input, suffix) {
     if (!input.includes('/@riftydev/runtime-js/dist/') || !input.endsWith('.js')) return false;
-    if (!compilerInputs.has(input)) {
+    if (!runtimeSources.has(input)) {
       const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
-      compilerInputs.set(
-        input,
-        map.sources.some((source) =>
-          source.endsWith('/module-loader/generated/typescript-browser.js'),
-        ),
-      );
+      runtimeSources.set(input, map.sources);
     }
-    return compilerInputs.get(input);
+    return runtimeSources.get(input).some((source) => source.endsWith(suffix));
+  }
+  async function isCompilerInput(input) {
+    return (
+      input.endsWith('/typescript/lib/typescript.js') ||
+      (await isBuiltFrom(input, '/module-loader/generated/typescript-browser.js'))
+    );
+  }
+  async function isQuickjsInput(input) {
+    return (
+      /\/node_modules\/(?:quickjs-emscripten-core|@jitl\/quickjs-[^/]+)\//u.test(`/${input}`) ||
+      (await isBuiltFrom(input, '/builtins/vm/membrane.ts'))
+    );
   }
   /** The shell with its commands, and git; not `child_process`'s program lookup, which boot needs. */
   async function isShellInput(input) {
@@ -29,6 +36,23 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     if (!input.includes('/@riftydev/shell/dist/') || !input.endsWith('.js')) return false;
     const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
     return map.sources.some((source) => /\/src\/(?:shell\.ts|commands\/)/u.test(source));
+  }
+  /** First-use parts of an install, by the source that carries each. */
+  const PARTS = {
+    claims: /\/src\/glue\/(?:install-stamp-authority|install-mirror-vfs)\.ts$/u,
+    npmCommand: /\/src\/glue\/npm-shell-command\.ts$/u,
+    twinPreparation:
+      /\/src\/(?:workers\/no-coi-twin-(?:preparation|rules)|runtime\/twin-triggers)\.ts$/u,
+    twinHook: /\/src\/module-loader\/twin-substitution\.ts$/u,
+  };
+  async function partsOf(input) {
+    if (`/${input}`.includes('/node_modules/semver/')) return ['semver'];
+    if (!/\/@riftydev\/(?:workbench|runtime-js|shadow-registry)\/dist\/.*\.js$/u.test(input))
+      return [];
+    const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
+    return Object.keys(PARTS).filter((part) =>
+      map.sources.some((source) => PARTS[part].test(source)),
+    );
   }
   let leakedCompiler;
   if (injectLeaks) {
@@ -78,17 +102,18 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     )?.[0];
     if (entry === undefined) throw new Error(`Missing ${name} entry output`);
     const roots = [entry];
-    // This import() runs before toolchain-ready. It is boot, not first-use code.
+    // Both import()s run before toolchain-ready. They are boot, not first-use code.
     if (name === 'toolchain') {
       roots.push(
         ...Object.entries(result.metafile.outputs)
-          .filter(
-            ([, output]) =>
-              output.entryPoint === 'node_modules/@riftydev/runtime-js/dist/worker.js',
+          .filter(([, output]) =>
+            /\/@riftydev\/workbench\/dist\/no-coi-(?:toolchain-owner|child-entry)-/u.test(
+              output.entryPoint ?? '',
+            ),
           )
           .map(([path]) => path),
       );
-      if (roots.length !== 2) throw new Error('Missing automatic runtime-worker boot output');
+      if (roots.length !== 3) throw new Error('Missing toolchain owner or child boot output');
     }
     const eager = new Set();
     const pending = [...roots];
@@ -117,19 +142,26 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       }
     }
     const servedPath = (path) => `/${relative(root, resolve(root, path)).replaceAll('\\', '/')}`;
-    const compilerSourceInputs = new Set();
-    for (const input of Object.keys(result.metafile.inputs)) {
-      if (await isCompilerInput(input)) compilerSourceInputs.add(input);
-    }
-    const compiler = Object.entries(result.metafile.outputs)
-      .filter(([, output]) =>
-        Object.entries(output.inputs).some(
-          ([input, info]) => compilerSourceInputs.has(input) && info.bytesInOutput > 0,
-        ),
-      )
-      .map(([path]) => servedPath(path));
+    const outputsHolding = async (isWanted) => {
+      const wanted = new Set();
+      for (const input of Object.keys(result.metafile.inputs)) {
+        if (await isWanted(input)) wanted.add(input);
+      }
+      return Object.entries(result.metafile.outputs)
+        .filter(([, output]) =>
+          Object.entries(output.inputs).some(
+            ([input, info]) => wanted.has(input) && info.bytesInOutput > 0,
+          ),
+        )
+        .map(([path]) => servedPath(path));
+    };
+    const compiler = await outputsHolding(isCompilerInput);
+    const quickjs = await outputsHolding(isQuickjsInput);
     if (['generic', 'toolchain', 'eval'].includes(name) && compiler.length === 0) {
       throw new Error(`${name}: compiler provenance missing from packed source maps`);
+    }
+    if (['generic', 'toolchain'].includes(name) && quickjs.length === 0) {
+      throw new Error(`${name}: QuickJS provenance missing from packed source maps`);
     }
     const compilerLoads = {};
     for (const [operation, stem] of [
@@ -184,8 +216,28 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       .map(([path]) => servedPath(path));
     if (name === 'toolchain' && shell.length === 0)
       throw new Error('Missing shell and git provenance');
+    const measured = { claims: [], npmCommand: [], semver: [], twinHook: [], twinPreparation: [] };
+    const inputParts = new Map();
+    for (const input of Object.keys(result.metafile.inputs))
+      inputParts.set(input, await partsOf(input));
+    for (const [path, output] of Object.entries(result.metafile.outputs))
+      for (const part of Object.keys(measured))
+        if (
+          Object.entries(output.inputs).some(
+            ([input, info]) => info.bytesInOutput > 0 && inputParts.get(input)?.includes(part),
+          )
+        )
+          measured[part].push(servedPath(path));
+    const { twinPreparation, ...parts } = measured;
+    if (
+      name === 'toolchain' &&
+      ['claims', 'npmCommand', 'semver'].some((part) => !parts[part].length)
+    )
+      throw new Error('Missing provenance of the install parts');
     rows.push({
       install,
+      twinPreparation,
+      parts,
       installLoad: installEntry ? servedPath(installEntry[0]) : null,
       shell,
       name,
@@ -196,6 +248,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       eager: [...eager].map(servedPath),
       compiler,
       compilerLoads,
+      quickjs,
       backendLoad: backendEntry ? servedPath(backendEntry[0]) : null,
     });
     for (const file of result.outputFiles) {

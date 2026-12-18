@@ -215,11 +215,11 @@ const INPROC_OTHERS: Readonly<
       'new Request(…).body',
       'new Response(…).body',
     ],
-    owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
+    owner: 'ADR-0613',
   },
   'stream/web.WritableStream': {
     entries: ['stream/web WritableStream'],
-    owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
+    owner: 'ADR-0613',
   },
   'stream/web.TransformStream': {
     entries: [
@@ -227,15 +227,15 @@ const INPROC_OTHERS: Readonly<
       'stream/web TextEncoderStream',
       'stream/web TextDecoderStream',
     ],
-    owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
+    owner: 'ADR-0613',
   },
   'stream/web.CompressionStream': {
     entries: ['stream/web CompressionStream'],
-    owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
+    owner: 'ADR-0613',
   },
   'stream/web.DecompressionStream': {
     entries: ['stream/web DecompressionStream'],
-    owner: 'runtime-js/stream-web-streams-in-finished-pipeline',
+    owner: 'ADR-0613',
   },
   'child.process.stdin (same-realm)': {
     entries: ["child_process.spawn('node', …) child process.stdin"],

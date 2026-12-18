@@ -40,6 +40,8 @@ import {
   installRuntimeJsFsHandlers,
 } from '../../../packages/runtime-js/src/index.ts';
 import { installNodeRuntime } from '../../../packages/runtime-js/src/ipc/install-process.ts';
+import { createTwinSubstitutionHook } from '../../../packages/runtime-js/src/module-loader/index.ts';
+import type { FsSync } from '../../../packages/vfs/src/index.ts';
 import { setSyncMirror } from '../../../packages/vfs/src/internal/index.ts';
 import { browserTwinHooks } from '../../../tools/shadow-registry/src/runtime/index.ts';
 import { TWIN_CATALOGUE } from '../../../tools/shadow-registry/src/twins/index.ts';
@@ -139,7 +141,10 @@ hostPort.once('message', async (msg: WorkerInitMessage) => {
         vfs,
         entryPath,
         cwd: spec.cwd,
-        twinSubstitution,
+        twinSubstitution: Object.assign(
+          (fs: FsSync) => createTwinSubstitutionHook(fs, twinSubstitution),
+          { mainSource: twinSubstitution.mainSource },
+        ),
         ...(launch.kind === 'program' && launch.bin ? { bin: true } : {}),
       });
       if (thread) await entry;

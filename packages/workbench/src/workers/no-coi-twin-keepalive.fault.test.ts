@@ -1,5 +1,6 @@
 import { createHook } from 'node:async_hooks';
 import { readFileSync } from 'node:fs';
+import { browserWebStreams } from '@riftydev/io';
 import { computeIntegrity } from '@riftydev/npm-client';
 import { installHostAsyncKeepalive } from '@riftydev/runtime-js';
 import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builtins/process';
@@ -7,13 +8,11 @@ import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { activeRefs } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
-import {
-  captureTwinHost,
-  childTwinHandler,
-  createTwinPreparation,
-} from './no-coi-install-context.ts';
-import { invocationTwins } from './no-coi-invocation-scope.ts';
+import { captureTwinHost } from './no-coi-install-context.ts';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { TWIN_CACHE_PREFIX } from './no-coi-project-fs.ts';
+import { childTwinHandler, createTwinPreparation } from './no-coi-twin-preparation.ts';
+import { invocationTwins } from './no-coi-twin-rules.ts';
 
 it('a child archive arriving at parent exit cannot hold the guest loop or lose exit 7', async () => {
   const fs = new MemoryFsSync();
@@ -55,6 +54,7 @@ it('a child archive arriving at parent exit cannot hold the guest loop or lose e
   const prepare = createTwinPreparation(
     fs,
     fs,
+    TWIN_CACHE_PREFIX,
     async () => undefined,
     () => JSON.stringify({ origin, base }),
     host,
@@ -87,6 +87,8 @@ it('a child archive arriving at parent exit cannot hold the guest loop or lose e
     ] as const)
       vi.stubGlobal(key, globalThis[key]);
     installTimerGlobals();
+    // The Worker installs its web streams before wrapping the host Blob prototype.
+    browserWebStreams({});
     installHostAsyncKeepalive({ Blob, SubtleCrypto, ReadableStream });
     observer.enable();
     // A pending request from an unref'd child. Release on stdout, before the terminal drain.

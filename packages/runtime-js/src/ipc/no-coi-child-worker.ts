@@ -22,7 +22,7 @@ import {
   drainProgramEntry,
   installEventLoopKeepalive,
 } from '../internal/event-loop-keepalive.ts';
-import type { TwinSubstitutionOptions } from '../module-loader/twin-substitution.ts';
+import type { TwinSubstitution } from '../module-loader/twin-substitution.ts';
 import { installConsole } from '../repl/console.ts';
 import { installNodeRuntime } from './install-process.ts';
 import {
@@ -58,7 +58,7 @@ export function installNoCoiChildWorker(
     call: KernelSyncApi['call'],
     cwd: string,
     entry?: string,
-  ) => TwinSubstitutionOptions,
+  ) => Promise<TwinSubstitution>,
 ): void {
   const scope = globalThis as unknown as DedicatedWorkerGlobalScope;
   const listener = (event: MessageEvent<NoCoiChildInit>): void => {
@@ -118,6 +118,17 @@ export function installNoCoiChildWorker(
           ipc: control,
         },
       };
+      // The process starts the IPC port. Finish lazy imports first so an immediate
+      // send and disconnect stay queued until the entry can attach its listener.
+      const twins = prepareTwins
+        ? {
+            twinSubstitution: await prepareTwins(
+              api.call,
+              init.cwd,
+              init.eval ? undefined : init.argv[1],
+            ),
+          }
+        : {};
       publishKernelProcessSpec(spec);
       inheritPageHeapSizeLimit(init.pageHeapSizeLimit);
       await installNodeRuntime(spec);
@@ -133,15 +144,6 @@ export function installNoCoiChildWorker(
         stdout: (text) => proc.stdout.write(text),
         stderr: (text) => proc.stderr.write(text),
       });
-      const twins = prepareTwins
-        ? {
-            twinSubstitution: prepareTwins(
-              api.call,
-              init.cwd,
-              init.eval ? undefined : init.argv[1],
-            ),
-          }
-        : {};
       if (init.eval !== undefined) {
         await runNodeEntry({
           kind: 'eval',
