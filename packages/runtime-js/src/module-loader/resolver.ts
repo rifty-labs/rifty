@@ -248,7 +248,9 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       tsconfigResolutionCache.clear();
       twinHook?.clearCaches?.();
     },
-    ...(twinHook?.mainSource && { mainSource: twinHook.mainSource }),
+    ...(twinHook?.mainSource && {
+      mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir),
+    }),
     resolvePath,
     readResolved: finish,
     resolve(specifier, opts) {

@@ -25,9 +25,11 @@ loops (20 cores); rifty PR #759 head 20/20 unloaded and 40/40 under the same
 load, main 10/10 (`message`, `error`).
 `error` before/after PR #888 (2026-12-18, COI, 10 runs each, load 15–54): main
 `99ea1ba5d` no `'error'` 10/10; #888 head `5d1c056ca` Node's line 10/10; that
-head with main's `runtime-js/src/builtins/node-entry.ts` no `'error'` 10/10. #888
-drops the entry re-resolve after a throw (`entryOrigin`) before the fatal
-dispatch; mechanism of the delay not traced. The row no longer exercises the cut.
+head with main's `runtime-js/src/builtins/node-entry.ts` no `'error'` 10/10. By
+reading: main's `entryOrigin` resolved the thrown entry again, a sync file read
+served through the owner realm, which spins 300 ms; the thread posted
+`ipc:error` only after `terminate()`. #888 dropped that re-resolve, so the
+frame is read during the spin. The row no longer exercises the cut.
 
 Node: `node --expose-internals -p "require('internal/worker').Worker.toString()"`
 (v24.16.0) — `[kOnExit]` runs `drainMessagePort(this[kPublicPort])` and

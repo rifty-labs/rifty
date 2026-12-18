@@ -510,3 +510,34 @@ it('replaces only the CommonJS main through the standard hook factory', async ()
   expect(main?.exports).toBe('replaced:original');
   expect(seen).toEqual(['/app/install.js /app']);
 });
+
+it('keeps the provider receiver and leaves a main that compiles another file alone', async () => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0' },
+    {
+      'install.js': 'module.exports = "original";',
+      'main.js': `require.extensions['.js'](module, require.resolve('./install.js'));`,
+    },
+  );
+  const options = {
+    catalogue: [],
+    ensureTwin: () => null,
+    replacement: 'module.exports = "replaced";',
+    mainSource(_fs: unknown, id: string) {
+      return id.endsWith('/install.js') ? this.replacement : undefined;
+    },
+  };
+  const run = async (entry: string) => {
+    const loader = createModuleLoader(vfs, { cwd: '/app', twinSubstitution: twins(options) });
+    let main: { exports: unknown } | undefined;
+    await importNodeMain(loader, entry, entry, (module) => {
+      main = module;
+    });
+    return main?.exports;
+  };
+  expect(await run('/app/install.js')).toBe('replaced');
+  expect(await run('/app/main.js')).toBe('original');
+});

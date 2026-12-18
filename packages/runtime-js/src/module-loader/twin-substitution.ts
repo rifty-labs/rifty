@@ -91,11 +91,12 @@ export function createTwinSubstitutionHook(
     | undefined;
   const roots = new Map<string, { root: string; realRoot: string }>();
 
-  const { mainSource } = options;
   return {
     matches: options.matches ?? (() => true),
     clearCaches: () => roots.clear(),
-    ...(mainSource && { mainSource: (id: string, dir: string | null) => mainSource(vfs, id, dir) }),
+    ...(options.mainSource && {
+      mainSource: (id: string, dir: string | null) => options.mainSource?.(vfs, id, dir),
+    }),
     owns({ dir, pkg }) {
       return roots.get(`${pkg.name}@${pkg.version}`)?.realRoot === dir;
     },

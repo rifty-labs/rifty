@@ -57,11 +57,11 @@ export function twinOptions(
 export async function invocationTwins(
   source: Parameters<typeof twinOptions>[0],
 ): Promise<TwinSubstitution> {
-  const { accepts, mainSource } = browserTwinHooks;
+  const { accepts } = browserTwinHooks;
   if (typeof source !== 'function' && !source.catalogue.length) {
     return (vfs) => ({
       matches: matchesBrowserTwin,
-      mainSource: (id, dir) => mainSource(vfs, id, dir),
+      mainSource: (id, dir) => browserTwinHooks.mainSource(vfs, id, dir),
       redirect(path, owner, bytes): undefined {
         if (!owner || typeof owner.pkg.name !== 'string') return;
         const { name } = owner.pkg;

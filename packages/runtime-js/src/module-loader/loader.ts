@@ -263,7 +263,9 @@ function createModuleLoaderCore(
       return;
     }
     const source =
-      module === mainModule ? resolver.mainSource?.(filename, resolved.packageRoot) : undefined;
+      module === mainModule && filename === module.filename
+        ? resolver.mainSource?.(filename, resolved.packageRoot)
+        : undefined;
     module._compile(source ?? resolved.source, filename);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
