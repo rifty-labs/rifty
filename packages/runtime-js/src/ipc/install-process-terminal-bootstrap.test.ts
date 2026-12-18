@@ -1,4 +1,5 @@
 import type { KernelProcessSpec } from '@riftydev/kernel';
+import { NotImplementedError } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NodeEntryTerminalBootstrap } from '../builtins/node-entry-runtime-config.ts';
 import { applyNodeProcessTerminalBootstrap } from '../builtins/process.ts';
@@ -300,5 +301,30 @@ describe('late Node process terminal bootstrap', () => {
     expect(process.stdout).toBeInstanceOf(tty.WriteStream);
     expect(process.stderr).toBeInstanceOf(tty.WriteStream);
     expect(Object.hasOwn(process.stdin, 'setRawMode')).toBe(false);
+  });
+
+  it('refuses raw mode loudly on a terminal no owner applies a mode to', () => {
+    // A spawnSync child inheriting the terminal: nobody subscribes to its mode.
+    const ipc = new MessageChannel();
+    const process = installNodeProcessShim(spec(ipc.port1));
+    applyNodeProcessTerminalBootstrap(process, {
+      stdinIsTTY: true,
+      stdoutIsTTY: true,
+      stderrIsTTY: true,
+      cols: 80,
+      rows: 24,
+      rawModeRefused: true,
+    });
+    const stdin = process.stdin as typeof process.stdin & {
+      isRaw: boolean;
+      setRawMode(flag: boolean): unknown;
+    };
+    expect(stdin.isTTY).toBe(true);
+    expect(stdin.setRawMode(false)).toBe(stdin);
+    expect(() => stdin.setRawMode(true)).toThrow(NotImplementedError);
+    expect(() => stdin.setRawMode(true)).toThrow(
+      'Not implemented: process.stdin.setRawMode in a spawnSync child',
+    );
+    expect(stdin.isRaw).toBe(false);
   });
 });

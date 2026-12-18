@@ -63,7 +63,9 @@ no `setRawMode`.
   the way out of a raw program that ignores `^C`. It ends as a rifty kill
   (SIGTERM), not SIGHUP.
 - Named gaps (compat): guest SIGINT handlers, job control (`^Z`), `^\`, flow
-  control, `stty`, `new tty.ReadStream(fd)`, `net.Socket` identity. No-COI has
+  control, `stty`, `new tty.ReadStream(fd)`, `net.Socket` identity, raw mode
+  in a `spawnSync` child on the inherited terminal (no owner applies its
+  mode: `NotImplementedError`). No-COI has
   no Workbench terminal; its processes keep pipe stdin (non-TTY, as Node).
 
 ## Replaces (contract change toward Node)

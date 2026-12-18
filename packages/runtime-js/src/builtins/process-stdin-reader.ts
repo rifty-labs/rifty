@@ -492,6 +492,7 @@ export function markTty(
     stdoutIsTTY: boolean;
     stderrIsTTY: boolean;
     stdoutIsFile?: boolean;
+    rawModeRefused?: boolean;
   },
   post?: (raw: boolean) => void,
 ): void {
@@ -501,7 +502,12 @@ export function markTty(
     terminal.stderrIsTTY,
   ];
   Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
-  if (post) Object.defineProperty(proc.stdin, TTY_MODE, { value: post, configurable: true });
+  const mode = terminal.rawModeRefused ? refuseRawMode : post;
+  if (mode) Object.defineProperty(proc.stdin, TTY_MODE, { value: mode, configurable: true });
+}
+
+function refuseRawMode(raw: boolean): void {
+  if (raw) throw new NotImplementedError('process.stdin.setRawMode in a spawnSync child');
 }
 
 // Node checks the handle on the next tick. A queued resume or refill

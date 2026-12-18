@@ -15,6 +15,8 @@ export interface NodeEntryTerminalBootstrap {
   readonly stderrIsTTY: boolean;
   readonly cols: number;
   readonly rows: number;
+  /** No owner applies this process's terminal mode (a spawnSync child): raw mode throws. */
+  readonly rawModeRefused?: boolean;
 }
 
 export interface NodeEntryRuntimeBinding {
@@ -296,6 +298,7 @@ const TERMINAL_FIELDS = [
   'stderrIsTTY',
   'cols',
   'rows',
+  'rawModeRefused',
 ] as const;
 
 /** Package-internal exact-own snapshot shared by entry and late process bootstraps. */
@@ -311,6 +314,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   const stderrIsTTY = requiredOwnField(record, 'stderrIsTTY', owner);
   const cols = requiredOwnField(record, 'cols', owner);
   const rows = requiredOwnField(record, 'rows', owner);
+  const rawModeRefused = optionalOwnField(record, 'rawModeRefused');
   return Object.freeze({
     stdinIsTTY: booleanValue(stdinIsTTY, 'stdinIsTTY', owner),
     stdoutIsTTY: booleanValue(stdoutIsTTY, 'stdoutIsTTY', owner),
@@ -320,6 +324,9 @@ export function snapshotNodeEntryTerminalBootstrap(
     stderrIsTTY: booleanValue(stderrIsTTY, 'stderrIsTTY', owner),
     cols: positiveInteger(cols, `${owner} cols`),
     rows: positiveInteger(rows, `${owner} rows`),
+    ...(rawModeRefused === undefined
+      ? {}
+      : { rawModeRefused: booleanValue(rawModeRefused, 'rawModeRefused', owner) }),
   });
 }
 
