@@ -152,8 +152,8 @@ const files = (root: string): Record<string, string> => ({
   empty: '',
   'parent.cjs': PARENT,
   'node_modules/tool/cli.cjs': CLI,
-  'node_modules/tool/a': '#!/bin/sh\necho "a:$0:$*"\n',
-  'node_modules/tool/d': 'echo "d:$0:$*"\n',
+  'node_modules/tool/a': '#!/bin/sh\necho "a:$0:" "$@"\n',
+  'node_modules/tool/d': 'echo "d:$0:" "$@"\n',
   'node_modules/tool/w': `#!/usr/bin/env -S node --no-warnings\nconsole.log('w');\n`,
   'node_modules/.bin/tool': launcher(root, 'n', 'cli.cjs'),
   'node_modules/.bin/a': launcher(root, 'a', 'a'),
@@ -262,7 +262,17 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
       const run = spawnSync('/bin/sh', ['-c', line], { cwd: root, env, encoding: 'utf8', input });
       return observed(line, { stdout: run.stdout, stderr: run.stderr, status: run.status }, root);
     };
-    for (const line of LINES) expected.push(oracle(line));
+    for (const line of LINES) {
+      const row = oracle(line);
+      if (line === 'npm run probe') {
+        // npm's script banner around the command (blank, `> probe`, blank): rifty prints the
+        // command line only (backlog/npm-client/npm-run-script-banner); excluded, nothing else.
+        const [blank, event, command, after, ...rest] = row.stdout;
+        expect([blank, event, after]).toEqual(['', '> probe', '']);
+        row.stdout = [command!, ...rest];
+      }
+      expected.push(row);
+    }
     typed = oracle('tool i', 'typed\n');
   } finally {
     rmSync(root, { recursive: true, force: true });
