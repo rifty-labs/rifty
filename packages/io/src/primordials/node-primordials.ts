@@ -124,7 +124,7 @@ function build(): Readonly<Bag> {
             writable: true,
             enumerable: true,
             configurable: true,
-          });
+          } as PropertyDescriptor);
         return apply(nativeSort, copy, [comparefn]) as unknown[];
       },
   );
