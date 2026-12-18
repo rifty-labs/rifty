@@ -1,1 +1,1 @@
-- Document installing pnpm 11.5.2 through original npm and running Node package commands with symlinked executables in the Chromium Workbench terminal.
+- Document installing pnpm 11.5.2 through original npm, running Node package commands with symlinked executables, and deciding install scripts with `allowBuilds` in the Chromium Workbench terminal.

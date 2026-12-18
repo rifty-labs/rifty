@@ -246,8 +246,12 @@ npm install -g pnpm@11.5.2
 You can now type `pnpm add express`. The global install and project dependencies
 survive closing and reopening the project.
 
-**Package commands fail with pnpm’s default launchers.** Before installing
-project dependencies, put this setting in `pnpm-workspace.yaml`.
+**Package commands need one setting.** pnpm’s default `.bin` launchers are
+`#!/bin/sh` scripts, and the shell does not run script files yet. Without the
+setting below, `pnpm run <script>` calling a package command, `pnpm exec`, a
+direct `./node_modules/.bin/<name>`, `pnpm dlx` and `pnpx` exit 1 today.
+Before installing project dependencies, put this in
+`pnpm-workspace.yaml`.
 
 ```yaml
 preferSymlinkedExecutables: true
@@ -257,8 +261,18 @@ pnpm then links Node executables directly. For example, with semver 7.8.4
 installed, both a package script containing `semver 1.2.3` and
 `pnpm exec semver 1.2.3` print `1.2.3`
 ([terminal test](../../tests/browser-unit/pnpm-terminal.spec.ts)).
-Keep this setting until the shell runs `#!/bin/sh` files. It does not enable
-shell scripts themselves. The no-COI SDK cannot run pnpm yet.
+Keep this setting until the shell runs `#!/bin/sh` files
+([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)).
+It does not enable shell scripts themselves.
+
+Other limits:
+
+- pnpm copies files that Node hard-links from its store
+  ([hard links](../../docs/backlog/runtime-js/fs-hard-links.md)). Contents match.
+- `pnpm approve-builds` exits 1: interactive prompts are not supported yet.
+  Decide install scripts with `allowBuilds` in `pnpm-workspace.yaml` instead.
+- The no-COI SDK cannot run pnpm. Even `pnpm --version` stops at
+  `node:sqlite` in the child.
 
 ## Registry policy
 
