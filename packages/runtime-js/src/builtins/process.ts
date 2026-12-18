@@ -507,7 +507,6 @@ export class NodeProcess extends EventEmitter {
         });
         this.on('removeListener', this.#ipcReleaseHook);
       }
-      // After the control channel is wired: its first frame may be this process's start.
       markTty(this, terminal, (raw, pid) =>
         this.#postControl({ kind: 'control:tty-mode', raw, ...(pid === undefined ? {} : { pid }) }),
       );

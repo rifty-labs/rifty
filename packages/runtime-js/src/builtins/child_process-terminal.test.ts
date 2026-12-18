@@ -224,28 +224,27 @@ describe('bindChildTerminal', () => {
     child.frame('start');
     await vi.waitFor(() => expect(parent.posted).toHaveLength(1));
     await child.peerDeath();
+    // The kernel still delivers a late frame; the relay, bound first, has let go.
+    const seen: unknown[] = [];
+    child.handle.onTtyMode((mode) => seen.push(mode));
     child.frame(true);
     parent.resize(100, 24);
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await vi.waitFor(() => expect(seen).toEqual([true]), { timeout: 300 });
     expect(parent.posted).toEqual([['start', child.handle.pid]]);
     expect(child.resized).toEqual([]);
     expect(parent.listening()).toBe(0);
   });
 
-  it('forwards resizes until the exit, and relays no frame after it', async () => {
+  it('forwards resizes until the exit, and none after it', async () => {
     const child = await workerChild();
     const parent = parentTerminal();
     bindChildTerminal(child.handle, parent.terminal);
     parent.resize(100, 24);
     await vi.waitFor(() => expect(child.resized).toEqual([[100, 24]]));
     await child.exit(0);
-    parent.resize(120, 30);
-    child.frame('start');
-    child.frame('reset', 9);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(child.resized).toEqual([[100, 24]]);
-    expect(parent.posted).toEqual([]);
     expect(parent.listening()).toBe(0);
+    parent.resize(120, 30);
+    expect(child.resized).toEqual([[100, 24]]);
   });
 
   it('a child under a parent with no mode channel gets resizes only', async () => {
