@@ -66,10 +66,10 @@ So the page answers: from its first bridge on, 503 `No client to serve preview p
 every request no bridge took. It decides after the event reached every listener, and taken requests
 are shared by all copies of the package on the page: a closed bridge of one copy never answers for
 the live one of another, and a bridge that closes itself while serving still answers. Limit: a copy
-of 0.12.0 or older and a page's own listener on the exported protocol do not mark what they take,
-and the frame and routing versions do not refuse them, so their ports get 503 whenever they reply
-later than one task after the request arrived. Accepted: previews
-only through `setupPreviewBridge`, one `@riftydev/*` version per page. The barrier stays
+of 0.7.0 to 0.12.0 (older ones the routing version already refuses) and a page's own listener on
+the exported protocol do not mark what they take, so they get 503 unless they reply in the task
+that delivered the request; a later reply races the page's zero-delay timer. Accepted: on the page,
+previews only through `setupPreviewBridge` of one `@riftydev/*` version. The barrier stays
 as it was; a longer one cannot settle a request already sent, and made close of a project whose
 proof had failed wait again and reject.
 
