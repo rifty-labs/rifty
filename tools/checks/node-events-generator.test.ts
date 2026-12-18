@@ -128,4 +128,43 @@ describe('generate-node-events', () => {
       'kept.a.b = 1;',
     );
   });
+
+  // inspect.js: `let getStringWidth;` then `if (hasIntl) { getStringWidth = … } else { … }`.
+  it('the slicer keeps a top-level if that assigns a taken binding, refuses other compound forms', async () => {
+    const set = (sel: string) =>
+      buildModuleSet({
+        label: 'probe',
+        roots: ['root'],
+        read: async (id: string) =>
+          id === 'sel'
+            ? sel
+            : "'use strict';\nconst { w } = require('sel');\nmodule.exports = w;\n",
+        isWhole: (id: string) => id === 'root',
+        prelude: { sel: '' },
+        expected: {},
+      });
+    const branch =
+      "if (internalBinding('config').hasIntl) {\n  w = function w(s) { let n = 0; n += helper(s); return n; };\n} else {\n  const local = 2;\n  w = () => local;\n}";
+    const kept = await set(
+      `'use strict';\nlet w;\nfunction helper(s) { return s.length; }\nfunction unused() {}\n${branch}\nmodule.exports = { w };\n`,
+    );
+    const text = kept.modules.find((m: { id: string }) => m.id === 'sel')?.text as string;
+    expect(statements(text)).toEqual([
+      "'use strict';",
+      'let w;',
+      'function helper(s) { return s.length; }',
+      branch,
+      'module.exports = { w };',
+    ]);
+    // A branch-local assignment of another name does not take the statement.
+    const untouched = await set(
+      "'use strict';\nlet w = 1;\nlet other;\nif (true) { other = 2; }\nmodule.exports = { w };\n",
+    );
+    expect(untouched.modules.find((m: { id: string }) => m.id === 'sel')?.text).not.toContain(
+      'other = 2',
+    );
+    await expect(
+      set("'use strict';\nlet w;\ntry { w = 1; } catch {}\nmodule.exports = { w };\n"),
+    ).rejects.toThrow('probe: sel completes w by an unrecognised statement: try { w = 1; }');
+  });
 });

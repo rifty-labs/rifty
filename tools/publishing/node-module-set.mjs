@@ -144,6 +144,24 @@ function requiresOf(text) {
   });
   return out;
 }
+/** Module-scope names a statement assigns (`x = …`, `x += …`): assignment roots it does not declare. */
+// A function or class expression's own name binds only inside it (`x = function x() {}` assigns
+// the module's `x`), so `freeNames`' declarations are not used here.
+function assignsFree(st) {
+  const declared = new Set();
+  const assigned = new Set();
+  const addPattern = (p) => walk.full(p, (n) => n.type === 'Identifier' && declared.add(n.name));
+  walk.full(st, (n) => {
+    if (n.type === 'VariableDeclarator') addPattern(n.id);
+    if (/Function/.test(n.type)) for (const p of n.params) addPattern(p);
+    if ((n.type === 'FunctionDeclaration' || n.type === 'ClassDeclaration') && n.id)
+      declared.add(n.id.name);
+    if (n.type === 'CatchClause' && n.param) addPattern(n.param);
+    if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier')
+      assigned.add(n.left.name);
+  });
+  return [...assigned].filter((n) => !declared.has(n));
+}
 /** `codes: { ERR_X }` / `codes.ERR_X` reads of internal/errors. */
 const codesOf = (text) => new Set(text.match(/\bERR_[A-Z0-9_]+\b/g) ?? []);
 function declaredOf(text) {
@@ -240,6 +258,18 @@ export async function buildModuleSet({
         // dropped, the selection would differ from Node's module without a word.
         for (const o of others) {
           if (o.taken) continue;
+          if (o.st.type !== 'ExpressionStatement') {
+            // A compound statement assigning a taken binding (inspect.js `if (hasIntl) { x = … }`):
+            // an `if` is kept whole and unedited; any other form refuses.
+            if (!assignsFree(o.st).some((n) => entry.names.includes(n))) continue;
+            if (o.st.type !== 'IfStatement')
+              throw new Error(
+                `${label}: ${id} completes ${entry.names.join(', ')} by an unrecognised statement: ${text.slice(o.st.start, o.st.end).slice(0, 80)}`,
+              );
+            o.taken = true;
+            pull(o.st);
+            continue;
+          }
           const e = o.st.expression;
           const assigned = e?.type === 'AssignmentExpression' ? rootName(e.left) : undefined;
           const called = e?.type === 'CallExpression' ? e.arguments[0]?.name : undefined;
