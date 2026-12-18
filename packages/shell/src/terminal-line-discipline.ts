@@ -34,17 +34,33 @@ const ERASE = 0x7f;
 /** n_tty's read buffer: a canonical line overflows past it (last byte replaced). */
 const N_TTY_BUF_SIZE = 4096;
 /**
- * Unread input acked before the writer waits, in slots: a byte, or a cooked
- * EOF record (n_tty stores `^D` too). Holding input until read waits on the
- * read-demand stdin PR; the child's pipe and one chunk in flight add to it.
+ * Input held for the program, in slots (a byte, or the EOF mark a `^D` leaves),
+ * released or still on the canonical line: past this a write is not acked until
+ * reads bring it back. Holding input until read waits on the read-demand stdin
+ * PR; the pump's one chunk ({@link READ_SIZE}) and the child's pipe add to it.
  */
 const INPUT_BOUND = 65_536;
+/** libuv's read size: one non-canonical read returns at most this many bytes. */
+const READ_SIZE = 65_536;
 
 const UNSUPPORTED: Readonly<Record<number, string>> = {
   [QUIT]: '^\\ (SIGQUIT)',
   [SUSP]: '^Z (job control)',
   [STOP]: '^S (output flow control)',
 };
+
+const NUL_BYTE = new Uint8Array(1);
+
+function concat(parts: readonly Uint8Array[]): Uint8Array {
+  if (parts.length === 1) return parts[0] as Uint8Array;
+  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return bytes;
+}
 
 /** The kernel's ctype: only 0-31 and DEL are control (0x80-0x9f are not). */
 function iscntrl(byte: number): boolean {
@@ -67,12 +83,17 @@ function isWordByte(byte: number): boolean {
   );
 }
 
+/** Released input; `eof`: a `^D` ended it (n_tty's EOF mark, one slot). */
+interface Released {
+  readonly bytes: Uint8Array;
+  readonly eof: boolean;
+}
+
 export class TerminalLineDiscipline implements StdinReader {
   readonly #hooks: TerminalLineDisciplineHooks;
   #raw = false;
-  /** Bytes ready for readers; `null` is a cooked EOF (one empty read). */
-  readonly #ready: Array<Uint8Array | null> = [];
-  /** {@link INPUT_BOUND} slots in `#ready`. */
+  readonly #ready: Released[] = [];
+  /** Slots in `#ready`. */
   #readySlots = 0;
   readonly #readers: Array<(chunk: Uint8Array | null) => void> = [];
   readonly #waitingAcks: Array<(error?: Error) => void> = [];
@@ -99,12 +120,24 @@ export class TerminalLineDiscipline implements StdinReader {
     return this.#raw;
   }
 
-  /** `tty.ReadStream#setRawMode`: leaving canonical mode releases the pending line. */
+  /** Slots held for the program: released and unread, plus the canonical line. */
+  get unread(): number {
+    return this.#readySlots + this.#line.length;
+  }
+
+  /**
+   * `tty.ReadStream#setRawMode`. Leaving canonical mode releases the pending
+   * line, and an unread EOF mark reads as its NUL byte (n_tty `__DISABLED_CHAR`).
+   */
   setRaw(raw: boolean): void {
     if (raw === this.#raw) return;
     this.#raw = raw;
     this.#lnext = false; // n_tty_set_termios on an ICANON change
-    if (raw && this.#line.length > 0) this.#release(this.#takeLine());
+    if (!raw) return;
+    this.#ready.forEach((entry, at) => {
+      if (entry.eof) this.#ready[at] = { bytes: concat([entry.bytes, NUL_BYTE]), eof: false };
+    });
+    if (this.#line.length > 0) this.#release(this.#takeLine(), false);
   }
 
   /** Terminal output passed through, for the echo column (OPOST/ONLCR). */
@@ -117,13 +150,14 @@ export class TerminalLineDiscipline implements StdinReader {
   /**
    * Keys from the terminal, acked once accepted, not once read: a pty master
    * write returns before the reader reads (ADR-0619 evidence write-ack.txt).
-   * Past {@link INPUT_BOUND} unread the writer waits, as on a full pty; acks
-   * stay in write order. `false` once input is closed.
+   * While {@link unread} is past {@link INPUT_BOUND} the writer waits, as on a
+   * full pty; acks stay in write order. `false` once input is closed.
    */
   write(data: Uint8Array, ack: (error?: Error) => void): boolean {
     if (this.#ended || this.#aborted) return false;
-    if (this.#raw) this.#release(new Uint8Array(data));
-    else {
+    if (this.#raw) {
+      if (data.length > 0) this.#release(new Uint8Array(data), false);
+    } else {
       for (const byte of data) {
         // n_tty overflow: a full canonical line keeps taking bytes over its last one.
         if (this.#line.length >= N_TTY_BUF_SIZE) this.#line.pop();
@@ -131,26 +165,24 @@ export class TerminalLineDiscipline implements StdinReader {
       }
       this.#flushEcho();
     }
-    if (this.#readySlots > INPUT_BOUND || this.#waitingAcks.length > 0) {
-      this.#waitingAcks.push(ack);
-    } else ack();
+    this.#waitingAcks.push(ack);
+    this.#settle();
     return true;
   }
 
   /**
-   * Explicit input end, accepted at once: the pending line is released as a
-   * `^D` would, then readers drain and see EOF forever.
+   * Explicit input end, through the same account: the pending line is released
+   * as a `^D` would, then readers drain and see EOF forever.
    */
   end(ack: (error?: Error) => void): void {
     if (this.#aborted) {
       ack(this.#aborted);
       return;
     }
-    if (!this.#ended && this.#line.length > 0) this.#release(this.#takeLine());
+    if (!this.#ended && this.#line.length > 0) this.#release(this.#takeLine(), false);
     this.#ended = true;
-    // FIFO with the data acks a full buffer still holds.
-    if (this.#waitingAcks.length > 0) this.#waitingAcks.push(ack);
-    else ack();
+    this.#waitingAcks.push(ack);
+    this.#settle();
     this.#serve();
   }
 
@@ -162,6 +194,13 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#readySlots = 0;
     for (const ack of this.#waitingAcks.splice(0)) ack(error);
     for (const reader of this.#readers.splice(0)) reader(null);
+  }
+
+  /** Acks in write order while the account is within the bound (a re-entrant write queues behind). */
+  #settle(): void {
+    while (this.#waitingAcks.length > 0 && this.unread <= INPUT_BOUND) {
+      this.#waitingAcks.shift()?.();
+    }
   }
 
   /** An aborted `signal` withdraws the read: no input goes to a reader that left. */
@@ -193,40 +232,38 @@ export class TerminalLineDiscipline implements StdinReader {
     }
   }
 
-  /** Non-canonical reads take every byte; canonical reads take one line. */
+  /**
+   * A canonical read takes one line (an empty `^D` line reads as EOF); a
+   * non-canonical read takes what is ready, up to {@link READ_SIZE} bytes.
+   */
   #take(): Uint8Array | null {
-    const first = this.#ready.shift() ?? null;
-    if (first === null) {
-      this.#taken(1);
-      return null;
+    if (!this.#raw) {
+      const { bytes, eof } = this.#ready.shift() as Released;
+      this.#taken(bytes.length + (eof ? 1 : 0));
+      return eof && bytes.length === 0 ? null : bytes;
     }
-    let chunk = first;
-    if (this.#raw) {
-      const parts = [first];
-      while (this.#ready.length > 0 && this.#ready[0] !== null) {
-        parts.push(this.#ready.shift() as Uint8Array);
-      }
-      if (parts.length > 1) {
-        chunk = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-        let offset = 0;
-        for (const part of parts) {
-          chunk.set(part, offset);
-          offset += part.length;
-        }
-      }
+    const parts: Uint8Array[] = [];
+    let length = 0;
+    while (this.#ready.length > 0 && length < READ_SIZE) {
+      const { bytes } = this.#ready.shift() as Released;
+      const room = READ_SIZE - length;
+      if (bytes.length > room) this.#ready.unshift({ bytes: bytes.subarray(room), eof: false });
+      const part = bytes.subarray(0, room);
+      parts.push(part);
+      length += part.length;
     }
-    this.#taken(chunk.length);
-    return chunk;
+    this.#taken(length);
+    return concat(parts);
   }
 
   #taken(slots: number): void {
     this.#readySlots -= slots;
-    if (this.#readySlots <= INPUT_BOUND) for (const ack of this.#waitingAcks.splice(0)) ack();
+    this.#settle();
   }
 
-  #release(chunk: Uint8Array | null): void {
-    this.#ready.push(chunk);
-    this.#readySlots += chunk ? chunk.length : 1;
+  #release(bytes: Uint8Array, eof: boolean): void {
+    this.#ready.push({ bytes, eof });
+    this.#readySlots += bytes.length + (eof ? 1 : 0);
     this.#serve();
   }
 
@@ -281,11 +318,11 @@ export class TerminalLineDiscipline implements StdinReader {
       case NL:
         this.#echoRaw(NL);
         this.#line.push(NL);
-        this.#release(this.#takeLine());
+        this.#release(this.#takeLine(), false);
         return;
       case EOF:
-        // The EOF byte takes a slot (overflow counts it) and is never read.
-        this.#release(this.#line.length > 0 ? this.#takeLine() : null);
+        // n_tty stores an EOF mark after the line (one slot); a canonical read skips it.
+        this.#release(this.#takeLine(), true);
         return;
     }
     this.#store(mapped);
@@ -307,7 +344,7 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#lnext = false;
     this.#ready.length = 0;
     this.#readySlots = 0;
-    for (const ack of this.#waitingAcks.splice(0)) ack();
+    this.#settle();
     this.#echoChar(INTR);
     this.#flushEcho();
   }

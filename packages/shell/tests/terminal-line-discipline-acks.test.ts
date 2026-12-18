@@ -1,13 +1,15 @@
 /**
- * The discipline's input bound and ack order (ADR-0619): 65 536 unread slots
- * (a byte, or a cooked EOF record) are acked on receive; past that the writer
- * waits. Acks leave in frame order; INTR acts on receive whatever is held.
+ * The discipline's input bound and ack order (ADR-0619): one account, `unread`,
+ * holds every slot the program has not read (released input, the EOF mark a `^D`
+ * leaves, the canonical line still being typed). A write is acked while the
+ * account is within 65 536; acks leave in frame order; INTR acts on receive.
  */
 import { describe, expect, it } from 'vitest';
 import { TerminalLineDiscipline } from '../src/terminal-line-discipline.ts';
 
 const BOUND = 65_536;
 const encode = (text: string) => new TextEncoder().encode(text);
+const LINE = encode(`${'x'.repeat(4095)}\n`); // 4096 slots
 
 function discipline() {
   let interrupts = 0;
@@ -22,17 +24,37 @@ function discipline() {
 }
 
 describe('TerminalLineDiscipline input bound', () => {
-  it('acks 65 536 unread slots on receive and holds the 65 537th, a ^D EOF record', async () => {
+  it('acks 65 536 slots and holds the 65 537th: a byte on the line being typed', async () => {
     const { tty } = discipline();
     const acked: number[] = [];
-    // 16 full canonical lines: 4095 bytes and NL, 4096 slots each.
-    const line = encode(`${'x'.repeat(4095)}\n`);
-    for (let i = 0; i < 16; i++) tty.write(line, () => acked.push(i));
-    expect(acked).toHaveLength(16);
-    tty.write(encode('\x04'), () => acked.push(16));
-    expect(acked).toHaveLength(16);
+    for (let i = 0; i < 16; i++) tty.write(LINE, () => acked.push(i));
+    expect([acked.length, tty.unread]).toEqual([16, BOUND]);
+    tty.write(encode('z'), () => acked.push(16));
+    expect([acked.length, tty.unread]).toEqual([16, BOUND + 1]);
     expect((await tty.read())?.length).toBe(4096);
     expect(acked).toHaveLength(17);
+  });
+
+  it('counts the EOF mark a ^D leaves: `ab^D` is 3 slots, an empty ^D 1', () => {
+    const { tty } = discipline();
+    const acked: number[] = [];
+    for (let i = 0; i < 15; i++) tty.write(LINE, () => acked.push(i));
+    tty.write(encode(`${'y'.repeat(4092)}\x04`), () => acked.push(15)); // 4093 slots
+    tty.write(encode('ab\x04'), () => acked.push(16));
+    expect([acked.length, tty.unread]).toEqual([17, BOUND]);
+    tty.write(encode('\x04'), () => acked.push(17));
+    expect([acked.length, tty.unread]).toEqual([17, BOUND + 1]);
+  });
+
+  it('the input end goes through the same account, in frame order', async () => {
+    const { tty } = discipline();
+    const acked: string[] = [];
+    for (let i = 0; i < 16; i++) tty.write(LINE, () => acked.push(`line${i}`));
+    tty.write(encode('z'), () => acked.push('z'));
+    tty.end(() => acked.push('end'));
+    expect(acked).toHaveLength(16);
+    expect((await tty.read())?.length).toBe(4096);
+    expect(acked.slice(16)).toEqual(['z', 'end']);
   });
 });
 
@@ -50,63 +72,73 @@ function prng(seed: number): () => number {
 
 type Reader = 'reads' | 'stalls' | 'never';
 
+/** A frame: printable runs (lines unfinished as often as not) mixed with the keys that move the account. */
+function frame(next: () => number): Uint8Array {
+  const bytes: number[] = [];
+  for (let parts = 1 + Math.floor(next() * 4); parts > 0; parts--) {
+    const roll = next();
+    if (roll < 0.55) for (let n = Math.floor(next() * 4096); n > 0; n--) bytes.push(0x61);
+    else if (roll < 0.7) bytes.push(next() < 0.5 ? 0x0a : 0x0d);
+    else if (roll < 0.8)
+      bytes.push(0x04); // ^D: EOF mark, with or without a line
+    else if (roll < 0.87)
+      bytes.push(0x7f); // ERASE
+    else if (roll < 0.92)
+      bytes.push(0x15); // KILL
+    else bytes.push(0x16, 0x61); // ^V a
+  }
+  return Uint8Array.from(bytes);
+}
+
+/** A read that takes what is ready now, or nothing (withdrawn). */
+function readNow(tty: TerminalLineDiscipline): Promise<Uint8Array | null> {
+  const withdraw = new AbortController();
+  const reading = tty.read(withdraw.signal);
+  withdraw.abort();
+  return reading;
+}
+
 /**
- * Frames: whole cooked lines (slots = bytes), `^D` on an empty line (1 slot),
- * INTR (flushes every slot), then the input end. The writer may send the next
- * frame before the previous ack, as several page writers can.
+ * The writer may send the next frame before the previous ack, as several page
+ * writers can. After each step: acks are in frame order, and a write is
+ * pending exactly when the discipline's own account is past the bound.
  */
 async function run(seed: number, reader: Reader): Promise<void> {
   const next = prng(seed);
   const { tty, interrupts } = discipline();
   const acks: number[] = [];
   let sent = 0;
-  let ackedSlots = 0;
-  let consumed = 0;
-  let accepted = 0;
-  const slotsOf: number[] = [];
   const check = (): void => {
-    // Acks leave in frame order.
     expect(acks).toEqual(Array.from({ length: acks.length }, (_, i) => i));
-    // Acked on receive and still unread: never past the bound.
-    expect(ackedSlots - consumed).toBeLessThanOrEqual(BOUND);
+    expect(sent - acks.length > 0).toBe(tty.unread > BOUND);
   };
-  const send = (bytes: Uint8Array, slots: number): void => {
-    const frame = sent++;
-    slotsOf[frame] = slots;
-    accepted += slots;
-    tty.write(bytes, () => {
-      acks.push(frame);
-      ackedSlots += slotsOf[frame] as number;
-    });
-  };
-  const readOne = async (): Promise<void> => {
-    const chunk = await tty.read();
-    consumed += chunk === null ? 1 : chunk.length;
+  const send = (bytes: Uint8Array): void => {
+    const id = sent++;
+    tty.write(bytes, () => acks.push(id));
   };
   for (let step = 0; step < 300; step++) {
     const roll = next();
     if (roll < 0.04) {
       const before = interrupts();
-      send(encode('\x03'), 0);
-      // INTR acts on receive, whatever the buffer holds; its flush consumes every slot.
-      expect(interrupts()).toBe(before + 1);
-      consumed = accepted;
-    } else if (roll < 0.12) send(encode('\x04'), 1);
-    else {
-      const length = Math.floor(next() * 4096);
-      send(encode(`${'y'.repeat(length)}\n`), length + 1);
-    }
+      if (tty.raw) tty.setRaw(false);
+      send(encode('\x03'));
+      // INTR acts on receive, whatever is held; its flush empties the account.
+      expect([interrupts(), tty.unread]).toEqual([before + 1, 0]);
+    } else if (roll < 0.1) tty.setRaw(!tty.raw);
+    else send(frame(next));
     if (reader === 'reads' || (reader === 'stalls' && next() < 0.2)) {
-      for (let n = Math.floor(next() * 4); n > 0 && accepted - consumed > 0; n--) await readOne();
+      for (let n = Math.floor(next() * 4); n > 0; n--) await readNow(tty);
     }
     check();
   }
   const end = sent++;
   tty.end(() => acks.push(end));
   check();
-  // A reader draining everything releases every held ack, the end's last.
-  while (accepted - consumed > 0) await readOne();
-  check();
+  // Draining everything releases every held ack, the end's last.
+  while (tty.unread > 0) {
+    await tty.read();
+    check();
+  }
   expect(acks).toHaveLength(sent);
 }
 

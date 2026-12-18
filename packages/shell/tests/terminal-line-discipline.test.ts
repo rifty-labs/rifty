@@ -131,6 +131,24 @@ describe('TerminalLineDiscipline raw', () => {
     expect(await t.reads(1)).toEqual(['640a']);
   });
 
+  // Node: raw read after unread cooked keys (n_tty EOF mark = NUL; review/codex-r3/more.txt).
+  // The e2e differential cannot reach it while the pump reads
+  // ahead (backlog terminal/stdin-read-demand).
+  it('an unread EOF mark reads as NUL once raw mode starts', async () => {
+    for (const [keys, bytes] of [
+      [['x', '\x04'], '7800'],
+      [['\x04'], '00'],
+      [['x', '\r', 'y', '\x04'], '780a7900'],
+      [['\x16', '\x04'], '04'],
+      [['a', 'b', '\r'], '61620a'],
+    ] as const) {
+      const t = tty();
+      t.type(...keys);
+      t.discipline.setRaw(true);
+      expect(await t.reads(1)).toEqual([bytes]);
+    }
+  });
+
   it('holds the writer past 64 KiB of unread cooked lines, acks in write order', async () => {
     const t = tty();
     const acked: string[] = [];
@@ -144,14 +162,15 @@ describe('TerminalLineDiscipline raw', () => {
     expect(acked).toEqual([...Array.from({ length: 17 }, (_, i) => `l${i}`), 'a']);
   });
 
-  it('holds the writer past 64 KiB of unread raw input, never cooked ISIG', async () => {
+  it('holds the writer past 65 536 unread raw bytes; a read takes at most 65 536 (libuv)', async () => {
     const t = tty();
     t.discipline.setRaw(true);
     let acked = 0;
-    t.discipline.write(new Uint8Array(70_000), () => acked++);
+    t.discipline.write(new Uint8Array(70_000).fill(0x03), () => acked++);
     expect(acked).toBe(0);
-    expect((await t.discipline.read())?.length).toBe(70_000);
+    expect((await t.discipline.read())?.length).toBe(65_536);
     expect(acked).toBe(1);
+    expect((await t.discipline.read())?.length).toBe(4_464);
   });
 });
 

@@ -19,7 +19,8 @@ Observable (Node 24.16.0 under a PTY):
 - `node build.js; node ask.js`, `yes⏎` typed while `build.js` does not read: Node gives `ask.js` `"yes\n"`; rifty loses it in `build.js`'s pipe
   (`rifty-npm-pnpm-research/terminal-tty/review/claude-r2/typeahead-node.txt`);
 - raw keys typed while paused: Node reads `616263` in one chunk; rifty, one per key (`claude-r2/rawpause-node.txt`);
-- two `fs.readSync(0)` around a cooked `^D`: Node `0` then `7a0a`; rifty EOF forever (`codex-r2/results`).
+- two `fs.readSync(0)` around a cooked `^D`: Node `0` then `7a0a`; rifty EOF forever (`codex-r2/results`);
+- `x^D` typed, then `setRawMode(true)` before a read: Node reads `7800` (n_tty EOF mark); rifty `78` — the pump took the cooked record first (`codex-r3/more.txt`). The discipline already gives `7800` (shell unit row); acceptance: the tty-keys mode generator leaves an EOF mark before its raw switch (`r3/mode-eof-before-raw-generator.txt`: 5/6 red today).
 
 ## Next
 

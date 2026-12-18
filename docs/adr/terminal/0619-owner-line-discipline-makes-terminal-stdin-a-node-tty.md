@@ -44,11 +44,11 @@ no `setRawMode`.
 - Busy page input sends `\x03` as a byte; `ProjectTerminal.stop()` stays the
   out-of-band kill.
 - `pty:stdin` data and EOF ack on discipline acceptance (a PTY master write
-  returns before the program reads: 0.1 ms vs read 1.25 s later). Past 65 536
-  unread slots in the discipline (a byte, or a cooked EOF record) the writer
-  waits; acks, the input end's included, leave in frame order (property test,
-  fixed seeds). The whole hold is that, plus the child's pipe (65 536) and one
-  chunk in flight: input moves to the child before it reads, as on main, until
+  returns before the program reads: 0.1 ms vs read 1.25 s later). One account:
+  past 65 536 slots held unread (released bytes, the pending line, a cooked
+  EOF mark, the input end) the writer waits; acks leave in frame order
+  (property test: acked − read ≤ 65 536, fixed seeds). Also in flight: one
+  read ≤ 65 536 (libuv's read size) and the child's pipe (65 536): input moves to the child before it reads, as on main, until
   the read-demand stdin PR. INTR acts on receipt; its flush releases held
   acks. A full 4096-byte cooked line replaces its last byte with each further
   one (n_tty overflow).
