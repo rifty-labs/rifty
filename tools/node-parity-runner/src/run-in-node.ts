@@ -31,12 +31,14 @@ const DEFAULT_CASE_TIMEOUT_MS = 30_000;
 const KILL_CLOSE_GRACE_MS = 1_000;
 
 /**
- * Oracle child env: the caller's minus `FORCE_COLOR`. Test runners set it
- * (Playwright workers: `1`), which makes Node colour console output on a pipe
- * — `node main.js > out` never does.
+ * Oracle child env: the caller's minus `FORCE_COLOR` and `TERM`. Test runners set
+ * `FORCE_COLOR` (Playwright workers: `1`), which makes Node colour console output
+ * on a pipe — `node main.js > out` never does. `TERM=dumb` (agent and editor
+ * shells) turns Node's terminal-mode readline into its dumb-terminal one; the
+ * rifty side's env has no `TERM`.
  */
 function oracleEnv(): NodeJS.ProcessEnv {
-  const { FORCE_COLOR: _forced, ...env } = HOST_PROCESS.env;
+  const { FORCE_COLOR: _forced, TERM: _term, ...env } = HOST_PROCESS.env;
   return env;
 }
 

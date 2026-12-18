@@ -65,7 +65,7 @@ import {
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
-import { type NodeStdin, makeStdinReader } from './process-stdin-reader.ts';
+import { type NodeStdin, makeStdinReader, syncStdinRawMode } from './process-stdin-reader.ts';
 import {
   type NodeStdioWriter,
   applyTtyShape,
@@ -769,6 +769,7 @@ export class NodeProcess extends EventEmitter {
     const snapshot = snapshotNodeEntryTerminalBootstrap(terminal, 'process terminal bootstrap');
     const size = this.#latestTtyControlSize ?? { cols: snapshot.cols, rows: snapshot.rows };
     this.stdin.isTTY = snapshot.stdinIsTTY;
+    syncStdinRawMode(this.stdin);
     if (snapshot.stdoutIsFile && !this.#stdoutIsFile) installLazyFileStdout(this);
     this.#stdoutIsFile = snapshot.stdoutIsFile === true;
     if (!this.#stdoutIsFile) applyTtyShape(this.stdout, snapshot.stdoutIsTTY, size);
