@@ -10,18 +10,26 @@ export const TTY_STEP = '__RIFTY_TTY_STEP__';
 /**
  * Prints its terminal shape, then by mode: `exit`/`kill` raw, one key, then exit or ask
  * for SIGKILL; `cooked` setRawMode(false) without having set raw (libuv: a no-op), one
- * chunk; `resize` its size after the next resize.
+ * chunk; `toggle` raw then cooked (libuv: back to the mode before raw), one chunk; `late`
+ * leaves the mode alone and exits once its parent went raw; `resize` its size after the
+ * next resize.
  *
- * `!!s.isTTY`: a non-TTY stdin has no `isTTY` in Node 24.16.0 (undefined; rifty: own false,
- * `backlog/runtime-js/stdin-istty-false-not-undefined`). Tighten to `s.isTTY` when it closes.
+ * `!!x.isTTY`: a non-TTY stdio stream has no `isTTY` in Node 24.16.0 (undefined; rifty: own
+ * false, `backlog/runtime-js/stdin-istty-false-not-undefined`). Tighten to `x.isTTY` when it
+ * closes; `tty.isatty` reads every fd as is.
  */
 const CHILD = `const tty = require('node:tty');
 const mode = process.argv[2];
 const s = process.stdin;
-console.log('C ' + JSON.stringify([!!s.isTTY, process.stdout.isTTY, process.stderr.isTTY,
+console.log('C ' + JSON.stringify([!!s.isTTY, !!process.stdout.isTTY, !!process.stderr.isTTY,
   process.stdout.columns, process.stdout.rows, s instanceof tty.ReadStream,
   typeof s.setRawMode, [0, 1, 2].map((fd) => tty.isatty(fd))]));
-if (mode === 'resize') {
+if (mode === 'late') {
+  require('node:fs').writeFileSync('late.ready', '');
+  const wait = setInterval(() => {
+    if (require('node:fs').existsSync('late.go')) clearInterval(wait);
+  }, 10);
+} else if (mode === 'resize') {
   const hold = setInterval(() => {}, 1000);
   process.stdout.once('resize', () => {
     console.log('C resize ' + process.stdout.columns + 'x' + process.stdout.rows);
@@ -30,6 +38,7 @@ if (mode === 'resize') {
   process.stdout.write('${TTY_STEP}\\n');
 } else if (mode !== 'shape') {
   s.setRawMode(mode !== 'cooked');
+  if (mode === 'toggle') s.setRawMode(false);
   s.once('data', (c) => {
     process.stdout.write('C key ' + c.toString('hex') + '\\n');
     if (mode === 'kill') process.send('raw');
@@ -41,23 +50,39 @@ if (mode === 'resize') {
 
 /**
  * `node parent.cjs <via> <mode>`: child.cjs on the inherited terminal (`sh`: through
- * sh -c; `pipe-in`: fd 0 piped; `ipc`: forked, SIGKILL on its message; `raw-parent`: this
- * process raw first). After an `exit`/`kill` child it reads one chunk itself.
+ * sh -c; `sh-pipe`: sh -c with the child's stdout into `cat`; `sh-out-pipe`/`sh-err-pipe`:
+ * sh's fd 1/2 piped; `pipe-in`: fd 0 piped; `ipc`: forked, SIGKILL on its message;
+ * `raw-parent`: this process raw first). A `late` child: this process goes raw once the
+ * child is up. After an `exit`/`kill`/`late` child it reads one chunk itself.
  */
-const PARENT = `const { fork, spawn } = require('node:child_process');
+const PARENT = `const fs = require('node:fs');
+const { fork, spawn } = require('node:child_process');
 const [via, mode] = process.argv.slice(2);
 if (via === 'raw-parent') process.stdin.setRawMode(true);
-const stdio = via === 'pipe-in' ? ['pipe', 'inherit', 'inherit'] : 'inherit';
-const child = via === 'sh'
-  ? spawn('sh', ['-c', 'node child.cjs ' + mode], { stdio })
+fs.rmSync('late.ready', { force: true });
+fs.rmSync('late.go', { force: true });
+const stdio = via === 'pipe-in' ? ['pipe', 'inherit', 'inherit']
+  : via === 'sh-out-pipe' ? ['inherit', 'pipe', 'inherit']
+  : via === 'sh-err-pipe' ? ['inherit', 'inherit', 'pipe'] : 'inherit';
+const child = via.startsWith('sh')
+  ? spawn('sh', ['-c', 'node child.cjs ' + mode + (via === 'sh-pipe' ? ' | cat' : '')], { stdio })
   : via === 'ipc' ? fork('child.cjs', [mode])
   : spawn('node', ['child.cjs', mode], { stdio });
 if (via === 'pipe-in') child.stdin.end();
+if (via === 'sh-out-pipe') child.stdout.pipe(process.stdout);
 if (via === 'ipc') child.on('message', () => child.kill('SIGKILL'));
+if (mode === 'late') {
+  const wait = setInterval(() => {
+    if (!fs.existsSync('late.ready')) return;
+    clearInterval(wait);
+    process.stdin.setRawMode(true);
+    fs.writeFileSync('late.go', '');
+  }, 10);
+}
 child.on('exit', (code, signal) => {
   console.log('P exit ' + code + ' ' + signal + ' isRaw=' + process.stdin.isRaw);
   if (via === 'raw-parent') return void process.stdin.pause();
-  if (mode !== 'exit' && mode !== 'kill') return;
+  if (mode !== 'exit' && mode !== 'kill' && mode !== 'late') return;
   process.stdin.once('data', (d) => {
     console.log('P got ' + d.toString('hex'));
     process.stdin.pause();
@@ -99,6 +124,18 @@ export const TTY_INHERIT_ROWS: readonly TtyInheritRow[] = [
   { argv: 'pipe-in shape', steps: [] },
   // Under a raw parent, a child's setRawMode(false) is a no-op: its key arrives raw.
   { argv: 'raw-parent cooked', steps: keys('k\r') },
+  // Raw then cooked under a raw parent: back to the mode before its raw, raw (libuv).
+  { argv: 'raw-parent toggle', steps: keys('k\r') },
+  // The parent goes raw while its child runs; the child's exit restores the mode from its
+  // start, cooked (Node's ResetStdio), though the child never changed it: the parent's key
+  // is echoed and cooked. Through sh -c, and through a child's TTY fd 1/2 only.
+  { argv: 'direct late', steps: keys('ab\r') },
+  { argv: 'sh late', steps: keys('ab\r') },
+  { argv: 'pipe-in late', steps: keys('ab\r') },
+  // Through sh, fd 2 is the terminal whatever fd 1 is, and fd 1 whatever fd 2 is.
+  { argv: 'sh-pipe shape', steps: [] },
+  { argv: 'sh-out-pipe shape', steps: [] },
+  { argv: 'sh-err-pipe shape', steps: [] },
   // A resize reaches the inheriting child (one axis: one SIGWINCH).
   { argv: 'direct resize', steps: [{ after: TTY_STEP, resize: [100, 24] }] },
 ];

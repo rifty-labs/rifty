@@ -27,7 +27,7 @@ function foregroundHarness(
   const stdoutListeners: Array<(chunk: unknown) => void> = [];
   const stderrListeners: Array<(chunk: unknown) => void> = [];
   const stdinListeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  const ttyModeListeners: Array<(raw: boolean | null, pid?: number) => void> = [];
+  const ttyModeListeners: Array<(raw: boolean | 'start' | 'reset', pid?: number) => void> = [];
   const writes: Uint8Array[] = [];
   let ended = 0;
   const emitExit = (code: number | null, signal: string | null = null): void => {
@@ -102,7 +102,7 @@ function foregroundHarness(
       listeners.set(event, current);
     },
     resize,
-    onTtyMode(listener: (raw: boolean | null, pid?: number) => void) {
+    onTtyMode(listener: (raw: boolean | 'start' | 'reset', pid?: number) => void) {
       ttyModeListeners.push(listener);
     },
     completeWrite(error?: Error) {
@@ -124,7 +124,7 @@ function foregroundHarness(
     emitStderr(chunk: unknown) {
       for (const listener of stderrListeners) listener(chunk);
     },
-    emitTtyMode(raw: boolean | null, pid?: number) {
+    emitTtyMode(raw: boolean | 'start' | 'reset', pid?: number) {
       for (const listener of ttyModeListeners) listener(raw, pid);
     },
     emitPeerError(error: Error) {
@@ -622,35 +622,70 @@ describe('foreground child terminal mode (ADR-0619)', () => {
     expect(tty.raw).toBe(true);
   });
 
-  it("restores a descendant's mode from before its first change at its reset", async () => {
+  // A descendant's frames arrive relayed with its pid. Node 24.16.0 under a PTY
+  // (rifty-npm-pnpm-research/terminal-tty/inherit): its exit restores the mode from its start,
+  // changed or not (`node-child-reset-start.txt`); its setRawMode(false) the mode from before its
+  // raw (`node-child-raw-false-orig.txt`, `node-root-false-after-kill.txt`).
+  it("restores a descendant's mode from its start at its reset, changed or not", async () => {
     const h = foregroundHarness();
     const { tty } = terminal();
     const run = runForegroundChild(h.handle, ctxFor(tty));
-    h.emitTtyMode(true, 7);
-    h.emitTtyMode(false, 7);
-    h.emitTtyMode(true, 7);
-    expect(tty.raw).toBe(true);
-    h.emitTtyMode(null, 7);
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true);
+    h.emitTtyMode('reset', 7);
     expect(tty.raw).toBe(false);
-    // A second reset (or one for a pid that never changed the mode) changes nothing.
-    tty.setRaw(true);
-    h.emitTtyMode(null, 7);
-    h.emitTtyMode(null, 8);
+    h.emitTtyMode('start', 9);
+    h.emitTtyMode(true, 9);
+    h.emitTtyMode('reset', 9);
+    expect(tty.raw).toBe(false);
+    // Reset once: a second (or one for a pid that never started) changes nothing.
+    h.emitTtyMode('reset', 9);
+    h.emitTtyMode('reset', 8);
+    expect(tty.raw).toBe(false);
+    h.emitExit(0);
+    await run;
+    expect(tty.raw).toBe(false);
+  });
+
+  it("restores a descendant's start mode, raw, when its parent was raw at its start", async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true, 7);
+    h.emitTtyMode('reset', 7);
     expect(tty.raw).toBe(true);
     h.emitExit(0);
     await run;
     expect(tty.raw).toBe(false);
   });
 
-  it('keeps each descendant its own saved mode, as Node keeps one per process', async () => {
+  it("restores the mode from before a process's raw at its setRawMode(false)", async () => {
     const h = foregroundHarness();
     const { tty } = terminal();
     const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    h.emitTtyMode('start', 7);
     h.emitTtyMode(true, 7);
-    h.emitTtyMode(false, 9);
-    h.emitTtyMode(null, 7);
+    h.emitTtyMode(false, 7);
+    expect(tty.raw).toBe(true);
+    h.emitTtyMode(false);
     expect(tty.raw).toBe(false);
-    h.emitTtyMode(null, 9);
+    h.emitExit(0);
+    await run;
+  });
+
+  it('keeps each process its own saved modes, as Node keeps them per process', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode('start', 7);
+    h.emitTtyMode(true, 7);
+    h.emitTtyMode('start', 9);
+    h.emitTtyMode('reset', 7);
+    expect(tty.raw).toBe(false);
+    h.emitTtyMode('reset', 9);
     expect(tty.raw).toBe(true);
     h.emitExit(0);
     await run;
@@ -662,9 +697,14 @@ describe('foreground child terminal mode (ADR-0619)', () => {
     const { tty } = terminal();
     const run = runForegroundChild(h.handle, ctxFor(tty));
     // A SIGKILLed grandchild: its parent relays no reset.
+    h.emitTtyMode('start', 7);
     h.emitTtyMode(true, 7);
     tty.write(encoder.encode('x'), () => {});
     await vi.waitFor(() => expect(h.writes.map((chunk) => [...chunk])).toEqual([[120]]));
+    expect(tty.raw).toBe(true);
+    // The root's own raw then cooked: back to the raw it found (node-root-false-after-kill.txt).
+    h.emitTtyMode(true);
+    h.emitTtyMode(false);
     expect(tty.raw).toBe(true);
     h.emitExit(0);
     await run;
@@ -675,15 +715,17 @@ describe('foreground child terminal mode (ADR-0619)', () => {
     const h = foregroundHarness();
     const { tty } = terminal();
     const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode('start', 7);
     h.emitTtyMode(true, 7);
     h.emitExit(0);
     await run;
     expect(tty.raw).toBe(false);
     h.emitTtyMode(true, 7);
+    h.emitTtyMode('start', 9);
     h.emitTtyMode(true, 9);
     expect(tty.raw).toBe(false);
     tty.setRaw(true);
-    h.emitTtyMode(null, 7);
+    h.emitTtyMode('reset', 7);
     expect(tty.raw).toBe(true);
   });
 
@@ -691,6 +733,7 @@ describe('foreground child terminal mode (ADR-0619)', () => {
     const h = foregroundHarness();
     const { tty } = terminal();
     const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode('start', 7);
     h.emitTtyMode(true, 7);
     h.emitPeerError(new Error('worker peer failed'));
     await expect(run).rejects.toThrow('worker peer failed');

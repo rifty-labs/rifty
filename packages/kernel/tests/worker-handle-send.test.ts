@@ -271,14 +271,18 @@ describe('WorkerProcessHandle.send / disconnect (ADR-0045)', () => {
     const modes: unknown[] = [];
     handle.onTtyMode((raw, pid) => modes.push([raw, pid]));
     try {
+      init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: 'start' });
       init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: true });
+      init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: 'start', pid: 7 });
       init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: true, pid: 7 });
-      init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: null, pid: 7 });
+      init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: 'reset', pid: 7 });
       await vi.waitFor(() =>
         expect(modes).toEqual([
+          ['start', undefined],
           [true, undefined],
+          ['start', 7],
           [true, 7],
-          [null, 7],
+          ['reset', 7],
         ]),
       );
       expect(handle.exitCode).toBeNull();
@@ -288,7 +292,8 @@ describe('WorkerProcessHandle.send / disconnect (ADR-0045)', () => {
   });
 
   it.each([
-    ['a reset without the pid it resets', { raw: null }],
+    ['a reset without the pid it resets', { raw: 'reset' }],
+    ['a mode that is none of raw, cooked, start, reset', { raw: null, pid: 7 }],
     ['a relayed frame with a non-pid', { raw: true, pid: 0 }],
     ['a relayed frame with an extra field', { raw: false, pid: 7, cols: 80 }],
   ])('settles the run on %s', async (_name, frame) => {

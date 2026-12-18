@@ -1,58 +1,121 @@
+import {
+  ProcessManager,
+  type TtyMode,
+  type WorkerInitMessage,
+  type WorkerProcessHandle,
+  setKernelWorkerUrl,
+} from '@riftydev/kernel';
 /**
  * The terminal relay one parent runs for its child (ADR-0619): own frames tagged with the
- * child's pid, descendants' passed as tagged, the reset Node's exit performs, nothing
- * after the child's end. Node v24.16.0 under a PTY: evidence `node-child-raw-signal-restore.txt`,
- * `node-child-restore-orig.txt` (terminal-tty/inherit). The real kernel handle and real
- * Workers run in `tests/browser-unit/terminal-tty-inherit.spec.ts`.
+ * child's pid, descendants' passed as tagged, the reset Node's exit performs, nothing after
+ * the child's end. Node v24.16.0 under a PTY (terminal-tty/inherit): `node-child-reset-start.txt`
+ * (the exit restores the mode from the child's start, through any TTY fd, changed or not),
+ * `node-child-raw-signal-restore.txt` (SIGINT/SIGTERM reset, SIGKILL/HUP/QUIT none). The
+ * handle is the kernel's own over a real ProcessManager; only the browser's `Worker` is
+ * absent in Node and stands in. Real Workers: `tests/browser-unit/terminal-tty-inherit.spec.ts`.
  */
-import { EventEmitter } from '@riftydev/io';
-import type { ProcessHandle, TtyModeListener } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   type ChildTerminal,
   bindChildTerminal,
-  hostChildTerminal,
   hostTerminalStdio,
 } from './child_process-terminal.ts';
-import { TTY_MODE } from './tty-classes.ts';
 
 const BOOTSTRAP = { stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: true, cols: 80, rows: 24 };
 
-/** The Worker child's side of the handle: its mode frames, resizes and end. */
-function workerChild(pid = 7) {
-  const modes = new Set<TtyModeListener>();
+type Listener = (event: MessageEvent) => void;
+/** The browser's `Worker`, absent in Node: records the kernel's init, delivers its exit. */
+class BoundaryWorker {
+  static last: BoundaryWorker | undefined;
+  readonly posted: unknown[] = [];
+  readonly #listeners = new Map<string, Set<Listener>>();
+  constructor() {
+    BoundaryWorker.last = this;
+  }
+  postMessage(message: unknown): void {
+    this.posted.push(message);
+  }
+  terminate(): void {}
+  addEventListener(type: string, listener: Listener): void {
+    const set = this.#listeners.get(type) ?? new Set();
+    set.add(listener);
+    this.#listeners.set(type, set);
+  }
+  removeEventListener(type: string, listener: Listener): void {
+    this.#listeners.get(type)?.delete(listener);
+  }
+  fire(type: string, event: MessageEvent): void {
+    for (const listener of [...(this.#listeners.get(type) ?? [])]) listener(event);
+  }
+}
+
+interface OutputStdio {
+  sealWorkerOutput(state: WorkerInitMessage['spec']['outputState']): boolean;
+  workerOutputAttestation(state: WorkerInitMessage['spec']['outputState']): string;
+}
+
+beforeEach(() => {
+  vi.stubGlobal('Worker', BoundaryWorker);
+  setKernelWorkerUrl('https://example.invalid/kernel-worker.js');
+});
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** A kernel Worker child, driven from its realm's side of the channel. */
+async function workerChild() {
+  const handle = new ProcessManager().spawnWorker('node', {
+    entry: { kind: 'source', code: 'void 0;', sourceUrl: '/tmp/x.js' },
+    argv: ['rifty', '/tmp/x.js'],
+    env: {},
+    cwd: '/workspace',
+  }) as WorkerProcessHandle;
+  const worker = BoundaryWorker.last as BoundaryWorker;
+  const init = worker.posted[0] as WorkerInitMessage;
+  const stdio = await vi.importActual<OutputStdio>('../../../kernel/src/worker-stdio-drain.ts');
+  const ipc = init.spec.stdio.ipc;
   const resized: [number, number][] = [];
-  const handle = Object.assign(new EventEmitter(), {
-    kind: 'worker' as const,
-    pid,
-    onTtyMode(listener: TtyModeListener) {
-      modes.add(listener);
-      return () => void modes.delete(listener);
-    },
-    resize(cols: number, rows: number) {
-      resized.push([cols, rows]);
-      return true;
-    },
+  ipc.addEventListener('message', (event: MessageEvent) => {
+    const frame = event.data as { kind?: string; cols?: number; rows?: number };
+    if (frame.kind === 'ipc:tty-resize') resized.push([frame.cols ?? 0, frame.rows ?? 0]);
+  });
+  ipc.start();
+  const ended = new Promise<void>((resolve) => {
+    handle.on('close', () => resolve());
   });
   return {
-    handle: handle as unknown as ProcessHandle,
+    handle,
     resized,
-    frame(raw: boolean | null, from?: number) {
-      for (const listener of modes) listener(raw, from);
+    frame(raw: TtyMode, pid?: number) {
+      ipc.postMessage({ kind: 'control:tty-mode', raw, ...(pid === undefined ? {} : { pid }) });
     },
-    exit(code: number | null, signal: string | null = null) {
-      handle.emit('exit', code, signal);
+    async exit(code: number) {
+      stdio.sealWorkerOutput(init.spec.outputState);
+      const attestation = stdio.workerOutputAttestation(init.spec.outputState);
+      worker.fire(
+        'message',
+        new MessageEvent('message', { data: { type: 'exit', code, attestation } }),
+      );
+      await ended;
     },
-    peerError() {
-      handle.emit('peererror', new Error('worker peer failed'));
+    async kill(signal: string) {
+      stdio.sealWorkerOutput(init.spec.outputState);
+      handle.kill(signal);
+      await ended;
+    },
+    async peerDeath() {
+      stdio.sealWorkerOutput(init.spec.outputState);
+      ipc.postMessage({ kind: 'control:peer-closing' });
+      await ended;
     },
   };
 }
 
 /** The parent's terminal: the frames it posts up, the resizes it delivers. */
 function parentTerminal() {
-  const posted: [boolean | null, number | undefined][] = [];
+  const posted: [TtyMode, number | undefined][] = [];
   const resizeListeners = new Set<(cols: number, rows: number) => void>();
   const terminal: ChildTerminal = {
     bootstrap: BOOTSTRAP,
@@ -73,158 +136,230 @@ function parentTerminal() {
 }
 
 describe('bindChildTerminal', () => {
-  it("tags the child's own frames with its pid and passes a descendant's as tagged", () => {
-    const child = workerChild(7);
+  it("tags the child's own frames with its pid and passes a descendant's as tagged", async () => {
+    const child = await workerChild();
     const parent = parentTerminal();
+    const pid = child.handle.pid;
     bindChildTerminal(child.handle, parent.terminal);
+    child.frame('start');
     child.frame(true);
+    child.frame('start', 9);
     child.frame(true, 9);
-    child.frame(null, 9);
+    child.frame('reset', 9);
     child.frame(false);
-    expect(parent.posted).toEqual([
-      [true, 7],
-      [true, 9],
-      [null, 9],
-      [false, 7],
-    ]);
+    await vi.waitFor(() =>
+      expect(parent.posted).toEqual([
+        ['start', pid],
+        [true, pid],
+        ['start', 9],
+        [true, 9],
+        ['reset', 9],
+        [false, pid],
+      ]),
+    );
+    await child.exit(0);
   });
 
-  it.each([
-    ['exit code 0', 0, null],
-    ['exit code 1', 1, null],
-    ['SIGINT', null, 'SIGINT'],
-    ['SIGTERM', null, 'SIGTERM'],
-  ])('resets a child that changed the mode at %s', (_name, code, signal) => {
-    const child = workerChild(7);
+  it.each([0, 1])('resets a child that started on the terminal at exit code %s', async (code) => {
+    const child = await workerChild();
     const parent = parentTerminal();
     bindChildTerminal(child.handle, parent.terminal);
-    child.frame(true);
-    child.exit(code, signal);
+    child.frame('start');
+    await vi.waitFor(() => expect(parent.posted).toHaveLength(1));
+    await child.exit(code);
     expect(parent.posted).toEqual([
-      [true, 7],
-      [null, 7],
+      ['start', child.handle.pid],
+      ['reset', child.handle.pid],
     ]);
   });
 
-  it.each(['SIGKILL', 'SIGHUP', 'SIGQUIT'])(
-    'sends no reset when the child dies by %s',
-    (signal) => {
-      const child = workerChild(7);
+  it.each(['SIGINT', 'SIGTERM'])(
+    'resets a child that started on the terminal at %s',
+    async (signal) => {
+      const child = await workerChild();
       const parent = parentTerminal();
       bindChildTerminal(child.handle, parent.terminal);
-      child.frame(true);
-      child.exit(null, signal);
-      expect(parent.posted).toEqual([[true, 7]]);
+      child.frame('start');
+      await vi.waitFor(() => expect(parent.posted).toHaveLength(1));
+      await child.kill(signal);
+      expect(child.handle.signalCode).toBe(signal);
+      expect(parent.posted).toEqual([
+        ['start', child.handle.pid],
+        ['reset', child.handle.pid],
+      ]);
     },
   );
 
-  it('sends no reset for a child whose only frames were its descendants', () => {
-    const child = workerChild(7);
+  it.each(['SIGKILL', 'SIGHUP', 'SIGQUIT'])(
+    'sends no reset when the child dies by %s',
+    async (signal) => {
+      const child = await workerChild();
+      const parent = parentTerminal();
+      bindChildTerminal(child.handle, parent.terminal);
+      child.frame('start');
+      child.frame(true);
+      await vi.waitFor(() => expect(parent.posted).toHaveLength(2));
+      await child.kill(signal);
+      expect(parent.posted).toEqual([
+        ['start', child.handle.pid],
+        [true, child.handle.pid],
+      ]);
+    },
+  );
+
+  it('sends no reset for a child that never started on the terminal', async () => {
+    const child = await workerChild();
     const parent = parentTerminal();
     bindChildTerminal(child.handle, parent.terminal);
-    child.frame(true, 9);
-    child.exit(0);
-    expect(parent.posted).toEqual([[true, 9]]);
+    child.frame('start', 9);
+    await vi.waitFor(() => expect(parent.posted).toHaveLength(1));
+    await child.exit(0);
+    expect(parent.posted).toEqual([['start', 9]]);
   });
 
-  it('on peer death sends no reset and stops relaying and resizing', () => {
-    const child = workerChild(7);
+  it('on peer death sends no reset and stops relaying and resizing', async () => {
+    const child = await workerChild();
     const parent = parentTerminal();
     bindChildTerminal(child.handle, parent.terminal);
+    child.frame('start');
+    await vi.waitFor(() => expect(parent.posted).toHaveLength(1));
+    await child.peerDeath();
     child.frame(true);
-    child.peerError();
-    child.exit(0);
-    child.frame(false);
     parent.resize(100, 24);
-    expect(parent.posted).toEqual([[true, 7]]);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(parent.posted).toEqual([['start', child.handle.pid]]);
     expect(child.resized).toEqual([]);
     expect(parent.listening()).toBe(0);
   });
 
-  it('forwards resizes until the exit, and relays no frame after it', () => {
-    const child = workerChild(7);
+  it('forwards resizes until the exit, and relays no frame after it', async () => {
+    const child = await workerChild();
     const parent = parentTerminal();
     bindChildTerminal(child.handle, parent.terminal);
     parent.resize(100, 24);
-    child.exit(0);
+    await vi.waitFor(() => expect(child.resized).toEqual([[100, 24]]));
+    await child.exit(0);
     parent.resize(120, 30);
-    child.frame(true);
-    child.frame(null, 9);
+    child.frame('start');
+    child.frame('reset', 9);
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(child.resized).toEqual([[100, 24]]);
     expect(parent.posted).toEqual([]);
     expect(parent.listening()).toBe(0);
   });
 
-  it('a child off the terminal input (no post) gets resizes only', () => {
-    const child = workerChild(7);
+  it('a child under a parent with no mode channel gets resizes only', async () => {
+    const child = await workerChild();
     const parent = parentTerminal();
     bindChildTerminal(child.handle, { bootstrap: BOOTSTRAP, onResize: parent.terminal.onResize });
-    child.frame(true);
+    child.frame('start');
     parent.resize(90, 20);
-    child.exit(0);
+    await vi.waitFor(() => expect(child.resized).toEqual([[90, 20]]));
+    await child.exit(0);
     expect(parent.posted).toEqual([]);
-    expect(child.resized).toEqual([[90, 20]]);
   });
 });
 
 describe('a host program on the terminal (sh)', () => {
   it('posts a mode change once, with its own pid, as libuv changes a mode once', () => {
     const parent = parentTerminal();
-    const stdio = hostTerminalStdio(parent.terminal, () => 5);
-    stdio.terminalInput?.setRaw(false);
-    stdio.terminalInput?.setRaw(true);
-    stdio.terminalInput?.setRaw(true);
-    expect(stdio.terminalInput?.raw).toBe(true);
+    const host = hostTerminalStdio(parent.terminal, () => 5);
+    host.stdio.terminalInput?.setRaw(false);
+    host.stdio.terminalInput?.setRaw(true);
+    host.stdio.terminalInput?.setRaw(true);
+    expect(host.stdio.terminalInput?.raw).toBe(true);
     expect(parent.posted).toEqual([[true, 5]]);
   });
 
-  it("hands its child the parent's mode channel and live size, until it closes", () => {
+  it("hands a stage on its terminal the parent's mode channel and live size, until it closes", () => {
     const parent = parentTerminal();
-    const stdio = hostTerminalStdio(parent.terminal, () => 5);
-    const childTerminal = hostChildTerminal(stdio);
-    expect(childTerminal?.bootstrap).toEqual(BOOTSTRAP);
-    childTerminal?.post?.(true, 9);
+    const host = hostTerminalStdio(parent.terminal, () => 5);
+    const child = host.childTerminal(host.stdio);
+    expect(child?.bootstrap).toEqual(BOOTSTRAP);
+    child?.post?.(true, 9);
     expect(parent.posted).toEqual([[true, 9]]);
     const sizes: [number, number][] = [];
-    const stop = childTerminal?.onResize?.((cols, rows) => sizes.push([cols, rows]));
+    const stop = child?.onResize?.((cols, rows) => sizes.push([cols, rows]));
     parent.resize(100, 30);
-    expect(hostChildTerminal(stdio)?.bootstrap).toMatchObject({ cols: 100, rows: 30 });
+    expect(host.childTerminal(host.stdio)?.bootstrap).toMatchObject({ cols: 100, rows: 30 });
     stop?.();
-    stdio.close();
+    host.close();
     parent.resize(120, 40);
     expect(sizes).toEqual([[100, 30]]);
     expect(parent.listening()).toBe(0);
   });
 
-  it('gives a child of a program with neither input nor output on the terminal none', () => {
-    expect(hostChildTerminal({})).toBeUndefined();
+  // Node 24.16.0 under a PTY (oracle-rows-r1.txt, rows sh-pipe / sh-out-pipe / sh-err-pipe):
+  // sh never moves fd 2, so a stage's fd 2 is sh's whatever its fd 1 is, and the reverse.
+  it("gives a stage sh's fd 2 whatever its fd 1 is", () => {
     const parent = parentTerminal();
-    const outputOnly = hostTerminalStdio(
-      { bootstrap: { ...BOOTSTRAP, stdinIsTTY: false }, onResize: parent.terminal.onResize },
+    const host = hostTerminalStdio(parent.terminal, () => 5);
+    const piped = host.childTerminal({ terminalInput: host.stdio.terminalInput });
+    expect(piped?.bootstrap).toEqual({ ...BOOTSTRAP, stdoutIsTTY: false });
+    expect(piped?.post).toBe(parent.terminal.post);
+    const outPiped = hostTerminalStdio(
+      { ...parent.terminal, bootstrap: { ...BOOTSTRAP, stdoutIsTTY: false } },
       () => 5,
     );
-    expect(outputOnly.terminalInput).toBeUndefined();
-    expect((outputOnly.terminalInput as { [TTY_MODE]?: unknown } | undefined)?.[TTY_MODE]).toBe(
-      undefined,
-    );
-    expect(hostChildTerminal(outputOnly)?.bootstrap).toEqual({
+    expect(outPiped.stdio.terminal).toBeUndefined();
+    expect(outPiped.childTerminal(outPiped.stdio)?.bootstrap).toEqual({
       ...BOOTSTRAP,
-      stdinIsTTY: false,
+      stdoutIsTTY: false,
     });
+    const errPiped = hostTerminalStdio(
+      { ...parent.terminal, bootstrap: { ...BOOTSTRAP, stderrIsTTY: false } },
+      () => 5,
+    );
+    expect(errPiped.childTerminal(errPiped.stdio)?.bootstrap).toEqual({
+      ...BOOTSTRAP,
+      stderrIsTTY: false,
+    });
+  });
+
+  it('gives a stage with only an output fd on the terminal the mode channel for its reset', () => {
+    const parent = parentTerminal();
+    const host = hostTerminalStdio(parent.terminal, () => 5);
+    const child = host.childTerminal({ terminal: host.stdio.terminal });
+    expect(child?.bootstrap).toEqual({ ...BOOTSTRAP, stdinIsTTY: false });
+    expect(child?.post).toBe(parent.terminal.post);
+  });
+
+  it('gives a stage with no fd on the terminal none', () => {
+    const parent = parentTerminal();
+    const host = hostTerminalStdio(
+      { ...parent.terminal, bootstrap: { ...BOOTSTRAP, stderrIsTTY: false } },
+      () => 5,
+    );
+    expect(host.childTerminal({})).toBeUndefined();
   });
 
   it("refuses raw mode on a spawnSync child's terminal and passes the refusal on", () => {
     const parent = parentTerminal();
-    const stdio = hostTerminalStdio(
+    const host = hostTerminalStdio(
       { bootstrap: { ...BOOTSTRAP, rawModeRefused: true }, onResize: parent.terminal.onResize },
       () => 5,
     );
-    expect(() => stdio.terminalInput?.setRaw(true)).toThrow(NotImplementedError);
-    expect(stdio.terminalInput?.raw).toBe(false);
-    stdio.terminalInput?.setRaw(false);
-    const child = hostChildTerminal(stdio);
+    expect(() => host.stdio.terminalInput?.setRaw(true)).toThrow(NotImplementedError);
+    expect(host.stdio.terminalInput?.raw).toBe(false);
+    host.stdio.terminalInput?.setRaw(false);
+    const child = host.childTerminal(host.stdio);
     expect(child?.bootstrap).toEqual({ ...BOOTSTRAP, rawModeRefused: true });
     expect(child?.post).toBeUndefined();
     expect(parent.posted).toEqual([]);
+  });
+});
+
+describe('a spawnSync child refusing raw mode', () => {
+  // The Worker bootstrap and the node entry can be different bundle copies of this package.
+  it('is told apart from another bundle copy of the refusal', async () => {
+    const own = await import('./process-stdin-reader.ts');
+    vi.resetModules();
+    const copy = await vi.importActual<typeof own>('./process-stdin-reader.ts');
+    expect(copy.refuseRawMode).not.toBe(own.refuseRawMode);
+    expect(own.refusesRawMode(copy.refuseRawMode)).toBe(true);
+    expect(own.refusesRawMode(() => {})).toBe(false);
+    expect(() => copy.refuseRawMode('start')).not.toThrow();
+    expect(() => copy.refuseRawMode('reset')).not.toThrow();
+    expect(() => copy.refuseRawMode(true)).toThrow('setRawMode in a spawnSync child');
   });
 });
