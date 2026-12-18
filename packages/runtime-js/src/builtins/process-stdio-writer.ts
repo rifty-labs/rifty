@@ -9,7 +9,8 @@ import { EventEmitter } from './events.ts';
 import { OUTPUT_FD, type OutputFdSource } from './stdio-fd-source.ts';
 import { ttyClasses } from './tty-classes.ts';
 
-const TTY_STREAMS = Symbol('tty classes of an installed output stream');
+/** Registered: the installing and the shaping runtime copy may differ. */
+const TTY_STREAMS = Symbol.for('rifty.runtime-js.tty-streams.v1');
 
 // --- stdio plumbing (shared by spec + no-spec processes) ---
 

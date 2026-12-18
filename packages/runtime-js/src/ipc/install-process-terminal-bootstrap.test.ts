@@ -1,4 +1,5 @@
 import type { KernelProcessSpec } from '@riftydev/kernel';
+import { NotImplementedError } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NodeEntryTerminalBootstrap } from '../builtins/node-entry-runtime-config.ts';
 import { applyNodeProcessTerminalBootstrap } from '../builtins/process.ts';
@@ -272,5 +273,58 @@ describe('late Node process terminal bootstrap', () => {
     const stderr = process.stderr as ResizableWriter;
     expect(stdout.getWindowSize()).toEqual([111, 33]);
     expect(stderr.getWindowSize()).toEqual([111, 33]);
+  });
+
+  it('gives tty class identity to streams another runtime copy installed', async () => {
+    // Fault class: sibling-drift. The node-entry copy installs the stream-backed
+    // stdio; the pre-entry copy owning NodeProcess shapes them on bootstrap.
+    const ipc = new MessageChannel();
+    const process = installNodeProcessShim(spec(ipc.port1));
+
+    vi.resetModules();
+    const { installRootStreams } = await import('../builtins/process-streams.ts');
+    const { loadBuiltin } = await import('../builtins/index.ts');
+    installRootStreams(process);
+    applyNodeProcessTerminalBootstrap(process, {
+      stdinIsTTY: true,
+      stdoutIsTTY: true,
+      stderrIsTTY: true,
+      cols: 80,
+      rows: 24,
+    });
+
+    const tty = loadBuiltin('tty') as {
+      ReadStream: abstract new () => object;
+      WriteStream: abstract new () => object;
+    };
+    expect(process.stdin).toBeInstanceOf(tty.ReadStream);
+    expect(process.stdout).toBeInstanceOf(tty.WriteStream);
+    expect(process.stderr).toBeInstanceOf(tty.WriteStream);
+    expect(Object.hasOwn(process.stdin, 'setRawMode')).toBe(false);
+  });
+
+  it('refuses raw mode loudly on a terminal no owner applies a mode to', () => {
+    // A spawnSync child inheriting the terminal: nobody subscribes to its mode.
+    const ipc = new MessageChannel();
+    const process = installNodeProcessShim(spec(ipc.port1));
+    applyNodeProcessTerminalBootstrap(process, {
+      stdinIsTTY: true,
+      stdoutIsTTY: true,
+      stderrIsTTY: true,
+      cols: 80,
+      rows: 24,
+      rawModeRefused: true,
+    });
+    const stdin = process.stdin as typeof process.stdin & {
+      isRaw: boolean;
+      setRawMode(flag: boolean): unknown;
+    };
+    expect(stdin.isTTY).toBe(true);
+    expect(stdin.setRawMode(false)).toBe(stdin);
+    expect(() => stdin.setRawMode(true)).toThrow(NotImplementedError);
+    expect(() => stdin.setRawMode(true)).toThrow(
+      'Not implemented: process.stdin.setRawMode in a spawnSync child',
+    );
+    expect(stdin.isRaw).toBe(false);
   });
 });

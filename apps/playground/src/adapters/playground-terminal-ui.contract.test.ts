@@ -415,6 +415,36 @@ describe('Playground semantic terminal UI adapter', () => {
     await ui.dispose();
   });
 
+  it('closing a busy terminal hangs up its program, as closing a terminal window does', async () => {
+    // A raw-mode program may ignore ^C (ADR-0619): the tab close is the way out.
+    const primary = terminalHarness();
+    const busy = terminalHarness();
+    const session = {
+      files: {},
+      documents: {},
+      run: vi.fn(() => ({
+        terminal: primary.terminal,
+        ready: Promise.resolve(),
+        exited: new Promise<ProcessExit>(() => {}),
+        stop: primary.run.stop,
+        close: primary.run.close,
+      })),
+      terminals: { open: vi.fn(() => busy.terminal) },
+      close: vi.fn(),
+    } as unknown as ProjectSession<unknown>;
+    const ui = createPlaygroundTerminalUi(session);
+    ui.startProject('Project');
+    const shell = ui.createSession('Shell');
+    const running = ui.runLine(shell.id, 'node keys.js');
+    void running.catch(() => {});
+    await vi.waitFor(() => expect(busy.terminal.run).toHaveBeenCalled());
+
+    await ui.closeSession(shell.id);
+    expect(busy.terminal.close).toHaveBeenCalledOnce();
+    expect(ui.sessions().map(({ id }) => id)).not.toContain(shell.id);
+    await ui.dispose();
+  });
+
   it('disposes only page bindings while ProjectSession retains remote teardown authority', async () => {
     const primary = terminalHarness();
     const sibling = terminalHarness();

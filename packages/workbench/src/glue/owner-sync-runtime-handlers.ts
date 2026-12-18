@@ -110,7 +110,8 @@ export function installInheritedNodeSpawn(
             nodeServe: true,
             remoteFs: true,
             ...roots,
-            terminal: launch.terminal,
+            // The run's line discipline follows its foreground program, never this child.
+            terminal: launch.terminal && { ...launch.terminal, rawModeRefused: true },
             previewScope: launch.previewScope,
             runtimeBindings,
             execArgv,

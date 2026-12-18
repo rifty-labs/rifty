@@ -19,6 +19,26 @@ beyond the single active run, SIGQUIT, output flow control, and termios
 changes (`stty`, `tcsetattr`-style modes beyond raw/cooked). Catchable SIGINT:
 `terminal/catchable-sigint-in-terminal`.
 
+Smaller TTY deltas found in the #915 review (none in its parity rows yet):
+
+- `^D` on an empty line ends the child's stdin for good (`runForegroundChild`
+  pump `end()`); Linux gives one zero-length read and keeps reading
+  (`fs.readSync(0)` twice on `^Dz⏎`: Node `0`, `7a0a`).
+- `tty.isatty(0)` stays true after `fs.closeSync(0)`; `fs.fstatSync(0)` is a
+  FIFO, not a character device, on terminal stdin.
+- A non-TTY stdin keeps an own `isTTY: false` (Node: absent). Pre-existing.
+- `node x > f` / `node x | cat` drop stderr's TTY identity too (Node keeps
+  stderr a `tty.WriteStream`). Pre-existing.
+- A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
+  cooked `^C` until `^D`. Pre-existing.
+- Typeahead during a busy run is echoed, then dropped at run end; bash hands
+  it to the next prompt.
+- Raw→cooked with unread raw bytes: Linux makes them one readable line; rifty
+  serves them chunk by chunk.
+- `tty-keys` parity drives keys through a step frame on the control port and
+  folds `\r\n`; the kernel → `runForegroundChild` → pty-server path and
+  mode-frame/key races are covered only by unit and browser tests.
+
 ## Options or Next
 
 Job control needs background jobs with stopped state (`shell/background-job-*`)

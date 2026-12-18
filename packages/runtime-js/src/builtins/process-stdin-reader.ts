@@ -444,7 +444,8 @@ export function installInputStream(
   target.stdin = input as unknown as NodeStdin;
 }
 
-const TTY_STREAMS = Symbol('tty classes of an installed stdin');
+/** Registered: the installing and the shaping runtime copy may differ. */
+const TTY_STREAMS = Symbol.for('rifty.runtime-js.tty-streams.v1');
 
 /**
  * Node's stdin identity: a TTY is a `tty.ReadStream` (own `isRaw`, zero
@@ -491,6 +492,7 @@ export function markTty(
     stdoutIsTTY: boolean;
     stderrIsTTY: boolean;
     stdoutIsFile?: boolean;
+    rawModeRefused?: boolean;
   },
   post?: TtyModePost,
 ): void {
@@ -500,7 +502,12 @@ export function markTty(
     terminal.stderrIsTTY,
   ];
   Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
-  if (post) Object.defineProperty(proc.stdin, TTY_MODE, { value: post, configurable: true });
+  const mode = terminal.rawModeRefused ? refuseRawMode : post;
+  if (mode) Object.defineProperty(proc.stdin, TTY_MODE, { value: mode, configurable: true });
+}
+
+function refuseRawMode(raw: boolean): void {
+  if (raw) throw new NotImplementedError('process.stdin.setRawMode in a spawnSync child');
 }
 
 // Node checks the handle on the next tick. A queued resume or refill

@@ -232,6 +232,12 @@ if(role==='leaf'){
   }
  });
  put(1,'resize-ready');
+}else if(role==='raw'){
+ run('raw-child');
+ put(1,'caller-raw-'+process.stdin.isRaw);
+}else if(role==='raw-child'){
+ try{process.stdin.setRawMode(true);put(1,'raw-accepted')}
+ catch(e){put(1,[process.stdin.isTTY,e.name,e.message,process.stdin.isRaw].join(' '))}
 }else if(role==='reader'){
  const id=process.argv[3];
  const r=spawnSync('node',[__filename,'stream',id],{env:{PATH:'/bin:/usr/bin'},stdio:'inherit'});
@@ -365,9 +371,11 @@ for (const role of ['top', 'async']) {
     const [result] = await Promise.all([live(page, role), release()]);
     expect(result.exit, JSON.stringify(result)).toEqual({ code: 0, signal: null });
     expect(result.fed).toBe(true);
-    expect(result.out).toBe(expected.stdout);
+    // The terminal echoes the typed ABC where Node's PTY does (ADR-0619;
+    // terminal-tty/review/spawn-inherit: `leaf-err\r\nABCchild-A`); the pipe oracle has none.
+    expect(result.out).toBe(expected.stdout.replace('child-A\n', 'ABCchild-A\n'));
     expect(result.err).toBe(expected.stderr);
-    expect(result.order).toMatch(/^top-before\nmiddle-before\nleaf-out\nleaf-err\nchild-A\n/);
+    expect(result.order).toMatch(/^top-before\nmiddle-before\nleaf-out\nleaf-err\nABCchild-A\n/);
     await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
     await flushOwnerDurable(page);
     await closeOwner(page);
@@ -692,6 +700,30 @@ test('terminal resize reaches the synchronous program while the caller is blocke
   }, sealedWorkbenchFixtureUrl);
   expect(result.exit.code, result.out).toBe(0);
   expect(result.out).toContain('resize-ready\nresized\n');
+});
+
+// Declared gap (compat process.md): Node's child takes the terminal raw; no owner applies it here.
+test('a synchronous child refuses raw mode on the inherited terminal, loudly', async ({ page }) => {
+  const result = await page.evaluate(async (url) => {
+    const fixture = await import(/* @vite-ignore */ url);
+    const terminal = fixture.currentProject().terminals.open();
+    let out = '';
+    const detach = terminal.attach((s: string) => {
+      out += s;
+    });
+    try {
+      const exit = await terminal.run('node main.cjs raw').exited;
+      return { exit, out };
+    } finally {
+      detach();
+      await terminal.close();
+    }
+  }, sealedWorkbenchFixtureUrl);
+  expect(result.exit.code, result.out).toBe(0);
+  expect(result.out.replaceAll('\r\n', '\n')).toContain(
+    'true NotImplementedError Not implemented: process.stdin.setRawMode in a spawnSync child false\n',
+  );
+  expect(result.out).toContain('caller-raw-false');
 });
 
 test('simultaneous callers get only their own stream readiness, bytes and EOF', async ({

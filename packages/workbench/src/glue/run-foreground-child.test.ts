@@ -708,4 +708,22 @@ describe('foreground child terminal mode (ADR-0619)', () => {
     tty.write(encoder.encode('more\x03'), () => {});
     expect(echoed.join('')).toBe('line\r\nmore^C<SIGINT>');
   });
+
+  it('gives the next child of the run the line its exited sibling never read', async () => {
+    // Fault class: stale-reader. `node a.js; node b.js` share the terminal; a's
+    // pump read must leave with a, or b's first line goes nowhere.
+    const { tty } = terminal();
+    const first = foregroundHarness();
+    const firstRun = runForegroundChild(first.handle, ctxFor(tty));
+    await Promise.resolve();
+    first.emitExit(0);
+    await firstRun;
+    const second = foregroundHarness();
+    void runForegroundChild(second.handle, ctxFor(tty));
+    tty.write(encoder.encode('yes\r'), () => {});
+    await vi.waitFor(() =>
+      expect(second.writes.map((chunk) => decoder.decode(chunk))).toEqual(['yes\n']),
+    );
+    expect(first.writes).toEqual([]);
+  });
 });

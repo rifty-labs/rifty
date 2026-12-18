@@ -249,6 +249,7 @@ interface ProcessTerminalBootstrap {
   readonly stderrIsTTY: boolean;
   readonly cols: number;
   readonly rows: number;
+  readonly rawModeRefused?: boolean;
 }
 
 function processTerminalBootstrap(launch: NodeEntryLaunch | undefined): ProcessTerminalBootstrap {

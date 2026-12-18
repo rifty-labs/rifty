@@ -444,9 +444,11 @@ export async function runInNode(
         clearTimers();
         resolve(value);
       };
-      proc.stdout!.on('data', (c) => {
-        out += c.toString('utf8');
-        driveKeys?.(c.toString('utf8'));
+      // Decoded across chunks: a pipe read can split a UTF-8 character.
+      proc.stdout!.setEncoding('utf8');
+      proc.stdout!.on('data', (c: string) => {
+        out += c;
+        driveKeys?.(c);
       });
       proc.stderr!.on('data', (c) => {
         err += c.toString('utf8');

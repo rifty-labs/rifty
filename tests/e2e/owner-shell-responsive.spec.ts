@@ -17,8 +17,10 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
  * SUPERVISOR. `owner-shell-cowsay.spec.ts` already proves a child runs + draws.
  * This proves the supervisor serves MANY children at once and can KILL one:
  *
- *   - One shell runs bare `cowsay` (no args → get-stdin BLOCKS) — a long-lived
- *     child that holds its session, never returning a prompt.
+ *   - One shell runs a node child blocked reading its terminal stdin — a
+ *     long-lived child that holds its session, never returning a prompt.
+ *     (Not bare `cowsay`: its get-stdin returns '' on a TTY and it prints usage,
+ *     as Node under a PTY does — ADR-0619, terminal-tty/review/cowsay.)
  *   - A sibling idle shell on the SAME owner runs `cowsay hi` and DRAWS `< hi >`
  *     WHILE the first child is still blocked. The owner served
  *     two concurrent children and stayed responsive (load-bearing assertion).
@@ -59,12 +61,12 @@ test.describe('owner supervisor serves concurrent child CLIs + Ctrl-C kills a ch
     // the foreground process). The summary line is the idle signal.
     await expectTerminalContains(page, /npm: installed \d+ package\(s\)/, 150_000);
 
-    // Bare `cowsay` reads STDIN (get-stdin) → BLOCKS, keeping its
-    // child alive and occupying this session. No prompt returns; do NOT wait for
-    // output. Confirm the line was accepted (echoed) before moving on so the
-    // child is actually live when the sibling runs.
-    await runTerminalLine(page, 'cowsay');
-    await expectTerminalContains(page, /> cowsay\b/, 10_000);
+    // A node child reading its terminal stdin BLOCKS, keeping its child alive
+    // and occupying this session. No prompt returns; do NOT wait for output.
+    // Confirm the line was accepted (echoed) before moving on so the child is
+    // actually live when the sibling runs.
+    await runTerminalLine(page, `node -e 'process.stdin.on("data",()=>{})'`);
+    await expectTerminalContains(page, /> node -e\b/, 10_000);
     // The blocked child has drawn nothing — no cow yet.
     expect(await terminalBuffer(page, blocked)).not.toContain('< hi >');
 

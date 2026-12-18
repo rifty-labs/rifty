@@ -286,11 +286,11 @@ export function App(props: AppProps) {
   }
 
   function persistTerminalSession(project: BoundProject, id: string): void {
-    const session = terminalSession(project, id);
-    latestTerminalState = Object.freeze({
-      cwd: session.cwd,
-      env: Object.freeze({ ...session.env }),
-    });
+    // A tab closed while its line ran (hang-up, ADR-0619) has no state left to persist.
+    const session = project.terminal.sessions().find((candidate) => candidate.id === id);
+    if (session === undefined) return;
+    const { cwd, env } = session;
+    latestTerminalState = Object.freeze({ cwd, env: Object.freeze({ ...env }) });
     void props.terminalPersistence.saveState(latestTerminalState);
   }
 
