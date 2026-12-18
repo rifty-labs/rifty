@@ -439,6 +439,26 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
     expect(await ruleNames([root])).not.toContain('zlib-engine-host-bindings-only');
   });
 
+  it('flags worker code importing an entry that registers builtins by itself', async () => {
+    const root = fixture({
+      'workbench/src/workers/entry.ts':
+        "import '../../../runtime-js/src/module-loader/index';\nimport '../../../net/src/register-builtins';\nexport const a = 1;\n",
+      'runtime-js/src/module-loader/index.ts': "import '../builtins/index';\nexport const b = 1;\n",
+      'runtime-js/src/module-loader/loader.ts':
+        "import '../builtins/index';\nexport const c = 1;\n",
+      'runtime-js/src/builtins/index.ts': 'export const d = 1;\n',
+      'net/src/register-builtins.ts': 'export const e = 1;\n',
+    });
+    const flagged = (await runArch([root])).summary.violations
+      .filter((v) => v.rule.name === 'worker-entry-lists-its-builtins')
+      .map((v) => `${v.from.slice(root.length + 1)} → ${v.to.slice(root.length + 1)}`);
+    expect(flagged.sort()).toEqual([
+      'runtime-js/src/module-loader/loader.ts → runtime-js/src/builtins/index.ts',
+      'workbench/src/workers/entry.ts → net/src/register-builtins.ts',
+      'workbench/src/workers/entry.ts → runtime-js/src/module-loader/index.ts',
+    ]);
+  });
+
   it('resolves cross-package subpath exports (madge blindspot regression)', async () => {
     const edges = (await runArch(['packages/runtime-js/src/worker-entry.ts'])).modules.flatMap(
       (m) => m.dependencies,

@@ -36,7 +36,8 @@ afterEach(() => {
 });
 
 async function run(files: Record<string, string>, command: string): Promise<Outcome> {
-  const code = `import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
+  const code = `import '@riftydev/runtime-js';
+import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
 import { runNoCoiProjectCommand } from ${JSON.stringify(`${here}no-coi-project-command.ts`)};
 void (async () => {

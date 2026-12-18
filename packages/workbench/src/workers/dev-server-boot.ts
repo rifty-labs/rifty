@@ -10,7 +10,7 @@
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
 import { Console } from '@riftydev/runtime-js/builtins/console';
 import { __setCreateRequireImpl } from '@riftydev/runtime-js/builtins/module';
-import { createModuleLoader } from '@riftydev/runtime-js/loader';
+import { createModuleLoader } from '@riftydev/runtime-js/internal';
 import { dirname, normalizePath, syncMirror } from '@riftydev/vfs';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import type { DevServerHandle } from './dev-server-controller.ts';

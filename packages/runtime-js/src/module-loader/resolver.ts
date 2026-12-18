@@ -1,8 +1,7 @@
-import { isNodeBuiltinSpecifier } from '@riftydev/io';
+import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
 import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
-import { ensureRuntimeJsBuiltinsRegistered, isBuiltinSpecifier } from '../builtins/index.ts';
 import {
   URLConstructor,
   fileURLToPathPosix,
@@ -142,7 +141,6 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
     return { kind: 'file', path: id ?? p, canonical: id !== undefined };
   };
   const resolvePath = (specifier: string, opts: ResolveOptions): ResolvedPath => {
-    ensureRuntimeJsBuiltinsRegistered();
     if (specifier.startsWith('node:') || isBuiltinSpecifier(specifier)) {
       const prefixed = specifier.startsWith('node:');
       const name = prefixed ? specifier.slice(5) : specifier;

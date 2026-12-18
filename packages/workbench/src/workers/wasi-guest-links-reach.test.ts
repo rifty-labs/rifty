@@ -9,6 +9,7 @@ import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/inte
 import { afterEach, expect, it } from 'vitest';
 import { createGuestLayout } from './guest-layout.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
+import '@riftydev/runtime-js';
 
 afterEach(() => resetSyncMirror());
 

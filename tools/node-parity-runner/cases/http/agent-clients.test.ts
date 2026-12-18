@@ -16,6 +16,7 @@ import { npmTreeFiles } from '../../src/npm-tree-files.ts';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import type { ParityCase } from '../../src/types.ts';
+import { deadPort } from './dead-port.ts';
 
 function hostAddress(): string {
   for (const list of Object.values(networkInterfaces()))
@@ -60,10 +61,7 @@ beforeAll(async () => {
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('server has no port');
   base = `http://${hostAddress()}:${address.port}`;
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '0.0.0.0', resolve));
-  dead = `https://${hostAddress()}:${(probe.address() as { port: number }).port}`;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  dead = `https://${hostAddress()}:${await deadPort(hostAddress())}`;
 });
 
 afterAll(async () => {

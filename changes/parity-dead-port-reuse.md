@@ -1,0 +1,1 @@
+- Parity and the npm registry browser fixture: the dead port of the HTTP agent, connect-boundary, egress-refusal and registry cases lies below the kernel's ephemeral range, so a server another test opens with `listen(0)` can no longer take it and answer the cells (#919); it stays bindable for the `localPort` cells.

@@ -24,6 +24,7 @@ import {
 } from '../../tools/checks/client-bundle-budget.mjs';
 import { provePackedArchive } from './agent-archive-browser-proof.mjs';
 import { browserRegistryPackages } from './browser-registry-fixture.mjs';
+import { provePackedBuiltinLists } from './builtin-lists-proof.mjs';
 import { provePackedCompilerLoading } from './client-bundle-browser-proof.mjs';
 import {
   closeServer,
@@ -44,6 +45,7 @@ import { provePackedNoCoiSnapshots } from './no-coi-snapshot-browser-proof.mjs';
 import { provePackedVmSelection } from './no-coi-vm-browser-proof.mjs';
 import { provePackedNodeEventsNames } from './node-events-names-browser-proof.mjs';
 import { provePackedReferenceHost } from './reference-host-browser-proof.mjs';
+import { provePackedSabKernel } from './sab-kernel-proof.mjs';
 import { proveSdkPackaging } from './sdk-packaging-proof.mjs';
 import { assertExactFirstPartyImports } from './workbench-packed-consumer-package-contract.mjs';
 import { createResourceCleanup } from './workbench-packed-consumer-resource-cleanup.mjs';
@@ -1170,6 +1172,8 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   const report = () => readJson(resolve(consumerRoot, 'measure/report.json'));
   const boot = await provePackedCompilerLoading(consumerRoot, await report());
   await provePackedVmSelection(consumerRoot, await report());
+  await provePackedBuiltinLists(consumerRoot);
+  await provePackedSabKernel(consumerRoot);
   await proveSdkPackaging(consumerRoot, await report());
   await provePackedInstallLoading(consumerRoot, await report());
   await proveNoCoiEsbuildGraph(consumerRoot);

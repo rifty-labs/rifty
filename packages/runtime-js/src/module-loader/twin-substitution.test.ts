@@ -10,6 +10,7 @@ import {
   type TwinSubstitutionOptions,
   createTwinSubstitutionHook,
 } from './twin-substitution.ts';
+import '../builtins/index.ts';
 
 const encoder = new TextEncoder();
 

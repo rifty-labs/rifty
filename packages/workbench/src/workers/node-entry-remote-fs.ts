@@ -4,7 +4,7 @@ import {
   type SyncCall,
   type SyncRpcFsSync,
   installRemoteSyncFs,
-} from '@riftydev/runtime-js';
+} from '@riftydev/runtime-js/internal';
 import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
 import { browserTwinHooks } from '@riftydev/shadow-registry/runtime';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';

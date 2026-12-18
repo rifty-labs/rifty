@@ -65,7 +65,8 @@ ES2022 shipped-bundle guard. Shipped `toSorted`/`findLast` uses were rewritten;
 `pnpm check:es-floor` rejects newer builtin callsites/syntax (including `Symbol.dispose`,
 `Symbol.asyncDispose`, `Promise.withResolvers`, and `AbortSignal.any`). The guard's named
 exemptions distinguish Monaco/TypeScript own methods, the load-time primordial seed site in
-`packages/io/src/primordials/node-primordials.ts`, the owned-worker global installer site in
+`packages/io/src/primordials/node-primordials.ts` (it also supplies `ArrayPrototypeToSorted` to
+Node's own readline on Chromium 108), the owned-worker global installer site in
 `packages/runtime-js/src/internal/symbol-dispose-polyfill.ts`, and two declared third-party ceilings below.
 
 ### Declared Chromium 108 floor ceilings
@@ -89,9 +90,8 @@ exemptions distinguish Monaco/TypeScript own methods, the load-time primordial s
   | API | 108 | 148 | Node 24.16 | Owner |
   |---|---|---|---|---|
   | `DisposableStack`, `AsyncDisposableStack`, `SuppressedError`, sync and async iterator disposers | absent | native | native | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
-  | Async disposer on `events.on()`, `Dir` iterator, `timers/promises.setInterval()`, Node `Readable` iterator and Web `ReadableStream` iterator | absent | present | present | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
+  | Async disposer on `events.on()` (and so on the `readline.Interface` iterator, Node's `events.on`), `Dir` iterator, `timers/promises.setInterval()`, Node `Readable` iterator and Web `ReadableStream` iterator | absent | present | present | [engine intrinsics](../../backlog/runtime-js/explicit-resource-management-browser-intrinsics.md) |
   | Both disposers on `fs.Dir` itself | absent | absent | present | [Dir](../../backlog/runtime-js/fs-dir-disposal.md) |
-  | `readline.Interface` async iterator | absent | absent | disposable | [readline](../../backlog/runtime-js/readline-interface-async-iterator.md) |
   | `fs.promises.watch()` | throws | throws | disposable iterator | [watch](../../backlog/runtime-js/fs-filehandle-named-gaps.md) |
 
   Missing methods read as `undefined`. Lowered `await using` on `events.on()`

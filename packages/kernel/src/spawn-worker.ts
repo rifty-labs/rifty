@@ -12,10 +12,12 @@
  * for the terminated Worker's lifetime to own an already-queued error event.
  */
 
-import { NotImplementedError, pageHeapSizeLimitForWorker } from '@riftydev/io';
+import { pageHeapSizeLimitForWorker } from '@riftydev/io';
+import { startInheritedWorker } from './inherited-worker.ts';
 import { getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
 import { DEFAULT_PAYLOAD_CAPACITY, type SabRing, createSabRing } from './ipc/sab-ring.ts';
 import type { SyncRpcCallerContext, SyncRpcDispatcher } from './ipc/sync-dispatch.ts';
+import { kernelWorker, kernelWorkerNotConfigured } from './kernel-worker.ts';
 import { markWorkerSpawned } from './shared-globals.ts';
 import type {
   WorkerEntryDescriptor,
@@ -24,6 +26,7 @@ import type {
   WorkerStdioPorts,
 } from './worker-entry.ts';
 import { type WorkerLike, makeKernelWorker } from './worker-like.ts';
+import { startWorkerProcess } from './worker-process.ts';
 import { registerWorkerInput } from './worker-stdin-rpc.ts';
 import type { WorkerInput } from './worker-stdin.ts';
 import {
@@ -34,6 +37,7 @@ import {
 
 // Re-export so existing tests keep their single-import deep path.
 export { clearKernelDispatcher, getKernelDispatcher } from './ipc/kernel-dispatcher.ts';
+export { getKernelWorkerUrl } from './kernel-worker.ts';
 export {
   type WorkerLike,
   clearWorkerFactoryForTests,
@@ -70,31 +74,26 @@ export interface SpawnWorkerSpec {
   readonly transfer?: readonly Transferable[];
 }
 
-let kernelWorkerUrl: string | URL | null = null;
-
 /**
  * Host-side setter: tell the kernel where to find the kernel-worker entry
  * module. Call once at boot. Idempotent — setting the same URL twice is a
  * no-op; setting a different URL replaces the previous one (the next
  * `spawnWorker` picks it up).
+ *
+ * It also gives the process manager its Worker processes: the manager itself
+ * names none of their code (`kernel-worker.ts`).
  */
 export function setKernelWorkerUrl(url: string | URL): void {
-  kernelWorkerUrl = url;
-}
-
-/**
- * Returns the URL previously configured via {@link setKernelWorkerUrl}, or
- * `null` if the host hasn't wired it yet. Higher layers (e.g.
- * `child_process.spawn`) use this to choose between the real Worker path
- * and the same-realm fallback per ADR-0011.
- */
-export function getKernelWorkerUrl(): string | URL | null {
-  return kernelWorkerUrl;
+  kernelWorker.url = url;
+  kernelWorker.processes = {
+    start: (table, launch) => startWorkerProcess(table, launch, spawnWithWorkerInput),
+    startInherited: startInheritedWorker,
+  };
 }
 
 /** Test-only: forget the configured URL. Not exported from the package. */
 export function clearKernelWorkerUrl(): void {
-  kernelWorkerUrl = null;
+  kernelWorker.url = null;
 }
 
 /** Bundle of identity the worker-spawn flow needs from the manager. */
@@ -169,13 +168,8 @@ export function spawnWithWorkerInput(
   from?: SyncRpcCallerContext,
   canResume?: () => boolean,
 ): SpawnWorkerResult & { revokeInheritedInput?: () => void } {
-  const url = kernelWorkerUrl;
-  if (url === null) {
-    throw new NotImplementedError(
-      'kernel.spawnWorker',
-      'kernelWorkerUrl not configured — call setKernelWorkerUrl() at host boot',
-    );
-  }
+  const { url } = kernelWorker;
+  if (url === null) throw kernelWorkerNotConfigured();
 
   const { pid, ppid } = identity;
 

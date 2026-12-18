@@ -21,6 +21,7 @@ import {
   unpooledCopy,
 } from '@riftydev/io';
 import type { ProcessHandle, ProcessIO } from '@riftydev/kernel';
+import { groupHooks } from '../internal/group-hooks.ts';
 import { nodeIpcChannel } from '../internal/node-ipc-channel.ts';
 import {
   type NodeIpcSerialization,
@@ -60,7 +61,6 @@ import timersModule, {
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
-import workerThreadsModule, { Worker, createWorkerThreadsModule } from './worker_threads.ts';
 import zlibModule from './zlib.ts';
 
 export interface ExecScriptArgs {
@@ -562,8 +562,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
           clearImmediate: localClearImmediate,
           queueMicrotask: hostQueueMicrotask,
         });
-      if (loadBuiltin('worker_threads') === workerThreadsModule) {
-        const ctor = runtimeProxy(Worker, {
+      const threads = groupHooks.workerThreads;
+      if (threads !== undefined && loadBuiltin('worker_threads') === threads.module) {
+        const ctor = runtimeProxy(threads.Worker, {
           construct(target, args, newTarget) {
             return trackOwnedChild(
               withChildProcess(() => Reflect.construct(target, args, newTarget)),
@@ -571,9 +572,9 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
             );
           },
         });
-        const threads = createWorkerThreadsModule(ctor);
-        if (childWeb) threads.MessageChannel = childGlobal.MessageChannel;
-        overrides.set('node:worker_threads', threads);
+        const childThreads = threads.create(ctor);
+        if (childWeb) childThreads.MessageChannel = childGlobal.MessageChannel;
+        overrides.set('node:worker_threads', childThreads);
       }
       if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {

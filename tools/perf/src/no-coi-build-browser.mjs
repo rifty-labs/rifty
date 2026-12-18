@@ -89,10 +89,12 @@ async function attachCdp(profileDir, trace) {
 }
 
 /**
- * `persistence` 'ephemeral' | 'required'. `trace` pauses every realm at start to see all it loads:
- * its times are not times. Resolves with what happened; a failed step rejects.
+ * `route` 'snapshot' (apply `snapshot` `{ assetUrl, snapshotId, templateId }`, write the sources) |
+ * 'install' (write, `npm install`); then `vite build`. `persistence` 'ephemeral' | 'required'.
+ * `trace` pauses every realm at start to see all it loads: its times are not times. Resolves with
+ * what happened; a failed step rejects.
  */
-export async function runScenario({ server, project, persistence, trace }) {
+export async function runScenario({ server, project, route, snapshot, persistence, trace }) {
   const profileDir = mkdtempSync(join(tmpdir(), 'rifty-no-coi-build-'));
   const browser = await chromium.launchPersistentContext(profileDir, {
     headless: true,
@@ -120,8 +122,14 @@ export async function runScenario({ server, project, persistence, trace }) {
     const bootMs = await call('boot');
     const requestsAtReady = server.log.length;
     const afterBoot = await memory();
-    await call('write', project);
-    const installMs = await call('install');
+    const steps = {};
+    if (route === 'snapshot') {
+      steps.applyMs = await call('applySnapshot', snapshot);
+      await call('write', project);
+    } else {
+      await call('write', project);
+      steps.installMs = await call('install');
+    }
     const buildMs = await call('build');
     const requestsAtBuilt = server.log.length;
     const afterBuild = await memory();
@@ -131,7 +139,7 @@ export async function runScenario({ server, project, persistence, trace }) {
     cdp.close();
     if (server.failures.length > 0) throw new Error(server.failures.join('\n'));
     return {
-      time: { bootMs, installMs, buildMs },
+      time: { bootMs, ...steps, buildMs },
       memory: { afterBoot, afterBuild },
       beforeReady: server.log.slice(0, requestsAtReady),
       untilBuilt: server.log.slice(0, requestsAtBuilt),

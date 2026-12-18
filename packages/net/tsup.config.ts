@@ -13,6 +13,8 @@ export default defineConfig({
     'sqlite/database-sync': 'src/sqlite/database-sync.ts',
     'sqlite/register-builtins': 'src/sqlite/register-builtins.ts',
     'node-data': 'src/node-data.ts',
+    'internal/builtins': 'src/builtins.ts',
+    'internal/sqlite-builtins': 'src/sqlite/builtins.ts',
   },
   format: ['esm'],
   dts: true,
