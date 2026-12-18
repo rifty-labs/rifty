@@ -156,7 +156,10 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       return { kind: 'builtin', id: `node:${name}` };
     }
 
-    const fromFileStat = vfs.statSyncOrNull(opts.fromFile);
+    const fromFileStat =
+      specifier === opts.fromFile && isAbsolute(specifier)
+        ? null
+        : vfs.statSyncOrNull(opts.fromFile);
     const fromDir = fromFileStat?.isDirectory ? opts.fromFile : dirname(opts.fromFile);
     // URL dispatch is ESM-only. CJS sends every string through its ordinary
     // alias/path/package pipeline; URL-looking names may resolve as filenames.
@@ -241,7 +244,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       canonicalPathCache = objectCreate(null) as Record<string, string>;
       nearestTsconfigCache.clear();
       tsconfigResolutionCache.clear();
-      twinHook?.clearCaches();
+      twinHook?.clearCaches?.();
     },
     resolvePath,
     readResolved: finish,
@@ -469,7 +472,7 @@ function matchAliasPattern(paths: PathAliases, specifier: string): AliasMatch | 
   return { targets, star: bestStar };
 }
 
-function resolveAsFileOrDir(
+export function resolveAsFileOrDir(
   vfs: FsSync,
   pkgCache: PkgCache,
   base: string,

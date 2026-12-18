@@ -50,8 +50,9 @@ export function parseIntegrityAlgorithm(integrity: string): IntegrityAlgorithm |
 export async function computeIntegrity(
   bytes: Uint8Array,
   algorithm: IntegrityAlgorithm = 'sha512',
+  host?: Pick<SubtleCrypto, 'digest'>,
 ): Promise<string> {
-  const digest = await crypto.subtle.digest(
+  const digest = await (host ?? crypto.subtle).digest(
     WEBCRYPTO_NAMES[algorithm],
     bytes as unknown as BufferSource,
   );

@@ -50,6 +50,10 @@ export async function provePackedInstallLoading(root, report) {
             !requests.some((path) => worker.install.includes(path)),
             'boot/eval/fs fetched install machinery',
           );
+          assert(
+            !requests.some((path) => worker.twinPreparation.includes(path)),
+            'boot/eval/fs fetched twin preparation',
+          );
           const result = await page.evaluate(
             async ({ operation, registryUrl }) => {
               const { runtime } = globalThis.installProof;
@@ -216,6 +220,7 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
       );
       assert.equal(backend, 'opfs');
       return {
+        fetchedTwins: () => requests.some((path) => worker.twinPreparation.includes(path)),
         fetched: () =>
           Object.keys(worker.parts).filter((part) =>
             requests.some((path) => worker.parts[part].includes(path)),
@@ -259,6 +264,7 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     assert.equal(installed.error, null);
     assert(installed.entries.includes('package-lock.json'));
     assert.deepEqual(installing.fetched(), ['claims'], 'a programmatic install');
+    assert(!installing.fetchedTwins(), 'programmatic install fetched twin preparation');
     await installing.close();
 
     const saved = await open();
@@ -272,6 +278,7 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
       return (await runtime.toolchain.runBin({ cwd: '/workspace', binPath, args: [] })).exitCode;
     });
     assert.equal(exitCode, 7);
+    assert(saved.fetchedTwins(), 'Node launch never fetched twin preparation');
     assert.deepEqual(saved.fetched(), [], 'a saved project: open and runBin');
     const exec = async ({ command, registryUrl }) => {
       let output = '';

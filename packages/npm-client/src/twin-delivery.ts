@@ -1,14 +1,17 @@
 import { BROWSER_TWINS } from '@riftydev/shadow-registry/twins';
 import type { FsSync } from '@riftydev/vfs';
+import type { FetchHost } from './bounded-fetch.ts';
 import type { RegistryClient } from './registry.ts';
 import { matchesRange } from './semver.ts';
 import { computeIntegrity } from './tarball-cache.ts';
 import { extractPackageTarGz } from './unpacker.ts';
+import { Semaphore } from './utils/semaphore.ts';
 
 export { BROWSER_TWINS };
 type TwinCatalogueEntry = (typeof BROWSER_TWINS)[number];
 
 interface Delivery {
+  readonly host?: FetchHost;
   readonly fs: FsSync;
   readonly cachePrefix: string;
   readonly flush: (dir: string) => Promise<boolean>;
@@ -19,6 +22,8 @@ interface Delivery {
 const encode = new TextEncoder();
 const decode = new TextDecoder();
 const marker = '.rifty-twin-ready.json';
+// npm 11 fetch-timeout applies separately to each HTTP request.
+const fetchTimeoutMs = 5 * 60_000;
 const limit = 32 * 1024 * 1024;
 
 function checkEntries(
@@ -36,16 +41,24 @@ function checkEntries(
 
 // The marker is private to the owner. Recheck the entire tree once per project session,
 // including additional files that would change resolution inside the package.
-async function receipt(files: Record<string, Uint8Array>, integrity: string) {
-  const hashes = await Promise.all(
+async function receipt(files: Record<string, Uint8Array>, integrity: string, host?: FetchHost) {
+  const hashes = await (host?.settle ?? Promise).all(
     Object.keys(files)
       .sort()
-      .map(async (path) => [path, await computeIntegrity(files[path] as Uint8Array)]),
+      .map(async (path) => [
+        path,
+        await computeIntegrity(files[path] as Uint8Array, 'sha512', host),
+      ]),
   );
   return JSON.stringify({ integrity, hashes });
 }
 
-async function verified(fs: FsSync, dir: string, rule: TwinCatalogueEntry, version: string) {
+async function verified(
+  { fs, host }: Delivery,
+  dir: string,
+  rule: TwinCatalogueEntry,
+  version: string,
+) {
   const ready = `${dir}/${marker}`;
   if (!fs.statSyncOrNull(ready)?.isFile) return false;
   const record = decode.decode(fs.readFileBytesSync(ready));
@@ -75,7 +88,7 @@ async function verified(fs: FsSync, dir: string, rule: TwinCatalogueEntry, versi
     return (
       typeof integrity === 'string' &&
       integrity.startsWith('sha512-') &&
-      record === (await receipt(files, integrity))
+      record === (await receipt(files, integrity, host))
     );
   } catch {
     return false;
@@ -83,13 +96,30 @@ async function verified(fs: FsSync, dir: string, rule: TwinCatalogueEntry, versi
 }
 
 async function fetchPackage(
-  { registry }: Delivery,
+  { registry, host }: Delivery,
   rule: TwinCatalogueEntry,
   version: string,
-  signal: AbortSignal,
+  session: AbortSignal,
 ) {
+  const { setTimeout, clearTimeout, AbortController } = host ?? globalThis;
+  async function download<T>(read: (signal: AbortSignal) => Promise<T>) {
+    session.throwIfAborted();
+    const request = new AbortController();
+    const cancel = () => request.abort();
+    session.addEventListener('abort', cancel);
+    const timer = setTimeout(
+      () => request.abort(new Error('twin download timed out')),
+      fetchTimeoutMs,
+    );
+    try {
+      return await read(request.signal);
+    } finally {
+      clearTimeout(timer);
+      session.removeEventListener('abort', cancel);
+    }
+  }
   const name = rule.twin.packageName;
-  const metadata = await registry.getPackument(name, { signal });
+  const metadata = await download((signal) => registry.getPackument(name, { signal, host }));
   const item = metadata.versions[version];
   if (!item) throw Error('missing-twin');
   const integrity = item.dist.integrity;
@@ -100,11 +130,13 @@ async function fetchPackage(
     !integrity?.startsWith('sha512-')
   )
     throw Error('invalid twin registry metadata');
-  const bytes = await registry.getTarball(item.dist.tarball, { signal, maxBytes: limit });
-  if ((await computeIntegrity(bytes)) !== integrity) throw Error('EINTEGRITY');
-  const tree = await extractPackageTarGz(bytes, limit);
+  const bytes = await download((signal) =>
+    registry.getTarball(item.dist.tarball, { signal, host, maxBytes: limit }),
+  );
+  if ((await computeIntegrity(bytes, 'sha512', host)) !== integrity) throw Error('EINTEGRITY');
+  const tree = await extractPackageTarGz(bytes, limit, host);
   checkEntries(tree.files, rule, version);
-  return { ...tree, record: await receipt(tree.files, integrity) };
+  return { ...tree, record: await receipt(tree.files, integrity, host) };
 }
 
 // Keep an empty directory after cleanup so even a failed deletion is replayed
@@ -121,31 +153,26 @@ export interface TwinDelivery {
 
 export function createTwinDelivery(options: Delivery): TwinDelivery {
   const { fs, flush, cachePrefix } = options;
+  const { AbortController } = options.host ?? globalThis;
   const session = new AbortController();
+  // A lock can request many different versions. Match installer-walk's fetch concurrency.
+  const slots = new Semaphore(8, options.host?.Promise);
   // One async owner serves all children. A failed attempt leaves no fulfilled entry.
   const roots = new Map<string, Promise<string>>();
-  async function download(rule: TwinCatalogueEntry, version: string) {
-    session.signal.throwIfAborted();
-    const request = new AbortController();
-    const cancel = () => request.abort();
-    session.signal.addEventListener('abort', cancel);
-    const timer = setTimeout(() => request.abort(new Error('twin download timed out')), 30_000);
-    try {
-      return await fetchPackage(options, rule, version, request.signal);
-    } finally {
-      clearTimeout(timer);
-      session.signal.removeEventListener('abort', cancel);
-    }
-  }
   async function provide(rule: TwinCatalogueEntry, version: string) {
-    const scope = await computeIntegrity(encode.encode(options.registryKey), 'sha256');
+    session.signal.throwIfAborted();
+    const scope = await computeIntegrity(
+      encode.encode(options.registryKey),
+      'sha256',
+      options.host,
+    );
     const dir = `${cachePrefix}${scope.replaceAll('/', '_')}+${rule.twin.packageName.replace('/', '+')}@${version}`;
     const root = `${dir}/package`;
-    if (!(await verified(fs, dir, rule, version)) || !(await flush(dir))) {
+    if (!(await verified(options, dir, rule, version)) || !(await flush(dir))) {
       session.signal.throwIfAborted();
       resetVersion(fs, dir);
       if (!(await flush(dir))) throw Error('twin cache persistence failed');
-      const { files, modes, record } = await download(rule, version);
+      const { files, modes, record } = await fetchPackage(options, rule, version, session.signal);
       session.signal.throwIfAborted();
       // Recursive mkdir would charge shared ancestors to a failed OPFS batch.
       fs.mkdirSync(root, {});
@@ -183,10 +210,12 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     const key = `${name}@${version}`;
     let pending = roots.get(key);
     if (!pending) {
-      pending = provide(rule, version).catch((error) => {
-        roots.delete(key);
-        throw error;
-      });
+      pending = slots
+        .run(() => provide(rule, version))
+        .catch((error) => {
+          roots.delete(key);
+          throw error;
+        });
       roots.set(key, pending);
     }
     return pending;
@@ -195,7 +224,7 @@ export function createTwinDelivery(options: Delivery): TwinDelivery {
     ensure,
     async close() {
       session.abort();
-      await Promise.allSettled(roots.values());
+      await (options.host?.settle ?? Promise).allSettled(roots.values());
       roots.clear();
     },
   };

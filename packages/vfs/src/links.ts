@@ -614,6 +614,13 @@ export class LinkResolvingFsSync implements FsSync {
   rmSync(path: string, options: { recursive?: boolean; force?: boolean }): void {
     this.#one(path, (p) => this.store.rmSync(p, options));
   }
+  /** Like readFileReal, expose the followed path without a second walk. */
+  statReal(path: string) {
+    return this.#one(path, (p) => ({
+      path: normalizeAbsolute(p),
+      stat: this.store.statSyncOrNull(p),
+    }));
+  }
   statSync(path: string): FsStat {
     return this.#one(path, (p) => this.store.statSync(p));
   }

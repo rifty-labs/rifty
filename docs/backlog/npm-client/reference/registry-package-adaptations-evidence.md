@@ -50,8 +50,9 @@ uses its upstream Node API branch; it does not activate that adapter.
 
 ### Load-time twin catalogue (`@riftydev/shadow-registry/twins`, `redirect` hook)
 
-COI Workbench delivery of the Rollup and Lightning CSS rows below — ADR-0614,
-`tests/browser-unit/npm-twins.spec.ts`. Original npm trees only. Preserve
+COI Workbench and no-COI SDK delivery of the Rollup and Lightning CSS rows
+below — ADR-0614, `tests/browser-unit/npm-twins.spec.ts` and
+`tests/no-coi/npm-twins.spec.ts`. SDK discovery requires npm hidden locks. Preserve
 the exact installed Rollup shim while ADR-0188 supplies its companion.
 
 | Adaptation / ceiling | Class | Authority | Loud drift anchor | Kill condition |

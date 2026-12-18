@@ -15,7 +15,17 @@ export const DEFAULT_FETCH_MAX_BYTES = 128 * 1024 * 1024;
  * chunks sub-second, so no-progress ≥ this is a dead connection. */
 export const DEFAULT_FETCH_STALL_MS = 10_000;
 
+// A shared Worker can install guest globals after the owner starts.
+export type FetchHost = Pick<
+  typeof globalThis,
+  'setTimeout' | 'clearTimeout' | 'Promise' | 'AbortController'
+> & {
+  readonly digest: SubtleCrypto['digest'];
+  readonly settle: Pick<PromiseConstructor, 'race' | 'all' | 'allSettled'>;
+};
+
 export interface BodyBounds {
+  host?: FetchHost;
   /** No-progress bound (ms): a body chunk must arrive within this window or
    * the drain THROWS. A server that stalls mid-body must never park the
    * consumer forever. */
@@ -55,7 +65,9 @@ export async function fetchHeadersBounded(
   stallMs: number,
   label: string,
   externalSignal?: AbortSignal,
+  host?: FetchHost,
 ): Promise<Response> {
+  const { setTimeout, clearTimeout, Promise, AbortController } = host ?? globalThis;
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
   let rejectExternal: ((error: Error) => void) | undefined;
@@ -76,7 +88,7 @@ export async function fetchHeadersBounded(
   const attempt = run(controller.signal);
   attempt.catch(() => {}); // a raced-out attempt settles later (abort) — never unhandled
   try {
-    return await Promise.race([
+    return await (host?.settle ?? Promise).race([
       attempt,
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
@@ -104,6 +116,7 @@ export async function drainBodyBounded(
   response: Response,
   bounds: BodyBounds = {},
 ): Promise<Uint8Array<ArrayBuffer>> {
+  const { setTimeout, clearTimeout, Promise } = bounds.host ?? globalThis;
   const stallMs = bounds.stallTimeoutMs ?? DEFAULT_FETCH_STALL_MS;
   const maxBytes = bounds.maxBytes ?? DEFAULT_FETCH_MAX_BYTES;
   const label = bounds.label ?? 'fetch';
@@ -128,19 +141,21 @@ export async function drainBodyBounded(
             signal.addEventListener('abort', onAbort, { once: true });
           })
         : undefined;
-      const next = await Promise.race([
-        read,
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(
-            () => reject(new Error(`${label}: no body progress for ${stallMs}ms`)),
-            stallMs,
-          );
-        }),
-        ...(abortWait ? [abortWait] : []),
-      ]).finally(() => {
-        clearTimeout(timer);
-        if (signal && onAbort) signal.removeEventListener('abort', onAbort);
-      });
+      const next = await (bounds.host?.settle ?? Promise)
+        .race([
+          read,
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`${label}: no body progress for ${stallMs}ms`)),
+              stallMs,
+            );
+          }),
+          ...(abortWait ? [abortWait] : []),
+        ])
+        .finally(() => {
+          clearTimeout(timer);
+          if (signal && onAbort) signal.removeEventListener('abort', onAbort);
+        });
       if (next.done) break;
       total += next.value.length;
       if (total > maxBytes) {
