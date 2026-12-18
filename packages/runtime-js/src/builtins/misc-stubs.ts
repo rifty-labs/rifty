@@ -123,8 +123,3 @@ export const inspectorPromises = refusedModule(
   ['open', 'close', 'url', 'waitForDebugger', 'Session'],
   ['console', 'Network', 'NetworkResources', 'DOMStorage'],
 );
-export const readlinePromises = refusedModule('readline/promises', [
-  'Interface',
-  'Readline',
-  'createInterface',
-]);

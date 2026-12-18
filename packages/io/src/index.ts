@@ -26,7 +26,7 @@ export {
   kEnhanceStackBeforeInspector,
   retireEventEmitterListeners,
 } from './event-emitter.ts';
-export { bindNodeEventTarget, bindNodeEventsUtil } from './events/bindings.ts';
+export { bindNodeEventTarget, bindNodeEventsUtil, nodeEventsShared } from './events/bindings.ts';
 export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
 export {
   type Primordials,

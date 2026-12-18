@@ -45,6 +45,7 @@ import { abortErrorOf } from './fs-signal.ts';
 import type { Stats } from './fs-stats.ts';
 import { utimesArgs } from './fs-times.ts';
 import { parseFileMode } from './process-umask.ts';
+import { nodeReadline } from './readline.ts';
 import { isView, jsViewBytes } from './view-bytes.ts';
 const { Uint8Array } = globalThis;
 const gopd = Object.getOwnPropertyDescriptor;
@@ -207,7 +208,8 @@ export class FileHandle extends EventEmitter {
     return fsCall(readFile, this, options);
   }
   readLines(options?: unknown): unknown {
-    const { Interface } = loadBuiltin('readline') as unknown as {
+    // Node's: `internal/readline/interface`'s Interface, not the public readline one.
+    const { Interface } = nodeReadline('internal/readline/interface') as unknown as {
       Interface: new (o: object) => unknown;
     };
     return new Interface({

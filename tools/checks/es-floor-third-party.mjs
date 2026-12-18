@@ -51,6 +51,7 @@ const NODE_PRIMORDIALS_SEEDS = new Map([
   ['Symbol.dispose', ['dispose', 'SymbolDispose']],
   ['Symbol.asyncDispose', ['asyncDispose', 'SymbolAsyncDispose']],
   ['Promise.withResolvers', ['withResolvers', 'PromiseWithResolvers']],
+  ['Array.prototype.toSorted', ['toSorted', 'ArrayPrototypeToSorted']],
 ]);
 
 const SYMBOL_DISPOSE_POLYFILL_INPUT = 'packages/runtime-js/src/internal/symbol-dispose-polyfill.ts';

@@ -681,7 +681,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
       readable: 'function',
       writable: 'function',
       streamIterator: native,
-      readlineIterator: 'undefined',
+      readlineIterator: native,
       watch: 'NotImplementedError',
     });
   });
