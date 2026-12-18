@@ -12,8 +12,8 @@ Order; each is one PR.
 
 ## Open questions
 
-- Does the user confirm what the manager took for them (goal §Decisions) — owner: user — the manager asks; the goal stays `draft` until then
-- Shell + git out of the install path (goal Challenge 1) as part of item 2 — owner: agent — build it, then `pnpm bench:no-coi-build report`
+- Does the user confirm what the manager took for them (goal §Decisions)? Answered 2026-12-18: bytes before ready and until built, OPFS, `runBin`. Open: I3 against each PR's base and the pre-epic code, I5 for every way in, git apart from shell — owner: user — the manager asks; the goal stays `draft` until then
+- Shell's core (`worker shell`, 15.1 KB) is still fetched before ready on both routes; shell commands, git and isomorphic-git are no longer fetched until the build ends (main 99ea1ba5d, `3c73d40b0:perf/no-coi-build-baseline.json`). Is the core to leave the start set? — owner: agent — the composed set (item 5), then `pnpm bench:no-coi-build report`
 - Which lighter variants clear 20 KB (legacy `url`, deep-equal; the SharedArrayBuffer kernel code is out: ADR-0617) — owner: agent — the bench of item 1, then a speed/size prototype
 
 ## Out of scope
