@@ -11,6 +11,17 @@ export const manifest = '{"name":"app","private":true}\n';
 export const archive = new URL('./express.br', import.meta.url);
 export const cli = '../package/bin/npm-cli.js';
 
+/** Node 24.16.0's npm 11.21.3 (the image's) at `<dir>/package`. */
+export function unpackNpm(dir: string): void {
+  assert.equal(process.version, 'v24.16.0');
+  const npm = 'tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz';
+  assert.equal(
+    createHash('sha512').update(readFileSync(npm)).digest('base64'),
+    '5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg==',
+  );
+  execFileSync('tar', ['xzf', npm, '-C', dir], { timeout: 30_000 });
+}
+
 // Same distribution, app and isolated HOME for recording and the live oracle.
 export async function withRegistry(
   handler: RequestListener,
@@ -20,17 +31,11 @@ export async function withRegistry(
     node: (args: string[]) => Promise<{ stdout: string; stderr: string }>,
   ) => Promise<void>,
 ) {
-  assert.equal(process.version, 'v24.16.0');
-  const npm = 'tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz';
-  assert.equal(
-    createHash('sha512').update(readFileSync(npm)).digest('base64'),
-    '5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg==',
-  );
   const dir = mkdtempSync(join(tmpdir(), 'npm-express-'));
   const server = createServer(handler);
   const mask = process.umask(0o022);
   try {
-    execFileSync('tar', ['xzf', npm, '-C', dir], { timeout: 30_000 });
+    unpackNpm(dir);
     const cwd = join(dir, 'app');
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), manifest);

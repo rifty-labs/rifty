@@ -469,6 +469,49 @@ export async function executeProjectLineOutcome(line: string): Promise<{
   }
 }
 
+/** A key typed, or the terminal resized, once the output since the last step shows `after`. */
+export type TerminalStep =
+  | { readonly after: string; readonly key: string }
+  | { readonly after: string; readonly resize: readonly [cols: number, rows: number] };
+
+/**
+ * Takes each step once the output since the previous one shows its `after` (parity
+ * `tty-keys` driver): causal, never timed. `out` is the terminal transcript, echo included.
+ */
+export async function executeProjectLineKeys(
+  line: string,
+  steps: readonly TerminalStep[],
+): Promise<{ readonly exit: ProcessExit; readonly out: string }> {
+  const fixture = requireActive();
+  const terminal = fixture.terminal ?? fixture.project.terminals.open();
+  fixture.terminal = terminal;
+  let out = '';
+  let cursor = 0;
+  let sent = 0;
+  const writes: Promise<void>[] = [];
+  const detach = terminal.attach((chunk) => {
+    out += chunk;
+    for (let step = steps[sent]; step !== undefined; step = steps[sent]) {
+      const at = out.indexOf(step.after, cursor);
+      if (at === -1) break;
+      cursor = at + step.after.length;
+      sent++;
+      writes.push(
+        'key' in step ? terminal.write(step.key) : terminal.resize(step.resize[0], step.resize[1]),
+      );
+    }
+  });
+  try {
+    const run = terminal.run(line);
+    const exit = await run.exited;
+    await run.close();
+    await Promise.all(writes);
+    return Object.freeze({ exit, out });
+  } finally {
+    detach();
+  }
+}
+
 export async function executeProjectLineUntil(
   line: string,
   marker: string,

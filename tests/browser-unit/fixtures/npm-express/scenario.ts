@@ -9,8 +9,9 @@ import { archive, cli, manifest, withRegistry } from './oracle.ts';
 const inspect = readFileSync(new URL('./inspect.cjs', import.meta.url), 'utf8');
 const serve = readFileSync(new URL('./serve.cjs', import.meta.url), 'utf8');
 
-export function npmRecordings() {
-  const bytes = brotliDecompressSync(readFileSync(archive));
+/** `"<METHOD> <path>"` → recorded body, from one archive (index line, then bodies). */
+export function npmRecordings(file: URL = archive) {
+  const bytes = brotliDecompressSync(readFileSync(file));
   let offset = bytes.indexOf(10) + 1;
   const index: [string, number][] = JSON.parse(bytes.toString('utf8', 0, offset));
   const responses = new Map<string, Buffer>();

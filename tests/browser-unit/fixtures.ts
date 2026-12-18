@@ -98,6 +98,27 @@ export function execLine(page: Page, line: string): Promise<OwnerExecResult> {
   );
 }
 
+/** `line` on the Workbench terminal; each step (a key, a resize) once the output since the last one shows its `after`. */
+export function execLineKeys(
+  page: Page,
+  line: string,
+  steps: readonly (
+    | { readonly after: string; readonly key: string }
+    | { readonly after: string; readonly resize: readonly [cols: number, rows: number] }
+  )[],
+): Promise<{
+  readonly exit: { readonly code: number | null; readonly signal: string | null };
+  readonly out: string;
+}> {
+  return page.evaluate(
+    async ({ fixtureUrl, command, steps }) => {
+      const fixture = await import(/* @vite-ignore */ fixtureUrl);
+      return fixture.executeProjectLineKeys(command, steps);
+    },
+    { fixtureUrl: sealedWorkbenchFixtureUrl, command: line, steps },
+  );
+}
+
 export function execLineOutcome(page: Page, line: string): Promise<OwnerExecOutcome> {
   return page.evaluate(
     async ({ fixtureUrl, command }) => {
