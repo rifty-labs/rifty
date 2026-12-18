@@ -52,6 +52,7 @@ const LINKS: Readonly<Record<string, string>> = {
   loop: 'loop',
   shl: '/bin/sh',
   'lp/tool': 'tool',
+  'bin/runsh': '/bin/sh',
 };
 
 const root = mkdtempSync(join(tmpdir(), 'rifty-sh-exec-'));
@@ -238,6 +239,10 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['a link loop on PATH is passed over', 'PATH=lp:.:/bin; command -v tool; echo $?; exec tool x'],
   ['a link loop alone on PATH', 'PATH=lp:/bin; command -v tool; echo $?; exec tool'],
   [
+    'tilde only where an assignment begins',
+    'e="export v=1"; $e x=a=~/hi; echo "$x"; export y=a=~/hi; echo "$y"; z=b=~/c; echo "$z"',
+  ],
+  [
     'export named by an expansion',
     'e="export v=1"; s="a b"; $e x=$s; echo "$x"; x="1 b=2"; e=""; $e export a=$x; echo "$a:$b"',
   ],
@@ -247,6 +252,24 @@ describe.runIf(process.platform === 'linux')('script files against dash', () => 
   it.each(rows)('%s', async (name, source, args = []) => {
     const { cwd, fs } = fixture(name, { 'test.sh': [`#!/bin/sh\n${source}\n`, 0o644] });
     expect(await rifty(fs, cwd, args, 'in\n')).toEqual(dash(cwd, args, 'in\n'));
+  });
+
+  // The target runs where the script's search found it: a PATH set, not exported, from an
+  // environment without one; a file at rifty's `/bin/sh` the search never met changes nothing.
+  it.each([
+    ['PATH=bin; exec runsh ./tool x', false],
+    ['PATH=/usr/bin; exec sh ./tool x', false],
+    ['PATH=/usr/bin; exec sh ./tool x', true],
+    ['PATH=bin:/usr/bin; exec runsh absent', false],
+  ])('exec %s from an empty environment (a file at /bin/sh: %s)', async (source, shadow) => {
+    const { cwd, fs } = fixture(`unexported ${source} ${shadow}`, {
+      'test.sh': [`#!/bin/sh\n${source}\n`, 0o644],
+    });
+    if (shadow) {
+      fs.mkdirSync('/bin', { recursive: true });
+      fs.writeFileSync('/bin/sh', new TextEncoder().encode('echo vfs-sh\n'), 0o755);
+    }
+    expect(await rifty(fs, cwd, [], '', {})).toEqual(dash(cwd, [], '', {}));
   });
 
   /** cmd-shim 7 text pnpm 11.5.2 writes, for a bin `#!/usr/bin/env node` (n), `#!/bin/sh` (a), without `#!` (d). */
@@ -318,7 +341,8 @@ describe.runIf(process.platform === 'linux')('script files against dash', () => 
     expect(end).toEqual({
       kind: 'exec',
       file: 'node',
-      target: { program: 'node' },
+      // NODE_DIR is the host's; in this file system `node` is this machine's, in /usr/bin.
+      target: '/usr/bin/node',
       argv: ['t.cjs', 'a'],
       cwd,
       env: { ...ENV, NODE_PATH: '/n', PWD: cwd },

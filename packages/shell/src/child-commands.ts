@@ -8,7 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, syncMirror } from '@riftydev/vfs';
+import { type FsSync, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
@@ -69,6 +69,8 @@ export interface ChildCommandExecutor {
       readonly cwd: string;
       readonly env: Readonly<Record<string, string>>;
       readonly programs: readonly string[];
+      /** What the program sees as its name (`$0`, a node file's `argv[1]`) when not `file` itself. */
+      readonly argv0?: string;
     },
   ): ChildCommandLookup;
 }
@@ -201,7 +203,14 @@ function checked<T>(lookup: () => T): T | Extract<ChildCommandLookup, { kind: 'r
   }
 }
 
-/** `spelling`: the path as execvp built it (sh's `$0`). */
+/** Node's `argv[1]`: `path.resolve(spelling)`, a relative one from the physical cwd (getcwd). */
+function resolved(fs: FsSync, cwd: string, spelling: string): string | undefined {
+  if (spelling.startsWith('/')) return normalizePath(spelling);
+  const dir = reach(fs, cwd, '.');
+  return dir.kind === 'dir' ? normalizePath(joinPath(dir.path, spelling)) : undefined;
+}
+
+/** `spelling`: the name the program sees (sh's `$0`; a node file's `argv[1]` from it). */
 function fileLookup(
   fs: FsSync,
   path: string,
@@ -221,10 +230,9 @@ function fileLookup(
     }
     case 'node': {
       const [entry, ...rest] = started.argv;
-      return {
-        kind: 'node',
-        argv: [...started.options, entry === path ? spelling : entry!, ...rest],
-      };
+      const named = entry === path ? resolved(fs, at.cwd, spelling) : entry!;
+      if (named === undefined) return { kind: 'error', code: 'ENOENT' };
+      return { kind: 'node', argv: [...started.options, named, ...rest] };
     }
     case 'env-miss':
       return {
@@ -265,22 +273,14 @@ function programLookup(name: string, programs: readonly string[]): ChildCommandL
 }
 
 /**
- * What a script's `exec` becomes (ADR-0618): a file taken where the executor reached it (`lookup`
- * of that path, no search), a machine program by the name given (its argv[0]). What the program
- * sees is the caller's spelling: the file's `$0`/`argv[1]` as execvp spelled it, the words as given.
+ * What a script's `exec` becomes (ADR-0618): what runs is where the executor reached it (a file,
+ * this machine's `node`/`sh`; `lookup` of that path, no search); `end.file` only what it sees.
  */
 export function execTarget(
   end: Extract<ScriptEnd, { kind: 'exec' }>,
-  lookup: (file: string, argv: readonly string[]) => ChildCommandLookup,
+  lookup: (file: string, argv: readonly string[], argv0: string) => ChildCommandLookup,
 ): ChildCommandLookup {
-  if (!('path' in end.target)) return lookup(end.file, end.argv);
-  const { path } = end.target;
-  const found = lookup(path, end.argv);
-  if (found.kind !== 'sh' && found.kind !== 'node') return found;
-  // The file's place: just before the words given.
-  const at = found.argv.length - end.argv.length - 1;
-  if (found.argv[at] !== path) return found;
-  return { ...found, argv: found.argv.map((arg, i) => (i === at ? end.file : arg)) };
+  return lookup(end.target, end.argv, end.file);
 }
 
 /** Run a sh file in this process (ADR-0618); the executor loads on first use. */
@@ -303,10 +303,11 @@ export function createShellChildCommands(
       const start = (spelled: string): ChildCommandLookup | 'EACCES' | null => {
         const reached = reach(fs, at.cwd, spelled);
         const path = 'path' in reached ? reached.path : undefined;
-        if (reached.kind === 'file') return fileLookup(fs, path!, spelled, args, at, externalNpx);
+        if (reached.kind === 'file')
+          return fileLookup(fs, path!, at.argv0 ?? spelled, args, at, externalNpx);
         if (reached.kind !== 'missing') return 'EACCES';
         // sh's `$0` is its argv[0], the name the caller gave.
-        if (path && SH_PATHS.has(path)) return shellLookup(file, fs, args, at, options);
+        if (path && SH_PATHS.has(path)) return shellLookup(at.argv0 ?? file, fs, args, at, options);
         const program = path && programDirName(path);
         return (program && programAt(program)) || null;
       };

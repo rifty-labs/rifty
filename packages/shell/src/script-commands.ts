@@ -347,8 +347,15 @@ const single = (word: Word): boolean =>
 /** An assignment rifty runs as dash: not `IFS` (rifty splits on the default only), no `~` dash would expand. */
 export function assignment(word: Word): void {
   if (word.raw.startsWith('IFS=')) gap('ifs', word.raw);
-  for (const part of word.parts)
-    if (part.kind === 'literal' && !part.quoted && /[=:]~/u.test(part.text)) gap('tilde', word.raw);
+  // dash: a `~` right after the first `=`, or after a `:`.
+  word.parts.forEach((part, i) => {
+    if (
+      part.kind === 'literal' &&
+      !part.quoted &&
+      (i === 0 ? /^[^=]*=~|:~/u : /:~/u).test(part.text)
+    )
+      gap('tilde', word.raw);
+  });
 }
 
 /** Substitutions run in a subshell with the stdin the words see; pathname patterns are outside. */

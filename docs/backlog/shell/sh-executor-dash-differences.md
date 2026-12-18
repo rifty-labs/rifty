@@ -38,6 +38,10 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/script-command
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
+- **An env chain through a link** (`./linked` → `original`, `#!/usr/bin/env <cwd>/interp`, a sh
+  file): the kernel hands the interpreter `./linked` (`$1`), rifty `<cwd>/original`.
+- **`sh -c` without a line** (`spawn('/usr/bin/sh', ['-c'])`): dash `/usr/bin/sh: 0: -c requires
+  an argument`, rifty `sh: 0: …` (main's too).
 - **A file gone between the lookup and the open**: rifty rejects with the path's `ENOENT`
   (`opens the file it was given`); dash prints `cannot open`, 2.
 - **A typed line's, `env`'s and `#!/usr/bin/env`'s lookup is lexical** (main's
@@ -45,6 +49,7 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/script-command
   - `PATH=bin:…` (`bin → node_modules/.bin`), `a`: dash `$0` `bin/a`, rifty `<cwd>/bin/a`.
   - `PATH=bin/../.bin:…`, `a`: dash `bin/../.bin/a`; rifty `<cwd>/node_modules/.bin/a` (the upward
     `.bin`), 127 for child_process's `sh -c` line.
-  - `./node_modules/.bin/a/` (a file with a trailing `/`): dash 127, rifty runs it.
+  - `./node_modules/.bin/a/` (a file with a trailing `/`): dash 127 `not found`; rifty's resolver
+    hands it to node (the pinned row reads that handoff), whose start then fails `ENOTDIR`.
   - `#!/usr/bin/env ./deep/../t2` (`deep → sub/inner`): dash runs `sub/t2`, rifty 127 `No such
     file or directory`.

@@ -30,7 +30,9 @@ export async function handedOff(
     const end = await runScriptFile(file, argv, { ...at, fileSystem: fs, stdout, stderr });
     if (end.kind === 'exit') return [end.code, stdout.text(), stderr.text()];
     at = { cwd: end.cwd, env: { ...end.env } };
-    const found = execTarget(end, (f, a) => commands.lookup(f, a, { ...at, programs: ['node'] }));
+    const found = execTarget(end, (f, a, argv0) =>
+      commands.lookup(f, a, { ...at, programs: ['node'], argv0 }),
+    );
     if (found.kind === 'refusal') throw found.error;
     if (found.kind === 'sh') {
       [file, argv] = [found.argv[0]!, found.argv.slice(1)];

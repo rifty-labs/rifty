@@ -28,10 +28,12 @@ name `cygpath` in a dead branch, so not preflight); (c) an `exec` target is judg
 through one physical resolver on the VFS (`program-dirs.ts` `reach`, what `execve`/`open` do: links
 followed, `..` after a link physical, no lexical fallback), shared by `sh file`, `command -v`, `test`
 and the child lookup: dash's 127/126, node or a sh file takes the process, another program or a
-builtin name found as one → refused; the resolved file runs (not looked up again), a machine program
-by its name; what the program sees is the caller's spelling (`$0`, node's `argv[1]`, the words). A
-typed line's, `env`'s and `#!/usr/bin/env`'s lookup stays lexical (declared; first in 2b). Known differences from dash inside the tables are a declared ceiling: pinned rows (dash's
-reading next to rifty's), compat ⚠️, `backlog/shell/sh-executor-dash-differences`. Outside the tables (2b):
+builtin name found as one → refused; the target is resolved once and travels as a pair: the
+physical file or machine program that runs (no lookup again) and what it sees (`$0` as spelled,
+node's `argv[1]` = `resolve(realpath(cwd), spelling)` as Node, the words). A typed line's, `env`'s
+and `#!/usr/bin/env`'s lookup stays lexical (declared; first in 2b). Known differences from dash
+inside the tables are a declared ceiling: pinned rows (dash's reading next to rifty's), compat ⚠️,
+`backlog/shell/sh-executor-dash-differences`. Outside the tables (2b):
 echo `\`, sed past a literal single-byte `s`, numeric `test` past short decimals, `exit` past
 0–255, `command -v` past a plain name, case patterns past literal ASCII `*`/`?`, `${00}`-style
 names, assignments with redirects, globs across word parts; programs before `exec`, a shared fd 0.

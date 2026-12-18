@@ -34,9 +34,9 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
     // chdir(2) + getcwd: the physical cwd, whatever spelling the process started with.
     proc.chdir(end.cwd);
     const line = `exec ${end.file} ${end.argv.join(' ')}`;
-    // A file where `exec` reached it (no second search), a program by name; spellings the caller's.
-    const found = execTarget(end, (file, argv) =>
-      lookupChildCommand(file, argv, { cwd: end.cwd, env: end.env }),
+    // What `exec` reached runs (no second search); the caller's spelling is only what it sees.
+    const found = execTarget(end, (file, argv, argv0) =>
+      lookupChildCommand(file, argv, { cwd: end.cwd, env: end.env, argv0 }),
     );
     // Another sh file: this process stays a shell.
     if (found.kind === 'sh') {

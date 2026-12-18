@@ -94,7 +94,8 @@ it('spawn reaches a path as the kernel does, `..` after a link physical', () => 
 
 // The resolved file runs; what the program sees is spelled as the caller wrote it (Node 24:
 // `process.argv[1]` is `<cwd>/node_modules/.bin/pkg`, the user's words untouched).
-it('spawn hands a node file over as spelled, the words untouched', () => {
+// Node's `argv[1]`: the spelling resolved against the cwd; the words untouched.
+it('spawn hands a node file over as Node names it, the words untouched', () => {
   const fs = linkView(new MemoryFsSync());
   fs.mkdirSync('/p/node_modules/.bin', { recursive: true });
   fs.mkdirSync('/p/node_modules/pkg', { recursive: true });
@@ -114,13 +115,10 @@ it('spawn hands a node file over as spelled, the words untouched', () => {
         programs: ['node'],
       },
     );
-  for (const [file, spelled] of <const>[
-    ['pkg', 'node_modules/.bin/pkg'],
-    ['./node_modules/.bin/pkg', './node_modules/.bin/pkg'],
-  ])
+  for (const file of ['pkg', './node_modules/.bin/pkg'])
     expect(lookup(file), file).toEqual({
       kind: 'node',
-      argv: [spelled, '/p/node_modules/pkg/bin.cjs'],
+      argv: ['/p/node_modules/.bin/pkg', '/p/node_modules/pkg/bin.cjs'],
     });
 });
 
@@ -200,6 +198,98 @@ describe.runIf(process.platform === 'linux')('declared differences from Node', (
       ).toEqual(ours);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+
+  // dash names its `-c` error by argv[0]; rifty's `sh -c` by `sh`.
+  it('spawn /usr/bin/sh -c without a line: the name of the error', async () => {
+    const node = spawnSync('/usr/bin/sh', ['-c'], { encoding: 'utf8' });
+    const found = createShellChildCommands({
+      fileSystem: () => linkView(new MemoryFsSync()),
+    }).lookup('/usr/bin/sh', ['-c'], { cwd: '/', env: { PATH: '/bin' }, programs: ['node'] });
+    let stderr = '';
+    const exit =
+      found.kind === 'program' &&
+      (await found.run({
+        cwd: '/',
+        env: {},
+        stdout: { write: () => undefined },
+        stderr: {
+          write: (chunk) => {
+            stderr += String(chunk);
+          },
+        },
+        programs: [],
+        spawn: () => Promise.reject(new Error('no child')),
+      }));
+    expect([node.status, node.stderr]).toEqual([2, '/usr/bin/sh: 0: -c requires an argument\n']);
+    expect([exit, stderr]).toEqual([{ code: 2, signal: null }, 'sh: 0: -c requires an argument\n']);
+  });
+
+  // The kernel hands an interpreter the file as spelled; rifty hands an env chain's the reached one.
+  it('spawn of a link to an env chain: the file the interpreter gets', () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'rifty-spawn-'));
+    const fs = linkView(new MemoryFsSync());
+    try {
+      fs.mkdirSync(cwd, { recursive: true });
+      for (const [name, text] of [
+        ['interp', '#!/bin/sh\necho "$1"\n'],
+        ['original', `#!/usr/bin/env ${cwd}/interp\n`],
+      ]) {
+        writeFileSync(`${cwd}/${name}`, text!, { mode: 0o755 });
+        fs.writeFileSync(`${cwd}/${name}`, new TextEncoder().encode(text!), 0o755);
+      }
+      symlinkSync('original', `${cwd}/linked`);
+      fs.symlinkSync('original', `${cwd}/linked`);
+      expect(
+        spawnSync('./linked', [], { cwd, env: { PATH: '/bin' }, encoding: 'utf8' }).stdout,
+      ).toBe('./linked\n');
+      expect(
+        createShellChildCommands({ fileSystem: () => fs }).lookup('./linked', [], {
+          cwd,
+          env: { PATH: '/bin' },
+          programs: ['node'],
+        }),
+      ).toEqual({ kind: 'sh', argv: [`${cwd}/interp`, `${cwd}/original`] });
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
+
+// From a cwd reached through a link, node's `argv[1]` is the spelling resolved against the
+// physical cwd (getcwd), as Node 24 computes it, live.
+describe.runIf(process.platform === 'linux')('spawn of a node file from a linked cwd', () => {
+  const NODE = '#!/usr/bin/env node\nconsole.log(process.argv[1]);\n';
+  it.each([
+    ['../up.cjs', '/bin'],
+    ['./pkg.cjs', '/bin'],
+    ['pk', '../node_modules/.bin:/bin'],
+  ])('spawn %s with PATH %s', (file, path) => {
+    const root = mkdtempSync(join(tmpdir(), 'rifty-linked-cwd-'));
+    const fs = linkView(new MemoryFsSync());
+    try {
+      for (const at of ['real/up.cjs', 'up.cjs', 'real/dir/pkg.cjs', 'real/node_modules/.bin/pk']) {
+        mkdirSync(join(root, at, '..'), { recursive: true });
+        fs.mkdirSync(join(root, at, '..'), { recursive: true });
+        writeFileSync(join(root, at), NODE, { mode: 0o755 });
+        fs.writeFileSync(join(root, at), new TextEncoder().encode(NODE), 0o755);
+      }
+      symlinkSync('real/dir', join(root, 'lnk'));
+      fs.symlinkSync('real/dir', join(root, 'lnk'));
+      const node = spawnSync(file, [], {
+        cwd: join(root, 'lnk'),
+        env: { PATH: `${path}:${join(process.execPath, '..')}` },
+        encoding: 'utf8',
+      });
+      const found = createShellChildCommands({ fileSystem: () => fs }).lookup(file, [], {
+        cwd: join(root, 'lnk'),
+        env: { PATH: path },
+        programs: ['node'],
+      });
+      expect(found).toEqual({ kind: 'node', argv: [node.stdout.trim()] });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
     }
   });
 });

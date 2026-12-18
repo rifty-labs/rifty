@@ -41,10 +41,10 @@ export type ScriptEnd =
   /** `exec file argv…` in the script's shell: the caller replaces the process with what `exec` reached. */
   | {
       readonly kind: 'exec';
-      /** `$0` as execvp spelled it. */
+      /** What the program sees: a file's `$0` as execvp spelled it, a program's argv[0] as given. */
       readonly file: string;
-      /** This machine's `node` or `sh`, or a file by the path open/execve reached: no lookup again. */
-      readonly target: { readonly program: string } | { readonly path: string };
+      /** Where open/execve reached it (a file, or this machine's `node`/`sh`): it runs, no lookup again. */
+      readonly target: string;
       readonly argv: readonly string[];
       readonly cwd: string;
       readonly env: Readonly<Record<string, string>>;
@@ -132,9 +132,14 @@ function safeRealpath(fs: FsSync, path: string): string | undefined {
 
 type Found =
   | { readonly kind: 'builtin' }
-  /** A file (`file`: where it was reached), or a program of rifty's machine; `path` as dash spells it. */
+  /** A file, or a program of rifty's machine: `file` where it was reached, `path` as dash spells it. */
   | { readonly kind: 'file'; readonly path: string; readonly file: string }
-  | { readonly kind: 'program'; readonly name: string; readonly path: string }
+  | {
+      readonly kind: 'program';
+      readonly name: string;
+      readonly path: string;
+      readonly file: string;
+    }
   /** Nothing to run (127), or only a non-file (126 for `./dir` and `exec`; 127 on `PATH`). */
   | { readonly kind: 'missing'; readonly reason: string; readonly status: number };
 
@@ -342,7 +347,7 @@ class Runner {
           kind: 'exec',
           // A file as execvp spelled it (a sh file's `$0`); a program by the name given (its argv[0]).
           file: target.kind === 'file' ? target.path : file,
-          target: target.kind === 'file' ? { path: target.file } : { program: target.name },
+          target: target.file,
           argv,
           cwd: state.cwd,
           env,
@@ -386,7 +391,9 @@ class Runner {
       if (reached.code === 'ELOOP')
         return { kind: 'missing', reason: 'Too many levels of symbolic links', status: 127 };
       const name = reached.path && programDirName(reached.path);
-      return name && PROGRAMS.has(name) ? { kind: 'program', name, path: spelled } : undefined;
+      return name && PROGRAMS.has(name)
+        ? { kind: 'program', name, path: spelled, file: reached.path! }
+        : undefined;
     }
     if (reached.kind !== 'file')
       return { kind: 'missing', reason: 'Permission denied', status: 126 };
