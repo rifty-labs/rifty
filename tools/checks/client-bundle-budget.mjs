@@ -23,7 +23,8 @@
  * 2026-12-18, toolchain only (ADR-0620): ready does not wait for what runs a program; the cap
  * covers the start set (what ready waits for). Cleaned 1219763/379215 → 479662/150508 B (PR
  * 6ff78b209 on main c8aa3033a); ×1.5 cap. The runner, asked for beside opening before ready,
- * is reported, not capped: 1176270/390061 B.
+ * 1176270/390061 B: start set + runner 1655932/540569 B keeps main's cap on all the owner loads
+ * at boot, 1830000/569000. The leak (4772082/1400345) crosses both.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
@@ -31,6 +32,11 @@ export const CLIENT_BUNDLE_BUDGETS = {
   sw: { min: 27_000, gzip: 10_000 },
   generic: { min: 1_628_000, gzip: 501_000 },
   toolchain: { min: 720_000, gzip: 226_000 },
+};
+
+/** Start set + what runs a program, both fetched at every boot (ADR-0620). */
+export const CLIENT_BUNDLE_BOOT_BUDGETS = {
+  toolchain: { min: 1_830_000, gzip: 569_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */
@@ -52,6 +58,16 @@ export function assertClientBundleBudgets(report, boot) {
     if (!['generic', 'toolchain'].includes(name)) continue;
     // What runs a program (ADR-0620): fetched at every start beside opening, not awaited by ready.
     const runner = row.runner?.eager ?? [];
+    const withRunner = CLIENT_BUNDLE_BOOT_BUDGETS[name];
+    if (withRunner !== undefined && row.runner === undefined)
+      failures.push(`${name}: missing runner`);
+    else if (withRunner !== undefined) {
+      for (const [metric, ceiling] of Object.entries(withRunner)) {
+        const bytes = row[metric] + row.runner[metric];
+        if (bytes > ceiling)
+          failures.push(`${name}: start set + runner ${metric} ${bytes} B exceeds ${ceiling} B`);
+      }
+    }
     if (!Array.isArray(row.compiler) || row.compiler.length === 0)
       failures.push(`${name}: missing compiler provenance`);
     else if (row.compiler.some((path) => row.eager.includes(path)))

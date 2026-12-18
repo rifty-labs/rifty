@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { CLIENT_BUNDLE_BUDGETS, assertClientBundleBudgets } from './client-bundle-budget.mjs';
+import {
+  CLIENT_BUNDLE_BOOT_BUDGETS,
+  CLIENT_BUNDLE_BUDGETS,
+  assertClientBundleBudgets,
+} from './client-bundle-budget.mjs';
 
 const evidence = JSON.parse(
   readFileSync(
@@ -105,6 +109,22 @@ describe('CI client bundle budgets against real packed reports', () => {
     toolchain(unreported).runner.eager = [];
     expect(() => assertClientBundleBudgets(unreported.report, unreported.boot)).toThrow(
       `toolchain: unaccounted boot JS ${asked[0]}`,
+    );
+    const { min, gzip } = CLIENT_BUNDLE_BOOT_BUDGETS.toolchain;
+    expect(row.min + runner.min).toBeLessThanOrEqual(min);
+    expect(row.gzip + runner.gzip).toBeLessThanOrEqual(gzip);
+    for (const metric of ['min', 'gzip'] as const) {
+      const grown = structuredClone(evidence.cleaned);
+      const grownRunner = toolchain(grown).runner;
+      grownRunner[metric] = CLIENT_BUNDLE_BOOT_BUDGETS.toolchain[metric] - row[metric] + 1;
+      expect(() => assertClientBundleBudgets(grown.report, grown.boot)).toThrow(
+        `toolchain: start set + runner ${metric} ${CLIENT_BUNDLE_BOOT_BUDGETS.toolchain[metric] + 1} B exceeds`,
+      );
+    }
+    const unmeasured = structuredClone(evidence.cleaned);
+    delete (toolchain(unmeasured).row as { runner?: unknown }).runner;
+    expect(() => assertClientBundleBudgets(unmeasured.report, unmeasured.boot)).toThrow(
+      'toolchain: missing runner',
     );
     const compiled = structuredClone(evidence.cleaned);
     const leaked = toolchain(compiled);

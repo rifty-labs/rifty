@@ -79,4 +79,5 @@ Hazards found on the way:
 - `vmEngine: 'quickjs'`: ready no longer waits for the WASM; the first program does.
 - Child graph 12 → 13 files: the owner needs a 54 KB slice (kernel codecs, fs handlers, console)
   of the child's former shared chunk. Any cut that takes the loader out of the start graph does.
-- Budget: the toolchain cap measures the start set; the runner's bytes are reported beside it.
+- Budget: the toolchain cap measures the start set; start set + runner keep main's cap on all the
+  owner loads at boot (1830000/569000 B).
