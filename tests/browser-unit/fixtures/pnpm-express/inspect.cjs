@@ -19,7 +19,7 @@ function visit(path) {
       const shim = bytes.toString('utf8');
       const prefix = `${process.cwd()}/node_modules/`;
       if (!shim.includes(`# cmd-shim-target=${prefix}`)) throw Error(path);
-      bytes = Buffer.from(shim.replaceAll(prefix, './node_modules/'));
+      bytes = Buffer.from(shim.replaceAll(prefix, '<root>/node_modules/'));
     }
     if (
       path === 'node_modules/.modules.yaml' ||
@@ -56,7 +56,12 @@ const files = join(store, 'files');
 visit('.');
 const project = { tree, lock: fs.readFileSync('pnpm-lock.yaml', 'base64') };
 if (process.argv[2] === 'tree') {
-  console.log(JSON.stringify(project));
+  // npm's global prefix: the pnpm package and its four bin links.
+  const count = tree.length;
+  process.chdir(process.argv[3]);
+  for (const path of ['bin/pn', 'bin/pnpm', 'bin/pnpx', 'bin/pnx', 'lib/node_modules/pnpm'])
+    visit(path);
+  console.log(JSON.stringify({ ...project, global: tree.splice(count) }));
 } else {
   inspectStore();
 }

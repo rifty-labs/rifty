@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { promisify } from 'node:util';
+import { promisify, stripVTControlCharacters } from 'node:util';
 import { expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
@@ -22,7 +22,13 @@ import { TARBALL_CACHE_DIR, registryUpstream } from '../../tools/registry/src/re
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import { extractNpm } from './fixtures/npm-express/oracle.ts';
-import { blockExternalRequests, npmRecordings, serve } from './fixtures/npm-express/scenario.ts';
+import {
+  blockExternalRequests,
+  duration,
+  notice,
+  npmRecordings,
+  serve,
+} from './fixtures/npm-express/scenario.ts';
 import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
@@ -65,6 +71,23 @@ async function terminalRegistry(entries: Map<string, Buffer>) {
   );
 }
 
+// npm draws a spinner on a terminal and never awaits its update check.
+function npmStderr(stderr: string) {
+  return stripVTControlCharacters(stderr).replace(/^[\\|/\-\u2800-\u28ff]+/u, '');
+}
+
+const done = 'Progress: resolved 66, reused 0, downloaded 66, added 66, done\n';
+// From the final progress line through Done. Earlier redraws stay out, and so
+// does pnpm's concurrent update notice, which can even follow Done.
+function summary(stdout: string) {
+  const text = stdout
+    .slice(stdout.lastIndexOf(done))
+    .replace(/\n {3}╭─+╮\n(?: {3}│[^\n]*│\n)+ {3}╰─+╯\n\n/, '');
+  const end = text.match(/^Done in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m) using pnpm v11\.5\.2\n/m);
+  if (!end || end.index === undefined) throw Error(`Missing pnpm summary: ${stdout}`);
+  return `${text.slice(0, end.index)}Done in <time> using pnpm v11.5.2\n`;
+}
+
 type Output = { stdout: string; stderr: string };
 async function sequence(
   run: (line: string) => Promise<Output>,
@@ -72,11 +95,13 @@ async function sequence(
   reopen?: () => Promise<void>,
 ) {
   const install = await run('npm install -g pnpm@11.5.2');
-  expect(install.stdout).toContain('added 1 package');
+  expect(['', notice]).toContain(npmStderr(install.stderr));
+  const installed = duration(install.stdout);
   const globalRequests = takeRequests();
   const add = await run('pnpm add express');
   expect(add.stderr).toBe('');
-  expect(add.stdout).toContain('Progress: resolved 66, reused 0, downloaded 66, added 66, done');
+  expect(add.stdout).toContain(done);
+  const added = summary(add.stdout);
   const requests = takeRequests();
   const script = await run('pnpm run probe');
   const exec = await run('pnpm exec semver 1.2.3');
@@ -84,11 +109,13 @@ async function sequence(
   await reopen?.();
   const version = await run('pnpm --version');
   const after = await run('node serve.cjs');
-  const inspect = await run('node inspect.cjs tree');
+  const prefix = await run('npm prefix -g');
+  const inspect = await run(`node inspect.cjs tree ${prefix.stdout.trim()}`);
   expect(inspect.stderr).toBe('');
-  const { tree, lock } = JSON.parse(inspect.stdout);
+  const { tree, lock, global } = JSON.parse(inspect.stdout);
   expect(takeRequests()).toEqual([]);
-  return { globalRequests, requests, script, exec, before, version, after, tree, lock };
+  const commands = { installed, added, script, exec, before, version, after };
+  return { ...commands, globalRequests, requests, tree, lock, global };
 }
 
 test('global pnpm installs Express, runs a project bin and survives a Workbench reopen', async ({
@@ -127,6 +154,16 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       0o777,
       'link',
       '../.pnpm/semver@7.8.4/node_modules/semver/bin/semver.js',
+    ]);
+    expect(expected.installed).toBe('\nadded 1 package in <time>\n');
+    expect(expected.added).toBe(
+      `${done}\ndependencies:\n+ express 5.3.0\n\nDone in <time> using pnpm v11.5.2\n`,
+    );
+    expect(expected.global).toContainEqual([
+      'bin/pnpm',
+      0o777,
+      'link',
+      '../lib/node_modules/pnpm/bin/pnpm.mjs',
     ]);
     expect(expected.before).toEqual({ stdout: '200 hello express\n', stderr: '' });
     expect(expected.after).toEqual(expected.before);

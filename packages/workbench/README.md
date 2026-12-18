@@ -236,8 +236,9 @@ native package substitution.
 
 ### Use pnpm in the terminal
 
-With original npm enabled and a registry configured, run this once per persistent
-Chromium Workbench project.
+With original npm enabled, a registry configured and `deployment.wasm.sqlite` set
+(pnpm's store uses `node:sqlite`), run this once per persistent Chromium Workbench
+project.
 
 ```sh
 npm install -g pnpm@11.5.2
@@ -248,9 +249,9 @@ survive closing and reopening the project.
 
 **Package commands need one setting.** pnpm’s default `.bin` launchers are
 `#!/bin/sh` scripts, and the shell does not run script files yet. Without the
-setting below, `pnpm run <script>` calling a package command, `pnpm exec`, a
-direct `./node_modules/.bin/<name>`, `pnpm dlx` and `pnpx` exit 1 today.
-Before installing project dependencies, put this in
+setting below, `pnpm run <script>` calling a package command,
+`pnpm exec <package command>` and a direct `./node_modules/.bin/<name>` exit 1
+today. Before installing project dependencies, put this in
 `pnpm-workspace.yaml`.
 
 ```yaml
@@ -264,6 +265,10 @@ installed, both a package script containing `semver 1.2.3` and
 Keep this setting until the shell runs `#!/bin/sh` files
 ([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)).
 It does not enable shell scripts themselves.
+
+`pnpm dlx` and `pnpx` exit 1 today with or without the setting. They install
+into their own cache project, which does not read the project's
+`pnpm-workspace.yaml` and still gets `#!/bin/sh` launchers.
 
 Other limits:
 
