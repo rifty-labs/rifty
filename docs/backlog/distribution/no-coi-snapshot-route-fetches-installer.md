@@ -19,7 +19,8 @@ registry configured) → `runBin vite build`; zero npm requests, `dist/` equal t
   the worker's is npm-client's installer (`installer*.ts`, `linker`, `eddy-*`, `registry`,
   `unpacker`, `fetch-and-unpack`, `tarball-cache`, `bounded-fetch`, `overrides`, …) and
   `workbench/glue/registry-fetch.ts` (source-map attribution of the files fetched after ready).
-  Install route: the same files.
+  Install route: the same files. The same bytes after ready on 84b77f765 (main 99ea1ba5d + the
+  route).
 - Who pulls it, from the worker bundle's chunks and the order they are fetched: `applySnapshot`'s
   own `import('./no-coi-snapshot-application.ts')`. Its chunk statically imports an 82.9 KB chunk
   (npm-client 49.0, shadow-registry 21.1), and through its imports the 37.9 KB chunk of

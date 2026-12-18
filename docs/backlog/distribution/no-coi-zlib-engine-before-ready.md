@@ -13,16 +13,19 @@ code: [packages/runtime-js/src/builtins/zlib.ts, packages/runtime-js/src/builtin
 
 `pnpm bench:no-coi-build run --runs 0`, main 26ed5d4a3 + the snapshot route (branch
 `t3/no-coi-build-snapshot-route`), 2026-12-18: `worker runtime-js/zlib-engine` is 97.5 KB min of
-the bytes before ready, on both routes (`builtins/zlib.ts` imports `../zlib-engine/index.ts`
+the bytes before ready, on both routes, also on 84b77f765 (main 99ea1ba5d + the route)
+(`builtins/zlib.ts` imports `../zlib-engine/index.ts`
 statically). A probe in a real snapshot-route run on f1ce974cf (temporary Proxy over the builtin's
-exports, not committed): the snapshot decode calls no `node:zlib` (the browser decodes the HTTP
-`Content-Encoding`; a raw gzip file goes through the host `DecompressionStream`); `vite build`
+exports, not committed; the snapshot then served as a raw gzip file): the snapshot decode calls no
+`node:zlib` (the host `DecompressionStream`; Brotli with `Content-Encoding` is decoded by the browser,
+`dep-snapshot.ts`, from the source, not the probe); `vite build`
 calls `zlib.gzip(string, callback)` 4 times (its compressed-size report, which
 `build.reportCompressedSize: false` turns off); no sync, deflate, brotli or stream use.
 
 ## Question
 
-Can the engine's bytes leave the start set (fetched on first use) without making boot, apply or
+The engine in the bundle is ADR-0573's decision (node:zlib computed on every host). Can its bytes
+leave the start set (fetched on first use) without making boot, apply or
 build slower (I3), and is the move worth it against the goal's 20 KB bar? Owner: the epic's map
 item 2.
 

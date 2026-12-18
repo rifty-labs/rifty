@@ -52,14 +52,14 @@ I5 — false: a builtin left unregistered fails on import, not on use. runtime-j
 `@riftydev/net/register-builtins`: `require('node:http')` → `ModuleLoadError` MODULE_NOT_FOUND
 "Built-in 'node:http' is not implemented"; `require('http')` → "Cannot find module 'http'".
 I6 — false: `tools/checks/client-bundle-budget.mjs` caps four start graphs (main, sw, generic,
-toolchain), no set and no bytes fetched after ready. Today: 1652.0 KB min / 538.3 gzip before
+toolchain), no set and no bytes fetched after ready. On 7fc96c152: 1652.0 KB min / 538.3 gzip before
 ready, 2226.7 / 717.3 until the build ends.
-Snapshot route, 2026-12-18, d92d008ad (main 26ed5d4a3 + the route in the bench; raw:
+Snapshot route, 2026-12-18, 84b77f765 (main 99ea1ba5d + the route in the bench; raw:
 perf/no-coi-build-baseline.json, schema 2). Snapshot: `produceDependencySnapshot`, frozen, Brotli
 11905.3 KB served with `Content-Encoding: br` (packages/workbench/README.md; raw gzip 21918.4), the
 embedder's data, counted apart. I1 — with the stock sandbox it holds, memory and OPFS: apply and
-`vite build` finish, `dist/` byte-equal to Node's, no npm request. I6 — 1693.8 KB min / 550.6 gzip
-before ready, 1878.9 / 613.4 until built; the install route 1874.7 / 610.7 until built: the snapshot
+`vite build` finish, `dist/` byte-equal to Node's, no npm request. I6 — 1706.2 KB min / 555.3 gzip
+before ready, 1891.3 / 618.0 until built; the install route 1887.1 / 615.4 until built: the snapshot
 route fetches the installer too, pulled by apply (backlog
 distribution/no-coi-snapshot-route-fetches-installer.md).
 I1 also held in all 20 timed runs of each route on 7bf3d9c83. I3, the same 5 rounds, load average 8

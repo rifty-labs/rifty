@@ -1,9 +1,9 @@
 ---
 area: distribution
 status: draft
-title: Applying a dependency snapshot in no-COI took longer than npm install of the same lockfile on localhost
+title: Applying a raw-gzip dependency snapshot in no-COI took longer than npm install of the same lockfile on localhost; the Brotli route is not measured quietly
 created: 2026-12-18
-why: the snapshot is the user's main route; on localhost it was the slower way to the same node_modules
+why: the snapshot is the user's main route; served as a raw gzip file it was the slower way to the same node_modules on localhost, and the documented Brotli delivery has only a reading under heavy load
 epic: no-coi-composable-sandbox
 sources: [tools/perf/no-coi-build/README.md, docs/backlog/epics/no-coi-composable-sandbox/goal.md]
 code: [packages/workbench/src/workers/no-coi-snapshot-application.ts, packages/workbench/src/glue/dep-snapshot.ts, packages/workbench/src/glue/dep-snapshot-application.ts]
@@ -42,14 +42,18 @@ ranges apart; memory overlaps. Build on the snapshot route also fetches `no-coi-
 and one chunk (`runBin` → `prepareSavedToolchain`), which the install route fetched during install:
 2 requests at 165 ms each.
 
-Apply fetches the snapshot whole (the browser decodes `Content-Encoding`; a raw gzip file is
-gunzipped by the host `DecompressionStream`), hashes the decoded TAR (`sha256Identity`), parses it,
-prepares the cache, writes the payload, flushes. Which step costs the time is not measured.
+Apply loads its own code first (`no-coi-snapshot-application` and the installer chunks it imports,
+`no-coi-snapshot-route-fetches-installer.md`: network requests on fast-4g), fetches the snapshot
+whole (the browser decodes `Content-Encoding`; a raw gzip file is gunzipped by the host
+`DecompressionStream`), hashes the decoded TAR (`sha256Identity`), parses it, prepares the cache,
+writes the payload, flushes, and copies the project's files to the host (`activationSnapshot`; the
+install route pays the same copy, `no-coi-command-snapshot-transfer.md`). Which step costs the time
+is not measured.
 
 ## Question
 
-Where do applySnapshot's localhost seconds go, and can it be no slower than install of the same
-lockfile? Owner: the epic (I3 names apply).
+On a quiet machine, is apply of the Brotli snapshot slower than install of the same lockfile; where
+do its seconds go, and can it be no slower? Owner: the epic (I3 names apply).
 
 ## Decisions
 
