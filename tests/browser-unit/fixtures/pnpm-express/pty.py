@@ -1,6 +1,6 @@
 # Runs argv[1] with /bin/sh behind three 80x24 pseudo-terminals (stdin, stdout,
 # stderr): a terminal session whose two output streams stay apart. Prints JSON.
-import fcntl, json, os, pty, select, struct, subprocess, sys, termios
+import errno, fcntl, json, os, pty, select, struct, subprocess, sys, termios
 
 pairs = [pty.openpty() for _ in range(3)]
 for _, slave in pairs:
@@ -16,7 +16,9 @@ while reading:
     for fd in select.select(list(reading), [], [])[0]:
         try:
             data = os.read(fd, 65536)
-        except OSError:  # EIO once every slave descriptor is closed
+        except OSError as error:  # EIO once every slave descriptor is closed
+            if error.errno != errno.EIO:
+                raise
             data = b''
         if data:
             out[fd] += data

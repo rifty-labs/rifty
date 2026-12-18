@@ -10,7 +10,8 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { promisify, stripVTControlCharacters } from 'node:util';
+import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
@@ -82,26 +83,37 @@ type Run = (line: string) => Promise<Output>;
 
 // Compare what the user sees: rifty's terminal widget renders each stream at
 // 80×24, the size Workbench runs commands at. Spinners, progress redraws and
-// line clears settle there. Elapsed time is the one normalized value.
+// line clears settle there. The screen is read cell by cell, with █ where the
+// cursor ends. Elapsed time is the one normalized value.
 async function screen(page: Page, output: string) {
-  const text = await page.evaluate(
+  const lines = await page.evaluate(
     async ({ url, output }) => {
       const { RiftyTerminal } = await import(/* @vite-ignore */ url);
       const terminal = new RiftyTerminal({ onInput: () => {} });
       try {
         terminal.write(output);
-        return (await terminal.snapshotBufferSettled()) as string;
+        await terminal.snapshotBufferSettled(); // write barrier
+        const buffer = terminal.term.buffer.active; // no public cell reader
+        const y = buffer.baseY + buffer.cursorY;
+        const rows: string[] = [];
+        for (let i = 0; i < buffer.length; i++) {
+          const line = buffer.getLine(i);
+          rows.push(
+            i === y
+              ? `${line.translateToString(false, 0, buffer.cursorX)}█${line.translateToString(false, buffer.cursorX)}`
+              : line.translateToString(false),
+          );
+        }
+        return rows;
       } finally {
         terminal.dispose();
       }
     },
     { url: terminalUrl, output },
   );
-  const lines = stripVTControlCharacters(text)
-    .split(/\r?\n/)
-    .map((line) => line.trimEnd());
-  while (lines.at(-1) === '') lines.pop();
-  return lines.join('\n').replace(/ in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m)\b/g, ' in <time>');
+  const trimmed = lines.map((line) => line.trimEnd());
+  while (trimmed.at(-1) === '') trimmed.pop();
+  return trimmed.join('\n').replace(/ in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m)\b/g, ' in <time>');
 }
 
 async function sequence(
@@ -126,7 +138,7 @@ async function sequence(
   const version = await shown('pnpm --version');
   const after = await shown('node serve.cjs');
   const prefix = (await run('npm prefix -g')).stdout.trim();
-  const inspect = await run(`node inspect.cjs tree '${prefix}'`);
+  const inspect = await run(`node inspect.cjs tree '${prefix.replaceAll("'", "'\\''")}'`);
   expect(inspect.stderr).toBe('');
   const { tree, lock, global } = JSON.parse(inspect.stdout);
   expect(takeRequests()).toEqual([]);
@@ -159,7 +171,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     await gotoHarness(page);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
     // Node behind pseudo-terminals of the same size, like a user's shell.
-    const pty = new URL('./fixtures/pnpm-express/pty.py', import.meta.url).pathname;
+    const pty = fileURLToPath(new URL('./fixtures/pnpm-express/pty.py', import.meta.url));
     const expected = await test.step('Node', () =>
       sequence(
         page,
@@ -188,7 +200,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       'link',
       '../lib/node_modules/pnpm/bin/pnpm.mjs',
     ]);
-    const out = (stdout: string) => ({ stdout, stderr: '' });
+    const out = (stdout: string) => ({ stdout: `${stdout}\n█`, stderr: '█' });
     expect(expected).toMatchObject({
       install: out('\nadded 1 package in <time>'),
       add: out(
@@ -205,8 +217,8 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
         ].join('\n'),
       ),
       script: {
-        stdout: '11.5.2\nhello from node\n1.2.3',
-        stderr: '$ pnpm --version && node hello.cjs && semver 1.2.3',
+        stdout: '11.5.2\nhello from node\n1.2.3\n█',
+        stderr: '$ pnpm --version && node hello.cjs && semver 1.2.3\n█',
       },
       exec: out('1.2.3'),
       before: out('200 hello express'),
@@ -272,7 +284,6 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
         await bootOwner(page, options);
         terminal = await open(false);
         await run('cd app');
-        await run('node quiet.cjs');
       });
       await terminal.dispose();
       expect(actual).toEqual(expected);
