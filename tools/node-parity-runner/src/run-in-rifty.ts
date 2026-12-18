@@ -85,12 +85,8 @@ import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
 import { rootedFiles, writeSetupLinks } from './setup-links.ts';
 import { buildTsTransform } from './ts-esm-transform.ts';
-import {
-  attachRiftyTtyKeys,
-  installTtyResizeGlobal,
-  isTtyCase,
-  ttyKeysTranscript,
-} from './tty-keys.ts';
+import { ttyKeysTranscript } from './tty-keys-transcript.ts';
+import { attachRiftyTtyKeys, installTtyResizeGlobal, isTtyCase } from './tty-keys.ts';
 import {
   type ParityCase,
   type ResolvedNodeCliEvalInvocation,

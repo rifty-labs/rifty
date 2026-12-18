@@ -15,7 +15,7 @@ import {
   createNodeCliEvalStdioHandshake,
   runNodeCliEvalMatrix,
 } from './node-cli-eval.ts';
-import { ttyKeyDriver, ttyKeysTranscript } from './tty-keys.ts';
+import { ttyKeyDriver, ttyKeysTranscript } from './tty-keys-transcript.ts';
 import {
   type ParityCase,
   type ResolvedNodeCliEvalInvocation,
