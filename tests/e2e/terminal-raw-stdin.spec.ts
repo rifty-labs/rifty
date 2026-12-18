@@ -29,8 +29,18 @@ const COOKED_PROGRAM = [
   'console.log("COOKED_READY");',
 ].join('');
 
+const activeTab = (page: Page) => page.locator('.rf-terminal-tab[data-active="true"]');
+
 async function focusTerminal(page: Page): Promise<void> {
   await page.locator('.rf-terminal-slot[data-active="true"] [data-testid="terminal"]').click();
+}
+
+/** A whole output line — never the echoed command line, which spells every marker. */
+function line(text: string): RegExp {
+  return new RegExp(
+    `(?:^|\\n)${text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&')}[\\s·]*(?:\\n|$)`,
+    'u',
+  );
 }
 
 async function waitFor(page: Page, pattern: RegExp): Promise<void> {
@@ -50,33 +60,34 @@ test('raw-mode keys reach a Node program byte for byte, unechoed; cooked input e
 
   const rawLine = 'node raw-keys.cjs';
   await runTerminalLine(page, rawLine);
-  await waitFor(page, /RAW_READY/u);
+  await waitFor(page, line('RAW_READY'));
   await focusTerminal(page);
   for (const [index, key] of RAW_KEYS.entries()) {
     await page.keyboard.press(key);
-    if (index < RAW_KEYS.length - 1) await waitFor(page, new RegExp(`RAW_NEXT:${index + 1}\\b`, 'u'));
+    if (index < RAW_KEYS.length - 1) await waitFor(page, line(`RAW_NEXT:${index + 1}`));
   }
-  await waitFor(page, /RAW_KEYS:/u);
+  await waitFor(page, line('RAW_KEYS:61 03 04 0d 1b5b41 09'));
   const raw = await terminalBuffer(page);
-  expect(raw).toContain('RAW_SHAPE:[true,true,false,true]');
-  expect(raw).toContain('RAW_SET:true:true');
-  expect(raw).toContain('RAW_KEYS:61 03 04 0d 1b5b41 09');
+  expect(raw).toMatch(line('RAW_SHAPE:[true,true,false,true]'));
+  expect(raw).toMatch(line('RAW_SET:true:true'));
   // Unechoed: nothing between the program's own lines.
   expect(raw).toMatch(/RAW_READY\s*\n\s*RAW_NEXT:1\s*\n\s*RAW_NEXT:2/u);
-  await expect.poll(() => terminalHistoryExitCode(page, rawLine).catch(() => -1)).toBe(0);
+  await expect(activeTab(page)).toHaveAttribute('data-running', 'false', { timeout: 30_000 });
+  expect(await terminalHistoryExitCode(page, rawLine)).toBe(0);
 
   const cookedLine = 'node cooked-keys.cjs';
   await runTerminalLine(page, cookedLine);
-  await waitFor(page, /COOKED_READY/u);
+  await waitFor(page, line('COOKED_READY'));
   await focusTerminal(page);
   await page.keyboard.insertText('ab');
   await page.keyboard.press('Backspace');
   await page.keyboard.insertText('c');
   await page.keyboard.press('Enter');
-  await waitFor(page, /COOKED:"ac\\n":false/u);
+  await waitFor(page, line('COOKED:"ac\\n":false'));
   await page.keyboard.press('Control+d');
-  await waitFor(page, /COOKED_END/u);
-  await expect.poll(() => terminalHistoryExitCode(page, cookedLine).catch(() => -1)).toBe(0);
+  await waitFor(page, line('COOKED_END'));
+  await expect(activeTab(page)).toHaveAttribute('data-running', 'false', { timeout: 30_000 });
+  expect(await terminalHistoryExitCode(page, cookedLine)).toBe(0);
   // Echoed by the terminal, line by line, as on Node's PTY.
   expect(await terminalBuffer(page)).toMatch(/COOKED_READY\s*\n\s*ac\s*\n\s*COOKED:"ac\\n":false/u);
 });
