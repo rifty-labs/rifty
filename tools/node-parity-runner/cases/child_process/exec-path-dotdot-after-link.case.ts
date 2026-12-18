@@ -6,7 +6,7 @@ import type { ParityCase } from '../../src/types.ts';
  * reads the `#!` of `deep/prog` (node); node is handed the path as written and loads it by
  * `path.resolve`, which cuts the `..` by name: `prog`'s body runs. `prog`'s own `#!` names an
  * absent interpreter, so a lookup that cut the `..` by name fails the start (127). `execFile`
- * (no shell): declared, `exec-file-path-dotdot-declared.test.ts`.
+ * (no shell): `exec-file-path-dotdot-after-link.test.ts`.
  */
 const PATHS = ['./dir/../prog', 'dir/../prog', '/project/dir/../prog'];
 

@@ -62,6 +62,8 @@ symlinkSync(process.execPath, join(NODE_DIR, 'node'));
 afterAll(() => rmSync(NODE_DIR, { recursive: true, force: true }));
 const ENV = { PATH: `${NODE_DIR}:/usr/bin:/bin` };
 const asRifty = (text: string): string => text.replaceAll(`${NODE_DIR}/`, '/usr/bin/');
+/** dash's copy of a script: rifty's `/usr/bin//node` is this Node (a runner may have no `/usr/bin/node`). */
+const hostNode = (text: string): string => text.replaceAll('/usr/bin//node', `${NODE_DIR}//node`);
 /** Operands of every shape the commands see; `random()` adds strings from `CHARS`. */
 const POOL = [
   ...['', 'a', 'a b', ' x', 'é', '日本', 'x/', 'x//y', '/', '//a', '.', '..', 'a/b/', 'é/ü'],
@@ -369,7 +371,7 @@ function fixture(name: string, source: string) {
   for (const [file, [text, mode]] of Object.entries(files)) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     fs.mkdirSync(dirname(join(cwd, file)), { recursive: true });
-    writeFileSync(join(cwd, file), text, { mode });
+    writeFileSync(join(cwd, file), file === 'test.sh' ? hostNode(text) : text, { mode });
     fs.writeFileSync(join(cwd, file), new TextEncoder().encode(text), mode);
   }
   for (const [link, target] of Object.entries(LINKS)) {
@@ -638,7 +640,7 @@ describe.runIf(linux)('generated sh files: exec targets by their canonical path'
     const at = run(cwd, '/bin/dash', ['./path.sh', ...args], ENV)
       .stdout.split('\n')
       .at(-1)!;
-    const program = landing(cwd, target!.replaceAll('"', '').replace('$PWD', cwd), at);
+    const program = landing(cwd, hostNode(target!.replaceAll('"', '').replace('$PWD', cwd)), at);
     // rifty's process becomes node (no options) or a sh file only.
     const refused =
       program !== undefined &&
