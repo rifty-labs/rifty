@@ -10,8 +10,11 @@ Linux dash. Parse a whole input, including substitutions and inactive branches,
 before its first effect. Check a dynamically selected script when selected.
 Name the first refusal encountered in source order. Precedence among multiple refusals is unspecified.
 Keep quote provenance, defer expansion and preserve redirect order. No launcher
-text matching. Preflight at `startFile` when the interpreter resolves to sh, then stop at
-`shell.script.execute`. Explicit `sh file` and local `npx` keep their existing routes.
+text matching. Preflight at `startFile` when the interpreter resolves to sh. One sh entry
+(`sh` argv, options parsed once) serves `startFile`, `sh file` and `sh -c`. In the COI Workbench
+a node-entry Worker runs the file; a top-level `exec node file` continues that Worker as the
+program (same pid, ppid, stdio), as `execve`; `exec` dash runs in another process (pipeline,
+subshell, `$()`) runs a child. No kernel protocol change. Local `npx` keeps its route for now.
 
 ## Evidence
 
@@ -26,7 +29,9 @@ The Apache-2.0 browser entry alone measured 1,314,287 bytes (371,596 gzip).
 Its command API passes whole stdin and returns output plus numeric status.
 In a separate Node pipeline, the writer waited for a file the reader created on
 first data. Only dash and the prototype delivered data before the writer exited.
-Browser process replacement remains unproven. BusyBox excluded by ADR-0088.
+BusyBox excluded by ADR-0088. Process replacement in a Worker matched Linux: pid, ppid,
+argv (space, empty), stdin bytes, split stdio, handled SIGUSR2 code 23; a handled SIGTERM ends
+`(null, SIGTERM)` on both the node and sh routes (existing PID/PPID-tree ceiling).
 
 ## Migration
 

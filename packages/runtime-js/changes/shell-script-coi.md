@@ -1,0 +1,1 @@
+- `child_process` starts a sh file (lookup kind `sh`) in a COI node-entry Worker; its top-level `exec node file` becomes that same child (`child.pid`, stdio, signals). An IPC channel, the sandbox realm or a host without the Worker route refuse with `child_process.sh.script-file`; `exec node <option>` with `child_process.sh.exec-node-option`.

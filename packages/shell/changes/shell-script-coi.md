@@ -1,0 +1,1 @@
+- A `#!/bin/sh` file (or `sh [+e|+x|-|--] file args`) runs as Linux dash when the host can start a sh process: the lookup returns `{ kind: 'sh', argv }` (`argv[0]` = `$0` as spelled) and `Shell` hands it to the new `execSh` option. Unsupported forms refuse by name before the first effect (`shell.script.*`); without `execSh` it is `shell.script.host`.

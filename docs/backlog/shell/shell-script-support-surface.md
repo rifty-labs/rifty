@@ -11,13 +11,15 @@ code: [packages/shell/src/builtins.ts, packages/shell/src/tokenize.ts, apps/play
 
 ## Remaining (ADR-0618)
 
-Only executable lookup (`startFile`) preflights sh input. Parsed scripts stop
-at `shell.script.execute`. Child `sh file` still refuses `child_process.sh.invocation`.
-Local `npx` still dispatches to Node, even for a shell file with an import in a comment.
-Use one sh argv entry for terminal, env, child_process and bin callers. Respect
-PATH order, physical links, options and interpreter arguments. Preserve Node flags
-and process identity, signals and stdio through `exec`.
-Prove unmodified pnpm shims (run, exec, dlx, pnpx and Vite build) first in COI
-Workbench, then no-COI. Remove the legacy child line path once files, `sh -c`
-and npm scripts pass dash parity and existing line cases on both hosts.
+The COI Workbench runs sh files: terminal, `sh -c`/`npm run` lines, `child_process`
+(`sh-script-files.spec.ts`, unit `script-execution.test.ts` against live dash). Left:
+- no-COI host: `shell.script.host`, `child_process.sh.script-file`.
+- Routes not on the one sh entry yet: local `npx` of a sh file (still Node, even with an
+  import in a comment), `env -S sh …`, the cut-`#!` fallback, the Node bin loader
+  (`runtime-js.bin-launcher`), a `sh` shadowed on `PATH`.
+- Executor forms refused by name: file redirects (`shell.script.redirect`), `cd`, `sed`
+  beyond one `s` on stdin, `exec node <option>` (`child_process.sh.exec-node-option`).
+- Vite build through unmodified pnpm launchers (`pnpm run build`).
+- Remove the legacy child line path once files, `sh -c` and npm scripts pass dash parity
+  and existing line cases on both hosts.
 Keep unsupported constructs loud before the chosen input's first effect.
