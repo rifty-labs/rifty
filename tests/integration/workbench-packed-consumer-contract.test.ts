@@ -27,6 +27,8 @@ const runtimeJsManifest = JSON.parse(
 const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   '.',
   './internal',
+  // Workbench loads the hook without splitting another startup chunk via ./loader or importing it in the isolate resolver.
+  './internal/twin-substitution',
   './worker',
   './install-process',
   './ipc/exec-sync-handler',
@@ -206,7 +208,7 @@ describe('packed Workbench consumer TypeScript contract', () => {
     }
   });
 
-  it('publishes exactly the existing runtime surface plus the one internal seam', () => {
+  it('publishes exactly the existing runtime surface plus the internal seams', () => {
     expect(Object.keys(runtimeJsManifest.publishConfig.exports).sort()).toEqual(
       [...EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS].sort(),
     );

@@ -5,7 +5,7 @@
  *
  * The machine has `node` (any absolute `…/node`; declared), `sh` at `/bin/sh`
  * and `/usr/bin/sh`, `env` at `/usr/bin/env` and `/bin/env`. No executable bit
- * exists in the VFS yet: every regular file counts as executable (declared).
+ * check yet: every regular file counts as executable (declared).
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -19,6 +19,7 @@ import {
   splitEnvArguments,
 } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
+import { parseScript } from './script-syntax.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
 export type ExecutableKind =
@@ -85,11 +86,18 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   return { kind: 'bad-interpreter', interpreter };
 }
 
-/** The refusal for a shell script file: the rifty shell runs lines, not script files. */
-export function shellScriptFileRefusal(path: string): NotImplementedError {
+function scriptRefusal(path: string, bytes: Uint8Array): NotImplementedError {
+  let source: string;
+  try {
+    source = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
+  } catch {
+    return new NotImplementedError('shell.script.encoding', path);
+  }
+  if (source.includes('\0')) return new NotImplementedError('shell.script.encoding', path);
+  parseScript(source, path);
   return new NotImplementedError(
-    'shell.script-file',
-    `${path} is a shell script; rifty's sh runs typed lines and 'sh -c', not script files (no positional parameters)`,
+    'shell.script.execute',
+    `${path}: parsed shell program, no script executor`,
   );
 }
 
@@ -173,12 +181,13 @@ export function startFile(
       `${path}: more than ${MAX_INTERPRETERS} '#!/usr/bin/env' interpreters in one start`,
     );
   }
-  const kind = classifyExecutable(fs.readFileBytesSync(path));
+  const bytes = fs.readFileBytesSync(path);
+  const kind = classifyExecutable(bytes);
   switch (kind.kind) {
     case 'node':
       return { kind: 'node', options: [], argv: [path, ...args] };
     case 'sh-script':
-      throw shellScriptFileRefusal(path);
+      throw scriptRefusal(path, bytes);
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
     case 'env': {
@@ -187,7 +196,14 @@ export function startFile(
       // This machine's program of that name (no file there).
       const machine = (name: string): FileStart | null => {
         if (name === 'node') return { kind: 'node', options: words, argv: [path, ...args] };
-        if (name === 'sh') throw shellScriptFileRefusal(path);
+        if (name === 'sh') {
+          if (words.length)
+            throw new NotImplementedError(
+              'shell.exec.interpreter-argument',
+              `${path}: sh ${words.join(' ')}`,
+            );
+          throw scriptRefusal(path, bytes);
+        }
         if (externalNpx && name === 'npx') return null;
         if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
         return null;

@@ -29,7 +29,7 @@ import { installRuntimeJsExecSyncHandler } from '../ipc/handlers.ts';
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
 import { type NodeInvocation, classifyNodeInvocation } from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
-import { ChildProcess, failedSpawn, releaseOwnerLoop } from './child_process-child.ts';
+import { ChildProcess, childStart, failedSpawn, releaseOwnerLoop } from './child_process-child.ts';
 import {
   type ChildCommandExit,
   type ChildCommandProgram,
@@ -299,7 +299,7 @@ function spawnHostProgram(
     spawnUnder.bind(null, launch),
     [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
   );
-  const child = new ChildProcess(proc.handle, null, {
+  const child = new ChildProcess(childStart, proc.handle, null, {
     ...proc,
     expose: stdio.expose,
     slots: stdio.slots,
@@ -428,7 +428,7 @@ function wrapNoCoiChild(
   ipc: NodeIpcSerialization | null,
   stdio: ReturnType<typeof resolveWorkerStdio>,
 ): ChildProcess {
-  const child = new ChildProcess(remote.handle, ipc, {
+  const child = new ChildProcess(childStart, remote.handle, ipc, {
     ...remote,
     expose: stdio.expose,
     slots: stdio.slots,
@@ -459,7 +459,7 @@ function wrapWorkerChild(
   stdio: ReturnType<typeof resolveWorkerStdio>,
 ): ChildProcess {
   if (handle.kind !== 'worker') throw new Error('child_process.spawn: expected Worker handle');
-  const child = new ChildProcess(handle, ipc, {
+  const child = new ChildProcess(childStart, handle, ipc, {
     stdin: handle.stdin(),
     stdout: handle.stdout(),
     stderr: handle.stderr(),
@@ -575,7 +575,7 @@ function spawnViaSameRealm(
   wiring.handle = handle;
   handle.on('stdout', (chunk) => stdout.push(chunk));
   handle.on('stderr', (chunk) => stderr.push(chunk));
-  const child = new ChildProcess(handle, ipc, {
+  const child = new ChildProcess(childStart, handle, ipc, {
     receiver,
     stdin: stdinPipe.writable,
     stdout,

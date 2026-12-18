@@ -120,6 +120,8 @@ test('only one conditional refetch of shared pnpm metadata may vary between host
     await get(path, since);
     expect(registry.takeRequests()).toEqual(single);
 
+    await get(path, since);
+    expect(registry.takeRequests).toThrow(/Unexpected request/);
     await get(path);
     await get(path, since);
     await get(path, since);
@@ -128,6 +130,7 @@ test('only one conditional refetch of shared pnpm metadata may vary between host
     for (const [url, validator] of [
       [path, undefined],
       [path, new Date(0).toUTCString()],
+      ['/wrappy', 'Thu, 22 Jun 2023 16:34:09 GMT'], // only once depends on wrappy
       [tarball, undefined],
       [tarball, since],
     ] as const) {

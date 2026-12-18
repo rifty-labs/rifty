@@ -1,7 +1,5 @@
-import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
 import { expect, test } from '@playwright/test';
+import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import {
   bootOwner,
   closeOwner,
@@ -11,59 +9,7 @@ import {
 } from './fixtures.ts';
 import { withRegistry } from './fixtures/npm-express/oracle.ts';
 import { setup } from './fixtures/npm-express/scenario.ts';
-
-// Adjacent registry releases, including the bundled napi-wasm in Lightning CSS.
-async function archives(origin: string) {
-  const registry = 'tests/integration/fixtures/registry';
-  const packages = `${registry}/rollup-companions/packages`;
-  const bodies = new Map<string, Buffer>();
-  const manifests = new Map<string, Record<string, unknown>>();
-  for (const file of [
-    ...['4.63.1', '4.63.2'].flatMap((v) => [
-      `${packages}/rollup-${v}`,
-      `${packages}/rollup-wasm-node-${v}`,
-    ]),
-    ...['1.32.0', '1.33.0'].flatMap((v) => [
-      `${registry}/twin-wrappers/lightningcss-${v}`,
-      `tools/shadow-registry/src/fixtures/lightningcss-wasm-${v}`,
-    ]),
-    `${packages}/types-estree-1.0.9`,
-    `${registry}/vite-trees/detect-libc-2.1.2`,
-  ]) {
-    const bytes = readFileSync(`${file}.tgz`);
-    const pkg = JSON.parse(
-      execFileSync(
-        'tar',
-        [
-          'xOf',
-          `${file}.tgz`,
-          file.endsWith('estree-1.0.9') ? 'estree/package.json' : 'package/package.json',
-        ],
-        { encoding: 'utf8' },
-      ),
-    );
-    const { name, version } = pkg;
-    const path = `/${name}/-/${name.split('/').pop()}-${version}.tgz`;
-    const versions = manifests.get(name) ?? {};
-    versions[version] = {
-      ...pkg,
-      dist: {
-        tarball: origin + path,
-        integrity: `sha512-${createHash('sha512').update(bytes).digest('base64')}`,
-      },
-    };
-    manifests.set(name, versions);
-    bodies.set(path, bytes);
-  }
-  for (const [name, versions] of manifests)
-    bodies.set(
-      `/${name}`,
-      Buffer.from(
-        JSON.stringify({ name, versions, 'dist-tags': { latest: Object.keys(versions).at(-1) } }),
-      ),
-    );
-  return bodies;
-}
+import { archives, rollupFiles } from './fixtures/npm-express/twins.ts';
 
 const use = `
 import {createRequire} from 'node:module';
@@ -186,4 +132,45 @@ test('original npm trees load exact Rollup and CSS twins on demand and offline a
       }
     },
   );
+});
+
+test('stopping a Workbench command releases the process while the twin request is held', async ({
+  page,
+}) => {
+  const origin = new URL(registryUpstream({})).origin;
+  const held = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  await page.context().route('**/npm-registry/**', async (route) => {
+    held.resolve();
+    await release.promise;
+    await route.abort();
+  });
+  await gotoHarness(page);
+  await bootOwner(page, {
+    workspaceId: 'stop-twins',
+    template: 'hidden-empty',
+    registryOrigin: origin,
+  });
+  try {
+    const session = await page.evaluateHandle(
+      async ({ url, files }) => {
+        const f = await import(/* @vite-ignore */ url);
+        for (const [p, body] of Object.entries(files))
+          await f.writeProjectText(`/scratch/${p}`, body);
+        const terminal = f.currentProject().terminals.open();
+        return {
+          terminal,
+          run: terminal.run(`node -e 'require("./node_modules/rollup/dist/native.js")'`),
+        };
+      },
+      { url: sealedWorkbenchFixtureUrl, files: rollupFiles() },
+    );
+    await held.promise;
+    const exit = await session.evaluate(async ({ run }) => run.stop());
+    expect(exit).toEqual({ code: null, signal: 'SIGTERM' });
+    await session.evaluate(({ terminal }) => terminal.close());
+  } finally {
+    release.resolve();
+    await closeOwner(page);
+  }
 });

@@ -100,7 +100,7 @@ describe('Shell runs a file by its #! line', () => {
     }
   });
 
-  it('a file with no #! (or #!/bin/sh) is a named refusal: no positional parameters yet', async () => {
+  it('a file with no #! (or #!/bin/sh) reaches the script executor boundary', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/p/plain': 'echo hi\n', '/p/sh': '#!/bin/sh\necho hi\n' });
     const { calls, execBin } = recording();
@@ -108,7 +108,7 @@ describe('Shell runs a file by its #! line', () => {
     for (const line of ['./plain', './sh']) {
       expect(await shell.run(line)).toMatchObject({
         exitCode: 1,
-        stderr: expect.stringMatching(/Not implemented: shell\.script-file/),
+        stderr: expect.stringMatching(/Not implemented: shell\.script\.execute/),
       });
     }
     expect(calls).toEqual([]);
@@ -128,7 +128,7 @@ describe('Shell runs a file by its #! line', () => {
     for (const [line, member] of [
       ['./assign', 'shell.exec.env-interpreter'],
       ['./quoted', 'shell.exec.env-interpreter'],
-      ['./cut', 'shell.script-file'],
+      ['./cut', 'shell.script.execute'],
       // The terminal runs node options through its `node` command; this one has none.
       ['./flags', 'shell.exec.node-option'],
     ] as const) {

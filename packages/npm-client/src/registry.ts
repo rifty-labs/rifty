@@ -8,6 +8,7 @@ import { fetchHost } from '@riftydev/io';
 
 import {
   DEFAULT_FETCH_STALL_MS,
+  type FetchHost,
   discardBody,
   drainBodyBounded,
   fetchHeadersBounded,
@@ -115,6 +116,8 @@ export interface RegistryClientOptions {
 }
 
 export interface RegistryRequestOptions {
+  /** @internal Worker owner clock and promise operations. */
+  readonly host?: FetchHost;
   readonly signal?: AbortSignal;
   readonly maxBytes?: number;
 }
@@ -201,6 +204,7 @@ export class RegistryClient {
           this.stallTimeoutMs,
           label,
           options.signal,
+          options.host,
         );
         if (response.ok) {
           bytes = await drainBodyBounded(response, {
@@ -208,6 +212,7 @@ export class RegistryClient {
             maxBytes: options.maxBytes,
             label,
             signal: options.signal,
+            host: options.host,
           });
         } else {
           // Never-consumed body (callers read only the status) — cancelled
