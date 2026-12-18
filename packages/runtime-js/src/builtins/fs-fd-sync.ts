@@ -387,7 +387,7 @@ export function writeSync(
   lengthOrEncoding?: number | Encoding,
   position?: number | null,
 ): number {
-  const record = fd === 1 || fd === 2 ? null : getFd(fd, 'write');
+  const record = fd === 0 || fd === 1 || fd === 2 ? null : getFd(fd, 'write');
   if (typeof data === 'string') {
     const pos = writePositionOf(offsetOrPosition);
     const enc = typeof lengthOrEncoding === 'string' ? lengthOrEncoding : 'utf8';

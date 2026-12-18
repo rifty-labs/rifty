@@ -1,6 +1,9 @@
 import type { KernelSyncApi, SyncRpcCallerContext, SyncRpcDispatcher } from '@riftydev/kernel';
 import type { SqliteFileRequest as Request, SqliteReply } from '@riftydev/net/sqlite/engine';
-import { decodeFsWriteRangeRequest, encodeFsWriteRangeRequest } from '@riftydev/runtime-js';
+import {
+  decodeFsWriteRangeRequest,
+  encodeFsWriteRangeRequest,
+} from '@riftydev/runtime-js/internal';
 import {
   type FsSync,
   type VfsMutationGuard,

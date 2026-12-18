@@ -706,7 +706,8 @@ describe('foreground child terminal mode (ADR-0619)', () => {
       expect(h.writes.map((chunk) => decoder.decode(chunk))).toEqual(['line\n']),
     );
     tty.write(encoder.encode('more\x03'), () => {});
-    expect(echoed.join('')).toBe('line\r\nmore^C<SIGINT>');
+    // n_tty's isig drops the write's unflushed echo: Node under a PTY shows only `^C`.
+    expect(echoed.join('')).toBe('line\r\n^C<SIGINT>');
   });
 
   it('gives the next child of the run the line its exited sibling never read', async () => {
@@ -724,6 +725,23 @@ describe('foreground child terminal mode (ADR-0619)', () => {
     await vi.waitFor(() =>
       expect(second.writes.map((chunk) => decoder.decode(chunk))).toEqual(['yes\n']),
     );
+    expect(first.writes).toEqual([]);
+  });
+
+  it('restoring raw at exit releases the cooked typing to the next reader, not the exited child', async () => {
+    // Fault class: stale-reader. Spawned raw, the child went cooked; its exit restores raw,
+    // which releases the pending line (n_tty): the read it left must be gone by then.
+    const { tty } = terminal();
+    tty.setRaw(true);
+    const first = foregroundHarness();
+    const firstRun = runForegroundChild(first.handle, ctxFor(tty));
+    first.emitTtyMode(false);
+    tty.write(encoder.encode('abc'), () => {});
+    await Promise.resolve();
+    first.emitExit(0);
+    await firstRun;
+    expect(tty.raw).toBe(true);
+    expect(decoder.decode((await tty.read()) ?? new Uint8Array())).toBe('abc');
     expect(first.writes).toEqual([]);
   });
 });

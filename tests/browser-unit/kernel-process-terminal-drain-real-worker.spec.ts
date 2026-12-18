@@ -525,3 +525,38 @@ for (const release of [true, false]) {
     });
   });
 }
+
+test('a kernel Worker entry without the bootstrap ends its process with an error that names it', async ({
+  page,
+}) => {
+  test.setTimeout(30_000);
+  await page.goto('/unit-harness.html');
+  const result = await page.evaluate(
+    async ({ kernelUrl, entryUrl }) => {
+      const { ProcessManager, setKernelWorkerUrl } = await import(/* @vite-ignore */ kernelUrl);
+      globalThis.addEventListener('error', (event) => event.preventDefault());
+      setKernelWorkerUrl(new URL(entryUrl, location.href));
+      const child = new ProcessManager().spawnWorker('node', {
+        entry: { kind: 'source', code: 'void 0;', sourceUrl: '/a.js' },
+        argv: [],
+        env: {},
+        cwd: '/',
+      });
+      let stderr = '';
+      child.stderr().on('data', (chunk: Uint8Array) => {
+        stderr += new TextDecoder().decode(chunk);
+      });
+      // A Worker that never answers ends this test by its timeout.
+      const code = await new Promise((resolve) => child.once('close', resolve));
+      return { code, stderr };
+    },
+    {
+      kernelUrl: `/@fs${workspacePath}/packages/kernel/src/index.ts`,
+      entryUrl: `/@fs${workspacePath}/tests/browser-unit/fixtures/kernel-worker-without-bootstrap.ts`,
+    },
+  );
+  expect(result).toMatchObject({
+    code: 1,
+    stderr: expect.stringContaining("import '@riftydev/kernel/worker-entry'"),
+  });
+});

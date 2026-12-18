@@ -598,8 +598,8 @@ export function App(props: AppProps) {
         },
         (error: unknown) => {
           releaseTypeScriptBoot();
-          if (bound() !== project) return;
-          flashError(`Project start failed: ${errorMessage(error)}`);
+          if (bound() === project && project.terminal.sessions().some((s) => s.id === run.id))
+            flashError(`Project start failed: ${errorMessage(error)}`); // else: a hang-up (ADR-0619)
         },
       );
       void run.exited.then(
@@ -1157,7 +1157,7 @@ export function App(props: AppProps) {
     const startedMs = Date.now();
     let exitCode: number | undefined;
     try {
-      exitCode = await project.terminal.runLine(id, line, dims);
+      exitCode = await project.terminal.runLine(id, line, { ...dims, stdinIsTTY: true });
       return exitCode;
     } catch (error) {
       terminalWriters.get(id)?.(`${errorMessage(error)}\n`, 'stderr');

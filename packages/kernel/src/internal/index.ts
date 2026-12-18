@@ -1,3 +1,5 @@
 /** Child endpoints shared with runtime-js, outside the public kernel API. */
 export { createChildOutput } from '../child-output.ts';
 export { bindPortAsWritable } from '../worker-stdin-writer.ts';
+export { getKernelHandlers } from '../ipc/kernel-dispatcher.ts';
+export type { SyncRpcHandlers } from '../ipc/sync-handlers.ts';

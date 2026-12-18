@@ -23,7 +23,15 @@ otherwise routing falls back to the historical first controlled window bridge.
   `preview-bridge.ts`.
 - Main-side wiring: `setupPreviewBridge(handler)` posts the
   `rifty:preview:ready` frame on init, `controllerchange`, and heartbeat;
-  teardown posts `rifty:preview:goodbye`.
+  teardown posts `rifty:preview:goodbye`. From the first bridge on the page answers
+  503 (`No client to serve preview port <port>`) for every request no bridge took,
+  counting the bridges of every copy of this or a later version on the page. On the page, serve
+  previews only through `setupPreviewBridge` of one `@riftydev/*` version: a preview served
+  there by an older copy whose routing version matches the Service Worker's (0.7.0 to
+  0.12.0 with a current `sw.js`), or by the page's own `rifty:preview:request` listener,
+  gets that 503 unless it replies in the task that delivered the request (synchronously or in
+  a microtask); a later reply wins only if it lands before the page's zero-delay timer, which
+  nothing guarantees. Worker owners do not reply through the page: neither affected nor covered.
 - Cross-realm scope statement: ADR-0017.
 
 ### Configured preview prefix

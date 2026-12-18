@@ -1,5 +1,23 @@
 // Process control wire frame codec, shared by the kernel manager and the runtime-js process shim.
-import { decodeWorkerControlSealFrame, decodeWorkerStdioOrderFrame } from './worker-stdio-drain.ts';
+
+/** Chunks one stream may commit; a kernel Worker's drain counts them in a 32-bit word. */
+export const MAX_CHUNKS = 0x7fffffff;
+export const TOTAL_CHUNK_CEILING = MAX_CHUNKS * 2;
+
+export type WorkerStdioOutputName = 'stdout' | 'stderr';
+
+export interface WorkerStdioOrderFrame {
+  readonly kind: 'control:stdio-order';
+  readonly stream: WorkerStdioOutputName;
+  readonly order: number;
+  readonly attestation: string;
+}
+
+/** The child's last control frame before its exit message (`sealWorkerControl`). */
+export interface WorkerControlSealFrame {
+  readonly kind: 'control:sealed';
+  readonly attestation: string;
+}
 
 /**
  * Wire frame for the shared user-IPC/process-control channel between
@@ -23,14 +41,8 @@ export type IpcFrame =
       /** The receiving realm ends with this kill: release, never terminate (ADR-0548). */
       readonly cascade: boolean;
     }
-  /** The child's last control frame before its exit message (`sealWorkerControl`). */
-  | { readonly kind: 'control:sealed'; readonly attestation: string }
-  | {
-      readonly kind: 'control:stdio-order';
-      readonly stream: 'stdout' | 'stderr';
-      readonly order: number;
-      readonly attestation: string;
-    }
+  | WorkerControlSealFrame
+  | WorkerStdioOrderFrame
   /**
    * `tty.ReadStream#setRawMode` on a process whose fd 0 is the terminal (ADR-0619);
    * with `pid`, relayed from that descendant; `raw: null`: `pid` ended, its mode resets.
@@ -100,6 +112,66 @@ export function listeningPorts(value: unknown): number[] {
     throw new TypeError('process listening ports must be unique valid TCP ports');
   }
   return [...(value as number[])];
+}
+
+export function exactRecord(
+  value: unknown,
+  fields: readonly string[],
+  owner: string,
+): Record<string, unknown> {
+  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
+    throw new TypeError(`${owner} must be an object`);
+  }
+  const record = value as Record<string, unknown>;
+  const keys = Reflect.ownKeys(record);
+  if (
+    keys.length !== fields.length ||
+    fields.some((field) => !Object.prototype.hasOwnProperty.call(record, field))
+  ) {
+    throw new TypeError(`${owner} must contain exactly ${fields.join(', ')}`);
+  }
+  return record;
+}
+
+export function decodeWorkerControlSealFrame(value: unknown): WorkerControlSealFrame {
+  const record = exactRecord(value, ['kind', 'attestation'], 'Worker control seal');
+  if (record.kind !== 'control:sealed')
+    throw new TypeError('Worker control seal has an invalid kind');
+  if (typeof record.attestation !== 'string') {
+    throw new TypeError('Worker control seal has an invalid attestation');
+  }
+  return { kind: record.kind, attestation: record.attestation };
+}
+
+export function decodeWorkerStdioOrderFrame(value: unknown): WorkerStdioOrderFrame {
+  const record = exactRecord(
+    value,
+    ['kind', 'stream', 'order', 'attestation'],
+    'Worker stdio order witness',
+  );
+  if (record.kind !== 'control:stdio-order') {
+    throw new TypeError('Worker stdio order witness has an invalid kind');
+  }
+  if (record.stream !== 'stdout' && record.stream !== 'stderr') {
+    throw new TypeError('Worker stdio order witness has an invalid stream');
+  }
+  if (
+    typeof record.order !== 'number' ||
+    !Number.isSafeInteger(record.order) ||
+    record.order < 0 ||
+    record.order >= TOTAL_CHUNK_CEILING
+  ) {
+    throw new RangeError('Worker stdio order witness has an invalid order');
+  }
+  if (typeof record.attestation !== 'string') {
+    throw new TypeError('Worker stdio order witness has an invalid attestation');
+  }
+  return {
+    kind: record.kind,
+    stream: record.stream,
+    order: record.order,
+    attestation: record.attestation,
+  };
 }
 
 export function decodeIpcFrame(value: unknown): IpcFrame {

@@ -4,7 +4,7 @@ import { NotImplementedError } from '@riftydev/vfs';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
-import { STDIN_FD, type StdinFdSource } from './stdio-fd-source.ts';
+import { STDIN_FD, type StdinFdSource, terminalInputWriter } from './stdio-fd-source.ts';
 import { queueIoCompletion } from './timers.ts';
 import { TTY_FDS, TTY_MODE, type TtyModePost, setRawMode, ttyClasses } from './tty-classes.ts';
 
@@ -401,9 +401,22 @@ export function installInputStream(
   const handle = (source as { [HANDLE]?: InputHandle } | undefined)?.[HANDLE];
   if (!source || !handle) return;
   const input = new Duplex({
+    // Writable once shaped a TTY (`shapeStdinTty`); Node's net.Socket ends it after EOF.
     writable: false,
+    allowHalfOpen: false,
     read() {
       if (!handle.reading) handle.readStart();
+    },
+    write(chunk: Uint8Array, _encoding: string, done: (error?: Error | null) => void) {
+      try {
+        const terminal = terminalInputWriter(target);
+        if (!terminal) throw new NotImplementedError('process.stdin.write', 'stdin is not a TTY');
+        terminal.write(chunk);
+      } catch (error) {
+        done(error as Error);
+        return;
+      }
+      done();
     },
     destroy(error: Error | null, done: (err: Error | null) => void) {
       handle.close();
@@ -444,6 +457,16 @@ export function installInputStream(
   target.stdin = input as unknown as NodeStdin;
 }
 
+interface WritableShape {
+  writable: boolean | undefined;
+  ending: boolean;
+  ended: boolean;
+  finished: boolean;
+  readonly destroyed: boolean;
+  readonly finalCalled: boolean;
+  readonly length: number;
+}
+
 /** Registered: the installing and the shaping runtime copy may differ. */
 const TTY_STREAMS = Symbol.for('rifty.runtime-js.tty-streams.v1');
 
@@ -455,7 +478,16 @@ export function shapeStdinTty(stdin: NodeStdin, isTTY: boolean): void {
   const installed = stdin as NodeStdin & {
     [TTY_STREAMS]?: ReturnType<typeof ttyClasses>;
     _readableState?: { highWaterMark: number };
+    _writableState?: WritableShape;
   };
+  // Node: a TTY's handle is read-write, a pipe's read-only. Late bootstrap reshapes an unused side.
+  const side = installed._writableState;
+  if (side && !side.destroyed && !side.finalCalled && side.length === 0) {
+    if ((side.writable === false) === isTTY) {
+      side.writable = isTTY ? undefined : false;
+      side.ending = side.ended = side.finished = !isTTY;
+    }
+  }
   const classes = installed[TTY_STREAMS];
   const own = (key: string, value: unknown) =>
     Object.defineProperty(stdin, key, {

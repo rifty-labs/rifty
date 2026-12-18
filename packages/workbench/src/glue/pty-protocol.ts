@@ -20,6 +20,8 @@ export type PtyExec = {
   cols: number;
   rows: number;
   isTTY: boolean;
+  /** fd 0 is the terminal: keys reach the run (the interactive terminal's typed line, ADR-0619). Absent: a pipe. */
+  stdinIsTTY?: true;
 };
 export type PtyStdin = {
   type: 'pty:stdin';

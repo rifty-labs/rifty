@@ -50,6 +50,12 @@ export interface ParityCase {
   readonly stdin?: readonly Uint8Array[];
   /** `kind: 'tty-keys'`: one terminal write per program step marker (`tty-keys.ts`). */
   readonly ttyKeys?: readonly string[];
+  /**
+   * `tty-keys`: the last key is INTR. Node dies of SIGINT (status 130); rifty's
+   * in-process program goes silent at the discipline's INTR (`tty-keys.ts`). The
+   * transcript is compared, not the death: `run-foreground-child` tests and e2e own SIGINT.
+   */
+  readonly ttyInterrupt?: true;
   /** Source to evaluate as CJS in /work/main.js (or ESM in /work/main.mjs). */
   readonly code: string;
   /**

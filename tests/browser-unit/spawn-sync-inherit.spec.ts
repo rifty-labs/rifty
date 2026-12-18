@@ -371,11 +371,9 @@ for (const role of ['top', 'async']) {
     const [result] = await Promise.all([live(page, role), release()]);
     expect(result.exit, JSON.stringify(result)).toEqual({ code: 0, signal: null });
     expect(result.fed).toBe(true);
-    // The terminal echoes the typed ABC where Node's PTY does (ADR-0619;
-    // terminal-tty/review/spawn-inherit: `leaf-err\r\nABCchild-A`); the pipe oracle has none.
-    expect(result.out).toBe(expected.stdout.replace('child-A\n', 'ABCchild-A\n'));
+    expect(result.out).toBe(expected.stdout);
     expect(result.err).toBe(expected.stderr);
-    expect(result.order).toMatch(/^top-before\nmiddle-before\nleaf-out\nleaf-err\nABCchild-A\n/);
+    expect(result.order).toMatch(/^top-before\nmiddle-before\nleaf-out\nleaf-err\nchild-A\n/);
     await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
     await flushOwnerDurable(page);
     await closeOwner(page);
@@ -712,7 +710,8 @@ test('a synchronous child refuses raw mode on the inherited terminal, loudly', a
       out += s;
     });
     try {
-      const exit = await terminal.run('node main.cjs raw').exited;
+      // The interactive terminal's typed line: the only run whose fd 0 is the terminal.
+      const exit = await terminal.run('node main.cjs raw', { stdinIsTTY: true }).exited;
       return { exit, out };
     } finally {
       detach();

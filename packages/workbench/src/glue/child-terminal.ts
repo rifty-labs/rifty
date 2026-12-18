@@ -29,7 +29,8 @@ export function childTerminalBootstrap(ctx: ChildTerminalContext): NodeEntryTerm
     stdinIsTTY: ctx.stdinIsTTY === true,
     stdoutIsTTY: isTTY,
     ...(ctx.stdoutIsFile === undefined ? {} : { stdoutIsFile: ctx.stdoutIsFile }),
-    stderrIsTTY: isTTY,
+    // The shell never redirects stderr: a stage on the terminal by fd 0 or 1 has fd 2 on it.
+    stderrIsTTY: isTTY || ctx.stdinIsTTY === true,
     cols: ctx.cols ?? 80,
     rows: ctx.rows ?? 24,
   };

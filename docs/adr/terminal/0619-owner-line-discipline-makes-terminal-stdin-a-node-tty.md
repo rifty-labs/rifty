@@ -44,24 +44,37 @@ no `setRawMode`.
 - Busy page input sends `\x03` as a byte; `ProjectTerminal.stop()` stays the
   out-of-band kill.
 - `pty:stdin` data and EOF ack on discipline acceptance (a PTY master write
-  returns before the program reads: 0.1 ms vs read 1.25 s later). Input past
-  64 KiB unread, raw or cooked lines, holds the writer (live Node took 20000
-  unread raw bytes without the writer blocking); acks stay in write order. As
-  on a full pty, a key typed after a held write, `^C` included, waits with it;
-  a flush releases waiting acks. A full 4096-byte cooked line replaces its
-  last byte with each further one (n_tty overflow).
+  returns before the program reads: 0.1 ms vs read 1.25 s later). One account:
+  past 65 536 slots held unread (released bytes, the pending line, a cooked
+  EOF mark, the input end) the writer waits; acks leave in frame order
+  (property test: acked − read ≤ 65 536, fixed seeds). Also in flight: one
+  read ≤ 65 536 (libuv's read size) and the child's pipe (65 536): input moves to the child before it reads, as on main, until
+  the read-demand stdin PR. INTR acts on receipt; its flush releases held
+  acks. A full 4096-byte cooked line replaces its last byte with each further
+  one (n_tty overflow).
 - A shell stage gets the discipline as `ctx.terminalInput` only when its stdin
-  is the terminal; executors derive `stdinIsTTY` from it.
+  is the terminal; executors derive `stdinIsTTY` from it. A run's stdin is the
+  terminal only by opt-in (`ProjectTerminal.run(line, { stdinIsTTY: true })`,
+  `pty:exec stdinIsTTY: true`), and one caller opts in: the interactive terminal
+  running the line the user typed, the only run keys reach. Every other run
+  (project runtimes, agent shells, SDK `terminal.run`) reads a pipe, as on main.
+  Table of callers: `tests/integration/terminal-stdin-callers.test.ts`.
 - runtime-js: real `tty.ReadStream`/`WriteStream` classes; TTY stdio are their
   instances; `setRawMode` sets `isRaw` synchronously and posts
   `control:tty-mode {raw}` on the process-control channel. Latency equals
   typeahead: input processed before the frame counts as typed before the call.
-- Foreground child exit restores the mode seen at its spawn; run end resets to
-  cooked. An exited child's pending terminal read is withdrawn
-  (`StdinReader.read(signal)`), so the run's next reader gets those bytes.
+  A TTY fd 0 is read-write (Node's tty handle): `process.stdin.write` and
+  `fs.writeSync(0)` go to the terminal through fd 1 or 2, whichever is it. The
+  shell never redirects stderr, so a stage with stdin or stdout on the terminal
+  has a TTY stderr.
+- Foreground child exit withdraws its pending terminal read
+  (`StdinReader.read(signal)`), then restores the mode seen at its spawn; run
+  end resets to cooked. Bytes a restore releases go to the run's next reader.
+  Typeahead already moved into the exited child's pipe is lost (gap, until the
+  read-demand stdin PR).
 - Closing a busy terminal tab hangs up its run (`ProjectTerminal.close()`):
-  the way out of a raw program that ignores `^C`. It ends as a rifty kill
-  (SIGTERM), not SIGHUP.
+  reads end (EOF), then the run is killed: the way out of a raw program that
+  ignores `^C`. It ends as a rifty kill (SIGTERM), not SIGHUP.
 - Named gaps (compat): guest SIGINT handlers, job control (`^Z`), `^\`, flow
   control, `stty`, `new tty.ReadStream(fd)`, `net.Socket` identity, raw mode
   in a `spawnSync` child on the inherited terminal (no owner applies its
@@ -92,10 +105,13 @@ no `setRawMode`.
 - Parity `tty-keys` cases run Node under a real PTY against the real discipline
   plus runtime process; seeded generated key sequences
   (`tty-keys-differential.ts`) compare echo and reads over every control the
-  discipline claims; browser proof types real keys. Excluded from generation:
-  refused keys (compat gaps), INTR (its flush races Node's reads on Linux) and
-  bulk erase/reprint past n_tty's 4096-byte echo buffer (Linux drops echo by
-  timing; rifty echoes all).
+  discipline claims, across raw/cooked switches (pending line and LNEXT) and
+  with INTR ending a write (n_tty's isig drops that write's unflushed echo);
+  browser proof types real keys. Excluded from generation: refused keys
+  (compat gaps), INTR after a released line in its write (its flush races
+  Node's reads on Linux) or after START (`^Q`, whose echo flush races INTR's),
+  and bulk erase/reprint past n_tty's 4096-byte echo buffer (Linux drops echo
+  by timing; rifty echoes all).
 
 ## Amendment 2026-12: the terminal passes to children
 

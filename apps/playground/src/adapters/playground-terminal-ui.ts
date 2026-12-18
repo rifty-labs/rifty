@@ -77,6 +77,8 @@ export interface PlaygroundTerminalUi {
       readonly cols?: number;
       readonly rows?: number;
       readonly signal?: AbortSignal;
+      /** The line the user typed: its run reads this terminal (ADR-0619). */
+      readonly stdinIsTTY?: true;
     },
   ): Promise<number>;
   complete(id: string, line: string, cursor: number): Promise<TerminalCompletionResult | null>;
@@ -302,7 +304,9 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       const rows = dimensions.rows ?? 24;
       await state.terminal.resize(positiveDimension(cols, 'cols'), positiveDimension(rows, 'rows'));
       dimensions.signal?.throwIfAborted();
-      const run = state.terminal.run(line);
+      const run = dimensions.stdinIsTTY
+        ? state.terminal.run(line, { stdinIsTTY: true })
+        : state.terminal.run(line);
       state.activeRun = run;
       state.status = 'running';
       state.exitCode = undefined;

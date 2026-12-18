@@ -1,6 +1,14 @@
+import {
+  MAX_CHUNKS,
+  TOTAL_CHUNK_CEILING,
+  type WorkerControlSealFrame,
+  type WorkerStdioOrderFrame,
+  type WorkerStdioOutputName,
+  decodeWorkerControlSealFrame,
+  decodeWorkerStdioOrderFrame,
+  exactRecord,
+} from './process-control-frame.ts';
 import type { KernelStdioOutputWriter } from './shared-globals.ts';
-
-export type WorkerStdioOutputName = 'stdout' | 'stderr';
 
 declare const WORKER_OUTPUT_STATE: unique symbol;
 
@@ -14,19 +22,6 @@ export interface WorkerOutputTargets {
   readonly stderr: number;
   /** The child sealed its control port (`sealWorkerControl`): the drain waits for that frame. */
   readonly controlSealed?: boolean;
-}
-
-export interface WorkerStdioOrderFrame {
-  readonly kind: 'control:stdio-order';
-  readonly stream: WorkerStdioOutputName;
-  readonly order: number;
-  readonly attestation: string;
-}
-
-/** The child's last control frame before its exit message (`sealWorkerControl`). */
-export interface WorkerControlSealFrame {
-  readonly kind: 'control:sealed';
-  readonly attestation: string;
 }
 
 export interface WorkerStdioOutputReceiverEvents {
@@ -67,8 +62,6 @@ const ATTESTATION_LO_INDEX = 5;
 // two channels with no order between them (#649), so the parent's drain waits for the seal.
 const CONTROL_SEALED_INDEX = 6;
 const WORD_COUNT = 7;
-const MAX_CHUNKS = 0x7fffffff;
-const TOTAL_CHUNK_CEILING = MAX_CHUNKS * 2;
 
 interface AtomicsWaitAsyncResult {
   readonly async: boolean;
@@ -366,16 +359,6 @@ export function sealWorkerControl(state: WorkerOutputState, port: MessagePort): 
   access.store(CONTROL_SEALED_INDEX, 1);
 }
 
-export function decodeWorkerControlSealFrame(value: unknown): WorkerControlSealFrame {
-  const record = exactRecord(value, ['kind', 'attestation'], 'Worker control seal');
-  if (record.kind !== 'control:sealed')
-    throw new TypeError('Worker control seal has an invalid kind');
-  if (typeof record.attestation !== 'string') {
-    throw new TypeError('Worker control seal has an invalid attestation');
-  }
-  return { kind: record.kind, attestation: record.attestation };
-}
-
 /**
  * Parent-owned terminal cut for a live Worker. New writes fail; an already
  * admitted write either commits or rolls back before the finite targets return.
@@ -438,56 +421,6 @@ export function abandonWorkerOutput(state: WorkerOutputState): void {
   if (corrupt.length > 0) {
     throw new Error(`Worker output state has invalid ${corrupt.join(' and ')}`);
   }
-}
-
-function exactRecord(
-  value: unknown,
-  fields: readonly string[],
-  owner: string,
-): Record<string, unknown> {
-  if (typeof value !== 'object' || value === null || Array.isArray(value)) {
-    throw new TypeError(`${owner} must be an object`);
-  }
-  const record = value as Record<string, unknown>;
-  const keys = Reflect.ownKeys(record);
-  if (
-    keys.length !== fields.length ||
-    fields.some((field) => !Object.prototype.hasOwnProperty.call(record, field))
-  ) {
-    throw new TypeError(`${owner} must contain exactly ${fields.join(', ')}`);
-  }
-  return record;
-}
-
-export function decodeWorkerStdioOrderFrame(value: unknown): WorkerStdioOrderFrame {
-  const record = exactRecord(
-    value,
-    ['kind', 'stream', 'order', 'attestation'],
-    'Worker stdio order witness',
-  );
-  if (record.kind !== 'control:stdio-order') {
-    throw new TypeError('Worker stdio order witness has an invalid kind');
-  }
-  if (record.stream !== 'stdout' && record.stream !== 'stderr') {
-    throw new TypeError('Worker stdio order witness has an invalid stream');
-  }
-  if (
-    typeof record.order !== 'number' ||
-    !Number.isSafeInteger(record.order) ||
-    record.order < 0 ||
-    record.order >= TOTAL_CHUNK_CEILING
-  ) {
-    throw new RangeError('Worker stdio order witness has an invalid order');
-  }
-  if (typeof record.attestation !== 'string') {
-    throw new TypeError('Worker stdio order witness has an invalid attestation');
-  }
-  return {
-    kind: record.kind,
-    stream: record.stream,
-    order: record.order,
-    attestation: record.attestation,
-  };
 }
 
 function decodeWorkerOutputTargets(value: unknown): WorkerOutputTargets {

@@ -42,8 +42,8 @@ import { fileURLToPath } from 'node:url';
 export const ALLOWLIST = [
   {
     file: 'apps/playground/src/App.test.ts',
-    count: 39,
-    digest: '01224c09cbc1',
+    count: 38,
+    digest: '7ce6f188d926',
     why: 'browser App imports xterm; residual pins only client JSX/composition bindings, including admitted Workbench handoff and persistence-risk beforeunload wiring; semantic lifecycle and diagnostics behavior lives in adapter contracts + browser e2e',
   },
   {
@@ -79,8 +79,8 @@ export const ALLOWLIST = [
   {
     file: 'packages/workbench/src/workers/kernel-worker-entry.test.ts',
     count: 5,
-    digest: 'ceb47c6a61e8',
-    why: 'contract = emitted-bundle shape (explicit bindings keep Vite from tree-shaking the setup chunk) — unobservable at node runtime; import executes installWorkerEntry worker wiring',
+    digest: '8cce9d00a2f2',
+    why: 'contract = emitted-bundle shape (explicit bindings keep Vite from tree-shaking the setup chunk) — unobservable at node runtime; import executes installWorkerEntry worker wiring; 2026-12-17: the installer binding comes from runtime-js/internal/worker-realm (ADR-0616)',
   },
 
   {

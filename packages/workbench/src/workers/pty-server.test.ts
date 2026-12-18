@@ -1140,6 +1140,64 @@ describe('pty-server', () => {
     expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r2', code: 130 }));
   });
 
+  it('a run gets no terminal stdin unless it opts in: unechoed, unbuffered', async () => {
+    // Only the interactive terminal's typed line opts in (ADR-0619); everything else reads a pipe.
+    const out: OwnerToPageFrame[] = [];
+    const seen: unknown[] = [];
+    const shell = new Shell({ cwd: '/', env: {} });
+    shell.registerCommand('probe', async (_args, ctx) => {
+      seen.push(ctx.terminalInput === undefined);
+      seen.push(new TextDecoder().decode((await ctx.stdin?.read()) ?? undefined));
+      return 0;
+    });
+    const server = createPtyServer({ send: (frame) => out.push(frame), makeShell: () => shell });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const frame = {
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'probe',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    } as const;
+    expect(() => inspectPagePtyFrame({ ...frame, stdinIsTTY: false })).toThrow(/stdinIsTTY/u);
+    const run = server.handleFrame(frame);
+    await vi.waitFor(() => expect(out.some((f) => f.type === 'pty:run-ready')).toBe(true));
+    server.handleFrame({
+      type: 'pty:stdin',
+      sid: 's1',
+      rid: 'r1',
+      opId: 'in-1',
+      data: new TextEncoder().encode('ab'),
+    });
+    await run;
+    expect(seen).toEqual([true, 'ab']);
+    expect(out.some((f) => f.type === 'pty:chunk')).toBe(false);
+  });
+
+  it.each(['cat', 'wc'])(
+    'closing a session hangs up %s reading the terminal: its read ends, the close settles',
+    async (line) => {
+      const { server, out } = harness();
+      server.handleFrame({ type: 'pty:open', sid: 's1' });
+      const run = server.handleFrame({
+        type: 'pty:exec',
+        sid: 's1',
+        rid: 'r1',
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      const close = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+      await Promise.all([run, close]);
+      expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r1' }));
+      expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+    },
+  );
+
   it('does not emit pty:exit or close ACK until the killed foreground child physically exits', async () => {
     const out: OwnerToPageFrame[] = [];
     const started = deferred();

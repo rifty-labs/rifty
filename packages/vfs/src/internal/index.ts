@@ -34,6 +34,7 @@ export {
   LinkResolvingVfs,
   type LinkViewOptions,
   linkStore,
+  retainOwner,
   linkView,
   mountedLinkRealm,
 } from '../links.ts';

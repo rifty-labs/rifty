@@ -18,6 +18,12 @@ then `^C` (evidence `rifty-npm-pnpm-research/terminal-tty/sigint-restore.txt`):
 | no handler | echo `ab^C`, status 130 | same |
 | `process.on('SIGINT', () => { …; process.exit(7) })` | handler runs, prints, status 7 | echo `ab^C`, program killed (SIGTERM path), status 130, handler not called |
 
+Same path, #915 R3 (`rifty-npm-pnpm-research/terminal-tty/review/codex-r3/`):
+`run.exited` reports `signal: 'SIGTERM'` for a cooked `^C` (Node: SIGINT);
+a shell builtin reading the terminal (`cat | show`) stays blocked after `^C`
+until its next read returns (`owner.txt`; bash ends the whole pipeline).
+Main's page Ctrl+C (`pty:signal` → abort) behaves the same.
+
 The discipline's ISIG calls the run's abort; `runForegroundChild` kills the
 child. Catchable signals other than SIGUSR2 are not delivered to a guest
 (`#receiveSignal` throws `process.signal`). Same family:
