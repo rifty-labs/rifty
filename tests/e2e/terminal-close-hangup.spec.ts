@@ -164,7 +164,9 @@ const PHASES = {
   'the project tab after its program exited': async (page: Page) => {
     await openPresetForLane(page, 'cli-report');
     await expect(projectTab(page)).toHaveAttribute('data-running', 'false', { timeout: 120_000 });
+    const tabs = await page.locator('.rf-terminal-tab').count();
     await projectTab(page).locator('.rf-terminal-tab__close').click();
+    await expect(page.locator('.rf-terminal-tab')).toHaveCount(tabs - 1);
   },
 } as const;
 

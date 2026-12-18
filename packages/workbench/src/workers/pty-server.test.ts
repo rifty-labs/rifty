@@ -1241,8 +1241,12 @@ describe('pty-server', () => {
   });
 
   // The page API over the real client + actor.
-  function hangupTerminal(deps: Omit<Parameters<typeof createPtyServer>[0], 'send'>) {
+  function hangupTerminal(
+    deps: Omit<Parameters<typeof createPtyServer>[0], 'send'>,
+    ackTimeoutMs?: number,
+  ) {
     const client = createPtyClient({
+      ...(ackTimeoutMs === undefined ? {} : { ackTimeoutMs }),
       send: (frame) => queueMicrotask(() => void server.handleFrame(frame)),
     });
     const server = createPtyServer({
@@ -1338,9 +1342,15 @@ describe('pty-server', () => {
     const runs = [await unreadStdin('s1'), await unreadStdin('s2'), await unreadStdin('s3')];
     await server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
     expect(out).toContainEqual(
-      expect.objectContaining({ type: 'pty:close-ack', opId: 'close-1', ok: false }),
+      expect.objectContaining({
+        type: 'pty:close-ack',
+        opId: 'close-1',
+        ok: false,
+        error: expect.stringContaining('transport closed on stdin-ack'),
+      }),
     );
-    await expect(server.close()).rejects.toThrow();
+    // s2 and s3 hit the same fault; s1 already failed its own close.
+    await expect(server.close()).rejects.toThrow('PtyServer close failed for 2 session(s)');
     await Promise.all(runs.map(({ run }) => run));
     expect(disposed.sort()).toEqual(['s1', 's2', 's3']);
   });
@@ -1356,6 +1366,32 @@ describe('pty-server', () => {
     await run.ready;
     await expect(terminal.close()).rejects.toThrow('shell dispose failed');
     await server.close().catch(() => {});
+  });
+
+  // Ceiling (backlog terminal/ctrl-c-builtin-blocked-on-stdin): a builtin that ignores the
+  // abort (git network ops) holds the hang-up; past the owner ack deadline the close fails loud.
+  it('a hang-up of a builtin that ignores the abort rejects ProjectTerminal.close() at the ack deadline', async () => {
+    const release = deferred();
+    const { server, terminal } = hangupTerminal(
+      {
+        makeShell: () => {
+          const shell = new Shell({ cwd: '/', env: {} });
+          shell.registerCommand('deaf', async () => {
+            await release.promise;
+            return 0;
+          });
+          return shell;
+        },
+      },
+      50,
+    );
+    const run = terminal.run('deaf');
+    await run.ready;
+    await expect(terminal.close()).rejects.toThrow(
+      /did not acknowledge pty:close-ack .* within 50ms/,
+    );
+    release.resolve();
+    await expect(server.close()).resolves.toBeUndefined();
   });
 
   it('does not emit pty:exit or close ACK until the killed foreground child physically exits', async () => {

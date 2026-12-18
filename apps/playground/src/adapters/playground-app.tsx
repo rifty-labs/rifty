@@ -1196,10 +1196,10 @@ export function App(props: AppProps) {
   async function stopPrimaryProject(): Promise<void> {
     const project = bound();
     if (project === undefined) return;
+    const tab = project.terminal.projectTabId();
     try {
       await project.terminal.stopProject();
     } catch (error) {
-      const tab = project.terminal.projectTabId();
       flashSessionError(project, tab, `Stop failed: ${errorMessage(error)}`);
     }
   }

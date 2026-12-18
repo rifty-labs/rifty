@@ -43,7 +43,7 @@ Probe. From the repo root, save it as `probe.ts`, bundle (CJS, the default
 format) and run:
 
 ```sh
-ESB=node_modules/.pnpm/esbuild@0.21.5/node_modules/esbuild/bin/esbuild
+ESB=node_modules/.bin/esbuild
 AL=$(for p in packages/*/; do n=$(basename "$p"); printf ' --alias:@riftydev/%s=./packages/%s' "$n" "$n"; done)
 $ESB probe.ts --bundle --platform=node --outfile=/tmp/probe.cjs --alias:work=./packages/workbench/src $AL \
   --alias:@riftydev/vfs/internal=./packages/vfs/src/internal/index.ts \
