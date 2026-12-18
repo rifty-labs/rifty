@@ -1161,7 +1161,7 @@ export function App(props: AppProps) {
       return exitCode;
     } catch (error) {
       terminalWriters.get(id)?.(`${errorMessage(error)}\n`, 'stderr');
-      exitCode = 1;
+      if (project.terminal.isOpen(id)) exitCode = 1; // a hung-up line has no status
       return 1;
     } finally {
       if (bound() === project) persistTerminalSession(project, id);

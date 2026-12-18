@@ -7,6 +7,7 @@ import {
   runTerminalLine,
   runTerminalLineSettled,
   terminalBuffer,
+  terminalHistoryExitCode,
   waitForProjectIndex,
 } from './helpers/playground.ts';
 
@@ -21,6 +22,7 @@ test.skip(
 declare global {
   var __rfSeen: string[] | undefined;
   var __rfCloseNextTab: boolean | 'after-stop' | undefined;
+  var __rfCloseWhenRunning: string | undefined;
 }
 
 /**
@@ -28,6 +30,7 @@ declare global {
  * and pill state, in order. Armed `__rfCloseNextTab` clicks the × of the next tab in
  * the microtask it renders: before any owner reply (a later task) can reach the page.
  * `'after-stop'` first runs the palette's Stop project in that same microtask.
+ * `__rfCloseWhenRunning` (a session id) clicks that tab's × in the microtask it turns busy.
  */
 async function recordUi(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -58,6 +61,16 @@ async function recordUi(page: Page): Promise<void> {
           close.click();
           break;
         }
+      }
+      const busy = globalThis.__rfCloseWhenRunning;
+      const tab =
+        busy === undefined
+          ? null
+          : document.querySelector(`.rf-terminal-tab:has([data-session-id="${busy}"])`);
+      if (tab?.getAttribute('data-running') === 'true') {
+        globalThis.__rfCloseWhenRunning = undefined;
+        note(`closed-busy:${String(busy)}`);
+        tab.querySelector<HTMLButtonElement>('.rf-terminal-tab__close')?.click();
       }
       const pill = document.querySelector('.rf-livepill')?.getAttribute('data-state');
       if (pill != null) note(`pill:${pill}`);
@@ -213,6 +226,8 @@ test('closing a busy tab ends its program (its Worker terminates) and reports no
   await expect(tab).toHaveCount(0);
   await expect.poll(() => terminated, { timeout: 30_000 }).toBe(true);
   await newTerminalWorks(page);
+  // History keeps the hang-up status, as a shell reports the killed command.
+  expect(await terminalHistoryExitCode(page, 'node hold.cjs')).toBe(130);
   expect(await errors(page)).toEqual([]);
 });
 
@@ -235,5 +250,30 @@ test('closing a tab whose builtin blocks on stdin settles its session: the proje
   // A switch closes every terminal of the project: a hung session would hold it forever.
   await pickStarter(page, 'project-files');
   await newTerminalWorks(page);
+  expect(await errors(page)).toEqual([]);
+});
+
+test('a line hung up before the owner runs it records no exit status in history', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await recordUi(page);
+  await bootProjectFiles(page);
+  const target = await openShellTerminal(page);
+  await page.evaluate((sid) => {
+    globalThis.__rfCloseWhenRunning = sid;
+  }, target.sessionId);
+  await runTerminalLine(page, 'echo HUNG_UP_LINE');
+  await expect.poll(() => seen(page)).toContain(`closed-busy:${target.sessionId}`);
+  await newTerminalWorks(page);
+  const slot = page.locator('.rf-terminal-slot[data-active="true"]');
+  await slot.locator('[data-testid="terminal"]').click();
+  await page.keyboard.press('Control+r');
+  const history = slot.locator('.rf-terminal-history');
+  await history.locator('.rf-terminal-history__input').fill('echo HUNG_UP_LINE');
+  const item = history.locator('.rf-terminal-history__item').first();
+  await expect(item.locator('.rf-terminal-history__cmd')).toHaveText('echo HUNG_UP_LINE');
+  // The line never ran: no status (the UI's neutral "running"), never a made-up failure.
+  await expect(item).toHaveAttribute('data-exit', 'running');
   expect(await errors(page)).toEqual([]);
 });
