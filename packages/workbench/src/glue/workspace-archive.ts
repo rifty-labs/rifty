@@ -134,11 +134,8 @@ function assertArchive(value: unknown): asserts value is WorkspaceArchive {
     if (typeof file.path !== 'string') {
       throw new Error(`Workspace archive file ${index} path must be a string`);
     }
-    if (file.encoding === 'bytes') {
-      if (!(file.content instanceof Uint8Array))
-        throw new Error(`Workspace archive file ${index} content must be bytes`);
-      continue;
-    }
+    // In-memory form only (a TAR's files); JSON cannot carry it, and gets base's refusal.
+    if (file.encoding === 'bytes' && file.content instanceof Uint8Array) continue;
     if (file.encoding !== 'base64') {
       throw new Error(`Workspace archive file ${index} encoding must be base64`);
     }
