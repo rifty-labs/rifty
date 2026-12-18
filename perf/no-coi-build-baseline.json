@@ -1,7 +1,7 @@
 {
   "schemaVersion": 2,
-  "generatedAt": "2026-12-18T01:58:56.907Z",
-  "gitSha": "17e8bb8e102b2213ea0f0fdd4d754a1ea3606f25",
+  "generatedAt": "2026-12-18T03:25:27.380Z",
+  "gitSha": "d92d008ad5e8c25e23da5f0d67b6108b00048ab8",
   "dirty": false,
   "scenarioSha256": "8217f9873b7bb1f3272b51ea97fac227dd8f2d4de82aee4409331d14a56a9d6d",
   "environment": {
@@ -29,8 +29,8 @@
     "templateId": "no-coi-build",
     "snapshotId": "sha256:f22ea14a352f060d3b003a5d149971413e2aab2d6b64cc950f79894a199665a3",
     "profile": "frozen",
-    "encoding": "gzip",
-    "bytes": 21918427
+    "encoding": "br",
+    "bytes": 11905294
   },
   "scenarios": {
     "snapshot · memory": {
@@ -590,7 +590,7 @@
         "requests": 0,
         "tarballBytes": 0
       },
-      "snapshotBytes": 21918427,
+      "snapshotBytes": 11905294,
       "esbuild": {
         "node": "0.28.2",
         "rifty": "0.28.0"
@@ -1158,7 +1158,7 @@
         "requests": 0,
         "tarballBytes": 0
       },
-      "snapshotBytes": 21918427,
+      "snapshotBytes": 11905294,
       "esbuild": {
         "node": "0.28.2",
         "rifty": "0.28.0"

@@ -14,9 +14,10 @@ code: [packages/runtime-js/src/builtins/zlib.ts, packages/runtime-js/src/builtin
 `pnpm bench:no-coi-build run --runs 0`, main 26ed5d4a3 + the snapshot route (branch
 `t3/no-coi-build-snapshot-route`), 2026-12-18: `worker runtime-js/zlib-engine` is 97.5 KB min of
 the bytes before ready, on both routes (`builtins/zlib.ts` imports `../zlib-engine/index.ts`
-statically). A probe in a real snapshot-route run (temporary Proxy over the builtin's exports, not
-committed): the snapshot decode calls no `node:zlib` (host `DecompressionStream('gzip')`, one
-call); `vite build` calls `zlib.gzip(buf, callback)` 4 times (its compressed-size report, which
+statically). A probe in a real snapshot-route run on f1ce974cf (temporary Proxy over the builtin's
+exports, not committed): the snapshot decode calls no `node:zlib` (the browser decodes the HTTP
+`Content-Encoding`; a raw gzip file goes through the host `DecompressionStream`); `vite build`
+calls `zlib.gzip(string, callback)` 4 times (its compressed-size report, which
 `build.reportCompressedSize: false` turns off); no sync, deflate, brotli or stream use.
 
 ## Question

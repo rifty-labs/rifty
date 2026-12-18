@@ -10,7 +10,7 @@ Carrier of `docs/backlog/epics/no-coi-composable-sandbox`.
   Node), profile `frozen` (the installed tree, no replay archives), Brotli, from the same lockfile
   and registry. Served as `packages/workbench/README.md` says: the TAR with `Content-Encoding: br`,
   the browser decodes. On this project: replay gzip 25665 KB, frozen gzip 21918, frozen br 11905.
-  Brotli takes about 4 minutes of each `run`. The page applies it with
+  Brotli encoding takes minutes of each `run`. The page applies it with
   `sandbox.toolchain.applySnapshot`, then writes the sources (the payload's `package.json` is the
   producer's canonical spelling; the project's overwrites it), builds. No registry is configured.
 - **install**: the page writes the sources and runs `sandbox.toolchain.install` against
