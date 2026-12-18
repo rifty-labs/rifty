@@ -37,6 +37,12 @@ type Token = Word | { at: number; raw: string; fd?: number };
 
 const endings = new Set(['in', 'then', 'elif', 'else', 'fi', 'do', 'done', 'esac', '}']);
 const unsupported = new Set(['for', 'while', 'until', '{', '!']);
+// dash rejects special builtins as function names, including its own local.
+const specialBuiltins = new Set(
+  'break continue eval exec exit export local readonly return set shift times trap unset'.split(
+    ' ',
+  ),
+);
 const builtins = new Set(['test', '[', 'command', 'export', 'exec', 'exit']);
 const boundary = /[ \t\n;|&<>()]/u;
 const operator = /^(?:&&|\|\||;;|<<-?|>>|>&|<&|<>|>\||[;\n&|<>()])/u;
@@ -323,8 +329,11 @@ class Parser {
       return { kind: 'subshell', body, redirects: this.redirects() };
     }
     if (endings.has(t.raw)) this.syntax(`unexpected ${t.raw}`);
-    if (unsupported.has(t.raw))
+    if (unsupported.has(t.raw)) {
+      this.take();
+      if (this.eat('(') && this.eat(')')) this.syntax('invalid function name', t.at);
       this.gap(t.raw === '{' ? 'group' : t.raw === '!' ? 'negation' : t.raw, t.raw, t.at);
+    }
     const assignments: Word[] = [];
     const words: Word[] = [];
     for (;;) {
@@ -343,6 +352,7 @@ class Parser {
           words.length !== 1 ||
           assignments.length ||
           redirects.length ||
+          specialBuiltins.has(first.raw) ||
           !/^[a-zA-Z_]\w*$/u.test(first.raw)
         )
           this.syntax('invalid function name', first.at);

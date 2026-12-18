@@ -8,6 +8,7 @@ Date: 2026-12
 Own a POSIX syntax tree and async executor in `@riftydev/shell`. Compare with live
 Linux dash. Parse a whole input, including substitutions and inactive branches,
 before its first effect. Check a dynamically selected script when selected.
+Name the first refusal encountered in source order. Precedence among multiple refusals is unspecified.
 Keep quote provenance, defer expansion and preserve redirect order. No launcher
 text matching. Preflight at `startFile` when the interpreter resolves to sh, then stop at
 `shell.script.execute`. Explicit `sh file` and local `npx` keep their existing routes.

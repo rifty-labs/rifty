@@ -72,6 +72,18 @@ describe.runIf(process.platform === 'linux')('generated dash differential', () =
     });
   }
 
+  for (const family of [
+    'if then elif else fi case in esac do done for while until { } !',
+    'break continue eval exec exit export local readonly return set shift times trap unset',
+    'echo printf command read test true false normal_name',
+  ]) {
+    it(`function names starting with ${family.split(' ')[0]}`, () => {
+      for (const name of family.split(' '))
+        for (const space of ['', ' ', continuation])
+          compare(`${name}${space}() { :; }`, 'function');
+    });
+  }
+
   for (const compound of ['(a)', 'if a; then b; fi', 'case x in esac']) {
     it(`terminators after ${compound}`, () => {
       for (const suffix of ['', ' >out', ' 2>&1'])
