@@ -234,6 +234,51 @@ and existing npm-client install stamps because `npm ci` could partially
 remove a protected tree. Use a new project without a snapshot. Original npm does no
 native package substitution.
 
+### Use pnpm in the terminal
+
+With original npm enabled, a registry configured and `deployment.wasm.sqlite` set
+(pnpm's store uses `node:sqlite`), run this once per persistent Chromium Workbench
+project.
+
+```sh
+npm install -g pnpm@11.5.2
+```
+
+You can now type `pnpm add express`. The global install and project dependencies
+survive closing and reopening the project.
+
+**Package commands need one setting.** pnpm’s default `.bin` launchers are
+`#!/bin/sh` scripts, and the shell does not run script files yet. Without the
+setting below, `pnpm run <script>` calling a package command,
+`pnpm exec <package command>` and a direct `./node_modules/.bin/<name>` exit 1
+today. Before installing project dependencies, put this in
+`pnpm-workspace.yaml`.
+
+```yaml
+preferSymlinkedExecutables: true
+```
+
+pnpm then links Node executables directly. For example, with semver 7.8.4
+installed, both a package script containing `semver 1.2.3` and
+`pnpm exec semver 1.2.3` print `1.2.3`
+([terminal test](../../tests/browser-unit/pnpm-terminal.spec.ts)).
+Keep this setting until the shell runs `#!/bin/sh` files
+([shell scripts](../../docs/backlog/shell/shell-script-support-surface.md)).
+It does not enable shell scripts themselves.
+
+`pnpm dlx` and `pnpx` exit 1 today with or without the setting. They install
+into their own cache project, which still gets `#!/bin/sh` launchers when the
+setting is in the project's `pnpm-workspace.yaml`.
+
+Other limits:
+
+- pnpm copies files that Node hard-links from its store
+  ([hard links](../../docs/backlog/runtime-js/fs-hard-links.md)). Contents match.
+- `pnpm approve-builds` exits 1: interactive prompts are not supported yet.
+  Decide install scripts with `allowBuilds` in `pnpm-workspace.yaml` instead.
+- The no-COI SDK cannot run pnpm. Even `pnpm --version` stops at
+  `node:sqlite` in the child.
+
 ## Registry policy
 
 Both Workbench entrypoints accept `packageAcquisition: { mode: 'snapshot-only' }`.
