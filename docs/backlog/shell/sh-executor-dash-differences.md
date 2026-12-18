@@ -53,3 +53,25 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/script-command
     hands it to node (the pinned row reads that handoff), whose start then fails `ENOTDIR`.
   - `#!/usr/bin/env ./deep/../t2` (`deep → sub/inner`): dash runs `sub/t2`, rifty 127 `No such
     file or directory`.
+
+## First in 2b: what a program sees, built once as the kernel builds it (Decision 167)
+
+Decided, not a question: a `#!` file's argv is built once, as Linux `execve` + the interpreter build
+it — the pathname as written (the caller's spelling, `entry/name` on `PATH`) goes into `$0` / `$1` /
+node's `argv[1]` (`resolve(getcwd, spelling)`) unreplaced; the physical path is only opened. One
+builder for `exec`, spawn and the typed line, together with the typed-line resolver (lexical item
+above). Not in PR 2: its head keeps no row worse than main (Decision 167 table).
+
+Red rows = the probes of
+`/home/user/rifty-npm-pnpm-research/shell-scripts/review-r7/table/` (`measure.mts`, `table.md`;
+dash 0.5.12, Node 24.16.0) that differ at 91f66f126:
+- an interpreter's file in an env chain or `env -S` (the file's place after the interpreter is the
+  physical path): G1 `./script`, G2 `script` on `PATH`, G3 `./linked`, H1 `env -S node runner.cjs`
+  — exec, spawn, typed;
+- the typed line's lexical lookup: A1/A2/B2 (`/bin/sh`, `./shlink` absent), C1/C2 (`$0` absolute),
+  C3 (`a/`), E1–E3, M3 (a relative entry from the logical cwd), L1 (`#!/usr/bin/env ./deep/../t2`,
+  also exec and spawn);
+- a relative node entry from a linked spawn cwd (`node ../up.cjs`, E4 spawn, typed): runtime-js joins
+  it with the logical cwd (with `shell/cwd-through-link-physical-dotdot`);
+- K1: a file named `-v` found on `PATH` `:…` is handed to node as `<cwd>/-v` (Node: `-v`, the
+  version).
