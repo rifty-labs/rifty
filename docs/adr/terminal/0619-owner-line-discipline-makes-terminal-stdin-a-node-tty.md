@@ -117,21 +117,29 @@ no `setRawMode`.
 
 Node: a child on `stdio: 'inherit'` (direct, through `sh -c`, under `npm run`)
 shares the tty by fd — TTY fds, the terminal's size, SIGWINCH; its raw mode is
-the terminal's. Its exit, SIGINT or SIGTERM resets the mode it found before its
-first change (libuv `orig_termios`, per process); SIGKILL/SIGHUP/SIGQUIT leave
-the terminal raw and the parent's `isRaw` false; `setRawMode` to the current mode
-changes nothing (`uv_tty_set_mode`), even under a raw parent (evidence
-`terminal-tty/inherit/`).
+the terminal's. Each Node process saves the mode at its start and its exit,
+SIGINT or SIGTERM restores it through any TTY fd, changed or not (ResetStdio);
+SIGKILL/SIGHUP/SIGQUIT leave the terminal as it is and the parent's `isRaw`
+false. `setRawMode(false)` restores the mode from before that process's raw
+(libuv `orig_termios`): raw again under a raw parent; `setRawMode` to the current
+mode changes nothing (`uv_tty_set_mode`). Evidence `terminal-tty/inherit/`
+(`node-child-reset-start.txt`, `node-child-raw-false-orig.txt`,
+`node-root-false-after-kill.txt`).
 
+- A process with a TTY fd posts `start` once its control channel is wired.
 - A spawning process gives a child whose fd 0/1/2 is its own terminal fd the TTY
   bootstrap (size from its stdout) and binds it: resizes forwarded, the child's
-  mode frames re-posted on its own control channel tagged with the child's pid,
-  a descendant's passed as tagged, a reset frame `{raw: null, pid}` at an exit
-  that resets, nothing after the child's end (exit or peer death).
-- `sh` (a host program in its caller's realm) takes the terminal from its caller
-  and hands it to its stages and their children the same way.
-- The owner keeps one mode per pid from before that pid's first change; a reset
-  restores it. The root's exit still restores the spawn-time mode.
+  mode frames (`start`, raw true/false) re-posted on its own control channel
+  tagged with the child's pid, a descendant's passed as tagged, `{raw: 'reset',
+  pid}` at an exit that resets once the child started, nothing after the child's
+  end (exit or peer death).
+- `sh` (a host program in its caller's realm, no Node start/reset of its own)
+  takes the terminal from its caller and hands it to its stages and their
+  children the same way; a stage's fd 2 is sh's whatever its fd 1 is (sh moves
+  no fd 2).
+- The owner keeps per process the mode at its `start` (its reset restores it) and
+  before its raw (its `false` restores it). The root's start is the spawn-time
+  mode its exit restores.
 - `setRawMode` posts only on a mode change.
 
 Rejected: a kernel federation RPC from the descendant straight to the owner

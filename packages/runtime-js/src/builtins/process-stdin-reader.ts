@@ -1,5 +1,5 @@
 import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
-import type { KernelStdioInputReader } from '@riftydev/kernel';
+import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
@@ -516,7 +516,10 @@ export function shapeStdinTty(stdin: NodeStdin, isTTY: boolean): void {
   if (installed._readableState) installed._readableState.highWaterMark = 0;
 }
 
-/** Which of fds 0–2 are the terminal (`tty.isatty`); `post` sends a TTY stdin's mode. */
+/**
+ * Which of fds 0–2 are the terminal (`tty.isatty`); `post` sends this process's mode events,
+ * the first its start on the terminal (Node saves the mode its exit restores).
+ */
 export function markTty(
   proc: { readonly stdin: NodeStdin },
   terminal: {
@@ -535,12 +538,23 @@ export function markTty(
   ];
   Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
   const mode = terminal.rawModeRefused ? refuseRawMode : post;
-  if (mode) Object.defineProperty(proc.stdin, TTY_MODE, { value: mode, configurable: true });
+  if (!mode) return;
+  Object.defineProperty(proc.stdin, TTY_MODE, { value: mode, configurable: true });
+  if (fds.some(Boolean)) mode('start');
 }
 
+// The Worker bootstrap and the node entry can be different bundle copies.
+const REFUSAL = Symbol.for('rifty.runtime-js.tty-mode-refused.v1');
+
 /** A spawnSync child's mode channel; its descendants on the terminal inherit the refusal. */
-export function refuseRawMode(raw: boolean | null): void {
-  if (raw) throw new NotImplementedError('process.stdin.setRawMode in a spawnSync child');
+export function refuseRawMode(mode: TtyMode): void {
+  if (mode === true) throw new NotImplementedError('process.stdin.setRawMode in a spawnSync child');
+}
+Object.defineProperty(refuseRawMode, REFUSAL, { value: true });
+
+/** `mode` is a spawnSync child's refusal, from any bundle copy. */
+export function refusesRawMode(mode: unknown): boolean {
+  return typeof mode === 'function' && (mode as { [REFUSAL]?: unknown })[REFUSAL] === true;
 }
 
 // Node checks the handle on the next tick. A queued resume or refill

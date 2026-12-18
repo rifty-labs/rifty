@@ -14,7 +14,7 @@ import {
 } from './process-bootstrap-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
-import { refuseRawMode } from './process-stdin-reader.ts';
+import { refusesRawMode } from './process-stdin-reader.ts';
 import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
 import { TTY_FDS, TTY_MODE, type TtyModePost } from './tty-classes.ts';
 
@@ -232,11 +232,14 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
     const value = screen?.[key];
     return typeof value === 'number' && value > 0 ? value : fallback;
   };
-  const mode = stdinIsTTY
-    ? (process?.stdin as { [TTY_MODE]?: TtyModePost } | undefined)?.[TTY_MODE]
-    : undefined;
-  const rawModeRefused = mode === refuseRawMode;
-  const post = rawModeRefused ? undefined : mode;
+  // Any TTY fd: Node's child resets the tty through it at exit.
+  const mode =
+    stdinIsTTY || stdoutIsTTY || stderrIsTTY
+      ? (process?.stdin as { [TTY_MODE]?: TtyModePost } | undefined)?.[TTY_MODE]
+      : undefined;
+  const refused = refusesRawMode(mode);
+  const rawModeRefused = refused && stdinIsTTY;
+  const post = refused ? undefined : mode;
   return {
     bootstrap: {
       stdinIsTTY,

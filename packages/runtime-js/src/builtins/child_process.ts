@@ -268,8 +268,8 @@ function spawnHostProgram(
       ppid: parent.pid,
       federated: parent.federated,
     },
-    (ppid, file, argv, stdio) =>
-      spawnUnder(ppid, file, argv, stdio, (f, a, o) =>
+    (ppid, file, argv, stdio, terminal) =>
+      spawnUnder(ppid, file, argv, stdio, terminal, (f, a, o) =>
         launch.builtin.spawn(f, a, { ...o, __found: true }),
       ),
     [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],

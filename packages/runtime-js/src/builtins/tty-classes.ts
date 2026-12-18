@@ -1,10 +1,11 @@
 /** `tty.ReadStream`/`WriteStream` over one stream core (ADR-0619). */
 import { type Duplex, NotImplementedError } from '@riftydev/io';
+import type { TtyMode } from '@riftydev/kernel';
 
-/** Posts the terminal mode for a TTY stdin; registered across bundle copies. */
+/** Posts this process's terminal mode events; registered across bundle copies. */
 export const TTY_MODE = Symbol.for('rifty.runtime-js.tty-mode.v1');
-/** This process's mode (no `pid`), or one relayed from descendant `pid` (`null`: its reset). */
-export type TtyModePost = (raw: boolean | null, pid?: number) => void;
+/** This process's mode event (no `pid`), or one relayed from descendant `pid`. */
+export type TtyModePost = (mode: TtyMode, pid?: number) => void;
 /** `process[TTY_FDS]`: which of fds 0–2 are the terminal, whatever streams replace them. */
 export const TTY_FDS = Symbol.for('rifty.runtime-js.tty-fds.v1');
 const CLASSES = Symbol.for('rifty.runtime-js.tty-classes.v1');

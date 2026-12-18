@@ -1,16 +1,17 @@
 /**
  * A child on its parent's terminal (ADR-0619): Node's children share the tty by fd; a
- * rifty child gets the TTY bootstrap, and its `setRawMode` frames travel up its parents'
- * control channels, tagged with its pid, to the owner's one line discipline.
+ * rifty child gets the TTY bootstrap, and its mode events (its start, `setRawMode`, its
+ * reset) travel up its parents' control channels, tagged with its pid, to the owner's one
+ * line discipline.
  */
 import { type ProcessHandle, observeProcessTerminalOutcome } from '@riftydev/kernel';
 import type { NodeEntryTerminalBootstrap } from './node-entry-runtime-config.ts';
 import { refuseRawMode } from './process-stdin-reader.ts';
-import { TTY_MODE, type TtyModePost } from './tty-classes.ts';
+import type { TtyModePost } from './tty-classes.ts';
 
 export interface ChildTerminal {
   readonly bootstrap: NodeEntryTerminalBootstrap;
-  /** The parent's mode channel; only when the child's fd 0 is the terminal. */
+  /** The parent's mode channel, when it has one: Node resets the tty through any TTY fd. */
   readonly post?: TtyModePost;
   /** The terminal's size changes; only when a child output fd is the terminal. */
   readonly onResize?: (listener: (cols: number, rows: number) => void) => () => void;
@@ -25,27 +26,28 @@ function resetsAtExit(code: unknown, signal: unknown): boolean {
 }
 
 /**
- * Relays the child's mode frames (its own tagged with its pid, its descendants' as
- * tagged), sends its reset at an exit that resets, forwards resizes; all stop at its end.
+ * Relays the child's mode events (its own tagged with its pid, its descendants' as tagged),
+ * sends its reset at an exit that resets once it started on the terminal, forwards resizes;
+ * all stop at its end.
  */
 export function bindChildTerminal(handle: ProcessHandle, terminal: ChildTerminal): void {
   if (handle.kind !== 'worker') return;
   const { post, onResize } = terminal;
   const stops: (() => void)[] = [];
-  let changed = false;
+  let started = false;
   if (post) {
     stops.push(
-      handle.onTtyMode((raw, pid) => {
-        if (pid === undefined) changed = true;
-        post(raw, pid ?? handle.pid);
+      handle.onTtyMode((mode, pid) => {
+        if (pid === undefined && mode === 'start') started = true;
+        post(mode, pid ?? handle.pid);
       }),
     );
   }
   if (onResize) stops.push(onResize((cols, rows) => void handle.resize(cols, rows)));
   observeProcessTerminalOutcome(handle, (outcome) => {
     for (const stop of stops) stop();
-    if (post && changed && outcome.kind === 'exit' && resetsAtExit(outcome.code, outcome.signal)) {
-      post(null, handle.pid);
+    if (post && started && outcome.kind === 'exit' && resetsAtExit(outcome.code, outcome.signal)) {
+      post('reset', handle.pid);
     }
   });
 }
@@ -57,23 +59,32 @@ export interface TerminalSize {
 
 /** A host program's stdio on the terminal, in the shell's terms (`isTTY` sink, `terminalInput`). */
 export interface HostTerminalStdio {
-  /** fds 1/2 are the terminal: its size now and to come. */
+  /** fd 1 is the terminal: its size now and to come. */
   readonly terminal?: {
     current(): TerminalSize;
     subscribe(listener: (size: TerminalSize) => void): () => void;
   };
-  /** fd 0 is the terminal; carries the mode channel its children relay into. */
+  /** fd 0 is the terminal: its mode. */
   readonly terminalInput?: { readonly raw: boolean; setRaw(raw: boolean): void };
 }
 
-/** `terminal` as a host program (pid `pid`) sees it; `close` ends its size watch. */
+/**
+ * `terminal` as a host program (pid `pid`, not a Node process: no start, no reset) sees it;
+ * `childTerminal` is the one a child takes from the stdio the program gives it (`sh` moves no
+ * fd 2: the child's is the program's); `close` ends its size watch.
+ */
 export function hostTerminalStdio(
   terminal: ChildTerminal,
   pid: () => number,
-): HostTerminalStdio & { close(): void } {
+): {
+  readonly stdio: HostTerminalStdio;
+  childTerminal(stdio: HostTerminalStdio): ChildTerminal | undefined;
+  close(): void;
+} {
   const { bootstrap, onResize } = terminal;
   // A spawnSync child's terminal: no owner applies a mode, so its sh refuses as it does.
-  const post = bootstrap.stdinIsTTY && bootstrap.rawModeRefused ? refuseRawMode : terminal.post;
+  const refused = bootstrap.stdinIsTTY && bootstrap.rawModeRefused === true;
+  const post = refused ? refuseRawMode : terminal.post;
   let size: TerminalSize = { cols: bootstrap.cols, rows: bootstrap.rows };
   const listeners = new Set<(size: TerminalSize) => void>();
   const close =
@@ -81,6 +92,13 @@ export function hostTerminalStdio(
       size = { cols, rows };
       for (const listener of listeners) listener(size);
     }) ?? (() => {});
+  const screen = {
+    current: () => size,
+    subscribe(listener: (size: TerminalSize) => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
   let raw = false;
   const terminalInput = {
     get raw() {
@@ -91,45 +109,33 @@ export function hostTerminalStdio(
       post?.(next, pid());
       raw = next;
     },
-    [TTY_MODE]: post,
   };
   return {
-    ...(bootstrap.stdoutIsTTY
-      ? {
-          terminal: {
-            current: () => size,
-            subscribe(listener: (size: TerminalSize) => void) {
-              listeners.add(listener);
-              return () => void listeners.delete(listener);
-            },
-          },
-        }
-      : {}),
-    ...(post ? { terminalInput } : {}),
-    close,
-  };
-}
-
-/** The terminal a host program's child takes from the stdio the program gives it. */
-export function hostChildTerminal(stdio: HostTerminalStdio): ChildTerminal | undefined {
-  const mode = (stdio.terminalInput as { [TTY_MODE]?: TtyModePost } | undefined)?.[TTY_MODE];
-  const screen = stdio.terminal;
-  if (mode === undefined && screen === undefined) return undefined;
-  const rawModeRefused = mode === refuseRawMode;
-  const post = rawModeRefused ? undefined : mode;
-  const size = screen?.current() ?? { cols: 80, rows: 24 };
-  return {
-    bootstrap: {
-      stdinIsTTY: mode !== undefined,
-      stdoutIsTTY: screen !== undefined,
-      stderrIsTTY: screen !== undefined,
-      cols: size.cols,
-      rows: size.rows,
-      ...(rawModeRefused ? { rawModeRefused } : {}),
+    stdio: {
+      ...(bootstrap.stdoutIsTTY ? { terminal: screen } : {}),
+      ...(bootstrap.stdinIsTTY && post ? { terminalInput } : {}),
     },
-    ...(post ? { post } : {}),
-    ...(screen
-      ? { onResize: (listener) => screen.subscribe((next) => listener(next.cols, next.rows)) }
-      : {}),
+    childTerminal(stdio) {
+      const stdinIsTTY = stdio.terminalInput !== undefined;
+      const stdoutIsTTY = stdio.terminal !== undefined;
+      const { stderrIsTTY } = bootstrap;
+      if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY) return undefined;
+      const now = (stdio.terminal ?? screen).current();
+      return {
+        bootstrap: {
+          stdinIsTTY,
+          stdoutIsTTY,
+          stderrIsTTY,
+          cols: now.cols,
+          rows: now.rows,
+          ...(refused && stdinIsTTY ? { rawModeRefused: true } : {}),
+        },
+        ...(terminal.post && !refused ? { post: terminal.post } : {}),
+        ...(stdoutIsTTY || stderrIsTTY
+          ? { onResize: (listener) => screen.subscribe((next) => listener(next.cols, next.rows)) }
+          : {}),
+      };
+    },
+    close,
   };
 }

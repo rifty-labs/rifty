@@ -1,7 +1,7 @@
 import { type ChildProcess, releaseOwnerLoop } from './child_process-child.ts';
 import type { ChildCommandExit, ChildCommandStdio } from './child_process-commands.ts';
 import type { SpawnOptions } from './child_process-exec-file-args.ts';
-import { hostChildTerminal } from './child_process-terminal.ts';
+import type { ChildTerminal } from './child_process-terminal.ts';
 import { withChildParent } from './child_process-worker.ts';
 import { ownForwardedStdin } from './process-stdin-inherit.ts';
 
@@ -11,13 +11,14 @@ export function spawnUnder(
   file: string,
   argv: readonly string[],
   stdio: ChildCommandStdio,
+  terminal: ChildTerminal | undefined,
   spawn: (file: string, argv: string[], options: SpawnOptions) => ChildProcess,
 ): Promise<ChildCommandExit> {
   // Its stdio is the program's: on the terminal when the program's is (ADR-0619).
   const child = withChildParent(
     ppid,
     () => spawn(file, [...argv], { cwd: stdio.cwd, env: { ...stdio.env }, stdio: 'pipe' }),
-    hostChildTerminal(stdio),
+    terminal,
   );
   releaseOwnerLoop(child);
   return new Promise((resolve) => {

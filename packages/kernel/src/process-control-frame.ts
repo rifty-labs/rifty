@@ -5,6 +5,8 @@ export const MAX_CHUNKS = 0x7fffffff;
 export const TOTAL_CHUNK_CEILING = MAX_CHUNKS * 2;
 
 export type WorkerStdioOutputName = 'stdout' | 'stderr';
+/** A terminal mode event (`control:tty-mode`): raw, cooked, a process's start or reset. */
+export type TtyMode = boolean | 'start' | 'reset';
 
 export interface WorkerStdioOrderFrame {
   readonly kind: 'control:stdio-order';
@@ -44,10 +46,11 @@ export type IpcFrame =
   | WorkerControlSealFrame
   | WorkerStdioOrderFrame
   /**
-   * `tty.ReadStream#setRawMode` on a process whose fd 0 is the terminal (ADR-0619);
-   * with `pid`, relayed from that descendant; `raw: null`: `pid` ended, its mode resets.
+   * A process on the terminal (ADR-0619): `start` (Node saves the mode at its start), its
+   * `setRawMode` (`raw` true/false); with `pid`, relayed from that descendant; `reset`: `pid`
+   * ended restoring its start mode (Node's ResetStdio).
    */
-  | { readonly kind: 'control:tty-mode'; readonly raw: boolean | null; readonly pid?: number }
+  | { readonly kind: 'control:tty-mode'; readonly raw: TtyMode; readonly pid?: number }
   | {
       readonly kind: 'control:listening';
       readonly ports: readonly number[];
@@ -224,12 +227,13 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
     case 'control:tty-mode': {
       const relayed = Object.prototype.hasOwnProperty.call(value, 'pid');
       const record = fields(relayed ? ['raw', 'pid'] : ['raw']);
-      if (typeof record.raw !== 'boolean' && !(relayed && record.raw === null)) {
-        throw new TypeError('process control tty mode must be a boolean (null: a relayed reset)');
+      const raw = record.raw;
+      if (typeof raw !== 'boolean' && raw !== 'start' && !(relayed && raw === 'reset')) {
+        throw new TypeError('process control tty mode must be a boolean, start or a relayed reset');
       }
       return relayed
-        ? { kind, raw: record.raw, pid: positivePid(record.pid, 'process control tty mode pid') }
-        : { kind, raw: record.raw };
+        ? { kind, raw, pid: positivePid(record.pid, 'process control tty mode pid') }
+        : { kind, raw };
     }
     case 'control:stdio-order':
       return decodeWorkerStdioOrderFrame(value);

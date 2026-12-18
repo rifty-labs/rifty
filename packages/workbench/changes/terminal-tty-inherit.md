@@ -1,1 +1,1 @@
-- The terminal run applies the raw mode of any descendant on inherited stdio and, at its reset, restores the mode from before that descendant's first change (ADR-0619 amendment).
+- The terminal run applies the raw mode of any descendant on inherited stdio and keeps Node's modes per process: a descendant's reset restores the mode at its start, its `setRawMode(false)` (the root's too) the mode from before its raw (ADR-0619 amendment).

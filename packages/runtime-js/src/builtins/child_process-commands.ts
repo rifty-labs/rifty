@@ -234,6 +234,7 @@ export function startHostCommand(
     file: string,
     argv: readonly string[],
     stdio: ChildCommandStdio,
+    terminal: ChildTerminal | undefined,
   ) => Promise<ChildCommandExit>,
   programs: readonly string[],
   terminal?: ChildTerminal,
@@ -249,9 +250,7 @@ export function startHostCommand(
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
       io.signal.addEventListener('abort', () => stdin.end(), { once: true });
-      const { close: closeTerminal, ...onTerminal } = terminal
-        ? hostTerminalStdio(terminal, () => own.pid)
-        : { close: () => {} };
+      const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
         cwd: at.cwd,
         env: at.env,
@@ -259,10 +258,11 @@ export function startHostCommand(
         stdout: { write: (chunk) => io.write('stdout', chunk) },
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
-        spawn: (child, argv, stdio) => spawnChild(own.pid, child, argv, stdio),
+        spawn: (child, argv, stdio) =>
+          spawnChild(own.pid, child, argv, stdio, host?.childTerminal(stdio)),
         programs,
-        ...onTerminal,
-      }).finally(closeTerminal);
+        ...host?.stdio,
+      }).finally(() => host?.close());
       // A program reports a child's signal as the shell does: 128 + n.
       io.complete(exit.signal === null ? exit.code : 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0));
     },
