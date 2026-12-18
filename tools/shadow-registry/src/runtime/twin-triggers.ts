@@ -1,8 +1,13 @@
+import type { FsSync } from '@riftydev/vfs';
 import { ROLLUP_NATIVE_SHIM } from '../rollup-shim.ts';
+import { esbuildEntry, esbuildInstallMain } from '../twins/esbuild-install.ts';
+
+export { browserTwinLauncher } from '../twins/esbuild-install.ts';
 
 // Only the trigger paths ship in Node Workers. The owner supplies rules on first use.
 // A type-only manifest may defer the name check to the parent package scope.
 const triggers = /* @__PURE__ */ new Map([
+  ['esbuild', ['lib/main.js', 'bin/esbuild']],
   ['rollup', ['dist/native.js']],
   ['lightningcss', ['node/index.js', 'node/index.mjs']],
 ]);
@@ -21,3 +26,18 @@ export function needsBrowserTwin(name: string, subpath: string, bytes: Uint8Arra
     !(name === 'rollup' && new TextDecoder().decode(bytes) === ROLLUP_NATIVE_SHIM)
   );
 }
+
+export const browserTwinHooks = {
+  matches: matchesBrowserTwin,
+  mainSource(fs: FsSync, id: string, dir: string | null) {
+    if (id.endsWith('/install.js') && globalThis.process.env.ESBUILD_BINARY_PATH === undefined)
+      return esbuildInstallMain(fs, id, dir);
+  },
+  accepts(name: string, version: string, path: string, bytes: Uint8Array, fs: FsSync, dir: string) {
+    if (name !== 'esbuild') return true;
+    return (
+      globalThis.process.env.ESBUILD_BINARY_PATH === undefined &&
+      esbuildEntry(path, bytes, version, fs, dir)
+    );
+  },
+};

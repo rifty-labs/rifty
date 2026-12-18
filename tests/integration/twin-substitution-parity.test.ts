@@ -1,6 +1,15 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs';
+import {
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  rmdirSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -18,6 +27,7 @@ import {
   resetSyncMirror,
   setSyncMirror,
 } from '../../packages/vfs/src/internal/index.ts';
+import { createTwinLookup } from '../../packages/workbench/src/workers/no-coi-twin-preparation.ts';
 import { internalsShims } from '../../tools/shadow-registry/src/index.ts';
 import { builtinShadowSubstitutionCatalog } from '../../tools/shadow-registry/src/internal/index.ts';
 import { BROWSER_TWINS, TWIN_CATALOGUE } from '../../tools/shadow-registry/src/twins/index.ts';
@@ -1048,6 +1058,212 @@ describe('real kernel worker twin entry points', () => {
     host = await twinHost();
   }, 30000);
   afterAll(() => host?.close());
+
+  it.each(['mjs', 'cjs'])(
+    'reports the original main kind after a failing .%s removes itself',
+    async (ext) => {
+      const file = `entry.${ext}`;
+      const source = `${ext === 'mjs' ? "import fs from 'node:fs';" : "const fs=require('node:fs');"}
+      process.on('uncaughtException', (error,origin)=>console.log(error.message,origin));
+      fs.unlinkSync(process.argv[1]);
+      throw Error('entry failed');`;
+      const cwd = mkdtempSync(join(tmpdir(), 'twin-main-'));
+      const path = join(cwd, file);
+      try {
+        writeFileSync(path, source);
+        const stdout = execFileSync(process.execPath, [path], { cwd, encoding: 'utf8' }).trim();
+        const fs = new MemoryFsSync();
+        writeText(fs, `/project/${file}`, source);
+        expect(await host.run(fs, `/project/${file}`)).toEqual({ code: 0, stdout, stderr: '' });
+        expect(fs.existsSync(`/project/${file}`)).toBe(false);
+      } finally {
+        rmSync(path, { force: true });
+        rmdirSync(cwd);
+      }
+    },
+    30000,
+  );
+
+  it('preserves the SDK client’s installed CLI companion without a cold request', async () => {
+    const vfs = new MemoryFsSync();
+    const root = '/project/node_modules/esbuild';
+    const recipe = builtinShadowSubstitutionCatalog.recipes.find(
+      ({ id }) => id === 'rifty.shadow-substitution.esbuild.v2',
+    );
+    if (!recipe) throw Error('missing esbuild recipe');
+    for (const { path, content } of recipe.materialization.files)
+      writeText(vfs, `${root}/${path}`, content);
+    const bin = `${root}/bin/esbuild`;
+    expect(createTwinLookup(vfs)('/project', bin)).toEqual([]);
+    const result = await host.run(vfs, bin, false, ['--version']);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain('Not implemented: esbuild.cli');
+  }, 50000);
+
+  it('leaves a required installer and ESBUILD_BINARY_PATH to upstream', async () => {
+    const vfs = new MemoryFsSync();
+    const root = '/project/node_modules/esbuild';
+    mountTarball(vfs, 'esbuild@0.28.2', root);
+    createTwinEnsurer(vfs, [['esbuild-wasm', '0.28.2', 'esbuild-wasm@0.28.2']]);
+    writeText(vfs, '/project/require.cjs', "require('./node_modules/esbuild/install.js')");
+    for (const run of [
+      () => host.run(vfs, '/project/require.cjs'),
+      () => host.run(vfs, `${root}/install.js`, false, [], { ESBUILD_BINARY_PATH: '/not-found' }),
+    ]) {
+      const result = await run();
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('Unsupported platform: rifty wasm32 LE');
+    }
+  }, 50000);
+
+  it.each(['0.28.0', '0.28.2'] as const)(
+    'esbuild postinstall runs the exact CLI for %s and leaves upstream bytes alone',
+    async (version) => {
+      const vfs = new MemoryFsSync();
+      const root = '/project/node_modules/esbuild';
+      mountTarball(vfs, `esbuild@${version}`, root);
+      createTwinEnsurer(vfs, [['esbuild-wasm', version, `esbuild-wasm@${version}`]]);
+      vfs.mkdirSync('/project/node_modules/.bin', { recursive: true });
+      vfs.symlinkSync('../esbuild/bin/esbuild', '/project/node_modules/.bin/esbuild');
+      const tree = () =>
+        ['install.js', 'lib/main.js', 'bin/esbuild', 'package.json'].map((path) =>
+          sha256(vfs.readFileBytesSync(`${root}/${path}`)),
+        );
+      const before = tree();
+      expect(await host.run(vfs, `${root}/install.js`)).toEqual({
+        code: 0,
+        stdout: '',
+        stderr: '',
+      });
+      expect(tree()).toEqual(before);
+      expect(
+        await host.run(vfs, '/project/node_modules/.bin/esbuild', true, ['--version']),
+      ).toEqual({ code: 0, stdout: version, stderr: `[redirect] esbuild@${version}` });
+    },
+    50000,
+  );
+
+  it.each(['0.28.2', '0.29.0', '1.28.2', '0.28.2-rc.1'])(
+    'leaves an edited launcher or out-of-range installer to upstream (%s)',
+    async (version) => {
+      const vfs = new MemoryFsSync();
+      const root = '/project/node_modules/esbuild';
+      mountTarball(vfs, 'esbuild@0.28.2', root);
+      const read = (path: string) => new TextDecoder().decode(vfs.readFileBytesSync(path));
+      const bin = `${root}/bin/esbuild`;
+      const manifest = `${root}/package.json`;
+      writeText(vfs, manifest, JSON.stringify({ ...JSON.parse(read(manifest)), version }));
+      writeText(
+        vfs,
+        bin,
+        version === '0.28.2' ? 'console.log("0.28.2")' : read(bin).replaceAll('0.28.2', version),
+      );
+      const result = await host.run(vfs, `${root}/install.js`);
+      expect(result.code).toBe(1);
+      expect(result.stderr).toContain('Unsupported platform: rifty wasm32 LE');
+      expect(result.stderr).not.toContain('esbuild-wasm');
+    },
+    30000,
+  );
+
+  it('runs postinstall, CLI and a build on a synthetic next patch and preserves the upstream override', async () => {
+    const vfs = new MemoryFsSync();
+    const version = '0.28.3';
+    const root = '/project/node_modules/esbuild';
+    const bin = `${root}/bin/esbuild`;
+    const api = `${root}/lib/main.js`;
+    const installer = `${root}/install.js`;
+    const text = (path: string) => new TextDecoder().decode(vfs.readFileBytesSync(path));
+    mountTarball(vfs, 'esbuild@0.28.2', root);
+    writeText(
+      vfs,
+      `${root}/package.json`,
+      text(`${root}/package.json`).replaceAll('0.28.2', version),
+    );
+    for (const path of [installer, bin, api])
+      writeText(vfs, path, `${text(path).replaceAll('0.28.2', version)}\n// next release\n`);
+    const missing = await host.run(vfs, installer);
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain('esbuild@0.28.3.missing-twin');
+    expect(missing.stderr).toContain('esbuild-wasm@0.28.3');
+
+    // Change only the equal-length release string in the real CLI, JS API and Go Wasm program.
+    const twin = createTwinEnsurer(vfs, [['esbuild-wasm', version, 'esbuild-wasm@0.28.2']])(
+      'esbuild-wasm',
+      version,
+    )!;
+    for (const path of ['package.json', 'lib/main.js', 'bin/esbuild', 'esbuild.wasm']) {
+      const file = `${twin}/${path}`;
+      const bytes = Buffer.from(vfs.readFileBytesSync(file));
+      for (
+        let at = bytes.indexOf('0.28.2');
+        at !== -1;
+        at = bytes.indexOf('0.28.2', at + version.length)
+      )
+        bytes.write(version, at);
+      if (path === 'esbuild.wasm') {
+        // Go also inlined the six --service version characters as i64.const operands.
+        const operands = Array.from(version, (_, i) => 0x965995 + i * 20);
+        expect(String.fromCharCode(...operands.map((i) => bytes[i]!))).toBe('0.28.2');
+        for (const [i, offset] of operands.entries()) bytes[offset] = version.charCodeAt(i);
+      }
+      vfs.writeFileSync(file, bytes);
+    }
+    expect(await host.run(vfs, installer)).toEqual({ code: 0, stdout: '', stderr: '' });
+    expect(await host.run(vfs, bin, false, ['--version'])).toEqual({
+      code: 0,
+      stdout: version,
+      stderr: '[redirect] esbuild@0.28.3',
+    });
+    writeText(vfs, '/project/entry.ts', 'export const answer: number = 40 + 2;\n');
+    writeText(
+      vfs,
+      '/project/build.mjs',
+      `
+      import esbuild from 'esbuild';
+      const result = await esbuild.build({entryPoints:['entry.ts'],bundle:true,format:'esm',write:false});
+      console.log(result.outputFiles[0].text);
+      await esbuild.stop();`,
+    );
+    const built = await host.run(vfs, '/project/build.mjs');
+    expect(built.code, built.stderr).toBe(0);
+    expect(sha256(`${built.stdout}\n`)).toBe(oracleFixture.entries['esbuild@0.28.2'].cjs.buildSha);
+
+    writeText(vfs, api, `var ESBUILD_BINARY_PATH = "/custom";\n${text(api)}`);
+    writeText(vfs, '/project/check.cjs', 'console.log(require.resolve("esbuild"))');
+    expect(await host.run(vfs, '/project/check.cjs')).toEqual({ code: 0, stdout: api, stderr: '' });
+    expect((await host.run(vfs, installer)).stderr).toContain(
+      'Unsupported platform: rifty wasm32 LE',
+    );
+    expect((await host.run(vfs, bin, false, ['--version'])).stderr).toContain(
+      'Unsupported platform: rifty wasm32 LE',
+    );
+  }, 50000);
+
+  it('esbuild postinstall reports a missing twin and a mismatched real Wasm program', async () => {
+    const vfs = new MemoryFsSync();
+    const root = '/project/node_modules/esbuild';
+    mountTarball(vfs, 'esbuild@0.28.2', root);
+    const check = () => host.run(vfs, `${root}/install.js`);
+    const missing = await check();
+    expect(missing.code).toBe(1);
+    expect(missing.stderr).toContain('esbuild@0.28.2.missing-twin');
+    const twin = createTwinEnsurer(vfs, [['esbuild-wasm', '0.28.2', 'esbuild-wasm@0.28.2']])(
+      'esbuild-wasm',
+      '0.28.2',
+    );
+    vfs.writeFileSync(
+      `${twin}/esbuild.wasm`,
+      readTarballEntries('esbuild-wasm@0.28.0').get('esbuild.wasm')!,
+    );
+    const mismatch = await check();
+    expect(mismatch.code).toBe(1);
+    expect(mismatch.stderr).toContain(
+      'esbuild@0.28.2: expected esbuild-wasm@0.28.2 --version, got "0.28.0"',
+    );
+    writeText(vfs, `${root}/install.js`, 'console.log("user edit")');
+    expect(await check()).toEqual({ code: 0, stdout: 'user edit', stderr: '' });
+  }, 50000);
   for (const layout of ['npm', 'pnpm'] as const) {
     it(`runs the async esbuild API in CJS and ESM on ${layout}`, async () => {
       const vfs = new MemoryFsSync();
