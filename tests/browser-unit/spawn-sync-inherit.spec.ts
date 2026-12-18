@@ -477,7 +477,8 @@ test('a child closing fd 0 preserves a write larger than the bounded pipe', asyn
       out += s;
     });
     try {
-      const run = terminal.run('node main.cjs tail');
+      // fd 0 a pipe, as the oracle's: this row is about the bounded pipe (ADR-0619).
+      const run = terminal.run('node main.cjs tail', { stdinIsTTY: false });
       await terminal.write(Uint8Array.from({ length: 131072 }, (_, i) => i % 251));
       await terminal.end();
       return { exit: await run.exited, out };
@@ -562,7 +563,8 @@ for (const role of ['shell-pump', 'pump']) {
         const terminal = fixture.currentProject().terminals.open();
         const output: string[] = [];
         terminal.attach((s: string) => output.push(s));
-        const run = terminal.run(`node main.cjs ${role}`);
+        // fd 0 a pipe: this row is about the bounded private pipe (ADR-0619).
+        const run = terminal.run(`node main.cjs ${role}`, { stdinIsTTY: false });
         return { terminal, run, output };
       },
       { url: sealedWorkbenchFixtureUrl, role },
@@ -635,7 +637,8 @@ for (const role of ['forward', 'fallback']) {
           if (out.includes('nonreader')) ready();
         });
         try {
-          const run = terminal.run(`node main.cjs ${role}`);
+          // fd 0 a pipe, as the oracle's: this row is about the bounded pipe (ADR-0619).
+          const run = terminal.run(`node main.cjs ${role}`, { stdinIsTTY: false });
           await Promise.race([reading, run.exited]);
           await terminal.write(new Uint8Array(131072));
           await terminal.end();
@@ -767,9 +770,11 @@ test('simultaneous callers get only their own stream readiness, bytes and EOF', 
       await Promise.all([a.close(), b.close()]);
     }
   }, sealedWorkbenchFixtureUrl);
+  // The terminal echoes the typed text: Node under a PTY prints `ready-two\r\nsecondtwo=second`
+  // (terminal-tty/review/spawn-inherit/r2/node-pty-reader.txt).
   expect(results).toEqual([
-    { out: 'ready-two\ntwo=second\nstatus-0-EOF\n', exit: { code: 0, signal: null } },
-    { out: 'ready-one\none=first\nstatus-0-EOF\n', exit: { code: 0, signal: null } },
+    { out: 'ready-two\nsecondtwo=second\nstatus-0-EOF\n', exit: { code: 0, signal: null } },
+    { out: 'ready-one\nfirstone=first\nstatus-0-EOF\n', exit: { code: 0, signal: null } },
   ]);
   await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
 });
