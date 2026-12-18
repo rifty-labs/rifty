@@ -81,7 +81,12 @@ const done = 'Progress: resolved 66, reused 0, downloaded 66, added 66, done\n';
 // redraws stay out, and so does pnpm's concurrent update notice, which can even
 // follow Done.
 function summary(stdout: string) {
-  const packages = stripVTControlCharacters(stdout).match(/^Packages: \+\d+$/m)?.[0];
+  // A redraw's cursor moves would join digits to the line, so split at each escape.
+  const packages = stdout
+    .split('\x1b')
+    .map((part) => part.replace(/^\[[\d;]*[A-Za-z]/, ''))
+    .join('\n')
+    .match(/^Packages: \+\d+$/m)?.[0];
   const tail = stdout
     .slice(stdout.lastIndexOf(done))
     .replace(/\n {3}╭─+╮\n(?: {3}│[^\n]*│\n)+ {3}╰─+╯\n\n/, '')
