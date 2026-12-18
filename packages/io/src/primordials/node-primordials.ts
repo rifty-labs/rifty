@@ -86,8 +86,18 @@ function build(): Readonly<Bag> {
     },
   );
   // ES2023 `toSorted` (Chromium 110; Node's readline completer sorts with it): the spec's copy
-  // (holes read as `undefined`) sorted by the native `sort`.
+  // (`LengthOfArrayLike`, holes read as `undefined`, defined not set) sorted by the native `sort`.
+  // Intrinsics captured here, before guest code.
   const nativeSort = Array.prototype.sort;
+  const { apply } = Reflect;
+  const { defineProperty } = Object;
+  const { floor, min } = Math;
+  const [NativeArray, NativeObject, NativeTypeError, NativeRangeError] = [
+    Array,
+    Object,
+    TypeError,
+    RangeError,
+  ];
   seedFloorPrimordial(
     Array.prototype,
     'toSorted',
@@ -95,12 +105,26 @@ function build(): Readonly<Bag> {
     'function',
     undefined, // `Array.prototype` owns it: absent as an own data property means absent
     () =>
-      function toSorted(self: ArrayLike<unknown>, comparefn?: unknown): unknown[] {
+      function toSorted(self: unknown, comparefn?: unknown): unknown[] {
         if (comparefn !== undefined && typeof comparefn !== 'function')
-          throw new TypeError('The comparison function must be either a function or undefined');
-        const copy = new Array<unknown>(self.length);
-        for (let i = 0; i < copy.length; i++) copy[i] = self[i];
-        return Reflect.apply(nativeSort, copy, [comparefn]) as unknown[];
+          throw new NativeTypeError(
+            'The comparison function must be either a function or undefined',
+          );
+        if (self === null || self === undefined)
+          throw new NativeTypeError('Array.prototype.toSorted called on null or undefined');
+        const o = NativeObject(self) as ArrayLike<unknown>;
+        const n = +(o.length as unknown as number); // ToNumber: a Symbol or BigInt throws
+        const len = n > 0 ? min(floor(n), 2 ** 53 - 1) : 0; // ToLength (NaN → 0)
+        if (len > 2 ** 32 - 1) throw new NativeRangeError('Invalid array length');
+        const copy = new NativeArray<unknown>(len);
+        for (let i = 0; i < len; i++)
+          defineProperty(copy, i, {
+            value: o[i],
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          });
+        return apply(nativeSort, copy, [comparefn]) as unknown[];
       },
   );
   nodePrimordials(undefined, p);

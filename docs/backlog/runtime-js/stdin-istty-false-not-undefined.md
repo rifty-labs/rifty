@@ -31,8 +31,9 @@ stdin/stdout/stderr, stdin `</dev/null`): stdout to a pipe → `[undefined,false
 Node-faithful is wrong too. 13 unit expectations encode `false` (runtime-js `src/ipc`):
 `install-process-terminal-bootstrap.test.ts` ×9, `install-process-identity.test.ts` ×1,
 `install-process-ipc.test.ts` ×2, `install-process-gate.test.ts` ×1. Loosened rows waiting on this
-item: `readline/pipe-stdin-raw-mode` (`!!isTTY`); on the terminal-tty-inherit branch,
-`tests/browser-unit/fixtures/tty-inherit-programs.ts` CHILD (`!!s.isTTY`, row `pipe-in shape`).
-Closing tightens both to the raw value. Dedup:
+item: parity `readline/pipe-stdin-raw-mode`, no-COI `tests/no-coi/readline-stdin.spec.ts`, isolate
+corpus row `readline-createinterface-process-stdin` (each `!!isTTY`); on the terminal-tty-inherit
+branch, `tests/browser-unit/fixtures/tty-inherit-programs.ts` CHILD (`!!s.isTTY`, row `pipe-in
+shape`). Closing tightens each to the raw value. Dedup:
 `stdin-terminal-source` (terminal vs pipe provenance), `raw-stdin-deferred-items` (raw mode) —
 neither covers the property's absence. Compat ⚠️: process.md «Supervised Node stdin» names it.

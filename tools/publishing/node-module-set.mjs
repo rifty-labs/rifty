@@ -144,23 +144,22 @@ function requiresOf(text) {
   });
   return out;
 }
-/** Module-scope names a statement assigns (`x = …`, `x += …`): assignment roots it does not declare. */
-// A function or class expression's own name binds only inside it (`x = function x() {}` assigns
-// the module's `x`), so `freeNames`' declarations are not used here.
-function assignsFree(st) {
-  const declared = new Set();
-  const assigned = new Set();
-  const addPattern = (p) => walk.full(p, (n) => n.type === 'Identifier' && declared.add(n.name));
+/**
+ * Roots a statement assigns (`x = …`, `x.y = …`, `[x] = …`, `x++`), scopes unresolved: a shadowed
+ * local counts too, so a statement naming a taken binding is kept or refused, never dropped.
+ */
+function assignedRoots(st) {
+  const out = new Set();
+  const target = (t) => {
+    const root = t.type === 'Identifier' ? t.name : rootName(t);
+    if (root) out.add(root);
+    else walk.full(t, (n) => n.type === 'Identifier' && out.add(n.name));
+  };
   walk.full(st, (n) => {
-    if (n.type === 'VariableDeclarator') addPattern(n.id);
-    if (/Function/.test(n.type)) for (const p of n.params) addPattern(p);
-    if ((n.type === 'FunctionDeclaration' || n.type === 'ClassDeclaration') && n.id)
-      declared.add(n.id.name);
-    if (n.type === 'CatchClause' && n.param) addPattern(n.param);
-    if (n.type === 'AssignmentExpression' && n.left.type === 'Identifier')
-      assigned.add(n.left.name);
+    if (n.type === 'AssignmentExpression') target(n.left);
+    if (n.type === 'UpdateExpression') target(n.argument);
   });
-  return [...assigned].filter((n) => !declared.has(n));
+  return [...out];
 }
 /** `codes: { ERR_X }` / `codes.ERR_X` reads of internal/errors. */
 const codesOf = (text) => new Set(text.match(/\bERR_[A-Z0-9_]+\b/g) ?? []);
@@ -261,7 +260,7 @@ export async function buildModuleSet({
           if (o.st.type !== 'ExpressionStatement') {
             // A compound statement assigning a taken binding (inspect.js `if (hasIntl) { x = … }`):
             // an `if` is kept whole and unedited; any other form refuses.
-            if (!assignsFree(o.st).some((n) => entry.names.includes(n))) continue;
+            if (!assignedRoots(o.st).some((n) => entry.names.includes(n))) continue;
             if (o.st.type !== 'IfStatement')
               throw new Error(
                 `${label}: ${id} completes ${entry.names.join(', ')} by an unrecognised statement: ${text.slice(o.st.start, o.st.end).slice(0, 80)}`,

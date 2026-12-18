@@ -166,5 +166,24 @@ describe('generate-node-events', () => {
     await expect(
       set("'use strict';\nlet w;\ntry { w = 1; } catch {}\nmodule.exports = { w };\n"),
     ).rejects.toThrow('probe: sel completes w by an unrecognised statement: try { w = 1; }');
+    // Scopes are not resolved: a name assigned anywhere in it takes the statement, even shadowed
+    // or through a member or pattern (kept if an `if`, else refused), never dropped in silence.
+    for (const body of [
+      'w = function (w) { return w; };',
+      'const f = () => { let w = 1; return w; }; w = f;',
+      '[w] = [1];',
+      'w.x = 1;',
+      'w++;',
+    ]) {
+      const shadowed = await set(
+        `'use strict';\nlet w = {};\nif (true) { ${body} }\nmodule.exports = { w };\n`,
+      );
+      expect(shadowed.modules.find((m: { id: string }) => m.id === 'sel')?.text).toContain(body);
+    }
+    await expect(
+      set(
+        "'use strict';\nconst w = {};\nfor (let i = 0; i < 2; i++) w[i] = i;\nmodule.exports = { w };\n",
+      ),
+    ).rejects.toThrow('probe: sel completes w by an unrecognised statement: for (let i = 0;');
   });
 });

@@ -1,7 +1,8 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * Terminal-mode control keys: Ctrl+C emits `'SIGINT'` when listened (else closes), Ctrl+D on an
+ * Terminal-mode control keys: Ctrl+C emits `'SIGINT'` when listened (else closes), Ctrl+Z emits
+ * `'SIGTSTP'` when listened (else Node stops the process: compat ❌, job control), Ctrl+D on an
  * empty line closes, on text deletes; `close()` restores raw mode on an input that has it.
  */
 const c: ParityCase = {
@@ -23,7 +24,10 @@ const c: ParityCase = {
     (async () => {
       const a = make();
       a.rl.on('SIGINT', () => log('SIGINT', a.rl.line));
+      a.rl.on('SIGTSTP', () => log('SIGTSTP', a.rl.line, a.modes));
       a.input.write('ab\\x03');
+      await tick();
+      a.input.write('\\x1a');
       await tick();
       a.input.write('\\x04');
       await tick();

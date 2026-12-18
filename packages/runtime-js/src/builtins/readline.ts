@@ -2,11 +2,20 @@
  * `node:readline`, `node:readline/promises`: Node v24.16.0's own files, generated unedited
  * (`tools/publishing/generate-node-readline.mjs`, ADR-0580 conveyor). rifty writes only the bindings.
  */
-import { NotImplementedError, loadBuiltin, nodeEventsShared, primordials } from '@riftydev/io';
+import {
+  NotImplementedError,
+  isWritable,
+  loadBuiltin,
+  nodeEventsShared,
+  primordials,
+} from '@riftydev/io';
 import { kIsNodeError } from '@riftydev/io/errors';
 import { publicNodeProcess } from './process-public.ts';
 import createNodeReadline from './readline/generated/node-readline.js';
 import { CODE_POINT_WIDTH_RUNS } from './readline/generated/string-width.js';
+// Node's internals, never the public slots a guest can replace (`util.format = …`): module bindings.
+import { debuglog, format, inspect } from './util.ts';
+import { isNativeError, isPromise } from './util-types.ts';
 
 type Mod = Record<string, unknown>;
 const gap = (feature: string): never => {
@@ -42,7 +51,7 @@ const internalBindings: Record<string, () => unknown> = {
   __proto__: null,
   config: () => ({ hasIntl: true }),
   icu: () => ({ getStringWidth: icuStringWidth }),
-  types: () => builtin('util').types,
+  types: () => ({ isNativeError, isPromise }),
 } as unknown as Record<string, () => unknown>;
 
 const bindings: Record<string, () => unknown> = {
@@ -54,12 +63,13 @@ const bindings: Record<string, () => unknown> = {
   path: () => builtin('path'),
   string_decoder: () => builtin('string_decoder'),
   timers: () => builtin('timers'),
-  util: () => builtin('util'),
+  // `inspect`/`format` of `internal/util/inspect`'s prelude.
+  util: () => ({ format, inspect }),
   'internal/events/abort_listener': () => nodeEventsShared('internal/events/abort_listener'),
   'internal/events/symbols': () => nodeEventsShared('internal/events/symbols'),
   // Node's own `internal/streams/utils` predicate, as `stream.isWritable` exports it.
-  'internal/streams/utils': () => ({ isWritable: builtin('stream').isWritable }),
-  'internal/util/debuglog': () => ({ debuglog: builtin('util').debuglog }),
+  'internal/streams/utils': () => ({ isWritable }),
+  'internal/util/debuglog': () => ({ debuglog }),
   // No permission model: `--permission` is not a rifty flag.
   'internal/process/permission': () => ({
     isEnabled: () => false,
