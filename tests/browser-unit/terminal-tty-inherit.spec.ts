@@ -68,3 +68,50 @@ test('npm run passes the Workbench terminal through sh -c to its node children a
     await closeOwner(page);
   }
 });
+
+// Declared gap (compat process.md): a spawnSync child refuses raw mode (no owner applies it:
+// its caller is blocked); its async descendants on the terminal refuse it too, loudly, where
+// Node takes the terminal raw. Before, the descendant's frame reached the refusal in its
+// parent's relay instead.
+const SYNC_RAW = String.raw`const { spawnSync, spawn } = require('node:child_process');
+const [role, via] = process.argv.slice(2);
+if (role === 'top') {
+  spawnSync(process.execPath, [__filename, 'mid', via], { stdio: 'inherit' });
+  console.log('top isRaw=' + process.stdin.isRaw);
+} else if (role === 'mid') {
+  const child = via === 'sh'
+    ? spawn('sh', ['-c', 'node sync-raw.cjs leaf'], { stdio: 'inherit' })
+    : spawn(process.execPath, [__filename, 'leaf'], { stdio: 'inherit' });
+  child.on('exit', (code, signal) => console.log('mid exit ' + code + ' ' + signal));
+} else {
+  try {
+    process.stdin.setRawMode(true);
+    console.log('leaf raw accepted');
+  } catch (e) {
+    console.log(['leaf', process.stdin.isTTY, e.name, e.message, process.stdin.isRaw].join(' '));
+  }
+}
+`;
+
+test('async descendants of a spawnSync child refuse raw mode loudly, as it does', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await gotoHarness(page);
+  await bootOwner(page, { workspaceId: 'tty-inherit-sync', template: 'hidden-empty' });
+  try {
+    await writeOwnerFile(page, '/scratch/sync-raw.cjs', SYNC_RAW);
+    for (const via of ['direct', 'sh']) {
+      const rifty = await execLineKeys(page, `node sync-raw.cjs top ${via}`, []);
+      expect
+        .soft(ttyTranscript(rifty.out), via)
+        .toBe(
+          'leaf true NotImplementedError Not implemented: process.stdin.setRawMode in a spawnSync child false\n' +
+            'mid exit 0 null\ntop isRaw=false\n',
+        );
+      expect.soft(rifty.exit, via).toEqual({ code: 0, signal: null });
+    }
+  } finally {
+    await closeOwner(page);
+  }
+});
