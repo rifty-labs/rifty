@@ -37,6 +37,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './internal/builtins/wasi',
   './internal/builtins/worker-threads',
   './internal/runtime-worker',
+  './internal/twin-substitution',
   './internal/worker-realm',
   './worker',
   './install-process',

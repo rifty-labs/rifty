@@ -19,7 +19,8 @@ const GROUPS = {
   workerThreadsBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/worker-threads',
     names: ['worker_threads'],
-    sources: /\/runtime-js\/src\/builtins\/worker_threads/u,
+    // Every realm's clone admission (`structuredClone`, `postMessage`) checks transfer lists with it.
+    sources: /\/runtime-js\/src\/builtins\/worker_threads(?!-transfer-list\.ts)/u,
   },
   vmBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/vm',

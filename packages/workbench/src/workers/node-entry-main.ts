@@ -41,15 +41,17 @@ import {
   postNodeProcessListeningControl,
 } from '@riftydev/runtime-js/builtins/process';
 import {
-  type TwinSubstitution,
   awaitDrain,
-  createTwinSubstitutionHook,
   drainProgramEntry,
   exitNodeProcessNaturally,
   installChildCommandExecutor,
   installConsole,
   runNodeEntry,
 } from '@riftydev/runtime-js/internal';
+import {
+  type TwinSubstitution,
+  createTwinSubstitutionHook,
+} from '@riftydev/runtime-js/internal/twin-substitution';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs';
 import {

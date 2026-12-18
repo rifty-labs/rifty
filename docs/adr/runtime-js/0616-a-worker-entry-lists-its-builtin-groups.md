@@ -25,7 +25,8 @@ own by import side effect. What a worker carried could be read nowhere.
    still carries 45.6 KB of it; without vm 80 KB of lazy QuickJS files are still emitted.
    `./internal/worker-realm` (a kernel worker's setup and the RPC file system) is apart from
    `./internal` for the same reason: with the module loader beside it, splitting gave every kernel
-   worker +219.5 KB min.
+   worker +219.5 KB min. `./internal/twin-substitution` (the node worker's twin hook) likewise: from
+   `./internal` it put `semver` into every no-COI owner and child (+17.5 KB min).
 3. The entry holds the list. `startRuntimeWorker()` (`./internal/runtime-worker`) is the generic boot without
    one; `./worker` is a full list plus that call. A `kind:'url'` child realm has two entries, so two
    lists: the kernel worker entry's, then the program entry's.
