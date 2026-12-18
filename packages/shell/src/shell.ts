@@ -257,7 +257,11 @@ export class Shell {
       const execSh = this.execSh;
       this.commands.set(
         'sh',
-        shCmd(execSh, () => this.activeFileSystem(), (line, ctx) => this.runShLine(line, ctx)),
+        shCmd(
+          execSh,
+          () => this.activeFileSystem(),
+          (line, ctx) => this.runShLine(line, ctx),
+        ),
       );
     }
     if (!options.externalNpx)

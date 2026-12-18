@@ -259,7 +259,10 @@ class Runner {
     for (const word of command.assignments) {
       const equals = word.raw.indexOf('=');
       const value = (await this.expand(word, scope, fds, false, track)).join('');
-      const pair: [string, string] = [word.raw.slice(0, equals), value.slice(value.indexOf('=') + 1)];
+      const pair: [string, string] = [
+        word.raw.slice(0, equals),
+        value.slice(value.indexOf('=') + 1),
+      ];
       scope.vars.set(...pair);
       assignments.push(pair);
     }
@@ -350,7 +353,11 @@ class Runner {
           );
         const target = this.lookup(file, state, search);
         if (target.kind === 'missing') {
-          this.report(fds, at, `exec: ${file}: ${target.denied ? 'Permission denied' : 'not found'}`);
+          this.report(
+            fds,
+            at,
+            `exec: ${file}: ${target.denied ? 'Permission denied' : 'not found'}`,
+          );
           throw new Exit(target.status);
         }
         throw new Exec({ kind: 'exec', file, argv, cwd: state.cwd, env });

@@ -157,7 +157,9 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     expect(mode.exit, mode.out).toBe(0);
     for (const [index, line] of LINES.entries()) {
       const run = await execLine(page, line);
-      expect.soft(observed(line, run.out, run.exit), `${line}\n${run.out}`).toEqual(expected[index]);
+      expect
+        .soft(observed(line, run.out, run.exit), `${line}\n${run.out}`)
+        .toEqual(expected[index]);
     }
   } finally {
     await closeOwner(page);

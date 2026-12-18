@@ -36,12 +36,25 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['exec in pipeline', 'exec node t.cjs a | cat; echo "after $?"; echo x | exec node t.cjs b'],
   ['exec in subshell', '(exec node t.cjs a; echo no); echo "after $?"'],
   ['exec in substitution', 'v=$(exec node t.cjs a; echo no); echo "after $? [$v]"'],
-  ['branch status', 'if (exit 5); then :; else echo "else $?"; fi; (exit 7); case x in x) echo "arm $?";; esac; false; case x in x) ;; esac; echo "empty $?"'],
-  ['command -v status', 'command -v absent; echo "$?"; command -v echo absent; echo "$?"; command -v absent echo; echo "$?"'],
-  ['assignments', 'a=1 b="$a"2; echo "$b"; foo="a b"; export bar=$foo; echo "$bar"; x="$@"; echo "<$x>"; case "$@" in "p q") echo joined;; esac', ['p', 'q']],
+  [
+    'branch status',
+    'if (exit 5); then :; else echo "else $?"; fi; (exit 7); case x in x) echo "arm $?";; esac; false; case x in x) ;; esac; echo "empty $?"',
+  ],
+  [
+    'command -v status',
+    'command -v absent; echo "$?"; command -v echo absent; echo "$?"; command -v absent echo; echo "$?"',
+  ],
+  [
+    'assignments',
+    'a=1 b="$a"2; echo "$b"; foo="a b"; export bar=$foo; echo "$bar"; x="$@"; echo "<$x>"; case "$@" in "p q") echo joined;; esac',
+    ['p', 'q'],
+  ],
   ['quoted glob', 'x=foo; echo "*"$x "?"$x'],
   ['test bang', '[ "!" = "!" ]; echo "$?"; [ ! = x ]; echo "$?"; [ ! -n "" ]; echo "$?"'],
-  ['program paths', '/bin/echo hi; echo a | /bin/sed s/a/b/; command -v /bin/sh; PATH=/absent uname; echo "$?"'],
+  [
+    'program paths',
+    '/bin/echo hi; echo a | /bin/sed s/a/b/; command -v /bin/sh; PATH=/absent uname; echo "$?"',
+  ],
   ['sed literal star', String.raw`printf 'a*b\n' | sed 's/^*/X/'; printf '*b\n' | sed 's/^*/X/'`],
 ];
 
@@ -291,7 +304,11 @@ describe('preflight refuses before any effect', () => {
 
   it('refuses an exec known only when run to redirect this process', async () => {
     const fs = new MemoryFsSync();
-    fs.writeFileSync('/test.sh', new TextEncoder().encode('e=\nexec $e >/dev/null\necho no\n'), 0o644);
+    fs.writeFileSync(
+      '/test.sh',
+      new TextEncoder().encode('e=\nexec $e >/dev/null\necho no\n'),
+      0o644,
+    );
     const stdout = capture();
     const io = { cwd: '/', env: {}, fileSystem: fs, stdout, stderr: capture() };
     await expect(

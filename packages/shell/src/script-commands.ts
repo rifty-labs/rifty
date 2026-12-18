@@ -323,7 +323,9 @@ function preflight(program: Program, top = true, redirected = false): void {
 
 /** The unquoted literal text of a word (where `~`, globs and classes act). */
 function unquoted(word: Word): string {
-  return word.parts.map((part) => (part.kind === 'literal' && !part.quoted ? part.text : '')).join('');
+  return word.parts
+    .map((part) => (part.kind === 'literal' && !part.quoted ? part.text : ''))
+    .join('');
 }
 
 /** An assignment rifty runs as dash: not `IFS` (rifty splits on the default only), no `~` dash would expand. */
@@ -349,7 +351,11 @@ function words(list: readonly Word[], patternless = false): void {
 /** Pathname patterns: `*`, `?` and a bracket expression. */
 export const GLOB = /[*?]|\[.*\]/u;
 
-function simple(command: Extract<Command, { kind: 'simple' }>, top: boolean, redirected: boolean): void {
+function simple(
+  command: Extract<Command, { kind: 'simple' }>,
+  top: boolean,
+  redirected: boolean,
+): void {
   const values = command.words.map(literal);
   let index = 0;
   while (values[index] === 'command') {
@@ -366,10 +372,14 @@ function simple(command: Extract<Command, { kind: 'simple' }>, top: boolean, red
     if (redirected || command.redirects.length)
       gap('exec', `${raw}: the program would not take the redirected descriptors`);
     if (args[0] === 'node' && args[1]?.startsWith('-'))
-      throw new NotImplementedError('child_process.sh.exec-node-option', `${raw}: node options at exec`);
+      throw new NotImplementedError(
+        'child_process.sh.exec-node-option',
+        `${raw}: node options at exec`,
+      );
   }
   if (name === 'export')
-    for (const word of command.words.slice(index + 1)) if (ASSIGNMENT.test(word.raw)) assignment(word);
+    for (const word of command.words.slice(index + 1))
+      if (ASSIGNMENT.test(word.raw)) assignment(word);
   checkForms(name, args, command.words.length === 0 && command.redirects.length > 0, command);
 }
 

@@ -117,7 +117,8 @@ export function openShFile(
 ): { readonly code: number; readonly message: string } | undefined {
   const path = normalizePath(isAbsolute(file) ? file : joinPath(cwd, file));
   const kind = file === '' ? 'absent' : pathKind(fs, path);
-  if (kind === 'absent') return { code: 2, message: `${name}: 0: cannot open ${file}: No such file\n` };
+  if (kind === 'absent')
+    return { code: 2, message: `${name}: 0: cannot open ${file}: No such file\n` };
   if (kind === 'other') return { code: 0, message: '' };
   checkShFile(path, fs.readFileBytesSync(path));
 }
