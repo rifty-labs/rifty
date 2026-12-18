@@ -285,7 +285,7 @@ export function App(props: AppProps) {
     return session;
   }
 
-  /** Sole failure report of a terminal session: a tab the user closed hung up, no failure. */
+  /** Sole failure report of a session's run or stop: a tab the user closed hung up, no failure. */
   function flashSessionError(project: BoundProject, id: string, message: string): void {
     if (bound() !== project) return;
     if (project.terminal.isOpen(id)) flashError(message);
@@ -1199,7 +1199,8 @@ export function App(props: AppProps) {
     try {
       await project.terminal.stopProject();
     } catch (error) {
-      flashError(`Stop failed: ${errorMessage(error)}`);
+      const tab = project.terminal.projectTabId();
+      flashSessionError(project, tab, `Stop failed: ${errorMessage(error)}`);
     }
   }
 
@@ -1704,9 +1705,9 @@ export function App(props: AppProps) {
               onCreateSession={createTerminal}
               onCloseSession={(id) => {
                 terminalWriters.delete(id);
-                const project = bound();
-                void project?.terminal.closeSession(id).catch((error: unknown) => {
-                  flashSessionError(project, id, `Terminal close failed: ${errorMessage(error)}`);
+                const closing = bound()?.terminal.closeSession(id);
+                void closing?.catch((error: unknown) => {
+                  flashError(`Terminal close failed: ${errorMessage(error)}`);
                 });
               }}
               attach={(id, writer) => {

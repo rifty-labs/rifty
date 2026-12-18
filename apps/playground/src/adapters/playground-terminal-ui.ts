@@ -61,6 +61,8 @@ export interface PlaygroundTerminalUi {
   activeSessionId(): string;
   /** False once the user closed the tab (a hang-up) or the UI is disposed. */
   isOpen(id: string): boolean;
+  /** The tab `startProject` opened; `''` before. */
+  projectTabId(): string;
   select(id: string): void;
   startProject(
     title?: string,
@@ -240,6 +242,8 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     isOpen: (id) => terminals.get(id)?.closed === false,
 
+    projectTabId: () => primaryId,
+
     select(id) {
       get(id);
       activeId = id;
@@ -336,6 +340,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
     },
 
     // Closing a busy tab hangs its run up (`ProjectTerminal.close`), as closing a terminal window.
+    // A hang-up closes cleanly in every phase: a rejection is a real owner close failure.
     async closeSession(id) {
       const state = get(id);
       if (id === primaryId) primaryRun = null;

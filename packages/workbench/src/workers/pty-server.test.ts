@@ -1240,26 +1240,14 @@ describe('pty-server', () => {
     expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
   });
 
-  // A user hang-up is a close that succeeds, whenever it lands (page API, real client + actor).
-  it.each([
-    'before pty:ready',
-    'during prepareShell',
-    'with a reader blocked',
-    'after exit',
-  ] as const)('ProjectTerminal.close() resolves when the hang-up lands %s', async (phase) => {
-    const preparing = deferred();
+  // The page API over the real client + actor.
+  function hangupTerminal(deps: Omit<Parameters<typeof createPtyServer>[0], 'send'>) {
     const client = createPtyClient({
       send: (frame) => queueMicrotask(() => void server.handleFrame(frame)),
     });
     const server = createPtyServer({
+      ...deps,
       send: (frame) => queueMicrotask(() => client.onFrame(frame)),
-      makeShell: () => new Shell({ cwd: '/', env: {} }),
-      prepareShell: async (signal) => {
-        if (phase !== 'during prepareShell') return;
-        preparing.resolve();
-        await aborted(signal);
-        signal.throwIfAborted();
-      },
     });
     const terminal = createProjectTerminal({
       id: 's1',
@@ -1278,15 +1266,52 @@ describe('pty-server', () => {
         closeSession: (sid, cancellation) => client.closeSession(sid, cancellation),
       },
     });
+    return { server, terminal };
+  }
+
+  // A user hang-up is a close that succeeds, whenever it lands.
+  it.each([
+    'before pty:ready',
+    'during prepareShell',
+    'with a reader blocked',
+    'while Ctrl-C waits on a blocked reader',
+    'after exit',
+  ] as const)('ProjectTerminal.close() resolves when the hang-up lands %s', async (phase) => {
+    const preparing = deferred();
+    const { server, terminal } = hangupTerminal({
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      prepareShell: async (signal) => {
+        if (phase !== 'during prepareShell') return;
+        preparing.resolve();
+        await aborted(signal);
+        signal.throwIfAborted();
+      },
+    });
     const run = terminal.run(phase === 'after exit' ? 'echo done' : 'cat');
     if (phase === 'during prepareShell') await preparing.promise;
-    if (phase === 'with a reader blocked') {
+    if (phase.includes('blocked')) {
       await run.ready;
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
+    // Ctrl-C alone leaves `cat` reading (backlog ctrl-c-builtin-blocked-on-stdin); the hang-up ends it.
+    const stopped = phase.startsWith('while') ? run.stop() : null;
     if (phase === 'after exit') await run.exited;
     await expect(terminal.close()).resolves.toBeUndefined();
+    if (stopped !== null) await expect(stopped).resolves.toMatchObject({ signal: 'SIGINT' });
     await server.close();
+  });
+
+  it('a hang-up whose owner shutdown fails rejects ProjectTerminal.close() with that failure', async () => {
+    const { server, terminal } = hangupTerminal({
+      makeShell: () =>
+        Object.assign(new Shell({ cwd: '/', env: {} }), {
+          dispose: () => Promise.reject(new Error('shell dispose failed')),
+        }),
+    });
+    const run = terminal.run('cat');
+    await run.ready;
+    await expect(terminal.close()).rejects.toThrow('shell dispose failed');
+    await server.close().catch(() => {});
   });
 
   it('does not emit pty:exit or close ACK until the killed foreground child physically exits', async () => {

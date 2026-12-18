@@ -20,13 +20,14 @@ test.skip(
 
 declare global {
   var __rfSeen: string[] | undefined;
-  var __rfCloseNextTab: boolean | undefined;
+  var __rfCloseNextTab: boolean | 'after-stop' | undefined;
 }
 
 /**
  * From document start: every error toast (a toast lives 4.2 s, a late assert misses it)
  * and pill state, in order. Armed `__rfCloseNextTab` clicks the × of the next tab in
  * the microtask it renders: before any owner reply (a later task) can reach the page.
+ * `'after-stop'` first runs the palette's Stop project in that same microtask.
  */
 async function recordUi(page: Page): Promise<void> {
   await page.addInitScript(() => {
@@ -36,7 +37,8 @@ async function recordUi(page: Page): Promise<void> {
       if (seen.at(-1) !== entry) seen.push(entry);
     };
     new MutationObserver((records) => {
-      if (globalThis.__rfCloseNextTab === true) {
+      const armed = globalThis.__rfCloseNextTab;
+      if (armed === true || armed === 'after-stop') {
         for (const node of records.flatMap((record) => [...record.addedNodes])) {
           const close =
             node instanceof Element
@@ -44,6 +46,14 @@ async function recordUi(page: Page): Promise<void> {
               : null;
           if (close === null) continue;
           globalThis.__rfCloseNextTab = false;
+          if (armed === 'after-stop') {
+            document.querySelector<HTMLButtonElement>('[data-action="open-palette"]')?.click();
+            const stop = [
+              ...document.querySelectorAll<HTMLButtonElement>('.rf-palette__item'),
+            ].find((item) => item.textContent?.includes('Stop project') && !item.disabled);
+            note(`stopped:${String(stop !== undefined)}`);
+            stop?.click();
+          }
           note(`closed:${close.getAttribute('aria-label')}`);
           close.click();
           break;
@@ -109,6 +119,17 @@ const PHASES = {
     });
     await pickStarter(page, 'project-files');
     await expect.poll(() => seen(page)).toContainEqual(expect.stringMatching(/^closed:/u));
+    await expect(pill(page)).toHaveAttribute('data-state', 'stopped', { timeout: 60_000 });
+  },
+  'the project tab while its Stop waits for the run to be admitted': async (page: Page) => {
+    await page.goto('/');
+    await waitForProjectIndex(page);
+    await page.evaluate(() => {
+      globalThis.__rfCloseNextTab = 'after-stop';
+    });
+    await pickStarter(page, 'project-files');
+    await expect.poll(() => seen(page)).toContainEqual(expect.stringMatching(/^closed:/u));
+    expect(await seen(page)).toContain('stopped:true');
     await expect(pill(page)).toHaveAttribute('data-state', 'stopped', { timeout: 60_000 });
   },
   'the project tab while starting': async (page: Page) => {
@@ -202,7 +223,9 @@ test('closing a tab whose builtin blocks on stdin settles its session: the proje
   await recordUi(page);
   await bootProjectFiles(page);
   const target = await openShellTerminal(page);
-  await runTerminalLine(page, 'cat');
+  // `cat` is reading once the line before it printed: the close lands on a blocked reader.
+  await runTerminalLine(page, 'echo CAT_READING; cat');
+  await waitFor(page, line('CAT_READING'));
   const tab = page
     .locator('.rf-terminal-tab')
     .filter({ has: page.locator(`[data-session-id="${target.sessionId}"]`) });

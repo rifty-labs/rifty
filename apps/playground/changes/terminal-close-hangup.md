@@ -1,2 +1,2 @@
 - A terminal tab can be closed while its command runs: the × stays, says it stops the command, and closing hangs the program up as closing a terminal window does.
-- Closing a tab is never reported as a failure, whenever it lands (project starting, running or exited): no "Project start failed", "Project process failed" or "Terminal close failed" toast.
+- Closing a tab is never reported as a failure, whenever it lands (project starting, stopping, running or exited): no "Project start failed", "Project process failed" or "Stop failed" toast. "Terminal close failed" stays for a close the owner really fails.

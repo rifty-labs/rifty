@@ -438,7 +438,9 @@ describe('Playground semantic terminal UI adapter', () => {
     await vi.waitFor(() => expect(busy.terminal.run).toHaveBeenCalled());
 
     await ui.closeSession(shell.id);
+    expect(ui.projectTabId()).toBe(project.id);
     await ui.closeSession(project.id);
+    expect(ui.isOpen(project.id)).toBe(false);
     expect(busy.terminal.close).toHaveBeenCalledOnce();
     expect(primary.terminal.close).toHaveBeenCalledOnce();
     expect(ui.sessions()).toEqual([]);
