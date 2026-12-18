@@ -14,6 +14,7 @@ import {
   wrapFunction,
   wrapMethod,
 } from './host-async-hold.ts';
+import { sameRealmCallbacks } from './process-bootstrap-identity.ts';
 
 type Construct = new (...args: unknown[]) => object;
 
@@ -81,12 +82,13 @@ function holdReads(
   ReadableStreamCtor: typeof ReadableStream,
   source: ReadableStream<Uint8Array<ArrayBuffer>>,
 ): ReadableStream<Uint8Array<ArrayBuffer>> {
+  const owner = sameRealmCallbacks();
   let reader: object | null = null;
   const pull = (controller: ReadableByteStreamController): Promise<void> => {
     reader ??= reflectApply(nativeGetReader as AnyFunction, source, []) as object;
     return reflectApply(
       promiseThen,
-      hold(reflectApply(nativeRead as AnyFunction, reader, []), false),
+      hold(reflectApply(nativeRead as AnyFunction, reader, []), false, owner),
       [
         ({ done, value }: ReadableStreamReadResult<Uint8Array<ArrayBuffer>>) => {
           if (done) {

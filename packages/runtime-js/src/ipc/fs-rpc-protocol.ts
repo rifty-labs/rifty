@@ -37,6 +37,7 @@ export const FS_METHODS = {
   realpath: 'fs.realpath',
   symlink: 'fs.symlink',
   chmod: 'fs.chmod',
+  retainOwner: 'fs.retainOwner',
   lutimes: 'fs.lutimes',
 } as const;
 

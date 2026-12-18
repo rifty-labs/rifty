@@ -1,4 +1,5 @@
 import { type Page, expect } from '@playwright/test';
+import type { HostAssets } from './fixtures/sealed-playground-workbench.ts';
 
 const workspacePath = process.cwd().replaceAll('\\', '/');
 export const sealedWorkbenchFixtureUrl = `/@fs${workspacePath}/tests/browser-unit/fixtures/sealed-playground-workbench.ts`;
@@ -15,6 +16,8 @@ export interface BootOwnerOptions {
   readonly snapshotOnly?: boolean;
   readonly registryOrigin?: string;
   readonly npmImageUrl?: string;
+  readonly registryUrl?: string;
+  readonly workerAssets?: HostAssets;
   readonly namespace?: string;
   /** #255: host budget of owner durability-progress SILENCE; unset = shipped 60 s. */
   readonly ownerOperationSilenceTimeoutMs?: number;

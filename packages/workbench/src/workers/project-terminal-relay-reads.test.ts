@@ -100,3 +100,14 @@ describe('rooted relay forwards ADR-0365 reads through guest resolution', () => 
     expect(ownerLog.every((line) => !line.includes('/home'))).toBe(true);
   });
 });
+
+it('retains the guest owner in one operation, with no window for a concurrent chmod', () => {
+  const owner = new MemoryFsSync();
+  owner.mkdirSync(OWNER_ROOT, { recursive: true });
+  owner.writeFileSync('/scratch/file', new Uint8Array(), 0o6755);
+  const { nested, ownerLog } = rootedChain(owner);
+  nested.retainOwnerSync('/home/project/file');
+  expect(ownerLog).toEqual(['fs.retainOwner {"path":"/scratch/file"}']);
+  expect(owner.statSync('/scratch/file').mode).toBe(0o755);
+  expect(() => nested.retainOwnerSync('/home')).toThrow(expect.objectContaining({ code: 'EPERM' }));
+});

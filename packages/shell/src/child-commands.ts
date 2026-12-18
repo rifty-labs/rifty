@@ -18,6 +18,7 @@ import {
   programDirName,
   startFile,
 } from './executable-file.ts';
+import { ScriptSyntaxError } from './script-syntax.ts';
 import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
 
 export interface ChildCommandOutput {
@@ -190,7 +191,8 @@ function fileLookup(
   try {
     started = startFile(fs, path, args, at, externalNpx);
   } catch (error) {
-    if (error instanceof NotImplementedError) return { kind: 'refusal', error };
+    if (error instanceof NotImplementedError || error instanceof ScriptSyntaxError)
+      return { kind: 'refusal', error };
     throw error;
   }
   switch (started.kind) {
