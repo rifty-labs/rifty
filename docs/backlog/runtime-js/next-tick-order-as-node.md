@@ -446,3 +446,8 @@ package's own `readable-stream`): `pipeline` into an ended destination 0 of 1, `
 2026-12-18 (#923 review round 3, Node v24.16.0): `readline/promises` `new Readline(output, { autoCommit: true })`
 commits on a tick. `await Promise.resolve(); r.clearLine(0); await Promise.resolve(); output.write('ready')` →
 Node output `"ready\u001b[2K"`, rifty `"\u001b[2Kready"` (compat modules.md readline row).
+Round 4, same mechanism (ES module top level): `const rl = createInterface({ input: Readable.from(['Ada\\n']) }); await
+Promise.resolve(); await rl.question('Name?')` → Node `Ada`, rifty rejects `ERR_USE_AFTER_CLOSE`; the same with `for await`
+→ Node `line Ada`, rifty no line and the loop never settles. In an async function after `await null`:
+`createInterface({ input, signal: AbortSignal.abort() })`'s `'close'` and `readline.cursorTo(null, 0, cb)`'s `cb` run before
+the next `await null` resumes (Node: after). Probes: `/home/user/rifty-npm-pnpm-research/readline-prompts/review/round4-*`.
