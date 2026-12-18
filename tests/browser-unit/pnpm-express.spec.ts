@@ -1,22 +1,14 @@
 import { execFile } from 'node:child_process';
-import {
-  copyFileSync,
-  cpSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { expect, test } from '@playwright/test';
 import { unpack } from 'msgpackr/unpack';
-import { buildWorkbenchWorkerGraph } from '../../tools/publishing/build-workbench-assets.mjs';
 import { manifest } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, serve, setup } from './fixtures/npm-express/scenario.ts';
 import { inWorkbench } from './fixtures/npm-express/workbench.ts';
+import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
 const inspect = readFileSync(
@@ -24,6 +16,11 @@ const inspect = readFileSync(
   'utf8',
 );
 type Run = (args: string[], expectedExit?: number) => Promise<{ stdout: string; stderr: string }>;
+
+// Load decides pnpm's slow-request warning (over 10 s, npm-resolver lib/fetch.js)
+// and slow-tarball warning (over 1 s below 50 KiB/s, tarball-fetcher
+// lib/remoteTarballFetcher.js). Both hosts turn them off.
+const workspace = 'fetchMinSpeedKiBps: 0\nfetchWarnTimeoutMs: 3600000\n';
 
 // Open each snapshot with native SQLite. Compare logical records, independent of
 // physical page order and the time pnpm verified each file.
@@ -108,29 +105,6 @@ async function sequence(dir: string, node: Run, cli: string, takeRequests: () =>
   return { cold, repeat, stale, frozen, answer: { stdout, stderr } };
 }
 
-// The Vite dev graph loads thousands of modules for each pnpm Worker.
-// Serve the production ESM graph from a fresh, Vite-ignored directory.
-async function assets(outdir: string) {
-  const { workerResult, entryOutputs, wasmSources } = await buildWorkbenchWorkerGraph({
-    outdir,
-    footer: '',
-  });
-  for (const file of workerResult.outputFiles) writeFileSync(file.path, file.contents);
-  for (const [name, source] of Object.entries(wasmSources))
-    copyFileSync(source, join(outdir, name));
-  const base = `/@fs${outdir.replaceAll('\\', '/')}/`;
-  return {
-    workers: {
-      owner: base + entryOutputs['owner-worker'],
-      kernel: base + entryOutputs['kernel-worker'],
-      node: base + entryOutputs['node-worker'],
-      devServer: base + entryOutputs['dev-server-worker'],
-      typescript: base + entryOutputs['typescript-worker'],
-    },
-    wasm: { sqlite: `${base}sql-wasm.wasm` },
-  };
-}
-
 test('only one conditional refetch of shared pnpm metadata may vary between hosts', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-requests-'));
   const registry = await replay(dir);
@@ -193,6 +167,7 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), manifest);
     writeFileSync(join(cwd, 'serve.cjs'), serve);
+    writeFileSync(join(cwd, 'pnpm-workspace.yaml'), workspace);
     writeFileSync(join(dir, 'inspect.cjs'), inspect);
     const native: Run = (args, expectedExit = 0) =>
       new Promise((resolve, reject) => {
@@ -224,7 +199,12 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
     const actual = await test.step('Workbench', async () =>
       inWorkbench(
         page,
-        { ...input, registryUrl: registry.registryUrl, workerAssets: await assets(outdir) },
+        {
+          ...input,
+          unpack: `${input.unpack}fs.writeFileSync('app/pnpm-workspace.yaml',${JSON.stringify(workspace)});\n`,
+          registryUrl: registry.registryUrl,
+          workerAssets: await assets(outdir),
+        },
         (node) =>
           sequence(
             dir,

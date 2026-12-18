@@ -128,7 +128,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // the upstream-authoritative mirror so a nested Worker can load its entry/fs
     // without double-applying remoteFsRoot. execSync's local ENOENT preflight
     // receives project-logical paths, so only its resolver uses the scoped mirror.
-    const options = nodeEntryTwins(syncApi.call);
+    const options = nodeEntryTwins(syncApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
     for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));

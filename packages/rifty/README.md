@@ -299,7 +299,9 @@ Snapshot progress uses operation=snapshot and its existing request id (scoped to
 one Worker generation; reset at replacement). Phases: fetch(bytes,total?),
 entries(written,total), flush-cache(persisted,total), flush-payload(persisted,total).
 Entries count changed payload files/directories, excluding root/cache; same bytes
-write zero. Flush counts native pending watermark operations, not archive entries.
+write zero; a count arrives at each 1% of the total and once all are written. Flush
+counts native pending watermark operations, not archive entries; one count per commit
+(OPFS commits a batch of operations at once).
 Missing, content-encoded or CORS-hidden-encoding byte totals stay absent. No pending native writes
 means no flush-count event; failures never synthesize completion. These are separate
 operation counts, not a percentage of the whole opening. Dispose/restart cancels

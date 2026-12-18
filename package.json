@@ -98,6 +98,8 @@
     "check:node-event-target-drift": "node tools/publishing/generate-node-event-target.mjs --check",
     "node-transferable:generate": "node tools/publishing/generate-node-transferable.mjs --write",
     "check:node-transferable-drift": "node tools/publishing/generate-node-transferable.mjs --check",
+    "node-readline:generate": "node tools/publishing/generate-node-readline.mjs --write",
+    "check:node-readline-drift": "node tools/publishing/generate-node-readline.mjs --check",
     "ada-wasm:generate": "node tools/publishing/generate-ada-wasm.mjs --write",
     "ada-wasm:rebuild": "node tools/publishing/generate-ada-wasm.mjs --rebuild",
     "check:ada-wasm-drift": "node tools/publishing/generate-ada-wasm.mjs --check",

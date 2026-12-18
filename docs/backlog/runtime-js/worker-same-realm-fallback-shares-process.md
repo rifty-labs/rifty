@@ -68,6 +68,12 @@ retains both owner CJS lookups and exits the pnpm Worker with code 1 on
 replaces the Worker and runs the next eval successfully. Evidence in
 `/home/user/rifty-npm-pnpm-research/worker-lifecycle/`.
 
+2026-12-17 — no-COI project command after global pnpm installation.
+`pnpm --version` fails first at [SQLite registration](../net/sqlite-registration-path.md).
+Independently, `new (require('node:worker_threads').Worker)('./hello.cjs')`
+throws `NotImplementedError('worker_threads.Worker')` in the toolchain.
+Node 24.16.0 and Chromium Workbench execute the file. pnpm needs this API for its pool.
+
 ## Question
 
 The generic SDK sandbox: a kernel-backed Worker there, a loud `NotImplementedError` (as the no-COI
