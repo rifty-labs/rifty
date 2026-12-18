@@ -270,23 +270,21 @@ test('a program waiting for its runner holds nothing that came before it', async
         toolchain: {
           workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
         },
-        // Not the deadline: what is checked is what settles while the runner is held.
-        startupTimeoutMs: 60_000,
+        // Held until both writes settle: one that waited for it would settle only at this
+        // deadline, and the program after it would fail.
+        startupTimeoutMs: 30_000,
       });
-      const settles = (call: Promise<unknown>) =>
-        Promise.race([
-          call.then(
-            () => 'settled',
-            (error: Error) => error.name,
-          ),
-          new Promise((resolve) => setTimeout(() => resolve('waiting'), 5_000)),
-        ]);
+      const settled = (call: Promise<unknown>) =>
+        call.then(
+          () => 'settled',
+          (error: Error) => error.name,
+        );
       const project = sandbox.project({ root: '/program-runner' });
       // fs never waits for it, a project's neither.
-      const projectFs = await settles(project.fs.writeFile('/program-runner/project.txt', 'p'));
+      const projectFs = await settled(project.fs.writeFile('/program-runner/project.txt', 'p'));
       // A command waiting for it does not own the realm yet: fs and a later eval are not refused.
       const run = project.run('node -e 0').completion;
-      const fs = await settles(sandbox.fs.writeFile('/program-runner/root.txt', 'r'));
+      const fs = await settled(sandbox.fs.writeFile('/program-runner/root.txt', 'r'));
       const evaluated = sandbox.runtime.eval('1 + 1');
       Object.assign(globalThis, {
         settled: Promise.all([run, evaluated]).then(([done, evaluation]) => {
