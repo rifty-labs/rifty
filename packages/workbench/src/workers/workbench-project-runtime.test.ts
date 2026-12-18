@@ -1319,7 +1319,8 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
               nodeServe: true,
               previewScope: expect.any(String),
               terminal: {
-                stdinIsTTY: false,
+                // fd 0 is the terminal: Node under a PTY reports a TTY stdin (ADR-0619, terminal-tty/shape.txt).
+                stdinIsTTY: true,
                 stdoutIsTTY: true,
                 stderrIsTTY: true,
                 cols: 93,
@@ -1412,7 +1413,8 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
               remoteFsRoot: ROOT,
               previewScope: expect.any(String),
               terminal: {
-                stdinIsTTY: false,
+                // fd 0 is the terminal: Node under a PTY reports a TTY stdin (ADR-0619, terminal-tty/shape.txt).
+                stdinIsTTY: true,
                 stdoutIsTTY: true,
                 stderrIsTTY: true,
                 cols: 97,
@@ -2445,7 +2447,8 @@ describe('Workbench project runtime', () => {
               remoteFsRoot: ROOT,
               nodeServe: true,
               terminal: {
-                stdinIsTTY: false,
+                // fd 0 is the terminal: Node under a PTY reports a TTY stdin (ADR-0619, terminal-tty/shape.txt).
+                stdinIsTTY: true,
                 stdoutIsTTY: true,
                 stderrIsTTY: true,
                 cols: 90,
