@@ -102,6 +102,36 @@ c.on('close', (code, signal) => {
 c.stdin.end(Buffer.from([0, 65, 255, 10]));
 `;
 
+/**
+ * A preflight refusal as a spawning program sees it: execa (pnpm's) catches a synchronous
+ * `spawn` throw and carries it on `new ChildProcess()`; `spawnSync` and `execFile` too.
+ */
+const REFUSED = `const cp = require('node:child_process');
+const seen = {};
+try {
+  cp.spawn('./refused.sh', []);
+  seen.spawn = 'started';
+} catch (error) {
+  const carrier = new cp.ChildProcess();
+  seen.spawn = [error.message, carrier.pid === undefined];
+}
+try {
+  const r = cp.spawnSync('./refused.sh');
+  seen.spawnSync = r.error ? r.error.message : 'status ' + r.status;
+} catch (error) {
+  seen.spawnSync = error.message;
+}
+const done = (message) => {
+  seen.execFile = message;
+  console.log(JSON.stringify(seen));
+};
+try {
+  cp.execFile('./refused.sh', (error) => done(error ? error.message : 'ran'));
+} catch (error) {
+  done(error.message);
+}
+`;
+
 const EXECUTABLE = [
   'node_modules/.bin/tool',
   'node_modules/.bin/a',
@@ -114,6 +144,7 @@ const EXECUTABLE = [
   'exec-direct.sh',
   'exec-bare.sh',
   'reach.sh',
+  'refused.sh',
 ];
 
 const files = (root: string): Record<string, string> => ({
@@ -133,6 +164,8 @@ const files = (root: string): Record<string, string> => ({
   'exec-direct.sh': '#!/bin/sh\necho early\nexec ./node_modules/tool/w\n',
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
+  'refused.sh': '#!/bin/sh\necho early\nprintf x\n',
+  'refused.cjs': REFUSED,
 });
 
 // Terminal path, bare name and `sh file`; the Workbench's `npm run` (its terminal shell runs the
@@ -278,6 +311,16 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
       expect.soft(refused.stderr, line).toContain(feature);
       expect.soft(refused.status, line).not.toBe(0);
     }
+    // No TypeError in place of the name, nothing of the file run (no `early`).
+    const spawned = await terminalRun(page, 'node refused.cjs');
+    const seen = JSON.parse(spawned.stdout) as Record<string, unknown>;
+    const name = expect.stringContaining('shell.script.builtin');
+    expect.soft(seen, JSON.stringify(spawned)).toEqual({
+      spawn: [name, true],
+      spawnSync: name,
+      execFile: name,
+    });
+    expect.soft(spawned.status, JSON.stringify(spawned)).toBe(0);
   } finally {
     await closeOwner(page);
   }
