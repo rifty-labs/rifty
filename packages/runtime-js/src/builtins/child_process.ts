@@ -405,6 +405,8 @@ function wrapWorkerChild(
   terminal: ChildTerminal | undefined,
 ): ChildProcess {
   if (handle.kind !== 'worker') throw new Error('child_process.spawn: expected Worker handle');
+  // First on the handle: Node's child resets the tty before its parent sees it exit.
+  if (terminal) bindChildTerminal(handle, terminal);
   const child = new ChildProcess(handle, ipc, {
     stdin: handle.stdin(),
     stdout: handle.stdout(),
@@ -413,7 +415,6 @@ function wrapWorkerChild(
     slots: stdio.slots,
   });
   forwardWorkerStdio(handle, stdio);
-  if (terminal) bindChildTerminal(handle, terminal);
   return child;
 }
 
