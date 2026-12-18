@@ -1,6 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
+import { importNodeMain } from '../builtins/node-entry-main.ts';
 import { createModuleLoader } from './loader.ts';
 import {
   type TwinRedirectEvent,
@@ -477,4 +478,104 @@ it('does not read a lazy catalogue for unrelated modules, even behind a type mar
     '/lib/main.js',
   );
   expect(reads).toBe(1);
+});
+
+it('replaces only the CommonJS main through the standard hook factory', async () => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0' },
+    {
+      'install.js': 'module.exports = require("./dep.js");',
+      'dep.js': 'module.exports = "original";',
+    },
+  );
+  const seen: string[] = [];
+  const loader = createModuleLoader(vfs, {
+    cwd: '/app',
+    twinSubstitution: twins({
+      catalogue: [],
+      ensureTwin: () => null,
+      mainSource(fs, id, dir) {
+        seen.push(`${id} ${dir}`);
+        expect(fs.existsSync(id)).toBe(true);
+        return 'module.exports = "replaced:" + require("./dep.js");';
+      },
+    }),
+  });
+  let main: { exports: unknown } | undefined;
+  await importNodeMain(loader, '/app/install.js', '/app/install.js', (module) => {
+    main = module;
+  });
+  expect(main?.exports).toBe('replaced:original');
+  expect(seen).toEqual(['/app/install.js /app']);
+});
+
+it('keeps the provider receiver and leaves a main that compiles another file alone', async () => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0' },
+    {
+      'install.js': 'module.exports = "original";',
+      'main.js': `require.extensions['.js'](module, require.resolve('./install.js'));`,
+    },
+  );
+  const options = {
+    catalogue: [],
+    ensureTwin: () => null,
+    replacement: 'module.exports = "replaced";',
+    mainSource(_fs: unknown, id: string) {
+      return id.endsWith('/install.js') ? this.replacement : undefined;
+    },
+  };
+  const run = async (entry: string) => {
+    const loader = createModuleLoader(vfs, { cwd: '/app', twinSubstitution: twins(options) });
+    let main: { exports: unknown } | undefined;
+    await importNodeMain(loader, entry, entry, (module) => {
+      main = module;
+    });
+    return main?.exports;
+  };
+  expect(await run('/app/install.js')).toBe('replaced');
+  expect(await run('/app/main.js')).toBe('original');
+});
+
+it('decides the main override without reading guest module fields', async () => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0' },
+    {
+      'install.js': 'module.exports = "original";',
+      'other.js': 'module.exports = "other ran";',
+      'getter.js': `const other = require.resolve('./other.js');
+Object.defineProperty(module, 'filename', { get() { throw Error('read filename'); } });
+require.extensions['.js'](module, other);`,
+      'assign.js': `const install = require.resolve('./install.js');
+module.filename = install;
+require.extensions['.js'](module, install);`,
+    },
+  );
+  const run = async (entry: string) => {
+    const loader = createModuleLoader(vfs, {
+      cwd: '/app',
+      twinSubstitution: twins({
+        catalogue: [],
+        ensureTwin: () => null,
+        mainSource: (_fs, id) =>
+          id.endsWith('/install.js') ? 'module.exports = "replaced";' : undefined,
+      }),
+    });
+    let main: { exports: unknown } | undefined;
+    await importNodeMain(loader, entry, entry, (module) => {
+      main = module;
+    });
+    return main?.exports;
+  };
+  expect(await run('/app/getter.js')).toBe('other ran');
+  expect(await run('/app/assign.js')).toBe('original');
 });

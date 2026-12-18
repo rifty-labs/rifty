@@ -25,7 +25,6 @@ export interface NodeStdin extends EventEmitter {
   pause(): NodeStdin;
   read(size?: number): never;
   pipe(destination: unknown): never;
-  setRawMode(enabled: boolean): never;
   [Symbol.asyncIterator](): never;
 }
 
@@ -35,6 +34,22 @@ const fromStore = Buffer.from;
 
 function throwStdinGap(feature: string): never {
   throw new NotImplementedError(feature);
+}
+
+/**
+ * `setRawMode` follows `isTTY`: Node's non-TTY stdin has none (readline calls it only if present);
+ * a TTY stdin's raw mode is a loud gap.
+ */
+export function syncStdinRawMode(stdin: object): void {
+  if (!(stdin as { isTTY?: boolean }).isTTY) Reflect.deleteProperty(stdin, 'setRawMode');
+  else
+    Object.defineProperty(stdin, 'setRawMode', {
+      configurable: true,
+      writable: true,
+      value: function setRawMode(): never {
+        return throwStdinGap('process.stdin.setRawMode');
+      },
+    });
 }
 
 /** Runtime-owned loud boundary shared by every spec-seeded and host process. */
@@ -72,10 +87,6 @@ class NodeStdinEmitter extends EventEmitter implements NodeStdin {
 
   pipe(): never {
     return throwStdinGap('process.stdin.pipe');
-  }
-
-  setRawMode(): never {
-    return throwStdinGap('process.stdin.setRawMode');
   }
 
   [Symbol.asyncIterator](): never {
@@ -380,6 +391,7 @@ export function makeStdinReader(
     };
     port.start();
   }
+  syncStdinRawMode(stdin);
   return { stdin, push, end };
 }
 
@@ -432,13 +444,14 @@ export function installInputStream(
     () => handle.readStop(),
     () => delivering,
   );
-  for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
+  for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY'] as const) {
     Object.defineProperty(input, key, {
       configurable: true,
       writable: true,
       value: Reflect.get(source, key),
     });
   }
+  syncStdinRawMode(input);
   target.stdin = input as unknown as NodeStdin;
 }
 

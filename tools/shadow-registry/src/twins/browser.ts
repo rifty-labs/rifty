@@ -11,6 +11,8 @@ export const BROWSER_TWINS = Object.freeze(
       readonly installedSource?: string;
     }
   >((rule) => {
+    if (rule.packageName === 'esbuild')
+      return [Object.freeze({ ...rule, requiredFiles: ['esbuild.wasm'] })];
     if (rule.packageName === 'rollup')
       return [
         Object.freeze({
