@@ -23,6 +23,10 @@ host's real process, so its `'exit'` is the host's (traps: parity-runner-in-proc
 Effect: `g-child-release`'s line `…: parent exits => child running` (Node, Workbench, SDK) is missing in-process;
 its pin names this item. `cases/fs/io-turn-replaced-bind` already declares the same (its test comment).
 
+2026-12-18 (PR #923 review round 6, Opus; no repo case — a probe through a `runCase` driver, unchecked through
+`cli.ts`): a default-mode case whose rifty side calls a top-level `process.exit(0)` reaches the host's real process
+(traps parity-runner-in-process) and ended the driver with code 0, the cases after it not run — a run that can read green.
+
 ## Challenge
 
 challenge: 2026-11-30 — question capture; no premise critic (README §Challenge)

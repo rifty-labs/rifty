@@ -13,6 +13,7 @@ import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import { type Cell, matrixProgram, parseCells, serverHandler } from './agent-matrix.ts';
 import { DECLARED, boundaryCells, cellKey, refusesKey } from './connect-boundary-matrix.ts';
+import { deadPort } from './dead-port.ts';
 import { makeCa } from './test-tls-ca.ts';
 
 const NODE_RUNS = 2;
@@ -35,10 +36,7 @@ beforeAll(async () => {
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('server has no port');
   egress = `${hostAddress()}:${address.port}`;
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '0.0.0.0', resolve));
-  dead = (probe.address() as { port: number }).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  dead = await deadPort(hostAddress());
 });
 
 afterAll(async () => {

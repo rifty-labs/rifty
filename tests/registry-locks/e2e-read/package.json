@@ -1,0 +1,8 @@
+{
+  "dependencies": { "read": "5.0.1", "vite": "7.3.6" },
+  "name": "rifty-vite-app",
+  "private": true,
+  "scripts": { "dev": "vite", "vite": "vite" },
+  "type": "module",
+  "version": "0.0.0"
+}

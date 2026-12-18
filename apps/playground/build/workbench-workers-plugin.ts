@@ -68,7 +68,6 @@ export function workbenchWorkersPlugin(): Plugin {
       )) as WorkbenchWorkerBuilderModule;
       built = await buildWorkbenchWorkerGraph({
         outdir: workerOutDir,
-        includeNoCoiToolchain: false,
         extraEntries: {
           'execsync-harness-guest': resolve(
             PLAYGROUND_ROOT,

@@ -15,6 +15,7 @@ import {
   fatalReportText,
   installNodeFatalReport,
 } from '../src/builtins/process-lifecycle-events.ts';
+import '../src/builtins/index.ts';
 
 // The isolate guest's realm (its entry installs Node's report).
 installNodeFatalReport();

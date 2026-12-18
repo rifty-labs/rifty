@@ -19,7 +19,7 @@ import {
   publishKernelProcessSpec,
   setKernelWorkerUrl,
 } from '@riftydev/kernel';
-import { NotImplementedError } from '@riftydev/vfs';
+import type { NotImplementedError } from '@riftydev/vfs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   closeKernelWorkerPeer,
@@ -44,6 +44,7 @@ import workerThreadsModule, {
   _resetThreadIdCounterForTests,
 } from './worker_threads.ts';
 import '../module-loader/loader.ts';
+import './index.ts';
 
 let warnSpy: ReturnType<typeof vi.spyOn>;
 type Coi = { crossOriginIsolated?: boolean };
@@ -722,7 +723,6 @@ globalThis.onmessage = ({ data }) => {
       const child = seededWorkerProcess(capturedSpec?.env ?? {});
       const childStdin = child.stdin as NodeProcess['stdin'] & {
         pipe(destination: unknown): unknown;
-        setRawMode(enabled: boolean): unknown;
       };
       expect(() => childStdin.pipe(new Writable())).toThrow(
         expect.objectContaining({
@@ -730,7 +730,8 @@ globalThis.onmessage = ({ data }) => {
           feature: 'process.stdin.pipe',
         }),
       );
-      expect(() => childStdin.setRawMode(true)).toThrow(NotImplementedError);
+      // A non-TTY stdin has no `setRawMode`, as Node's piped stdin (parity `readline/pipe-stdin-raw-mode`).
+      expect([childStdin.isTTY, 'setRawMode' in childStdin]).toEqual([false, false]);
 
       await worker.terminate();
     });

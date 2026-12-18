@@ -16,7 +16,7 @@ child-worker mode: parent `spawn(process.execPath, ['echo.js'])` then `child.std
 - Node: `{"code":0,"out":"hello","err":""}`
 - rifty: `{"code":1,"out":"","err":"NotImplementedError: Not implemented: process.stdin.pipe"}`
 
-`NodeStdinEmitter` throws for `pipe`, `read`, `on('readable')`, `[Symbol.asyncIterator]`, `setRawMode`
+`NodeStdinEmitter` throws for `pipe`, `read`, `on('readable')`, `[Symbol.asyncIterator]`
 (compat process.md row «Flowing stdin»: loud gaps), on every host (`stream-core-consumer-guard-rows` row C14).
 Flowing `on('data')` works. Dedup: `node-stdin-program` (`node -`), `process-stdin-no-input-never-ends`,
 `child-stdin-destroy-no-eof` — none covers the pull surface; `stream-core-node-sources` pins «`process.stdin`'s

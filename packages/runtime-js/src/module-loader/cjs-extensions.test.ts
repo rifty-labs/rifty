@@ -1,6 +1,7 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createModuleLoader } from './loader.ts';
+import '../builtins/index.ts';
 
 function extensionFixture(extension: string): Record<string, string> {
   const target = `target${extension}`;

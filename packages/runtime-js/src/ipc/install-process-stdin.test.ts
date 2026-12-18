@@ -109,7 +109,7 @@ describe('installNodeProcessShim stdin', () => {
       cols: 80,
       rows: 24,
     });
-    const stdin = process.stdin as UnsupportedStdinSurface;
+    const stdin = process.stdin as unknown as UnsupportedStdinSurface;
     expect(() => stdin.readable).not.toThrow();
     const gaps: ReadonlyArray<readonly [string, () => unknown]> = [
       ['process.stdin.readable', () => stdin.on('readable', () => {})],

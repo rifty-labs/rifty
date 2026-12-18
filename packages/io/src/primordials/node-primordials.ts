@@ -85,6 +85,49 @@ function build(): Readonly<Bag> {
       return withResolvers;
     },
   );
+  // ES2023 `toSorted` (Chromium 110; Node's readline completer sorts with it): the spec's copy
+  // (`LengthOfArrayLike`, holes read as `undefined`, defined not set) sorted by the native `sort`.
+  // Intrinsics captured here, before guest code.
+  const nativeSort = Array.prototype.sort;
+  const { apply } = Reflect;
+  const { defineProperty } = Object;
+  const { floor, min } = Math;
+  const [NativeArray, NativeObject, NativeTypeError, NativeRangeError] = [
+    Array,
+    Object,
+    TypeError,
+    RangeError,
+  ];
+  seedFloorPrimordial(
+    Array.prototype,
+    'toSorted',
+    'ArrayPrototypeToSorted',
+    'function',
+    undefined, // `Array.prototype` owns it: absent as an own data property means absent
+    () =>
+      function toSorted(self: unknown, comparefn?: unknown): unknown[] {
+        if (comparefn !== undefined && typeof comparefn !== 'function')
+          throw new NativeTypeError(
+            'The comparison function must be either a function or undefined',
+          );
+        if (self === null || self === undefined)
+          throw new NativeTypeError('Array.prototype.toSorted called on null or undefined');
+        const o = NativeObject(self) as ArrayLike<unknown>;
+        const n = +(o.length as unknown as number); // ToNumber: a Symbol or BigInt throws
+        const len = n > 0 ? min(floor(n), 2 ** 53 - 1) : 0; // ToLength (NaN → 0)
+        if (len > 2 ** 32 - 1) throw new NativeRangeError('Invalid array length');
+        const copy = new NativeArray<unknown>(len);
+        for (let i = 0; i < len; i++)
+          defineProperty(copy, i, {
+            __proto__: null,
+            value: o[i],
+            writable: true,
+            enumerable: true,
+            configurable: true,
+          } as PropertyDescriptor);
+        return apply(nativeSort, copy, [comparefn]) as unknown[];
+      },
+  );
   nodePrimordials(undefined, p);
   if (typeof p.SymbolDispose !== 'symbol')
     throw new TypeError(
@@ -160,6 +203,7 @@ export interface Primordials {
   readonly Set: SetConstructor;
   readonly SetPrototypeForEach: <T>(self: Set<T>, each: (value: T) => void) => void;
   readonly String: (value: unknown) => string;
+  readonly StringPrototypeCodePointAt: Uncurried<number | undefined, [index: number]>;
   readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeSlice: Uncurried<string, [start: number, end?: number]>;
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;

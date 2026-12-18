@@ -48,6 +48,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0366 | Binary request frames for hot fs sync-RPC |
 | 0542 | Share worker stdin between synchronous descriptors and streams |
 | 0548 | Ending realms leave nested Workers to the context-destruction cascade |
+| 0617 | The kernel Worker URL brings the SharedArrayBuffer part |
 
 ### runtime-js
 
@@ -132,6 +133,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0595 | child_process commands run by the host's executor |
 | 0601 | Report guest architecture as wasm32 |
 | 0613 | Browser guests use Node web streams |
+| 0616 | A worker entry lists its builtin groups |
 
 ### runtime-wasi
 

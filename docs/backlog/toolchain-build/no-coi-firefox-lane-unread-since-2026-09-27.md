@@ -5,7 +5,7 @@ title: The no-COI Firefox lane has had no reading since 2026-09-27; two of its t
 created: 2026-12-07
 why: Firefox is a verified tier (ADR-0469), but the only no-COI Firefox reading is one branch dispatch 71 days old, and a local run now shows two reds that no CI reading can classify.
 sources: [ADR-0469, .github/workflows/ci-cross-browser.yml, docs/backlog/playground/reference/browser-floor-cross-engine-evidence.md, "gh run view 36356372850 / 36410411879 / 39457215611", "PR #662 (commit 7f826eaca message, ready report)"]
-code: [tests/no-coi/no-coi-sandbox-build-loop.spec.ts, tests/no-coi/no-coi-warm-open.spec.ts]
+code: [tests/no-coi/no-coi-sandbox-build-loop.spec.ts, tests/no-coi/no-coi-warm-open.spec.ts, tests/no-coi/no-coi-shared-realm.spec.ts]
 ---
 
 ## Context
@@ -40,6 +40,21 @@ Reds:
   - The assertion diff shows only `exitCode`; the trace was not opened.
   - The 2026-09-27 tally lists this test as not red.
   - In that day's local Firefox run it was red with a different signature (`page.evaluate` lost its execution context) and passed on an isolated repeat.
+
+**Local reading, 2026-12-17.**
+- `main` 6e58012be, Playwright 1.60.0, firefox-1522 (150.0.2), same machine, load average 20–47. Run for PR #887; only the specs red on its branch were run on `main`.
+- On the PR #887 branch, nine no-COI spec files: 90 passed, 12 skipped, 5 red. The same 5 are red on `main` with the same errors. `no-coi-warm-open.spec.ts` was not among the files.
+- One of the 5 is the threaded-WASM row above, 2 of 2 on `main`, same signature. The other 4 are in `no-coi-shared-realm.spec.ts`:
+
+| Test | Assertion | Expected | Received |
+| --- | --- | --- | --- |
+| `:613` "a node that hooks Error.prepareStackTrace and freezes Error keeps its result; the next node is fresh" | 624 | `L\|frozen true BAD` | `L\|frozen true anonymous/<@/shared-realm/hook-freeze.mjs:10:58` |
+| `:634` "a later node in the same command after the realm retired is refused loudly" | 647 | `L\|frozen true BAD` | `L\|frozen true anonymous/<@/shared-realm/hook-freeze.mjs:10:58` |
+| `:658` "a later node in the same command after only a frozen Error runs, seeing it frozen" | 676 | `L\|frozen true Error: next` | `L\|frozen true anonymous/<@/shared-realm/later-stack.mjs:8:58` |
+| `:732` "exit() during a suspended evaluation: its continuation runs before the run ends, as on main" | 738 | `exitCode` 7 | `exitCode` null |
+
+- Three are visible to a program or its host. `:613` and `:634`: the result of the program's own `prepareStackTrace` is missing. `:732`: `process.exit(7)` is reported as `exitCode: null`, status `failed`, worker `replaced`, error `process.exit(7)`.
+- Cause not looked for.
 
 **Registry events.**
 - In the build-loop file, the Firefox window logged allowlisted live reads: its build-parity subject.

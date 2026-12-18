@@ -26,7 +26,7 @@ export {
   kEnhanceStackBeforeInspector,
   retireEventEmitterListeners,
 } from './event-emitter.ts';
-export { bindNodeEventTarget, bindNodeEventsUtil } from './events/bindings.ts';
+export { bindNodeEventTarget, bindNodeEventsUtil, nodeEventsShared } from './events/bindings.ts';
 export { installAbortSignalPatch, type AbortSignalPatch } from './abort-signal-patch.ts';
 export {
   type Primordials,
@@ -117,6 +117,7 @@ export {
 } from './deferral.ts';
 export {
   registerBuiltin,
+  registerBuiltins,
   createHttpBuiltins,
   registerHttpBuiltinFactory,
   registerHttpTls,
@@ -128,6 +129,7 @@ export {
   loadBuiltin,
   listBuiltins,
   type BuiltinFactory,
+  type BuiltinGroup,
 } from './builtin-registry.ts';
 export {
   DEFAULT_PREVIEW_PREFIX,

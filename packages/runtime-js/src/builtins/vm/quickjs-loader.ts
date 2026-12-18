@@ -22,13 +22,13 @@ import {
   readRuntimeGlobal,
   unpublishRuntimeGlobal,
 } from '../../internal/worker-globals.ts';
+import { QUICKJS_WASM_URL_ENV } from './engine-name.ts';
 import { membraneHost } from './membrane-host.ts';
 import { getQuickJsModuleSync, setQuickjsLoadFailure } from './quickjs-realm.ts';
 
 export { getQuickJsModuleSync };
 
-/** Bootstrap-global key carrying the QuickJS `.wasm` URL (playground/host). */
-export const QUICKJS_WASM_URL_ENV = '__RIFTY_QUICKJS_WASM_URL' as const;
+export { QUICKJS_WASM_URL_ENV };
 
 /**
  * QuickJS `.wasm` URL, in priority order:
