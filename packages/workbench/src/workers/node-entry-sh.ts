@@ -31,9 +31,10 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
     });
     if (end.kind === 'exit') return end;
     proc.env = { ...end.env };
-    if (end.cwd !== proc.cwd()) proc.chdir(end.cwd);
+    // chdir(2) + getcwd: the physical cwd, whatever spelling the process started with.
+    proc.chdir(end.cwd);
     const line = `exec ${end.file} ${end.argv.join(' ')}`;
-    // What `exec` reached, taken there (no second search); `$0` as execvp spelled it.
+    // A file where `exec` reached it (no second search), a program by name; spellings the caller's.
     const found = execTarget(end, (file, argv) =>
       lookupChildCommand(file, argv, { cwd: end.cwd, env: end.env }),
     );
@@ -74,8 +75,9 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
         'child_process.sh.exec',
         `${line}: becomes 'node <file>' or a sh file only`,
       );
+    // Relative to node's cwd (physical, above), not the logical PWD.
     const entry = normalizePath(
-      invocation.arg.startsWith('/') ? invocation.arg : joinPath(end.cwd, invocation.arg),
+      invocation.arg.startsWith('/') ? invocation.arg : joinPath(proc.cwd(), invocation.arg),
     );
     return { kind: 'node', entry, args: invocation.scriptArgs };
   }

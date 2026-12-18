@@ -93,9 +93,9 @@ export async function runScriptFile(
 ): Promise<ScriptEnd> {
   const fs = linkView(io.fileSystem ?? syncMirror());
   const reached = reach(fs, io.cwd, path);
-  const source = decoder.decode(
-    fs.readFileBytesSync(reached.kind === 'file' ? reached.path : `${io.cwd}/${path}`),
-  );
+  if (reached.kind !== 'file')
+    throw new VfsError(reached.kind === 'missing' ? reached.code : 'EISDIR', path);
+  const source = decoder.decode(fs.readFileBytesSync(reached.path));
   const program = preflightScript(source, path);
   // dash keeps an inherited PWD naming the cwd, else sets the physical one; exported either way.
   const physical = fs.realpathSync(io.cwd);
@@ -223,13 +223,14 @@ class Runner {
     const fields: string[] = [];
     // dash's `export` takes its `name=value` operands as assignments: not split.
     let declaration = false;
-    for (const [index, word] of command.words.entries()) {
+    for (const word of command.words) {
       const split = !(declaration && ASSIGNMENT.test(word.raw));
       // `export`'s operands, its name literal or not: `~` and `IFS` outside, as an assignment's.
       if (!split) assignment(word);
       const expanded = await this.expand(word, state, fds, split, track);
-      if (index === 0) declaration = expanded.length === 1 && expanded[0] === 'export';
       for (const field of expanded) fields.push(field);
+      // dash decides on the first field, however the words before it expanded.
+      declaration = fields[0] === 'export';
     }
     // Each assignment sees the ones before it.
     const scope: State = { ...state, vars: new Map(state.vars) };
@@ -367,16 +368,15 @@ class Runner {
   private lookup(name: string, cwd: string, search: string | undefined, execvp = false): Found {
     if (!execvp && (DASH_BUILTINS.has(name) || KEYWORDS.has(name))) return { kind: 'builtin' };
     if (name.includes('/')) return this.at(name, cwd, execvp) ?? MISSING;
-    let denied = false;
+    // A non-file or a link loop on `PATH` is passed over; the last one is the error (dash's `e`).
+    let error: Found = MISSING;
     for (const entry of (search ?? DEFAULT_PATH).split(':')) {
       const found = this.at(entry === '' ? name : `${entry}/${name}`, cwd, execvp);
-      if (found?.kind === 'missing' && found.status === 126) denied = true;
+      if (found?.kind === 'missing') error = found;
       else if (found) return found;
     }
-    // A non-file on `PATH`: `exec` (execvp's EACCES) is 126, a command 127.
-    return denied
-      ? { kind: 'missing', reason: 'Permission denied', status: execvp ? 126 : 127 }
-      : MISSING;
+    // `exec` of a non-file (execvp's EACCES) is 126, a command 127.
+    return error.kind === 'missing' && !execvp ? { ...error, status: 127 } : error;
   }
 
   /** What `spelled` reaches, walked as open/execve walk it (program-dirs.ts); `undefined`: nothing. */

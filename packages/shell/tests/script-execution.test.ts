@@ -43,9 +43,16 @@ const FILES: Readonly<Record<string, [string, number]>> = {
   ],
   bad: ['#!/no/such/interpreter\n', 0o755],
   't.cjs': [CHILD, 0o644],
+  'lp/.keep': ['', 0o644],
 };
 
-const LINKS: Readonly<Record<string, string>> = { link: 'tool', deep: 'sub/inner', loop: 'loop' };
+const LINKS: Readonly<Record<string, string>> = {
+  link: 'tool',
+  deep: 'sub/inner',
+  loop: 'loop',
+  shl: '/bin/sh',
+  'lp/tool': 'tool',
+};
 
 const root = mkdtempSync(join(tmpdir(), 'rifty-sh-exec-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -221,6 +228,19 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ],
   ['byte order mark', 'echo "$(echo \ufeffhi)"; echo \ufeffa | sed s/a/b/'],
   ['many fields', `v='${'x '.repeat(150_000)}'; : $v; echo ok`],
+  // The resolved file runs; what the program sees is spelled as the caller wrote it.
+  ['exec keeps the words', 'exec sh ./tool /bin/sh'],
+  ['exec a link keeps the words', 'exec ./link "$PWD/tool"'],
+  ['exec a link to sh keeps the words', 'exec ./shl ./tool /bin/sh'],
+  ['sh names itself as exec spelled it', 'exec sh absent'],
+  ['sh by path names itself as spelled', 'exec /usr/bin/sh absent'],
+  ['sh by a link names itself as spelled', 'exec ./shl absent'],
+  ['a link loop on PATH is passed over', 'PATH=lp:.:/bin; command -v tool; echo $?; exec tool x'],
+  ['a link loop alone on PATH', 'PATH=lp:/bin; command -v tool; echo $?; exec tool'],
+  [
+    'export named by an expansion',
+    'e="export v=1"; s="a b"; $e x=$s; echo "$x"; x="1 b=2"; e=""; $e export a=$x; echo "$a:$b"',
+  ],
 ];
 
 describe.runIf(process.platform === 'linux')('script files against dash', () => {
@@ -358,6 +378,15 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       [127, '1\n2\n', './test.sh: 1: uname: not found\n'],
       [127, '1\n2\n', './test.sh: 4: uname: not found\n'],
     ],
+    // The machine's files are not in rifty's file system: its programs and `/bin`, `/usr/bin` only.
+    ['a device', '[ -e /dev/null ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],
+    ['a machine directory', '[ -d /usr/sbin ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],
+    [
+      "sh reading a machine program's file",
+      'exec sh /bin/sh',
+      [2, '', expect.stringMatching(/^\/bin\/sh: \d+: Syntax error: /u)],
+      [2, '', 'sh: 0: cannot open /bin/sh: No such file\n'],
+    ],
   ])('%s', async (name, source, theirs, ours, env = ENV) => {
     const { cwd, fs } = fixture(`declared ${name}`, {
       'test.sh': [`#!/bin/sh\n${source}\n`, 0o644],
@@ -484,9 +513,45 @@ describe('a form known only when run refuses at its command, before its effect',
     ['v="IFS=:"; export "$v"', 'shell.script.ifs'],
     ['e=export; $e a=~/x', 'shell.script.tilde'],
     ['e=export; $e a=x:~/y', 'shell.script.tilde'],
+    ['e="export v=1"; $e x=~/hi', 'shell.script.tilde'],
+    ['e=; $e export a=~/x', 'shell.script.tilde'],
+    ['e=export; $unset $e x=~/hi', 'shell.script.tilde'],
   ])('%s', async (tail, feature) => {
     const { run, stdout, stderr, fs } = await refusal(tail);
     await expect(run).rejects.toThrow(feature);
     expect([stdout.text(), stderr.text(), fs.existsSync('/out')]).toEqual(['early\n', '', false]);
   });
+});
+
+// A file gone between the lookup and the open: never another file (dash: cannot open, 2).
+it('opens the file it was given, absolute or not', async () => {
+  const fs = new MemoryFsSync();
+  fs.mkdirSync('/c/abs', { recursive: true });
+  fs.writeFileSync('/c/abs/gone', new TextEncoder().encode('echo alternate\n'), 0o755);
+  const stdout = capture();
+  const run = runScriptFile('/abs/gone', [], {
+    cwd: '/c',
+    env: ENV,
+    fileSystem: fs,
+    stdout,
+    stderr: capture(),
+  });
+  await expect(run).rejects.toMatchObject({ code: 'ENOENT', path: '/abs/gone' });
+  expect(stdout.text()).toBe('');
+});
+
+// The kernel walks a link's target part by part, however long (the VFS takes any length).
+it('reaches through a link of any length', async () => {
+  const fs = new MemoryFsSync();
+  fs.writeFileSync('/test.sh', new TextEncoder().encode('[ -f ./big ]; echo $?\n'), 0o644);
+  linkView(fs).symlinkSync(`${'/'.repeat(150_000)}bin/sh`, '/big');
+  const stdout = capture();
+  const end = await runScriptFile('/test.sh', [], {
+    cwd: '/',
+    env: ENV,
+    fileSystem: fs,
+    stdout,
+    stderr: capture(),
+  });
+  expect([end, stdout.text()]).toEqual([{ kind: 'exit', code: 0 }, '0\n']);
 });

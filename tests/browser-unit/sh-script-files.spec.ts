@@ -156,6 +156,7 @@ const LINKS: Readonly<Record<string, string>> = {
   'node_modules/app': '.pnpm/app@1.0.0/node_modules/app',
   'node_modules/.pnpm/app@1.0.0/node_modules/st': '../../st@1.0.0/node_modules/st',
   bin: 'node_modules/.bin',
+  lnk: 'real/dir',
 };
 const TO_STORE = '../../../../../st@1.0.0/node_modules/st';
 
@@ -177,6 +178,7 @@ const EXECUTABLE = [
   `${STORE}/st/d`,
   `${APP}/node_modules/.bin/sa`,
   `${APP}/node_modules/.bin/sd`,
+  'real/dir/x.sh',
 ];
 
 const files = (root: string): Record<string, string> => ({
@@ -205,6 +207,19 @@ const files = (root: string): Record<string, string> => ({
   [`${STORE}/st/d`]: 'echo "st-d:$0:" "$@"\n',
   [`${APP}/node_modules/.bin/sa`]: launcher(root, 'a', 'a', TO_STORE),
   [`${APP}/node_modules/.bin/sd`]: launcher(root, 'd', 'd', TO_STORE),
+  // From a cwd reached through a link, `..` is the physical parent's (node's cwd is getcwd's).
+  'real/dir/x.sh': '#!/bin/sh\nexec node ../up.cjs\n',
+  'real/up.cjs': "console.log('real-up');\n",
+  'up.cjs': "console.log('root-up');\n",
+  // A parent passing PWD = the link's path (as a shell after `cd lnk` does).
+  'pwd.cjs': `const { join } = require('node:path');
+const c = require('node:child_process').spawn('./x.sh', [], {
+  cwd: 'lnk',
+  env: { ...process.env, PWD: join(process.cwd(), 'lnk') },
+  stdio: 'inherit',
+});
+c.on('close', (code) => console.log(code));
+`,
 });
 
 // Terminal path, bare name and `sh file`; the Workbench's `npm run` (its terminal shell runs the
@@ -234,6 +249,8 @@ const LINES = [
   'node spawn-path.cjs - ./bin/a x',
   'node spawn-path.cjs bin a x',
   'node spawn-path.cjs ./bin/ d x',
+  'cd lnk && ./x.sh',
+  'node pwd.cjs',
 ];
 
 /** Refused by name: earlier output stands, the refused command has no effect, a failure status. */

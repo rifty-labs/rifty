@@ -1,6 +1,9 @@
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
-import { expect, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { createShellChildCommands } from '../src/child-commands.ts';
 
 const bin = '/p/node_modules/.bin/tool';
@@ -87,4 +90,116 @@ it.each([
 it('spawn reaches a path as the kernel does, `..` after a link physical', () => {
   expect(spawned('./bin/../x', '/bin')).toEqual({ kind: 'sh', argv: ['./bin/../x', 'a'] });
   expect(spawned('./x/../bin/tool', '/bin')).toEqual({ kind: 'error', code: 'ENOENT' });
+});
+
+// The resolved file runs; what the program sees is spelled as the caller wrote it (Node 24:
+// `process.argv[1]` is `<cwd>/node_modules/.bin/pkg`, the user's words untouched).
+it('spawn hands a node file over as spelled, the words untouched', () => {
+  const fs = linkView(new MemoryFsSync());
+  fs.mkdirSync('/p/node_modules/.bin', { recursive: true });
+  fs.mkdirSync('/p/node_modules/pkg', { recursive: true });
+  fs.writeFileSync(
+    '/p/node_modules/pkg/bin.cjs',
+    new TextEncoder().encode('#!/usr/bin/env node\n'),
+    0o755,
+  );
+  fs.symlinkSync('../pkg/bin.cjs', '/p/node_modules/.bin/pkg');
+  const lookup = (file: string) =>
+    createShellChildCommands({ fileSystem: () => fs }).lookup(
+      file,
+      ['/p/node_modules/pkg/bin.cjs'],
+      {
+        cwd: '/p',
+        env: { PATH: 'node_modules/.bin:/bin' },
+        programs: ['node'],
+      },
+    );
+  for (const [file, spelled] of <const>[
+    ['pkg', 'node_modules/.bin/pkg'],
+    ['./node_modules/.bin/pkg', './node_modules/.bin/pkg'],
+  ])
+    expect(lookup(file), file).toEqual({
+      kind: 'node',
+      argv: [spelled, '/p/node_modules/pkg/bin.cjs'],
+    });
+});
+
+// sh's `$0` is its argv[0] as the caller spelled it (Node 24: `sh: 0: cannot open …`).
+it('spawn of sh found on PATH names it as spelled', async () => {
+  const found = createShellChildCommands({ fileSystem: () => linkView(new MemoryFsSync()) }).lookup(
+    'sh',
+    ['absent'],
+    { cwd: '/', env: { PATH: '/usr/bin:/bin' }, programs: ['node'] },
+  );
+  let stderr = '';
+  const exit =
+    found.kind === 'program' &&
+    (await found.run({
+      cwd: '/',
+      env: {},
+      stdout: { write: () => undefined },
+      stderr: {
+        write: (chunk) => {
+          stderr += String(chunk);
+        },
+      },
+      programs: [],
+      spawn: () => Promise.reject(new Error('no child')),
+    }));
+  expect([exit, stderr]).toEqual([
+    { code: 2, signal: null },
+    'sh: 0: cannot open absent: No such file\n',
+  ]);
+});
+
+// execve of a directory is EACCES, whatever its name.
+it('spawn of a directory where sh lives is EACCES', () => {
+  const fs = linkView(new MemoryFsSync());
+  fs.mkdirSync('/bin/sh', { recursive: true });
+  expect(
+    createShellChildCommands({ fileSystem: () => fs }).lookup('/bin/sh', ['-c', 'echo hi'], {
+      cwd: '/',
+      env: { PATH: '/bin' },
+      programs: ['node'],
+    }),
+  ).toEqual({ kind: 'error', code: 'EACCES' });
+});
+
+// Declared (backlog shell/sh-executor-dash-differences): spawn's errors are ENOENT or EACCES
+// only. Node 24, live: a file as a directory is ENOTDIR, a link loop ELOOP, on PATH too.
+describe.runIf(process.platform === 'linux')('declared differences from Node', () => {
+  it.each([
+    ['./tool/.', '/bin', 'ENOTDIR', { kind: 'error', code: 'ENOENT' }],
+    ['./loop', '/bin', 'ELOOP', { kind: 'error', code: 'ENOENT' }],
+    ['tool', 'lp:.', 'ELOOP', { kind: 'sh', argv: ['./tool'] }],
+  ])('spawn %s with PATH %s', (file, path, theirs, ours) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'rifty-spawn-'));
+    const fs = linkView(new MemoryFsSync());
+    try {
+      for (const at of [cwd, `${cwd}/lp`]) {
+        mkdirSync(at, { recursive: true });
+        fs.mkdirSync(at, { recursive: true });
+      }
+      writeFileSync(`${cwd}/tool`, '#!/bin/sh\n', { mode: 0o755 });
+      fs.writeFileSync(`${cwd}/tool`, new TextEncoder().encode('#!/bin/sh\n'), 0o755);
+      for (const [link, target] of [
+        ['loop', 'loop'],
+        ['lp/tool', 'tool'],
+      ]) {
+        symlinkSync(target!, `${cwd}/${link}`);
+        fs.symlinkSync(target!, `${cwd}/${link}`);
+      }
+      const r = spawnSync(file, [], { cwd, env: { PATH: path } });
+      expect((r.error as NodeJS.ErrnoException | undefined)?.code).toBe(theirs);
+      expect(
+        createShellChildCommands({ fileSystem: () => fs }).lookup(file, [], {
+          cwd,
+          env: { PATH: path },
+          programs: ['node'],
+        }),
+      ).toEqual(ours);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
 });

@@ -33,10 +33,11 @@ export type Reached =
  */
 export function reach(fs: FsSync, cwd: string, spelled: string): Reached {
   if (spelled === '') return { kind: 'missing', code: 'ENOENT' };
-  const rest = (spelled.startsWith('/') ? spelled : `${cwd}/${spelled}`).split('/');
+  // The parts still to walk, the next one last.
+  const rest = (spelled.startsWith('/') ? spelled : `${cwd}/${spelled}`).split('/').reverse();
   const dir: string[] = [];
   for (let links = 0; rest.length > 0; ) {
-    const part = rest.shift()!;
+    const part = rest.pop()!;
     if (part === '' || part === '.') continue;
     if (part === '..') {
       dir.pop();
@@ -48,7 +49,7 @@ export function reach(fs: FsSync, cwd: string, spelled: string): Reached {
       if (++links > 40) return { kind: 'missing', code: 'ELOOP' };
       const target = fs.readlinkSync(path);
       if (target.startsWith('/')) dir.length = 0;
-      rest.unshift(...target.split('/'));
+      for (const next of target.split('/').reverse()) rest.push(next);
     } else if (stat?.isDirectory || (!stat && MACHINE_DIRS.has(path))) dir.push(part);
     else if (rest.length > 0) return { kind: 'missing', code: stat ? 'ENOTDIR' : 'ENOENT' };
     else if (!stat) return { kind: 'missing', code: 'ENOENT', path };

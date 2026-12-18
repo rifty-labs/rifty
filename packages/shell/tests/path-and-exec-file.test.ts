@@ -1,4 +1,8 @@
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { type ChildCommandLookup, createShellChildCommands } from '../src/child-commands.ts';
 import { type BinExecutor, Shell } from '../src/index.ts';
@@ -535,5 +539,65 @@ describe('external npm tools follow the invocation PATH', () => {
       }).lookup('./script', [], at);
     expect(lookup(false).kind).toBe('refusal');
     expect(lookup(true)).toEqual({ kind: 'node', argv: ['/usr/local/bin/npx', '/p/script'] });
+  });
+});
+
+// Declared (backlog shell/sh-executor-dash-differences): a typed line's, `env`'s and
+// `#!/usr/bin/env`'s lookup is still the lexical resolver (command-resolver.ts); the script
+// executor, its `exec` and spawn walk physically. dash 0.5.12's reading next to rifty's.
+describe.runIf(process.platform === 'linux')('declared: the typed line looks up lexically', () => {
+  const FILES: Record<string, string> = {
+    'node_modules/.bin/a': '#!/bin/sh\necho "a:$0"\n',
+    'sub/t2': '#!/bin/sh\necho "t2:$0"\n',
+    'sub/inner/.keep': '',
+    e: '#!/usr/bin/env ./deep/../t2\n',
+  };
+  const LINKS: Record<string, string> = { bin: 'node_modules/.bin', deep: 'sub/inner' };
+  it.each([
+    ['a', 'bin:/usr/bin:/bin', [0, 'a:bin/a\n'], [0, ['<cwd>/bin/a']]],
+    [
+      'a',
+      'bin/../.bin:/usr/bin:/bin',
+      [0, 'a:bin/../.bin/a\n'],
+      [0, ['<cwd>/node_modules/.bin/a']],
+    ],
+    ['./node_modules/.bin/a/', '/usr/bin:/bin', [127, ''], [0, ['./node_modules/.bin/a/']]],
+    ['./e', '/usr/bin:/bin', [0, 't2:./deep/../t2\n'], [127, []]],
+    // child_process's `sh -c` line: PATH only, no upward `.bin`.
+    ['a', 'bin/../.bin:/usr/bin:/bin', [0, 'a:bin/../.bin/a\n'], [127, []], true],
+  ])('%s with PATH %s', async (line, path, theirs, ours, binSh = false) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'rifty-typed-'));
+    const fs = linkView(new MemoryFsSync());
+    try {
+      for (const [file, text] of Object.entries(FILES)) {
+        mkdirSync(dirname(join(cwd, file)), { recursive: true });
+        fs.mkdirSync(dirname(join(cwd, file)), { recursive: true });
+        writeFileSync(join(cwd, file), text, { mode: 0o755 });
+        fs.writeFileSync(join(cwd, file), new TextEncoder().encode(text), 0o755);
+      }
+      for (const [link, target] of Object.entries(LINKS)) {
+        symlinkSync(target, join(cwd, link));
+        fs.symlinkSync(target, join(cwd, link));
+      }
+      const r = spawnSync('/bin/dash', ['-c', line], {
+        cwd,
+        env: { PATH: path },
+        encoding: 'utf8',
+      });
+      expect([r.status, r.stdout]).toEqual(theirs);
+      const sh = recording();
+      const shell = new Shell({
+        cwd,
+        env: { PATH: path },
+        fileSystem: fs,
+        execBin: recording().execBin,
+        execSh: sh.execBin,
+        binSh,
+      });
+      const { exitCode } = await shell.run(line);
+      expect([exitCode, sh.calls.map((call) => call.replace(cwd, '<cwd>'))]).toEqual(ours);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
   });
 });
