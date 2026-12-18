@@ -148,8 +148,13 @@ describe('Shell runs a file by its #! line', () => {
     const sh = recording();
     const shell = new Shell({ cwd: '/', fileSystem: new MemoryFsSync(), execSh: sh.execBin });
     const seen: unknown[] = [];
+    let started!: () => void;
+    const running = new Promise<void>((resolve) => {
+      started = resolve;
+    });
     shell.registerCommand('owned', (_args, ctx) => {
       seen.push([ctx.isTTY, ctx.cols, ctx.rows]);
+      started();
       return new Promise<number>((resolve) =>
         ctx.signal?.addEventListener('abort', () => resolve(0), { once: true }),
       );
@@ -162,7 +167,7 @@ describe('Shell runs a file by its #! line', () => {
       cols: 90,
       rows: 30,
     });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await running;
     abort.abort();
     expect(await run).toMatchObject({ stdout: '', exitCode: 130 });
     expect(seen).toEqual([[true, 90, 30]]);

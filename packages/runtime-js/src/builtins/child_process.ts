@@ -13,9 +13,7 @@ import {
   type ProcessIO,
   formatProcessSnapshot,
   getKernelDispatcher,
-  getKernelWorkerUrl,
   globalProcessManager,
-  isSabIpcSupported,
   readRootProcessSnapshot,
 } from '@riftydev/kernel';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
@@ -62,6 +60,11 @@ import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
 import { execSync } from './child_process-sync.ts';
 import {
+  nodeWorkerRouteAvailable,
+  spawnShFile,
+  wrapWorkerChild,
+} from './child_process-worker-route.ts';
+import {
   activeChildProcessContext,
   activeGuestCwd,
   activeProcessStdio,
@@ -74,7 +77,6 @@ import {
 } from './child_process-worker.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
-import { getNodeEntryWorkerUrl } from './node-entry-url.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { ownForwardedStdin } from './process-stdin-inherit.ts';
 import { processStreams } from './process-streams.ts';
@@ -420,10 +422,6 @@ function spawnNodeEval(
   return wrapWorkerChild(handle, null, stdio);
 }
 
-function nodeWorkerRouteAvailable(): boolean {
-  return isSabIpcSupported() && getKernelWorkerUrl() !== null && getNodeEntryWorkerUrl() !== null;
-}
-
 function wrapNoCoiChild(
   remote: ReturnType<typeof spawnNoCoiChild>,
   ipc: NodeIpcSerialization | null,
@@ -452,46 +450,6 @@ function wrapNoCoiChild(
     stdio,
   );
   return child;
-}
-
-function wrapWorkerChild(
-  handle: ProcessHandle,
-  ipc: NodeIpcSerialization | null,
-  stdio: ReturnType<typeof resolveWorkerStdio>,
-): ChildProcess {
-  if (handle.kind !== 'worker') throw new Error('child_process.spawn: expected Worker handle');
-  const child = new ChildProcess(childStart, handle, ipc, {
-    stdin: handle.stdin(),
-    stdout: handle.stdout(),
-    stderr: handle.stderr(),
-    expose: stdio.expose,
-    slots: stdio.slots,
-  });
-  forwardWorkerStdio(handle, stdio);
-  return child;
-}
-
-/** `sh <file> …args` (ADR-0618): a Worker runs the file; its top-level `exec` becomes that process's program. */
-function spawnShFile(
-  argv: readonly string[],
-  opts: SpawnOptions,
-  stdio: ReturnType<typeof resolveWorkerStdio>,
-  ipc: NodeIpcSerialization | null,
-): ChildProcess {
-  if (ipc !== null || isSandboxToolchainRealm() || !nodeWorkerRouteAvailable()) {
-    throw new NotImplementedError(
-      'child_process.sh.script-file',
-      `sh ${argv.join(' ')}: a sh file runs in a COI Worker only, without an IPC channel`,
-    );
-  }
-  const handle = spawnWorkerChild('sh', argv, {
-    cwd: opts.cwd,
-    env: opts.env,
-    ipc: 'none',
-    sh: true,
-    stdoutIsFile: stdio.stdout?.isFile,
-  });
-  return wrapWorkerChild(handle, null, stdio);
 }
 
 /** `node <entry> …args` (also fork's module): the realm's Worker, no-COI or same-realm route. */
