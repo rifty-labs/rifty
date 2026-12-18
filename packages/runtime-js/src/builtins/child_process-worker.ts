@@ -19,6 +19,7 @@ import {
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
+import { refuseRawMode } from './process-stdin-reader.ts';
 import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
 import { TTY_FDS, TTY_MODE, type TtyModePost } from './tty-classes.ts';
 
@@ -236,9 +237,11 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
     const value = screen?.[key];
     return typeof value === 'number' && value > 0 ? value : fallback;
   };
-  const post = stdinIsTTY
+  const mode = stdinIsTTY
     ? (process?.stdin as { [TTY_MODE]?: TtyModePost } | undefined)?.[TTY_MODE]
     : undefined;
+  const rawModeRefused = mode === refuseRawMode;
+  const post = rawModeRefused ? undefined : mode;
   return {
     bootstrap: {
       stdinIsTTY,
@@ -247,6 +250,7 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
       stderrIsTTY,
       cols: size('columns', 80),
       rows: size('rows', 24),
+      ...(rawModeRefused ? { rawModeRefused } : {}),
     },
     ...(post ? { post } : {}),
     ...((stdoutIsTTY || stderrIsTTY) && screen?.on && screen.off

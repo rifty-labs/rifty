@@ -506,7 +506,8 @@ export function markTty(
   if (mode) Object.defineProperty(proc.stdin, TTY_MODE, { value: mode, configurable: true });
 }
 
-function refuseRawMode(raw: boolean): void {
+/** A spawnSync child's mode channel; its descendants on the terminal inherit the refusal. */
+export function refuseRawMode(raw: boolean | null): void {
   if (raw) throw new NotImplementedError('process.stdin.setRawMode in a spawnSync child');
 }
 

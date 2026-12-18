@@ -7,6 +7,7 @@
  */
 import { EventEmitter } from '@riftydev/io';
 import type { ProcessHandle, TtyModeListener } from '@riftydev/kernel';
+import { NotImplementedError } from '@riftydev/vfs';
 import { describe, expect, it } from 'vitest';
 import {
   type ChildTerminal,
@@ -210,5 +211,20 @@ describe('a host program on the terminal (sh)', () => {
       ...BOOTSTRAP,
       stdinIsTTY: false,
     });
+  });
+
+  it("refuses raw mode on a spawnSync child's terminal and passes the refusal on", () => {
+    const parent = parentTerminal();
+    const stdio = hostTerminalStdio(
+      { bootstrap: { ...BOOTSTRAP, rawModeRefused: true }, onResize: parent.terminal.onResize },
+      () => 5,
+    );
+    expect(() => stdio.terminalInput?.setRaw(true)).toThrow(NotImplementedError);
+    expect(stdio.terminalInput?.raw).toBe(false);
+    stdio.terminalInput?.setRaw(false);
+    const child = hostChildTerminal(stdio);
+    expect(child?.bootstrap).toEqual({ ...BOOTSTRAP, rawModeRefused: true });
+    expect(child?.post).toBeUndefined();
+    expect(parent.posted).toEqual([]);
   });
 });

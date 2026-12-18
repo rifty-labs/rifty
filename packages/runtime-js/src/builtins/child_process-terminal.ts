@@ -5,6 +5,7 @@
  */
 import { type ProcessHandle, observeProcessTerminalOutcome } from '@riftydev/kernel';
 import type { NodeEntryTerminalBootstrap } from './node-entry-runtime-config.ts';
+import { refuseRawMode } from './process-stdin-reader.ts';
 import { TTY_MODE, type TtyModePost } from './tty-classes.ts';
 
 export interface ChildTerminal {
@@ -70,7 +71,9 @@ export function hostTerminalStdio(
   terminal: ChildTerminal,
   pid: () => number,
 ): HostTerminalStdio & { close(): void } {
-  const { bootstrap, post, onResize } = terminal;
+  const { bootstrap, onResize } = terminal;
+  // A spawnSync child's terminal: no owner applies a mode, so its sh refuses as it does.
+  const post = bootstrap.stdinIsTTY && bootstrap.rawModeRefused ? refuseRawMode : terminal.post;
   let size: TerminalSize = { cols: bootstrap.cols, rows: bootstrap.rows };
   const listeners = new Set<(size: TerminalSize) => void>();
   const close =
@@ -85,8 +88,8 @@ export function hostTerminalStdio(
     },
     setRaw(next: boolean) {
       if (next === raw) return;
-      raw = next;
       post?.(next, pid());
+      raw = next;
     },
     [TTY_MODE]: post,
   };
@@ -109,17 +112,20 @@ export function hostTerminalStdio(
 
 /** The terminal a host program's child takes from the stdio the program gives it. */
 export function hostChildTerminal(stdio: HostTerminalStdio): ChildTerminal | undefined {
-  const post = (stdio.terminalInput as { [TTY_MODE]?: TtyModePost } | undefined)?.[TTY_MODE];
+  const mode = (stdio.terminalInput as { [TTY_MODE]?: TtyModePost } | undefined)?.[TTY_MODE];
   const screen = stdio.terminal;
-  if (post === undefined && screen === undefined) return undefined;
+  if (mode === undefined && screen === undefined) return undefined;
+  const rawModeRefused = mode === refuseRawMode;
+  const post = rawModeRefused ? undefined : mode;
   const size = screen?.current() ?? { cols: 80, rows: 24 };
   return {
     bootstrap: {
-      stdinIsTTY: post !== undefined,
+      stdinIsTTY: mode !== undefined,
       stdoutIsTTY: screen !== undefined,
       stderrIsTTY: screen !== undefined,
       cols: size.cols,
       rows: size.rows,
+      ...(rawModeRefused ? { rawModeRefused } : {}),
     },
     ...(post ? { post } : {}),
     ...(screen
