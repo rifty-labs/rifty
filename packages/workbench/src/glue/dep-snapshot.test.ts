@@ -16,6 +16,7 @@ import {
   createTestProjectPackageAcquisitionAuthority,
   ensureProjectDependencies as ensureProjectDependenciesWithAuthority,
 } from './project-deps.test-fixture.ts';
+import { workspaceArchiveFileBytes } from './workspace-archive.ts';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -337,7 +338,9 @@ describe('dep snapshot (ADR-0135)', () => {
     } finally {
       assetFetch.mockRestore();
     }
-    expect(snapshot.tarballCache.files).toEqual(baked.tarballCache.files);
+    const bytes = (files: DepSnapshot['tarballCache']['files']) =>
+      files.map((file) => [file.path, workspaceArchiveFileBytes(file)]);
+    expect(bytes(snapshot.tarballCache.files)).toEqual(bytes(baked.tarballCache.files));
     const restored = createMemoryFs();
     await restored.vfs.mkdir(ROOT, { recursive: true });
     await restored.vfs.writeFile(`${ROOT}/package.json`, snapshot.packageJsonText);
@@ -371,7 +374,11 @@ describe('dep snapshot (ADR-0135)', () => {
           files:
             fault === 'missing'
               ? []
-              : snapshot.tarballCache.files.map((file) => ({ ...file, content: btoa('corrupt') })),
+              : snapshot.tarballCache.files.map((file) => ({
+                  path: file.path,
+                  encoding: 'base64' as const,
+                  content: btoa('corrupt'),
+                })),
         },
       });
       const assetFetch = vi
@@ -481,7 +488,8 @@ describe('dep snapshot (ADR-0135)', () => {
       tarballCache: {
         ...snapshot.tarballCache,
         files: snapshot.tarballCache.files.map((file) => ({
-          ...file,
+          path: file.path,
+          encoding: 'base64' as const,
           content: btoa('corrupt'),
         })),
       },

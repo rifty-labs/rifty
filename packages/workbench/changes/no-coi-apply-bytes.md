@@ -1,0 +1,1 @@
+- `applySnapshot` and snapshot restore keep a TAR snapshot's files as bytes: no base64 encode and two decodes of the payload. The installed-file check before apply writes into its scratch tree only the files it reads, not the whole payload. Same checks, same refusals.

@@ -6,6 +6,7 @@ import { restoreDepSnapshot } from '../glue/dep-snapshot.ts';
 import { createInstallStampAuthority } from '../glue/install-stamp-authority.ts';
 import { installStampPath, readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import type { OpenedPlaygroundProject } from './playground-project-authority.ts';
 import {
   DurableOwnerFs,
@@ -171,9 +172,7 @@ function expectRetainedFiles(h: LegacyHarness, root: string): void {
       const stat = h.authority.statSyncOrNull(path);
       expect.soft(stat?.isFile, path).toBe(true);
       if (stat?.isFile)
-        expect
-          .soft(h.authority.readFileBytesSync(path))
-          .toEqual(Uint8Array.from(atob(file.content), (char) => char.charCodeAt(0)));
+        expect.soft(h.authority.readFileBytesSync(path)).toEqual(workspaceArchiveFileBytes(file));
     }
   }
   expect
@@ -635,7 +634,7 @@ function expectFollowingMutation(
   );
   for (const file of expected.payload.nodeModules.files) {
     expect(h.authority.readFileBytesSync(`${root}/node_modules/${file.path}`)).toEqual(
-      Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0)),
+      workspaceArchiveFileBytes(file),
     );
   }
   const stamp = readInstallStampSync(h.authority, root);

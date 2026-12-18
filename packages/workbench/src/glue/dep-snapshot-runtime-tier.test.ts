@@ -18,6 +18,7 @@ import {
   prepareDepSnapshotRestore,
 } from './dep-snapshot.ts';
 import { createInstallStampAuthority } from './install-stamp-authority.ts';
+import { workspaceArchiveFileBytes } from './workspace-archive.ts';
 
 function legacySnapshot(): DepSnapshot {
   return parseDepSnapshot(
@@ -87,7 +88,7 @@ it('selects a COI facade from the real Vite snapshot without network or transiti
       expect(
         NativeBuffer.compare(
           result.fsSync.readFileBytesSync(`/target/node_modules/${file.path}`),
-          NativeBuffer.from(file.content, 'base64'),
+          workspaceArchiveFileBytes(file),
         ),
         file.path,
       ).toBe(0);
@@ -114,7 +115,7 @@ it('preserves the exact no-COI snapshot files and receipt', async () => {
     expect(
       NativeBuffer.compare(
         result.fsSync.readFileBytesSync(`/target/node_modules/${file.path}`),
-        NativeBuffer.from(file.content, 'base64'),
+        workspaceArchiveFileBytes(file),
       ),
       file.path,
     ).toBe(0);
@@ -140,7 +141,11 @@ it.each(['corrupt', 'missing', 'trace', 'identity'])(
           fault === 'missing'
             ? []
             : fault === 'corrupt'
-              ? snapshot.tarballCache.files.map((file) => ({ ...file, content: btoa('corrupt') }))
+              ? snapshot.tarballCache.files.map((file) => ({
+                  path: file.path,
+                  encoding: 'base64' as const,
+                  content: btoa('corrupt'),
+                }))
               : snapshot.tarballCache.files,
       },
     };

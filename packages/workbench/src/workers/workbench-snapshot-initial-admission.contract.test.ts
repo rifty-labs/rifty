@@ -205,7 +205,8 @@ describe('snapshot first acquisition admission survives the catalog lifetime', (
       tarballCache: {
         ...baked.tarballCache,
         files: baked.tarballCache.files.map((file) => ({
-          ...file,
+          path: file.path,
+          encoding: 'base64' as const,
           content: Buffer.from('corrupt replay bytes').toString('base64'),
         })),
       },

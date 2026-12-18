@@ -24,6 +24,7 @@ import type { InstallFn } from '../glue/npm-shell-command.ts';
 import { createPtyClient } from '../glue/pty-client.ts';
 import type { OwnerToPageFrame } from '../glue/pty-protocol.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import { projectTerminalStateFromOwner } from '../workbench/internal/playground-terminal-state.ts';
 import { createNodeCliProjectRuntime } from '../workbench/node-project-runtime.ts';
 import { createPreviewReadiness } from '../workbench/preview-readiness.ts';
@@ -1890,7 +1891,7 @@ describe('Workbench companion first materialization Contract+RED', () => {
     const coiLockfile = projectDependencySnapshotTier(baked, 'coi').lockfile;
     expect(coiLockfile).not.toBe(baked.lockfile);
     const replayLengths = new Set(
-      baked.tarballCache.files.map((file) => Buffer.from(file.content, 'base64').byteLength),
+      baked.tarballCache.files.map((file) => workspaceArchiveFileBytes(file).byteLength),
     );
     expect(baked.tarballCache.files.length).toBeGreaterThan(0);
     const descriptor = {

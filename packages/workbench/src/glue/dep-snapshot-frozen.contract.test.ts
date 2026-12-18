@@ -10,9 +10,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applyNoCoiSnapshot } from '../workers/no-coi-snapshot-application.ts';
 import { snapshotExactFsTree } from '../workers/test-fixtures/durable-owner-fs.ts';
 import { bakeSavedSnapshotFixture } from '../workers/test-fixtures/snapshot-saved-state.ts';
-import { decodeDepSnapshotTar } from './dep-snapshot-tar.ts';
 import {
   parseDepSnapshot,
+  parseDepSnapshotTar,
   serializeDepSnapshot,
   serializeDepSnapshotTar,
   sha256Identity,
@@ -91,10 +91,10 @@ describe('frozen snapshot admission (I1–I3)', () => {
     const { payload } = await bakeSavedSnapshotFixture();
     const source = parseDepSnapshot(JSON.stringify(frozen(payload)));
     expect(JSON.parse(serializeDepSnapshot(source))).toEqual(frozen(payload));
-    const decoded = parseDepSnapshot(
-      JSON.stringify(decodeDepSnapshotTar(serializeDepSnapshotTar(source))),
+    const decoded = parseDepSnapshotTar(serializeDepSnapshotTar(source));
+    expect(JSON.parse(serializeDepSnapshot(decoded)).nodeModules.files).toEqual(
+      source.nodeModules.files,
     );
-    expect(decoded.nodeModules.files).toEqual(source.nodeModules.files);
     expect(decoded).toMatchObject({
       version: 5,
       profile: 'frozen',
