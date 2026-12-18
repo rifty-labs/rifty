@@ -12,13 +12,17 @@ import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@r
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
+  checkShFile,
   envMissMessage,
   isProgramDir,
   pathDirectories,
   programDirName,
   startFile,
 } from './executable-file.ts';
+import { SIGNAL_NUMBERS } from './script-commands.ts';
+import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { ScriptSyntaxError } from './script-syntax.ts';
+import { parseShInvocation } from './sh-invocation.ts';
 import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
 
 export interface ChildCommandOutput {
@@ -52,6 +56,8 @@ export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
   | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** `sh <file> <args>` (ADR-0618): the host's sh process runs the preflighted file; `argv[0]` is `$0`. */
+  | { readonly kind: 'sh'; readonly argv: readonly string[] }
   /** One of `at.programs` (the runtime's own), found in a program dir: the runtime runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
@@ -77,17 +83,6 @@ export interface ShellChildCommandOptions {
 }
 
 const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
-const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
-  SIGHUP: 1,
-  SIGINT: 2,
-  SIGQUIT: 3,
-  SIGKILL: 9,
-  SIGUSR1: 10,
-  SIGUSR2: 12,
-  SIGPIPE: 13,
-  SIGALRM: 14,
-  SIGTERM: 15,
-};
 
 function errorCode(error: unknown): unknown {
   return typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : null;
@@ -119,11 +114,11 @@ const message = (error: unknown): string =>
 
 /** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio. */
 function shellProgram(
-  args: readonly string[],
+  line: string | undefined,
   { fileSystem, externalNpx, assertCommand }: ShellChildCommandOptions,
 ) {
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
-    if (args[1] === undefined) {
+    if (line === undefined) {
       io.stderr.write('sh: 0: -c requires an argument\n');
       return { code: 2, signal: null };
     }
@@ -139,6 +134,8 @@ function shellProgram(
       assertCommand,
       execBin: async (path, argv, ctx) =>
         shellExit(await io.spawn('node', [path, ...argv], stdioOf(ctx))),
+      execSh: async (path, argv, ctx) =>
+        shellExit(await io.spawn('sh', [path, ...argv], stdioOf(ctx))),
     });
     // `sh` in the line is this machine's sh again (any form the executor runs or refuses by name).
     for (const name of ['node', 'sh', ...io.programs]) {
@@ -147,7 +144,7 @@ function shellProgram(
       );
     }
     try {
-      const result = await shell.run(args[1], {
+      const result = await shell.run(line, {
         ...(io.signal === undefined ? {} : { signal: io.signal }),
         ...(io.stdin === undefined ? {} : { stdin: io.stdin }),
         onOutput: (bytes, stream) => (stream === 'stdout' ? io.stdout : io.stderr).write(bytes),
@@ -164,38 +161,71 @@ function shellProgram(
   };
 }
 
+/** The one start of this machine's sh: its options parsed once, a line or a file. */
 function shellLookup(
-  args: readonly string[],
-  options: ShellChildCommandOptions,
-): ChildCommandLookup {
-  if (args[0] !== '-c' || args.length > 2) {
-    return {
-      kind: 'refusal',
-      error: new NotImplementedError(
-        'child_process.sh.invocation',
-        `sh ${args.join(' ')}: rifty's sh runs 'sh -c <line>' only (no options, script files or positional parameters)`,
-      ),
-    };
-  }
-  return { kind: 'program', run: shellProgram(args, options) };
-}
-
-function fileLookup(
+  name: string,
   fs: FsSync,
-  path: string,
   args: readonly string[],
   at: Parameters<ChildCommandExecutor['lookup']>[2],
-  externalNpx: boolean,
+  options: ShellChildCommandOptions,
 ): ChildCommandLookup {
-  let started: ReturnType<typeof startFile>;
+  let invocation: ReturnType<typeof parseShInvocation> | undefined;
+  const refused = checked(() => {
+    invocation = parseShInvocation(args);
+    return null;
+  });
+  if (invocation === undefined) return refused!;
+  if (invocation.kind === 'line')
+    return { kind: 'program', run: shellProgram(invocation.line, options) };
+  const { file, args: rest } = invocation;
+  // dash opens the file itself, `#!` a comment: no search; absent is status 2, a directory reads as empty.
+  const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
+  const stat = statLookup(fs, path);
+  if (stat !== 'file') {
+    return {
+      kind: 'program',
+      run: async (io) => {
+        if (stat === 'EACCES') return { code: 0, signal: null };
+        io.stderr.write(`${name}: 0: cannot open ${file}: No such file\n`);
+        return { code: 2, signal: null };
+      },
+    };
+  }
+  return checked(() => {
+    checkShFile(path, fs.readFileBytesSync(path));
+    return { kind: 'sh', argv: [file, ...rest] };
+  });
+}
+
+/** A preflight refusal (unsupported or invalid sh) as the lookup's refusal. */
+function checked<T>(lookup: () => T): T | Extract<ChildCommandLookup, { kind: 'refusal' }> {
   try {
-    started = startFile(fs, path, args, at, externalNpx);
+    return lookup();
   } catch (error) {
     if (error instanceof NotImplementedError || error instanceof ScriptSyntaxError)
       return { kind: 'refusal', error };
     throw error;
   }
+}
+
+/** `spelling`: the path as execvp built it (sh's `$0`). */
+function fileLookup(
+  fs: FsSync,
+  path: string,
+  spelling: string,
+  args: readonly string[],
+  at: Parameters<ChildCommandExecutor['lookup']>[2],
+  externalNpx: boolean,
+): ChildCommandLookup {
+  const started = checked(() => startFile(fs, path, args, at, externalNpx));
   switch (started.kind) {
+    case 'refusal':
+      return started;
+    case 'sh': {
+      // The file itself (not an interpreter file an env chain found) is `$0` as spelled.
+      const [zero, ...rest] = started.argv;
+      return { kind: 'sh', argv: [zero === path ? spelling : zero!, ...rest] };
+    }
     case 'node':
       return { kind: 'node', argv: [...started.options, ...started.argv] };
     case 'env-miss':
@@ -247,6 +277,11 @@ function programLookup(name: string, programs: readonly string[]): ChildCommandL
   return SHELL_RUN_PROGRAM_NAMES.has(name) ? shellCommandRefusal(name) : null;
 }
 
+/** Run a sh file in this process (ADR-0618); the executor loads on first use. */
+export async function runShFile(...args: Parameters<typeof RunScriptFile>): Promise<ScriptEnd> {
+  return (await import('./script-execution.ts')).runScriptFile(...args);
+}
+
 /** The executor a host installs into runtime-js. */
 export function createShellChildCommands(
   options: ShellChildCommandOptions = {},
@@ -260,9 +295,9 @@ export function createShellChildCommands(
       const fs = fileSystem?.() ?? syncMirror();
       if (file.includes('/')) {
         const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
-        if (SH_PATHS.has(path)) return shellLookup(args, options);
+        if (SH_PATHS.has(path)) return shellLookup(file, fs, args, at, options);
         const stat = statLookup(fs, path);
-        if (stat === 'file') return fileLookup(fs, path, args, at, externalNpx);
+        if (stat === 'file') return fileLookup(fs, path, file, args, at, externalNpx);
         const program = stat === 'ENOENT' ? programDirName(path) : undefined;
         return (program && programAt(program)) || { kind: 'error', code: stat };
       }
@@ -271,10 +306,10 @@ export function createShellChildCommands(
       // execvp, in PATH order: a file, or this machine's program in a program dir.
       for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
         const path = joinPath(dir, file);
-        if (SH_PATHS.has(path)) return shellLookup(args, options);
+        if (SH_PATHS.has(path)) return shellLookup(file, fs, args, at, options);
         const stat = statLookup(fs, path);
         if (stat === 'file') {
-          const found = fileLookup(fs, path, args, at, externalNpx);
+          const found = fileLookup(fs, path, path, args, at, externalNpx);
           // An `execve` ENOENT (an interpreter this machine lacks) goes on searching.
           if (found.kind !== 'error') return found;
           continue;

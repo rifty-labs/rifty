@@ -20,17 +20,21 @@ import {
 } from '../executable-file.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
+type FileExecutor = (
+  path: string,
+  args: string[],
+  ctx: CommandContext,
+) => Promise<ShellCommandResult>;
+
 export interface EnvPrograms {
   /** A host's own program (`node`, `ps` …): a file in each program dir, as the shell's. */
   readonly host: (name: string) => ShellCommand | undefined;
   /** This shell's program commands (`echo`, `ls` …): found in a program directory on `PATH`. */
   readonly shell: (name: string) => ShellCommand | undefined;
   readonly fileSystem: () => FsSync;
-  readonly execBin?: (
-    path: string,
-    args: string[],
-    ctx: CommandContext,
-  ) => Promise<ShellCommandResult>;
+  readonly execBin?: FileExecutor;
+  /** Starts this machine's `sh` on a file (`$0`, args). */
+  readonly execSh?: FileExecutor;
   readonly assertCommand?: (name: string, args: readonly string[]) => void;
 }
 
@@ -49,7 +53,8 @@ async function execvp(
   const run = (path: string): Promise<ShellCommandResult> => {
     if (programs.execBin) {
       const node = programs.host('node') ?? programs.shell('node');
-      return runFile(fs, programs.execBin, node, name, path, args, ctx, !programs.shell('npx'));
+      const { execBin, execSh } = programs;
+      return runFile(fs, execBin, execSh, node, name, path, args, ctx, !programs.shell('npx'));
     }
     ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
     return Promise.resolve(126);

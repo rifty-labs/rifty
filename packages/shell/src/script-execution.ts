@@ -19,8 +19,16 @@ import { linkView } from '@riftydev/vfs/internal';
 import { builtinCommands } from './builtins.ts';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { DEFAULT_PATH, isProgramDir, pathDirectories, pathKind } from './executable-file.ts';
-import { checkSed, checkTest, checkUname, dashEcho, runSed, runTest } from './script-commands.ts';
-import { type Command, type Program, type Word, parseScript } from './script-syntax.ts';
+import {
+  SIGNAL_NUMBERS,
+  checkForms,
+  checkRedirect,
+  dashEcho,
+  preflightScript,
+  runSed,
+  runTest,
+} from './script-commands.ts';
+import type { Command, Program, Word } from './script-syntax.ts';
 import type { ProcessExit, ShellCommand, StdinReader, Writer } from './types.ts';
 
 export interface ScriptStdio {
@@ -54,26 +62,14 @@ export type ScriptEnd =
       readonly env: Readonly<Record<string, string>>;
     };
 
-const SIGNALS: Readonly<Record<string, number>> = {
-  SIGHUP: 1,
-  SIGINT: 2,
-  SIGQUIT: 3,
-  SIGKILL: 9,
-  SIGUSR1: 10,
-  SIGUSR2: 12,
-  SIGPIPE: 13,
-  SIGALRM: 14,
-  SIGTERM: 15,
-};
 const SPECIAL = new Set([':', 'exec', 'exit', 'export']);
 const REGULAR = new Set(['echo', 'printf', 'true', 'false', 'cd', 'pwd', 'test', '[', 'command']);
 /** Programs only a script runs (dash finds them in `/bin`); the terminal keeps its own set. */
 const SCRIPT_PROGRAMS = new Set(['sed', 'uname']);
-/** Shell commands a script cannot run as programs yet. */
-const UNRUNNABLE = new Set(['env', 'npx', 'which']);
 const NAME = /^[a-zA-Z_]\w*$/u;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
+const NULL: Writer = { write() {} };
 
 /** `exit`, a fatal special-builtin error, or a subshell's `exec`: the (sub)shell ends. */
 class Exit {
@@ -113,8 +109,7 @@ export async function runScriptFile(
   const source = new TextDecoder('utf-8', { ignoreBOM: true }).decode(
     fs.readFileBytesSync(absolute),
   );
-  const program = parseScript(source, path);
-  preflight(program);
+  const program = preflightScript(source, path);
   // dash keeps an inherited PWD naming the cwd, else sets the physical one; exported either way.
   const physical = fs.realpathSync(io.cwd);
   const inherited = io.env.PWD;
@@ -146,96 +141,6 @@ function safeRealpath(fs: FsSync, path: string): string | undefined {
     if (error instanceof VfsError) return undefined;
     throw error;
   }
-}
-
-/** A word's text when no part needs expansion; `undefined` otherwise. */
-function literal(word: Word): string | undefined {
-  let text = '';
-  for (const part of word.parts) {
-    if (part.kind !== 'literal') return;
-    text += part.text;
-  }
-  return text;
-}
-
-/** Refuse, before any effect, every form of a literal command rifty does not run. */
-function preflight(program: Program): void {
-  for (const { stages } of program) {
-    for (const command of stages) {
-      for (const redirect of command.redirects) words([redirect.target]);
-      if (command.kind === 'if') {
-        for (const branch of command.branches) {
-          preflight(branch.condition);
-          preflight(branch.body);
-        }
-        preflight(command.otherwise);
-      } else if (command.kind === 'case') {
-        words([command.subject], true);
-        for (const arm of command.arms) {
-          words(arm.patterns, true);
-          preflight(arm.body);
-        }
-      } else if (command.kind === 'subshell') preflight(command.body);
-      else {
-        words(command.assignments, true);
-        words(command.words);
-        simple(command);
-      }
-    }
-  }
-}
-
-function words(list: readonly Word[], patternless = false): void {
-  for (const word of list) {
-    const first = word.parts[0];
-    if (first?.kind === 'literal' && !first.quoted && first.text.startsWith('~'))
-      throw new NotImplementedError('shell.script.tilde', word.raw);
-    for (const part of word.parts) {
-      if (part.kind === 'substitution') preflight(part.body);
-      else if (!patternless && part.kind === 'literal' && !part.quoted && /[*?]/u.test(part.text))
-        throw new NotImplementedError('shell.script.pathname', word.raw);
-    }
-  }
-}
-
-function simple(command: Extract<Command, { kind: 'simple' }>): void {
-  const values = command.words.map(literal);
-  let index = 0;
-  while (values[index] === 'command') {
-    if (values[index + 1] === '-v') return;
-    if (values[index + 1]?.startsWith('-'))
-      throw new NotImplementedError('shell.script.command', values.join(' '));
-    index++;
-  }
-  const name = values[index];
-  const args = values.slice(index + 1);
-  checkForms(name, args, command.words.length === 0 && command.redirects.length > 0, command);
-}
-
-/** Shared by preflight (literal words, `undefined` when dynamic) and the run (expanded words). */
-function checkForms(
-  name: string | undefined,
-  args: readonly (string | undefined)[],
-  redirectOnly: boolean,
-  command?: Extract<Command, { kind: 'simple' }>,
-): void {
-  const refuse = (feature: string): never => {
-    throw new NotImplementedError(
-      `shell.script.${feature}`,
-      command?.words.map((word) => word.raw).join(' ') ?? `${name} ${args.join(' ')}`,
-    );
-  };
-  if (redirectOnly) return;
-  if (name === 'exec' && args.length === 0 && command?.redirects.length) refuse('exec');
-  if (name === 'exec' && args[0]?.startsWith('-')) refuse('exec');
-  if (name === 'test' || name === '[') checkTest(name, args);
-  else if (name === 'sed') checkSed(args);
-  else if (name === 'uname') checkUname(args);
-  else if (name === 'export' && (args.length === 0 || args[0]?.startsWith('-'))) refuse('export');
-  else if ((name === 'cd' || name === 'pwd') && args.some((arg) => arg?.startsWith('-')))
-    refuse(name);
-  else if (name === 'pwd' && args.length) refuse('pwd');
-  else if (name !== undefined && UNRUNNABLE.has(name)) refuse('program');
 }
 
 type Found =
@@ -301,7 +206,6 @@ class Runner {
   private async command(command: Command, state: State, fds: Fds, main: boolean): Promise<void> {
     if (command.kind === 'simple') return this.simple(command, state, fds, main);
     const own = await this.redirect(command.redirects, state, fds);
-    if (own === null) return;
     if (command.kind === 'subshell') {
       state.status = await this.subshell((s) => this.list(command.body, s, own, false), state);
     } else if (command.kind === 'if') {
@@ -344,8 +248,8 @@ class Runner {
     const at = command.words[0]?.at ?? command.assignments[0]?.at ?? 0;
     if (fields.length === 0) {
       for (const [name, value] of assignments) state.vars.set(name, value);
-      const own = await this.redirect(command.redirects, state, fds);
-      if (own !== null) state.status = track.status;
+      await this.redirect(command.redirects, state, fds);
+      state.status = track.status;
       return;
     }
     let [name, ...args] = fields as [string, ...string[]];
@@ -355,7 +259,6 @@ class Runner {
     const special = SPECIAL.has(name);
     if (special) for (const [key, value] of assignments) state.vars.set(key, value);
     const own = await this.redirect(command.redirects, state, fds);
-    if (own === null) return;
     const env = this.env(state, special ? [] : assignments);
     state.status = await this.run(name, args, state, own, env, at, main);
   }
@@ -414,8 +317,6 @@ class Runner {
           state.exported.add(key);
         }
         return 0;
-      case 'cd':
-        return this.cd(args[0] ?? state.vars.get('HOME') ?? '/', state, fds, at);
       case 'command':
         return this.commandV(args.slice(1), state, fds);
       case 'exec': {
@@ -452,7 +353,7 @@ class Runner {
     env: Record<string, string>,
   ): Promise<number> {
     checkForms(name, args, false);
-    if (name === 'sed') return runSed(args, this.fs, state.cwd, fds.stdin, fds.stdout);
+    if (name === 'sed') return runSed(args, fds.stdin, fds.stdout);
     if (name === 'uname') {
       fds.stdout.write('Linux\n');
       return 0;
@@ -520,71 +421,24 @@ class Runner {
     return code;
   }
 
-  private cd(target: string, state: State, fds: Fds, at: number): number {
-    const path = normalizePath(isAbsolute(target) ? target : joinPath(state.cwd, target));
-    if (this.fs.statSyncOrNull(path)?.isDirectory !== true) {
-      this.report(fds, at, `cd: can't cd to ${target}`);
-      return 2;
-    }
-    const previous = state.vars.get('PWD');
-    if (previous !== undefined) state.vars.set('OLDPWD', previous);
-    state.vars.set('PWD', path);
-    state.cwd = path;
-    return 0;
-  }
-
-  /** Apply redirects in order; `null` when one fails (reported, status 2). */
+  /** Apply redirects in order: `/dev/null` and `>&1`/`>&2` (checkRedirect refuses the rest). */
   private async redirect(
     redirects: Extract<Command, { kind: 'simple' }>['redirects'],
     state: State,
     fds: Fds,
-  ): Promise<Fds | null> {
+  ): Promise<Fds> {
     let own: Fds = fds;
     for (const { op, fd, target } of redirects) {
       const word = (await this.expand(target, state, fds, false)).join('');
-      const path = normalizePath(isAbsolute(word) ? word : joinPath(state.cwd, word));
-      if (op === '>&') {
-        const source = Number(word);
-        if (source === 0) throw new NotImplementedError('shell.script.fd', `${fd}>&0`);
-        const writer = source === 1 ? own.stdout : own.stderr;
+      checkRedirect(op, word);
+      if (op === '<') own = { ...own, stdin: { read: async () => null } };
+      else if (op !== '>&') own = fd === 2 ? { ...own, stderr: NULL } : { ...own, stdout: NULL };
+      else {
+        const writer = word === '1' ? own.stdout : own.stderr;
         own = fd === 1 ? { ...own, stdout: writer } : { ...own, stderr: writer };
-        continue;
-      }
-      try {
-        if (op === '<') {
-          const bytes = path === '/dev/null' ? new Uint8Array() : this.fs.readFileBytesSync(path);
-          own = { ...own, stdin: once(bytes) };
-          continue;
-        }
-        const writer = path === '/dev/null' ? { write() {} } : this.open(path, op === '>>');
-        own = fd === 2 ? { ...own, stderr: writer } : { ...own, stdout: writer };
-      } catch (error) {
-        if (!(error instanceof VfsError)) throw error;
-        const reason =
-          error.code === 'ENOENT'
-            ? op === '<'
-              ? 'No such file'
-              : 'Directory nonexistent'
-            : error.code;
-        this.report(fds, target.at, `cannot ${op === '<' ? 'open' : 'create'} ${word}: ${reason}`);
-        state.status = 2;
-        return null;
       }
     }
     return own;
-  }
-
-  private open(path: string, append: boolean): Writer {
-    if (!append || !this.fs.existsSync(path)) this.fs.writeFileSync(path, new Uint8Array());
-    return {
-      write: (chunk) => {
-        this.fs.writeFileRangeSync(
-          path,
-          typeof chunk === 'string' ? encoder.encode(chunk) : chunk,
-          null,
-        );
-      },
-    };
   }
 
   /** A word's fields: quoted text stays whole, unquoted expansions split on IFS whitespace. */
@@ -719,18 +573,7 @@ function globSource(text: string): string {
 
 function status(exit: ProcessExit | { code: null; signal: string }): number {
   if (exit.code !== null) return exit.code;
-  return 128 + (SIGNALS[exit.signal] ?? 0);
-}
-
-function once(bytes: Uint8Array): StdinReader {
-  let done = false;
-  return {
-    read: async () => {
-      if (done) return null;
-      done = true;
-      return bytes.length ? bytes : null;
-    },
-  };
+  return 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0);
 }
 
 /** One pipeline link: chunks in order, end when the writer's stage ends. */

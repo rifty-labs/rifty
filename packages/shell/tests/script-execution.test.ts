@@ -15,14 +15,14 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['substitution', `x=$(printf 'a\\nb\\n\\n'); printf '<%s>' "$x"; y=$(false); echo "$?"`],
   ['compound', 'if false; then echo no; elif [ -z "$EMPTY" ]; then echo yes; else echo no; fi'],
   ['patterns', 'case "$1" in "a*"|b) echo quoted;; */z|d) echo match;; *) echo no;; esac', ['a/z']],
-  ['subshell state', 'a=1; (cd sub; a=2; echo "$a:$PWD"); cd sub | cat; echo "$a:$PWD"'],
+  ['subshell state', 'a=1; (a=2; echo "$a:$PWD"); a=3 | cat; echo "$a:$PWD"'],
   ['export', 'a=before; export a; a=after; export b="$a ok"; echo "$a:$b"'],
   ['status', 'false && echo skipped || echo "$?"; true | false; echo "$?"; exit 13; echo bad'],
   ['test', '[ -x tool ] && test -f tool && test -d sub && [ -n "$1" ] && echo yes', ['1']],
   ['test false', '[ -x plain ] || echo no; test -z "$1" && echo empty; [ -x absent ]; echo $?'],
   ['lookup', 'command -v echo; command -v absent >/dev/null 2>&1 || echo missing'],
   ['redirects', '(echo hi >&2) 2>&1 > /dev/null; (echo bye >&2) >/dev/null 2>&1; echo err >&2'],
-  ['file redirection', 'echo one >out; echo two >>out; cat <out; echo three >out 2>&1; cat out'],
+  ['null input', 'node t.cjs a </dev/null; echo "after $?"'],
   ['sed slash', String.raw`printf '%s\n' 'a\b\c' | sed -e 's,\\,/,g'`],
   ['sed lines', String.raw`printf 'oneone\none' | sed 's|one|<&&>|' | sed -e 's/one/two/g'`],
   ['nested', String.raw`d=$(dirname "$(echo "$0" | sed -e 's,\\,/,g')"); echo "$d"`],
@@ -204,16 +204,16 @@ describe('preflight refuses before any effect', () => {
     ["false && sed '1d'", 'shell.script.sed'],
     ['if false; then test -t 1; fi', 'shell.script.test'],
     ['case x in y) command -V unknown;; esac', 'shell.script.command'],
-    ['exec >log', 'shell.script.exec'],
+    ['exec >/dev/null', 'shell.script.exec'],
+    ['echo one >out', 'shell.script.redirect'],
+    ['if false; then cat <in; fi', 'shell.script.redirect'],
+    ['cd sub', 'shell.script.cd'],
+    ['sed s/a/b/ file', 'shell.script.sed'],
     ['uname -a', 'shell.script.uname'],
     ['echo "$(echo $((1)))"', 'shell.script.arithmetic'],
   ])('%s', async (tail, feature) => {
     const fs = new MemoryFsSync();
-    fs.writeFileSync(
-      '/test.sh',
-      new TextEncoder().encode(`echo early; echo write > marker\n${tail}\n`),
-      0o644,
-    );
+    fs.writeFileSync('/test.sh', new TextEncoder().encode(`echo early\n${tail}\n`), 0o644);
     const stdout = capture();
     await expect(
       runScriptFile('/test.sh', [], {
@@ -227,6 +227,15 @@ describe('preflight refuses before any effect', () => {
       }),
     ).rejects.toThrow(feature);
     expect(stdout.text()).toBe('');
-    expect(fs.existsSync('/marker')).toBe(false);
+  });
+
+  it('refuses a file redirect known only when run, before opening it', async () => {
+    const fs = new MemoryFsSync();
+    fs.writeFileSync('/test.sh', new TextEncoder().encode('f=out\necho x >"$f"\n'), 0o644);
+    const io = { cwd: '/', env: {}, fileSystem: fs, stdout: capture(), stderr: capture() };
+    await expect(
+      runScriptFile('/test.sh', [], { ...io, programs: [], spawn: () => Promise.reject() }),
+    ).rejects.toThrow('shell.script.redirect');
+    expect(fs.existsSync('/out')).toBe(false);
   });
 });

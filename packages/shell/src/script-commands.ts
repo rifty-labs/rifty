@@ -6,11 +6,35 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
+import { type Command, type Program, type Word, parseScript } from './script-syntax.ts';
 import type { StdinReader, Writer } from './types.ts';
+
+/** Shell commands a script cannot run as programs yet. */
+const UNRUNNABLE = new Set(['env', 'npx', 'which']);
 
 const gap = (name: string, what: string): never => {
   throw new NotImplementedError(`shell.script.${name}`, what);
 };
+
+/** A signal-ended child's status as dash reports it (`128 + n`). */
+export const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
+  SIGHUP: 1,
+  SIGINT: 2,
+  SIGQUIT: 3,
+  SIGKILL: 9,
+  SIGUSR1: 10,
+  SIGUSR2: 12,
+  SIGPIPE: 13,
+  SIGALRM: 14,
+  SIGTERM: 15,
+};
+
+/** `/dev/null` and `>&1`/`>&2` only; `undefined` = a target known only when run. */
+export function checkRedirect(op: string, target: string | undefined): void {
+  if (op === '>&' && target === '0') gap('fd', '>&0');
+  if (op !== '>&' && target !== undefined && target !== '/dev/null')
+    gap('redirect', `${op} ${target}`);
+}
 
 /** dash's echo: only a first `-n`, escapes always (`\c` ends all output). */
 export function dashEcho(args: readonly string[]): string {
@@ -133,13 +157,12 @@ interface SedScript {
   readonly replacement: string;
 }
 
-/** GNU `sed [-e] s/re/replacement/[g] [file…]`: one substitution, basic regex subset. */
+/** GNU `sed [-e] s/re/replacement/[g]` on stdin: one substitution, basic regex subset. */
 export function checkSed(words: readonly (string | undefined)[]): SedScript | undefined {
   const refuse = (): never => gap('sed', `sed ${words.map((w) => w ?? '…').join(' ')}`);
   let i = words[0] === '-e' ? 1 : 0;
   const script = words[i++];
-  if (words.length === 0 || script?.startsWith('-')) refuse();
-  if (words.slice(i).some((w) => w === undefined || w.startsWith('-'))) refuse();
+  if (words.length === 0 || script?.startsWith('-') || words.length > i) refuse();
   return script === undefined ? undefined : (parseSubstitution(script) ?? refuse());
 }
 
@@ -206,16 +229,13 @@ function sedReplacement(text: string): string | undefined {
   return out;
 }
 
-/** Run one checked substitution over stdin or files, line by line as data arrives. */
+/** Run one checked substitution over stdin, line by line as data arrives. */
 export async function runSed(
   words: readonly string[],
-  fs: FsSync,
-  cwd: string,
   stdin: StdinReader | undefined,
   stdout: Writer,
 ): Promise<number> {
   const { pattern, replacement } = checkSed(words)!;
-  const files = words.slice(words[0] === '-e' ? 2 : 1);
   const decoder = new TextDecoder();
   let pending = '';
   const feed = (text: string, end: boolean): void => {
@@ -226,17 +246,106 @@ export async function runSed(
     for (const line of lines) stdout.write(`${line.replace(pattern, replacement)}\n`);
     if (last) stdout.write(last.replace(pattern, replacement));
   };
-  if (files.length) {
-    for (const file of files) {
-      feed(
-        decoder.decode(fs.readFileBytesSync(file.startsWith('/') ? file : `${cwd}/${file}`)),
-        false,
-      );
-    }
-  } else if (stdin) {
-    for (let chunk = await stdin.read(); chunk !== null; chunk = await stdin.read())
-      feed(decoder.decode(chunk, { stream: true }), false);
-  }
+  for (let chunk = await stdin?.read(); chunk; chunk = await stdin?.read())
+    feed(decoder.decode(chunk, { stream: true }), false);
   feed(decoder.decode(), true);
   return 0;
+}
+
+/** Parse a whole sh file and refuse, before its first effect, what rifty cannot run. */
+export function preflightScript(source: string, path: string): Program {
+  const program = parseScript(source, path);
+  preflight(program);
+  return program;
+}
+
+/** A word's text when no part needs expansion; `undefined` otherwise. */
+function literal(word: Word): string | undefined {
+  let text = '';
+  for (const part of word.parts) {
+    if (part.kind !== 'literal') return;
+    text += part.text;
+  }
+  return text;
+}
+
+/** Refuse, before any effect, every form of a literal command rifty does not run. */
+function preflight(program: Program): void {
+  for (const { stages } of program) {
+    for (const command of stages) {
+      for (const { op, target } of command.redirects) {
+        words([target]);
+        checkRedirect(op, literal(target));
+      }
+      if (command.kind === 'if') {
+        for (const branch of command.branches) {
+          preflight(branch.condition);
+          preflight(branch.body);
+        }
+        preflight(command.otherwise);
+      } else if (command.kind === 'case') {
+        words([command.subject], true);
+        for (const arm of command.arms) {
+          words(arm.patterns, true);
+          preflight(arm.body);
+        }
+      } else if (command.kind === 'subshell') preflight(command.body);
+      else {
+        words(command.assignments, true);
+        words(command.words);
+        simple(command);
+      }
+    }
+  }
+}
+
+function words(list: readonly Word[], patternless = false): void {
+  for (const word of list) {
+    const first = word.parts[0];
+    if (first?.kind === 'literal' && !first.quoted && first.text.startsWith('~'))
+      throw new NotImplementedError('shell.script.tilde', word.raw);
+    for (const part of word.parts) {
+      if (part.kind === 'substitution') preflight(part.body);
+      else if (!patternless && part.kind === 'literal' && !part.quoted && /[*?]/u.test(part.text))
+        throw new NotImplementedError('shell.script.pathname', word.raw);
+    }
+  }
+}
+
+function simple(command: Extract<Command, { kind: 'simple' }>): void {
+  const values = command.words.map(literal);
+  let index = 0;
+  while (values[index] === 'command') {
+    if (values[index + 1] === '-v') return;
+    if (values[index + 1]?.startsWith('-'))
+      throw new NotImplementedError('shell.script.command', values.join(' '));
+    index++;
+  }
+  const name = values[index];
+  const args = values.slice(index + 1);
+  checkForms(name, args, command.words.length === 0 && command.redirects.length > 0, command);
+}
+
+/** Shared by preflight (literal words, `undefined` when dynamic) and the run (expanded words). */
+export function checkForms(
+  name: string | undefined,
+  args: readonly (string | undefined)[],
+  redirectOnly: boolean,
+  command?: Extract<Command, { kind: 'simple' }>,
+): void {
+  const refuse = (feature: string): never => {
+    throw new NotImplementedError(
+      `shell.script.${feature}`,
+      command?.words.map((word) => word.raw).join(' ') ?? `${name} ${args.join(' ')}`,
+    );
+  };
+  if (redirectOnly) return;
+  if (name === 'exec' && args.length === 0 && command?.redirects.length) refuse('exec');
+  if (name === 'exec' && args[0]?.startsWith('-')) refuse('exec');
+  if (name === 'test' || name === '[') checkTest(name, args);
+  else if (name === 'sed') checkSed(args);
+  else if (name === 'uname') checkUname(args);
+  else if (name === 'export' && (args.length === 0 || args[0]?.startsWith('-'))) refuse('export');
+  else if (name === 'cd' || (name === 'pwd' && args.length)) refuse(name);
+  else if (name !== undefined && UNRUNNABLE.has(name)) refuse('program');
 }

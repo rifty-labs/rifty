@@ -100,17 +100,18 @@ describe('Shell runs a file by its #! line', () => {
     }
   });
 
-  it('a file with no #! (or #!/bin/sh) reaches the script executor boundary', async () => {
+  it('a file with no #! (or #!/bin/sh) starts sh with $0 as typed; a host without sh refuses', async () => {
     const fileSystem = new MemoryFsSync();
     fileSystem.loadFixture({ '/p/plain': 'echo hi\n', '/p/sh': '#!/bin/sh\necho hi\n' });
     const { calls, execBin } = recording();
-    const shell = new Shell({ cwd: '/p', fileSystem, execBin });
-    for (const line of ['./plain', './sh']) {
-      expect(await shell.run(line)).toMatchObject({
-        exitCode: 1,
-        stderr: expect.stringMatching(/Not implemented: shell\.script\.execute/),
-      });
-    }
+    const sh = recording();
+    const shell = new Shell({ cwd: '/p', fileSystem, execBin, execSh: sh.execBin });
+    for (const line of ['./plain a', './sh a']) expect((await shell.run(line)).exitCode).toBe(0);
+    expect(sh.calls).toEqual(['./plain a', './sh a']);
+    expect(await new Shell({ cwd: '/p', fileSystem, execBin }).run('./sh')).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('shell.script.host'),
+    });
     expect(calls).toEqual([]);
   });
 
@@ -128,7 +129,7 @@ describe('Shell runs a file by its #! line', () => {
     for (const [line, member] of [
       ['./assign', 'shell.exec.env-interpreter'],
       ['./quoted', 'shell.exec.env-interpreter'],
-      ['./cut', 'shell.script.execute'],
+      ['./cut', 'shell.script.host'],
       // The terminal runs node options through its `node` command; this one has none.
       ['./flags', 'shell.exec.node-option'],
     ] as const) {
@@ -327,13 +328,21 @@ describe('child_process lookup (execvp)', () => {
     expect([env.exitCode, env.stderr]).toEqual([126, "env: 'cat': Permission denied\n"]);
   });
 
-  it('sh with anything but -c <line> is a named refusal', () => {
-    const commands = createShellChildCommands({ fileSystem: () => new MemoryFsSync() });
-    const lookup = commands.lookup('sh', ['script.sh'], at());
-    expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
-      /child_process\.sh\.invocation/,
-    );
-    expect(kind(commands.lookup('sh', ['-c', 'echo $0', 'name'], at()))).toBe('refusal');
+  it('sh parses its options once: a file starts sh, other forms refuse by name', () => {
+    const fs = new MemoryFsSync();
+    fs.loadFixture({ '/p/script.sh': '#!/usr/bin/env node\necho "$1"\n' });
+    const commands = createShellChildCommands({ fileSystem: () => fs });
+    // dash reads the file whatever its `#!`; `$0` as spelled, options before it consumed.
+    expect(commands.lookup('sh', ['+', 'script.sh', 'a'], at())).toEqual({
+      kind: 'sh',
+      argv: ['script.sh', 'a'],
+    });
+    for (const args of [['-c', 'echo $0', 'name'], [], ['-x', 'script.sh']]) {
+      const lookup = commands.lookup('sh', args, at());
+      expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
+        /child_process\.sh\.invocation/,
+      );
+    }
   });
 
   it('PATH hits by #! line; a directory is EACCES, the search goes on', () => {
@@ -355,7 +364,10 @@ describe('child_process lookup (execvp)', () => {
     // execvp: an interpreter this machine lacks is execve's ENOENT; the search goes on.
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b:/d:/usr/local/bin' })))).toBe('node');
     expect(kind(commands.lookup('only-dir', [], at({ PATH: '/c' })))).toBe('EACCES');
-    expect(kind(commands.lookup('script', [], at({ PATH: '/b' })))).toBe('refusal');
+    expect(commands.lookup('script', [], at({ PATH: '/b' }))).toEqual({
+      kind: 'sh',
+      argv: ['/b/script'],
+    });
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b' })))).toBe('ENOENT');
     expect(kind(commands.lookup('./missing', [], at()))).toBe('ENOENT');
     // `#!/usr/bin/env tool`: env's own PATH search, the file as the program's argument.
@@ -371,7 +383,7 @@ describe('child_process lookup (execvp)', () => {
     const fs = new MemoryFsSync();
     fs.loadFixture({ '/p/s.sh': '#!/bin/sh\necho hi\n' });
     const commands = createShellChildCommands({ fileSystem: () => fs });
-    for (const line of ['sh s.sh', '/bin/sh s.sh']) {
+    for (const line of ['sh -x s.sh', '/bin/sh -x s.sh']) {
       const lookup = commands.lookup('sh', ['-c', line], at());
       if (lookup.kind !== 'program') throw new Error('expected a program');
       let err = '';

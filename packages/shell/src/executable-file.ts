@@ -19,7 +19,7 @@ import {
   splitEnvArguments,
 } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { parseScript } from './script-syntax.ts';
+import { preflightScript } from './script-commands.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
 export type ExecutableKind =
@@ -86,19 +86,22 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   return { kind: 'bad-interpreter', interpreter };
 }
 
-function scriptRefusal(path: string, bytes: Uint8Array): NotImplementedError {
+/** `sh path args…` once the whole file passes preflight (ADR-0618). */
+function shScript(path: string, bytes: Uint8Array, args: readonly string[]): FileStart {
+  checkShFile(path, bytes);
+  return { kind: 'sh', argv: [path, ...args] };
+}
+
+/** A file sh will read: UTF-8 without NUL, whole-file preflight; a refusal names what stops it. */
+export function checkShFile(path: string, bytes: Uint8Array): void {
   let source: string;
   try {
     source = new TextDecoder('utf-8', { ignoreBOM: true, fatal: true }).decode(bytes);
   } catch {
-    return new NotImplementedError('shell.script.encoding', path);
+    throw new NotImplementedError('shell.script.encoding', path);
   }
-  if (source.includes('\0')) return new NotImplementedError('shell.script.encoding', path);
-  parseScript(source, path);
-  return new NotImplementedError(
-    'shell.script.execute',
-    `${path}: parsed shell program, no script executor`,
-  );
+  if (source.includes('\0')) throw new NotImplementedError('shell.script.encoding', path);
+  preflightScript(source, path);
 }
 
 /** `PATH` entries as absolute directories; an empty entry is the cwd (POSIX). */
@@ -141,6 +144,8 @@ export type FileStart =
   | { readonly kind: 'no-interpreter'; readonly interpreter: string }
   /** env ran; its `execvp` found no `program` (127), or only a non-file (`denied`: EACCES, 126). */
   | { readonly kind: 'env-miss'; readonly program: string; readonly denied: boolean }
+  /** `sh <argv>`: this machine's sh runs the file `argv[0]` (preflighted). */
+  | { readonly kind: 'sh'; readonly argv: readonly string[] }
   /** env's `program` is a command of rifty's sh (`cat`, `ls` …), not a program file. */
   | { readonly kind: 'shell-command'; readonly program: string };
 
@@ -187,7 +192,7 @@ export function startFile(
     case 'node':
       return { kind: 'node', options: [], argv: [path, ...args] };
     case 'sh-script':
-      throw scriptRefusal(path, bytes);
+      return shScript(path, bytes, args);
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
     case 'env': {
@@ -202,7 +207,7 @@ export function startFile(
               'shell.exec.interpreter-argument',
               `${path}: sh ${words.join(' ')}`,
             );
-          throw scriptRefusal(path, bytes);
+          return shScript(path, bytes, args);
         }
         if (externalNpx && name === 'npx') return null;
         if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
@@ -301,13 +306,21 @@ function quoteName(name: string): string {
   return `'${out}'`;
 }
 
+type FileExecutor = (
+  path: string,
+  args: string[],
+  ctx: CommandContext,
+) => Promise<ShellCommandResult>;
+
 /**
  * Run a resolved file as the kernel would: by its `#!` line; node via
- * `execBin`, or with node options (`env -S node --flag`) via the shell's `node`.
+ * `execBin`, or with node options (`env -S node --flag`) via the shell's `node`;
+ * a sh file via `execSh` (`$0`: the typed name with a `/`, else the found path).
  */
 export async function runFile(
   fs: FsSync,
-  execBin: (path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>,
+  execBin: FileExecutor,
+  execSh: FileExecutor | undefined,
   node: ShellCommand | undefined,
   cmd: string,
   path: string,
@@ -328,6 +341,10 @@ export async function runFile(
         );
       }
       return node([...started.options, ...started.argv], ctx);
+    case 'sh':
+      if (execSh === undefined)
+        throw new NotImplementedError('shell.script.host', `${path}: this host runs no sh process`);
+      return execSh(cmd.includes('/') ? cmd : path, started.argv.slice(1), ctx);
     case 'env-miss':
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;

@@ -51,6 +51,8 @@ export interface ShellOptions {
   fileSystem?: FsSync;
   /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
   execBin?: BinExecutor;
+  /** Starts this machine's `sh` on a file (`$0`, args) as a process (ADR-0618). */
+  execSh?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
   /** Synchronous namespace policy; never acquires the mutation FIFO. */
@@ -203,6 +205,7 @@ export class Shell {
   private readonly backgroundJobs: BackgroundJob[] = [];
   private backgroundSeq = 0;
   private readonly execBin?: BinExecutor;
+  private readonly execSh?: BinExecutor;
   private readonly fileSystem?: FsSync;
   private readonly mutationGuard?: VfsMutationGuard;
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
@@ -214,6 +217,7 @@ export class Shell {
     this._cwd = normalizePath(options.cwd ?? '/');
     this.env = { ...(options.env ?? {}) };
     this.execBin = options.execBin;
+    this.execSh = options.execSh;
     // A namespace follows links (ADR-0596); an injected raw store would answer `ELINK`.
     this.fileSystem = options.fileSystem && linkView(options.fileSystem);
     this.mutationGuard = options.mutationGuard;
@@ -244,6 +248,7 @@ export class Shell {
         shell: (name) => this.commands.get(name),
         fileSystem: () => this.activeFileSystem(),
         execBin: this.execBin,
+        execSh: this.execSh,
         assertCommand: this.assertCommand,
       }),
     );
@@ -562,6 +567,7 @@ export class Shell {
       cwd: this._cwd,
       env: this.env,
       execBin: this.execBin,
+      execSh: this.execSh,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
       assertPortablePaths: this.assertPortablePaths,
@@ -840,6 +846,7 @@ export class Shell {
             runFile(
               this.activeFileSystem(),
               this.execBin!,
+              this.execSh,
               this.commands.get('node'),
               cmd,
               resolution.path,
