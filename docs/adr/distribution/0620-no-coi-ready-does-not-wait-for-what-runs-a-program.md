@@ -42,6 +42,11 @@ Hazards found on the way:
   start as the handshake's. Not landed by then (with the selected QuickJS engine) →
   `SandboxProgramLoadError` for every program. No new knob; on main a stall failed the opening at
   the same moment.
+- A program op asks for its own chunk (installer, project command) as it starts, beside the
+  runner, and awaits it after the runner: on fast-4g a chain after the runner cost the first
+  program ~0.4 s. Its failure stays second to the runner's.
+- Not at the Worker entry: there the runner shares the link with the owner's start set and fast-4g
+  opening lost its gain (0.99 of main against 0.85; first child 1.00 against 0.98).
 - One promise (`program`) gates every handler that needs it: run-bin, start-bin, command, eval,
   stdin, registry config. Handlers chain on it in arrival order; no new queue. An fs request
   behind a waiting eval waits on the same promise.

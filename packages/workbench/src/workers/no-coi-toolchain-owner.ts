@@ -114,6 +114,12 @@ program.catch((error: unknown) => {
   programFailure = error;
 });
 
+/** A chunk a program op needs, asked for now: its fetch runs beside the runner's, not after it. */
+function early<T>(chunk: Promise<T>): Promise<T> {
+  chunk.catch(() => {}); // Awaited after the runner: the runner's failure is the one to report.
+  return chunk;
+}
+
 /** The first program that needs it installs it, if the host has not said opening is done. */
 function ownerProgram(): Promise<OwnerProgram> {
   opened();
@@ -283,8 +289,9 @@ async function applySnapshot(
 async function runInstalledBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
 ): Promise<ToolchainResultValue> {
+  const install = early(import('./no-coi-toolchain-install.ts'));
   const ready = await ownerProgram();
-  const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+  const { prepareSavedToolchain } = await install;
   await prepareSavedToolchain(input.cwd);
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
   const exitCode = await ready.runBin(
@@ -323,8 +330,9 @@ async function startInstalledBin(
     throw error;
   }
   try {
+    const install = early(import('./no-coi-toolchain-install.ts'));
     const ready = await ownerProgram();
-    const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+    const { prepareSavedToolchain } = await install;
     await prepareSavedToolchain(input.cwd);
     const started = await ready.startBin(
       input,
@@ -442,6 +450,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     let command: ToolchainCommandResult;
     let unsettled = false;
     try {
+      const commandChunk = early(import('./no-coi-project-command.ts'));
       await ownerProgram();
       if (imageUrl !== undefined && !projectContext.imageMounted) {
         const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
@@ -449,7 +458,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         const image = await fetchNpmImage(imageUrl, controller.signal);
         projectContext.mount(npmMount(installContext.fs, image));
       }
-      const { runNoCoiProjectCommand } = await import('./no-coi-project-command.ts');
+      const { runNoCoiProjectCommand } = await commandChunk;
       command = await runNoCoiProjectCommand(input, controller.signal, {
         fs: projectFs(),
         externalNpm: imageUrl !== undefined,
