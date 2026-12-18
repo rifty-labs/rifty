@@ -2,12 +2,17 @@ import { readFileSync } from 'node:fs';
 import { SyncRpcDispatcher } from '@riftydev/kernel';
 import { computeIntegrity } from '@riftydev/npm-client';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
+import { checkedRuntimeFsFlush, handleWorkerFsRequest } from '@riftydev/runtime-js/internal';
 import { matchesBrowserTwin } from '@riftydev/shadow-registry/runtime';
 import { type FsSync, OpfsFsSync, dirname } from '@riftydev/vfs';
 import { MemoryFsSync, installOpfsFs, linkView, resetSyncMirror } from '@riftydev/vfs/internal';
 import { expect, it, vi } from 'vitest';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import { createGuestLayout } from './guest-layout.ts';
+import { captureTwinHost } from './no-coi-install-context.ts';
+import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
+import { createTwinPreparation } from './no-coi-twin-preparation.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import { ProjectTerminalFsSync } from './project-terminal-namespace.ts';
 import { installProjectTwins } from './workbench-owner-child-vfs.ts';
@@ -445,12 +450,12 @@ it.each(
     });
     let close = open();
     full = true;
-    await expect(load()).rejects.toThrow(/twin cache .*persistence failed/);
+    await expect(load()).rejects.toThrow(/^twin cache persistence failed$/);
     if (mode === 'reopen') {
       await close();
       close = open();
     }
-    await expect(load()).rejects.toThrow(/twin cache .*persistence failed/);
+    await expect(load()).rejects.toThrow(/^twin cache persistence failed$/);
     expect(hits).toEqual([]);
     await fs.syncFile(`${tree}/data.db`);
     expect(fs.isPersistenceClean(`${tree}/node_modules`)).toBe(true);
@@ -459,9 +464,15 @@ it.each(
     full = false;
     const guest = new ProjectTerminalFsSync(fs, createGuestLayout('/home/project', tree));
     guest.writeFileSync('/tmp/guest-data', new Uint8Array([42]));
-    await fs.flush();
+    const report = await fs.flush();
+    const failedDir = report.failures[0]?.path;
+    expect(report.total).toBe(1);
+    expect(report.anyFailure?.((path) => path !== failedDir)).toBe(false);
+    await guest.syncFile('/tmp/guest-data');
+    expect(fs.isPersistenceClean(`${root}/guest/tmp`)).toBe(true);
     batches.length = 0;
     const path = await load();
+    expect(dirname(path)).toBe(failedDir);
     await guest.syncFile('/tmp/guest-data');
     expect(guest.readFileBytesSync('/tmp/guest-data')).toEqual(new Uint8Array([42]));
     expect((await fs.flush()).total).toBe(0);
@@ -597,3 +608,121 @@ it.each(
     }
   },
 );
+
+it.each(['stall', 'metadata', 'tarball'] as const)(
+  'bounds twin %s waits by progress and npm fetch-timeout per request',
+  async (phase) => {
+    vi.useFakeTimers();
+    let begin!: () => void;
+    const started = new Promise<void>((resolve) => {
+      begin = resolve;
+    });
+    const { fs, fetcher } = registry();
+    const session = createTwinDelivery({
+      fs,
+      cachePrefix: `${root}/.twin+`,
+      flush: async () => true,
+      registryKey: base,
+      registry: twinRegistry(origin, base, async (url, init) => {
+        if (phase === 'tarball' && !url.endsWith('.tgz')) {
+          const body = await fetcher(url, init);
+          begin();
+          await new Promise((resolve) => setTimeout(resolve, 20_000));
+          return body;
+        }
+        begin();
+        let tick: ReturnType<typeof setInterval>;
+        return new Response(
+          new ReadableStream({
+            start(controller) {
+              controller.enqueue(new Uint8Array([1]));
+              if (phase !== 'stall')
+                tick = setInterval(() => controller.enqueue(new Uint8Array([1])), 20_000);
+            },
+            cancel() {
+              clearInterval(tick);
+            },
+          }),
+        );
+      }),
+    });
+    try {
+      let settled = false;
+      const attempt = session.ensure(request).catch((error: unknown) => {
+        settled = true;
+        return String(error);
+      });
+      await started;
+      const end = phase === 'stall' ? 30_000 : phase === 'metadata' ? 300_000 : 320_000;
+      await vi.advanceTimersByTimeAsync(end - 1);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(settled).toBe(true);
+      expect(await attempt).toContain(
+        phase === 'stall' ? 'no body progress for 30000ms' : 'twin download timed out',
+      );
+    } finally {
+      await session.close();
+      vi.useRealTimers();
+    }
+  },
+);
+
+it('keeps private SDK quota failures out of guest receipts and sees guest failures beyond the sample', async () => {
+  let full = true;
+  const raw = perFileOpfs(() => full);
+  const { fs } = createNoCoiProjectFs(raw);
+  const flush = fs.flush;
+  try {
+    for (let i = 0; i < 21; i++) raw.mkdirSync(TWIN_CACHE_PREFIX + i, {});
+    expect((await raw.flush()).total).toBe(21);
+    full = false;
+    const command = await runNoCoiProjectCommand(
+      { project: { root: '/' }, cwd: '/', command: 'echo hello', env: {} },
+      new AbortController().signal,
+      { fs, flush: () => checkedRuntimeFsFlush(flush), effects: () => 'no', onOutput: () => {} },
+    );
+    expect.soft(command).toMatchObject({ status: 'exited', exitCode: 0 });
+    const mkdir = (path: string) =>
+      handleWorkerFsRequest({ op: 'mkdir', id: 1, path }, { fs, flush, invalidate: () => {} });
+    expect.soft((await mkdir('/good')).ok).toBe(true);
+    full = true;
+    expect((await mkdir('/bad')).ok).toBe(false);
+    expect((await raw.flush()).total).toBe(22);
+  } finally {
+    raw.closeAll();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('uses the owner clock and fetch through archive extraction after guest globals change', async () => {
+  const { fs, fetcher, hits } = registry();
+  fs.loadFixture({
+    '/app/node_modules/.package-lock.json': JSON.stringify({
+      packages: { 'node_modules/rollup': { version } },
+    }),
+  });
+  vi.stubGlobal('fetch', fetcher);
+  const host = captureTwinHost();
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => JSON.stringify({ origin, base }),
+    host,
+  );
+  const guest = () => {
+    throw Error('owner called guest global');
+  };
+  try {
+    vi.stubGlobal('setTimeout', guest);
+    vi.stubGlobal('fetch', guest);
+    const ready = await prepare('/app');
+    expect(ready.results[0]?.error).toBeUndefined();
+    expect(ready.results[0]?.root).toContain(TWIN_CACHE_PREFIX);
+    expect(hits).toHaveLength(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

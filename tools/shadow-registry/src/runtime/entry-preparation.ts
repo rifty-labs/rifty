@@ -68,13 +68,3 @@ export async function preparePackageEntryRuntime(
   }
   await integration.complete();
 }
-
-// Only the trigger paths ship in Node Workers. The owner supplies rules on first use.
-// A type-only manifest may defer the name check to the parent package scope.
-export function matchesBrowserTwin(path: string, name: string | undefined) {
-  return (
-    ((name === undefined || name === 'rollup') && path.endsWith('/dist/native.js')) ||
-    ((name === undefined || name === 'lightningcss') &&
-      (path.endsWith('/node/index.js') || path.endsWith('/node/index.mjs')))
-  );
-}

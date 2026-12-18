@@ -42,7 +42,8 @@
     "./builtins/path": "./src/builtins/path.ts",
     "./builtins/perf_hooks": "./src/builtins/perf_hooks.ts",
     "./builtins/fs": "./src/builtins/fs.ts",
-    "./zlib-engine": "./src/zlib-engine/index.ts"
+    "./zlib-engine": "./src/zlib-engine/index.ts",
+    "./internal/twin-substitution": "./src/module-loader/twin-substitution.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -138,6 +139,10 @@
       "./builtins/fs": {
         "types": "./dist/builtins/fs.d.ts",
         "import": "./dist/builtins/fs.js"
+      },
+      "./internal/twin-substitution": {
+        "types": "./dist/internal/twin-substitution.d.ts",
+        "import": "./dist/internal/twin-substitution.js"
       }
     }
   },

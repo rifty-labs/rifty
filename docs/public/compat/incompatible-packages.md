@@ -57,7 +57,22 @@ A public project root under `/.rifty` conflicts with this mount.
 Durable verified hits work offline. A cold miss names the package and
 version. Chromium coverage in `tests/browser-unit/npm-twins.spec.ts`
 includes Rollup 4.63.1/4.63.2 and Lightning CSS 1.32.0/1.33.0.
-The SDK and esbuild lifecycle remain outside this delivery path.
+
+⚠️ In the no-COI SDK set `toolchain.registryOrigin` and `toolchain.registryUrl`.
+The SDK finds versions in `node_modules/.package-lock.json` in the entry
+directory, working directory and their ancestors. Children request only the
+binding they load. In-place commands, linked bins and resident servers prepare
+all matching hints before startup. Even `node -e 1` can wait 30 seconds for a
+cold binding if the registry stalls. Unrelated launches reuse a failure until
+the lock or registry changes. Loading the binding reports the error and lets
+the next launch retry. See `backlog/distribution/nocoi-twin-delivery-and-w3`.
+The SDK reserves the `/.rifty-twins+` prefix
+for its read-only cache. Verified hits work offline with the same registry
+configuration. An ephemeral restart can lose a cache populated by a bin
+(`backlog/distribution/no-coi-bin-memory-restart`). A package outside those locks fails by name and version.
+Run `npm install` or start the program from the project directory.
+See `tests/no-coi/npm-twins.spec.ts`. Neither path runs esbuild's lifecycle
+through a twin.
 
 For standalone loaders the caller opts into `@riftydev/shadow-registry/twins` and supplies
 `ensureTwin(name, version)` with preinstalled VFS roots. Separate loaders,

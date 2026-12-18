@@ -106,7 +106,7 @@ export function twinEntrySource(
       source !== (esm ? LIGHTNINGCSS_ALIAS_ESM : LIGHTNINGCSS_ALIAS_CJS)
     )
       return source;
-  } else if (!hook?.owns(scope)) return source;
+  } else if (!hook?.owns?.(scope)) return source;
   if (esm) {
     return `import css from './${base}.cjs';
 export const { Features, browserslistToTargets, bundle, bundleAsync, composeVisitors, transform, transformStyleAttribute } = css;

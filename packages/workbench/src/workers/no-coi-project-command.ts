@@ -37,6 +37,8 @@ import { resolveNodeEntry } from './node-entry-resolve.ts';
 
 interface CommandHooks {
   readonly externalNpm?: boolean;
+  cancelTwins?(): Promise<void>;
+  prepareTwins?(cwd: string, entry?: string): Promise<RunNodeEntryOptions['twinSubstitution']>;
   readonly retirement?: { afterFlush: boolean };
   readonly fs: FsSync;
   onOutput(chunk: string, stream: 'stdout' | 'stderr'): void;
@@ -190,11 +192,13 @@ export async function runNoCoiProjectCommand(
       // A rejected drain leaves the realm owned until the host physically terminates it.
       if (!requiresTermination) {
         invocation.end();
+        // Close guest output in the exit turn, before joining any child delivery.
         restoreConsole();
         setDefaultProcessOutputSink(previousSink);
         resetNodeProcessExit(riftyProcess);
         riftyProcess.exitCode = previous.exitCode;
         setProcessCwd(previous.cwd);
+        await hooks.cancelTwins?.();
       }
     }
   };
@@ -215,8 +219,15 @@ export async function runNoCoiProjectCommand(
         'no-coi.nodeAfterRetiredRealm',
         `an earlier node process in this command left ${lostSlot}, so its value cannot be put back; run this node as its own command`,
       );
+    if (ctx.signal?.aborted) return 130;
+    const twinSubstitution = await hooks.prepareTwins?.(
+      ctx.cwd,
+      entry.kind === 'eval' ? undefined : entry.entryPath,
+    );
+    if (ctx.signal?.aborted) return 130;
+    const launch = twinSubstitution ? { ...entry, twinSubstitution } : entry;
     const restoreGlobals = captureNodeProcessGlobals(entry.kind === 'eval', riftyProcess);
-    const settled = await runInPlace(entry, argv, execArgv, ctx).then(
+    const settled = await runInPlace(launch, argv, execArgv, ctx).then(
       (exitCode) => ({ ok: true as const, exitCode }),
       (error: unknown) => ({ ok: false as const, error }),
     );
@@ -352,6 +363,11 @@ export async function runNoCoiProjectCommand(
 
   const shell = makeShell(input.cwd, { ...input.env });
   let exitCode: number | null = null;
+  let stopping: Promise<void> | undefined;
+  const cancel = () => {
+    stopping = hooks.cancelTwins?.();
+  };
+  signal.addEventListener('abort', cancel, { once: true });
   try {
     const result = await shell.run(input.command, {
       signal,
@@ -367,6 +383,8 @@ export async function runNoCoiProjectCommand(
     failed = true;
     failure ??= error;
   } finally {
+    signal.removeEventListener('abort', cancel);
+    await stopping;
     await shell.dispose();
   }
   if (requiresTermination) {
