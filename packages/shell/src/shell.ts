@@ -578,9 +578,16 @@ export class Shell {
   private async runShLine(line: string, ctx: CommandContext): Promise<ProcessExit> {
     const shell = this.cloneForBackground(ctx.cwd, { ...ctx.env });
     try {
+      // The line runs on this command's terminal: its cancel, TTY and size.
       const result = await shell.run(line, {
-        ...(ctx.stdin === undefined ? {} : { stdin: ctx.stdin }),
         onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
+        signal: ctx.signal,
+        isTTY: ctx.isTTY,
+        cols: ctx.cols,
+        rows: ctx.rows,
+        stdin: ctx.stdin,
+        terminal: ctx.terminal,
+        awaitAbortSettlement: true,
       });
       return result.exit;
     } finally {

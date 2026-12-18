@@ -1,10 +1,10 @@
 /**
  * Run a sh file as Linux `/bin/sh` (dash) does (ADR-0618). The whole file is
  * parsed and preflighted before its first effect; words expand when their
- * command is selected. `exec` in the script's own shell ends the walk with a
- * handoff the caller performs (the same process becomes the program); in a
- * subshell, pipeline stage or substitution — another process under dash — the
- * program runs as a child and that subshell ends with its status.
+ * command is selected, and the command's check (script-commands.ts) judges
+ * the expanded words before its effect. The script starts no child: `exec` in
+ * its own shell ends the walk with a handoff the caller performs (the same
+ * process, its stdin untouched, becomes the program).
  */
 import { NotImplementedError } from '@riftydev/io';
 import {
@@ -16,47 +16,45 @@ import {
   syncMirror,
 } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
-import { builtinCommands } from './builtins.ts';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { DEFAULT_PATH, isProgramDir, pathDirectories, pathKind } from './executable-file.ts';
-import { programDirName } from './program-dirs.ts';
+import {
+  DEFAULT_PATH,
+  classifyExecutable,
+  isProgramDir,
+  pathDirectories,
+  pathKind,
+} from './executable-file.ts';
 import {
   ASSIGNMENT,
+  COMMANDS,
+  DASH_BUILTINS,
   GLOB,
-  SIGNAL_NUMBERS,
-  checkForms,
+  type Use,
+  checkCommand,
+  checkExecTarget,
   checkRedirect,
   dashEcho,
+  dirname,
   preflightScript,
   runSed,
   runTest,
 } from './script-commands.ts';
 import type { Command, Program, Word } from './script-syntax.ts';
-import type { ProcessExit, ShellCommand, StdinReader, Writer } from './types.ts';
+import type { StdinReader, Writer } from './types.ts';
 
-export interface ScriptStdio {
+export interface ScriptIo {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
-  readonly stdin?: StdinReader;
   readonly stdout: Writer;
   readonly stderr: Writer;
-}
-
-export interface ScriptIo extends ScriptStdio {
   readonly fileSystem?: FsSync;
-  /** Programs the runtime provides by name in a program dir (`node`, `ps`, `kill`). */
+  /** Programs the runtime provides by name in a program dir (`node`): what `exec` can become. */
   readonly programs: readonly string[];
-  /** Start `file` (a path as found, or a program dir path) as a child of the script's process. */
-  spawn(
-    file: string,
-    argv: readonly string[],
-    stdio: ScriptStdio,
-  ): Promise<ProcessExit | { code: null; signal: string }>;
 }
 
 export type ScriptEnd =
   | { readonly kind: 'exit'; readonly code: number }
-  /** `exec file argv…` in the script's shell: the caller replaces the process (execvp on `env.PATH`). */
+  /** `exec file argv…` in the script's shell: the caller replaces the process with `file` (as found on `PATH`). */
   | {
       readonly kind: 'exec';
       readonly file: string;
@@ -65,19 +63,15 @@ export type ScriptEnd =
       readonly env: Readonly<Record<string, string>>;
     };
 
+/** dash's special builtins: their assignments stay in the shell. */
 const SPECIAL = new Set([':', 'exec', 'exit', 'export']);
-const REGULAR = new Set(['echo', 'printf', 'true', 'false', 'cd', 'pwd', 'test', '[', 'command']);
-/** Programs only a script runs (dash finds them in `/bin`); the terminal keeps its own set. */
-const SCRIPT_PROGRAMS = new Set(['sed', 'uname']);
 const NAME = /^[a-zA-Z_]\w*$/u;
-/** `/usr/bin/sed` → `sed`; any other name as is. */
-const programName = (name: string): string =>
-  name.includes('/') ? (programDirName(name) ?? name) : name;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 const NULL: Writer = { write() {} };
+const EMPTY: StdinReader = { read: async () => null };
 
-/** `exit`, a fatal special-builtin error, or a subshell's `exec`: the (sub)shell ends. */
+/** `exit`, or a fatal special-builtin error: the (sub)shell ends. */
 class Exit {
   constructor(readonly code: number) {}
 }
@@ -92,6 +86,7 @@ interface State {
   status: number;
   readonly params: readonly string[];
 }
+/** A command's descriptors; no `stdin`: the process's own, which the script never reads. */
 interface Fds {
   readonly stdin?: StdinReader;
   readonly stdout: Writer;
@@ -128,7 +123,7 @@ export async function runScriptFile(
     status: 0,
     params: args,
   };
-  const fds = { stdin: io.stdin, stdout: io.stdout, stderr: io.stderr };
+  const fds: Fds = { stdout: io.stdout, stderr: io.stderr };
   const runner = new Runner(io, fs, path, source, fds);
   try {
     await runner.list(program, state, fds, true);
@@ -151,12 +146,12 @@ function safeRealpath(fs: FsSync, path: string): string | undefined {
 
 type Found =
   | { readonly kind: 'builtin' }
+  /** A file, the runtime's program (`machine`), or a `/bin` program rifty runs in this process (`command`). */
   | { readonly kind: 'file' | 'machine' | 'command'; readonly path: string }
   /** Nothing to run (127), or only a non-file (`./dir`: 126; on `PATH`: reported, 127). */
   | { readonly kind: 'missing'; readonly denied: boolean; readonly status: number };
 
 class Runner {
-  #commands?: Record<string, ShellCommand>;
   constructor(
     private readonly io: ScriptIo,
     private readonly fs: FsSync,
@@ -213,6 +208,7 @@ class Runner {
 
   private async command(command: Command, state: State, fds: Fds, main: boolean): Promise<void> {
     if (command.kind === 'simple') return this.simple(command, state, fds, main);
+    // A compound's redirects apply to all of it, its words too.
     const own = await this.redirect(command.redirects, state, fds);
     if (command.kind === 'subshell') {
       state.status = await this.subshell((s) => this.list(command.body, s, own, false), state);
@@ -224,10 +220,10 @@ class Runner {
       if (command.otherwise.length === 0) state.status = 0;
       else await this.list(command.otherwise, state, own, main);
     } else {
-      const subject = (await this.expand(command.subject, state, fds, false)).join('');
+      const subject = (await this.expand(command.subject, state, own, false)).join('');
       for (const arm of command.arms) {
         for (const pattern of arm.patterns) {
-          if (new RegExp(await this.pattern(pattern, state, fds), 'su').test(subject)) {
+          if (new RegExp(await this.pattern(pattern, state, own), 'su').test(subject)) {
             if (arm.body.length === 0) state.status = 0;
             return this.list(arm.body, state, own, main);
           }
@@ -273,16 +269,21 @@ class Runner {
       state.status = track.status;
       return;
     }
-    let [name, ...args] = fields as [string, ...string[]];
-    while (name === 'command' && args.length && args[0] !== '-v')
-      [name, ...args] = args as [string];
-    checkForms(name, args, false, command);
+    const [name, ...args] = fields as [string, ...string[]];
+    const own = command.redirects.length > 0;
+    const use: Use = {
+      top: main,
+      piped: fds.stdin !== undefined || command.redirects.some((r) => r.op === '<'),
+      redirected: own || fds !== this.root,
+      own,
+    };
+    checkCommand(name, args, false, use, true);
     if (SPECIAL.has(name)) for (const [key, value] of assignments) state.vars.set(key, value);
-    const own = await this.redirect(command.redirects, state, fds);
+    const redirected = await this.redirect(command.redirects, state, fds);
     // The command's environment and search path carry its assignments, a special builtin's too.
     const env = this.env(state, assignments);
     const search = scope.vars.get('PATH');
-    state.status = await this.run(name, args, state, own, env, at, main, search);
+    state.status = await this.run(name, args, state, redirected, env, at, search);
   }
 
   private env(state: State, extra: readonly [string, string][]): Record<string, string> {
@@ -295,6 +296,7 @@ class Runner {
     return env;
   }
 
+  /** A checked command: a builtin, or a `/bin` program found on `PATH` and run here. */
   private async run(
     name: string,
     args: readonly string[],
@@ -302,13 +304,8 @@ class Runner {
     fds: Fds,
     env: Record<string, string>,
     at: number,
-    main: boolean,
     search: string | undefined,
   ): Promise<number> {
-    const fatal = (message: string): never => {
-      this.report(fds, at, message);
-      throw new Exit(2);
-    };
     switch (name) {
       case ':':
       case 'true':
@@ -318,49 +315,39 @@ class Runner {
       case 'echo':
         fds.stdout.write(dashEcho(args));
         return 0;
-      case 'printf':
-        return this.program('printf', args, state, fds, env);
-      case 'pwd':
-        fds.stdout.write(`${state.cwd}\n`);
-        return 0;
       case 'test':
       case '[':
         return runTest(name, args, this.fs, state.cwd, (m) => this.report(fds, at, m));
-      case 'exit': {
-        const code = args[0] ?? String(state.status);
-        if (!/^\d+$/u.test(code)) fatal(`exit: Illegal number: ${code}`);
-        throw new Exit(Number(code) & 255);
-      }
+      case 'exit':
+        throw new Exit(Number(args[0] ?? state.status) & 255);
       case 'export':
         for (const arg of args) {
           const equals = arg.indexOf('=');
           const key = equals < 0 ? arg : arg.slice(0, equals);
-          if (!NAME.test(key)) fatal(`export: ${arg}: bad variable name`);
           if (equals >= 0) state.vars.set(key, arg.slice(equals + 1));
           state.exported.add(key);
         }
         return 0;
-      case 'command':
-        return this.commandV(args.slice(1), state, fds);
+      case 'command': {
+        const found = this.lookup(args[1]!, state, search);
+        if (found.kind === 'missing') return 127;
+        fds.stdout.write(`${found.kind === 'builtin' ? args[1] : found.path}\n`);
+        return 0;
+      }
       case 'exec': {
         if (args.length === 0) return 0;
         const [file, ...argv] = args as [string, ...string[]];
-        if (!main) throw new Exit(await this.run(file, argv, state, fds, env, at, false, search));
-        if (fds !== this.root)
-          throw new NotImplementedError(
-            'shell.script.exec',
-            `exec ${args.join(' ')}: the program would not take the redirected descriptors`,
-          );
-        const target = this.lookup(file, state, search);
+        // execvp: a program on `PATH`, never a builtin; a file whose interpreter is missing is not found.
+        const target = this.lookup(file, state, search, true);
         if (target.kind === 'missing') {
-          this.report(
-            fds,
-            at,
-            `exec: ${file}: ${target.denied ? 'Permission denied' : 'not found'}`,
-          );
+          const reason = target.denied ? 'Permission denied' : 'not found';
+          this.report(fds, at, `exec: ${file}: ${reason}`);
           throw new Exit(target.status);
         }
-        throw new Exec({ kind: 'exec', file, argv, cwd: state.cwd, env });
+        if (target.kind !== 'builtin') checkExecTarget(target.path);
+        // A file as execvp found it (a sh file's `$0`); the runtime's program by the name given (its argv[0]).
+        const found = target.kind === 'file' ? target.path : file;
+        throw new Exec({ kind: 'exec', file: found, argv, cwd: state.cwd, env });
       }
     }
     const found = this.lookup(name, state, search);
@@ -368,79 +355,45 @@ class Runner {
       this.report(fds, at, `${name}: ${found.denied ? 'Permission denied' : 'not found'}`);
       return found.status;
     }
-    if (found.kind === 'builtin' || found.kind === 'command')
-      return this.program(programName(name), args, state, fds, env);
-    return status(
-      await this.io.spawn(found.path, args, {
-        cwd: state.cwd,
-        env,
-        stdout: fds.stdout,
-        stderr: fds.stderr,
-        ...(fds.stdin === undefined ? {} : { stdin: fds.stdin }),
-      }),
-    );
+    if (found.kind !== 'command')
+      throw new NotImplementedError(
+        'shell.script.external-command',
+        `${name}: ${found.kind === 'file' ? found.path : name} would run as a child of the script`,
+      );
+    if (name === 'sed') return runSed(args, fds.stdin ?? EMPTY, fds.stdout);
+    fds.stdout.write(name === 'uname' ? 'Linux\n' : `${dirname(args[0]!)}\n`);
+    return 0;
   }
 
-  /** A program dir's program this machine runs in the script's own realm (`cat`, `sed` …). */
-  private async program(
-    name: string,
-    args: readonly string[],
-    state: State,
-    fds: Fds,
-    env: Record<string, string>,
-  ): Promise<number> {
-    checkForms(name, args, false);
-    if (name === 'sed') return runSed(args, fds.stdin, fds.stdout);
-    if (name === 'uname') {
-      fds.stdout.write('Linux\n');
-      return 0;
-    }
-    // `cd`, `which`, `jobs`, `help` are excluded by name; nothing here calls their hooks.
-    this.#commands ??= builtinCommands(
-      () => {},
-      () => ({ kind: 'miss', reason: 'bare' }),
-      () => [],
-      () => [],
-    );
-    const command = this.#commands[name];
-    if (command === undefined) throw new NotImplementedError('shell.script.program', name);
-    const result = await command([...args], {
-      cwd: state.cwd,
-      env,
-      fileSystem: this.fs,
-      stdout: fds.stdout,
-      stderr: fds.stderr,
-      ...(fds.stdin === undefined ? {} : { stdin: fds.stdin }),
-    });
-    return typeof result === 'number' ? result : status(result);
-  }
-
-  /** dash's search: builtins, then `PATH` in order (a file, or this machine's program in a program dir). */
-  private lookup(name: string, state: State, search = state.vars.get('PATH')): Found {
-    if (SPECIAL.has(name) || REGULAR.has(name)) return { kind: 'builtin' };
+  /** dash's search: builtins (not for `exec`), then `PATH` in order (a file, or a program in a program dir). */
+  private lookup(name: string, state: State, search = state.vars.get('PATH'), execvp = false): Found {
+    if (!execvp && DASH_BUILTINS.has(name)) return { kind: 'builtin' };
     const own = (dir: string, base: string): Found | undefined => {
       const path = `${dir === '/' ? '' : dir}/${base}`;
       if (this.io.programs.includes(base) || base === 'sh') return { kind: 'machine', path };
-      if (SCRIPT_PROGRAMS.has(base) || SHELL_RUN_PROGRAM_NAMES.has(base))
+      if (Object.hasOwn(COMMANDS, base) || SHELL_RUN_PROGRAM_NAMES.has(base))
         return { kind: 'command', path };
     };
+    const runnable = (path: string): boolean =>
+      !execvp || classifyExecutable(this.fs.readFileBytesSync(path)).kind !== 'bad-interpreter';
     if (name.includes('/')) {
       const path = normalizePath(isAbsolute(name) ? name : joinPath(state.cwd, name));
       const kind = pathKind(this.fs, path);
-      if (kind === 'file') return { kind: 'file', path: name };
+      if (kind === 'file' && runnable(path)) return { kind: 'file', path: name };
       if (kind === 'other') return { kind: 'missing', denied: true, status: 126 };
       const slash = path.lastIndexOf('/');
       const dir = path.slice(0, slash) || '/';
       const base = path.slice(slash + 1);
-      const program = isProgramDir(dir, base) ? own(dir, base) : undefined;
+      const program = kind === 'absent' && isProgramDir(dir, base) ? own(dir, base) : undefined;
       return program ?? { kind: 'missing', denied: false, status: 127 };
     }
     let denied = false;
     for (const dir of pathDirectories(search ?? DEFAULT_PATH, state.cwd)) {
       const path = joinPath(dir, name);
       const kind = pathKind(this.fs, path);
-      if (kind === 'file') return { kind: 'file', path };
-      if (kind === 'other') denied = true;
+      if (kind === 'file') {
+        if (runnable(path)) return { kind: 'file', path };
+      } else if (kind === 'other') denied = true;
       else if (isProgramDir(dir, name)) {
         const found = own(dir, name);
         if (found) return found;
@@ -449,17 +402,7 @@ class Runner {
     return { kind: 'missing', denied, status: 127 };
   }
 
-  /** dash's `command -v`: the first name only; not found is 127. */
-  private commandV(names: readonly string[], state: State, fds: Fds): number {
-    const name = names[0];
-    if (name === undefined) return 0;
-    const found = this.lookup(name, state);
-    if (found.kind === 'missing') return 127;
-    fds.stdout.write(`${found.kind === 'builtin' ? name : found.path}\n`);
-    return 0;
-  }
-
-  /** Apply redirects in order: `/dev/null` and `>&1`/`>&2` (checkRedirect refuses the rest). */
+  /** Apply checked redirects in order: `/dev/null`, `>&1`, `>&2`. */
   private async redirect(
     redirects: Extract<Command, { kind: 'simple' }>['redirects'],
     state: State,
@@ -468,8 +411,8 @@ class Runner {
     let own: Fds = fds;
     for (const { op, fd, target } of redirects) {
       const word = (await this.expand(target, state, fds, false)).join('');
-      checkRedirect(op, word);
-      if (op === '<') own = { ...own, stdin: { read: async () => null } };
+      checkRedirect(op, fd, word);
+      if (op === '<') own = { ...own, stdin: EMPTY };
       else if (op !== '>&') own = fd === 2 ? { ...own, stderr: NULL } : { ...own, stdout: NULL };
       else {
         const writer = word === '1' ? own.stdout : own.stderr;
@@ -574,7 +517,7 @@ class Runner {
     return (text + decoder.decode()).replace(/\n+$/u, '');
   }
 
-  /** A case pattern as a RegExp source: quoted text literal, unquoted `*` `?` `[…]` match. */
+  /** A case pattern as a RegExp source: quoted text literal, unquoted `*` `?` match. */
   private async pattern(word: Word, state: State, fds: Fds): Promise<string> {
     let source = '';
     for (const part of word.parts) {
@@ -603,11 +546,6 @@ function globSource(text: string): string {
     else out += escapeRegExp(c);
   }
   return out;
-}
-
-function status(exit: ProcessExit | { code: null; signal: string }): number {
-  if (exit.code !== null) return exit.code;
-  return 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0);
 }
 
 /** One pipeline link: chunks in order, end when the writer's stage ends. */

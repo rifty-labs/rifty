@@ -144,6 +144,30 @@ describe('Shell runs a file by its #! line', () => {
     expect(calls).toEqual([]);
   });
 
+  it("the terminal sh -c line ends on the terminal's cancel and runs on its terminal", async () => {
+    const sh = recording();
+    const shell = new Shell({ cwd: '/', fileSystem: new MemoryFsSync(), execSh: sh.execBin });
+    const seen: unknown[] = [];
+    shell.registerCommand('owned', (_args, ctx) => {
+      seen.push([ctx.isTTY, ctx.cols, ctx.rows]);
+      return new Promise<number>((resolve) =>
+        ctx.signal?.addEventListener('abort', () => resolve(0), { once: true }),
+      );
+    });
+    const abort = new AbortController();
+    const run = shell.run("sh -c 'owned; echo late'", {
+      signal: abort.signal,
+      awaitAbortSettlement: true,
+      isTTY: true,
+      cols: 90,
+      rows: 30,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    abort.abort();
+    expect(await run).toMatchObject({ stdout: '', exitCode: 130 });
+    expect(seen).toEqual([[true, 90, 30]]);
+  });
+
   // Linux 6.18 + GNU env 9.4: `#!/usr/bin/env NAME=v node` re-runs the file without end (timeout
   // 124); an interpreter the 256-byte buffer cuts is ENOEXEC, dash runs the file as a script.
   it('#! forms Linux cannot finish or runs as a script are named refusals', async () => {

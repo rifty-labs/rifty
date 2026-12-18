@@ -19,7 +19,6 @@ import {
   programDirName,
   startFile,
 } from './executable-file.ts';
-import { SIGNAL_NUMBERS } from './script-commands.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { ScriptSyntaxError } from './script-syntax.ts';
 import { parseShInvocation } from './sh-invocation.ts';
@@ -83,6 +82,17 @@ export interface ShellChildCommandOptions {
 }
 
 const SH_PATHS = new Set(['/bin/sh', '/usr/bin/sh']);
+const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
+  SIGHUP: 1,
+  SIGINT: 2,
+  SIGQUIT: 3,
+  SIGKILL: 9,
+  SIGUSR1: 10,
+  SIGUSR2: 12,
+  SIGPIPE: 13,
+  SIGALRM: 14,
+  SIGTERM: 15,
+};
 
 function errorCode(error: unknown): unknown {
   return typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : null;
