@@ -1157,7 +1157,7 @@ export function App(props: AppProps) {
     const startedMs = Date.now();
     let exitCode: number | undefined;
     try {
-      exitCode = await project.terminal.runLine(id, line, dims);
+      exitCode = await project.terminal.runLine(id, line, { ...dims, stdinIsTTY: true });
       return exitCode;
     } catch (error) {
       terminalWriters.get(id)?.(`${errorMessage(error)}\n`, 'stderr');

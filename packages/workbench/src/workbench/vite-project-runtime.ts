@@ -100,8 +100,7 @@ export function createPreviewProjectRuntime(
       if (active !== null) throw new ProjectBusyError(dependencies.label);
 
       const line = typeof dependencies.line === 'string' ? dependencies.line : dependencies.line();
-      // No key reaches an auto-started run: its fd 0 is no terminal (ADR-0619).
-      const run = dependencies.terminal.run(line, { stdinIsTTY: false });
+      const run = dependencies.terminal.run(line);
       const state: RunState = {
         run,
         readiness: null,

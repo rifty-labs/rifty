@@ -218,9 +218,7 @@ for (const op of ['data', 'line', 'question', 'sh', 'inherit']) {
         { url: sealedWorkbenchFixtureUrl, op },
       );
       expect(result.exit, result.out).toEqual({ code: 0, signal: null });
-      // The terminal echoes the typed line, as Node's PTY does (ADR-0619;
-      // terminal-tty/review/fs-stdio: `ready\r\none\r\nanswer=one` for every op).
-      expect(result.out.replaceAll('\r\n', '\n').trim()).toBe('ready\none\nanswer=one');
+      expect(result.out.trim()).toBe('ready\nanswer=one');
     } finally {
       await closeOwner(page);
     }

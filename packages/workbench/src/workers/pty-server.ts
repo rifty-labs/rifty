@@ -169,7 +169,7 @@ class PtySessionActor {
       refuse: (message) => this.#emitChunk(run, message, 'stderr'),
     });
     // A run whose fd 0 is no terminal reads its input as a pipe: unechoed, unprocessed.
-    if (!frame.isTTY || frame.stdinIsTTY === false) stdin.setRaw(true);
+    if (!frame.isTTY || frame.stdinIsTTY !== true) stdin.setRaw(true);
     const run: RunState = {
       rid: frame.rid,
       admission: Object.freeze({
@@ -363,7 +363,7 @@ class PtySessionActor {
           cols: size.cols,
           rows: size.rows,
           stdin: run.stdin,
-          ...(frame.isTTY && frame.stdinIsTTY !== false ? { terminalInput: run.stdin } : {}),
+          ...(frame.isTTY && frame.stdinIsTTY === true ? { terminalInput: run.stdin } : {}),
           terminal: run.terminal,
           awaitAbortSettlement: true,
         };

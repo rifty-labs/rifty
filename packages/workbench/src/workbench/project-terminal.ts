@@ -16,7 +16,7 @@ export interface ProjectTerminalExecOptions {
   readonly cols: number;
   readonly rows: number;
   readonly isTTY: boolean;
-  readonly stdinIsTTY?: false;
+  readonly stdinIsTTY?: true;
   readonly onChunk: (chunk: string, stream: 'stdout' | 'stderr') => void;
   readonly onStart?: (rid: string) => void;
 }
@@ -67,8 +67,8 @@ export function projectTerminalAdmission(
 export interface ProjectTerminal {
   snapshot(): ProjectTerminalSnapshot;
   complete(line: string, cursor: number): Promise<ShellCompletionResult | null>;
-  /** `stdinIsTTY: false`: fd 0 is not this terminal (no key reaches the run). */
-  run(line: string, options?: { readonly stdinIsTTY?: false }): ProjectTerminalRun;
+  /** `stdinIsTTY: true`: fd 0 is this terminal, keys reach the run. Default: a pipe (ADR-0619). */
+  run(line: string, options?: { readonly stdinIsTTY?: true }): ProjectTerminalRun;
   write(data: string | Uint8Array): Promise<void>;
   end(): Promise<void>;
   resize(cols: number, rows: number): Promise<void>;
@@ -538,7 +538,7 @@ export function createProjectTerminal(_options: {
             cols: dimensions.cols,
             rows: dimensions.rows,
             isTTY: true,
-            ...(stdinIsTTY ? {} : { stdinIsTTY: false as const }),
+            ...(stdinIsTTY ? { stdinIsTTY: true as const } : {}),
             onChunk: publishChunk,
             onStart: (rid) => admit(state, rid),
           });
@@ -598,7 +598,7 @@ export function createProjectTerminal(_options: {
         throw new TypeError('Project terminal command must be a non-empty string');
       }
       if (active !== null) throw new ProjectBusyError(`Project terminal ${id}`);
-      const run = createRun(line, options?.stdinIsTTY !== false);
+      const run = createRun(line, options?.stdinIsTTY === true);
       return run;
     },
 

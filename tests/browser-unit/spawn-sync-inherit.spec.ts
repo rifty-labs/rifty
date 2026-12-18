@@ -371,11 +371,9 @@ for (const role of ['top', 'async']) {
     const [result] = await Promise.all([live(page, role), release()]);
     expect(result.exit, JSON.stringify(result)).toEqual({ code: 0, signal: null });
     expect(result.fed).toBe(true);
-    // The terminal echoes the typed ABC where Node's PTY does (ADR-0619;
-    // terminal-tty/review/spawn-inherit: `leaf-err\r\nABCchild-A`); the pipe oracle has none.
-    expect(result.out).toBe(expected.stdout.replace('child-A\n', 'ABCchild-A\n'));
+    expect(result.out).toBe(expected.stdout);
     expect(result.err).toBe(expected.stderr);
-    expect(result.order).toMatch(/^top-before\nmiddle-before\nleaf-out\nleaf-err\nABCchild-A\n/);
+    expect(result.order).toMatch(/^top-before\nmiddle-before\nleaf-out\nleaf-err\nchild-A\n/);
     await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
     await flushOwnerDurable(page);
     await closeOwner(page);
@@ -477,8 +475,7 @@ test('a child closing fd 0 preserves a write larger than the bounded pipe', asyn
       out += s;
     });
     try {
-      // fd 0 a pipe, as the oracle's: this row is about the bounded pipe (ADR-0619).
-      const run = terminal.run('node main.cjs tail', { stdinIsTTY: false });
+      const run = terminal.run('node main.cjs tail');
       await terminal.write(Uint8Array.from({ length: 131072 }, (_, i) => i % 251));
       await terminal.end();
       return { exit: await run.exited, out };
@@ -563,8 +560,7 @@ for (const role of ['shell-pump', 'pump']) {
         const terminal = fixture.currentProject().terminals.open();
         const output: string[] = [];
         terminal.attach((s: string) => output.push(s));
-        // fd 0 a pipe: this row is about the bounded private pipe (ADR-0619).
-        const run = terminal.run(`node main.cjs ${role}`, { stdinIsTTY: false });
+        const run = terminal.run(`node main.cjs ${role}`);
         return { terminal, run, output };
       },
       { url: sealedWorkbenchFixtureUrl, role },
@@ -637,8 +633,7 @@ for (const role of ['forward', 'fallback']) {
           if (out.includes('nonreader')) ready();
         });
         try {
-          // fd 0 a pipe, as the oracle's: this row is about the bounded pipe (ADR-0619).
-          const run = terminal.run(`node main.cjs ${role}`, { stdinIsTTY: false });
+          const run = terminal.run(`node main.cjs ${role}`);
           await Promise.race([reading, run.exited]);
           await terminal.write(new Uint8Array(131072));
           await terminal.end();
@@ -715,7 +710,8 @@ test('a synchronous child refuses raw mode on the inherited terminal, loudly', a
       out += s;
     });
     try {
-      const exit = await terminal.run('node main.cjs raw').exited;
+      // The interactive terminal's typed line: the only run whose fd 0 is the terminal.
+      const exit = await terminal.run('node main.cjs raw', { stdinIsTTY: true }).exited;
       return { exit, out };
     } finally {
       detach();
@@ -770,11 +766,9 @@ test('simultaneous callers get only their own stream readiness, bytes and EOF', 
       await Promise.all([a.close(), b.close()]);
     }
   }, sealedWorkbenchFixtureUrl);
-  // The terminal echoes the typed text: Node under a PTY prints `ready-two\r\nsecondtwo=second`
-  // (terminal-tty/review/spawn-inherit/r2/node-pty-reader.txt).
   expect(results).toEqual([
-    { out: 'ready-two\nsecondtwo=second\nstatus-0-EOF\n', exit: { code: 0, signal: null } },
-    { out: 'ready-one\nfirstone=first\nstatus-0-EOF\n', exit: { code: 0, signal: null } },
+    { out: 'ready-two\ntwo=second\nstatus-0-EOF\n', exit: { code: 0, signal: null } },
+    { out: 'ready-one\none=first\nstatus-0-EOF\n', exit: { code: 0, signal: null } },
   ]);
   await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
 });

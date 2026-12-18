@@ -1,0 +1,237 @@
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, relative } from 'node:path';
+import { Shell, type ShellCommand } from '@riftydev/shell';
+import { resetSyncMirror } from '@riftydev/vfs/internal';
+import { beforeEach, describe, expect, it } from 'vitest';
+import { createPlaygroundTerminalUi } from '../../apps/playground/src/adapters/playground-terminal-ui.ts';
+import { createWorkbenchAgentHost } from '../../packages/agent/src/workbench-host.ts';
+import { createPtyClient } from '../../packages/workbench/src/glue/pty-client.ts';
+import {
+  createNodeCliProjectRuntime,
+  createNodeServerProjectRuntime,
+} from '../../packages/workbench/src/workbench/node-project-runtime.ts';
+import {
+  inspectOwnerPtyFrame,
+  inspectPagePtyFrame,
+} from '../../packages/workbench/src/workbench/owner-protocol-pty.ts';
+import { createPreviewReadiness } from '../../packages/workbench/src/workbench/preview-readiness.ts';
+import { createUnusedProjectContent } from '../../packages/workbench/src/workbench/project-content.test-fixture.ts';
+import { createProjectSession } from '../../packages/workbench/src/workbench/project-session.ts';
+import {
+  type ProjectTerminal,
+  createProjectTerminal,
+} from '../../packages/workbench/src/workbench/project-terminal.ts';
+import { createViteProjectRuntime } from '../../packages/workbench/src/workbench/vite-project-runtime.ts';
+import { createPtyServer } from '../../packages/workbench/src/workers/pty-server.ts';
+
+// ADR-0619: a run's stdin is the terminal only by opt-in, and exactly one caller opts in:
+// the interactive terminal running the line the user typed (only there keys reach it).
+
+const ROOT = join(import.meta.dirname, '../..');
+
+/** Every production call of the run entry: `terminal.run`, the playground's `runLine` / `presentLine`. */
+const ENTRY = /[tT]erminal(?:\(\))?\.run\(|\.runLine\(|\.presentLine\(/gu;
+
+/** One row per caller file: how many entry calls it makes and whether its run gets the terminal. */
+const CALLERS: Readonly<Record<string, { readonly calls: number; readonly tty: boolean }>> = {
+  'packages/agent/src/workbench-host.ts': { calls: 1, tty: false },
+  'packages/workbench/src/workbench/node-project-runtime.ts': { calls: 1, tty: false },
+  'packages/workbench/src/workbench/vite-project-runtime.ts': { calls: 1, tty: false },
+  // `runLine` runs a line, forwarding its caller's opt-in (two calls); `presentLine` (an agent's
+  // line) → `runLine` without one.
+  'apps/playground/src/adapters/playground-terminal-ui.ts': { calls: 3, tty: false },
+  'apps/playground/src/ai/playground-agent-host.ts': { calls: 1, tty: false },
+  // The interactive terminal: the line the user typed.
+  'apps/playground/src/adapters/playground-app.tsx': { calls: 1, tty: true },
+};
+
+function productionSources(dir: string): string[] {
+  const files: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const path = join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...productionSources(path));
+    else if (/\.tsx?$/u.test(entry.name) && !/\.test\.|test-fixture|\.d\.ts$/u.test(entry.name))
+      files.push(path);
+  }
+  return files;
+}
+
+function sourceRoots(): string[] {
+  return ['packages', 'apps'].flatMap((top) =>
+    readdirSync(join(ROOT, top), { withFileTypes: true })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => join(ROOT, top, entry.name, 'src'))
+      .filter((src) => {
+        try {
+          return readdirSync(src).length > 0;
+        } catch {
+          return false;
+        }
+      }),
+  );
+}
+
+describe('who gets a TTY stdin (ADR-0619)', () => {
+  it('every production caller of the run entry has a row; only the interactive one opts in', () => {
+    const found: Record<string, number> = {};
+    const optIns: string[] = [];
+    for (const file of sourceRoots().flatMap(productionSources)) {
+      const text = readFileSync(file, 'utf8');
+      const name = relative(ROOT, file);
+      const calls = text.match(ENTRY)?.length ?? 0;
+      if (calls > 0) found[name] = calls;
+      if (/stdinIsTTY: true/u.test(text)) optIns.push(name);
+    }
+    expect(found).toEqual(
+      Object.fromEntries(Object.entries(CALLERS).map(([file, row]) => [file, row.calls])),
+    );
+    // These forward a caller's opt-in; none originates one.
+    const plumbing = [
+      'apps/playground/src/adapters/playground-terminal-ui.ts',
+      'packages/workbench/src/glue/pty-client.ts',
+      'packages/workbench/src/workbench/project-terminal.ts',
+      'packages/workbench/src/workers/owner-child-bin-executor.ts',
+    ];
+    expect(optIns.filter((file) => !plumbing.includes(file)).sort()).toEqual(
+      Object.entries(CALLERS)
+        .filter(([, row]) => row.tty)
+        .map(([file]) => file),
+    );
+  });
+});
+
+/** Says what the node / bin executors key a child's `stdinIsTTY` on: `ctx.terminalInput`. */
+const probe: ShellCommand = async (_args, ctx) => {
+  ctx.stdout.write(ctx.terminalInput ? 'stdin:tty\n' : 'stdin:pipe\n');
+  return 0;
+};
+
+/** A real terminal over the real PTY client and server (frames checked as the owner admits them). */
+function liveTerminal(id = 'callers') {
+  const server = createPtyServer({
+    send: (frame) => client.onFrame(inspectOwnerPtyFrame(structuredClone(frame))),
+    makeShell: () => {
+      const shell = new Shell({ cwd: '/', env: {} });
+      for (const name of ['probe', 'node', 'npm', 'vite']) shell.registerCommand(name, probe);
+      return shell;
+    },
+  });
+  const client = createPtyClient({
+    send: (frame) => {
+      const handled = server.handleFrame(inspectPagePtyFrame(structuredClone(frame)));
+      if (handled) void handled;
+    },
+  });
+  const terminal = createProjectTerminal({
+    id,
+    port: { ...client, closed: new Promise<never>(() => {}), isAlive: () => true },
+    initialState: { cwd: '/', env: {} },
+  });
+  let output = '';
+  terminal.attach((chunk) => {
+    output += chunk;
+  });
+  return { terminal, output: () => output };
+}
+
+function previewReadiness() {
+  return createPreviewReadiness({
+    timeoutMs: 60_000,
+    subscribe: () => () => {},
+    requestSnapshot: () => {},
+    mountRoute: () => () => {},
+    proveServiceWorkerControl: () => new Promise<void>(() => {}),
+    probe: () => new Promise(() => {}),
+  });
+}
+
+function sessionOver(terminal: ProjectTerminal) {
+  return createProjectSession({
+    content: createUnusedProjectContent('terminal-stdin-callers'),
+    runtime: createNodeCliProjectRuntime({ terminal, entryPath: '/main.cjs', args: [] }),
+    terminal,
+    createTerminal: () => {
+      throw new Error('this row opens no further terminal');
+    },
+  });
+}
+
+describe('each caller, through the real terminal', () => {
+  beforeEach(() => resetSyncMirror());
+
+  it('a run is a pipe by default: typed input is not echoed', async () => {
+    const live = liveTerminal();
+    const run = live.terminal.run('cat');
+    await run.ready;
+    await live.terminal.write('hi\n');
+    await live.terminal.end();
+    await run.exited;
+    expect(live.output()).toBe('hi\n');
+  });
+
+  it('an opted-in run reads the terminal: echoed, cooked', async () => {
+    const live = liveTerminal();
+    const run = live.terminal.run('cat', { stdinIsTTY: true });
+    await run.ready;
+    await live.terminal.write('hi\n');
+    await live.terminal.end();
+    await run.exited;
+    expect(live.output()).toBe('hi\r\nhi\n');
+  });
+
+  it.each([
+    [
+      'node cli',
+      (t: ProjectTerminal) =>
+        createNodeCliProjectRuntime({ terminal: t, entryPath: '/m.cjs', args: [] }),
+    ],
+    [
+      'node server',
+      (t: ProjectTerminal) =>
+        createNodeServerProjectRuntime({
+          terminal: t,
+          entryPath: '/m.cjs',
+          args: [],
+          port: 3000,
+          ownerToken: 'o',
+          createPreviewReadiness: previewReadiness,
+        }),
+    ],
+    [
+      'vite',
+      (t: ProjectTerminal) =>
+        createViteProjectRuntime({
+          terminal: t,
+          ownerToken: 'o',
+          createPreviewReadiness: previewReadiness,
+        }),
+    ],
+  ])('the %s project runtime (auto-start) gets a pipe', async (_name, runtimeOver) => {
+    const live = liveTerminal();
+    const started = runtimeOver(live.terminal).start();
+    await started.run.exited.catch(() => {});
+    expect(live.output()).toBe('stdin:pipe\n');
+  });
+
+  it('the agent host shell gets a pipe', async () => {
+    const live = liveTerminal();
+    const host = createWorkbenchAgentHost({
+      session: sessionOver(live.terminal),
+      terminal: live.terminal,
+    });
+    const shell = host.capabilities().shell;
+    if (!shell) throw new Error('the workbench agent host has a shell');
+    const result = await shell('probe', undefined, () => {});
+    expect(result.stdout).toBe('stdin:pipe\n');
+  });
+
+  it('the playground: an agent line gets a pipe, the typed line the terminal', async () => {
+    const live = liveTerminal();
+    const ui = createPlaygroundTerminalUi(sessionOver(live.terminal));
+    const { id } = ui.createSession('callers', live.terminal);
+    ui.bindPresenter(id, (line, execute) => execute(line, { cols: 80, rows: 24 }));
+    expect(await ui.presentLine(id, 'probe')).toBe(0);
+    expect(await ui.runLine(id, 'probe', { stdinIsTTY: true })).toBe(0);
+    expect(live.output()).toBe('stdin:pipe\nstdin:tty\n');
+  });
+});

@@ -53,9 +53,12 @@ no `setRawMode`.
   acks. A full 4096-byte cooked line replaces its last byte with each further
   one (n_tty overflow).
 - A shell stage gets the discipline as `ctx.terminalInput` only when its stdin
-  is the terminal; executors derive `stdinIsTTY` from it. An auto-started
-  project run is no terminal input (`pty:exec stdinIsTTY: false`): no key
-  reaches it, so its stdin stays non-TTY, as on main.
+  is the terminal; executors derive `stdinIsTTY` from it. A run's stdin is the
+  terminal only by opt-in (`ProjectTerminal.run(line, { stdinIsTTY: true })`,
+  `pty:exec stdinIsTTY: true`), and one caller opts in: the interactive terminal
+  running the line the user typed, the only run keys reach. Every other run
+  (project runtimes, agent shells, SDK `terminal.run`) reads a pipe, as on main.
+  Table of callers: `tests/integration/terminal-stdin-callers.test.ts`.
 - runtime-js: real `tty.ReadStream`/`WriteStream` classes; TTY stdio are their
   instances; `setRawMode` sets `isRaw` synchronously and posts
   `control:tty-mode {raw}` on the process-control channel. Latency equals

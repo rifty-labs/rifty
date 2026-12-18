@@ -50,7 +50,7 @@ export function inspectPagePtyFrame(value: unknown): PageProjectPtyFrame {
         ),
         'pty:exec frame',
       );
-      if (own(frame, 'stdinIsTTY') && frame.stdinIsTTY !== false) {
+      if (own(frame, 'stdinIsTTY') && frame.stdinIsTTY !== true) {
         throw new TypeError('Invalid pty:exec stdinIsTTY');
       }
       nonEmptyString(frame.sid, 'pty:exec sid');

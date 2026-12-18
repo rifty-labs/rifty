@@ -1140,8 +1140,8 @@ describe('pty-server', () => {
     expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r2', code: 130 }));
   });
 
-  it('a run whose fd 0 is not the terminal gets no terminal stdin: unechoed, unbuffered', async () => {
-    // An auto-started project run: no key reaches it, so it is no TTY (ADR-0619).
+  it('a run gets no terminal stdin unless it opts in: unechoed, unbuffered', async () => {
+    // Only the interactive terminal's typed line opts in (ADR-0619); everything else reads a pipe.
     const out: OwnerToPageFrame[] = [];
     const seen: unknown[] = [];
     const shell = new Shell({ cwd: '/', env: {} });
@@ -1160,9 +1160,8 @@ describe('pty-server', () => {
       cols: 80,
       rows: 24,
       isTTY: true,
-      stdinIsTTY: false,
     } as const;
-    expect(() => inspectPagePtyFrame(frame)).not.toThrow();
+    expect(() => inspectPagePtyFrame({ ...frame, stdinIsTTY: false })).toThrow(/stdinIsTTY/u);
     const run = server.handleFrame(frame);
     await vi.waitFor(() => expect(out.some((f) => f.type === 'pty:run-ready')).toBe(true));
     server.handleFrame({

@@ -217,10 +217,10 @@ describe('Playground semantic terminal UI adapter', () => {
     const ui = createPlaygroundTerminalUi(session);
     const opened = ui.createSession('Terminal 1');
 
-    const line = ui.runLine(opened.id, 'node cli.mjs', { cols: 92, rows: 31 });
+    const line = ui.runLine(opened.id, 'node cli.mjs', { cols: 92, rows: 31, stdinIsTTY: true });
     await Promise.resolve();
     expect(interactive.terminal.resize).toHaveBeenCalledWith(92, 31);
-    expect(interactive.terminal.run).toHaveBeenCalledWith('node cli.mjs');
+    expect(interactive.terminal.run).toHaveBeenCalledWith('node cli.mjs', { stdinIsTTY: true });
     interactive.terminal.complete.mockResolvedValueOnce({
       start: 0,
       end: 2,
