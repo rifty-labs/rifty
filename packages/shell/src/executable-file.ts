@@ -169,7 +169,7 @@ export function pathKind(fs: FsSync, path: string): 'file' | 'other' | 'absent' 
     return fs.statSync(path).isFile ? 'file' : 'other';
   } catch (error) {
     const code = (error as { code?: unknown } | null)?.code;
-    if (code === 'ENOENT' || code === 'ENOTDIR') return 'absent';
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') return 'absent';
     throw error;
   }
 }

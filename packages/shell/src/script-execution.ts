@@ -13,24 +13,18 @@ import {
   syncMirror,
 } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
-import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { escapeRegExp } from './commands/_shared.ts';
 import { dirOf } from './commands/dirname.ts';
-import {
-  DEFAULT_PATH,
-  classifyExecutable,
-  isProgramDir,
-  pathDirectories,
-  pathKind,
-} from './executable-file.ts';
+import { DEFAULT_PATH, classifyExecutable, pathKind } from './executable-file.ts';
+import { programDirName } from './program-dirs.ts';
 import {
   ASSIGNMENT,
-  COMMANDS,
   DASH_BUILTINS,
-  GLOB,
+  KEYWORDS,
+  PROGRAMS,
   type Use,
   checkCommand,
-  checkExecTarget,
+  checkExecForm,
   checkRedirect,
   dashEcho,
   preflightScript,
@@ -141,8 +135,9 @@ function safeRealpath(fs: FsSync, path: string): string | undefined {
 
 type Found =
   | { readonly kind: 'builtin' }
-  /** A file, the runtime's program (`machine`), or a `/bin` program rifty runs in this process (`command`). */
-  | { readonly kind: 'file' | 'machine' | 'command'; readonly path: string }
+  /** A file, or a program of rifty's machine (`name`: canonical); `path` as dash spells it. */
+  | { readonly kind: 'file'; readonly path: string }
+  | { readonly kind: 'program'; readonly name: string; readonly path: string }
   /** Nothing to run (127), or only a non-file (`./dir`: 126; on `PATH`: reported, 127). */
   | { readonly kind: 'missing'; readonly denied: boolean; readonly status: number };
 
@@ -206,10 +201,12 @@ class Runner {
       if (command.otherwise.length === 0) state.status = 0;
       else await this.list(command.otherwise, state, own, main);
     } else {
+      // dash matches bytes: `?` is one byte of a UTF-8 character.
       const subject = (await this.expand(command.subject, state, own, false)).join('');
+      const bytes = new TextDecoder('latin1').decode(encoder.encode(subject));
       for (const arm of command.arms) {
         for (const pattern of arm.patterns) {
-          if (new RegExp(await this.pattern(pattern, state, own), 'su').test(subject)) {
+          if (patternOf(pattern).test(bytes)) {
             if (arm.body.length === 0) state.status = 0;
             return this.list(arm.body, state, own, main);
           }
@@ -263,7 +260,7 @@ class Runner {
       redirected: own || fds !== this.root,
       own,
     };
-    checkCommand(name, args, false, use, true);
+    checkCommand(name, args, use, true);
     if (SPECIAL.has(name)) for (const [key, value] of assignments) state.vars.set(key, value);
     const redirected = await this.redirect(command.redirects, state, fds);
     // The command's environment and search path carry its assignments, a special builtin's too.
@@ -303,9 +300,9 @@ class Runner {
         return 0;
       case 'test':
       case '[':
-        return runTest(name, args, this.fs, state.cwd, (m) => this.report(fds, at, m));
+        return runTest(name, args, this.fs, state.cwd);
       case 'exit':
-        throw new Exit(Number(args[0] ?? state.status) & 255);
+        throw new Exit(Number(args[0] ?? state.status));
       case 'export':
         for (const arg of args) {
           const equals = arg.indexOf('=');
@@ -315,7 +312,7 @@ class Runner {
         }
         return 0;
       case 'command': {
-        const found = this.lookup(args[1]!, state, search);
+        const found = this.lookup(args[1]!, state.cwd, search);
         if (found.kind === 'missing') return 127;
         fds.stdout.write(`${found.kind === 'builtin' ? args[1] : found.path}\n`);
         return 0;
@@ -324,24 +321,32 @@ class Runner {
         if (args.length === 0) return 0;
         const [file, ...argv] = args as [string, ...string[]];
         // execvp: a program on `PATH`, never a builtin; a file whose interpreter is missing is not found.
-        const target = this.lookup(file, state, search, true);
-        if (target.kind === 'missing') {
-          const reason = target.denied ? 'Permission denied' : 'not found';
+        const target = this.lookup(file, state.cwd, search, true);
+        if (target.kind === 'missing' || target.kind === 'builtin') {
+          const reason =
+            target.kind === 'missing' && target.denied ? 'Permission denied' : 'not found';
           this.report(fds, at, `exec: ${file}: ${reason}`);
-          throw new Exit(target.status);
+          throw new Exit(target.kind === 'missing' ? target.status : 127);
         }
-        if (target.kind !== 'builtin') checkExecTarget(target.path);
+        if (target.kind === 'program') {
+          if (target.name !== 'node' && target.name !== 'sh')
+            throw new NotImplementedError(
+              'shell.script.exec',
+              `exec ${file}: rifty's process becomes node or a sh file only`,
+            );
+          checkExecForm(target.name, argv, args);
+        }
         // A file as execvp found it (a sh file's `$0`); the runtime's program by the name given (its argv[0]).
         const found = target.kind === 'file' ? target.path : file;
         throw new Exec({ kind: 'exec', file: found, argv, cwd: state.cwd, env });
       }
     }
-    const found = this.lookup(name, state, search);
+    const found = this.lookup(name, state.cwd, search);
     if (found.kind === 'missing') {
       this.report(fds, at, `${name}: ${found.denied ? 'Permission denied' : 'not found'}`);
       return found.status;
     }
-    if (found.kind !== 'command')
+    if (found.kind !== 'program')
       throw new NotImplementedError(
         'shell.script.external-command',
         `${name}: ${found.kind === 'file' ? found.path : name} would run as a child of the script`,
@@ -351,46 +356,34 @@ class Runner {
     return 0;
   }
 
-  /** dash's search: builtins (not for `exec`), then `PATH` in order (a file, or a program in a program dir). */
-  private lookup(
-    name: string,
-    state: State,
-    search = state.vars.get('PATH'),
-    execvp = false,
-  ): Found {
-    if (!execvp && DASH_BUILTINS.has(name)) return { kind: 'builtin' };
-    const own = (dir: string, base: string): Found | undefined => {
-      const path = `${dir === '/' ? '' : dir}/${base}`;
-      if (base === 'node' || base === 'sh') return { kind: 'machine', path };
-      if (Object.hasOwn(COMMANDS, base) || SHELL_RUN_PROGRAM_NAMES.has(base))
-        return { kind: 'command', path };
-    };
-    const runnable = (path: string): boolean =>
-      !execvp || classifyExecutable(this.fs.readFileBytesSync(path)).kind !== 'bad-interpreter';
-    if (name.includes('/')) {
-      const path = normalizePath(isAbsolute(name) ? name : joinPath(state.cwd, name));
-      const kind = pathKind(this.fs, path);
-      if (kind === 'file' && runnable(path)) return { kind: 'file', path: name };
-      if (kind === 'other') return { kind: 'missing', denied: true, status: 126 };
-      const slash = path.lastIndexOf('/');
-      const dir = path.slice(0, slash) || '/';
-      const base = path.slice(slash + 1);
-      const program = kind === 'absent' && isProgramDir(dir, base) ? own(dir, base) : undefined;
-      return program ?? { kind: 'missing', denied: false, status: 127 };
-    }
+  /** dash's search: builtins and reserved words (not for `exec`), then `PATH` in order, each entry as written. */
+  private lookup(name: string, cwd: string, search: string | undefined, execvp = false): Found {
+    if (!execvp && (DASH_BUILTINS.has(name) || KEYWORDS.has(name))) return { kind: 'builtin' };
+    if (name.includes('/')) return this.at(name, cwd, execvp) ?? MISSING;
     let denied = false;
-    for (const dir of pathDirectories(search ?? DEFAULT_PATH, state.cwd)) {
-      const path = joinPath(dir, name);
-      const kind = pathKind(this.fs, path);
-      if (kind === 'file') {
-        if (runnable(path)) return { kind: 'file', path };
-      } else if (kind === 'other') denied = true;
-      else if (isProgramDir(dir, name)) {
-        const found = own(dir, name);
-        if (found) return found;
-      }
+    for (const entry of (search ?? DEFAULT_PATH).split(':')) {
+      const found = this.at(entry === '' ? name : `${entry}/${name}`, cwd, execvp);
+      if (found?.kind === 'missing') denied = true;
+      else if (found) return found;
     }
     return { kind: 'missing', denied, status: 127 };
+  }
+
+  /** What `spelled` names, judged by its canonical path (links, `.`, `..`, `//` resolved); `undefined`: nothing. */
+  private at(spelled: string, cwd: string, execvp: boolean): Found | undefined {
+    const path = canonical(this.fs, isAbsolute(spelled) ? spelled : `${cwd}/${spelled}`);
+    const kind = pathKind(this.fs, path);
+    if (kind === 'other') return { kind: 'missing', denied: true, status: 126 };
+    // A trailing `/` names a directory only; execvp finds no file whose interpreter is missing.
+    if (kind === 'file')
+      return spelled.endsWith('/') ||
+        (execvp && classifyExecutable(this.fs.readFileBytesSync(path)).kind === 'bad-interpreter')
+        ? undefined
+        : { kind: 'file', path: spelled };
+    const name = programDirName(path);
+    return name !== undefined && PROGRAMS.has(name)
+      ? { kind: 'program', name, path: spelled }
+      : undefined;
   }
 
   /** Apply checked redirects in order: `/dev/null`, `>&1`, `>&2`. */
@@ -437,7 +430,7 @@ class Runner {
       const ifs = state.vars.get('IFS');
       if (ifs !== undefined && ifs !== ' \t\n')
         throw new NotImplementedError('shell.script.ifs', JSON.stringify(ifs));
-      if (GLOB.test(text)) throw new NotImplementedError('shell.script.pathname', word.raw);
+      if (/[*?[]/u.test(text)) throw new NotImplementedError('shell.script.pathname', word.raw);
       for (const c of text) {
         if (c === ' ' || c === '\t' || c === '\n') {
           if (current !== '' || kept) end();
@@ -503,34 +496,49 @@ class Runner {
     for (const chunk of chunks) text += decoder.decode(chunk, { stream: true });
     return (text + decoder.decode()).replace(/\n+$/u, '');
   }
-
-  /** A case pattern as a RegExp source: quoted text literal, unquoted `*` `?` match. */
-  private async pattern(word: Word, state: State, fds: Fds): Promise<string> {
-    let source = '';
-    for (const part of word.parts) {
-      const text =
-        part.kind === 'literal'
-          ? part.text
-          : part.kind === 'parameter'
-            ? this.parameter(part.name, state)
-            : await this.substitute(part.body, state, fds);
-      source += part.quoted ? escapeRegExp(text) : globSource(text);
-    }
-    return `^${source}$`;
-  }
 }
 
-function globSource(text: string): string {
-  let out = '';
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i]!;
-    if (c === '*') out += '.*';
-    else if (c === '?') out += '.';
-    else if (c === '\\' && i + 1 < text.length) out += escapeRegExp(text[++i]!);
-    else if (c === '[') throw new NotImplementedError('shell.script.case-class', text);
-    else out += escapeRegExp(c);
+/** A checked case pattern (literal ASCII): quoted text literal, unquoted `*` and `?` match. */
+function patternOf(word: Word): RegExp {
+  let source = '';
+  for (const part of word.parts) {
+    const text = part.kind === 'literal' ? part.text : '';
+    for (const c of text)
+      source += part.quoted
+        ? escapeRegExp(c)
+        : c === '*'
+          ? '.*'
+          : c === '?'
+            ? '.'
+            : escapeRegExp(c);
   }
-  return out;
+  return new RegExp(`^${source}$`, 's');
+}
+
+const MISSING: Found = { kind: 'missing', denied: false, status: 127 };
+
+/** `path` with each directory's links, `.`, `..` and `//` resolved, then a link it names followed. */
+function canonical(fs: FsSync, asked: string): string {
+  let path = asked;
+  for (let hops = 0; hops < 40; hops++) {
+    const bare = path.replace(/\/+$/u, '');
+    const slash = bare.lastIndexOf('/');
+    const dir = bare.slice(0, slash) || '/';
+    const at = joinPath(safeRealpath(fs, dir) ?? normalizePath(dir), bare.slice(slash + 1));
+    const link = safeReadlink(fs, at);
+    if (link === undefined) return at;
+    path = isAbsolute(link) ? link : `${at.slice(0, at.lastIndexOf('/'))}/${link}`;
+  }
+  return path;
+}
+
+function safeReadlink(fs: FsSync, path: string): string | undefined {
+  try {
+    return fs.lstatSync(path).isSymbolicLink ? fs.readlinkSync(path) : undefined;
+  } catch (error) {
+    if (error instanceof VfsError) return undefined;
+    throw error;
+  }
 }
 
 /** A writer whose bytes are read once its command ends. */

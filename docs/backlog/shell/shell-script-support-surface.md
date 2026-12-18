@@ -21,16 +21,20 @@ The COI Workbench runs sh files: terminal, `sh -c`/`npm run` lines, `child_proce
   program when reached (`shell.script.external-command`). Bring them back with real fd-0
   inheritance: dash's children share fd 0 (the inherited stdin `process-stdin-reader`
   gives Worker children is the candidate).
-- Executor forms refused by name: `printf`, `cd` and other dash builtins
-  (`shell.script.builtin`), file redirects (`shell.script.redirect`), fds past 2
-  (`shell.script.fd`), `sed` beyond one literal `s` on a pipe, `test` beyond the operator
-  tables or past one `!`, `[ -s dir ]`, `exec node <option>`
+- Executor forms outside the tables, refused by name (bring each back with its alphabet and
+  generator draws, ADR-0618): `printf`, `cd` and other dash builtins (`shell.script.builtin`),
+  file redirects and assignments with redirects (`shell.script.redirect`), fds past 2
+  (`shell.script.fd`), echo with `\` (dash's escapes and their bytes), `sed` past a literal
+  printable-ASCII `s` with a single-byte delimiter on a pipe, `test` past the POSIX ≤4-word
+  forms, numeric operands past ≤15-digit decimals, `[ -s dir ]`, `[ -x ]` on mixed bits,
+  `exit` past 0–255, `command -v` past a plain name, case patterns past literal ASCII `*`/`?`,
+  `${00}`-style names, a bracket glob across word parts, `exec node <option>`
   (`child_process.sh.exec-node-option`; pnpm writes it for a `#!/usr/bin/env -S node
   --no-warnings` bin), `exec` with redirects or of another program (`shell.script.exec`).
-- Fidelity nits (R2): `$0` of a file found through a relative `PATH` entry, `..` after a
-  symlink in a path, `IFS` from the environment, `command -v ./dir`, `exit +1`, the process
-  name after `exec` (`ps`).
-- Execute bit: a file without it starts (Linux: 126); `[ -x ]` reads it.
+- Fidelity nits: `IFS` from the environment (dash resets it; rifty refuses on split), the
+  process name after `exec` (`ps`).
+- Execute bit: a file without it starts or is found on `PATH` (Linux: 126 / skipped);
+  `[ -x ]` reads it.
 - Terminal: `/bin/sh` typed as a path (the shell's `sh` runs by name), a `chmod` command.
 - Vite build through unmodified pnpm launchers (`pnpm run build`).
 - Remove the legacy child line path once files, `sh -c` and npm scripts pass dash parity

@@ -16,13 +16,20 @@ a node-entry Worker runs the file; a top-level `exec node file` continues that W
 program (same pid, ppid, stdio), as `execve`. No kernel protocol change. Local `npx` keeps its
 route for now.
 
-The script starts no child, so its stdin stays the process's (2026-12). One check per admitted
-command (`script-commands.ts`), called by preflight on literal words and by the run on expanded
-ones. Property: (a) syntax outside the cut, a dash builtin not carried and a refused literal form
-→ preflight, nothing runs; (b) any other program than the `exec` operand → named refusal when
-reached, before that command's effect, non-zero status, earlier effects stand (launchers name
-`cygpath` in a dead branch, so not preflight); (c) an `exec` target known only when run is judged
-at the `exec` (dash's 127/126 first). Programs before `exec` and a shared fd 0: later.
+The script starts no child, so its stdin stays the process's (2026-12). Admitted = generated: one
+table per command (`script-commands.ts` `COMMANDS`: forms × operand alphabets) and per construct
+(preflight); the check runs on a command's exact words — in preflight when all are literal, else when
+reached — and the generator (`script-exec-dash.test.ts`) sorts its draws through the same checks.
+Property: (a) syntax outside the cut, a dash builtin not carried, a construct outside its table and a
+literal form outside a command's table → preflight, nothing runs; (b) a command's words are expanded
+first, as sh does; then a program other than the `exec` operand, or words outside the command's
+table, → named refusal, the command unstarted, non-zero status, earlier effects stand (launchers
+name `cygpath` in a dead branch, so not preflight); (c) an `exec` target is judged at the `exec` by
+its canonical path (links, `.`, `..`, `//`, a trailing `/`): dash's 127/126, node or a sh file takes
+the process, another program or a builtin name found as one → refused. Outside the tables (2b):
+echo `\`, sed past a literal single-byte `s`, numeric `test` past short decimals, `exit` past
+0–255, `command -v` past a plain name, case patterns past literal ASCII `*`/`?`, `${00}`-style
+names, assignments with redirects, globs across word parts; programs before `exec`, a shared fd 0.
 
 ## Evidence
 

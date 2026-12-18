@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type ScriptEnd, runScriptFile } from '../src/script-execution.ts';
 
@@ -32,6 +32,7 @@ const FILES: Readonly<Record<string, [string, number]>> = {
   tool: ['#!/bin/sh\necho "tool:$0:$#:$1"', 0o755],
   'bin/tool': ['#!/bin/sh\necho "bin:$0:$*"', 0o755],
   plain: ['p', 0o644],
+  'sub/tool2': ['#!/bin/sh\necho "tool2:$0:$*"', 0o755],
   bad: ['#!/no/such/interpreter\n', 0o755],
   't.cjs': [CHILD, 0o644],
 };
@@ -51,6 +52,8 @@ function fixture(name: string, files: Readonly<Record<string, [string, number]>>
     writeFileSync(join(cwd, file), text, { mode });
     fs.writeFileSync(join(cwd, file), new TextEncoder().encode(text), mode);
   }
+  symlinkSync('tool', join(cwd, 'link'));
+  linkView(fs).symlinkSync('tool', join(cwd, 'link'));
   return { cwd, fs };
 }
 
@@ -128,17 +131,32 @@ const rows: [name: string, source: string, args?: string[]][] = [
     'test ! !; echo "$?"; [ ! ! = a ]; echo "$?"; test ! "$1"; echo "$?"; [ ! "$1" != = ]; echo "$?"',
     ['!'],
   ],
-  ['test numbers', '[ 3 -gt 12 ]; echo "$?"; [ " 4" -eq 4 ]; echo "$?"; [ x -lt 1 ]; echo "$?"'],
+  ['test numbers', '[ 3 -gt 12 ]; echo "$?"; [ -3 -lt 0 ]; echo "$?"; [ 007 -eq 7 ]; echo "$?"'],
+  ['test trailing slash', '[ -e tool/ ]; echo $?; [ -f tool/ ]; echo $?; [ -d sub/ ]; echo $?'],
   [
-    'lookup',
-    'command -v echo; command -v absent >/dev/null 2>&1 || echo missing; command -v /bin/sh',
+    'test forms decided when run',
+    'o=!; test "$o" a = b; echo $?; b="]"; [ -n x "$b"; echo $?; s=-e; echo a | sed "$s" s/a/b/',
+  ],
+  ['lookup', 'command -v echo; command -v absent >/dev/null 2>&1 || echo missing; command -v sed'],
+  [
+    'command -v as dash',
+    'command -v if; command -v bg; command -v chdir; command -v source; echo $?; command -v ps; command -v kill',
+  ],
+  [
+    'PATH entries as written',
+    'PATH=sub:$PATH; command -v tool2; PATH=.:/usr//bin; command -v tool; command -v cat; exec tool2 a',
+  ],
+  [
+    'case matches bytes',
+    'case é in ?) echo one;; ??) echo two;; esac; case "$1" in *CYGWIN*|*MINGW*|*MSYS*) echo w;; *) echo l;; esac',
+    ['é'],
   ],
   ['command -v node', 'command -v node; echo "$?"'],
   ['command -v status', 'command -v absent; echo "$?"; PATH=/absent command -v node; echo "$?"'],
   ['program on PATH', 'PATH=/absent uname; echo "$?"; uname; PATH=/absent; dirname a/b; echo "$?"'],
   ['redirects', '(echo hi >&2) 2>&1 > /dev/null; (echo bye >&2) >/dev/null 2>&1; echo err >&2'],
   ['compound redirects', 'case $(echo in >&2; echo x) in x) echo matched;; esac 2>/dev/null'],
-  ['sed slash', String.raw`echo 'a\\b\\c' | sed -e 's,\\,/,g'`],
+  ['sed slash', String.raw`echo "$1" | sed -e 's,\\,/,g'; echo a/b | sed 's/\//:/'`, ['a/b']],
   [
     'sed lines',
     'echo oneone | sed s/one/two/ | sed -e s,one,three,g; echo x </dev/null | sed s/x/y/',
@@ -147,10 +165,7 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['backticks', 'd=`dirname "$0"`; echo "$d" `echo "a  b"`'],
   ['dirname', "dirname //a; dirname a//b; dirname /; dirname ''; dirname a/; dirname ."],
   ['uname', 'case `uname` in *Linux*) echo yes;; *) echo no;; esac; uname -s'],
-  [
-    'echo escapes',
-    String.raw`echo 'a\tb\\c' -n; echo -n x; echo '\0101'; echo 'd\ce'; echo '\e'; echo end`,
-  ],
+  ['echo options', "echo -n x; echo -n; echo -e y; echo -- z; echo ''; echo 'é 日'"],
   ['exit status', 'false; exit'],
   ['empty file', ''],
   [
@@ -169,6 +184,10 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['exec a directory', 'exec ./sub'],
   ['exec a missing interpreter', 'exec ./bad'],
   ['exec a builtin name', 'e=echo; PATH=/absent; exec $e hi'],
+  ['exec a special builtin name', 'e=exit; exec "$e"'],
+  ['exec a file with a trailing slash', 'echo a; exec ./tool/'],
+  ['exec through a link', 'exec ./link q'],
+  ['exec a spelled path', 'exec .//sub/../tool r'],
   ['exec with a prefix PATH', 'PATH=/absent exec node t.cjs'],
   ['exec a sh file on PATH', 'PATH="$PWD/bin:$PATH"; exec tool a "b c"'],
   ['exec sh', 'exec /bin/sh ./tool q'],
@@ -298,7 +317,6 @@ describe('preflight refuses before any effect', () => {
     ['dirname -z a', 'shell.script.dirname'],
     ['uname -a', 'shell.script.uname'],
     ['exec >/dev/null', 'shell.script.exec'],
-    ['e=; exec $e >/dev/null', 'shell.script.exec'],
     ['echo one >out', 'shell.script.redirect'],
     ['if false; then echo <in; fi', 'shell.script.redirect'],
     ['f=out; echo x >"$f"', 'shell.script.redirect'],
@@ -310,14 +328,29 @@ describe('preflight refuses before any effect', () => {
     ['(exec node t.cjs)', 'shell.script.exec'],
     ['v=$(exec node t.cjs)', 'shell.script.exec'],
     ['exec node t.cjs | true', 'shell.script.exec'],
-    ['exec echo hi', 'shell.script.exec'],
-    ['exec /usr/bin/sed s/a/b/', 'shell.script.exec'],
     ['exec sh -c "echo x"', 'shell.script.exec'],
+    ['exec /bin//sh -c "echo x"', 'shell.script.exec'],
+    ['exec /usr/bin/../bin/./sh -c "echo x"', 'shell.script.exec'],
     ['exec sh -e s', 'child_process.sh.invocation'],
     ['exec node -C prod t.cjs', 'child_process.sh.exec-node-option'],
     ['exec /usr/local/bin/node --no-warnings t.cjs', 'child_process.sh.exec-node-option'],
     ['IFS=:', 'shell.script.ifs'],
-    ['case x in [xy]) echo y;; esac', 'shell.script.case-class'],
+    ['case x in [xy]) echo y;; esac', 'shell.script.case-pattern'],
+    ['case "a b" in "$@") echo y;; esac', 'shell.script.case-pattern'],
+    ['case x in é) echo y;; esac', 'shell.script.case-pattern'],
+    ['echo "${00}"', 'shell.script.parameter'],
+    ['a=$(echo A >&2) 2>/dev/null', 'shell.script.redirect'],
+    ['x=a; echo [$x]1', 'shell.script.pathname'],
+    ["echo 'a\\tb'", 'shell.script.echo'],
+    ['exit 256', 'shell.script.exit'],
+    ['exit 2147483648', 'shell.script.exit'],
+    ['[ " 4" -eq 4 ]', 'shell.script.test'],
+    ['[ x -lt 1 ]', 'shell.script.test'],
+    ['test 0 -eq 0000000000000000', 'shell.script.test'],
+    ['command -v /bin/sh', 'shell.script.command'],
+    ['command -v -x', 'shell.script.command'],
+    ['command -v -v -v', 'shell.script.command'],
+    ["echo a | sed 's§a§b§'", 'shell.script.sed'],
     ['x=~/a', 'shell.script.tilde'],
     ['export y=a:~/b', 'shell.script.tilde'],
     ['echo a[1]', 'shell.script.pathname'],
@@ -345,6 +378,13 @@ describe('a form known only when run refuses at its command, before its effect',
     ['[ -s /s ] && echo sized', 'shell.script.test'],
     ["x=sed; echo a | $x 's/a*/b/'", 'shell.script.sed'],
     ['e=echo; exec $e hi', 'shell.script.exec'],
+    ['e=; exec $e >/dev/null', 'shell.script.exec'],
+    ['exec echo hi', 'shell.script.exec'],
+    ['exec ps', 'shell.script.exec'],
+    ['exec /usr/bin/sed s/a/b/', 'shell.script.exec'],
+    ['s=/bin//sh; exec "$s" -c x', 'shell.script.exec'],
+    ["x='\\0101'; echo $x", 'shell.script.echo'],
+    ['x=300; exit $x', 'shell.script.exit'],
     ['o=--no-warnings; exec node $o t.cjs', 'child_process.sh.exec-node-option'],
     ["v='a*'; echo $v", 'shell.script.pathname'],
   ])('%s', async (tail, feature) => {

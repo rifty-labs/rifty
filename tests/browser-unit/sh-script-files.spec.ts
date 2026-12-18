@@ -145,6 +145,7 @@ const EXECUTABLE = [
   'exec-bare.sh',
   'reach.sh',
   'refused.sh',
+  'canonical.sh',
 ];
 
 const files = (root: string): Record<string, string> => ({
@@ -165,6 +166,8 @@ const files = (root: string): Record<string, string> => ({
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
   'refused.sh': '#!/bin/sh\necho early\nprintf x\n',
+  // An exec target judged by its canonical path: `/bin//sh -c` is `sh -c`.
+  'canonical.sh': '#!/bin/sh\necho early\ns=/bin//sh\nexec "$s" -c "echo line"\n',
   'refused.cjs': REFUSED,
 });
 
@@ -191,6 +194,7 @@ const REFUSALS: readonly (readonly [string, string, string])[] = [
   ['./exec-direct.sh', 'child_process.sh.exec-node-option', 'early\n'],
   ['./exec-bare.sh <empty', 'child_process.sh.exec', 'early\n'],
   ['./reach.sh', 'shell.script.external-command', 'early\n'],
+  ['./canonical.sh', 'shell.script.exec', 'early\n'],
 ];
 
 interface Run {
