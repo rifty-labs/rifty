@@ -12,6 +12,20 @@ describe('child terminal contract', () => {
     });
   });
 
+  // Node under a PTY: `node x > f` and `node x | cat` keep stderr (and fd 0) on the terminal.
+  it('a stage whose stdin is the terminal has stderr on it too, stdout redirected or piped', () => {
+    for (const stdoutIsFile of [true, false]) {
+      expect(childTerminalBootstrap({ isTTY: false, stdinIsTTY: true, stdoutIsFile })).toEqual({
+        stdinIsTTY: true,
+        stdoutIsTTY: false,
+        stdoutIsFile,
+        stderrIsTTY: true,
+        cols: 80,
+        rows: 24,
+      });
+    }
+  });
+
   it('forwards current and live size, then unsubscribes exactly once', () => {
     const resize = vi.fn(() => true);
     const unsubscribe = vi.fn();

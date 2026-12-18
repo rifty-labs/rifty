@@ -87,9 +87,13 @@ export function attachRiftyTtyKeys(
     readonly ipc: MessageChannel;
     readonly stdout: MessageChannel;
   },
-  /** The case ends with INTR: after the last key, EOF stands in for the SIGINT death. */
+  /**
+   * The case ends with INTR. Node dies of SIGINT there; the in-process program cannot,
+   * so it goes silent (`killed`: its later output is dropped), then EOF winds it down.
+   */
   endsByInterrupt?: true,
 ): {
+  readonly killed: () => boolean;
   readonly noteProgramOutput: (bytes: Uint8Array) => void;
   readonly assertClean: () => void;
   readonly dispose: () => void;
@@ -101,6 +105,7 @@ export function attachRiftyTtyKeys(
     echo: (text) => channels.stdout.port1.postMessage(encoder.encode(text)),
     interrupt: () => {
       if (endsByInterrupt && queued.length === 0 && sent === keys.length) {
+        killed = true;
         queueMicrotask(() => tty.end(() => {}));
       } else failures.push(new Error('tty-keys parity cannot deliver SIGINT in-process'));
     },
@@ -108,6 +113,7 @@ export function attachRiftyTtyKeys(
   });
   const queued: string[] = [];
   let sent = 0;
+  let killed = false;
   const drive = ttyKeyDriver(keys, (key) => {
     sent++;
     queued.push(key);
@@ -133,6 +139,7 @@ export function attachRiftyTtyKeys(
     }
   })();
   return {
+    killed: () => killed,
     noteProgramOutput(bytes) {
       const text = decoder.decode(bytes, { stream: true });
       tty.noteOutput(text);

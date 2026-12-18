@@ -52,8 +52,8 @@ export interface ParityCase {
   readonly ttyKeys?: readonly string[];
   /**
    * `tty-keys`: the last key is INTR. Node dies of SIGINT (status 130); rifty's
-   * in-process program gets EOF after the discipline's INTR. The transcript is
-   * compared, not the death: `run-foreground-child` tests and e2e own SIGINT.
+   * in-process program goes silent at the discipline's INTR (`tty-keys.ts`). The
+   * transcript is compared, not the death: `run-foreground-child` tests and e2e own SIGINT.
    */
   readonly ttyInterrupt?: true;
   /** Source to evaluate as CJS in /work/main.js (or ESM in /work/main.mjs). */

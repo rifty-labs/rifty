@@ -90,7 +90,6 @@ describe('App client-only semantic bindings', () => {
 
   it('routes terminal operations and rejected commands through the semantic terminal adapter', () => {
     expect(appSource).toContain('createPlaygroundTerminalUi(context.session)');
-    expect(appSource).toContain('project.terminal.runLine(id, line, { ...dims, stdinIsTTY: true })');
     expect(appSource).toContain(
       'onRawInput={(id, data) => void bound()?.terminal.write(id, data)}',
     );

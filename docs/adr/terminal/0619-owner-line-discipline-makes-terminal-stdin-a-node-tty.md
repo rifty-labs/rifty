@@ -63,6 +63,10 @@ no `setRawMode`.
   instances; `setRawMode` sets `isRaw` synchronously and posts
   `control:tty-mode {raw}` on the process-control channel. Latency equals
   typeahead: input processed before the frame counts as typed before the call.
+  A TTY fd 0 is read-write (Node's tty handle): `process.stdin.write` and
+  `fs.writeSync(0)` go to the terminal through fd 1 or 2, whichever is it. The
+  shell never redirects stderr, so a stage with stdin or stdout on the terminal
+  has a TTY stderr.
 - Foreground child exit withdraws its pending terminal read
   (`StdinReader.read(signal)`), then restores the mode seen at its spawn; run
   end resets to cooked. Bytes a restore releases go to the run's next reader.

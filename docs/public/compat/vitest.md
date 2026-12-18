@@ -38,7 +38,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Coverage (`--coverage`, `@vitest/coverage-v8`) | ❌ | `Not implemented: inspector/promises.Session` at the provider module's top-level `new inspector.Session()` (`node:inspector/promises` is a named refusal, modules.md «Subpath builtin ids»); `vitest-run.spec.ts` |
 | Browser mode (`@vitest/browser-playwright`) | ❌ | `Not implemented: node:https.Agent` when Playwright loads and constructs its `https.Agent` subclass (an `http.Agent` subclass throws `node:http.Agent`, ADR-0464); no browser is launched from inside the browser |
 | `--pool=vmThreads` / `--pool=vmForks` | ❌ | `Not implemented: worker_threads.Worker.execArgv` / `child_process.fork.execArgv` naming the pools' `--experimental-vm-modules` startup flag (ADR-0449; `vm.SourceTextModule` is absent). As on Node when a pool worker fails to start, vitest waits its 10 s teardown timeout; rifty then also prints `close timed out after 10000ms` and `… prevents Vite server from exiting` before exit 1 — `backlog/runtime-js/vitest-pool-start-ceiling-teardown-timeout` |
-| Watch mode (`vitest` without `run`, `--watch`) | ⚠️ | Not claimed. Shell children get a non-TTY stdin, so bare `vitest` runs once, as Node does with piped stdin (tested on the passing project: `vitest run`'s lines, exit 0); `vitest --watch` is untested and has no named ceiling on its path |
+| Watch mode (`vitest` without `run`, `--watch`) | ⚠️ | Not claimed. A line typed in a terminal tab gets a TTY stdin (process.md "Terminal stdin is a TTY"), so bare `vitest` there starts watch mode, as Node under a PTY; untested in this gate. Runs the Workbench or an agent start, and piped stdin, get a non-TTY stdin: bare `vitest` runs once, as Node with piped stdin (tested on the passing project: `vitest run`'s lines, exit 0). `vitest --watch` is untested and has no named ceiling on its path |
 | Other Vite / vitest versions | ⚠️ | Not claimed. Vite 8.0.16 was the claimed pin until 2026-12-09 (every row above proven there); it is no longer in the gate, and its rolldown WASI binding (1.0.3) carries the declared rare build panic (`vite-command.md`, "rolldown WASI binding ≤ 1.3.3"). Vite releases requiring `lightningcss ^1.33.0` (8.2.0 and later) install in COI and fail `npm install` without COI with `Not implemented: lightningcss.version`; other Vite 7.x / 8.0.x / 8.1.x and vitest other than 4.1.11 are untested, install included |
 
 ## Test Sources
@@ -76,4 +76,4 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
   colors and the TTY summary window are not.
 - Other vitest modes (`typecheck`, `--changed`, `--logHeapUsage`, `--ui`, workspaces/projects) are
   not claimed and untested.
-- The browser shell's child stdin is not a TTY, so interactive vitest shortcuts are unavailable.
+- Interactive vitest shortcuts (`h`, `q`, Enter) are not claimed; only a line typed in a terminal tab has a TTY stdin.

@@ -495,12 +495,15 @@ function installSeededProcessMode(
       stdio: {
         stdout: {
           write: (bytes) => {
+            if (keys?.killed()) return;
             stdout.port1.postMessage(tapStdout(bytes));
             keys?.noteProgramOutput(bytes);
           },
         },
         stderr: {
-          write: (bytes) => stderr.port1.postMessage(bytes),
+          write: (bytes) => {
+            if (!keys?.killed()) stderr.port1.postMessage(bytes);
+          },
         },
         stdin: stdin.port1,
         ipc: ipc.port1,
