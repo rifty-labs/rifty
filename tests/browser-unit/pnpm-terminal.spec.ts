@@ -11,7 +11,7 @@ import {
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { promisify, stripVTControlCharacters } from 'node:util';
-import { expect, test } from '@playwright/test';
+import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import {
   collectLockTarballs,
@@ -22,13 +22,7 @@ import { TARBALL_CACHE_DIR, registryUpstream } from '../../tools/registry/src/re
 import semver from '../integration/fixtures/registry/semver-7.8.4.json' with { type: 'json' };
 import { bootOwner, closeOwner, gotoHarness, sealedWorkbenchFixtureUrl } from './fixtures.ts';
 import { extractNpm } from './fixtures/npm-express/oracle.ts';
-import {
-  blockExternalRequests,
-  duration,
-  notice,
-  npmRecordings,
-  serve,
-} from './fixtures/npm-express/scenario.ts';
+import { blockExternalRequests, serve } from './fixtures/npm-express/scenario.ts';
 import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
 
@@ -52,7 +46,6 @@ async function terminalRegistry(entries: Map<string, Buffer>) {
   const bytes = readCached(TARBALL_CACHE_DIR, pnpm);
   if (!bytes) throw Error('Missing verified pnpm tarball');
   entries.set(`GET ${pnpm.path}`, Buffer.from(bytes));
-  entries.set('GET /npm', npmRecordings().get('GET /npm')!);
   const dist = { tarball: semver.dist.upstreamTarball, integrity: semver.dist.upstreamIntegrity };
   entries.set(
     'GET /semver',
@@ -71,58 +64,67 @@ async function terminalRegistry(entries: Map<string, Buffer>) {
   );
 }
 
-// npm draws a spinner on a terminal and never awaits its update check.
-function npmStderr(stderr: string) {
-  return stripVTControlCharacters(stderr).replace(/^[\\|/\-\u2800-\u28ff]+/u, '');
+const terminalUrl = `/@fs${process.cwd().replaceAll('\\', '/')}/packages/terminal/src/index.ts`;
+
+// npm and pnpm never await their update checks (npm cli/entry.js, pnpm main's
+// checkForUpdates), so a notice and its request may or may not arrive. Both
+// hosts turn the checks off. pnpm-express.spec.ts covers pnpm's notice.
+const quiet = { npm_config_update_notifier: 'false', pnpm_config_update_notifier: 'false' };
+
+type Chunk = [text: string, stream: 'stdout' | 'stderr'];
+type Run = (line: string) => Promise<Chunk[]>;
+
+// Compare what the user sees: rifty's terminal widget renders the output at
+// 80×24, the size Workbench runs commands at. Spinners, progress redraws and
+// line clears settle there. Elapsed time is the one normalized value.
+async function screen(page: Page, chunks: Chunk[]) {
+  const text = await page.evaluate(
+    async ({ url, chunks }) => {
+      const { RiftyTerminal } = await import(/* @vite-ignore */ url);
+      const terminal = new RiftyTerminal({ onInput: () => {} });
+      try {
+        for (const [text, stream] of chunks) terminal.write(text, stream);
+        return (await terminal.snapshotBufferSettled()) as string;
+      } finally {
+        terminal.dispose();
+      }
+    },
+    { url: terminalUrl, chunks },
+  );
+  const lines = stripVTControlCharacters(text)
+    .split(/\r?\n/)
+    .map((line) => line.trimEnd());
+  while (lines.at(-1) === '') lines.pop();
+  return lines.join('\n').replace(/ in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m)\b/g, ' in <time>');
 }
 
-const done = 'Progress: resolved 66, reused 0, downloaded 66, added 66, done\n';
-// The package count, then everything from the final progress line on. Progress
-// redraws stay out, and so does pnpm's concurrent update notice, which can even
-// follow Done.
-function summary(stdout: string) {
-  // A redraw's cursor moves would join digits to the line, so split at each escape.
-  const packages = stdout
-    .split('\x1b')
-    .map((part) => part.replace(/^\[[\d;]*[A-Za-z]/, ''))
-    .join('\n')
-    .match(/^Packages: \+\d+$/m)?.[0];
-  const tail = stdout
-    .slice(stdout.lastIndexOf(done))
-    .replace(/\n {3}╭─+╮\n(?: {3}│[^\n]*│\n)+ {3}╰─+╯\n\n/, '')
-    .replace(/^Done in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m) using /m, 'Done in <time> using ');
-  return `${packages}\n${tail}`;
-}
-
-type Output = { stdout: string; stderr: string };
 async function sequence(
-  run: (line: string) => Promise<Output>,
+  page: Page,
+  run: Run,
   takeRequests: () => string[],
   reopen?: () => Promise<void>,
 ) {
-  const install = await run('npm install -g pnpm@11.5.2');
-  // invariant: npm's cli/entry.js never awaits its update check. parity: tests/browser-unit/npm-express.spec.ts
-  expect(['', notice]).toContain(npmStderr(install.stderr));
-  const installed = duration(install.stdout);
+  const shown = async (line: string) => screen(page, await run(line));
+  const install = await shown('npm install -g pnpm@11.5.2');
   const globalRequests = takeRequests();
-  const add = await run('pnpm add express');
-  expect(add.stderr).toBe('');
-  expect(add.stdout).toContain(done);
-  const added = summary(add.stdout);
+  const add = await shown('pnpm add express');
   const requests = takeRequests();
-  const script = await run('pnpm run probe');
-  const exec = await run('pnpm exec semver 1.2.3');
-  const before = await run('node serve.cjs');
+  const script = await shown('pnpm run probe');
+  const exec = await shown('pnpm exec semver 1.2.3');
+  const before = await shown('node serve.cjs');
   await reopen?.();
-  const version = await run('pnpm --version');
-  const after = await run('node serve.cjs');
-  const prefix = await run('npm prefix -g');
-  const inspect = await run(`node inspect.cjs tree ${prefix.stdout.trim()}`);
-  expect(inspect.stderr).toBe('');
-  const { tree, lock, global } = JSON.parse(inspect.stdout);
+  const version = await shown('pnpm --version');
+  const after = await shown('node serve.cjs');
+  const stdout = async (line: string) => {
+    const chunks = await run(line);
+    expect(chunks.filter(([text, stream]) => stream === 'stderr' && text)).toEqual([]);
+    return chunks.map(([text]) => text).join('');
+  };
+  const prefix = (await stdout('npm prefix -g')).trim();
+  const { tree, lock, global } = JSON.parse(await stdout(`node inspect.cjs tree ${prefix}`));
   expect(takeRequests()).toEqual([]);
-  const commands = { installed, added, script, exec, before, version, after };
-  return { ...commands, globalRequests, requests, tree, lock, global };
+  const screens = { install, add, script, exec, before, version, after };
+  return { ...screens, globalRequests, requests, tree, lock, global };
 }
 
 test('global pnpm installs Express, runs a project bin and survives a Workbench reopen', async ({
@@ -146,40 +148,61 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     const cwd = join(dir, 'app');
     mkdirSync(cwd);
     for (const [name, text] of Object.entries(files)) writeFileSync(join(cwd, name), text);
+    const external = await blockExternalRequests(page);
+    await gotoHarness(page);
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+    // Node behind a pseudo-terminal of the same size, like a user's shell.
     const expected = await test.step('Node', () =>
-      sequence(async (line) => {
-        const [cmd, ...args] = line.split(' ');
-        return promisify(execFile)(join(bin, cmd!), args, {
-          cwd,
-          env: { ...registry.env, PATH: bin },
-          timeout: 60_000,
-          maxBuffer: 2 * 1024 * 1024,
-        });
-      }, registry.takeRequests));
+      sequence(
+        page,
+        async (line) => {
+          const { stdout, stderr } = await promisify(execFile)(
+            '/usr/bin/script',
+            ['-q', '-e', '-c', `/usr/bin/stty cols 80 rows 24 && exec ${line}`, '/dev/null'],
+            {
+              cwd,
+              env: { ...registry.env, ...quiet, PATH: bin },
+              timeout: 60_000,
+              maxBuffer: 8 * 1024 * 1024,
+            },
+          );
+          expect(stderr).toBe('');
+          return [[stdout, 'stdout']];
+        },
+        registry.takeRequests,
+      ));
     expect(expected.tree).toContainEqual([
       'node_modules/.bin/semver',
       0o777,
       'link',
       '../.pnpm/semver@7.8.4/node_modules/semver/bin/semver.js',
     ]);
-    expect(expected.installed).toBe('\nadded 1 package in <time>\n');
-    expect(expected.added).toBe(
-      `Packages: +66\n${done}\ndependencies:\n+ express 5.3.0\n+ semver 7.8.4\n\nDone in <time> using pnpm v11.5.2\n`,
-    );
     expect(expected.global).toContainEqual([
       'bin/pnpm',
       0o777,
       'link',
       '../lib/node_modules/pnpm/bin/pnpm.mjs',
     ]);
-    expect(expected.before).toEqual({ stdout: '200 hello express\n', stderr: '' });
-    expect(expected.after).toEqual(expected.before);
-    expect(expected.version).toEqual({ stdout: '11.5.2\n', stderr: '' });
-    expect(expected.script.stdout).toBe('11.5.2\nhello from node\n1.2.3\n');
-    expect(expected.exec.stdout).toBe('1.2.3\n');
-    const external = await blockExternalRequests(page);
-    await gotoHarness(page);
-    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+    expect(expected).toMatchObject({
+      install: '\nadded 1 package in <time>',
+      add: [
+        'Packages: +66',
+        '+'.repeat(66),
+        'Progress: resolved 66, reused 0, downloaded 66, added 66, done',
+        '',
+        'dependencies:',
+        '+ express 5.3.0',
+        '+ semver 7.8.4',
+        '',
+        'Done in <time> using pnpm v11.5.2',
+      ].join('\n'),
+      script: '$ pnpm --version && node hello.cjs && semver 1.2.3\n11.5.2\nhello from node\n1.2.3',
+      exec: '1.2.3',
+      before: '200 hello express',
+      version: '11.5.2',
+      after: '200 hello express',
+      globalRequests: ['GET /pnpm', 'GET /pnpm/-/pnpm-11.5.2.tgz'],
+    });
     const image = buildNpmImage();
     await page
       .context()
@@ -213,31 +236,39 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
           { url: sealedWorkbenchFixtureUrl, initial, files },
         );
       let terminal = await open(true);
-      const run = async (line: string) => {
+      const run: Run = async (line) => {
         const result = await terminal.evaluate(async (t, line) => {
-          const output = { stdout: '', stderr: '' };
+          const chunks: [string, 'stdout' | 'stderr'][] = [];
           const detach = t.attach((s: string, stream: 'stdout' | 'stderr') => {
-            output[stream] += s;
+            chunks.push([s, stream]);
           });
           try {
             const command = t.run(line);
             const exit = await command.exited;
             await command.close();
-            return { ...output, code: exit.code };
+            return { chunks, code: exit.code };
           } finally {
             detach();
           }
         }, line);
-        expect(result.code, result.stderr + result.stdout).toBe(0);
-        return { stdout: result.stdout, stderr: result.stderr };
+        expect(result.code, result.chunks.map(([text]) => text).join('')).toBe(0);
+        return result.chunks;
       };
-      await run('cd app');
-      const actual = await sequence(run, registry.takeRequests, async () => {
+      const enter = async () => {
+        await run('cd app');
+        await run(
+          `export ${Object.entries(quiet)
+            .map(([k, v]) => `${k}=${v}`)
+            .join(' ')}`,
+        );
+      };
+      await enter();
+      const actual = await sequence(page, run, registry.takeRequests, async () => {
         await terminal.dispose();
         await closeOwner(page);
         await bootOwner(page, options);
         terminal = await open(false);
-        await run('cd app');
+        await enter();
       });
       await terminal.dispose();
       expect(actual).toEqual(expected);

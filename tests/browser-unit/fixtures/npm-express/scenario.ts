@@ -76,13 +76,13 @@ interface Result {
 
 // Captured from the pinned npm CLI. Its npm-pick-manifest selects 12.2.3 on Node
 // 24.16.0 but 11.21.3 on rifty's v24.0.0 (ADR-0345). npm 12 needs ^24.15.0 on 24.
-export const notice = `npm notice
+const notice = `npm notice
 npm notice New major version of npm available! 11.21.3 -> 12.2.3
 npm notice Changelog: https://github.com/npm/cli/releases/tag/v12.2.3
 npm notice To update run: npm install -g npm@12.2.3
 npm notice
 `;
-export const duration = (s: string) => s.replace(/ in \d+(?:\.\d+)?(?:ms|s|m)\n/, ' in <time>\n');
+const duration = (s: string) => s.replace(/ in \d+(?:\.\d+)?(?:ms|s|m)\n/, ' in <time>\n');
 
 export async function expressTable(
   page: Page,
