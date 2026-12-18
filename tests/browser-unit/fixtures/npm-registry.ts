@@ -10,6 +10,7 @@ import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { promisify } from 'node:util';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { type Page, expect } from '@playwright/test';
+import { deadPort } from '../../../tools/node-parity-runner/cases/http/dead-port.ts';
 import { makeCa } from '../../../tools/node-parity-runner/cases/http/test-tls-ca.ts';
 
 import { createRegistryRoute } from '../../../tools/registry/src/registry-route.ts';
@@ -143,9 +144,7 @@ export async function registryTable(page: Page, run: (args: string) => Promise<s
     const port = await listen(origin);
     const base = `https://localhost:${port}`;
     const upstream = `https://127.0.0.1:${port}/`;
-    const closed = http();
-    const dead = `127.0.0.1:${await listen(closed)}`;
-    closed.close();
+    const dead = `127.0.0.1:${await deadPort()}`;
     const pem = join(dir, 'ca.pem');
     writeFileSync(pem, ca.certPem);
     const { stdout } = await promisify(execFile)(
