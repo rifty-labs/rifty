@@ -273,4 +273,32 @@ describe('late Node process terminal bootstrap', () => {
     expect(stdout.getWindowSize()).toEqual([111, 33]);
     expect(stderr.getWindowSize()).toEqual([111, 33]);
   });
+
+  it('gives tty class identity to streams another runtime copy installed', async () => {
+    // Fault class: sibling-drift. The node-entry copy installs the stream-backed
+    // stdio; the pre-entry copy owning NodeProcess shapes them on bootstrap.
+    const ipc = new MessageChannel();
+    const process = installNodeProcessShim(spec(ipc.port1));
+
+    vi.resetModules();
+    const { installRootStreams } = await import('../builtins/process-streams.ts');
+    const { loadBuiltin } = await import('../builtins/index.ts');
+    installRootStreams(process);
+    applyNodeProcessTerminalBootstrap(process, {
+      stdinIsTTY: true,
+      stdoutIsTTY: true,
+      stderrIsTTY: true,
+      cols: 80,
+      rows: 24,
+    });
+
+    const tty = loadBuiltin('tty') as {
+      ReadStream: abstract new () => object;
+      WriteStream: abstract new () => object;
+    };
+    expect(process.stdin).toBeInstanceOf(tty.ReadStream);
+    expect(process.stdout).toBeInstanceOf(tty.WriteStream);
+    expect(process.stderr).toBeInstanceOf(tty.WriteStream);
+    expect(Object.hasOwn(process.stdin, 'setRawMode')).toBe(false);
+  });
 });

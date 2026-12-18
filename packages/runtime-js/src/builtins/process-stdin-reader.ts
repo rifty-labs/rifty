@@ -444,7 +444,8 @@ export function installInputStream(
   target.stdin = input as unknown as NodeStdin;
 }
 
-const TTY_STREAMS = Symbol('tty classes of an installed stdin');
+/** Registered: the installing and the shaping runtime copy may differ. */
+const TTY_STREAMS = Symbol.for('rifty.runtime-js.tty-streams.v1');
 
 /**
  * Node's stdin identity: a TTY is a `tty.ReadStream` (own `isRaw`, zero

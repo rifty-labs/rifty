@@ -1,0 +1,1 @@
+- A terminal tab can be closed while its command runs: closing hangs the program up (a raw-mode program that ignores Ctrl+C included), ADR-0619.

@@ -91,9 +91,12 @@ async function pumpForegroundStdin(
   stopped: Promise<void>,
   isStopped: () => boolean,
 ): Promise<void> {
+  // A stopped pump withdraws its pending read: the run's next reader gets those bytes.
+  const leave = new AbortController();
+  void stopped.then(() => leave.abort());
   while (!isStopped()) {
     const read = await untilStopped(
-      Promise.resolve().then(() => source.read()),
+      Promise.resolve().then(() => source.read(leave.signal)),
       stopped,
     );
     if (read.kind === 'stopped' || isStopped()) return;

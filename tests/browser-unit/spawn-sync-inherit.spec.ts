@@ -365,9 +365,11 @@ for (const role of ['top', 'async']) {
     const [result] = await Promise.all([live(page, role), release()]);
     expect(result.exit, JSON.stringify(result)).toEqual({ code: 0, signal: null });
     expect(result.fed).toBe(true);
-    expect(result.out).toBe(expected.stdout);
+    // The terminal echoes the typed ABC where Node's PTY does (ADR-0619;
+    // terminal-tty/review/spawn-inherit: `leaf-err\r\nABCchild-A`); the pipe oracle has none.
+    expect(result.out).toBe(expected.stdout.replace('child-A\n', 'ABCchild-A\n'));
     expect(result.err).toBe(expected.stderr);
-    expect(result.order).toMatch(/^top-before\nmiddle-before\nleaf-out\nleaf-err\nchild-A\n/);
+    expect(result.order).toMatch(/^top-before\nmiddle-before\nleaf-out\nleaf-err\nABCchild-A\n/);
     await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
     await flushOwnerDurable(page);
     await closeOwner(page);

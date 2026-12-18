@@ -35,16 +35,21 @@ no `setRawMode`.
 ## Decision
 
 - `TerminalLineDiscipline` (`@riftydev/shell`) is the run's sole tty state:
-  cooked by default; INTR → echo `^C` + run abort (today's SIGINT path); EOF,
-  ERASE, KILL, WERASE, ICRNL, echo through the run's terminal output. Raw:
-  bytes pass unchanged. Switching to raw releases the pending cooked line.
+  cooked by default, a byte-level port of n_tty's receive/eraser/echo/overflow
+  (`drivers/tty/n_tty.c`), never a re-derivation: INTR → echo `^C` + run abort
+  (today's SIGINT path); EOF, ERASE, KILL, WERASE, LNEXT, REPRINT, ICRNL,
+  ECHOCTL, column/tab bookkeeping, echo through the run's terminal output.
+  Raw: bytes pass unchanged. Switching to raw releases the pending cooked line.
+  `end()` (SDK/host input end) releases a pending line as `^D`, then EOF.
 - Busy page input sends `\x03` as a byte; `ProjectTerminal.stop()` stays the
   out-of-band kill.
 - `pty:stdin` data and EOF ack on discipline acceptance (a PTY master write
-  returns before the program reads: 0.1 ms vs read 1.25 s later). Raw input
-  past 64 KiB unread waits (live Node took 20000 unread raw bytes without the
-  writer blocking); a cooked line caps at 4095 bytes + NL, extra bytes dropped.
-  ISIG never waits behind unread input; a flush releases waiting acks.
+  returns before the program reads: 0.1 ms vs read 1.25 s later). Input past
+  64 KiB unread, raw or cooked lines, holds the writer (live Node took 20000
+  unread raw bytes without the writer blocking); acks stay in write order. As
+  on a full pty, a key typed after a held write, `^C` included, waits with it;
+  a flush releases waiting acks. A full 4096-byte cooked line replaces its
+  last byte with each further one (n_tty overflow).
 - A shell stage gets the discipline as `ctx.terminalInput` only when its stdin
   is the terminal; executors derive `stdinIsTTY` from it.
 - runtime-js: real `tty.ReadStream`/`WriteStream` classes; TTY stdio are their
@@ -52,7 +57,11 @@ no `setRawMode`.
   `control:tty-mode {raw}` on the process-control channel. Latency equals
   typeahead: input processed before the frame counts as typed before the call.
 - Foreground child exit restores the mode seen at its spawn; run end resets to
-  cooked.
+  cooked. An exited child's pending terminal read is withdrawn
+  (`StdinReader.read(signal)`), so the run's next reader gets those bytes.
+- Closing a busy terminal tab hangs up its run (`ProjectTerminal.close()`):
+  the way out of a raw program that ignores `^C`. It ends as a rifty kill
+  (SIGTERM), not SIGHUP.
 - Named gaps (compat): guest SIGINT handlers, job control (`^Z`), `^\`, flow
   control, `stty`, `new tty.ReadStream(fd)`, `net.Socket` identity. No-COI has
   no Workbench terminal; its processes keep pipe stdin (non-TTY, as Node).
@@ -79,4 +88,9 @@ no `setRawMode`.
   input is echoed by the owner discipline (before: nobody); raw is unechoed, so
   readline's terminal mode (raw + its own echo) looks as before.
 - Parity `tty-keys` cases run Node under a real PTY against the real discipline
-  plus runtime process; browser proof types real keys.
+  plus runtime process; seeded generated key sequences
+  (`tty-keys-differential.ts`) compare echo and reads over every control the
+  discipline claims; browser proof types real keys. Excluded from generation:
+  refused keys (compat gaps), INTR (its flush races Node's reads on Linux) and
+  bulk erase/reprint past n_tty's 4096-byte echo buffer (Linux drops echo by
+  timing; rifty echoes all).

@@ -1164,7 +1164,10 @@ export function App(props: AppProps) {
       exitCode = 1;
       return 1;
     } finally {
-      if (bound() === project) persistTerminalSession(project, id);
+      // A session closed while its line ran (hang-up) has no state left to persist.
+      if (bound() === project && project.terminal.sessions().some((s) => s.id === id)) {
+        persistTerminalSession(project, id);
+      }
       if (line.trim().length > 0) {
         const finishedMs = Date.now();
         rememberHistory({

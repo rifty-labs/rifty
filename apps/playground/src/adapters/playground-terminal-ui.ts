@@ -330,8 +330,9 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
     },
 
     async closeSession(id) {
+      // A running program is hung up with its terminal (`ProjectTerminal.close`), as a
+      // closed terminal window does: the way out of a raw program ignoring ^C (ADR-0619).
       const state = get(id);
-      if (state.activeRun !== null) throw new Error(`Terminal ${id} is running`);
       const visualOrder = [...terminals.values()]
         .filter(({ closed }) => !closed)
         .map((terminal) => terminal.id);

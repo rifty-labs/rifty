@@ -91,3 +91,43 @@ test('raw-mode keys reach a Node program byte for byte, unechoed; cooked input e
   // Echoed by the terminal, line by line, as on Node's PTY.
   expect(await terminalBuffer(page)).toMatch(/COOKED_READY\s*\n\s*ac\s*\n\s*COOKED:"ac\\n":false/u);
 });
+
+const STUCK_PROGRAM = [
+  'const s=process.stdin;s.setRawMode(true);',
+  's.on("data",c=>console.log("IGNORED:"+c.toString("hex")));',
+  'console.log("STUCK_READY");',
+].join('');
+
+test('closing a busy tab hangs up a raw program that ignores ^C; a new terminal works', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+  test.setTimeout(240_000);
+  await bootProjectFiles(page);
+  const stuck = await openShellTerminal(page);
+  await runTerminalLineSettled(page, `echo '${STUCK_PROGRAM}' > stuck.cjs`);
+  const before = new Set(page.workers());
+  const started = () => page.workers().filter((worker) => !before.has(worker)).length;
+  await runTerminalLine(page, 'node stuck.cjs');
+  await waitFor(page, line('STUCK_READY'));
+  await expect.poll(started, { timeout: 30_000 }).toBeGreaterThan(0);
+  await focusTerminal(page);
+  await page.keyboard.press('Control+c');
+  await waitFor(page, line('IGNORED:03'));
+  const tab = page
+    .locator('.rf-terminal-tab')
+    .filter({ has: page.locator(`[data-session-id="${stuck.sessionId}"]`) });
+  await expect(tab).toHaveAttribute('data-running', 'true');
+
+  const close = tab.locator('.rf-terminal-tab__close');
+  await expect(close).toHaveAttribute('aria-label', /and stop its running command$/u);
+  await close.click();
+  await expect(tab).toHaveCount(0);
+  // The program's Worker is gone at the owner.
+  await expect.poll(started, { timeout: 30_000 }).toBe(0);
+
+  await openShellTerminal(page);
+  await runTerminalLineSettled(page, 'echo AFTER_HANGUP');
+  await waitFor(page, line('AFTER_HANGUP'));
+});

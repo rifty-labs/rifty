@@ -3,6 +3,7 @@
  * rifty-npm-pnpm-research/terminal-tty/{raw,cooked,cooked-controls}.txt).
  */
 import { describe, expect, it } from 'vitest';
+import { Shell } from '../src/index.ts';
 import { TerminalLineDiscipline } from '../src/terminal-line-discipline.ts';
 
 function tty() {
@@ -130,6 +131,19 @@ describe('TerminalLineDiscipline raw', () => {
     expect(await t.reads(1)).toEqual(['640a']);
   });
 
+  it('holds the writer past 64 KiB of unread cooked lines, acks in write order', async () => {
+    const t = tty();
+    const acked: string[] = [];
+    const line = `${'x'.repeat(4000)}\r`;
+    for (let i = 0; i < 17; i++)
+      t.discipline.write(new TextEncoder().encode(line), () => acked.push(`l${i}`));
+    expect(acked).toHaveLength(16);
+    t.discipline.write(Uint8Array.of(0x61), () => acked.push('a'));
+    expect(acked).toHaveLength(16);
+    await t.reads(1);
+    expect(acked).toEqual([...Array.from({ length: 17 }, (_, i) => `l${i}`), 'a']);
+  });
+
   it('holds the writer past 64 KiB of unread raw input, never cooked ISIG', async () => {
     const t = tty();
     t.discipline.setRaw(true);
@@ -142,6 +156,13 @@ describe('TerminalLineDiscipline raw', () => {
 });
 
 describe('TerminalLineDiscipline input end', () => {
+  it('releases an unfinished line before EOF, as ^D does', async () => {
+    const t = tty();
+    t.type('A€B');
+    t.discipline.end(() => {});
+    expect(await t.reads(2)).toEqual(['41e282ac42', null]);
+  });
+
   it('drains then reports EOF forever after end; abort fails pending acks', async () => {
     const t = tty();
     t.type('a\r');
@@ -164,7 +185,6 @@ describe('TerminalLineDiscipline input end', () => {
 
 describe('Shell stage terminal input', () => {
   it('reaches only a stage whose stdin is the terminal', async () => {
-    const { Shell } = await import('../src/index.ts');
     const shell = new Shell();
     const seen: string[] = [];
     shell.registerCommand('probe', async (args, ctx) => {

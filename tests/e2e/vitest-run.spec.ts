@@ -216,9 +216,11 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       if (line === 'npm test') expect(result.output).toContain('> vitest run');
     }
 
-    // Watch-mode ⚠️ boundary: shell stdin is not a TTY, so bare `vitest` runs once
-    // (Node `vitest < /dev/null`, evidence §Oracle — outside the claim).
-    const once = await run(page, 'vitest', 180_000);
+    // Watch-mode ⚠️ boundary: with a non-TTY stdin bare `vitest` runs once (Node
+    // `vitest < /dev/null`, evidence §Oracle — outside the claim). The terminal is a
+    // TTY (ADR-0619), where vitest watches, so stdin is an empty file (no /dev/null).
+    expect(await exitOf(page, "printf '' > empty-stdin", 30_000)).toBe(0);
+    const once = await run(page, 'vitest < empty-stdin', 180_000);
     expect(once.exitCode, `vitest\n${once.output}`).toBe(0);
     expectPassingRun(once.output, false);
   });
