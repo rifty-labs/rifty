@@ -63,6 +63,11 @@ from: [Function (anonymous)], … }`, rifty `[Function: Readable]`; `pipeline` N
 2026-12-16 (#830, Node v24.16.0): `Error.stackTraceLimit = 0; throw { inner: new Error('x'), code: 7 }` prints `{ inner: [Error: x], code: 7 }`. Rifty omits the brackets.
 With `Error.stackTraceLimit = 1` and `e = new Error('x')`, Node breaks after the opener and before the closer in `[e]` and `new Map([['k', e]])`. Rifty keeps both delimiters on the item's lines.
 
+2026-12-18 (#923 review, Node v24.16.0): an `Error`'s own extra keys are not printed —
+`inspect(Object.assign(new Error('gone'), { code: 'ENOENT' }))` Node ends the stack with
+`{ code: 'ENOENT' }`, rifty prints the stack alone. Reached by readline's `Tab completion error: …`
+(a completer that fails), as by `console.log(err)`.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

@@ -4,7 +4,7 @@ status: draft
 title: Raw stdin residuals — tty.setRawMode/isRaw, literal ETX, richer process groups
 created: 2026-06-13
 why: ADR-0230 shipped flowing child stdin/EOF, but stdin is no TTY (no setRawMode, as Node's piped stdin), isRaw is absent, Ctrl+C is always SIGINT, and richer process-group ownership is still deferred.
-user_story: As a user typing into the rifty terminal running an interactive Node TUI (inquirer/blessed), I want `process.stdin.setRawMode(true)` plus literal `Ctrl+C`/`\x03` reaching the program; today stdin is no TTY and has no `setRawMode()` (as Node's piped stdin), `isRaw` is absent, and Ctrl+C is always SIGINT, so raw-mode prompts and key-by-key capture cannot work.
+user_story: As a user typing into the rifty terminal running an interactive Node TUI (inquirer/blessed), I want `process.stdin.setRawMode(true)` plus literal `Ctrl+C`/`\x03` reaching the program; today stdin is no TTY and has no `setRawMode()` (as Node's piped stdin), `isRaw` is absent, and Ctrl+C is always SIGINT, so a program that needs raw mode (`setRawMode`/`isRaw`) or a literal Ctrl+C cannot work. Key-by-key bytes already reach a running command's stdin, so readline's own terminal-mode editing works (e2e `readline-prompt-terminal`).
 sources: [ADR-0122, ADR-0225, ADR-0230, docs/public/compat/process.md]
 code: [packages/runtime-js/src/builtins/process.ts]
 ---

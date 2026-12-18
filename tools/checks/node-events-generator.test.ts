@@ -185,5 +185,8 @@ describe('generate-node-events', () => {
         "'use strict';\nconst w = {};\nfor (let i = 0; i < 2; i++) w[i] = i;\nmodule.exports = { w };\n",
       ),
     ).rejects.toThrow('probe: sel completes w by an unrecognised statement: for (let i = 0;');
+    await expect(
+      set("'use strict';\nlet w = 0;\nfor (w of [1, 2]) {}\nmodule.exports = { w };\n"),
+    ).rejects.toThrow('probe: sel completes w by an unrecognised statement: for (w of [1, 2]) {}');
   });
 });

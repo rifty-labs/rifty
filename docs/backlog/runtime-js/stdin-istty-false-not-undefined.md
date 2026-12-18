@@ -32,7 +32,8 @@ Node-faithful is wrong too. 13 unit expectations encode `false` (runtime-js `src
 `install-process-terminal-bootstrap.test.ts` ×9, `install-process-identity.test.ts` ×1,
 `install-process-ipc.test.ts` ×2, `install-process-gate.test.ts` ×1. Loosened rows waiting on this
 item: parity `readline/pipe-stdin-raw-mode`, no-COI `tests/no-coi/readline-stdin.spec.ts`, isolate
-corpus row `readline-createinterface-process-stdin` (each `!!isTTY`); on the terminal-tty-inherit
+corpus row `readline-createinterface-process-stdin` (each `!!isTTY`), and runtime-js
+`worker_threads.test.ts` (`childStdin.isTTY` expected `false`; Node's worker stdin: `undefined`); on the terminal-tty-inherit
 branch, `tests/browser-unit/fixtures/tty-inherit-programs.ts` CHILD (`!!s.isTTY`, row `pipe-in
 shape`). Closing tightens each to the raw value. Dedup:
 `stdin-terminal-source` (terminal vs pipe provenance), `raw-stdin-deferred-items` (raw mode) —

@@ -1,0 +1,3 @@
+- Node-source generator slicer: a top-level compound statement that names a selected binding is kept (an `if`) or refused, never dropped in silence (`tools/publishing/node-module-set.mjs`); every generated set is byte-identical.
+- Parity runner: the Node oracle's env drops `TERM` as it drops `FORCE_COLOR`, so a `TERM=dumb` shell no longer turns Node's readline into its dumb-terminal mode while rifty's env has none.
+- `pr:check` runs `check:node-readline-drift`.

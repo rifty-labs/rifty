@@ -62,14 +62,19 @@ it('seeded ArrayPrototypeToSorted answers as the native toSorted', () => {
         Object.defineProperty(Array.prototype, '0', { configurable: true, set() { throw new Error('setter'); }, get() { return 'proto'; } });
         rows.push([JSON.stringify(run(seeded, [, 'a'], [])), JSON.stringify(run(nativeCall, [, 'a'], []))]);
         delete Array.prototype[0];
-        const saved = { Array, Reflect, TypeError, Math, Object };
+        // An inherited descriptor field (\`Object.prototype.get\`) reaches no copy.
+        Object.prototype.get = function () {};
+        rows.push([JSON.stringify(run(seeded, ['b', 'a'], [])), JSON.stringify(run(nativeCall, ['b', 'a'], []))]);
+        delete Object.prototype.get;
+        const saved = { Array, Reflect, TypeError, RangeError, Math, Object };
         const assign = Object.assign;
         globalThis.Array = function () { throw new Error('guest Array'); };
         globalThis.Reflect = { apply() { throw new Error('guest Reflect'); } };
         globalThis.TypeError = function () { throw new Error('guest TypeError'); };
+        globalThis.RangeError = function () { throw new Error('guest RangeError'); };
         globalThis.Math = {};
         globalThis.Object = function () { throw new Error('guest Object'); };
-        const replaced = [run(seeded, ['b', 'a'], []), run(seeded, ['b'], [1])];
+        const replaced = [run(seeded, ['b', 'a'], []), run(seeded, ['b'], [1]), run(seeded, { length: 2 ** 32 }, [])];
         assign(globalThis, saved);
         process.stdout.write(JSON.stringify({ rows, replaced: JSON.stringify(replaced) }));
         `,
@@ -78,5 +83,7 @@ it('seeded ArrayPrototypeToSorted answers as the native toSorted', () => {
     ),
   ) as { rows: [string, string][]; replaced: string };
   for (const [seeded, native] of out.rows) expect(seeded).toBe(native);
-  expect(out.replaced).toBe(JSON.stringify([{ value: ['a', 'b'] }, { error: 'TypeError' }]));
+  expect(out.replaced).toBe(
+    JSON.stringify([{ value: ['a', 'b'] }, { error: 'TypeError' }, { error: 'RangeError' }]),
+  );
 });

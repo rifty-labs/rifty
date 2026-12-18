@@ -119,6 +119,7 @@ function build(): Readonly<Bag> {
         const copy = new NativeArray<unknown>(len);
         for (let i = 0; i < len; i++)
           defineProperty(copy, i, {
+            __proto__: null,
             value: o[i],
             writable: true,
             enumerable: true,

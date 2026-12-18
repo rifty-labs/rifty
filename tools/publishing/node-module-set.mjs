@@ -145,20 +145,12 @@ function requiresOf(text) {
   return out;
 }
 /**
- * Roots a statement assigns (`x = …`, `x.y = …`, `[x] = …`, `x++`), scopes unresolved: a shadowed
- * local counts too, so a statement naming a taken binding is kept or refused, never dropped.
+ * Every identifier a statement names, scopes unresolved and no assignment forms listed: a compound
+ * statement naming a taken binding at all is kept (`if`) or refused, never dropped in silence.
  */
-function assignedRoots(st) {
+function namesIn(st) {
   const out = new Set();
-  const target = (t) => {
-    const root = t.type === 'Identifier' ? t.name : rootName(t);
-    if (root) out.add(root);
-    else walk.full(t, (n) => n.type === 'Identifier' && out.add(n.name));
-  };
-  walk.full(st, (n) => {
-    if (n.type === 'AssignmentExpression') target(n.left);
-    if (n.type === 'UpdateExpression') target(n.argument);
-  });
+  walk.full(st, (n) => n.type === 'Identifier' && out.add(n.name));
   return [...out];
 }
 /** `codes: { ERR_X }` / `codes.ERR_X` reads of internal/errors. */
@@ -258,9 +250,9 @@ export async function buildModuleSet({
         for (const o of others) {
           if (o.taken) continue;
           if (o.st.type !== 'ExpressionStatement') {
-            // A compound statement assigning a taken binding (inspect.js `if (hasIntl) { x = … }`):
+            // A compound statement naming a taken binding (inspect.js `if (hasIntl) { x = … }`):
             // an `if` is kept whole and unedited; any other form refuses.
-            if (!assignedRoots(o.st).some((n) => entry.names.includes(n))) continue;
+            if (!namesIn(o.st).some((n) => entry.names.includes(n))) continue;
             if (o.st.type !== 'IfStatement')
               throw new Error(
                 `${label}: ${id} completes ${entry.names.join(', ')} by an unrecognised statement: ${text.slice(o.st.start, o.st.end).slice(0, 80)}`,

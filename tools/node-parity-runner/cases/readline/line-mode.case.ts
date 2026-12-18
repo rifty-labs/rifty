@@ -13,7 +13,8 @@ const c: ParityCase = {
     const input = new PassThrough();
     let out = '';
     const output = new Writable({ write(c, _e, cb) { out += c; cb(); } });
-    const rl = readline.createInterface({ input, output, prompt: 'P> ' });
+    // \`crlfDelay: Infinity\`: a \\r and its \\n chunks apart join on any scheduling (100 ms default: timing).
+    const rl = readline.createInterface({ input, output, prompt: 'P> ', crlfDelay: Infinity });
     log('terminal', rl.terminal, 'line', rl.line, 'cursor', rl.cursor);
     for (const e of ['line', 'pause', 'resume', 'close', 'SIGINT', 'history'])
       rl.on(e, (...a) => log('event', e, ...a));
