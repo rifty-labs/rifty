@@ -1,5 +1,13 @@
 import { expect, test } from '@playwright/test';
+import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
+import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import { bootOwner, closeOwner, execLineKeys, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import {
+  NPM_RUN_FILES,
+  NPM_RUN_LINE,
+  NPM_RUN_STEPS,
+  runNpmRunOracle,
+} from './fixtures/tty-inherit-npm-run.ts';
 import {
   TTY_INHERIT_FILES,
   TTY_INHERIT_ROWS,
@@ -29,6 +37,33 @@ test('a child and a grandchild on inherited stdio share the Workbench terminal a
       expect.soft(ttyTranscript(rifty.out), `row ${row.argv}`).toBe(oracle.out);
       expect.soft(rifty.exit, `row ${row.argv}`).toEqual({ code: 0, signal: null });
     }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('npm run passes the Workbench terminal through sh -c to its node children as Node under a PTY', async ({
+  page,
+}) => {
+  test.setTimeout(180_000);
+  const oracle = await runNpmRunOracle();
+  expect(oracle.status, oracle.out).toBe(0);
+  await gotoHarness(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'tty-inherit-npm-run',
+    template: 'hidden-empty',
+    registryOrigin: new URL(registryUpstream({})).origin,
+    npmImageUrl: '/assets/npm.bin',
+  });
+  try {
+    for (const [name, text] of Object.entries(NPM_RUN_FILES))
+      await writeOwnerFile(page, `/scratch/${name}`, text);
+    const rifty = await execLineKeys(page, NPM_RUN_LINE, NPM_RUN_STEPS);
+    expect.soft(ttyTranscript(rifty.out)).toBe(oracle.out);
+    expect(rifty.exit, rifty.out).toEqual({ code: 0, signal: null });
   } finally {
     await closeOwner(page);
   }
