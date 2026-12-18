@@ -42,6 +42,7 @@ export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
     }
   }
   const npm = untilBuilt.filter(({ kind }) => kind === 'npm');
+  const snapshot = untilBuilt.filter(({ kind }) => kind === 'snapshot');
   return {
     bytes,
     childLoads: sumBytes(
@@ -56,7 +57,17 @@ export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
         .filter(({ path }) => path.endsWith('.tgz'))
         .reduce((sum, entry) => sum + entry.bytes, 0),
     },
+    // The embedder's data, like tarballs: apart from rifty's bytes.
+    snapshotBytes: snapshot.reduce((sum, entry) => sum + entry.bytes, 0),
   };
+}
+
+/** Scenario name → record; a schema 1 file (install route only) reads as `install · <storage>`. */
+export function scenariosOf(result) {
+  if (result.scenarios !== undefined) return result.scenarios;
+  return Object.fromEntries(
+    Object.entries(result.storages).map(([storage, record]) => [`install · ${storage}`, record]),
+  );
 }
 
 /** Every file that is not byte-equal, or exists on one side only. `node`/`rifty`: path → base64. */
@@ -82,24 +93,25 @@ function rowsOf(result) {
   const rows = [];
   const add = (name, value, text = KB(value), range = [value, value]) =>
     rows.push({ name, value, text, range });
-  for (const [storage, record] of Object.entries(result.storages)) {
+  for (const [scenario, record] of Object.entries(scenariosOf(result))) {
     for (const phase of PHASES) {
       for (const artifact of ['total', ...ARTIFACTS]) {
         const { min, gzip } = record.bytes[phase][artifact];
-        add(`${storage} · ${phase} · ${artifact} · min KB`, min);
-        add(`${storage} · ${phase} · ${artifact} · gzip KB`, gzip);
+        add(`${scenario} · ${phase} · ${artifact} · min KB`, min);
+        add(`${scenario} · ${phase} · ${artifact} · gzip KB`, gzip);
       }
     }
-    add(`${storage} · child loads (HTTP cache included) · min KB`, record.childLoads.min);
-    add(`${storage} · npm tarballs · KB`, record.npm.tarballBytes);
-    add(`${storage} · dist files unlike Node's`, record.dist.length, String(record.dist.length));
+    add(`${scenario} · child loads (HTTP cache included) · min KB`, record.childLoads.min);
+    add(`${scenario} · npm tarballs · KB`, record.npm.tarballBytes);
+    add(`${scenario} · dependency snapshot · KB`, record.snapshotBytes ?? 0);
+    add(`${scenario} · dist files unlike Node's`, record.dist.length, String(record.dist.length));
     const measured = Object.values(record.samples).flat();
     if (measured.length === 0) continue; // `--runs 0`
     for (const [network, samples] of Object.entries(record.samples)) {
-      for (const step of ['bootMs', 'installMs', 'buildMs']) {
+      for (const step of Object.keys(samples[0]?.time ?? {})) {
         const { median: middle, min, max } = summary(samples.map(({ time }) => time[step]));
         const text = `${middle.toFixed(0)} (${min.toFixed(0)}–${max.toFixed(0)})`;
-        add(`${storage} · ${network} · ${step}`, middle, text, [min, max]);
+        add(`${scenario} · ${network} · ${step}`, middle, text, [min, max]);
       }
     }
     for (const moment of ['afterBoot', 'afterBuild']) {
@@ -111,7 +123,7 @@ function rowsOf(result) {
             max,
           } = summary(measured.map(({ memory }) => memory[moment][realm][part]));
           const text = `${KB(middle)} (${KB(min)}–${KB(max)})`;
-          add(`${storage} · ${moment} · ${realm} ${part} KB`, middle, text, [min, max]);
+          add(`${scenario} · ${moment} · ${realm} ${part} KB`, middle, text, [min, max]);
         }
       }
     }
@@ -119,8 +131,8 @@ function rowsOf(result) {
   return rows;
 }
 
-function groupRows(base, head, storage) {
-  const of = (result) => result.storages[storage].groups;
+function groupRows(base, head, scenario) {
+  const of = (result) => scenariosOf(result)[scenario].groups;
   const names = new Set([base, head].flatMap((r) => Object.keys(of(r).untilBuilt)));
   return [...names]
     .map((name) => ({
@@ -149,11 +161,11 @@ export function renderReport(base, head = base) {
   if (JSON.stringify(base.environment) !== JSON.stringify(head.environment))
     lines.push('Different environments: times and memory are not comparable.', '');
   for (const [side, result] of single ? [['', head]] : Object.entries({ base, head })) {
-    for (const [storage, { esbuild, dist }] of Object.entries(result.storages)) {
-      const where = [side, storage].filter(Boolean).join(' · ');
+    for (const [scenario, { esbuild, dist }] of Object.entries(scenariosOf(result))) {
+      const where = [side, scenario].filter(Boolean).join(' · ');
       const size = (bytes) => (bytes === null ? 'absent' : `${bytes} B`);
       lines.push(
-        `${where} · esbuild: Node ${esbuild.node}, rifty ${esbuild.rifty}`,
+        `${where} · esbuild: ${esbuild === undefined ? 'not recorded' : `Node ${esbuild.node}, rifty ${esbuild.rifty}`}`,
         ...dist.map(
           ({ path, node, rifty }) =>
             `${where} · dist/${path}: Node ${size(node)}, rifty ${size(rifty)}`,
@@ -161,6 +173,20 @@ export function renderReport(base, head = base) {
       );
     }
   }
+  for (const [side, result] of single ? [['', head]] : Object.entries({ base, head })) {
+    const { snapshot } = result;
+    if (snapshot === undefined) continue;
+    const where = side === '' ? '' : `${side} · `;
+    lines.push(
+      `${where}snapshot: ${snapshot.templateId} ${snapshot.snapshotId}, ${snapshot.profile}, ${snapshot.encoding} ${KB(snapshot.bytes)} KB`,
+    );
+  }
+  // A scenario one side lacks has nothing to differ from: named, never compared against zero.
+  const baseNames = Object.keys(scenariosOf(base));
+  const headNames = Object.keys(scenariosOf(head));
+  const names = baseNames.filter((name) => headNames.includes(name));
+  for (const name of baseNames) if (!names.includes(name)) lines.push(`${name}: base only`);
+  for (const name of headNames) if (!names.includes(name)) lines.push(`${name}: head only`);
   lines.push('');
   const headRows = new Map(rowsOf(head).map((row) => [row.name, row]));
   lines.push(
@@ -181,11 +207,11 @@ export function renderReport(base, head = base) {
     ),
   );
   const weight = single ? ({ cells }) => cells[1] : ({ cells }) => Math.abs(cells[5]);
-  for (const storage of Object.keys(base.storages)) {
-    const rows = groupRows(base, head, storage).sort((a, b) => weight(b) - weight(a));
+  for (const scenario of names) {
+    const rows = groupRows(base, head, scenario).sort((a, b) => weight(b) - weight(a));
     lines.push(
       '',
-      `${storage} · min bytes by source group${single ? '' : ' (changed groups only)'}`,
+      `${scenario} · min bytes by source group${single ? '' : ' (changed groups only)'}`,
       '',
       table(
         single

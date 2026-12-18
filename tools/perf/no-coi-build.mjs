@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * A page without COOP/COEP installs and builds a real Vite project (`no-coi-build/README.md`).
+ * A page without COOP/COEP builds a real Vite project from a dependency snapshot, and after
+ * `npm install` (`no-coi-build/README.md`).
  *   pnpm bench:no-coi-build run --out <file> [--runs 5]   (0: no times, what load does not change)
  *   pnpm bench:no-coi-build report <file> [<head file>]
  */
@@ -15,12 +16,15 @@ import { registryUpstream } from '../registry/src/registry-mode.ts';
 import { runScenario } from './src/no-coi-build-browser.mjs';
 import { bundleSandbox } from './src/no-coi-build-bundle.mjs';
 import { accountBytes, distDifferences, renderReport } from './src/no-coi-build-report.mjs';
-import { NETWORKS, startBenchServer } from './src/no-coi-build-server.mjs';
+import { NETWORKS, SNAPSHOT_PATH, startBenchServer } from './src/no-coi-build-server.mjs';
+import { produceSnapshot } from './src/no-coi-build-snapshot.mjs';
 import { publishPerfArtifact } from './src/runner-io.mjs';
 
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const PROJECT = resolve(ROOT, 'tools/perf/no-coi-build/project');
 const STORAGES = { memory: 'ephemeral', opfs: 'required' };
+/** The user's route first: the goal's numbers speak of it. */
+const ROUTES = ['snapshot', 'install'];
 
 const git = (...args) => execFileSync('git', args, { cwd: ROOT, encoding: 'utf8' }).trim();
 const readJson = (path) => JSON.parse(readFileSync(resolve(path), 'utf8'));
@@ -85,41 +89,74 @@ async function measure(out, runs) {
   const upstream = registryUpstream(process.env);
   const cacheDir = resolve(ROOT, 'node_modules/.cache/rifty-no-coi-build');
 
-  const scenario = async (storage, network, trace = false) => {
-    const server = await startBenchServer({ files, upstream, cacheDir, network });
+  const producer = await startBenchServer({ files, upstream, cacheDir, network: 'localhost' });
+  let snapshot;
+  try {
+    snapshot = await produceSnapshot({
+      root: ROOT,
+      project: PROJECT,
+      registryUrl: `${producer.origin}/npm-registry`,
+    });
+  } finally {
+    await producer.close();
+  }
+
+  const scenario = async (route, storage, network, trace = false) => {
+    const server = await startBenchServer({
+      files,
+      upstream,
+      cacheDir,
+      network,
+      snapshot: route === 'snapshot' ? snapshot.archive : undefined,
+    });
     try {
-      const run = await runScenario({ server, project, persistence: STORAGES[storage], trace });
-      console.log(`${storage} ${network}${trace ? ' (traced)' : ''}:`, run.time);
+      const run = await runScenario({
+        server,
+        project,
+        route,
+        snapshot: {
+          assetUrl: SNAPSHOT_PATH,
+          snapshotId: snapshot.snapshotId,
+          templateId: snapshot.templateId,
+        },
+        persistence: STORAGES[storage],
+        trace,
+      });
+      console.log(`${route} ${storage} ${network}${trace ? ' (traced)' : ''}:`, run.time);
       return run;
     } finally {
       await server.close();
     }
   };
 
-  const storages = {};
+  const scenarios = {};
   const tracedRuns = {};
   let browser;
-  for (const storage of Object.keys(STORAGES)) {
-    const traced = await scenario(storage, 'localhost', true);
-    browser = traced.browserVersion;
-    tracedRuns[storage] = traced;
-    storages[storage] = {
-      ...accountBytes(traced, files),
-      esbuild: { node: node.esbuild, rifty: traced.esbuild },
-      dist: distDifferences(node.dist, traced.dist),
-      samples: Object.fromEntries(Object.keys(NETWORKS).map((network) => [network, []])),
-    };
+  for (const route of ROUTES) {
+    for (const storage of Object.keys(STORAGES)) {
+      const name = `${route} · ${storage}`;
+      const traced = await scenario(route, storage, 'localhost', true);
+      browser = traced.browserVersion;
+      tracedRuns[name] = traced;
+      scenarios[name] = {
+        ...accountBytes(traced, files),
+        esbuild: { node: node.esbuild, rifty: traced.esbuild },
+        dist: distDifferences(node.dist, traced.dist),
+        samples: Object.fromEntries(Object.keys(NETWORKS).map((network) => [network, []])),
+      };
+    }
   }
   for (let round = 0; round < runs; round++) {
-    for (const [storage, record] of Object.entries(storages)) {
+    for (const [name, record] of Object.entries(scenarios)) {
+      const [route, storage] = name.split(' · ');
       for (const network of Object.keys(NETWORKS)) {
-        const run = await scenario(storage, network);
-        const traced = tracedRuns[storage];
+        const run = await scenario(route, storage, network);
+        const traced = tracedRuns[name];
         if (JSON.stringify(run.dist) !== JSON.stringify(traced.dist))
-          throw new Error(`${storage} ${network}: dist changed between runs`);
+          throw new Error(`${name} ${network}: dist changed between runs`);
         for (const phase of ['beforeReady', 'untilBuilt']) {
           if (riftyPaths(run[phase]) !== riftyPaths(traced[phase]))
-            throw new Error(`${storage} ${network}: not the traced run's rifty files ${phase}`);
+            throw new Error(`${name} ${network}: not the traced run's rifty files ${phase}`);
         }
         const { time, memory } = run;
         record.samples[network].push({ time, memory });
@@ -128,7 +165,7 @@ async function measure(out, runs) {
   }
 
   const result = {
-    schemaVersion: 1,
+    schemaVersion: 2,
     generatedAt: new Date().toISOString(),
     ...source,
     scenarioSha256: createHash('sha256').update(JSON.stringify(project)).digest('hex'),
@@ -146,7 +183,14 @@ async function measure(out, runs) {
         createHash('sha256').update(Buffer.from(content, 'base64')).digest('hex'),
       ]),
     ),
-    storages,
+    snapshot: {
+      templateId: snapshot.templateId,
+      snapshotId: snapshot.snapshotId,
+      profile: snapshot.profile,
+      encoding: snapshot.encoding,
+      bytes: snapshot.archive.length,
+    },
+    scenarios,
   };
   publishPerfArtifact(resolve(out), `${JSON.stringify(result, null, 2)}\n`);
   console.log(`\n${renderReport(result)}\n\n→ ${resolve(out)}`);
