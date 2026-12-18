@@ -4,19 +4,20 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { type ProcessHandle, getKernelWorkerUrl, isSabIpcSupported } from '@riftydev/kernel';
+import { kernelWorkers } from '../internal/group-hooks.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { ChildProcess, childStart } from './child_process-child.ts';
 import type { SpawnOptions } from './child_process-exec-file-args.ts';
-import {
-  forwardWorkerStdio,
-  type resolveWorkerStdio,
-  spawnWorkerChild,
-} from './child_process-worker.ts';
-import { getNodeEntryWorkerUrl } from './node-entry-url.ts';
+import { forwardWorkerStdio, type resolveWorkerStdio } from './child_process-worker.ts';
+import { getConfiguredNodeEntryWorkerUrl } from './node-entry-runtime-config.ts';
 
 export function nodeWorkerRouteAvailable(): boolean {
-  return isSabIpcSupported() && getKernelWorkerUrl() !== null && getNodeEntryWorkerUrl() !== null;
+  return (
+    isSabIpcSupported() &&
+    getKernelWorkerUrl() !== null &&
+    getConfiguredNodeEntryWorkerUrl() !== null
+  );
 }
 
 export function wrapWorkerChild(
@@ -49,7 +50,7 @@ export function spawnShFile(
       `sh ${argv.join(' ')}: a sh file runs in a COI Worker only, without an IPC channel`,
     );
   }
-  const handle = spawnWorkerChild('sh', argv, {
+  const handle = kernelWorkers().spawnChild('sh', argv, {
     cwd: opts.cwd,
     env: opts.env,
     ipc: 'none',

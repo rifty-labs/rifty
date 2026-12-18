@@ -12,10 +12,10 @@ import {
   type ProcessHandle,
   type ProcessIO,
   formatProcessSnapshot,
-  getKernelDispatcher,
   globalProcessManager,
   readRootProcessSnapshot,
 } from '@riftydev/kernel';
+import { kernelWorkers } from '../internal/group-hooks.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import {
   type NodeIpcSerialization,
@@ -23,7 +23,6 @@ import {
 } from '../internal/node-ipc-serialization.ts';
 import type { ChildLoaderOwner } from '../internal/same-realm-loader.ts';
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
-import { installRuntimeJsExecSyncHandler } from '../ipc/handlers.ts';
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
 import { type NodeInvocation, classifyNodeInvocation } from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
@@ -72,40 +71,12 @@ import {
   forwardWorkerStdio,
   resolveWorkerStdio,
   snapshotChildEnvironment,
-  spawnWorkerChild,
   withChildParent,
 } from './child_process-worker.ts';
-import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { ownForwardedStdin } from './process-stdin-inherit.ts';
 import { processStreams } from './process-streams.ts';
-
-// ADR-0011 phase 3 / ADR-0039: the runtime-js `'execSync'` handler. Kernel ships
-// no default handlers after ADR-0039 — execSync is Node-API knowledge and lives
-// here. Resolver reads from the VFS sync mirror so the SAB path and in-realm
-// fallback share one source of truth; `null` for a missing script lets the
-// handler surface a proper `ENOENT`.
-//
-// #26 PART B (perf): install is deferred out of the module body into a function
-// invoked by the `child_process` builtin factory (builtins/index.ts), so cold
-// start does no `getKernelDispatcher()` / `register` / runner-alloc work for
-// programs that never require child_process. Safe because execSync (the only
-// dispatch site, child_process-sync.ts) is reachable ONLY via this module's
-// exports, so first-require install always precedes any execSync() call. Runs
-// once because `loadBuiltin` caches the factory result; if the builtin is
-// re-registered against a fresh dispatcher it reinstalls there — `register` is
-// idempotent (replaces), preserving the old "install when the module comes up".
-
-/** Install the runtime-js `'execSync'` handler on the current kernel dispatcher
- * (idempotent; #26 PART B — called by the child_process builtin factory). */
-export function ensureExecSyncHandlerInstalled(): void {
-  installRuntimeJsExecSyncHandler(getKernelDispatcher(), (path) => {
-    const mirror = syncMirror();
-    if (!mirror.existsSync(path)) return null;
-    return mirror.readFileBytesSync(path);
-  });
-}
 
 /**
  * `null` when the child may run. An absent `cwd` is the command's own ENOENT
@@ -412,7 +383,7 @@ function spawnNodeEval(
       'a same-realm child runs scripts from files only; node -e/-p needs a Worker route',
     );
   }
-  const handle = spawnWorkerChild('node', [...invocation.scriptArgs], {
+  const handle = kernelWorkers().spawnChild('node', [...invocation.scriptArgs], {
     cwd: opts.cwd,
     env: opts.env,
     ipc: 'none',
@@ -470,7 +441,7 @@ function spawnNodeEntry(
     );
   }
   if (args[0] !== undefined && nodeWorkerRouteAvailable()) {
-    const handle = spawnWorkerChild(command, args, {
+    const handle = kernelWorkers().spawnChild(command, args, {
       cwd: opts.cwd,
       env: opts.env,
       ipc: ipc ?? 'none',
@@ -607,9 +578,7 @@ function runKill(args: readonly string[]): void {
   }
 }
 
-// `execSync` lives in `./child_process-sync.ts` to keep the SAB-vs-fallback
-// branch with its helpers. Re-exported here for the public `child_process`
-// surface.
+export { ensureExecSyncHandlerInstalled } from './child_process-kernel.ts';
 export { execSync, execFileSync };
 
 export const ChildProcess_ = ChildProcess;

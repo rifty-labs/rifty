@@ -180,11 +180,18 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     markers: [],
   },
   {
-    id: 'kernel/spawn-worker',
-    source: 'packages/kernel/src/spawn-worker.ts',
+    id: 'kernel/kernel-worker',
+    source: 'packages/kernel/src/kernel-worker.ts',
     kind: 'singleton',
-    why: 'kernelWorkerUrl singleton',
-    markers: ['spawnKernelWorker transaction completed without all resources'],
+    why: 'kernel Worker URL and the code that starts such Workers',
+    markers: ['call setKernelWorkerUrl() at host boot'],
+  },
+  {
+    id: 'kernel/kernel-hooks',
+    source: 'packages/kernel/src/kernel-hooks.ts',
+    kind: 'singleton',
+    why: 'pre-entry, drain and fatal-status hooks',
+    markers: [],
   },
   {
     id: 'net/registry',
@@ -652,11 +659,12 @@ export function evaluateRealmGraph(
   return order;
 }
 
-// esbuild's two helper-only chunks have no input module. Pin exact bytes so an
+// esbuild's helper-only chunks have no input module. Pin exact bytes so an
 // empty map/metafile cannot vouch for any other executable code.
 const LINKER_HELPERS = new Set([
   '030aafe64354fc23d5c5b8e30393ff041a1c821ded7b5c0922f4be6af301bb44', // playground (minified)
-  '913456627f0eaa4a3375c383bcebec8c6d8a45473b99575df5cdbb6ed87a9505', // Workbench
+  '913456627f0eaa4a3375c383bcebec8c6d8a45473b99575df5cdbb6ed87a9505', // Workbench, COI workers
+  'ca3de87a765f078bb8bea0f74e5caa19449df1aa21afb7a11035ca2de3688956', // Workbench, no-COI worker
 ]);
 
 /** Build a file-info cache for a set of built files + optional `.bundle-inputs.json` map. */

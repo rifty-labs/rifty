@@ -19,7 +19,7 @@
  */
 
 import { bytesToString } from '@riftydev/io';
-import type { SyncRpcDispatcher } from '@riftydev/kernel';
+import type { SyncRpcDispatcher, SyncRpcHandler } from '@riftydev/kernel';
 import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
 import { base64ToBytes } from './fs-rpc-protocol.ts';
 import { type NodeEntryRunner, makeRecursiveRunner } from './recursive-runner.ts';
@@ -77,9 +77,17 @@ export function installRuntimeJsExecSyncHandler(
   resolveScript: ScriptResolver,
   options: InstallRuntimeJsExecSyncOptions = {},
 ): void {
+  dispatcher.register('execSync', runtimeJsExecSyncHandler(resolveScript, options));
+}
+
+/** The handler itself, for a realm that registers it before it holds this code. */
+export function runtimeJsExecSyncHandler(
+  resolveScript: ScriptResolver,
+  options: InstallRuntimeJsExecSyncOptions = {},
+): SyncRpcHandler {
   const runWorker = options.runWorker ?? makeRecursiveRunner();
 
-  dispatcher.register('execSync', async (rawPayload, caller) => {
+  return async (rawPayload, caller) => {
     const payload = coerceExecSyncPayload(rawPayload);
     const tokens = payload.cmd.split(/\s+/).filter(Boolean);
     if (tokens[0] !== 'node' || tokens.length < 2) {
@@ -134,7 +142,7 @@ export function installRuntimeJsExecSyncHandler(
     // caller byte-exact — the old `new TextDecoder().decode(...)` mangled any
     // non-UTF-8 byte to U+FFFD before framing (a real Node-parity bug).
     return result.stdout;
-  });
+  };
 }
 
 function coerceExecSyncPayload(v: unknown): ExecSyncPayload {

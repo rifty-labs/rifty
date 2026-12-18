@@ -22,6 +22,13 @@ export const WORKBENCH_WORKER_ENTRIES = Object.freeze({
   'node-worker': '@riftydev/workbench/node-worker',
   'dev-server-worker': '@riftydev/workbench/dev-server-worker',
   'typescript-worker': '@riftydev/workbench/typescript-worker',
+});
+
+/**
+ * Its own graph: no realm holds it beside the workers above, and a chunk shared with them would
+ * bring their SharedArrayBuffer code (a chunk keeps a file whole).
+ */
+const NO_COI_WORKER_ENTRIES = Object.freeze({
   'no-coi-toolchain-worker': '@riftydev/workbench/no-coi-toolchain-worker',
 });
 
@@ -37,8 +44,8 @@ export const WORKBENCH_WASM_SOURCES = Object.freeze({
  */
 export async function buildWorkbenchWorkerGraph({
   outdir,
+  entries = WORKBENCH_WORKER_ENTRIES,
   extraEntries = {},
-  includeNoCoiToolchain = true,
   entryNames,
   chunkNames,
   minify = false,
@@ -46,18 +53,16 @@ export async function buildWorkbenchWorkerGraph({
   footer = LINK,
 } = {}) {
   const rawEntries = {
-    ...WORKBENCH_WORKER_ENTRIES,
+    ...entries,
     ...extraEntries,
   };
   const entryPoints = Object.fromEntries(
-    Object.entries(rawEntries)
-      .filter(([name]) => includeNoCoiToolchain || name !== 'no-coi-toolchain-worker')
-      .map(([name, entry]) => [
-        name,
-        entry.startsWith('.') || entry.startsWith('/')
-          ? resolve(root, entry)
-          : requireWorkbench.resolve(entry),
-      ]),
+    Object.entries(rawEntries).map(([name, entry]) => [
+      name,
+      entry.startsWith('.') || entry.startsWith('/')
+        ? resolve(root, entry)
+        : requireWorkbench.resolve(entry),
+    ]),
   );
   const workerResult = await build({
     absWorkingDir: root,
@@ -89,7 +94,7 @@ export async function buildWorkbenchWorkerGraph({
   });
   // ADR-0381: unconditional runtime boot must not pull in the eval compiler.
   // The no-COI entry boots through an import() of the owner's or the child's graph.
-  const bootEntries = includeNoCoiToolchain
+  const bootEntries = rawEntries['no-coi-toolchain-worker']
     ? ['no-coi-toolchain-worker', 'no-coi-toolchain-owner', 'no-coi-child-entry'].map(
         (name) => `packages/workbench/src/workers/${name}.ts`,
       )
@@ -142,7 +147,10 @@ export async function buildWorkbenchWorkerGraph({
 
 async function buildPublishedWorkbenchAssets() {
   const outdir = resolve(workbench, 'dist/assets');
-  const { workerResult } = await buildWorkbenchWorkerGraph({ outdir });
+  const [{ workerResult }, { workerResult: noCoiResult }] = await Promise.all([
+    buildWorkbenchWorkerGraph({ outdir }),
+    buildWorkbenchWorkerGraph({ outdir, entries: NO_COI_WORKER_ENTRIES }),
+  ]);
   // Workbench's native registration uses a classic Service Worker.
   const swResult = await build({
     absWorkingDir: root,
@@ -164,7 +172,11 @@ async function buildPublishedWorkbenchAssets() {
   }
   await rm(outdir, { recursive: true, force: true });
   await mkdir(outdir, { recursive: true });
-  for (const output of [...workerResult.outputFiles, ...swResult.outputFiles]) {
+  for (const output of [
+    ...workerResult.outputFiles,
+    ...noCoiResult.outputFiles,
+    ...swResult.outputFiles,
+  ]) {
     await mkdir(dirname(output.path), { recursive: true });
     await writeFile(output.path, output.contents);
   }
@@ -179,6 +191,7 @@ async function buildPublishedWorkbenchAssets() {
     {
       [resolve(outdir, npmAsset)]: [npmSource],
       ...metafileInputs(workerResult.metafile, root),
+      ...metafileInputs(noCoiResult.metafile, root),
       ...metafileInputs(swResult.metafile, root),
       ...Object.fromEntries(
         Object.entries(WORKBENCH_WASM_SOURCES).map(([name, from]) => [

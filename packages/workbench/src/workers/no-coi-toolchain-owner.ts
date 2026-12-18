@@ -1,4 +1,4 @@
-import { getKernelDispatcher } from '@riftydev/kernel';
+import { getKernelHandlers } from '@riftydev/kernel/internal';
 import type { CommandContext } from '@riftydev/shell';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
@@ -102,7 +102,7 @@ async function ownerTwins() {
   return twins;
 }
 
-getKernelDispatcher().register('twin.prepare', async (request, caller) =>
+getKernelHandlers().register('twin.prepare', async (request, caller) =>
   (twins ?? (await ownerTwins())).child(request, caller),
 );
 installEventLoopKeepalive();
