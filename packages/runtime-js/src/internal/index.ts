@@ -111,3 +111,29 @@ export {
 export { bindNodeAborted } from '../builtins/util-aborted.ts';
 export { endExecSyncInput } from '../ipc/recursive-runner.ts';
 export { ownForwardedStdin } from '../builtins/process-stdin-inherit.ts';
+// For realms that list their builtins (`../builtins/groups`): the public entries register them all.
+export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
+export { createModuleLoader } from '../module-loader/loader.ts';
+export { installChildCommandExecutor } from '../builtins/child_process-commands.ts';
+export { NODE_PROCESS_IDENTITY } from '../builtins/process-identity.ts';
+export { installRuntimeJsFsHandlers } from '../ipc/fs-handlers.ts';
+export {
+  FS_METHODS,
+  decodeFsWriteRangeRequest,
+  encodeFsWriteRangeRequest,
+} from '../ipc/fs-rpc-protocol.ts';
+export {
+  type ReadFileHeadSource,
+  SyncRpcFsSync,
+  installRemoteSyncFs,
+  readFileHeadReplyOf,
+} from '../ipc/sync-rpc-fs.ts';
+export {
+  awaitDrain,
+  drainProgramEntry,
+  releaseNodeEvalDrainOwnership,
+} from './event-loop-keepalive.ts';
+export { classifyNodeInvocation } from '../node-cli-invocation.ts';
+export { RIFTY_LOGIN_ENV } from '../builtins/account.ts';
+export type { SerializedRuntimeError } from '../protocol.ts';
+export type { SyncBinaryCall, SyncCall } from '../ipc/sync-rpc-fs.ts';

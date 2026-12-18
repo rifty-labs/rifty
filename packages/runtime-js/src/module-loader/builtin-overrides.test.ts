@@ -1,6 +1,7 @@
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { createModuleLoader, createModuleLoaderWithBuiltinOverrides } from './loader.ts';
+import '../builtins/index.ts';
 
 describe('loader-local builtin overrides', () => {
   it('keeps separate lazy require/import authorities for consecutive runs', async () => {

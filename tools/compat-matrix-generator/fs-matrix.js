@@ -210,7 +210,7 @@ export const fsMatrix = {
     [
       '`fs.promises.open` / `FileHandle`',
       '⚠️',
-      "Node's members over the fd table: `read`/`write`/`readv`/`writev` with a handle's offset or a position, `O_APPEND`, sparse writes; `readFile`/`writeFile`/`appendFile` from its offset; `stat` (`bigint`), `chmod`, `truncate`, `utimes`, `sync`/`datasync`, `close` (`'close'`, waits for running operations, `fd` -1, a second close), use after close `EBADF` named by the operation, `await using` (in owned Node workers rifty fills missing `Symbol.dispose` / `Symbol.asyncDispose` with Node v20.19's registry keys, so downleveled `await using` closes `FileHandle` on Chromium 108; direct unowned/page-realm calls leave `Symbol` untouched and fail loudly without a pre-load polyfill), `fs.promises.readFile`/`writeFile`/`appendFile` given a handle; a handle left unclosed is closed when collected with Node's two warnings (`unclosed-filehandle.test.ts`). Parity `fs/filehandle-methods`, `fs/filehandle-links-modes` (through a link and a dangling one), `fs/async-write-buffer-moment`, `fs/fd-arguments-mutated-after-call`. Named refusals (❌): `readableWebStream` and `getAsyncId` (`backlog/runtime-js/fs-filehandle-named-gaps`), `chown` (the VFS has no owners). `createReadStream`/`createWriteStream`/`readLines` use the handle as the stream fd. Async iteration over `readLines` remains limited (`backlog/runtime-js/readline-interface-async-iterator`)",
+      "Node's members over the fd table: `read`/`write`/`readv`/`writev` with a handle's offset or a position, `O_APPEND`, sparse writes; `readFile`/`writeFile`/`appendFile` from its offset; `stat` (`bigint`), `chmod`, `truncate`, `utimes`, `sync`/`datasync`, `close` (`'close'`, waits for running operations, `fd` -1, a second close), use after close `EBADF` named by the operation, `await using` (in owned Node workers rifty fills missing `Symbol.dispose` / `Symbol.asyncDispose` with Node v20.19's registry keys, so downleveled `await using` closes `FileHandle` on Chromium 108; direct unowned/page-realm calls leave `Symbol` untouched and fail loudly without a pre-load polyfill), `fs.promises.readFile`/`writeFile`/`appendFile` given a handle; a handle left unclosed is closed when collected with Node's two warnings (`unclosed-filehandle.test.ts`). Parity `fs/filehandle-methods`, `fs/filehandle-links-modes` (through a link and a dangling one), `fs/async-write-buffer-moment`, `fs/fd-arguments-mutated-after-call`. Named refusals (❌): `readableWebStream` and `getAsyncId` (`backlog/runtime-js/fs-filehandle-named-gaps`), `chown` (path form only). `createReadStream`/`createWriteStream`/`readLines` use the handle as the stream fd. Async iteration over `readLines` remains limited (`backlog/runtime-js/readline-interface-async-iterator`)",
     ],
     [
       'A buffer detached or shrunk during an async fd read or write',
@@ -223,9 +223,14 @@ export const fsMatrix = {
       "Every own name, descriptor and value type of Node v24.16.0's `fs` and `fs.promises`, both ESM namespaces, no silent `undefined` (`lchmod`/`lchmodSync` read `undefined` as Node on Linux; `FSWatcher` is not exported, as Node). A name Node adds or drops on a bump reds `fs/module-export-list`. Real: `accessSync` (its mode as `access`'s, row `mode`), `exists`, `rmdir`, `cp`, `utimes`/`lutimes`, `fsync`/`fdatasync`/`writev`/`readv` and sync forms, `mkdtempDisposable*`, `_toUnixTimestamp`, `F_OK`…`X_OK`, `FileReadStream`/`FileWriteStream`, `promises.open`; named refusals in the rows below and above",
     ],
     [
-      '`chown`/`fchown`/`lchown` (callback, sync, `promises`), `FileHandle.chown`',
+      '`Stats.uid` / `gid`, `chown` / `chownSync` / `promises.chown`',
+      '⚠️',
+      'One owner, the guest login. Retaining its IDs (including -1 and 0xffffffff) follows symlinks, updates ctime and clears setuid and executable setgid on files as on Linux. Changing either ID refuses with `NotImplementedError`. See `fs/chown` and `pnpm-express.spec.ts`.',
+    ],
+    [
+      '`fchown` / `lchown` and their sync forms, `promises.lchown`, `FileHandle.chown`',
       '❌',
-      "Present, every call throws `NotImplementedError('fs.<name>')`: the VFS has no owners. `chmod` family: row `mode` above; `lchmod` is `undefined` as Node on Linux",
+      'Named refusals. Only path-based chown following the final link is supported.',
     ],
     [
       '`glob`/`globSync`/`promises.glob`, `statfs`/`promises.statfs`, `promises.watch`, `Utf8Stream`',

@@ -1,0 +1,1 @@
+- Add `BuiltinGroup` and `registerBuiltins(groups)`: a worker entry names the Node builtins it carries; each group registers once per realm (ADR-0616).

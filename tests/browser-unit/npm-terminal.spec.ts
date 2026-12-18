@@ -335,6 +335,11 @@ test('an installed global sibling runs beside the protected npm image', async ({
       `node -e "try { require('fs').unlinkSync('/usr/local/bin/npm') } catch(e) { console.log(e.code) }"`,
     );
     expect(mutate).toEqual({ exit: 0, out: 'EROFS\n' });
+    const chown = await execLine(
+      page,
+      `node -e "const fs=require('fs'),p='/usr/local/bin/npm',s=fs.statSync(p);try{fs.chownSync(p,s.uid,s.gid)}catch(e){console.log(e.code,e.errno,e.syscall,e.path)}"`,
+    );
+    expect(chown).toEqual({ exit: 0, out: 'EROFS -30 chown /usr/local/bin/npm\n' });
     expect(await execLine(page, 'npm --version')).toEqual({ exit: 0, out: '11.21.3\n' });
   } finally {
     await closeOwner(page);

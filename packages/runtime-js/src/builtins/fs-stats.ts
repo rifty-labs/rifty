@@ -7,14 +7,15 @@
  * field evolve everywhere at once.
  */
 import { type FsStat, NotImplementedError } from '@riftydev/vfs';
+import { RIFTY_ACCOUNT } from './machine-identity.ts';
 
 export class Stats {
   dev = 1;
   ino: number;
   mode: number;
   nlink: number;
-  uid = 0;
-  gid = 0;
+  uid: number;
+  gid: number;
   rdev = 0;
   blksize = 4096;
   blocks: number;
@@ -32,6 +33,8 @@ export class Stats {
     if (!missing && (!vs.metadata || vs.atime === undefined || vs.nlink === undefined)) {
       throw new NotImplementedError('fs.Stats.metadata', 'FsSync provider lacks entry metadata');
     }
+    this.uid = missing ? 0 : RIFTY_ACCOUNT.uid;
+    this.gid = missing ? 0 : RIFTY_ACCOUNT.gid;
     this.size = vs.size ?? 0;
     this.mtimeMs = vs.mtime ?? 0;
     this.atimeMs = vs.atime ?? 0;

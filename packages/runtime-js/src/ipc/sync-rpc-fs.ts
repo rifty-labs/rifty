@@ -37,6 +37,7 @@ const VFS_ERROR_CODES = new Set<VfsErrorCode>([
   'EPERM',
   'EINVAL',
   'EACCES',
+  'EROFS',
   'EDQUOT',
   'EIO',
   'ELOOP',
@@ -300,6 +301,10 @@ export class SyncRpcFsSync implements FsSync, ReadFileHeadSource {
 
   symlinkSync(target: string, path: string): void {
     this.callFs(FS_METHODS.symlink, { target, path });
+  }
+
+  retainOwnerSync(path: string): void {
+    this.callFs(FS_METHODS.retainOwner, { path });
   }
 
   chmodSync(path: string, mode: number): void {

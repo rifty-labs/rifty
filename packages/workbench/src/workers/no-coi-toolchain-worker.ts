@@ -12,7 +12,7 @@ async function start(): Promise<void> {
     (await import('./no-coi-child-entry.ts')).startNoCoiChild();
     return;
   }
-  // The runtime Worker module picks its storage by this mark while it evaluates.
+  // The runtime Worker picks its storage by this mark when it starts.
   Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
     value: true,
     configurable: false,

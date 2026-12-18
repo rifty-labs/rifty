@@ -14,6 +14,14 @@ import { type Primordials, type SafeMapLike, primordials } from './primordials/n
 
 export type BuiltinFactory<T = unknown> = () => T;
 
+/** Builtins a realm carries or leaves out together. */
+export interface BuiltinGroup {
+  /** In `module.builtinModules` order. `undefined` keeps the place of a name another group has. */
+  readonly builtins: Readonly<Record<string, BuiltinFactory | undefined>>;
+  /** What the group hands to code that runs without it too. Once, after its builtins. */
+  readonly install?: () => void;
+}
+
 // Its lookups run on the paths Node's generated `events` reaches (`events/bindings.ts`), after a
 // guest may have replaced intrinsics: written against the shared primordials
 // (`tools/checks/primordials-only.mjs`), read when called and the cache made on first use, so a
@@ -54,6 +62,26 @@ export function registerBuiltin<T>(name: string, factory: BuiltinFactory<T>): vo
   cache().delete(name);
 }
 
+let registeredGroups: SafeMapLike<BuiltinGroup, true> | undefined;
+
+/** An entry's list: each group once per realm, in order; what replaced one of its names since stays. */
+export function registerBuiltins(groups: readonly BuiltinGroup[]): void {
+  registeredGroups ??= new (P().SafeMap)<BuiltinGroup, true>();
+  for (let i = 0; i < groups.length; i++) {
+    const group = groups[i] as BuiltinGroup;
+    if (registeredGroups.has(group)) continue;
+    registeredGroups.set(group, true);
+    const names = P().ObjectKeys(group.builtins);
+    for (let j = 0; j < names.length; j++) {
+      const name = names[j] as string;
+      const factory = group.builtins[name];
+      if (factory !== undefined) registerBuiltin(name, factory);
+      else if (!(name in factories)) factories[name] = undefined;
+    }
+    group.install?.();
+  }
+}
+
 export function isBuiltinSpecifier(specifier: string): boolean {
   return factories[bareName(specifier)] !== undefined;
 }
@@ -82,8 +110,10 @@ export function readBuiltinUncached(specifier: string): Record<string, unknown> 
 export function listBuiltins(): string[] {
   const names: string[] = [];
   const keys = P().ObjectKeys(factories);
-  for (let i = 0; i < keys.length; i++)
-    if (!ownModule(keys[i] as string)) P().ArrayPrototypePush(names, keys[i]);
+  for (let i = 0; i < keys.length; i++) {
+    const name = keys[i] as string;
+    if (factories[name] !== undefined && !ownModule(name)) P().ArrayPrototypePush(names, name);
+  }
   return names;
 }
 

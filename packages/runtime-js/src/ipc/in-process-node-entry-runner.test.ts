@@ -16,6 +16,7 @@ import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/inte
 import { afterEach, describe, expect, it } from 'vitest';
 import { setProcessCwd } from '../builtins/process.ts';
 import { makeInProcessNodeEntryRunner } from './in-process-node-entry-runner.ts';
+import '../builtins/index.ts';
 
 const dec = new TextDecoder();
 
