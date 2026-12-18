@@ -12,12 +12,12 @@ import { installProjectShell } from './no-coi-project-shell.ts';
 /** A call, not module code: the owner's realm loads this module too, only to have it cached. */
 export function startNoCoiChild(): void {
   registerBuiltins([
-    netBuiltins,
     baseBuiltins,
     childProcessBuiltins,
     workerThreadsBuiltins,
     vmBuiltins,
     wasiBuiltins,
+    netBuiltins,
   ]);
   installProjectShell();
   installNoCoiChildWorker(installHttpRegistry);

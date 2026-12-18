@@ -52,7 +52,9 @@ own by import side effect. What a worker carried could be read nowhere.
 - An unlisted module is "not found" to a program. Telling which capability to add is the epic's next
   step; no shipped entry leaves one out until then.
 - About 0.4 KB of list and registration per worker, and more names in the imports between chunks.
-  Min, against `main` 6e58012be: an embedder's generic worker +1.5 KB of 1.31 MB, its no-COI toolchain
-  worker +3.2 KB of 1.49 MB (gzip +2.5 KB); the workbench's own graph: kernel worker +3.0 KB of 1.30 MB,
-  with the owner +3.8 KB, with the dev server +14.3 KB of 2.01 MB, the TypeScript worker −107.7 KB of 4.89 MB.
+  Min, against `main` 5e56d84bc, what a worker loads before it runs: an embedder's generic worker
+  +0.6 KB of 1.42 MB, its no-COI owner and child +2.3 KB of 1.62 / 1.59 MB (gzip +1.0 KB); the
+  workbench's own graph: kernel worker +2.6 KB of 1.43 MB, with the owner +3.3 KB, no-COI owner and
+  child +3.2 KB, with the dev server −5.6 KB of 2.20 MB (no `semver` now), the TypeScript worker
+  −106.1 KB of 5.02 MB.
 - ~3 KB of `vm/` stays without vm: every realm's error stacks use its call-site projection.

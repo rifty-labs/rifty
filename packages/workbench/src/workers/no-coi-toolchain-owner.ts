@@ -67,12 +67,12 @@ import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 registerBuiltins([
-  netBuiltins,
   baseBuiltins,
   childProcessBuiltins,
   workerThreadsBuiltins,
   vmBuiltins,
   wasiBuiltins,
+  netBuiltins,
 ]);
 const runtimeWorker = startRuntimeWorker();
 installNoCoiChildFsOwner(self, installHttpRegistry, () => activeCommand?.allowedCommands);
