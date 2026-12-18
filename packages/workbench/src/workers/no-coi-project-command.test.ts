@@ -4,6 +4,7 @@ import type { ToolchainCommandInput } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import '@riftydev/runtime-js';
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
 const decoder = new TextDecoder();

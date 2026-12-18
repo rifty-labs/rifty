@@ -30,24 +30,28 @@
  * write, over RPC.
  */
 
+import { registerBuiltins } from '@riftydev/io';
 import { getKernelDispatcher, globalProcessManager, readKernelSyncApi } from '@riftydev/kernel';
 import { dispatchToPort, listPorts, onRegistryChange, serveCrossRealmPreview } from '@riftydev/net';
-import { registerNetBuiltins } from '@riftydev/net/register-builtins';
-import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
-import {
-  awaitDrain,
-  drainProgramEntry,
-  installChildCommandExecutor,
-  installConsole,
-} from '@riftydev/runtime-js';
-import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
+import { netBuiltins } from '@riftydev/net/internal/builtins';
+import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 import { readNodeEntryBootstrap } from '@riftydev/runtime-js/builtins/node-entry-url';
 import {
   adoptNodeProcessBootstrap,
   postNodeProcessListeningControl,
 } from '@riftydev/runtime-js/builtins/process';
-import { exitNodeProcessNaturally } from '@riftydev/runtime-js/internal';
-import { type TwinSubstitution, createTwinSubstitutionHook } from '@riftydev/runtime-js/loader';
+import {
+  awaitDrain,
+  drainProgramEntry,
+  exitNodeProcessNaturally,
+  installChildCommandExecutor,
+  installConsole,
+  runNodeEntry,
+} from '@riftydev/runtime-js/internal';
+import {
+  type TwinSubstitution,
+  createTwinSubstitutionHook,
+} from '@riftydev/runtime-js/internal/twin-substitution';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
 import { syncMirror } from '@riftydev/vfs';
 import {
@@ -65,6 +69,9 @@ import {
   readNodeWorkerRuntimeConfig,
 } from './node-worker-runtime-config.ts';
 import { assertSingleRuntimeRealm } from './worker-runtime-globals.ts';
+
+// The rest came with this realm's kernel worker entry.
+registerBuiltins([netBuiltins, sqliteBuiltins]);
 
 /** Run this realm's program to its end (the entry awaits it). */
 export async function runNodeEntryBootstrap(): Promise<void> {
@@ -147,7 +154,6 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // Every recursive Node entry gets the same host-provided sqlite engine source.
   // Install before Vite prep and both run/serve branches: user code may require
   // node:sqlite immediately, and a late provider cannot repair a cached namespace.
-  registerSqliteBuiltin();
   installSqliteWasmSyncProvider(nodeWorkerRuntimeConfig.sqliteWasmUrl);
 
   if (launch.kind === 'eval') {
@@ -198,7 +204,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
 
   // `node <file>` server-capable path (ADR-0155): the child spawns serve:true, so
   // the bootstrap (not the kernel drain hook) owns the run-vs-serve decision. Net
-  // builtins are registered unconditionally here — http/net are needed both for
+  // builtins are registered unconditionally — http/net are needed both for
   // servers AND for client scripts that import them; the lifecycle decides
   // drain-exit from whether any ports or referenced runtime handles remain.
   //
@@ -213,9 +219,8 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   // correct argv/cwd/stdin + fork-IPC `send`. No swap, so every entry path reads the
   // same runtime-owned flowing stdin and its loud unsupported pull/raw surfaces.
   // The worker-thread and execSync branches already have Buffer + nextTick from pre-entry;
-  // a server-capable launch additionally registers net builtins.
+  // a server-capable launch additionally serves its ports.
   if (nodeServe) {
-    registerNetBuiltins();
     await runNodeProgramLifecycle({
       runEntry,
       listPorts: () => listPorts(),

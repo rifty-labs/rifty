@@ -21,6 +21,7 @@ import { ModuleLoadError } from './errors.ts';
 import { createModuleLoader } from './loader.ts';
 import { createResolver } from './resolver.ts';
 import { createTwinSubstitutionHook } from './twin-substitution.ts';
+import '../builtins/index.ts';
 
 /**
  * Wrap a `MemoryFsSync` and count `readFileBytesSync` + `statSyncOrNull` calls

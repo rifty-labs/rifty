@@ -44,6 +44,7 @@ import workerThreadsModule, {
   _resetThreadIdCounterForTests,
 } from './worker_threads.ts';
 import '../module-loader/loader.ts';
+import './index.ts';
 
 let warnSpy: ReturnType<typeof vi.spyOn>;
 type Coi = { crossOriginIsolated?: boolean };

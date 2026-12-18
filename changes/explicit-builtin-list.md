@@ -1,0 +1,1 @@
+- Checks: `check:arch` refuses worker code that imports an entry which registers builtins by itself (`worker-entry-lists-its-builtins`); the packed toolchain proof leaves each builtin group out of a worker entry, with esbuild and Rollup, and runs it in a browser.
