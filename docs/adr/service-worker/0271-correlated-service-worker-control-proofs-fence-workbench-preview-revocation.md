@@ -64,14 +64,15 @@ The barrier does not cover every fetch, also after close settles.
 
 So the page answers: from its first bridge on, 503 `No client to serve preview port <port>` for
 every request no bridge took. It decides after the event reached every listener, and taken requests
-are shared by all copies of the package on the page: a closed bridge of one copy never answers for
-the live one of another, and a bridge that closes itself while serving still answers. Limit: a copy
-of 0.7.0 to 0.12.0 (older ones the routing version already refuses) and a page's own listener on
-the exported protocol do not mark what they take, so they get 503 unless they reply in the task
-that delivered the request; a later reply races the page's zero-delay timer. Accepted: on the page,
-previews only through `setupPreviewBridge` of one `@riftydev/*` version. The barrier stays
-as it was; a longer one cannot settle a request already sent, and made close of a project whose
-proof had failed wait again and reject.
+are shared by all copies of this or a later version on the page: a closed bridge of one copy never
+answers for the live one of another, and a bridge that closes itself while serving still answers.
+Limit: an older copy whose routing version matches the Service Worker's (0.7.0 to 0.12.0 with a
+current `sw.js`) and a page's own listener on the exported protocol do not mark what they take, so
+they get 503 unless they reply in the task that delivered the request; a later reply races the
+page's zero-delay timer. Requests the SW sends straight to a Worker owner are not covered. Accepted:
+on the page, previews only through `setupPreviewBridge` of one `@riftydev/*` version. The barrier
+stays as it was; a longer one cannot settle a request already sent, and made close of a project
+whose proof had failed wait again and reject.
 
 Still in `preview-dispatch-termination-chokepoint`: the page or Worker owner dies after the request
 was sent, and a reply frame that is lost or unreadable.
