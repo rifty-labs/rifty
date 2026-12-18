@@ -41,7 +41,7 @@ const files = {
   ].join('\n'),
   // npm never awaits its update check either (cli/entry.js).
   'quiet.cjs': `require('node:fs').appendFileSync(require('node:path').join(require('node:os').homedir(), '.npmrc'), '\\nupdate-notifier=false\\n');`,
-  'npmrc.cjs': `process.stdout.write(require('node:fs').readFileSync(require('node:path').join(require('node:os').homedir(), '.npmrc'), 'utf8'));`,
+  'npmrc.cjs': `console.log(JSON.stringify(require('node:fs').readFileSync(require('node:path').join(require('node:os').homedir(), '.npmrc'), 'utf8')));`,
   'hello.cjs': "console.log('hello from node')",
   'serve.cjs': serve,
   'inspect.cjs': readFileSync(
@@ -84,44 +84,62 @@ type Run = (line: string) => Promise<Output>;
 
 // Compare what the user sees: rifty's terminal widget renders each stream at
 // 80×24, the size Workbench runs commands at. Spinners, progress redraws and
-// line clears settle there. Read cell by cell: █ where the cursor ends (▯ if
-// hidden), ▒ for a concealed character. Elapsed time is the one normalized value.
+// line clears settle there. Read from xterm's state cell by cell: █ where the
+// cursor ends (▯ if hidden), ▒ for a concealed character, ⟦column:style⟧ where
+// colors or emphasis change, a closing row if the alternate screen is left on.
+// Elapsed time is the one normalized value.
 async function screen(page: Page, output: string) {
-  const lines = await page.evaluate(
+  const rows = await page.evaluate(
     async ({ url, output }) => {
       const { RiftyTerminal } = await import(/* @vite-ignore */ url);
       const terminal = new RiftyTerminal({ onInput: () => {} });
       try {
-        const xterm = terminal.term; // no public cell reader
-        let cursor = '█';
-        for (const [final, mark] of [
-          ['h', '█'],
-          ['l', '▯'],
-        ]) {
-          xterm.parser.registerCsiHandler({ prefix: '?', final }, (params: unknown[]) => {
-            if (params.includes(25)) cursor = mark; // DECTCEM
-            return false;
-          });
-        }
         terminal.write(output);
         await terminal.snapshotBufferSettled(); // write barrier
+        const xterm = terminal.term; // no public cell reader or cursor visibility
+        const hidden = xterm._core.coreService.isCursorHidden;
+        if (typeof hidden !== 'boolean') throw new Error('xterm cursor visibility not found');
+        const cursor = hidden ? '▯' : '█';
         const buffer = xterm.buffer.active;
         const y = buffer.baseY + buffer.cursorY;
         const cell = buffer.getNullCell();
-        const rows: string[] = [];
+        const rows: { text: string; styles: string }[] = [];
         for (let i = 0; i < buffer.length; i++) {
           const line = buffer.getLine(i);
-          let row = '';
+          let text = '';
+          let styles = '';
+          let style = '';
           for (let x = 0; x < line.length; x++) {
-            if (i === y && x === buffer.cursorX) row += cursor;
+            if (i === y && x === buffer.cursorX) text += cursor;
             line.getCell(x, cell);
             const chars = cell.getChars();
-            if (cell.getWidth() === 0) continue;
-            row += chars === '' ? ' ' : cell.isInvisible() && chars.trim() ? '▒' : chars;
+            if (cell.getWidth() === 0 && chars === '') continue; // wide char's second cell
+            text += chars === '' ? ' ' : cell.isInvisible() && chars.trim() ? '▒' : chars;
+            const next = cell.isAttributeDefault()
+              ? ''
+              : [
+                  cell.getFgColorMode(),
+                  cell.getFgColor(),
+                  cell.getBgColorMode(),
+                  cell.getBgColor(),
+                  cell.isBold(),
+                  cell.isDim(),
+                  cell.isItalic(),
+                  cell.isUnderline(),
+                  cell.isBlink(),
+                  cell.isInverse(),
+                  cell.isStrikethrough(),
+                  cell.isOverline(),
+                ]
+                  .map(Number)
+                  .join('.');
+            if (next !== style) styles += ` ${x}:${next}`;
+            style = next;
           }
-          if (i === y && buffer.cursorX >= line.length) row += cursor;
-          rows.push(row);
+          if (i === y && buffer.cursorX >= line.length) text += cursor;
+          rows.push({ text, styles: styles.trim() });
         }
+        if (buffer.type !== 'normal') rows.push({ text: '(alternate screen)', styles: '' });
         return rows;
       } finally {
         terminal.dispose();
@@ -129,9 +147,9 @@ async function screen(page: Page, output: string) {
     },
     { url: terminalUrl, output },
   );
-  const trimmed = lines.map((line) => line.trimEnd());
-  while (trimmed.at(-1) === '') trimmed.pop();
-  return trimmed.join('\n').replace(/ in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m)\b/g, ' in <time>');
+  const lines = rows.map(({ text, styles }) => text.trimEnd() + (styles ? ` ⟦${styles}⟧` : ''));
+  while (lines.at(-1) === '') lines.pop();
+  return lines.join('\n').replace(/ in (?:\d+m )?\d+(?:\.\d+)?(?:ms|s|m)\b/g, ' in <time>');
 }
 
 async function sequence(
@@ -241,7 +259,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       },
       exec: out('1.2.3'),
       before: out('200 hello express'),
-      npmrc: out('\nupdate-notifier=false'),
+      npmrc: out(JSON.stringify('\nupdate-notifier=false\n')),
       version: out('11.5.2'),
       after: out('200 hello express'),
       globalRequests: ['GET /pnpm', 'GET /pnpm/-/pnpm-11.5.2.tgz'],
