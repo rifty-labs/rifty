@@ -232,16 +232,7 @@ describe('the classes', () => {
   );
 
   it('streams made from a FileHandle', { timeout: 120_000 }, () =>
-    check(
-      { text: fixture('filehandle'), rows: 10 },
-      {
-        'readLines, for await': {
-          owner: 'runtime-js/readline-interface-async-iterator',
-          node: '["line1","line2","line3"] -1',
-          here: 'TypeError|||l.readLines(...) is not a function or its return value is not async iterable',
-        },
-      },
-    ),
+    check({ text: fixture('filehandle'), rows: 10 }),
   );
 
   it('batches and flush: bytes, positions, callbacks, failures', { timeout: 120_000 }, () =>

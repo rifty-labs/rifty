@@ -144,6 +144,15 @@ function requiresOf(text) {
   });
   return out;
 }
+/**
+ * Every identifier a statement names, scopes unresolved and no assignment forms listed: a compound
+ * statement naming a taken binding at all is kept (`if`) or refused, never dropped in silence.
+ */
+function namesIn(st) {
+  const out = new Set();
+  walk.full(st, (n) => n.type === 'Identifier' && out.add(n.name));
+  return [...out];
+}
 /** `codes: { ERR_X }` / `codes.ERR_X` reads of internal/errors. */
 const codesOf = (text) => new Set(text.match(/\bERR_[A-Z0-9_]+\b/g) ?? []);
 function declaredOf(text) {
@@ -240,6 +249,18 @@ export async function buildModuleSet({
         // dropped, the selection would differ from Node's module without a word.
         for (const o of others) {
           if (o.taken) continue;
+          if (o.st.type !== 'ExpressionStatement') {
+            // A compound statement naming a taken binding (inspect.js `if (hasIntl) { x = … }`):
+            // an `if` is kept whole and unedited; any other form refuses.
+            if (!namesIn(o.st).some((n) => entry.names.includes(n))) continue;
+            if (o.st.type !== 'IfStatement')
+              throw new Error(
+                `${label}: ${id} completes ${entry.names.join(', ')} by an unrecognised statement: ${text.slice(o.st.start, o.st.end).slice(0, 80)}`,
+              );
+            o.taken = true;
+            pull(o.st);
+            continue;
+          }
           const e = o.st.expression;
           const assigned = e?.type === 'AssignmentExpression' ? rootName(e.left) : undefined;
           const called = e?.type === 'CallExpression' ? e.arguments[0]?.name : undefined;

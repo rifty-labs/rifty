@@ -19,6 +19,13 @@ is false, `require('node:buffer').Buffer.isBuffer(d)` is true and
 `typeof d.readUInt16BE` is `function`. The two constructors differ. Node,
 Workbench, SDK and the operation matrix runner agree on `Buffer:true`.
 
+Not net-only (readline-prompt-parity branch, 2026-12-18, also on `0fe71e7f7`): a
+`PassThrough` chunk written as `Buffer.from([0xe2, 0x82])` prints
+`Buffer.isBuffer(d)`, `d.constructor.name`, `Object.getPrototypeOf(d) === Buffer.prototype`,
+`require('buffer').Buffer === Buffer` → Node `true Buffer true true`, `runInRifty`
+`false Buffer false false`: the global itself is not `node:buffer`'s. no-COI and the
+isolate not probed. Browser copies: traps `prod-dual-copy-buffer`.
+
 ## Next
 
 Owner net. Trigger: a guest parsing a framed request as a Buffer.

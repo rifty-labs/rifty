@@ -3,9 +3,8 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * Every subpath builtin id of Node v24.16.0's `builtinModules` but the scheme-only
  * `node:test/reporters` (with `node:test`, unregistered: compat modules.md): a builtin for
- * `isBuiltin`, listed, and loadable with and without `node:`. `inspector/promises` and
- * `readline/promises` load as named refusals (NotImplementedError at use), so only the id is
- * compared here.
+ * `isBuiltin`, listed, and loadable with and without `node:`. `inspector/promises` loads
+ * as a named refusal (NotImplementedError at use), so only the id is compared here.
  */
 const c: ParityCase = {
   code: `

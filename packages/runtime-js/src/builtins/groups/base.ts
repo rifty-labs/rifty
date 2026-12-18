@@ -21,11 +21,10 @@ import {
   async_hooks,
   inspector,
   inspectorPromises,
-  readlinePromises,
   v8,
 } from '../misc-stubs.ts';
 import moduleModule from '../module.ts';
-import { dgram, dns, readline, tls, http2 } from '../null-net-stubs.ts';
+import { dgram, dns, tls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
 import { defaultPerfHooks } from '../perf_hooks.ts';
@@ -33,6 +32,7 @@ import { bindFileStdoutFactory } from '../process-file-stdout.ts';
 import { publicNodeProcess } from '../process-public.ts';
 import { installRootStreams } from '../process-streams.ts';
 import querystringModule from '../querystring.ts';
+import { nodeReadline } from '../readline.ts';
 import streamWebModule from '../stream-web.ts';
 import { streamConsumers } from '../stream.ts';
 import stringDecoderModule from '../string_decoder.ts';
@@ -103,8 +103,8 @@ export const baseBuiltins: BuiltinGroup = {
     tls: () => tls,
     dgram: () => dgram,
     http2: () => http2,
-    readline: () => readline,
-    'readline/promises': () => readlinePromises,
+    readline: () => nodeReadline('readline'),
+    'readline/promises': () => nodeReadline('readline/promises'),
     v8: () => v8,
     vm: undefined,
     wasi: undefined,
