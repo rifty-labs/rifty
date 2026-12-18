@@ -102,12 +102,10 @@ test('a direct workspace module runs in the real owner child with argv and exit 
     '/scratch/scripts/example',
     '#!/bin/sh\necho SCRIPT_RAN\nif false; then echo $((1)); fi\n',
   );
-  for (const line of ['./scripts/example', 'sh scripts/example arg']) {
-    const refused = await execLine(page, line);
-    expect(refused.exit, refused.out).toBe(1);
-    expect(refused.out).toContain('shell.script.arithmetic');
-    expect(refused.out).not.toContain('SCRIPT_RAN');
-  }
+  const refused = await execLine(page, './scripts/example');
+  expect(refused.exit, refused.out).toBe(1);
+  expect(refused.out).toContain('shell.script.arithmetic');
+  expect(refused.out).not.toContain('SCRIPT_RAN');
 });
 
 test('an explicitly addressed installed .bin launcher runs in the owner child', async ({

@@ -49,7 +49,7 @@ export interface ShellOptions {
   env?: Record<string, string>;
   /** Instance-local file namespace; omitted calls resolve the ambient sync mirror. */
   fileSystem?: FsSync;
-  /** Host Node executor (ADR-0137/0362). Without it a resolved Node file exits 126. */
+  /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
   execBin?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
@@ -826,6 +826,11 @@ export class Shell {
       return result(127);
     }
 
+    if (resolution.kind === 'file' && !this.execBin) {
+      emit(`${cmd}: cannot execute ${resolution.path}: no Node executor configured\n`, 'stderr');
+      return result(126);
+    }
+
     // VFS programs share the normal handler path, inheriting SIGINT and
     // redirect behavior. File resolutions always carry a normalized absolute.
     const handler: ShellCommand =
@@ -834,7 +839,7 @@ export class Shell {
         : (a, c) =>
             runFile(
               this.activeFileSystem(),
-              this.execBin,
+              this.execBin!,
               this.commands.get('node'),
               cmd,
               resolution.path,

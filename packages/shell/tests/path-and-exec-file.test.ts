@@ -327,13 +327,11 @@ describe('child_process lookup (execvp)', () => {
     expect([env.exitCode, env.stderr]).toEqual([126, "env: 'cat': Permission denied\n"]);
   });
 
-  it('sh reads its file operand and keeps unsupported options separate', () => {
+  it('sh with anything but -c <line> is a named refusal', () => {
     const commands = createShellChildCommands({ fileSystem: () => new MemoryFsSync() });
     const lookup = commands.lookup('sh', ['script.sh'], at());
-    expect(lookup.kind === 'refusal' && lookup.error.message).toContain('ENOENT: /p/script.sh');
-    const option = commands.lookup('sh', ['-e', 'script.sh'], at());
-    expect(option.kind === 'refusal' && option.error.message).toContain(
-      'child_process.sh.invocation',
+    expect(lookup.kind === 'refusal' && lookup.error.message).toMatch(
+      /child_process\.sh\.invocation/,
     );
     expect(kind(commands.lookup('sh', ['-c', 'echo $0', 'name'], at()))).toBe('refusal');
   });
@@ -395,7 +393,7 @@ describe('child_process lookup (execvp)', () => {
         },
       });
       expect(exit).toEqual({ code: 1, signal: null });
-      expect(err).toContain('shell.script.execute');
+      expect(err).toContain('child_process.sh.invocation');
     }
   });
 

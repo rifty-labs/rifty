@@ -21,13 +21,11 @@ import {
   SHELL_RUN_PROGRAM_NAMES,
 } from './command-names.ts';
 import {
-  DEFAULT_PATH,
   isProgramDir,
   lacksInterpreter,
   pathDirectories,
   pathKind,
   programDirName,
-  shFile,
 } from './executable-file.ts';
 import type { ShellCommand } from './types.ts';
 
@@ -135,15 +133,12 @@ export class CommandResolver {
     cwd: string,
     env: Readonly<Record<string, string>>,
   ): CommandResolution | null {
-    const path = env.PATH ?? (name === 'sh' ? DEFAULT_PATH : undefined);
+    const path = env.PATH;
     if (name === '' || path === undefined) return null;
     const fs = this.fileSystem();
     for (const dir of pathDirectories(path, cwd)) {
       const candidate = joinPath(dir, name);
-      const found = pathKind(fs, candidate);
-      if (found === 'file') return { kind: 'file', path: candidate, source: 'path' };
-      if (found === 'absent' && name === 'sh' && isProgramDir(dir, name))
-        return { kind: 'registered', command: shFile };
+      if (regularFile(fs, candidate)) return { kind: 'file', path: candidate, source: 'path' };
     }
     return null;
   }
@@ -197,11 +192,7 @@ export class CommandResolver {
       throw new Error(`Unsupported VFS entry type: ${path}`);
     } catch (error) {
       const code = errorCode(error);
-      if (code === 'ENOENT') {
-        if (!this.binSh && programDirName(path) === 'sh')
-          return { kind: 'registered', command: shFile };
-        return { kind: 'miss', reason: 'missing-path' };
-      }
+      if (code === 'ENOENT') return { kind: 'miss', reason: 'missing-path' };
       if (code === 'ENOTDIR') return { kind: 'miss', reason: 'not-directory' };
       throw error;
     }

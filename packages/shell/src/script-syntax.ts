@@ -85,15 +85,16 @@ class Parser {
     }
     const at = this.i;
     if (!this.char) return { at, raw: '' };
-    let digits = '';
-    while (/[0-9]/u.test(this.char)) {
-      digits += this.char;
+    // dash only consumes a single digit as an fd. 01>out retains the word 01.
+    let fd: number | undefined;
+    if (/[0-9]/u.test(this.char)) {
+      fd = Number(this.char);
       this.i++;
       this.continuations();
-    }
-    if (digits && this.char !== '<' && this.char !== '>') {
-      this.i = at;
-      return this.word();
+      if (this.char !== '<' && this.char !== '>') {
+        this.i = at;
+        return this.word();
+      }
     }
     const op = operator.exec(this.source.slice(this.i))?.[0];
     if (op) {
@@ -107,7 +108,7 @@ class Parser {
           this.i++;
         }
       }
-      return { at, raw, fd: digits ? Number(digits) : undefined };
+      return { at, raw, fd };
     }
     return this.word();
   }
@@ -117,6 +118,9 @@ class Parser {
     const parts: Part[] = [];
     let double = false;
     let opening = at;
+    let quotedStart = 0;
+    let raw = '';
+    let from = at;
     const literal = (text: string, quoted: boolean) => {
       const last = parts.at(-1);
       if (last?.kind === 'literal' && last.quoted === quoted) last.text += text;
@@ -128,8 +132,10 @@ class Parser {
       if (c === '$') this.continuations();
       if (c === '"') {
         double = !double;
-        if (double) opening = start;
-        else if (start === opening + 1) literal('', true);
+        if (double) {
+          opening = start;
+          quotedStart = parts.length;
+        } else if (parts.length === quotedStart) literal('', true);
       } else if (!double && c === "'") {
         const end = this.source.indexOf("'", this.i);
         if (end < 0) this.syntax('unterminated single quote', start);
@@ -137,8 +143,10 @@ class Parser {
         this.i = end + 1;
       } else if (c === '\\') {
         const next = this.char;
-        if (next === '\n') this.i++;
-        else if (!next || (double && !'\\`"$'.includes(next))) literal(c, double);
+        if (next === '\n') {
+          raw += this.source.slice(from, start);
+          from = ++this.i;
+        } else if (!next || (double && !'\\`"$'.includes(next))) literal(c, double);
         else {
           literal(next, true);
           this.i++;
@@ -159,8 +167,7 @@ class Parser {
       } else literal(c, double);
     }
     if (double) this.syntax('unterminated double quote', opening);
-    const raw = this.source.slice(at, this.i);
-    return { at, raw: raw.includes('\\\n') ? raw.replaceAll('\\\n', '') : raw, parts };
+    return { at, raw: raw + this.source.slice(from, this.i), parts };
   }
 
   private parameterName(start: number): string | undefined {
@@ -343,17 +350,30 @@ class Parser {
         this.lines();
         const body = this.peek();
         if (
+          body.raw === '!' ||
           endings.has(body.raw) ||
           (!('parts' in body) && body.raw !== '(' && !/^[<>]/u.test(body.raw))
         )
           this.syntax('expected function body');
         this.gap('function', first.raw, first.at);
       }
-      const name = first.parts.map((p) => (p.kind === 'literal' ? p.text : '\0')).join('');
-      if (MISSING_BUILTIN_NAMES.has(name) && !builtins.has(name))
-        this.gap('builtin', name, first.at);
+      this.checkBuiltin(words);
     }
     return { kind: 'simple', words, assignments, redirects };
+  }
+
+  private checkBuiltin(words: Word[]): void {
+    const literal = (word: Word | undefined) =>
+      word?.parts.map((p) => (p.kind === 'literal' ? p.text : '\0')).join('');
+    let index = 0;
+    while (literal(words[index]) === 'command') {
+      index++;
+      while (/^-p+$/u.test(literal(words[index]) ?? '')) index++;
+      if (literal(words[index]) === '--') index++;
+    }
+    const name = literal(words[index]);
+    if (name && MISSING_BUILTIN_NAMES.has(name) && !builtins.has(name))
+      this.gap('builtin', name, words[index]!.at);
   }
 
   private redirects(): Redirect[] {
