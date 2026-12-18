@@ -371,6 +371,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0230 | Owner PTY stdin pump for supervised Node children |
 | 0264 | Owner-acknowledged idle PTY dimensions |
 | 0431 | Present owned commands through the existing input lifetime |
+| 0619 | Owner line discipline makes terminal stdin a Node TTY |
 
 ### distribution
 

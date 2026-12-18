@@ -41,6 +41,8 @@ export interface ForegroundChildHandle {
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
+  /** The child's `setRawMode` requests (kernel `control:tty-mode`, ADR-0619). */
+  onTtyMode?: (listener: (raw: boolean) => void) => unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
 }
@@ -145,6 +147,21 @@ export function runForegroundChild(
       stopInputResolve();
     };
 
+    // The child's terminal mode, and on its end Node's restore at exit plus the
+    // interactive shell's after a signal death: the mode it was spawned in.
+    const tty = ctx.terminalInput;
+    const spawnedRaw = tty?.raw;
+    let ttyRestored = false;
+    const restoreTty = (): void => {
+      if (ttyRestored || tty === undefined || spawnedRaw === undefined) return;
+      ttyRestored = true;
+      tty.setRaw(spawnedRaw);
+    };
+    if (tty)
+      handle.onTtyMode?.((raw) => {
+        if (!ttyRestored) tty.setRaw(raw);
+      });
+
     let unsubscribeResize: (() => void) | undefined;
     const stopResize = (): void => {
       const unsubscribe = unsubscribeResize;
@@ -171,6 +188,7 @@ export function runForegroundChild(
     let controlFailed = false;
     let killSent = false;
     const failWithoutExit = (error: unknown): void => {
+      restoreTty();
       lifecycleErrors.push(asError(error));
       outputClosed = true;
       stopInput();
@@ -187,6 +205,7 @@ export function runForegroundChild(
     };
     peerEvents.on('peererror', (error) => {
       if (exited || promiseSettled) return;
+      restoreTty();
       const cause = asError(error);
       lifecycleErrors.push(new ShellCommandLifecycleError(cause.message, { cause }));
       outputClosed = true;
@@ -236,6 +255,7 @@ export function runForegroundChild(
     handle.on('exit', (code, exitSignal) => {
       if (exited) return;
       exited = true;
+      restoreTty();
       outputClosed = true;
       stopInput();
       signal?.removeEventListener('abort', onAbort);

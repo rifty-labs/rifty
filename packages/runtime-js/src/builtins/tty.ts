@@ -1,22 +1,19 @@
 /**
- * Node-compatible `node:tty` (subset). We never run on a TTY in the browser.
+ * Node-compatible `node:tty` (ADR-0619). A process's stdio is a TTY only when
+ * the Workbench terminal stands behind it; its streams are instances of these
+ * classes, built over the process's own stream core.
  */
-import { NotImplementedError } from '@riftydev/io';
+import { publicNodeProcess } from './process-public.ts';
+import { processStreams } from './process-streams.ts';
+import { TTY_FDS, ttyClasses } from './tty-classes.ts';
 
-export function isatty(_fd: number): boolean {
-  return false;
+function isatty(fd: unknown): boolean {
+  if (!Number.isInteger(fd) || (fd as number) < 0 || (fd as number) > 2) return false;
+  const fds = (publicNodeProcess() as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS];
+  return fds?.[fd as number] === true;
 }
 
-class ReadStream {
-  constructor() {
-    throw new NotImplementedError('tty.ReadStream');
-  }
+export default function ttyModule(): object {
+  const { ReadStream, WriteStream } = ttyClasses(processStreams(publicNodeProcess()).Duplex);
+  return { isatty, ReadStream, WriteStream };
 }
-class WriteStream {
-  constructor() {
-    throw new NotImplementedError('tty.WriteStream');
-  }
-}
-
-const ttyModule = { isatty, ReadStream, WriteStream };
-export default ttyModule;

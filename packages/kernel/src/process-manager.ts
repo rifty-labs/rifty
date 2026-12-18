@@ -793,6 +793,8 @@ export class ProcessManager {
             } catch {
               manager.failRecord(record, 1);
             }
+          } else if (frame.kind === 'control:tty-mode') {
+            this.emit('control:tty-mode', frame.raw);
           } else if (frame.kind === 'control:peer-closing') {
             this._peerClose(new Error(`Worker peer for PID ${String(pid)} closed unexpectedly`));
           } else if (frame.kind === 'control:self-signal' && frame.signal === 'SIGUSR2') {
@@ -887,6 +889,10 @@ export class ProcessManager {
       onListeningControl(listener: (control: ProcessListeningControl) => void): () => void {
         this.on('control:listening', listener as (...args: unknown[]) => void);
         return () => this.off('control:listening', listener as (...args: unknown[]) => void);
+      }
+      onTtyMode(listener: (raw: boolean) => void): () => void {
+        this.on('control:tty-mode', listener as (...args: unknown[]) => void);
+        return () => this.off('control:tty-mode', listener as (...args: unknown[]) => void);
       }
       disconnect(): void {
         if (this.#ipcDisconnected) return;

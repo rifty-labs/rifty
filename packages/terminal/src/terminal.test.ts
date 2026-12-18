@@ -1401,6 +1401,33 @@ describe('RiftyTerminal — Ctrl+C', () => {
     expect(writes.join('')).not.toContain('^C\r\n\r\n> ');
   });
 
+  it('hands busy Ctrl+C to the host line discipline as a byte, unechoed (ADR-0619)', async () => {
+    const raw: TerminalRawInput[] = [];
+    const signals: string[] = [];
+    const slot: { resolve: (() => void) | null } = { resolve: null };
+    const term = new RiftyTerminal({
+      onInput: () =>
+        new Promise<void>((resolve) => {
+          slot.resolve = resolve;
+        }),
+      onRawInput: (data) => raw.push(data),
+      onSignal: (signal) => signals.push(signal),
+    });
+    const writes = tapWrites(term);
+
+    await term.handleInput('node prompt.js');
+    const enterPromise = term.handleInput('\r');
+    await Promise.resolve();
+    const before = writes.join('');
+    await term.handleInput('\x03');
+    slot.resolve?.();
+    await enterPromise;
+
+    expect(raw).toEqual(['\x03']);
+    expect(signals).toEqual([]);
+    expect(writes.join('').slice(before.length)).not.toContain('^C');
+  });
+
   it('forwards non-Ctrl+C bytes to raw input while a command is running', async () => {
     const raw: TerminalRawInput[] = [];
     const slot: { resolve: (() => void) | null } = { resolve: null };

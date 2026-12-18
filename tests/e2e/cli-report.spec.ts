@@ -89,12 +89,14 @@ const inlineTerminatorInvocation = {
   nodeArgv: [`--eval=${terminatorSource}`, '--', ...terminatorScriptArgs],
 } as const satisfies PhysicalNodeInvocation;
 
+// Each key the Workbench types must reach the program unbuffered: raw mode on a PTY
+// (ADR-0619); a no-op on the host oracle's pipe, which has no setRawMode.
 const orderedInvocation: PhysicalNodeInvocation = {
   label: 'ordered-streams',
   cwd: '/fixtures/a',
   nodeArgv: [
     '-e',
-    "let phase=0;process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{for(const token of chunk){if(phase===0&&token==='1'){phase=1;process.stderr.write('EVAL_ORDER:stderr-middle\\n')}else if(phase===1&&token==='2'){phase=2;process.stdout.write(new Uint8Array([172]));process.stdout.write('EVAL_ORDER:stdout-tail\\n');process.stdin.pause();process.stdin.destroy?.()}else{throw new Error('stdio handshake protocol')}}});process.stdout.write('EVAL_ORDER:stdout-head|');process.stdout.write(new Uint8Array([226,130]))",
+    "process.stdin.setRawMode?.(true);let phase=0;process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{for(const token of chunk){if(phase===0&&token==='1'){phase=1;process.stderr.write('EVAL_ORDER:stderr-middle\\n')}else if(phase===1&&token==='2'){phase=2;process.stdout.write(new Uint8Array([172]));process.stdout.write('EVAL_ORDER:stdout-tail\\n');process.stdin.pause();process.stdin.destroy?.()}else{throw new Error('stdio handshake protocol')}}});process.stdout.write('EVAL_ORDER:stdout-head|');process.stdout.write(new Uint8Array([226,130]))",
     'alpha',
   ],
   stdioHandshake: [
@@ -107,7 +109,7 @@ const eofOrderedInvocation: PhysicalNodeInvocation = {
   cwd: '/fixtures/a',
   nodeArgv: [
     '-e',
-    "let released=false;process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{for(const token of chunk){if(!released&&token==='1'){released=true;process.stdout.write('EVAL_EOF:stdout-last');process.stdin.pause();process.stdin.destroy?.()}else{throw new Error('stdio handshake protocol')}}});process.stderr.write('EVAL_EOF:stderr-first|')",
+    "process.stdin.setRawMode?.(true);let released=false;process.stdin.setEncoding('utf8');process.stdin.on('data',chunk=>{for(const token of chunk){if(!released&&token==='1'){released=true;process.stdout.write('EVAL_EOF:stdout-last');process.stdin.pause();process.stdin.destroy?.()}else{throw new Error('stdio handshake protocol')}}});process.stderr.write('EVAL_EOF:stderr-first|')",
   ],
   stdioHandshake: [{ stream: 'stderr', marker: 'EVAL_EOF:stderr-first|' }],
 };

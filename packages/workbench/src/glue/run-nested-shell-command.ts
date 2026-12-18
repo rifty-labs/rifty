@@ -17,6 +17,7 @@ export async function runNestedShellCommand(
       cols: ctx.cols,
       rows: ctx.rows,
       stdin: ctx.stdin,
+      ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
       terminal: ctx.terminal,
       awaitAbortSettlement: true,
     });

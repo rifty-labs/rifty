@@ -1,0 +1,60 @@
+/** `tty.ReadStream`/`WriteStream` over one stream core (ADR-0619). */
+import { type Duplex, NotImplementedError } from '@riftydev/io';
+
+/** Posts the terminal mode for a TTY stdin; registered across bundle copies. */
+export const TTY_MODE = Symbol.for('rifty.runtime-js.tty-mode.v1');
+/** `process[TTY_FDS]`: which of fds 0–2 are the terminal, whatever streams replace them. */
+export const TTY_FDS = Symbol.for('rifty.runtime-js.tty-fds.v1');
+const CLASSES = Symbol.for('rifty.runtime-js.tty-classes.v1');
+
+export interface TtyClasses {
+  readonly ReadStream: { readonly prototype: object };
+  readonly WriteStream: { readonly prototype: object };
+}
+
+interface TtyReadable {
+  isRaw: boolean;
+  [TTY_MODE]?: (raw: boolean) => void;
+}
+
+/** Node's: the terminal mode changes, then `isRaw`; returns the stream. */
+export function setRawMode<T extends TtyReadable>(this: T, flag: unknown): T {
+  const raw = !!flag;
+  this[TTY_MODE]?.(raw);
+  this.isRaw = raw;
+  return this;
+}
+
+/** One pair of classes per stream core, shared by every bundle copy. */
+export function ttyClasses(DuplexClass: typeof Duplex): TtyClasses {
+  const owner = DuplexClass as unknown as { [CLASSES]?: TtyClasses };
+  const existing = owner[CLASSES];
+  if (existing) return existing;
+  // Node's arity; a second stream on a terminal fd needs a tty handle rifty lacks.
+  function ReadStream(_fd: number, _options?: unknown): never {
+    throw new NotImplementedError('tty.ReadStream');
+  }
+  function WriteStream(_fd: number): never {
+    throw new NotImplementedError('tty.WriteStream');
+  }
+  for (const Class of [ReadStream, WriteStream]) {
+    Object.setPrototypeOf(Class, DuplexClass);
+    Class.prototype = Object.create(DuplexClass.prototype, {
+      constructor: { value: Class, writable: true, configurable: true },
+    });
+  }
+  Object.defineProperty(ReadStream.prototype, 'setRawMode', {
+    value: setRawMode,
+    writable: true,
+    configurable: true,
+  });
+  Object.defineProperty(WriteStream.prototype, 'isTTY', {
+    value: true,
+    writable: true,
+    enumerable: true,
+    configurable: true,
+  });
+  const classes = { ReadStream, WriteStream } as TtyClasses;
+  Object.defineProperty(owner, CLASSES, { value: classes });
+  return classes;
+}

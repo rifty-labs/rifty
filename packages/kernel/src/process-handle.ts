@@ -97,6 +97,8 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
   disconnect(): void;
   controlKill(pid: number, signal: string, cascade: boolean): boolean;
   onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
+  /** The child's terminal raw/cooked requests, in order (ADR-0619). */
+  onTtyMode(listener: (raw: boolean) => void): () => void;
 }
 
 /**

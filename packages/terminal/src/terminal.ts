@@ -436,7 +436,10 @@ export interface RiftyTerminalOptions {
    * REPL-only mode with no child process to kill.
    */
   onSignal?(signal: 'SIGINT'): void;
-  /** Raw stdin bytes received while a foreground command is running. */
+  /**
+   * Raw stdin bytes received while a foreground command is running, Ctrl+C
+   * included: the host's line discipline owns echo and signals (ADR-0619).
+   */
   onRawInput?(data: TerminalRawInput): void;
   /** Called after xterm changes its character-cell grid (fit or explicit resize). */
   onResize?(cols: number, rows: number): void;
@@ -1030,10 +1033,10 @@ export class RiftyTerminal {
   async handleInput(data: string): Promise<void> {
     const event = classifyKey(data);
 
-    // Ctrl+C runs even when `busy` — SIGINT must interrupt a running
-    // command. Other keys are dropped while awaiting `onInput`, matching
-    // line-mode TTY behaviour (no overlapping commands).
-    if (event.kind === 'ctrl-c') {
+    // At the prompt Ctrl+C belongs to the line editor. While a command runs it
+    // is a key like any other: the host's terminal line discipline turns it
+    // into SIGINT (cooked) or delivers `\x03` (raw), ADR-0619.
+    if (event.kind === 'ctrl-c' && !(this.busy && this.opts.onRawInput)) {
       this.handleCtrlC();
       return;
     }

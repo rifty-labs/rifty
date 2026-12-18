@@ -15,6 +15,7 @@ import {
   createNodeCliEvalStdioHandshake,
   runNodeCliEvalMatrix,
 } from './node-cli-eval.ts';
+import { ttyKeyDriver, ttyKeysTranscript } from './tty-keys.ts';
 import {
   type ParityCase,
   type ResolvedNodeCliEvalInvocation,
@@ -167,6 +168,16 @@ function quotePosixShellArg(value: string): string {
 function nodeRunnerFor(testCase: ParityCase, entry: string): [string, string[]] {
   if (testCase.kind === 'ts-esm') {
     return [TSX_CLI, [entry]];
+  }
+  if (testCase.kind === 'tty-keys') {
+    if (HOST_PROCESS.platform !== 'linux') {
+      throw new Error(
+        `ParityCase kind 'tty-keys' needs Linux script(1); got ${HOST_PROCESS.platform}`,
+      );
+    }
+    // A UTF-8 terminal emulator's PTY sets IUTF8; script's fresh PTY does not.
+    const node = `${quotePosixShellArg(HOST_PROCESS.execPath)} ${quotePosixShellArg(entry)}`;
+    return ['script', ['-q', '-e', '-c', `stty iutf8; exec ${node}`, '/dev/null']];
   }
   if (testCase.kind === 'tty-resize') {
     if (testCase.stdin) {
@@ -403,8 +414,12 @@ export async function runInNode(
       const proc = spawn(runner, runnerArgs, {
         cwd: childCwd,
         env: oracleEnv(),
-        stdio: [testCase.stdin ? 'pipe' : 'ignore', 'pipe', 'pipe'],
+        stdio: [testCase.stdin || testCase.ttyKeys ? 'pipe' : 'ignore', 'pipe', 'pipe'],
       });
+      const driveKeys =
+        testCase.kind === 'tty-keys'
+          ? ttyKeyDriver(testCase.ttyKeys ?? [], (key) => proc.stdin?.write(key))
+          : undefined;
       let out = '';
       let err = '';
       let settled = false;
@@ -431,6 +446,7 @@ export async function runInNode(
       };
       proc.stdout!.on('data', (c) => {
         out += c.toString('utf8');
+        driveKeys?.(c.toString('utf8'));
       });
       proc.stderr!.on('data', (c) => {
         err += c.toString('utf8');
@@ -442,7 +458,12 @@ export async function runInNode(
           rejectOnce(new Error(`Node exited ${code}: ${err.trim() || out.trim()}`));
         } else {
           try {
-            const text = testCase.kind === 'tty-resize' ? extractTtyResult(out) : out;
+            const text =
+              testCase.kind === 'tty-resize'
+                ? extractTtyResult(out)
+                : testCase.kind === 'tty-keys'
+                  ? ttyKeysTranscript(out)
+                  : out;
             resolveOnce(withStderr(testCase, text, err));
           } catch (error) {
             rejectOnce(error);

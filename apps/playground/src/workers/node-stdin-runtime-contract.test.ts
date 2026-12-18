@@ -2,7 +2,6 @@ import { Writable } from '@riftydev/io';
 import type { KernelProcessSpec } from '@riftydev/kernel';
 import { applyNodeProcessTerminalBootstrap } from '@riftydev/runtime-js/builtins/process';
 import { installNodeProcessShim } from '@riftydev/runtime-js/install-process';
-import { NotImplementedError } from '@riftydev/vfs';
 import { afterEach, describe, expect, it } from 'vitest';
 
 // Exercise the REAL serve-child process before node-entry-bootstrap runs. Loud
@@ -51,12 +50,13 @@ interface LoudStdin {
   pause(): unknown;
   setEncoding(enc: string): unknown;
   setRawMode(raw: boolean): unknown;
+  readonly isRaw?: boolean;
   pipe(dest: unknown): unknown;
   [Symbol.asyncIterator](): unknown;
 }
 
 describe('serve bootstrap uses runtime-owned NodeStdin gaps', () => {
-  it('needs no playground guard for unsupported pull and raw-mode surfaces', () => {
+  it("needs no playground guard for unsupported pull surfaces; raw mode is the runtime's", () => {
     const proc = realSeededProcess();
     const s = proc.stdin as LoudStdin;
     expect(() => s.on('data', () => {})).not.toThrow();
@@ -75,10 +75,9 @@ describe('serve bootstrap uses runtime-owned NodeStdin gaps', () => {
     );
     expect(() => s.resume()).not.toThrow();
     expect(() => s.setEncoding('utf8')).not.toThrow();
-    expect(() => s.setRawMode(true)).toThrow(
-      expect.objectContaining({ feature: 'process.stdin.setRawMode' }),
-    );
-    expect(() => s.setRawMode(true)).toThrow(NotImplementedError);
+    // A TTY stdin's raw mode is Node's (ADR-0619): it returns the stream.
+    expect(s.setRawMode(true)).toBe(s);
+    expect(s.isRaw).toBe(true);
   });
 
   it('keeps non-consume listeners, passive isTTY, and a defensive pause() safe', () => {

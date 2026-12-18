@@ -658,6 +658,9 @@ importers:
       '@riftydev/runtime-js':
         specifier: workspace:*
         version: link:../../packages/runtime-js
+      '@riftydev/shell':
+        specifier: workspace:*
+        version: link:../../packages/shell
       '@riftydev/vfs':
         specifier: workspace:*
         version: link:../../packages/vfs

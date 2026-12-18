@@ -6,6 +6,7 @@ import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
 import { STDIN_FD, type StdinFdSource } from './stdio-fd-source.ts';
 import { queueIoCompletion } from './timers.ts';
+import { TTY_FDS, TTY_MODE, setRawMode, ttyClasses } from './tty-classes.ts';
 
 // The Worker bootstrap and the node entry can be different bundle copies.
 const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
@@ -25,7 +26,10 @@ export interface NodeStdin extends EventEmitter {
   pause(): NodeStdin;
   read(size?: number): never;
   pipe(destination: unknown): never;
-  setRawMode(enabled: boolean): never;
+  /** Only on a TTY stdin, as Node's `tty.ReadStream` (ADR-0619). */
+  setRawMode?(enabled: boolean): NodeStdin;
+  isRaw?: boolean;
+  [TTY_MODE]?: (raw: boolean) => void;
   [Symbol.asyncIterator](): never;
 }
 
@@ -72,10 +76,6 @@ class NodeStdinEmitter extends EventEmitter implements NodeStdin {
 
   pipe(): never {
     return throwStdinGap('process.stdin.pipe');
-  }
-
-  setRawMode(): never {
-    return throwStdinGap('process.stdin.setRawMode');
   }
 
   [Symbol.asyncIterator](): never {
@@ -294,8 +294,8 @@ export function makeStdinReader(
   };
 
   Object.defineProperty(stdin, HANDLE, { value: handle });
+  shapeStdinTty(stdin, isTTY);
   Object.assign(stdin, {
-    isTTY,
     fd: 0,
     setEncoding(next: string | null) {
       const requested = next ?? 'utf8';
@@ -432,14 +432,75 @@ export function installInputStream(
     () => handle.readStop(),
     () => delivering,
   );
-  for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY', 'setRawMode'] as const) {
+  for (const key of [STDIN_FD, INHERIT_STDIN, TTY_MODE, 'fd'] as const) {
     Object.defineProperty(input, key, {
       configurable: true,
       writable: true,
       value: Reflect.get(source, key),
     });
   }
+  Object.defineProperty(input, TTY_STREAMS, { value: ttyClasses(Duplex) });
+  shapeStdinTty(input as unknown as NodeStdin, source.isTTY === true);
   target.stdin = input as unknown as NodeStdin;
+}
+
+const TTY_STREAMS = Symbol('tty classes of an installed stdin');
+
+/**
+ * Node's stdin identity: a TTY is a `tty.ReadStream` (own `isRaw`, zero
+ * high-water mark, `setRawMode`); anything else has no raw mode at all.
+ */
+export function shapeStdinTty(stdin: NodeStdin, isTTY: boolean): void {
+  const installed = stdin as NodeStdin & {
+    [TTY_STREAMS]?: ReturnType<typeof ttyClasses>;
+    _readableState?: { highWaterMark: number };
+  };
+  const classes = installed[TTY_STREAMS];
+  const own = (key: string, value: unknown) =>
+    Object.defineProperty(stdin, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  own('isTTY', isTTY);
+  Reflect.deleteProperty(stdin, 'setRawMode');
+  if (!isTTY) {
+    Reflect.deleteProperty(stdin, 'isRaw');
+    const proto = classes?.ReadStream.prototype;
+    if (proto && Object.getPrototypeOf(stdin) === proto) {
+      Object.setPrototypeOf(stdin, Object.getPrototypeOf(proto));
+    }
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(stdin, 'isRaw')) own('isRaw', false);
+  if (!classes) {
+    // The bare emitter before stream installation.
+    Object.defineProperty(stdin, 'setRawMode', { value: setRawMode, configurable: true });
+    return;
+  }
+  Object.setPrototypeOf(stdin, classes.ReadStream.prototype);
+  if (installed._readableState) installed._readableState.highWaterMark = 0;
+}
+
+/** Which of fds 0–2 are the terminal (`tty.isatty`); `post` sends a TTY stdin's mode. */
+export function markTty(
+  proc: { readonly stdin: NodeStdin },
+  terminal: {
+    stdinIsTTY: boolean;
+    stdoutIsTTY: boolean;
+    stderrIsTTY: boolean;
+    stdoutIsFile?: boolean;
+  },
+  post?: (raw: boolean) => void,
+): void {
+  const fds = [
+    terminal.stdinIsTTY,
+    terminal.stdoutIsTTY && !terminal.stdoutIsFile,
+    terminal.stderrIsTTY,
+  ];
+  Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
+  if (post) Object.defineProperty(proc.stdin, TTY_MODE, { value: post, configurable: true });
 }
 
 // Node checks the handle on the next tick. A queued resume or refill

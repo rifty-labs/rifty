@@ -48,6 +48,8 @@ export interface ParityCase {
   readonly drainCapMs?: number;
   /** Optional stdin chunks written to both runtimes after the entry attaches listeners. */
   readonly stdin?: readonly Uint8Array[];
+  /** `kind: 'tty-keys'`: one terminal write per program step marker (`tty-keys.ts`). */
+  readonly ttyKeys?: readonly string[];
   /** Source to evaluate as CJS in /work/main.js (or ESM in /work/main.mjs). */
   readonly code: string;
   /**
@@ -131,6 +133,8 @@ export interface ParityCase {
    *   changes its grid with `stty`; rifty receives the same change over its
    *   process-control MessagePort. The case prints one explicit result marker
    *   so PTY transcript noise cannot become the oracle.
+   * - `'tty-keys'` — typed keys against a real terminal (ADR-0619): Node under an
+   *   OS PTY, rifty through its terminal line discipline; see `tty-keys.ts`.
    * - `'node-cli-eval'` — physical node-entry eval mode. Native Node receives
    *   exact CLI argv; rifty receives one `rifty.node-entry/v6` eval launch in a
    *   real kernel Worker. Results include stdout, scoped stderr, ordered stream
@@ -146,6 +150,7 @@ export interface ParityCase {
     | 'worker-env'
     | 'child-worker'
     | 'tty-resize'
+    | 'tty-keys'
     | 'node-cli-eval';
 }
 

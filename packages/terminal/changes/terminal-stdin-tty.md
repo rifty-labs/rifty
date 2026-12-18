@@ -1,0 +1,1 @@
+- While a command runs, Ctrl+C goes to `onRawInput` as `\x03` (the host's line discipline decides SIGINT or byte, ADR-0619) instead of a local `^C` echo plus `onSignal`.

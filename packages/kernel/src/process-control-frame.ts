@@ -31,6 +31,8 @@ export type IpcFrame =
       readonly order: number;
       readonly attestation: string;
     }
+  /** `tty.ReadStream#setRawMode` on a process whose fd 0 is the terminal (ADR-0619). */
+  | { readonly kind: 'control:tty-mode'; readonly raw: boolean }
   | {
       readonly kind: 'control:listening';
       readonly ports: readonly number[];
@@ -143,6 +145,13 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
         signal: controlSignal(record.signal),
         cascade: record.cascade,
       };
+    }
+    case 'control:tty-mode': {
+      const record = fields(['raw']);
+      if (typeof record.raw !== 'boolean') {
+        throw new TypeError('process control tty mode must be a boolean');
+      }
+      return { kind, raw: record.raw };
     }
     case 'control:stdio-order':
       return decodeWorkerStdioOrderFrame(value);

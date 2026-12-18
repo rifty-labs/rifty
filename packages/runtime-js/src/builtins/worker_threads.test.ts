@@ -19,7 +19,7 @@ import {
   publishKernelProcessSpec,
   setKernelWorkerUrl,
 } from '@riftydev/kernel';
-import { NotImplementedError } from '@riftydev/vfs';
+import type { NotImplementedError } from '@riftydev/vfs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   closeKernelWorkerPeer,
@@ -722,7 +722,7 @@ globalThis.onmessage = ({ data }) => {
       const child = seededWorkerProcess(capturedSpec?.env ?? {});
       const childStdin = child.stdin as NodeProcess['stdin'] & {
         pipe(destination: unknown): unknown;
-        setRawMode(enabled: boolean): unknown;
+        readonly setRawMode?: unknown;
       };
       expect(() => childStdin.pipe(new Writable())).toThrow(
         expect.objectContaining({
@@ -730,7 +730,8 @@ globalThis.onmessage = ({ data }) => {
           feature: 'process.stdin.pipe',
         }),
       );
-      expect(() => childStdin.setRawMode(true)).toThrow(NotImplementedError);
+      // A worker thread's stdin is never a TTY: Node gives it no raw mode (ADR-0619).
+      expect(childStdin.setRawMode).toBeUndefined();
 
       await worker.terminate();
     });

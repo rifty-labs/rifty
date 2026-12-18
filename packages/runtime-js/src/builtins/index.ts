@@ -129,7 +129,7 @@ export function ensureRuntimeJsBuiltinsRegistered(): void {
   registerBuiltin('diagnostics_channel', () => diagnosticsChannelModule);
   registerBuiltin('module', () => moduleModule);
   registerBuiltin('perf_hooks', defaultPerfHooks);
-  registerBuiltin('tty', () => ttyModule);
+  registerBuiltin('tty', ttyModule);
   registerBuiltin('string_decoder', () => stringDecoderModule);
   registerBuiltin('dns', () => dns);
   registerBuiltin('dns/promises', () => dns.promises);

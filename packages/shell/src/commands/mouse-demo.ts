@@ -4,13 +4,22 @@ const ENABLE = '\x1b[?1000h\x1b[?1006h';
 const DISABLE = '\x1b[?1006l\x1b[?1000l';
 
 export const mouseDemo: ShellCommand = async (_args, ctx) => {
-  if (!ctx.isTTY || !ctx.stdin) {
+  const tty = ctx.terminalInput;
+  if (!ctx.isTTY || !ctx.stdin || !tty) {
     ctx.stderr.write('mouse-demo: interactive stdin required\n');
     return 1;
   }
+  // Mouse reports are key bytes: read them raw, as a real program must (ADR-0619).
+  const wasRaw = tty.raw;
+  tty.setRaw(true);
   ctx.stdout.write(ENABLE);
-  const chunk = await ctx.stdin.read();
-  ctx.stdout.write(DISABLE);
+  let chunk: Uint8Array | null;
+  try {
+    chunk = await ctx.stdin.read();
+  } finally {
+    ctx.stdout.write(DISABLE);
+    tty.setRaw(wasRaw);
+  }
   if (!chunk) {
     ctx.stderr.write('mouse-demo: no input\n');
     return 1;

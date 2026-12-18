@@ -1902,7 +1902,9 @@ describe('pty-server', () => {
       expect(texts).toContain('ping');
     });
 
-    it('ACKs queued stdin data and EOF only when the command reads them', async () => {
+    // Linux Node 24.16.0: a pty master write (line or ^D) returns in 0.1 ms while the
+    // program reads 1.25 s later (ADR-0619 evidence write-ack.txt).
+    it('ACKs stdin data and EOF once the terminal accepts them, before the command reads', async () => {
       const gate = deferred();
       const out: OwnerToPageFrame[] = [];
       const server = createPtyServer({
@@ -1934,18 +1936,17 @@ describe('pty-server', () => {
         opId: 'queued-eof',
       });
 
-      expect(out.filter((frame) => frame.type === 'pty:stdin-ack')).toEqual([]);
-      gate.resolve();
-      await run;
-
       expect(out.filter((frame) => frame.type === 'pty:stdin-ack')).toEqual([
         { type: 'pty:stdin-ack', sid: 's1', rid: 'r1', opId: 'queued-data', ok: true },
         { type: 'pty:stdin-ack', sid: 's1', rid: 'r1', opId: 'queued-eof', ok: true },
       ]);
+      gate.resolve();
+      await run;
+      expect(out.map(chunkText).join('')).toContain('read me');
     });
 
     it.each(['signal', 'close'] as const)(
-      '%s before the command reads stdin rejects queued stdin data and EOF loudly',
+      '%s before the command reads stdin drops accepted input and refuses later input loudly',
       async (stopKind) => {
         const gate = deferred();
         const out: OwnerToPageFrame[] = [];
@@ -1992,20 +1993,22 @@ describe('pty-server', () => {
                 opId: 'close-before-attach',
               });
         await Promise.all([run, stopped]);
+        server.handleFrame({
+          type: 'pty:stdin',
+          sid: 's1',
+          rid: 'r1',
+          opId: 'late-data',
+          data: enc.encode('late'),
+        });
 
         const acks = out.filter((frame) => frame.type === 'pty:stdin-ack' && frame.rid === 'r1');
         expect(acks).toEqual([
+          expect.objectContaining({ opId: 'queued-data', ok: true }),
+          expect.objectContaining({ opId: 'queued-eof', ok: true }),
           expect.objectContaining({
-            type: 'pty:stdin-ack',
-            opId: 'queued-data',
+            opId: 'late-data',
             ok: false,
-            error: expect.stringMatching(/ClosedHandleError/),
-          }),
-          expect.objectContaining({
-            type: 'pty:stdin-ack',
-            opId: 'queued-eof',
-            ok: false,
-            error: expect.stringMatching(/ClosedHandleError/),
+            error: expect.stringMatching(/StdinClosedError|StaleRunError/),
           }),
         ]);
         expect(

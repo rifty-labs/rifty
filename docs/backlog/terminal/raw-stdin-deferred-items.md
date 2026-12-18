@@ -1,41 +1,30 @@
 ---
 area: terminal
 status: draft
-title: Raw stdin residuals — tty.setRawMode/isRaw, literal ETX, richer process groups
+title: Terminal residuals after ADR-0619 — job control, SIGQUIT, flow control, termios
 created: 2026-06-13
-why: ADR-0230 shipped flowing child stdin/EOF, but setRawMode remains loud, isRaw is absent, Ctrl+C is always SIGINT, and richer process-group ownership is still deferred.
-user_story: As a user typing into the rifty terminal running an interactive Node TUI (inquirer/blessed), I want `process.stdin.setRawMode(true)` plus literal `Ctrl+C`/`\x03` reaching the program; today `setRawMode()` throws, `isRaw` is absent, and Ctrl+C is always SIGINT, so raw-mode prompts and key-by-key capture cannot work.
-sources: [ADR-0122, ADR-0225, ADR-0230, docs/public/compat/process.md]
-code: [packages/runtime-js/src/builtins/process.ts]
+why: ADR-0619 made terminal stdin a Node TTY (raw mode, cooked discipline, literal ETX); `^Z`, `^\`, `^S` and `stty` remain loud refusals
+user_story: As a user at the rifty terminal, I want `^Z`/`fg`, `^\` and `^S`/`^Q` to act as on a Linux PTY; today the discipline prints `rifty: terminal … is not supported` and keeps the input.
+sources: [ADR-0122, ADR-0230, ADR-0619, docs/public/compat/process.md]
+code: [packages/shell/src/terminal-line-discipline.ts, packages/workbench/src/workers/pty-server.ts]
 ---
 
 ## Context
 
-ADR-0230 ships ordered flowing child stdin, explicit host EOF, UTF-8 decoding,
-and real pause/resume; ADR-0225 ships live TTY resize. Runtime stdin exposes
-`setRawMode()` only as a loud `NotImplementedError`, has no `isRaw`, and the
-terminal still turns Ctrl+C into SIGINT before raw input. One PTY actor owns the
-active run, but raw/cooked state and richer process-group/job ownership do not
-exist. Interactive Node TUIs therefore cannot enter raw mode or receive literal
-ETX.
-
-Workbench still sends `stdinIsTTY: false` even for terminal commands.
-`childTerminalBootstrap` describes the output terminal. Track [input provenance](../runtime-js/stdin-terminal-source.md)
-separately from raw mode. The installed
-Duplex uses the pipe threshold and suppresses refill on a pause inside
-a data handler, even when the source is a pipe. Preserve the
-[one-answer cases](../runtime-js/reference/child-stream-stdin/pause/README.md#terminal-input)
-without enabling raw mode or watch shortcuts on a pipe.
+ADR-0619 landed `setRawMode`/`isRaw`, `tty.ReadStream`/`WriteStream`
+identity, cooked echo/erase/EOF and literal `\x03` in raw mode. Left, each a
+loud refusal with input kept (live Node: `^Z` stops the job, `^\` SIGQUIT
+core-dumps, `^S` stops output until `^Q`): job control and process groups
+beyond the single active run, SIGQUIT, output flow control, and termios
+changes (`stty`, `tcsetattr`-style modes beyond raw/cooked). Catchable SIGINT:
+`terminal/catchable-sigint-in-terminal`.
 
 ## Options or Next
 
-Keep the three ADR-0122 residuals together: (1) `setRawMode`/`isRaw` with one
-raw/cooked state owner, (2) literal ETX in raw mode while cooked mode keeps
-SIGINT, and (3) process-group/foreground ownership beyond the current single
-active-run route. Preserve loud throws until the whole reachable behavior is
-defined and parity-tested.
+Job control needs background jobs with stopped state (`shell/background-job-*`)
+first; SIGQUIT and flow control follow the same signal delivery as
+`terminal/catchable-sigint-in-terminal`.
 
 ## Reversibility
 
-REVERSIBLE backlog wording. Implementing raw mode/ETX or richer ownership changes
-observable behavior and requires the ADR path before merge.
+REVERSIBLE backlog wording; each behavior needs its parity row first.

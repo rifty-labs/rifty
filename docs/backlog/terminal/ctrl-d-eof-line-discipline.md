@@ -11,6 +11,11 @@ code: [packages/terminal/src/keys.ts, packages/terminal/src/terminal.ts, package
 
 ## Context
 
+ADR-0619: a program reading the terminal gets EOF from `^D` on an empty line
+(and a flush mid-line), as Node under a PTY. What follows is the prompt's own
+line editor only.
+
+
 keys.ts:63 `if (data === '\x04') return { kind: 'delete' };`; terminal.ts:1047 routes 'delete' to handleDelete() with no empty-buffer/EOF branch. keys.test.ts:135 asserts classifyKey('\x04')==={kind:'delete'} (encodes the current contract). ADR-0096 lists readline keys but never mentions Ctrl+D/EOF, so the EOF half is silently absent and undocumented. The UX research note already diagnoses the correct behavior and flags it as needing a dedicated decision. Only backlog hits are reference/research artifacts; no actionable terminal item.
 
 ## Options or Next
