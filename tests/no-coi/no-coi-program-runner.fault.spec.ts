@@ -14,7 +14,7 @@ const SHIM = "import('../../tool.cjs');\n";
 /** Opens a sandbox and calls every program entry while the runner is held from it. */
 function failedCalls(page: Page) {
   return page.evaluate(
-    async ({ root, bin, shim }) => {
+    async ({ root, bin, shim, deadlineMs }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
       const opening = performance.now();
       const sandbox = await createSandbox({
@@ -24,6 +24,11 @@ function failedCalls(page: Page) {
           workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
         },
       });
+      // A deadline counted from the opening's end would come after this.
+      let pastOpeningDeadline = false;
+      setTimeout(() => {
+        pastOpeningDeadline = true;
+      }, deadlineMs);
       Object.assign(globalThis, { runnerSandbox: sandbox });
       await sandbox.fs.writeFile('/program-runner/tool.cjs', 'console.log("ran");\n');
       await sandbox.fs.writeFile(bin, shim);
@@ -34,6 +39,7 @@ function failedCalls(page: Page) {
           (error: Error) => ({ name: error.name, message: error.message }),
         );
       const failedAfterMs = performance.now() - opening;
+      const beforeOpeningDeadline = !pastOpeningDeadline;
       // A resident start that fails to load keeps the Worker: nothing ran.
       const startBin = await sandbox.toolchain
         .startBin({ cwd: '/program-runner', binPath: bin, args: [], port: 5174 })
@@ -45,6 +51,7 @@ function failedCalls(page: Page) {
       const evaluated = await sandbox.runtime.eval('1 + 1');
       await sandbox.fs.writeFile('/program-runner/still.txt', 'fs works');
       return {
+        beforeOpeningDeadline,
         failedAfterMs,
         calls: {
           runBin,
@@ -59,7 +66,7 @@ function failedCalls(page: Page) {
         },
       };
     },
-    { root, bin: BIN, shim: SHIM },
+    { root, bin: BIN, shim: SHIM, deadlineMs: DEFAULT_STARTUP_TIMEOUT_MS },
   );
 }
 
@@ -133,11 +140,12 @@ test('what runs a program never answers: the program fails at the startup deadli
   // Accepted, never answered. On main, ready waited for it: the opening failed at this deadline.
   await page.route(PROGRAM, () => {});
   await page.goto('/no-coi-harness.html');
-  const { failedAfterMs, calls } = await failedCalls(page);
+  const { beforeOpeningDeadline, failedAfterMs, calls } = await failedCalls(page);
   expectNamed(calls, 'startupTimeoutMs');
-  // The deadline counts from the Worker's start, after `createSandbox` was called.
+  // The deadline counts from the Worker's start: after `createSandbox` was called, not from the
+  // opening's end.
   expect(failedAfterMs).toBeGreaterThanOrEqual(DEFAULT_STARTUP_TIMEOUT_MS);
-  expect(failedAfterMs).toBeLessThan(DEFAULT_STARTUP_TIMEOUT_MS + 3_000);
+  expect(beforeOpeningDeadline).toBe(true);
   await page.unroute(PROGRAM);
   expect(await restartAndRun(page)).toEqual({ exitCode: 0, stdout: 'ran\n' });
 });
