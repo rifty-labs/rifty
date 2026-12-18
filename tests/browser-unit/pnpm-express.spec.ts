@@ -113,7 +113,6 @@ async function sequence(dir: string, node: Run, cli: string, takeRequests: () =>
 async function assets(outdir: string) {
   const { workerResult, entryOutputs, wasmSources } = await buildWorkbenchWorkerGraph({
     outdir,
-    includeNoCoiToolchain: false,
     footer: '',
   });
   for (const file of workerResult.outputFiles) writeFileSync(file.path, file.contents);
