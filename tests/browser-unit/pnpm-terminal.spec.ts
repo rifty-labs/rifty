@@ -30,7 +30,7 @@ const files = {
   'package.json': `${JSON.stringify({ name: 'app', private: true, dependencies: { semver: semver.version }, scripts: { probe: 'pnpm --version && node hello.cjs && semver 1.2.3' } })}\n`,
   // Settings past the first keep output independent of timing on both hosts:
   // pnpm never awaits its update check (main's checkForUpdates) and warns on
-  // slow requests and tarballs. pnpm-express.spec.ts covers pnpm's notice.
+  // slow requests and tarballs (as in pnpm-express.spec.ts, which covers the notice).
   'pnpm-workspace.yaml': [
     'preferSymlinkedExecutables: true',
     'updateNotifier: false',

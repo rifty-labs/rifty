@@ -17,6 +17,11 @@ const inspect = readFileSync(
 );
 type Run = (args: string[], expectedExit?: number) => Promise<{ stdout: string; stderr: string }>;
 
+// Load decides pnpm's slow-request warning (over 10 s, npm-resolver lib/fetch.js)
+// and slow-tarball warning (over 1 s below 50 KiB/s, tarball-fetcher
+// lib/remoteTarballFetcher.js). Both hosts turn them off.
+const workspace = 'fetchMinSpeedKiBps: 0\nfetchWarnTimeoutMs: 3600000\n';
+
 // Open each snapshot with native SQLite. Compare logical records, independent of
 // physical page order and the time pnpm verified each file.
 function storeIndex(dir: string, bytes: string) {
@@ -162,6 +167,7 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), manifest);
     writeFileSync(join(cwd, 'serve.cjs'), serve);
+    writeFileSync(join(cwd, 'pnpm-workspace.yaml'), workspace);
     writeFileSync(join(dir, 'inspect.cjs'), inspect);
     const native: Run = (args, expectedExit = 0) =>
       new Promise((resolve, reject) => {
@@ -193,7 +199,12 @@ test('original pnpm installs Express, repeats, restores frozen and serves in Wor
     const actual = await test.step('Workbench', async () =>
       inWorkbench(
         page,
-        { ...input, registryUrl: registry.registryUrl, workerAssets: await assets(outdir) },
+        {
+          ...input,
+          unpack: `${input.unpack}fs.writeFileSync('app/pnpm-workspace.yaml',${JSON.stringify(workspace)});\n`,
+          registryUrl: registry.registryUrl,
+          workerAssets: await assets(outdir),
+        },
         (node) =>
           sequence(
             dir,
