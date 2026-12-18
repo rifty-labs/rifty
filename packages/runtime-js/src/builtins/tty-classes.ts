@@ -8,8 +8,41 @@ export const TTY_MODE = Symbol.for('rifty.runtime-js.tty-mode.v1');
 export type TtyModePost = (mode: TtyMode, pid?: number) => void;
 /** `process[TTY_FDS]`: which of fds 0–2 are the terminal, whatever streams replace them. */
 export const TTY_FDS = Symbol.for('rifty.runtime-js.tty-fds.v1');
-/** `process[TTY_SCREEN]`: the stream its terminal size and resizes are read from, kept at start. */
+/** `process[TTY_SCREEN]`: the process's terminal size, the tty's winsize: never a stream's. */
 export const TTY_SCREEN = Symbol.for('rifty.runtime-js.tty-screen.v1');
+type ResizeListener = (cols: number, rows: number) => void;
+export interface TtyScreen {
+  readonly cols: number;
+  readonly rows: number;
+  /** Hears each change of size; returns its removal. */
+  onResize(listener: ResizeListener): () => void;
+  set(cols: number, rows: number): void;
+}
+
+/** This process's terminal size: written by its bootstrap and its resize, nothing else. */
+export function setTtyScreen(proc: object, cols: number, rows: number): void {
+  const held = (proc as { [TTY_SCREEN]?: TtyScreen })[TTY_SCREEN];
+  if (held) {
+    held.set(cols, rows);
+    return;
+  }
+  const listeners = new Set<ResizeListener>();
+  const screen = {
+    cols,
+    rows,
+    onResize(listener: ResizeListener) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+    set(next: number, nextRows: number) {
+      if (next === screen.cols && nextRows === screen.rows) return;
+      screen.cols = next;
+      screen.rows = nextRows;
+      for (const listener of [...listeners]) listener(next, nextRows);
+    },
+  };
+  Object.defineProperty(proc, TTY_SCREEN, { value: screen, configurable: true });
+}
 const CLASSES = Symbol.for('rifty.runtime-js.tty-classes.v1');
 
 export interface TtyClasses {

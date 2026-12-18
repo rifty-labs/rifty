@@ -334,7 +334,11 @@ it('a child on the terminal outputs takes the mode channel without reading proce
   try {
     const proc = installNodeProcessShim(spec(terminal.port1));
     const post = vi.fn();
-    markTty(proc, { stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: true }, post);
+    markTty(
+      proc,
+      { stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: true, cols: 80, rows: 24 },
+      post,
+    );
     Object.defineProperty(proc, 'stdin', {
       configurable: true,
       get() {
@@ -353,7 +357,8 @@ it('a child on the terminal outputs takes the mode channel without reading proce
       stdoutIsTTY: true,
       stderrIsTTY: true,
     });
-    expect(child?.post).toBe(post);
+    child?.post?.(true);
+    expect(post).toHaveBeenLastCalledWith({ kind: 'control:tty-mode', raw: true });
   } finally {
     terminal.port1.close();
     terminal.port2.close();
@@ -370,7 +375,11 @@ it.each([
     const terminal = new MessageChannel();
     try {
       const proc = installNodeProcessShim(spec(terminal.port1));
-      markTty(proc, { stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: true }, vi.fn());
+      markTty(
+        proc,
+        { stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: true, cols: 80, rows: 24 },
+        vi.fn(),
+      );
       const own = [proc.stdin, proc.stdout];
       for (const name of ['stdin', 'stdout', 'stderr'])
         Object.defineProperty(proc, name, {

@@ -9,9 +9,9 @@ import { queueIoCompletion } from './timers.ts';
 import {
   TTY_FDS,
   TTY_MODE,
-  TTY_SCREEN,
   type TtyModePost,
   setRawMode,
+  setTtyScreen,
   ttyClasses,
 } from './tty-classes.ts';
 
@@ -528,15 +528,17 @@ export function shapeStdinTty(stdin: NodeStdin, isTTY: boolean): void {
  * the first its start on the terminal (Node saves the mode its exit restores).
  */
 export function markTty(
-  proc: { readonly stdin: NodeStdin; readonly stdout: object; readonly stderr: object },
+  proc: { readonly stdin: NodeStdin },
   terminal: {
     stdinIsTTY: boolean;
     stdoutIsTTY: boolean;
     stderrIsTTY: boolean;
     stdoutIsFile?: boolean;
     rawModeRefused?: boolean;
+    cols: number;
+    rows: number;
   },
-  post?: TtyModePost,
+  post?: (frame: { kind: 'control:tty-mode'; raw: TtyMode; pid?: number }) => void,
 ): void {
   const fds = [
     terminal.stdinIsTTY,
@@ -544,9 +546,11 @@ export function markTty(
     terminal.stderrIsTTY,
   ];
   Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
-  const screen = fds[1] ? proc.stdout : fds[2] ? proc.stderr : undefined;
-  Object.defineProperty(proc, TTY_SCREEN, { value: screen, configurable: true });
-  const mode = terminal.rawModeRefused ? refuseRawMode : post;
+  setTtyScreen(proc, terminal.cols, terminal.rows);
+  const send: TtyModePost | undefined =
+    post &&
+    ((raw, pid) => post({ kind: 'control:tty-mode', raw, ...(pid === undefined ? {} : { pid }) }));
+  const mode = terminal.rawModeRefused ? refuseRawMode : send;
   if (!mode) return;
   // On the process too: a spawn takes it there, never through a guest's stdin getter.
   for (const owner of [proc, proc.stdin])

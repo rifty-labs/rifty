@@ -22,7 +22,7 @@ import {
   type ProcessFdSources,
   STDIN_FD,
 } from './stdio-fd-source.ts';
-import { TTY_FDS, TTY_MODE, TTY_SCREEN, type TtyModePost } from './tty-classes.ts';
+import { TTY_FDS, TTY_MODE, TTY_SCREEN, type TtyModePost, type TtyScreen } from './tty-classes.ts';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -204,15 +204,9 @@ export function activeProcessStdio(): ParentStdio {
 type TtyProcess = ActiveProcess & {
   readonly [TTY_FDS]?: readonly boolean[];
   readonly [TTY_MODE]?: TtyModePost;
-  readonly [TTY_SCREEN]?: TtyWriteStream;
+  readonly [TTY_SCREEN]?: TtyScreen;
   readonly [PROCESS_FDS]?: ProcessFdSources;
 };
-interface TtyWriteStream {
-  readonly columns?: unknown;
-  readonly rows?: unknown;
-  on?(event: 'resize', listener: () => void): unknown;
-  off?(event: 'resize', listener: () => void): unknown;
-}
 
 /**
  * The terminal a Worker child takes from `plan` (ADR-0619): an fd is the terminal when
@@ -245,11 +239,8 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
   const stderrIsTTY = onTty(plan.stderr);
   const stdoutIsFile = plan.stdout?.isFile === true;
   if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !stdoutIsFile) return undefined;
+  // The process's own size, as the tty's winsize: no stream is read on a spawn.
   const screen = process?.[TTY_SCREEN];
-  const size = (key: 'columns' | 'rows', fallback: number): number => {
-    const value = screen?.[key];
-    return typeof value === 'number' && value > 0 ? value : fallback;
-  };
   // Any TTY fd: Node's child resets the tty through it at exit.
   const mode = stdinIsTTY || stdoutIsTTY || stderrIsTTY ? process?.[TTY_MODE] : undefined;
   const refused = refusesRawMode(mode);
@@ -261,20 +252,12 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
       stdoutIsTTY,
       ...(stdoutIsFile ? { stdoutIsFile } : {}),
       stderrIsTTY,
-      cols: size('columns', 80),
-      rows: size('rows', 24),
+      cols: screen?.cols ?? 80,
+      rows: screen?.rows ?? 24,
       ...(rawModeRefused ? { rawModeRefused } : {}),
     },
     ...(post ? { post } : {}),
-    ...((stdoutIsTTY || stderrIsTTY) && screen?.on && screen.off
-      ? {
-          onResize(listener: (cols: number, rows: number) => void) {
-            const resized = (): void => listener(size('columns', 80), size('rows', 24));
-            screen.on?.('resize', resized);
-            return () => void screen.off?.('resize', resized);
-          },
-        }
-      : {}),
+    ...((stdoutIsTTY || stderrIsTTY) && screen ? { onResize: screen.onResize } : {}),
   };
 }
 
