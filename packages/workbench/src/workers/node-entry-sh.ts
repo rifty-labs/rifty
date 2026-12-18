@@ -32,10 +32,10 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
       spawn: (file, argv, stdio) => spawnUnder(proc.pid, file, argv, stdio, spawn),
     });
     if (end.kind === 'exit') return end;
-    input.release();
     proc.env = { ...end.env };
     if (end.cwd !== proc.cwd()) proc.chdir(end.cwd);
     const found = lookupChildCommand(end.file, end.argv, { cwd: end.cwd, env: end.env });
+    // Another sh file: this process stays a shell, its stdin reader goes on.
     if (found.kind === 'sh') {
       [name, args] = [found.argv[0]!, found.argv.slice(1)];
       continue;
@@ -48,27 +48,36 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
           : undefined;
     const invocation = argv && classifyNodeInvocation(argv);
     const line = `exec ${end.file} ${end.argv.join(' ')}`;
+    if (
+      invocation?.kind === 'badOption' ||
+      (invocation?.kind === 'entry' && invocation.execArgv !== undefined)
+    )
+      throw new NotImplementedError(
+        'child_process.sh.exec-node-option',
+        `${line}: node options at exec`,
+      );
     if (invocation?.kind !== 'entry')
       throw new NotImplementedError(
         'child_process.sh.exec',
         `${line}: becomes 'node <file>' or a sh file only`,
       );
-    if (invocation.execArgv !== undefined)
-      throw new NotImplementedError(
-        'child_process.sh.exec-node-option',
-        `${line}: node options at exec`,
-      );
     const entry = normalizePath(
       invocation.arg.startsWith('/') ? invocation.arg : joinPath(end.cwd, invocation.arg),
     );
+    input.release();
     return { kind: 'node', entry, args: invocation.scriptArgs };
   }
 }
 
-/** The process's stdin, read only once a command reads it; unread chunks return on release. */
+/**
+ * The process's stdin, read only once a command reads it. The script's commands
+ * get it through rifty pipes, not a shared descriptor: bytes one took (or the
+ * end it saw) cannot return to what `exec` starts, so that `exec` refuses.
+ */
 function lazyStdin(proc: NodeProcess) {
   const chunks: Uint8Array[] = [];
   let state: 'idle' | 'reading' | 'ended' = 'idle';
+  let taken = false;
   let wake: (() => void) | undefined;
   const onData = (chunk: Uint8Array): void => {
     chunks.push(chunk);
@@ -87,7 +96,10 @@ function lazyStdin(proc: NodeProcess) {
         }
         for (;;) {
           const chunk = chunks.shift();
-          if (chunk !== undefined) return chunk;
+          if (chunk !== undefined) {
+            taken = true;
+            return chunk;
+          }
           if (state === 'ended') return null;
           await new Promise<void>((resolve) => {
             wake = resolve;
@@ -95,17 +107,16 @@ function lazyStdin(proc: NodeProcess) {
         }
       },
     },
+    /** Hand stdin, untouched, to the program `exec` starts. */
     release(): void {
       if (state === 'idle') return;
-      if (state === 'ended') {
-        throw new NotImplementedError(
-          'child_process.sh.exec-after-stdin-end',
-          'the script read its stdin to the end before exec',
-        );
-      }
       proc.stdin.off('data', onData).off('end', onEnd);
+      if (taken || state === 'ended' || chunks.length > 0)
+        throw new NotImplementedError(
+          'child_process.sh.exec-after-stdin-read',
+          "a command of the script read the process's stdin before exec",
+        );
       proc.stdin.pause();
-      for (const chunk of chunks.reverse()) proc.stdin.unshift(chunk);
     },
   };
 }

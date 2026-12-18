@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -6,7 +6,8 @@ import { expect, test } from '@playwright/test';
 import { bootOwner, closeOwner, execLine, gotoHarness, writeOwnerFile } from './fixtures.ts';
 
 // ADR-0618 acceptance, COI Workbench: a `#!/bin/sh` pnpm launcher (cmd-shim text, unchanged) started
-// by the terminal (path, bare name), `npm run` (`sh -c`) and child_process.spawn runs as under
+// by the terminal (path, bare name, `sh file`), `npm run`, and child_process.spawn (the file,
+// `sh file`, a `sh -c` line) runs as under
 // Linux dash + Node: its top-level `exec node` becomes the same process. Oracle: the same files and
 // lines on this machine (`/bin/sh` = dash).
 
@@ -54,43 +55,59 @@ process.stdin.on('data', (b) => chunks.push(b)).on('end', () => {
 });
 `;
 
-const PARENT = `const c = require('node:child_process').spawn('./node_modules/.bin/tool', ['x', 'two words', '']);
+/** `child_process.spawn` of the launcher: directly, `sh <file>`, or a `sh -c` line. */
+const PARENT = `const { spawn } = require('node:child_process');
+const mode = process.argv[2];
+const args = ['x', 'two words', ''];
+const c =
+  mode === 'sh-c'
+    ? spawn('sh', ['-c', "./node_modules/.bin/tool x 'two words' ''"])
+    : mode === 'sh-file'
+      ? spawn('sh', ['./node_modules/.bin/tool', ...args])
+      : spawn('./node_modules/.bin/tool', args);
 let out = '';
 c.stdout.on('data', (b) => { out += b; });
 c.on('close', (code, signal) => {
-  const r = JSON.parse(out);
-  console.log(JSON.stringify({ ...r, pid: r.pid === c.pid, ppid: r.ppid === process.pid, code, signal }));
+  const { pid, ppid, ...r } = JSON.parse(out);
+  // A sh -c line is a shell process of its own (dash execs its last command): ids not compared.
+  const ids = mode === 'sh-c' ? {} : { pid: pid === c.pid, ppid: ppid === process.pid };
+  console.log(JSON.stringify({ ...r, ...ids, code, signal }));
 });
 c.stdin.end(Buffer.from([0, 65, 255, 10]));
 `;
 
 const files = (root: string): Record<string, string> => ({
-  'package.json': `${JSON.stringify({ name: 'sh-files', private: true, scripts: { probe: 'tool a "b c" <empty; echo "status $?"' } })}\n`,
+  'package.json': `${JSON.stringify({ name: 'sh-files', private: true, scripts: { probe: 'tool a "b c" <empty' } })}\n`,
   empty: '',
   'parent.cjs': PARENT,
   'node_modules/tool/cli.cjs': CLI,
   'node_modules/.bin/tool': launcher(root),
 });
 
+// Terminal path, bare name and `sh file`; the Workbench's `npm run` (its terminal shell runs the
+// script line); child_process.spawn of the file, of `sh file` and of a `sh -c` line.
 const LINES = [
-  './node_modules/.bin/tool a "b c" <empty; echo "status $?"',
-  'tool a "b c" <empty; echo "status $?"',
+  './node_modules/.bin/tool a "b c" <empty',
+  'tool a "b c" <empty',
+  'sh ./node_modules/.bin/tool a "b c" <empty',
   'npm run probe',
-  'node parent.cjs',
+  'node parent.cjs file',
+  'node parent.cjs sh-file',
+  'node parent.cjs sh-c',
 ];
 
-/** The JSON and status lines a run printed; the terminal's own pids are not compared. */
-function observed(line: string, out: string): unknown[] {
-  return out
+/** The JSON lines a run printed and its status; the terminal's own pids are not compared. */
+function observed(line: string, out: string, status: number | null): unknown[] {
+  const rows = out
     .split('\n')
-    .filter((l) => l.startsWith('{') || l.startsWith('status '))
+    .filter((l) => l.startsWith('{'))
     .map((l) => {
-      if (!l.startsWith('{')) return l;
       const row = JSON.parse(l) as Record<string, unknown>;
-      if (line === 'node parent.cjs') return row;
+      if (line.startsWith('node parent.cjs')) return row;
       const { pid: _pid, ppid: _ppid, ...rest } = row;
       return rest;
     });
+  return [...rows, `status ${status}`];
 }
 
 test('pnpm sh launchers run as under dash and Node on every start route (COI Workbench)', async ({
@@ -108,15 +125,17 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     const nodeDir = dirname(process.execPath);
     const env = { PATH: `${nodeDir}:${root}/node_modules/.bin:/usr/bin:/bin` };
     for (const line of LINES) {
-      const out = execFileSync('/bin/sh', ['-c', line], { cwd: root, env, encoding: 'utf8' });
-      expected.push(observed(line, out));
+      const run = spawnSync('/bin/sh', ['-c', line], { cwd: root, env, encoding: 'utf8' });
+      expected.push(observed(line, run.stdout, run.status));
     }
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
-  expect(expected[3], 'Node: the exec is the spawned process').toMatchObject([
-    { pid: true, ppid: true, stdin: '0041ff0a', code: 3, signal: null },
-  ]);
+  for (const index of [4, 5])
+    expect(expected[index], 'Node: the exec is the spawned process').toMatchObject([
+      { pid: true, ppid: true, stdin: '0041ff0a', code: 3, signal: null },
+      'status 0',
+    ]);
 
   await gotoHarness(page);
   await bootOwner(page, {
@@ -130,11 +149,15 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
     expect(install.exit, install.out).toBe(0);
     for (const [path, text] of Object.entries(files('/home/project')))
       await writeOwnerFile(page, `/scratch/${path}`, text);
-    const chmod = await execLine(page, 'chmod +x node_modules/.bin/tool');
-    expect(chmod.exit, chmod.out).toBe(0);
+    // The execute bit as a program sets it (the terminal has no chmod).
+    const mode = await execLine(
+      page,
+      `node -e "require('fs').chmodSync('node_modules/.bin/tool', 0o755)"`,
+    );
+    expect(mode.exit, mode.out).toBe(0);
     for (const [index, line] of LINES.entries()) {
       const run = await execLine(page, line);
-      expect.soft(observed(line, run.out), `${line}\n${run.out}`).toEqual(expected[index]);
+      expect.soft(observed(line, run.out, run.exit), `${line}\n${run.out}`).toEqual(expected[index]);
     }
   } finally {
     await closeOwner(page);

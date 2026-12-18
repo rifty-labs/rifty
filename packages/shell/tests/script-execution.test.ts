@@ -36,6 +36,13 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['exec in pipeline', 'exec node t.cjs a | cat; echo "after $?"; echo x | exec node t.cjs b'],
   ['exec in subshell', '(exec node t.cjs a; echo no); echo "after $?"'],
   ['exec in substitution', 'v=$(exec node t.cjs a; echo no); echo "after $? [$v]"'],
+  ['branch status', 'if (exit 5); then :; else echo "else $?"; fi; (exit 7); case x in x) echo "arm $?";; esac; false; case x in x) ;; esac; echo "empty $?"'],
+  ['command -v status', 'command -v absent; echo "$?"; command -v echo absent; echo "$?"; command -v absent echo; echo "$?"'],
+  ['assignments', 'a=1 b="$a"2; echo "$b"; foo="a b"; export bar=$foo; echo "$bar"; x="$@"; echo "<$x>"; case "$@" in "p q") echo joined;; esac', ['p', 'q']],
+  ['quoted glob', 'x=foo; echo "*"$x "?"$x'],
+  ['test bang', '[ "!" = "!" ]; echo "$?"; [ ! = x ]; echo "$?"; [ ! -n "" ]; echo "$?"'],
+  ['program paths', '/bin/echo hi; echo a | /bin/sed s/a/b/; command -v /bin/sh; PATH=/absent uname; echo "$?"'],
+  ['sed literal star', String.raw`printf 'a*b\n' | sed 's/^*/X/'; printf '*b\n' | sed 's/^*/X/'`],
 ];
 
 /** Prints its arguments and stdin, exits 7. */
@@ -196,6 +203,39 @@ describe.runIf(process.platform === 'linux')('script files against dash', () => 
       dash.stderr,
     ]);
   });
+
+  // The script's own `exec`: rifty's handoff, run by the real program, against dash's exec.
+  it.each([
+    ['assignments reach the program', 'X=ok exec node e.cjs a'],
+    ['a missing program', 'echo a; exec ./absent b; echo no'],
+    ['a directory', 'exec ./sub'],
+  ])('exec: %s', async (name, source) => {
+    const { cwd, fs } = fixture(`exec ${name}`, {
+      'test.sh': [`#!/bin/sh\n${source}\n`, 0o644],
+      'e.cjs': ['console.log(JSON.stringify([process.argv.slice(2),process.env.X]))', 0o644],
+    });
+    const env = { PATH: `${NODE_DIR}:/usr/bin:/bin` };
+    const dash = spawnSync('/bin/dash', ['./test.sh'], { cwd, env, encoding: 'utf8' });
+    const stdout = capture();
+    const stderr = capture();
+    const end = await runScriptFile('./test.sh', [], {
+      cwd,
+      env,
+      fileSystem: fs,
+      stdout,
+      stderr,
+      programs: ['node'],
+      spawn: () => Promise.reject(new Error('no child expected')),
+    });
+    let status: number | null = end.kind === 'exit' ? end.code : null;
+    if (end.kind === 'exec') {
+      const replaced = spawnSync(end.file, end.argv, { cwd: end.cwd, env: end.env });
+      stdout.write(replaced.stdout);
+      stderr.write(replaced.stderr);
+      status = replaced.status;
+    }
+    expect([status, stdout.text(), stderr.text()]).toEqual([dash.status, dash.stdout, dash.stderr]);
+  });
 });
 
 describe('preflight refuses before any effect', () => {
@@ -211,6 +251,16 @@ describe('preflight refuses before any effect', () => {
     ['sed s/a/b/ file', 'shell.script.sed'],
     ['uname -a', 'shell.script.uname'],
     ['echo "$(echo $((1)))"', 'shell.script.arithmetic'],
+    // The program would take this process's descriptors, not the redirected ones.
+    ['exec node t.cjs >/dev/null', 'shell.script.exec'],
+    ['if true; then exec node t.cjs; fi 2>&1', 'shell.script.exec'],
+    ['exec node -C prod t.cjs', 'child_process.sh.exec-node-option'],
+    ['IFS=:', 'shell.script.ifs'],
+    ['case x in [xy]) echo y;; esac', 'shell.script.case-class'],
+    ['x=~/a', 'shell.script.tilde'],
+    ['export y=a:~/b', 'shell.script.tilde'],
+    ['f=out; echo x >"$f"', 'shell.script.redirect'],
+    ['echo a[1]', 'shell.script.pathname'],
   ])('%s', async (tail, feature) => {
     const fs = new MemoryFsSync();
     fs.writeFileSync('/test.sh', new TextEncoder().encode(`echo early\n${tail}\n`), 0o644);
@@ -237,5 +287,16 @@ describe('preflight refuses before any effect', () => {
       runScriptFile('/test.sh', [], { ...io, programs: [], spawn: () => Promise.reject() }),
     ).rejects.toThrow('shell.script.redirect');
     expect(fs.existsSync('/out')).toBe(false);
+  });
+
+  it('refuses an exec known only when run to redirect this process', async () => {
+    const fs = new MemoryFsSync();
+    fs.writeFileSync('/test.sh', new TextEncoder().encode('e=\nexec $e >/dev/null\necho no\n'), 0o644);
+    const stdout = capture();
+    const io = { cwd: '/', env: {}, fileSystem: fs, stdout, stderr: capture() };
+    await expect(
+      runScriptFile('/test.sh', [], { ...io, programs: [], spawn: () => Promise.reject() }),
+    ).rejects.toThrow('shell.script.exec');
+    expect(stdout.text()).toBe('');
   });
 });

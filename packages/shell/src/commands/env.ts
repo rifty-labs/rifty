@@ -59,8 +59,10 @@ async function execvp(
     ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
     return Promise.resolve(126);
   };
+  // `sh` is this machine's sh where the shell has one (`execSh`).
   const program = (file: string): ShellCommand | undefined =>
-    programs.host(file) ?? (SHELL_RUN_PROGRAM_NAMES.has(file) ? programs.shell(file) : undefined);
+    programs.host(file) ??
+    (SHELL_RUN_PROGRAM_NAMES.has(file) || file === 'sh' ? programs.shell(file) : undefined);
   let denied = false;
   if (name.includes('/')) {
     const path = normalizePath(isAbsolute(name) ? name : joinPath(ctx.cwd, name));

@@ -17,8 +17,15 @@ The COI Workbench runs sh files: terminal, `sh -c`/`npm run` lines, `child_proce
 - Routes not on the one sh entry yet: local `npx` of a sh file (still Node, even with an
   import in a comment), `env -S sh …`, the cut-`#!` fallback, the Node bin loader
   (`runtime-js.bin-launcher`), a `sh` shadowed on `PATH`.
-- Executor forms refused by name: file redirects (`shell.script.redirect`), `cd`, `sed`
-  beyond one `s` on stdin, `exec node <option>` (`child_process.sh.exec-node-option`).
+- Executor forms refused by name: file redirects and targets known only when run
+  (`shell.script.redirect`), `cd`, `sed` beyond one `s` on stdin, `exec node <option>`
+  (`child_process.sh.exec-node-option`; pnpm writes it for a `#!/usr/bin/env -S node
+  --no-warnings` bin), a top-level `exec` with redirected descriptors (`shell.script.exec`).
+- stdin at `exec`: the script's commands read the process's stdin through rifty pipes,
+  not a shared descriptor; once one took bytes or saw the end, `exec node` refuses
+  (`child_process.sh.exec-after-stdin-read`). Dash's children share fd 0 (the inherited
+  stdin `process-stdin-reader` gives Worker children is the candidate).
+- Terminal: `/bin/sh` typed as a path (the shell's `sh` runs by name), a `chmod` command.
 - Vite build through unmodified pnpm launchers (`pnpm run build`).
 - Remove the legacy child line path once files, `sh -c` and npm scripts pass dash parity
   and existing line cases on both hosts.

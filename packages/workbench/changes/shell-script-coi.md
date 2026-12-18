@@ -1,1 +1,2 @@
 - The COI Workbench runs pnpm's default `#!/bin/sh` launchers from the terminal, `npm run`/`pnpm run` lines and `child_process`, as Linux dash with Node's same-process `exec`. no-COI still refuses them (`shell.script.host`).
+- A sh file's top-level `exec node` refuses (`child_process.sh.exec-after-stdin-read`) once a command of the script read the process's stdin, instead of losing those bytes.

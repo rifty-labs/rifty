@@ -12,9 +12,9 @@ import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@r
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
-  checkShFile,
   envMissMessage,
   isProgramDir,
+  openShFile,
   pathDirectories,
   programDirName,
   startFile,
@@ -178,22 +178,16 @@ function shellLookup(
   if (invocation.kind === 'line')
     return { kind: 'program', run: shellProgram(invocation.line, options) };
   const { file, args: rest } = invocation;
-  // dash opens the file itself, `#!` a comment: no search; absent is status 2, a directory reads as empty.
-  const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
-  const stat = statLookup(fs, path);
-  if (stat !== 'file') {
+  return checked(() => {
+    const failed = openShFile(fs, name, file, at.cwd);
+    if (failed === undefined) return { kind: 'sh', argv: [file, ...rest] };
     return {
       kind: 'program',
       run: async (io) => {
-        if (stat === 'EACCES') return { code: 0, signal: null };
-        io.stderr.write(`${name}: 0: cannot open ${file}: No such file\n`);
-        return { code: 2, signal: null };
+        io.stderr.write(failed.message);
+        return { code: failed.code, signal: null };
       },
     };
-  }
-  return checked(() => {
-    checkShFile(path, fs.readFileBytesSync(path));
-    return { kind: 'sh', argv: [file, ...rest] };
   });
 }
 

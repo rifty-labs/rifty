@@ -19,7 +19,10 @@ import { linkView } from '@riftydev/vfs/internal';
 import { builtinCommands } from './builtins.ts';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { DEFAULT_PATH, isProgramDir, pathDirectories, pathKind } from './executable-file.ts';
+import { programDirName } from './program-dirs.ts';
 import {
+  ASSIGNMENT,
+  GLOB,
   SIGNAL_NUMBERS,
   checkForms,
   checkRedirect,
@@ -67,6 +70,9 @@ const REGULAR = new Set(['echo', 'printf', 'true', 'false', 'cd', 'pwd', 'test',
 /** Programs only a script runs (dash finds them in `/bin`); the terminal keeps its own set. */
 const SCRIPT_PROGRAMS = new Set(['sed', 'uname']);
 const NAME = /^[a-zA-Z_]\w*$/u;
+/** `/usr/bin/sed` → `sed`; any other name as is. */
+const programName = (name: string): string =>
+  name.includes('/') ? (programDirName(name) ?? name) : name;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 const NULL: Writer = { write() {} };
@@ -122,8 +128,8 @@ export async function runScriptFile(
     status: 0,
     params: args,
   };
-  const runner = new Runner(io, fs, path, source);
   const fds = { stdin: io.stdin, stdout: io.stdout, stderr: io.stderr };
+  const runner = new Runner(io, fs, path, source, fds);
   try {
     await runner.list(program, state, fds, true);
     return { kind: 'exit', code: state.status };
@@ -156,6 +162,8 @@ class Runner {
     private readonly fs: FsSync,
     private readonly name: string,
     private readonly source: string,
+    /** The process's own descriptors: the only ones an `exec`ed program takes. */
+    private readonly root: Fds,
   ) {}
 
   private line(at: number): number {
@@ -213,14 +221,14 @@ class Runner {
         await this.list(branch.condition, state, own, main);
         if (state.status === 0) return this.list(branch.body, state, own, main);
       }
-      state.status = 0;
-      await this.list(command.otherwise, state, own, main);
+      if (command.otherwise.length === 0) state.status = 0;
+      else await this.list(command.otherwise, state, own, main);
     } else {
       const subject = (await this.expand(command.subject, state, fds, false)).join('');
       for (const arm of command.arms) {
         for (const pattern of arm.patterns) {
           if (new RegExp(await this.pattern(pattern, state, fds), 'su').test(subject)) {
-            state.status = 0;
+            if (arm.body.length === 0) state.status = 0;
             return this.list(arm.body, state, own, main);
           }
         }
@@ -237,13 +245,23 @@ class Runner {
   ): Promise<void> {
     const track = { status: 0 };
     const fields: string[] = [];
-    for (const word of command.words)
-      fields.push(...(await this.expand(word, state, fds, true, track)));
+    // dash's `export` takes its `name=value` operands as assignments: not split.
+    let declaration = false;
+    for (const [index, word] of command.words.entries()) {
+      const split = !(declaration && ASSIGNMENT.test(word.raw));
+      const expanded = await this.expand(word, state, fds, split, track);
+      if (index === 0) declaration = expanded.length === 1 && expanded[0] === 'export';
+      fields.push(...expanded);
+    }
+    // Each assignment sees the ones before it.
+    const scope: State = { ...state, vars: new Map(state.vars) };
     const assignments: [string, string][] = [];
     for (const word of command.assignments) {
       const equals = word.raw.indexOf('=');
-      const value = (await this.expand(word, state, fds, false, track)).join('');
-      assignments.push([word.raw.slice(0, equals), value.slice(value.indexOf('=') + 1)]);
+      const value = (await this.expand(word, scope, fds, false, track)).join('');
+      const pair: [string, string] = [word.raw.slice(0, equals), value.slice(value.indexOf('=') + 1)];
+      scope.vars.set(...pair);
+      assignments.push(pair);
     }
     const at = command.words[0]?.at ?? command.assignments[0]?.at ?? 0;
     if (fields.length === 0) {
@@ -255,12 +273,13 @@ class Runner {
     let [name, ...args] = fields as [string, ...string[]];
     while (name === 'command' && args.length && args[0] !== '-v')
       [name, ...args] = args as [string];
-    checkForms(name, args, false);
-    const special = SPECIAL.has(name);
-    if (special) for (const [key, value] of assignments) state.vars.set(key, value);
+    checkForms(name, args, false, command);
+    if (SPECIAL.has(name)) for (const [key, value] of assignments) state.vars.set(key, value);
     const own = await this.redirect(command.redirects, state, fds);
-    const env = this.env(state, special ? [] : assignments);
-    state.status = await this.run(name, args, state, own, env, at, main);
+    // The command's environment and search path carry its assignments, a special builtin's too.
+    const env = this.env(state, assignments);
+    const search = scope.vars.get('PATH');
+    state.status = await this.run(name, args, state, own, env, at, main, search);
   }
 
   private env(state: State, extra: readonly [string, string][]): Record<string, string> {
@@ -281,6 +300,7 @@ class Runner {
     env: Record<string, string>,
     at: number,
     main: boolean,
+    search: string | undefined,
   ): Promise<number> {
     const fatal = (message: string): never => {
       this.report(fds, at, message);
@@ -322,17 +342,27 @@ class Runner {
       case 'exec': {
         if (args.length === 0) return 0;
         const [file, ...argv] = args as [string, ...string[]];
-        if (main) throw new Exec({ kind: 'exec', file, argv, cwd: state.cwd, env });
-        throw new Exit(await this.run(file, argv, state, fds, env, at, false));
+        if (!main) throw new Exit(await this.run(file, argv, state, fds, env, at, false, search));
+        if (fds !== this.root)
+          throw new NotImplementedError(
+            'shell.script.exec',
+            `exec ${args.join(' ')}: the program would not take the redirected descriptors`,
+          );
+        const target = this.lookup(file, state, search);
+        if (target.kind === 'missing') {
+          this.report(fds, at, `exec: ${file}: ${target.denied ? 'Permission denied' : 'not found'}`);
+          throw new Exit(target.status);
+        }
+        throw new Exec({ kind: 'exec', file, argv, cwd: state.cwd, env });
       }
     }
-    const found = this.lookup(name, state);
+    const found = this.lookup(name, state, search);
     if (found.kind === 'missing') {
       this.report(fds, at, `${name}: ${found.denied ? 'Permission denied' : 'not found'}`);
       return found.status;
     }
     if (found.kind === 'builtin' || found.kind === 'command')
-      return this.program(name, args, state, fds, env);
+      return this.program(programName(name), args, state, fds, env);
     return status(
       await this.io.spawn(found.path, args, {
         cwd: state.cwd,
@@ -379,12 +409,12 @@ class Runner {
   }
 
   /** dash's search: builtins, then `PATH` in order (a file, or this machine's program in a program dir). */
-  private lookup(name: string, state: State): Found {
+  private lookup(name: string, state: State, search = state.vars.get('PATH')): Found {
     if (SPECIAL.has(name) || REGULAR.has(name)) return { kind: 'builtin' };
-    const own = (dir: string): Found | undefined => {
-      const path = `${dir === '/' ? '' : dir}/${name}`;
-      if (this.io.programs.includes(name) || name === 'sh') return { kind: 'machine', path };
-      if (SCRIPT_PROGRAMS.has(name) || SHELL_RUN_PROGRAM_NAMES.has(name))
+    const own = (dir: string, base: string): Found | undefined => {
+      const path = `${dir === '/' ? '' : dir}/${base}`;
+      if (this.io.programs.includes(base) || base === 'sh') return { kind: 'machine', path };
+      if (SCRIPT_PROGRAMS.has(base) || SHELL_RUN_PROGRAM_NAMES.has(base))
         return { kind: 'command', path };
     };
     if (name.includes('/')) {
@@ -394,31 +424,32 @@ class Runner {
       if (kind === 'other') return { kind: 'missing', denied: true, status: 126 };
       const slash = path.lastIndexOf('/');
       const dir = path.slice(0, slash) || '/';
-      const program = isProgramDir(dir, path.slice(slash + 1)) ? own(dir) : undefined;
+      const base = path.slice(slash + 1);
+      const program = isProgramDir(dir, base) ? own(dir, base) : undefined;
       return program ?? { kind: 'missing', denied: false, status: 127 };
     }
     let denied = false;
-    for (const dir of pathDirectories(state.vars.get('PATH') ?? DEFAULT_PATH, state.cwd)) {
+    for (const dir of pathDirectories(search ?? DEFAULT_PATH, state.cwd)) {
       const path = joinPath(dir, name);
       const kind = pathKind(this.fs, path);
       if (kind === 'file') return { kind: 'file', path };
       if (kind === 'other') denied = true;
       else if (isProgramDir(dir, name)) {
-        const found = own(dir);
+        const found = own(dir, name);
         if (found) return found;
       }
     }
     return { kind: 'missing', denied, status: 127 };
   }
 
+  /** dash's `command -v`: the first name only; not found is 127. */
   private commandV(names: readonly string[], state: State, fds: Fds): number {
-    let code = 0;
-    for (const name of names) {
-      const found = this.lookup(name, state);
-      if (found.kind === 'missing') code = 1;
-      else fds.stdout.write(`${found.kind === 'builtin' ? name : found.path}\n`);
-    }
-    return code;
+    const name = names[0];
+    if (name === undefined) return 0;
+    const found = this.lookup(name, state);
+    if (found.kind === 'missing') return 127;
+    fds.stdout.write(`${found.kind === 'builtin' ? name : found.path}\n`);
+    return 0;
   }
 
   /** Apply redirects in order: `/dev/null` and `>&1`/`>&2` (checkRedirect refuses the rest). */
@@ -465,6 +496,7 @@ class Runner {
       const ifs = state.vars.get('IFS');
       if (ifs !== undefined && ifs !== ' \t\n')
         throw new NotImplementedError('shell.script.ifs', JSON.stringify(ifs));
+      if (GLOB.test(text)) throw new NotImplementedError('shell.script.pathname', word.raw);
       for (const c of text) {
         if (c === ' ' || c === '\t' || c === '\n') {
           if (current !== '' || kept) end();
@@ -480,7 +512,8 @@ class Runner {
       if (part.kind === 'parameter' && part.name === '@') {
         for (const [index, param] of state.params.entries()) {
           if (index > 0) {
-            if (part.quoted) {
+            if (!split) current += ' ';
+            else if (part.quoted) {
               kept = true;
               end();
             } else unquoted(' ');
@@ -502,12 +535,6 @@ class Runner {
       } else unquoted(value);
     }
     end();
-    if (split) {
-      for (const field of fields) {
-        if (/[*?]/u.test(field) && word.parts.some((p) => p.kind !== 'literal' && !p.quoted))
-          throw new NotImplementedError('shell.script.pathname', word.raw);
-      }
-    }
     return fields;
   }
 

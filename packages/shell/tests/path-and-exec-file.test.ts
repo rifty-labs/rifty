@@ -115,6 +115,35 @@ describe('Shell runs a file by its #! line', () => {
     expect(calls).toEqual([]);
   });
 
+  // dash 0.5.12: `sh file` opens the file itself; absent (or '') is status 2, a directory reads as empty.
+  it('the terminal sh parses its options once: a file starts sh, a line runs, as dash', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({
+      '/p/s.sh': 'echo hi\n',
+      '/p/sub/keep': '',
+      '/p/interp.sh': '#!/bin/sh\necho hi\n',
+      '/p/a': '#!/usr/bin/env /p/interp.sh\n',
+    });
+    const { calls, execBin } = recording();
+    const sh = recording();
+    const shell = new Shell({ cwd: '/p', fileSystem, execBin, execSh: sh.execBin });
+    for (const line of ['sh s.sh a', 'sh -- ./s.sh b', 'env sh s.sh c', './a d'])
+      expect(await shell.run(line)).toMatchObject({ exitCode: 0, stderr: '' });
+    expect(sh.calls).toEqual(['s.sh a', './s.sh b', 's.sh c', '/p/interp.sh /p/a d']);
+    expect(await shell.run('sh absent')).toMatchObject({
+      exitCode: 2,
+      stderr: 'sh: 0: cannot open absent: No such file\n',
+    });
+    expect(await shell.run("sh ''")).toMatchObject({
+      exitCode: 2,
+      stderr: 'sh: 0: cannot open : No such file\n',
+    });
+    expect(await shell.run('sh sub')).toMatchObject({ exitCode: 0, stdout: '', stderr: '' });
+    expect(await shell.run("sh -c 'echo line'")).toMatchObject({ exitCode: 0, stdout: 'line\n' });
+    expect((await shell.run('sh -x s.sh')).stderr).toContain('child_process.sh.invocation');
+    expect(calls).toEqual([]);
+  });
+
   // Linux 6.18 + GNU env 9.4: `#!/usr/bin/env NAME=v node` re-runs the file without end (timeout
   // 124); an interpreter the 256-byte buffer cuts is ENOEXEC, dash runs the file as a script.
   it('#! forms Linux cannot finish or runs as a script are named refusals', async () => {

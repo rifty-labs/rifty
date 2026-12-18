@@ -18,6 +18,7 @@ import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
+import { shCmd } from './commands/sh.ts';
 import { runFile } from './executable-file.ts';
 import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -252,6 +253,13 @@ export class Shell {
         assertCommand: this.assertCommand,
       }),
     );
+    if (this.execSh) {
+      const execSh = this.execSh;
+      this.commands.set(
+        'sh',
+        shCmd(execSh, () => this.activeFileSystem(), (line, ctx) => this.runShLine(line, ctx)),
+      );
+    }
     if (!options.externalNpx)
       this.commands.set(
         'npx',
@@ -562,10 +570,24 @@ export class Shell {
     }
   }
 
-  private cloneForBackground(): Shell {
+  /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
+  private async runShLine(line: string, ctx: CommandContext): Promise<ProcessExit> {
+    const shell = this.cloneForBackground(ctx.cwd, { ...ctx.env });
+    try {
+      const result = await shell.run(line, {
+        ...(ctx.stdin === undefined ? {} : { stdin: ctx.stdin }),
+        onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
+      });
+      return result.exit;
+    } finally {
+      await shell.dispose();
+    }
+  }
+
+  private cloneForBackground(cwd = this._cwd, env = this.env): Shell {
     const shell = new Shell({
-      cwd: this._cwd,
-      env: this.env,
+      cwd,
+      env,
       execBin: this.execBin,
       execSh: this.execSh,
       fileSystem: this.fileSystem,

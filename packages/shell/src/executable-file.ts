@@ -19,6 +19,7 @@ import {
   splitEnvArguments,
 } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
+import { isProgramDir, programDirName } from './program-dirs.ts';
 import { preflightScript } from './script-commands.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
@@ -104,6 +105,23 @@ export function checkShFile(path: string, bytes: Uint8Array): void {
   preflightScript(source, path);
 }
 
+/**
+ * `sh file`: dash opens the file itself (no search, `#!` a comment). Nothing once it
+ * passes preflight; else dash's status and message: absent is 2, a directory reads as empty.
+ */
+export function openShFile(
+  fs: FsSync,
+  name: string,
+  file: string,
+  cwd: string,
+): { readonly code: number; readonly message: string } | undefined {
+  const path = normalizePath(isAbsolute(file) ? file : joinPath(cwd, file));
+  const kind = file === '' ? 'absent' : pathKind(fs, path);
+  if (kind === 'absent') return { code: 2, message: `${name}: 0: cannot open ${file}: No such file\n` };
+  if (kind === 'other') return { code: 0, message: '' };
+  checkShFile(path, fs.readFileBytesSync(path));
+}
+
 /** `PATH` entries as absolute directories; an empty entry is the cwd (POSIX). */
 export function pathDirectories(path: string, cwd: string): readonly string[] {
   return path
@@ -113,20 +131,8 @@ export function pathDirectories(path: string, cwd: string): readonly string[] {
     );
 }
 
-/** Where a POSIX machine keeps the programs this shell runs as its own commands. */
-const PROGRAM_DIRS = new Set(['/bin', '/usr/bin']);
+export { isProgramDir, programDirName } from './program-dirs.ts';
 
-/** Whether `dir` holds program `name`: `node` also in its install dir `/usr/local/bin`, alone there. */
-export function isProgramDir(dir: string, name: string): boolean {
-  return PROGRAM_DIRS.has(dir) || (dir === '/usr/local/bin' && name === 'node');
-}
-
-/** `/usr/bin/cat` → `cat`: the program name an absolute path in a program dir names. */
-export function programDirName(path: string): string | undefined {
-  const slash = path.lastIndexOf('/');
-  const name = path.slice(slash + 1);
-  return isProgramDir(path.slice(0, slash) || '/', name) ? name : undefined;
-}
 /** `execvp`'s search path when the environment has no `PATH` (glibc `_CS_PATH`). */
 export const DEFAULT_PATH = '/bin:/usr/bin';
 /** Interpreter files one start may pass through (an `env` loop would never end). */
@@ -341,10 +347,13 @@ export async function runFile(
         );
       }
       return node([...started.options, ...started.argv], ctx);
-    case 'sh':
+    case 'sh': {
       if (execSh === undefined)
         throw new NotImplementedError('shell.script.host', `${path}: this host runs no sh process`);
-      return execSh(cmd.includes('/') ? cmd : path, started.argv.slice(1), ctx);
+      // The file itself is `$0` as typed; an interpreter file an env chain found, as found.
+      const [zero, ...rest] = started.argv;
+      return execSh(zero === path && cmd.includes('/') ? cmd : zero!, rest, ctx);
+    }
     case 'env-miss':
       ctx.stderr.write(envMissMessage(started.program, started.denied));
       return started.denied ? 126 : 127;

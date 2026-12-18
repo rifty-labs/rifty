@@ -6,6 +6,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
+import { programDirName } from './program-dirs.ts';
 import { type Command, type Program, type Word, parseScript } from './script-syntax.ts';
 import type { StdinReader, Writer } from './types.ts';
 
@@ -87,7 +88,7 @@ const COMPARE: Readonly<Record<string, (a: number, b: number) => boolean>> = {
 /** The `test`/`[` forms rifty runs; `undefined` = a word known only when run. */
 export function checkTest(name: string, words: readonly (string | undefined)[]): void {
   const args = name === '[' && words.at(-1) === ']' ? words.slice(0, -1) : words;
-  const rest = args[0] === '!' ? args.slice(1) : args;
+  const rest = negates(args) ? args.slice(1) : args;
   const refuse = (): never => gap('test', `${name} ${words.map((w) => w ?? '…').join(' ')}`);
   if (rest.length > 3 || (args.length === 4 && args[0] !== '!')) refuse();
   if (rest.length === 2 && rest[0]?.startsWith('-') && !UNARY.has(rest[0])) refuse();
@@ -109,7 +110,7 @@ export function runTest(
   };
   if (name === '[' && words.at(-1) !== ']') return fail('[: missing ]');
   const args = name === '[' ? words.slice(0, -1) : words;
-  const negate = args[0] === '!' && args.length > 1;
+  const negate = negates(args) && args.length > 1;
   const rest = negate ? args.slice(1) : args;
   let result: boolean;
   if (rest.length === 0) result = false;
@@ -130,6 +131,11 @@ export function runTest(
     }
   }
   return result !== negate ? 0 : 1;
+}
+
+/** A leading `!` negates, except in three words whose middle is a binary operator (POSIX). */
+function negates(args: readonly (string | undefined)[]): boolean {
+  return args[0] === '!' && !(args.length === 3 && Object.hasOwn(COMPARE, args[1] ?? ''));
 }
 
 function unary(op: string, operand: string, fs: FsSync, cwd: string): boolean {
@@ -203,7 +209,8 @@ function basicRegExp(bre: string): string | undefined {
     } else if (c === '[') return;
     else if (c === '^' && i !== 0) out += '\\^';
     else if (c === '$' && i !== bre.length - 1) out += '\\$';
-    else if (c === '*' && i === 0) out += '\\*';
+    else if (c === '*' && (i === 0 || bre.slice(0, i) === '^' || bre.slice(i - 2, i) === '\\('))
+      out += '\\*';
     else out += '.*^$'.includes(c) ? c : escape(c);
   }
   return out;
@@ -269,34 +276,61 @@ function literal(word: Word): string | undefined {
   return text;
 }
 
-/** Refuse, before any effect, every form of a literal command rifty does not run. */
-function preflight(program: Program): void {
+/** A `name=` word: an assignment (to the shell, or as `export`'s operand). */
+export const ASSIGNMENT = /^[a-zA-Z_]\w*=/u;
+
+/**
+ * Refuse, before any effect, every form of a literal command rifty does not run.
+ * `top`: the script's own shell (not a pipeline stage, subshell or substitution);
+ * `redirected`: inside a compound command with redirects.
+ */
+function preflight(program: Program, top = true, redirected = false): void {
   for (const { stages } of program) {
+    const own = top && stages.length === 1;
     for (const command of stages) {
       for (const { op, target } of command.redirects) {
         words([target]);
-        checkRedirect(op, literal(target));
+        // A target known only when run is refused here, before the script's first effect.
+        const text = literal(target);
+        if (text === undefined) gap('redirect', `${op} ${target.raw}`);
+        checkRedirect(op, text);
       }
+      const under = redirected || command.redirects.length > 0;
       if (command.kind === 'if') {
         for (const branch of command.branches) {
-          preflight(branch.condition);
-          preflight(branch.body);
+          preflight(branch.condition, own, under);
+          preflight(branch.body, own, under);
         }
-        preflight(command.otherwise);
+        preflight(command.otherwise, own, under);
       } else if (command.kind === 'case') {
         words([command.subject], true);
         for (const arm of command.arms) {
           words(arm.patterns, true);
-          preflight(arm.body);
+          for (const pattern of arm.patterns)
+            if (unquoted(pattern).includes('[')) gap('case-class', pattern.raw);
+          preflight(arm.body, own, under);
         }
-      } else if (command.kind === 'subshell') preflight(command.body);
+      } else if (command.kind === 'subshell') preflight(command.body, false);
       else {
         words(command.assignments, true);
+        for (const word of command.assignments) assignment(word);
         words(command.words);
-        simple(command);
+        simple(command, own, under);
       }
     }
   }
+}
+
+/** The unquoted literal text of a word (where `~`, globs and classes act). */
+function unquoted(word: Word): string {
+  return word.parts.map((part) => (part.kind === 'literal' && !part.quoted ? part.text : '')).join('');
+}
+
+/** An assignment rifty runs as dash: not `IFS` (rifty splits on the default only), no `~` dash would expand. */
+function assignment(word: Word): void {
+  if (word.raw.startsWith('IFS=')) gap('ifs', word.raw);
+  for (const part of word.parts)
+    if (part.kind === 'literal' && !part.quoted && /[=:]~/u.test(part.text)) gap('tilde', word.raw);
 }
 
 function words(list: readonly Word[], patternless = false): void {
@@ -305,14 +339,17 @@ function words(list: readonly Word[], patternless = false): void {
     if (first?.kind === 'literal' && !first.quoted && first.text.startsWith('~'))
       throw new NotImplementedError('shell.script.tilde', word.raw);
     for (const part of word.parts) {
-      if (part.kind === 'substitution') preflight(part.body);
-      else if (!patternless && part.kind === 'literal' && !part.quoted && /[*?]/u.test(part.text))
+      if (part.kind === 'substitution') preflight(part.body, false);
+      else if (!patternless && part.kind === 'literal' && !part.quoted && GLOB.test(part.text))
         throw new NotImplementedError('shell.script.pathname', word.raw);
     }
   }
 }
 
-function simple(command: Extract<Command, { kind: 'simple' }>): void {
+/** Pathname patterns: `*`, `?` and a bracket expression. */
+export const GLOB = /[*?]|\[.*\]/u;
+
+function simple(command: Extract<Command, { kind: 'simple' }>, top: boolean, redirected: boolean): void {
   const values = command.words.map(literal);
   let index = 0;
   while (values[index] === 'command') {
@@ -323,12 +360,22 @@ function simple(command: Extract<Command, { kind: 'simple' }>): void {
   }
   const name = values[index];
   const args = values.slice(index + 1);
+  const raw = command.words.map((word) => word.raw).join(' ');
+  // The script's own `exec`: the program takes this process and its own descriptors.
+  if (name === 'exec' && args.length && top) {
+    if (redirected || command.redirects.length)
+      gap('exec', `${raw}: the program would not take the redirected descriptors`);
+    if (args[0] === 'node' && args[1]?.startsWith('-'))
+      throw new NotImplementedError('child_process.sh.exec-node-option', `${raw}: node options at exec`);
+  }
+  if (name === 'export')
+    for (const word of command.words.slice(index + 1)) if (ASSIGNMENT.test(word.raw)) assignment(word);
   checkForms(name, args, command.words.length === 0 && command.redirects.length > 0, command);
 }
 
 /** Shared by preflight (literal words, `undefined` when dynamic) and the run (expanded words). */
 export function checkForms(
-  name: string | undefined,
+  word: string | undefined,
   args: readonly (string | undefined)[],
   redirectOnly: boolean,
   command?: Extract<Command, { kind: 'simple' }>,
@@ -336,10 +383,12 @@ export function checkForms(
   const refuse = (feature: string): never => {
     throw new NotImplementedError(
       `shell.script.${feature}`,
-      command?.words.map((word) => word.raw).join(' ') ?? `${name} ${args.join(' ')}`,
+      command?.words.map((w) => w.raw).join(' ') ?? `${word} ${args.join(' ')}`,
     );
   };
   if (redirectOnly) return;
+  // `/usr/bin/sed` is the program `sed`.
+  const name = word?.includes('/') ? (programDirName(word) ?? word) : word;
   if (name === 'exec' && args.length === 0 && command?.redirects.length) refuse('exec');
   if (name === 'exec' && args[0]?.startsWith('-')) refuse('exec');
   if (name === 'test' || name === '[') checkTest(name, args);
