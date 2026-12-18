@@ -41,6 +41,7 @@ const files = {
   ].join('\n'),
   // npm never awaits its update check either (cli/entry.js).
   'quiet.cjs': `require('node:fs').appendFileSync(require('node:path').join(require('node:os').homedir(), '.npmrc'), '\\nupdate-notifier=false\\n');`,
+  'npmrc.cjs': `process.stdout.write(require('node:fs').readFileSync(require('node:path').join(require('node:os').homedir(), '.npmrc'), 'utf8'));`,
   'hello.cjs': "console.log('hello from node')",
   'serve.cjs': serve,
   'inspect.cjs': readFileSync(
@@ -83,26 +84,43 @@ type Run = (line: string) => Promise<Output>;
 
 // Compare what the user sees: rifty's terminal widget renders each stream at
 // 80×24, the size Workbench runs commands at. Spinners, progress redraws and
-// line clears settle there. The screen is read cell by cell, with █ where the
-// cursor ends. Elapsed time is the one normalized value.
+// line clears settle there. Read cell by cell: █ where the cursor ends (▯ if
+// hidden), ▒ for a concealed character. Elapsed time is the one normalized value.
 async function screen(page: Page, output: string) {
   const lines = await page.evaluate(
     async ({ url, output }) => {
       const { RiftyTerminal } = await import(/* @vite-ignore */ url);
       const terminal = new RiftyTerminal({ onInput: () => {} });
       try {
+        const xterm = terminal.term; // no public cell reader
+        let cursor = '█';
+        for (const [final, mark] of [
+          ['h', '█'],
+          ['l', '▯'],
+        ]) {
+          xterm.parser.registerCsiHandler({ prefix: '?', final }, (params: unknown[]) => {
+            if (params.includes(25)) cursor = mark; // DECTCEM
+            return false;
+          });
+        }
         terminal.write(output);
         await terminal.snapshotBufferSettled(); // write barrier
-        const buffer = terminal.term.buffer.active; // no public cell reader
+        const buffer = xterm.buffer.active;
         const y = buffer.baseY + buffer.cursorY;
+        const cell = buffer.getNullCell();
         const rows: string[] = [];
         for (let i = 0; i < buffer.length; i++) {
           const line = buffer.getLine(i);
-          rows.push(
-            i === y
-              ? `${line.translateToString(false, 0, buffer.cursorX)}█${line.translateToString(false, buffer.cursorX)}`
-              : line.translateToString(false),
-          );
+          let row = '';
+          for (let x = 0; x < line.length; x++) {
+            if (i === y && x === buffer.cursorX) row += cursor;
+            line.getCell(x, cell);
+            const chars = cell.getChars();
+            if (cell.getWidth() === 0) continue;
+            row += chars === '' ? ' ' : cell.isInvisible() && chars.trim() ? '▒' : chars;
+          }
+          if (i === y && buffer.cursorX >= line.length) row += cursor;
+          rows.push(row);
         }
         return rows;
       } finally {
@@ -135,6 +153,7 @@ async function sequence(
   const exec = await shown('pnpm exec semver 1.2.3');
   const before = await shown('node serve.cjs');
   await reopen?.();
+  const npmrc = await shown('node npmrc.cjs'); // HOME kept across reopen
   const version = await shown('pnpm --version');
   const after = await shown('node serve.cjs');
   const prefix = (await run('npm prefix -g')).stdout.trim();
@@ -142,7 +161,7 @@ async function sequence(
   expect(inspect.stderr).toBe('');
   const { tree, lock, global } = JSON.parse(inspect.stdout);
   expect(takeRequests()).toEqual([]);
-  const screens = { install, add, script, exec, before, version, after };
+  const screens = { install, add, script, exec, before, npmrc, version, after };
   return { ...screens, globalRequests, requests, tree, lock, global };
 }
 
@@ -222,6 +241,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       },
       exec: out('1.2.3'),
       before: out('200 hello express'),
+      npmrc: out('\nupdate-notifier=false'),
       version: out('11.5.2'),
       after: out('200 hello express'),
       globalRequests: ['GET /pnpm', 'GET /pnpm/-/pnpm-11.5.2.tgz'],
