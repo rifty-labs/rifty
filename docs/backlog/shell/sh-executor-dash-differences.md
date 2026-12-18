@@ -38,8 +38,11 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/script-command
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
-- **An env chain through a link** (`./linked` → `original`, `#!/usr/bin/env <cwd>/interp`, a sh
-  file): the kernel hands the interpreter `./linked` (`$1`), rifty `<cwd>/original`.
+- **The file's place after an interpreter** (an env chain `#!/usr/bin/env <cwd>/interp`, `env -S
+  node runner.cjs`), on `exec`, spawn and the typed line: the kernel hands on the pathname as written
+  (`./script`, `./linked`, `./main`), rifty the reached file (`<cwd>/script`, `<cwd>/main`). Rows: «an
+  env chain by path / on PATH / through a link», «env -S node with a script» (`script-execution.test.ts`),
+  «spawn of a link to an env chain» (`script-file.test.ts`).
 - **`sh -c` without a line** (`spawn('/usr/bin/sh', ['-c'])`): dash `/usr/bin/sh: 0: -c requires
   an argument`, rifty `sh: 0: …` (main's too).
 - **A file gone between the lookup and the open**: rifty rejects with the path's `ENOENT`
