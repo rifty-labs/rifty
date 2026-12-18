@@ -446,8 +446,12 @@ package's own `readable-stream`): `pipeline` into an ended destination 0 of 1, `
 2026-12-18 (#923 review round 3, Node v24.16.0): `readline/promises` `new Readline(output, { autoCommit: true })`
 commits on a tick. `await Promise.resolve(); r.clearLine(0); await Promise.resolve(); output.write('ready')` →
 Node output `"ready\u001b[2K"`, rifty `"\u001b[2Kready"` (compat modules.md readline row).
-Round 4, same mechanism (ES module top level): `const rl = createInterface({ input: Readable.from(['Ada\\n']) }); await
+Round 4, same mechanism (ES module top level): `const rl = createInterface({ input: Readable.from(['Ada\n']) }); await
 Promise.resolve(); await rl.question('Name?')` → Node `Ada`, rifty rejects `ERR_USE_AFTER_CLOSE`; the same with `for await`
 → Node `line Ada`, rifty no line and the loop never settles. In an async function after `await null`:
 `createInterface({ input, signal: AbortSignal.abort() })`'s `'close'` and `readline.cursorTo(null, 0, cb)`'s `cb` run before
-the next `await null` resumes (Node: after). Probes: `/home/user/rifty-npm-pnpm-research/readline-prompts/review/round4-*`.
+the next `await null` resumes (Node: after).
+Round 5: the input loss is the stream core's ticks (`resume_`, `endReadableNT`), not readline's own, and needs no
+`end`: a `PassThrough` with `write('Ada\n')` and no `end()`, then `await`, then `question()` → Node `Ada`, rifty never
+settles (the line is lost without an error); with `end('Ada\n')` → `ERR_USE_AFTER_CLOSE`; `'line'`/`'close'` listeners
+attached one `await` after `createInterface` over an ended `PassThrough` → Node `line Ada`, `close`; rifty neither.

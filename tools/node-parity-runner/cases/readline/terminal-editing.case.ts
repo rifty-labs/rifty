@@ -17,7 +17,7 @@ const c: ParityCase = {
     const rl = readline.createInterface({ input, output, terminal: true, prompt: '> ', historySize: 5 });
     const seen = [];
     rl.on('line', (l) => seen.push(['line', l]));
-    rl.on('history', (h) => seen.push(['history', h]));
+    rl.on('history', (h) => seen.push(['history', [...h]]));
     const tick = () => new Promise((r) => setImmediate(r));
     const steps = [
       ['type', 'ab\\u4e2dc d'],
