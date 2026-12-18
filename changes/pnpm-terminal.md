@@ -1,0 +1,1 @@
+- Check a global pnpm install, Express, package scripts and persistent reopen against live Node in the Workbench browser gate. List pnpm launcher, install-script approval, hard-link and no-COI limits in the package-tooling compat matrix.
