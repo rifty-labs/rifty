@@ -53,7 +53,13 @@ I5 — false: a builtin left unregistered fails on import, not on use. runtime-j
 "Built-in 'node:http' is not implemented"; `require('http')` → "Cannot find module 'http'".
 I6 — false: `tools/checks/client-bundle-budget.mjs` caps four start graphs (main, sw, generic,
 toolchain), no set and no bytes fetched after ready. Today: 1652.0 KB min / 538.3 gzip before
-ready, 2226.7 / 717.3 until the build ends. -->
+ready, 2226.7 / 717.3 until the build ends.
+Snapshot route, 2026-12-18, 17e8bb8e1 (main 26ed5d4a3 + the route in the bench; raw:
+perf/no-coi-build-baseline.json, schema 2). Snapshot: `produceDependencySnapshot`, frozen, gzip
+21918.4 KB, the embedder's data, counted apart. I1 — with the stock sandbox it holds, memory and
+OPFS: apply and `vite build` finish, `dist/` byte-equal to Node's, no npm request. I6 — 1693.8 KB min
+/ 550.6 gzip before ready, 1878.9 / 613.4 until built; the install route 1874.7 / 610.7 until built:
+the snapshot route fetches the installer too (backlog distribution/no-coi-snapshot-route-fetches-installer.md). -->
 
 - I1. The scenario completes, from the snapshot and, with install composed, after `npm install`;
   `dist/` is byte-equal to real Node's for the same lockfile.
