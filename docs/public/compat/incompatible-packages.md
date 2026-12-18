@@ -71,8 +71,19 @@ for its read-only cache. Verified hits work offline with the same registry
 configuration. An ephemeral restart can lose a cache populated by a bin
 (`backlog/distribution/no-coi-bin-memory-restart`). A package outside those locks fails by name and version.
 Run `npm install` or start the program from the project directory.
-See `tests/no-coi/npm-twins.spec.ts`. Neither path runs esbuild's lifecycle
-through a twin.
+See `tests/no-coi/npm-twins.spec.ts`.
+
+⚠️ Original npm in both browser hosts uses a rifty adaptation for esbuild
+`>=0.21.5 <0.29.0` (ADR-0614). A CommonJS `install.js` main checks the
+package CLI in a child. The SDK can discover it before npm writes the hidden
+lock. The CLI and `lib/main.js` load the exact-version `esbuild-wasm`.
+Through 0.28.2, edited installers, launchers and API files run as written.
+**Newer in-range releases use the twin without detecting edits** until
+fingerprinted. The API's persisted binary override still takes precedence.
+Imports of the installer and an explicit `ESBUILD_BINARY_PATH` keep upstream
+behavior. A missing twin fails installation by name and version.
+The original tree and public lock stay free of the twin. Run `npm ci` on
+the destination machine to restore its own native binaries.
 
 For standalone loaders the caller opts into `@riftydev/shadow-registry/twins` and supplies
 `ensureTwin(name, version)` with preinstalled VFS roots. Separate loaders,

@@ -192,6 +192,8 @@ function createModuleLoaderCore(
   // Node `Module._cache`, the object every `require.cache` is (null prototype).
   const cjsCache = Object.create(null) as Record<string, CjsModule>;
   let mainModule: CjsModule | undefined;
+  // The claimed main's own file. Guest code can rewrite `module.filename`.
+  let mainId: string | undefined;
   let mainEsm: string | undefined;
   let pendingMain: { readonly id: string; onMain(module: CjsModule): void } | undefined;
   // Node's replaceable `.js` translator publishes a CJS `require.cache`
@@ -262,7 +264,11 @@ function createModuleLoaderCore(
       module.exports = requireEsm(resolved, { ...deps }) as Record<string, unknown>;
       return;
     }
-    module._compile(resolved.source, filename);
+    const source =
+      module === mainModule && filename === mainId
+        ? resolver.mainSource?.(filename, resolved.packageRoot)
+        : undefined;
+    module._compile(source ?? resolved.source, filename);
   };
   const defaultJsonExtension: CjsExtensionHook = (module, filename) => {
     module.exports = jsonParsePrimordial(consumePendingResolved(filename).source) as Record<
@@ -353,6 +359,7 @@ function createModuleLoaderCore(
       // Node Module._load(isMain): process.mainModule, then `id` '.'.
       return (module) => {
         mainModule = module;
+        mainId = id;
         (module as { id: string }).id = '.';
         claim.onMain(module);
       };
@@ -505,13 +512,16 @@ function createModuleLoaderCore(
 
   // ADR-0594: an ES module entry still evaluating when the loop drained ends with Node's
   // warnings and 13; the entry is a pending import until it settles, as before.
-  nodeMainImports.set(loader, (specifier, from, onMain) => {
+  nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     importStarted();
     try {
       const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain };
-      if (resolved.kind === 'esm') mainEsm = resolved.id;
+      if (resolved.kind === 'esm') {
+        mainEsm = resolved.id;
+        onEsm?.();
+      }
       const loaded = deps.loadAsyncResolved(resolved);
       pendingMain = undefined;
       if (resolved.kind === 'esm') {

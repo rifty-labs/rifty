@@ -1,0 +1,2 @@
+- Allow a twin provider to recognize the CommonJS main separately from imports and to preserve edited launchers.
+- An entry's throw is reported without resolving the entry again. That sync read could wait on a busy owner: a COI thread throwing while its owner blocked lost its `'error'` to a later `Worker#terminate()`. A thread throwing right after the message its owner terminates on now delivers its `'error'` in some runs, as Node does.
