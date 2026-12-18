@@ -228,11 +228,17 @@ describe('[fault: observable-order] preview request against a closing server', (
       const h = await harness();
       if (copy) h.mount(answers('old'), { ports: [3000] })();
       const setup = copy ? (await loadPackage()).setupPreviewBridge : h.mount;
+      let release = (): void => {};
+      const released = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      let serving = false;
       let tearDown = (): void => {};
       tearDown = setup(
         async () => {
           tearDown();
-          await new Promise((resolve) => setTimeout(resolve, 20));
+          serving = true;
+          await released;
           return {
             status: 200,
             statusText: 'OK',
@@ -243,7 +249,12 @@ describe('[fault: observable-order] preview request against a closing server', (
         { ports: [5173] },
       );
 
-      expect(await outcome(h.fetch(5173))).toBe('200 last');
+      const response = h.fetch(5173);
+      await vi.waitFor(() => expect(serving).toBe(true));
+      // The page decides in the task after the dispatch: let it, then answer.
+      await new Promise((resolve) => setTimeout(resolve));
+      release();
+      expect(await outcome(response)).toBe('200 last');
     },
   );
 
