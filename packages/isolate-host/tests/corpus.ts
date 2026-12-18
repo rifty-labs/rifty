@@ -83,6 +83,12 @@ export const CORPUS: readonly Row[] = [
   },
   { label: 'stdout-utf8', code: "process.stdout.write('é€😀\\n'); console.log('ünï')" },
   {
+    // Workbench prompt call (readline terminal mode needs a TTY stdout; here none): stdin no TTY, no
+    // `setRawMode`, as Node's (compat process.md «Supervised Node stdin»).
+    label: 'readline-createinterface-process-stdin',
+    code: "const s = process.stdin; console.log(!!process.stdout.isTTY, !!s.isTTY, 'setRawMode' in s); const rl = require('readline').createInterface({ input: s, output: process.stdout }); rl.on('close', () => console.log('closed')); console.log('terminal', rl.terminal); rl.close()",
+  },
+  {
     label: 'stderr-console',
     code: "console.error('err', 42); console.warn('warn'); process.stderr.write('raw')",
   },

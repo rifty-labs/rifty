@@ -78,6 +78,18 @@
       "changes": "lib/events.js and lib/internal/{assert,events/abort_listener,events/symbols,fixed_queue}.js whole, the statements read of lib/internal/{errors,validators,util,util/inspect}.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified), tools/publishing/generate-node-events.mjs",
       "sourcesKey": "node"
     },
+    "packages/runtime-js/src/builtins/readline/generated": {
+      "files": ["node-readline.js", "string-width.js", "node.LICENSE"],
+      "name": "node",
+      "version": "v24.16.0",
+      "license": "MIT AND Unicode-3.0",
+      "licenseFiles": [
+        "packages/runtime-js/src/builtins/readline/generated/node.LICENSE",
+        "tools/publishing/third-party-licenses/icu@78.3.LICENSE"
+      ],
+      "changes": "lib/readline.js, lib/readline/promises.js and lib/internal/{readline/*,repl/history,assert}.js whole, the statements read of lib/internal/{errors,validators,util,util/inspect}.js, wrapped as modules over rifty bindings and printed by esbuild with keepNames (not minified); string-width.js is ICU 78.3's per-code-point width (Unicode data) read from Node's own icu binding, tools/publishing/generate-node-readline.mjs",
+      "sourcesKey": "node"
+    },
     "packages/runtime-js/src/builtins/deep-equal/generated": {
       "files": ["node-comparisons.js", "node.LICENSE"],
       "name": "node",
@@ -197,6 +209,9 @@
     "packages/isolate-guest/src/guest/node-url/generated/sources.json",
     "packages/runtime-js/src/builtins/perf/generated/node-perf.d.ts",
     "packages/runtime-js/src/builtins/perf/generated/sources.json",
+    "packages/runtime-js/src/builtins/readline/generated/node-readline.d.ts",
+    "packages/runtime-js/src/builtins/readline/generated/string-width.d.ts",
+    "packages/runtime-js/src/builtins/readline/generated/sources.json",
     "packages/io/src/events/generated/node-events.d.ts",
     "packages/io/src/events/generated/sources.json",
     "packages/io/src/primordials/generated/primordials.d.ts",

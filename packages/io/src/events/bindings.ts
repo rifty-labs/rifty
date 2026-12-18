@@ -315,3 +315,13 @@ export function nodeEventsSet(): ReturnType<typeof createNodeEventsSet> {
  * in a bundle (`retireEventEmitterListeners` is in the SDK document entry).
  */
 export const nodeShapeMode = (): symbol | undefined => shapeMode;
+
+/**
+ * A module of this copy's set another Node-source set shares by identity: `kFirstEventParam` is a
+ * module-local `Symbol` that `events.on` checks; `addAbortListener` is events' own.
+ */
+export function nodeEventsShared(
+  id: 'internal/events/symbols' | 'internal/events/abort_listener',
+): Readonly<Mod> {
+  return nodeEventsSet().load(id) as Readonly<Mod>;
+}
