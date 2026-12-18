@@ -30,13 +30,18 @@ export function ttyClasses(DuplexClass: typeof Duplex): TtyClasses {
   const owner = DuplexClass as unknown as { [CLASSES]?: TtyClasses };
   const existing = owner[CLASSES];
   if (existing) return existing;
-  // Node's arity; a second stream on a terminal fd needs a tty handle rifty lacks.
-  function ReadStream(_fd: number, _options?: unknown): never {
-    throw new NotImplementedError('tty.ReadStream');
-  }
-  function WriteStream(_fd: number): never {
-    throw new NotImplementedError('tty.WriteStream');
-  }
+  // Node's arity; a second stream on a terminal fd needs a tty handle rifty lacks. Named by
+  // their keys: a bundler renames a `function ReadStream` declaration (ADR-0571).
+  const { ReadStream, WriteStream } = {
+    // biome-ignore lint/complexity/useArrowFunction: a class must be constructible.
+    ReadStream: function (_fd: number, _options?: unknown): never {
+      throw new NotImplementedError('tty.ReadStream');
+    },
+    // biome-ignore lint/complexity/useArrowFunction: a class must be constructible.
+    WriteStream: function (_fd: number): never {
+      throw new NotImplementedError('tty.WriteStream');
+    },
+  };
   for (const Class of [ReadStream, WriteStream]) {
     Object.setPrototypeOf(Class, DuplexClass);
     Class.prototype = Object.create(DuplexClass.prototype, {
