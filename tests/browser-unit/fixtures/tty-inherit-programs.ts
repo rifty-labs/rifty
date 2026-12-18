@@ -11,11 +11,14 @@ export const TTY_STEP = '__RIFTY_TTY_STEP__';
  * Prints its terminal shape, then by mode: `exit`/`kill` raw, one key, then exit or ask
  * for SIGKILL; `cooked` setRawMode(false) without having set raw (libuv: a no-op), one
  * chunk; `resize` its size after the next resize.
+ *
+ * `!!s.isTTY`: a non-TTY stdin has no `isTTY` in Node 24.16.0 (undefined; rifty: own false,
+ * `backlog/runtime-js/stdin-istty-false-not-undefined`). Tighten to `s.isTTY` when it closes.
  */
 const CHILD = `const tty = require('node:tty');
 const mode = process.argv[2];
 const s = process.stdin;
-console.log('C ' + JSON.stringify([s.isTTY, process.stdout.isTTY, process.stderr.isTTY,
+console.log('C ' + JSON.stringify([!!s.isTTY, process.stdout.isTTY, process.stderr.isTTY,
   process.stdout.columns, process.stdout.rows, s instanceof tty.ReadStream,
   typeof s.setRawMode, [0, 1, 2].map((fd) => tty.isatty(fd))]));
 if (mode === 'resize') {
