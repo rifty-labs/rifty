@@ -87,11 +87,9 @@ function observed(line: string, out: string): unknown[] {
     .map((l) => {
       if (!l.startsWith('{')) return l;
       const row = JSON.parse(l) as Record<string, unknown>;
-      if (line !== 'node parent.cjs') {
-        delete row.pid;
-        delete row.ppid;
-      }
-      return row;
+      if (line === 'node parent.cjs') return row;
+      const { pid: _pid, ppid: _ppid, ...rest } = row;
+      return rest;
     });
 }
 
