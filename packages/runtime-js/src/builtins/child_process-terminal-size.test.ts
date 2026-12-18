@@ -11,6 +11,7 @@ import { resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
 import { activeProcessStdio, childTerminalOf, resolveWorkerStdio } from './child_process-worker.ts';
+import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
 import { applyNodeProcessTerminalBootstrap } from './process.ts';
 
@@ -18,6 +19,7 @@ const originalProcess = (globalThis as { process?: unknown }).process;
 afterEach(() => {
   resetKeepalive();
   publishKernelEntryBootstrap(null);
+  setActiveNodeProcessBootstrap(null);
   Object.defineProperty(globalThis, 'process', {
     value: originalProcess,
     writable: true,
