@@ -1,3 +1,4 @@
+import { bindHostFetch } from '@riftydev/io';
 import { asyncVfs } from '@riftydev/vfs';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -27,4 +28,24 @@ export function createNoCoiInstallContext() {
       return installClaims;
     },
   });
+}
+
+// The runtime Worker has already installed guest timers and fetch when the owner starts.
+export function captureTwinHost(
+  platform: Pick<typeof globalThis, 'fetch' | 'setTimeout' | 'clearTimeout'> = globalThis,
+) {
+  return {
+    fetch: bindHostFetch(platform.fetch.bind(globalThis)),
+    setTimeout: platform.setTimeout.bind(globalThis),
+    clearTimeout: platform.clearTimeout.bind(globalThis),
+    Promise,
+    AbortController,
+    // installHostAsyncKeepalive wraps the prototype in place.
+    digest: crypto.subtle?.digest.bind(crypto.subtle),
+    settle: {
+      race: Promise.race.bind(Promise),
+      all: Promise.all.bind(Promise),
+      allSettled: Promise.allSettled.bind(Promise),
+    },
+  };
 }

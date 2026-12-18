@@ -10,6 +10,7 @@ export default defineConfig({
     runtime: 'src/runtime/index.ts',
     'runtime/common': 'src/runtime/common.ts',
     twins: 'src/twins/index.ts',
+    'runtime/twin-triggers': 'src/runtime/twin-triggers.ts',
   },
   format: ['esm'],
   dts: true,

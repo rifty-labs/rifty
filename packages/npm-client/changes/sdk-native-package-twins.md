@@ -1,0 +1,1 @@
+- Twin delivery uses npm’s five-minute timeout per HTTP request and limits concurrent downloads across versions.

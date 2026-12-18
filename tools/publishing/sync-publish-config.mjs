@@ -121,8 +121,8 @@ const SPEC = {
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
       './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
       './internal/runtime-worker': './src/runtime-worker.ts',
-      // The node worker's twin hook, apart from `./internal`: it carries semver.
-      './internal/twin-substitution': './src/twin-hook.ts',
+      // Workbench loads the hook without importing the rest of the loader or changing isolate boot.
+      './internal/twin-substitution': './src/module-loader/twin-substitution.ts',
       // What a kernel worker sets up before its program, apart from the module loader `./internal` has.
       './internal/worker-realm': './src/worker-realm.ts',
       // Over `node-entry.ts`: the published runNodeEntry has every builtin registered.
@@ -246,6 +246,7 @@ const SPEC = {
     addExports: {
       './runtime': './src/runtime/index.ts',
       './runtime/common': './src/runtime/common.ts',
+      './runtime/twin-triggers': './src/runtime/twin-triggers.ts',
       './internal': './src/internal/index.ts',
     },
     keywords: ['npm-overrides'],

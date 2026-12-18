@@ -82,6 +82,7 @@ export default defineConfig({
       '@riftydev/runtime-js > acorn',
       '@riftydev/runtime-js > cjs-module-lexer',
       '@riftydev/runtime-js > quickjs-emscripten-core',
+      '@riftydev/runtime-js > semver/functions/satisfies.js',
       '@riftydev/git > isomorphic-git',
       '@riftydev/workbench > semver/functions/valid.js',
       '@riftydev/workbench > semver/ranges/valid.js',

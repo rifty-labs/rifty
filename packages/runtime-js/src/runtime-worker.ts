@@ -57,11 +57,22 @@ export function startRuntimeWorker(): {
   /** Selected backend after the runtime Worker has one authoritative VFS. */
   readonly backend: Promise<'opfs' | 'memory'>;
   readonly storage: Promise<{ backend: 'opfs' | 'memory'; reason: string | undefined }>;
+  /** The host functions before guest setup: a statically importing owner still needs them. */
+  readonly host: {
+    readonly fetch: typeof fetch;
+    readonly setTimeout: typeof setTimeout;
+    readonly clearTimeout: typeof clearTimeout;
+  };
 } {
   const startup = runtimeWorkerOptionsFromName(self.name);
   const selectedVmEngine = startup.vmEngine;
   if (selectedVmEngine !== undefined) setVmEngineOverride(selectedVmEngine);
 
+  const host = {
+    fetch: globalThis.fetch,
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
   installRealmStackHook();
   installSymbolDisposePolyfill();
   installProcessGlobals();
@@ -325,5 +336,6 @@ export function startRuntimeWorker(): {
   return {
     backend: boot.then(({ backend }) => backend),
     storage: boot.then(({ backend, reason }) => ({ backend, reason })),
+    host,
   };
 }

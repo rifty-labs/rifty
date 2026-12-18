@@ -36,7 +36,6 @@ src/
 ├── host.ts             # main-thread controller (spawnRuntime)
 ├── worker-entry.ts     # Worker entry point: its list of builtin groups, then the boot
 ├── runtime-worker.ts   # the boot (startRuntimeWorker), for an entry with its own list
-├── twin-hook.ts        # the node worker's twin hook, apart from internal/ (semver)
 ├── worker-realm.ts     # what a kernel worker sets up before its program
 ├── builtins/groups/    # what an entry can list (ADR-0616)
 ├── worker-fs-rpc.ts    # Worker-owned VFS read/write RPC
