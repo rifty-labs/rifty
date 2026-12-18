@@ -16,7 +16,14 @@ const evidence = JSON.parse(
 };
 interface Snapshot {
   report: {
-    rows: Array<{ name: string; min: number; gzip: number; eager: string[]; compiler: string[] }>;
+    rows: Array<{
+      name: string;
+      min: number;
+      gzip: number;
+      eager: string[];
+      compiler: string[];
+      runner?: { min: number; gzip: number; eager: string[] };
+    }>;
   };
   boot: { rows: Array<{ name: string; requests: string[] }> };
 }
@@ -76,5 +83,34 @@ describe('CI client bundle budgets against real packed reports', () => {
     if (!generic || !dynamic) throw new Error('Recorded QuickJS JS bootstrap missing');
     generic.eager = generic.eager.filter((path) => path !== dynamic);
     expect(() => assertClientBundleBudgets(report, boot)).toThrow(`unaccounted boot JS ${dynamic}`);
+  });
+
+  // ADR-0620: the no-COI owner asks for what runs a program beside opening, before ready.
+  it('admits the runner asked for before ready outside the start set, never the compiler in it', () => {
+    const toolchain = (snapshot: Snapshot) => {
+      const row = snapshot.report.rows.find((row) => row.name === 'toolchain');
+      if (row?.runner === undefined) throw new Error('Recorded toolchain runner missing');
+      return { row, runner: row.runner };
+    };
+    const { row, runner } = toolchain(evidence.cleaned);
+    const asked = evidence.cleaned.boot.rows
+      .filter((observation) => observation.name === 'toolchain')
+      .flatMap((observation) => observation.requests)
+      .filter((path) => runner.eager.includes(path));
+    expect(asked.length).toBeGreaterThan(0);
+    expect(row.min + runner.min).toBeGreaterThan(CLIENT_BUNDLE_BUDGETS.toolchain.min);
+    expect(asked.filter((path) => row.eager.includes(path))).toEqual([]);
+
+    const unreported = structuredClone(evidence.cleaned);
+    toolchain(unreported).runner.eager = [];
+    expect(() => assertClientBundleBudgets(unreported.report, unreported.boot)).toThrow(
+      `toolchain: unaccounted boot JS ${asked[0]}`,
+    );
+    const compiled = structuredClone(evidence.cleaned);
+    const leaked = toolchain(compiled);
+    leaked.runner.eager.push(leaked.row.compiler[0] as string);
+    expect(() => assertClientBundleBudgets(compiled.report, compiled.boot)).toThrow(
+      'toolchain: TypeScript compiler in what runs a program',
+    );
   });
 });

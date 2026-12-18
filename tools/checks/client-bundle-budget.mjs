@@ -21,16 +21,16 @@
  * Bumps require remeasurement + cause here in the same PR. Absolute caps:
  * cumulative small growth can cross one; this is not a shrink-only ratchet.
  * 2026-12-18, toolchain only (ADR-0620): ready does not wait for what runs a program; the cap
- * covers the start set (what ready waits for). Cleaned 1219763/379215 → 478504/150018 B (main
- * 0f1419411 + PR); ×1.5 cap. The runner, fetched beside opening, reported, not capped:
- * 1113492/368540 B.
+ * covers the start set (what ready waits for). Cleaned 1219763/379215 → 479662/150508 B (PR
+ * 6ff78b209 on main c8aa3033a); ×1.5 cap. The runner, asked for beside opening before ready,
+ * is reported, not capped: 1176270/390061 B.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
   main: { min: 76_000, gzip: 26_000 },
   sw: { min: 27_000, gzip: 10_000 },
   generic: { min: 1_628_000, gzip: 501_000 },
-  toolchain: { min: 718_000, gzip: 226_000 },
+  toolchain: { min: 720_000, gzip: 226_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */
