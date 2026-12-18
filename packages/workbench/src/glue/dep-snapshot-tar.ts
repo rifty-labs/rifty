@@ -51,7 +51,10 @@ function archiveFromEntries(
   return { version: v2 ? 2 : 1, root, files, directories, ...(v2 ? { links, modes } : {}) };
 }
 
-/** Container preflight; the snapshot owner then validates metadata and replay trust. */
+/**
+ * Container preflight; the snapshot owner then validates metadata and replay trust. Files are
+ * `bytes`: not a JSON form (`serializeDepSnapshot` writes one).
+ */
 export function decodeDepSnapshotTar(bytes: Uint8Array): unknown {
   const entries = readDepSnapshotTar(bytes);
   const fileText = (path: string): string => {
