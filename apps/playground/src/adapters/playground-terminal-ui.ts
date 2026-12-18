@@ -59,6 +59,8 @@ export interface PlaygroundTerminalUi {
   sessions(): readonly TerminalSessionSnapshot[];
   subscribe(listener: (sessions: readonly TerminalSessionSnapshot[]) => void): () => void;
   activeSessionId(): string;
+  /** False once the user closed the tab (a hang-up) or the UI is disposed. */
+  isOpen(id: string): boolean;
   select(id: string): void;
   startProject(
     title?: string,
@@ -104,6 +106,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
   let disposed = false;
   let disposePromise: Promise<void> | null = null;
   let primaryRun: ProjectRun<unknown> | null = null;
+  let primaryId = '';
 
   const snapshot = (terminal: UiTerminal): TerminalSessionSnapshot => {
     const ownerState = terminal.terminal.snapshot();
@@ -235,6 +238,8 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     activeSessionId: () => activeId,
 
+    isOpen: (id) => terminals.get(id)?.closed === false,
+
     select(id) {
       get(id);
       activeId = id;
@@ -248,6 +253,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       const initialOutput =
         lifecycle?.kind === 'node-cli' ? `cli: running ${lifecycle.displayName}\n` : '';
       const state = add(run.terminal, title ?? 'Project', initialOutput);
+      primaryId = state.id;
       state.status = 'running';
       state.activeRun = run;
       activeId = state.id;
@@ -329,9 +335,10 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       return run === null ? Promise.resolve(undefined) : run.stop();
     },
 
+    // Closing a busy tab hangs its run up (`ProjectTerminal.close`), as closing a terminal window.
     async closeSession(id) {
       const state = get(id);
-      if (state.activeRun !== null) throw new Error(`Terminal ${id} is running`);
+      if (id === primaryId) primaryRun = null;
       const visualOrder = [...terminals.values()]
         .filter(({ closed }) => !closed)
         .map((terminal) => terminal.id);

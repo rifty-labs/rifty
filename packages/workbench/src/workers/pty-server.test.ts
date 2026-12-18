@@ -10,6 +10,7 @@ import type {
 } from '../glue/pty-protocol.ts';
 import { type ForegroundChildHandle, runForegroundChild } from '../glue/run-foreground-child.ts';
 import { inspectOwnerPtyFrame, inspectPagePtyFrame } from '../workbench/owner-protocol-pty.ts';
+import { createProjectTerminal } from '../workbench/project-terminal.ts';
 import type { ReserveOwnerChildAdmission } from './owner-child-admission.ts';
 import { type DevServerChildHandle, createOwnerChildDevServer } from './owner-child-dev-server.ts';
 import { createPtyServer } from './pty-server.ts';
@@ -1138,6 +1139,154 @@ describe('pty-server', () => {
     server.handleFrame({ type: 'pty:signal', sid: 's2', rid: 'r2', signal: 'SIGINT' });
     await Promise.all([first, second]);
     expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r2', code: 130 }));
+  });
+
+  it.each(['cat', 'wc'])(
+    'closing a session hangs up %s blocked reading the terminal: its read ends, the close settles',
+    async (line) => {
+      const { server, out } = harness();
+      server.handleFrame({ type: 'pty:open', sid: 's1' });
+      const run = server.handleFrame({
+        type: 'pty:exec',
+        sid: 's1',
+        rid: 'r1',
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(out.some((frame) => frame.type === 'pty:exit')).toBe(false);
+      const close = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+      await Promise.all([run, close]);
+      expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r1' }));
+      expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+    },
+  );
+
+  it('a second close while the hang-up settles shares it: both ACK ok, one exit', async () => {
+    const { server, out } = harness();
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const run = server.handleFrame({
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'cat',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const first = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    const second = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-2' });
+    await Promise.all([run, first, second]);
+    expect(out.filter((frame) => frame.type === 'pty:exit')).toHaveLength(1);
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-2', ok: true });
+  });
+
+  it('a close racing the run’s natural exit settles once, ACK ok', async () => {
+    const { server, out } = harness();
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const run = server.handleFrame({
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'cat',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // EOF and the hang-up land in the same turn: whichever ends the read, one exit.
+    server.handleFrame({ type: 'pty:stdin-eof', sid: 's1', rid: 'r1', opId: 'eof-1' });
+    const close = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    await Promise.all([run, close]);
+    expect(out.filter((frame) => frame.type === 'pty:exit')).toHaveLength(1);
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+  });
+
+  it('closing during prepareShell settles the run and the close without running the line', async () => {
+    const out: OwnerToPageFrame[] = [];
+    const ran = vi.fn(async () => 0);
+    const shell = new Shell({ cwd: '/', env: {} });
+    shell.registerCommand('probe', ran);
+    const server = createPtyServer({
+      send: (frame) => out.push(frame),
+      makeShell: () => shell,
+      // As the owner's npm prepare: it rejects with the abort reason.
+      prepareShell: async (signal) => {
+        await aborted(signal);
+        signal.throwIfAborted();
+      },
+    });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const run = server.handleFrame({
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'probe',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const close = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    await Promise.all([run, close]);
+    expect(ran).not.toHaveBeenCalled();
+    const exit = out.find((frame) => frame.type === 'pty:exit');
+    expect(exit).toMatchObject({ code: 130, exit: { code: null, signal: 'SIGINT' } });
+    expect(exit).not.toHaveProperty('error');
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+  });
+
+  // A user hang-up is a close that succeeds, whenever it lands (page API, real client + actor).
+  it.each([
+    'before pty:ready',
+    'during prepareShell',
+    'with a reader blocked',
+    'after exit',
+  ] as const)('ProjectTerminal.close() resolves when the hang-up lands %s', async (phase) => {
+    const preparing = deferred();
+    const client = createPtyClient({
+      send: (frame) => queueMicrotask(() => void server.handleFrame(frame)),
+    });
+    const server = createPtyServer({
+      send: (frame) => queueMicrotask(() => client.onFrame(frame)),
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      prepareShell: async (signal) => {
+        if (phase !== 'during prepareShell') return;
+        preparing.resolve();
+        await aborted(signal);
+        signal.throwIfAborted();
+      },
+    });
+    const terminal = createProjectTerminal({
+      id: 's1',
+      port: {
+        closed: new Promise(() => {}),
+        isAlive: () => true,
+        openSession: (sid, seed) => client.openSession(sid, seed),
+        snapshot: (sid) => client.snapshot(sid),
+        complete: (sid, line, cursor) => client.complete(sid, line, cursor),
+        execResult: (sid, line, options) => client.execResult(sid, line, options),
+        writeStdin: (sid, rid, data) => client.writeStdin(sid, rid, data),
+        endStdin: (sid, rid) => client.endStdin(sid, rid),
+        resizeSession: (sid, cols, rows) => client.resizeSession(sid, cols, rows),
+        resize: (sid, rid, cols, rows) => client.resize(sid, rid, cols, rows),
+        signal: (sid, rid) => client.signal(sid, rid),
+        closeSession: (sid, cancellation) => client.closeSession(sid, cancellation),
+      },
+    });
+    const run = terminal.run(phase === 'after exit' ? 'echo done' : 'cat');
+    if (phase === 'during prepareShell') await preparing.promise;
+    if (phase === 'with a reader blocked') {
+      await run.ready;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    if (phase === 'after exit') await run.exited;
+    await expect(terminal.close()).resolves.toBeUndefined();
+    await server.close();
   });
 
   it('does not emit pty:exit or close ACK until the killed foreground child physically exits', async () => {

@@ -407,23 +407,28 @@ class PtySessionActor {
     let exit: ProcessExit = { code: 0, signal: null };
     let error: string | undefined;
     try {
-      if (run.controller.signal.aborted) {
+      const { signal } = run.controller;
+      // A stop or hang-up before the line starts (preparation included) interrupts it; no failure.
+      if (!signal.aborted) {
+        await this.#deps.prepareShell?.(signal).catch((caught: unknown) => {
+          if (!signal.aborted) throw caught;
+        });
+      }
+      if (signal.aborted) {
         code = 130;
         exit = { code: null, signal: 'SIGINT' };
       } else {
         const size = run.terminal.current();
-        const options = {
+        const result = await this.#shell.run(frame.line, {
           onChunk: (chunk: string, stream: PtyStream) => this.#emitChunk(run, chunk, stream),
-          signal: run.controller.signal,
+          signal,
           isTTY: frame.isTTY,
           cols: size.cols,
           rows: size.rows,
           stdin: run.stdin,
           terminal: run.terminal,
           awaitAbortSettlement: true,
-        };
-        if (this.#deps.prepareShell) await this.#deps.prepareShell(run.controller.signal);
-        const result = await this.#shell.run(frame.line, options);
+        });
         code = result.exitCode;
         exit = result.exit;
       }
@@ -495,6 +500,8 @@ class PtySessionActor {
     this.#lifetime.abort();
     const run = this.#active;
     run?.controller.abort();
+    // Hang-up: the run's reads end (EOF) before the wait, so a builtin blocked on input settles.
+    run?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} hung up`));
     this.#shutdownPromise = (async () => {
       const failures: unknown[] = [];
       try {

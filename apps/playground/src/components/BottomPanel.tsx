@@ -136,19 +136,23 @@ export function BottomPanel(props: {
                           <span class="rf-terminal-tab__dot" aria-hidden="true" />
                           <span class="rf-terminal-tab__label">{current().title}</span>
                         </button>
-                        <Show when={!isRunning()}>
-                          <button
-                            type="button"
-                            class="rf-terminal-tab__close"
-                            aria-label={`Close ${current().title}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              props.onCloseSession(id);
-                            }}
-                          >
-                            ×
-                          </button>
-                        </Show>
+                        {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
+                        <button
+                          type="button"
+                          class="rf-terminal-tab__close"
+                          aria-label={
+                            isRunning()
+                              ? `Close ${current().title} and stop its running command`
+                              : `Close ${current().title}`
+                          }
+                          title={isRunning() ? 'Close and stop the running command' : undefined}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            props.onCloseSession(id);
+                          }}
+                        >
+                          ×
+                        </button>
                       </div>
                     )}
                   </Show>

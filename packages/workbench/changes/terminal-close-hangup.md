@@ -1,0 +1,2 @@
+- `ProjectTerminal.close()` during a run hangs it up: the run's stdin ends before the owner waits for it, so a builtin reading the terminal (`cat`, `wc`) no longer holds the session open forever.
+- A stop or close while the owner prepares the shell ends the run as interrupted (SIGINT, 130) instead of a failed exit, so `close()` resolves.

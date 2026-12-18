@@ -285,12 +285,17 @@ export function App(props: AppProps) {
     return session;
   }
 
+  /** Sole failure report of a terminal session: a tab the user closed hung up, no failure. */
+  function flashSessionError(project: BoundProject, id: string, message: string): void {
+    if (bound() !== project) return;
+    if (project.terminal.isOpen(id)) flashError(message);
+    else console.warn(`[playground] terminal ${id} hung up: ${message}`);
+  }
+
   function persistTerminalSession(project: BoundProject, id: string): void {
-    const session = terminalSession(project, id);
-    latestTerminalState = Object.freeze({
-      cwd: session.cwd,
-      env: Object.freeze({ ...session.env }),
-    });
+    if (!project.terminal.isOpen(id)) return; // its state went with the tab
+    const { cwd, env } = terminalSession(project, id);
+    latestTerminalState = Object.freeze({ cwd, env: Object.freeze({ ...env }) });
     void props.terminalPersistence.saveState(latestTerminalState);
   }
 
@@ -598,23 +603,18 @@ export function App(props: AppProps) {
         },
         (error: unknown) => {
           releaseTypeScriptBoot();
-          if (bound() !== project) return;
-          flashError(`Project start failed: ${errorMessage(error)}`);
+          flashSessionError(project, run.id, `Project start failed: ${errorMessage(error)}`);
         },
       );
-      void run.exited.then(
-        () => {
+      void run.exited
+        .catch((error: unknown) => {
+          flashSessionError(project, run.id, `Project process failed: ${errorMessage(error)}`);
+        })
+        .then(() => {
           if (bound() !== project) return;
           persistTerminalSession(project, run.id);
           setRunState('stopped');
-        },
-        (error: unknown) => {
-          if (bound() !== project) return;
-          persistTerminalSession(project, run.id);
-          setRunState('stopped');
-          flashError(`Project process failed: ${errorMessage(error)}`);
-        },
-      );
+        });
       return project;
     } catch (error) {
       healthUi.bindSession(undefined);
@@ -1704,11 +1704,10 @@ export function App(props: AppProps) {
               onCreateSession={createTerminal}
               onCloseSession={(id) => {
                 terminalWriters.delete(id);
-                void bound()
-                  ?.terminal.closeSession(id)
-                  .catch((error: unknown) =>
-                    flashError(`Terminal close failed: ${errorMessage(error)}`),
-                  );
+                const project = bound();
+                void project?.terminal.closeSession(id).catch((error: unknown) => {
+                  flashSessionError(project, id, `Terminal close failed: ${errorMessage(error)}`);
+                });
               }}
               attach={(id, writer) => {
                 terminalWriters.set(id, writer);
