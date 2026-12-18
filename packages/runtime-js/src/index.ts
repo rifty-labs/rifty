@@ -42,6 +42,7 @@ export {
   type ChildCommandProgram,
   type ChildCommandStdio,
   installChildCommandExecutor,
+  lookupChildCommand,
 } from './builtins/child_process-commands.ts';
 export {
   classifyNodeInvocation,

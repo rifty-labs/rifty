@@ -413,6 +413,8 @@ export function forkExecArgv(value: unknown): readonly string[] {
 }
 
 export interface SpawnWorkerChildOptions {
+  /** `args[0]` is a sh file (`$0` as spelled): the Worker runs it before any Node program. */
+  readonly sh?: boolean;
   readonly stdoutIsFile?: boolean;
   readonly cwd?: string;
   readonly env?: Record<string, string>;
@@ -471,6 +473,7 @@ export function spawnWorkerChild(
   const entryPath = plan.entryPath;
   const entry = buildConfiguredNodeEntryWorkerEntry({
     kind: 'program',
+    ...(options.sh ? { sh: args[0] } : {}),
     bin: false,
     remoteFs: true,
     ipc: options.ipc,

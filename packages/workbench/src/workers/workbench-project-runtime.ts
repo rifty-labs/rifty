@@ -319,6 +319,10 @@ export function createWorkbenchProjectRuntime(
       externalNpx: !!options.npm,
       env: { ...login, ...(seed?.env ?? {}) },
       execBin: executeInstalledBin,
+      execSh: async (zero, args, ctx) => {
+        await options.packageState.reassertTemplateNodeModules(options.packageConfig);
+        return childBinExecutor.sh(zero, args, ctx);
+      },
       fileSystem: namespace.fileSystem,
       mutationGuard: namespace.mutationGuard,
       assertPortablePaths: namespace.assertPortablePaths,
