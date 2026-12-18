@@ -122,6 +122,17 @@ export function execLineKeys(
   );
 }
 
+/** Resizes the idle Workbench terminal. */
+export function resizeTerminal(page: Page, cols: number, rows: number): Promise<void> {
+  return page.evaluate(
+    async ({ fixtureUrl, cols, rows }) => {
+      const fixture = await import(/* @vite-ignore */ fixtureUrl);
+      await fixture.resizeProjectTerminal(cols, rows);
+    },
+    { fixtureUrl: sealedWorkbenchFixtureUrl, cols, rows },
+  );
+}
+
 export function execLineOutcome(page: Page, line: string): Promise<OwnerExecOutcome> {
   return page.evaluate(
     async ({ fixtureUrl, command }) => {

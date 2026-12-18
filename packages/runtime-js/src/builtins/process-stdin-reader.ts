@@ -539,7 +539,9 @@ export function markTty(
   Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
   const mode = terminal.rawModeRefused ? refuseRawMode : post;
   if (!mode) return;
-  Object.defineProperty(proc.stdin, TTY_MODE, { value: mode, configurable: true });
+  // On the process too: a spawn takes it there, never through a guest's stdin getter.
+  for (const owner of [proc, proc.stdin])
+    Object.defineProperty(owner, TTY_MODE, { value: mode, configurable: true });
   if (fds.some(Boolean)) mode('start');
 }
 

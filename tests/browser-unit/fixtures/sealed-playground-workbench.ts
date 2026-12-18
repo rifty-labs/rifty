@@ -518,6 +518,14 @@ export async function executeProjectLineKeys(
   }
 }
 
+/** Resizes the idle Workbench terminal (no run on it). */
+export async function resizeProjectTerminal(cols: number, rows: number): Promise<void> {
+  const fixture = requireActive();
+  const terminal = fixture.terminal ?? fixture.project.terminals.open();
+  fixture.terminal = terminal;
+  await terminal.resize(cols, rows);
+}
+
 export async function executeProjectLineUntil(
   line: string,
   marker: string,

@@ -6,16 +6,18 @@
  */
 import { EventEmitter, Readable, Writable } from '@riftydev/io';
 import type { KernelProcessSpec } from '@riftydev/kernel';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import {
   activeProcessStdio,
+  childTerminalOf,
   forwardWorkerStdio,
   resolveWorkerStdio,
 } from './child_process-worker.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
+import { markTty } from './process-stdin-reader.ts';
 
 import { installRootStreams } from './process-streams.ts';
 import { riftyProcess } from './process.ts';
@@ -320,6 +322,39 @@ it('keeps an open writer live when a readable listener actually drains stdin', a
     expect(activeRefs()).toBe(0);
   } finally {
     installRootStreams(riftyProcess);
+    terminal.port1.close();
+    terminal.port2.close();
+  }
+});
+
+// Node's spawn with stdin 'pipe' never reads `process.stdin`; a child on the terminal's
+// outputs takes the mode channel from the process, not from a guest-replaceable getter.
+it('a child on the terminal outputs takes the mode channel without reading process.stdin', () => {
+  const terminal = new MessageChannel();
+  try {
+    const proc = installNodeProcessShim(spec(terminal.port1));
+    const post = vi.fn();
+    markTty(proc, { stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: true }, post);
+    Object.defineProperty(proc, 'stdin', {
+      configurable: true,
+      get() {
+        throw new Error('guest stdin getter');
+      },
+    });
+    const plan = resolveWorkerStdio(
+      ['pipe', 'inherit', 'inherit'],
+      activeProcessStdio(),
+      false,
+      false,
+    );
+    const child = childTerminalOf(plan);
+    expect(child?.bootstrap).toMatchObject({
+      stdinIsTTY: false,
+      stdoutIsTTY: true,
+      stderrIsTTY: true,
+    });
+    expect(child?.post).toBe(post);
+  } finally {
     terminal.port1.close();
     terminal.port2.close();
   }

@@ -1,7 +1,14 @@
 import { expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
-import { bootOwner, closeOwner, execLineKeys, gotoHarness, writeOwnerFile } from './fixtures.ts';
+import {
+  bootOwner,
+  closeOwner,
+  execLineKeys,
+  gotoHarness,
+  resizeTerminal,
+  writeOwnerFile,
+} from './fixtures.ts';
 import {
   NPM_RUN_FILES,
   NPM_RUN_LINE,
@@ -11,7 +18,6 @@ import {
 import {
   TTY_INHERIT_FILES,
   TTY_INHERIT_ROWS,
-  TTY_STEP,
   runTtyInheritOracle,
   ttyTranscript,
 } from './fixtures/tty-inherit-programs.ts';
@@ -37,10 +43,8 @@ test('a child and a grandchild on inherited stdio share the Workbench terminal a
       const rifty = await execLineKeys(page, `node parent.cjs ${row.argv}`, row.steps);
       expect.soft(ttyTranscript(rifty.out), `row ${row.argv}`).toBe(oracle.out);
       expect.soft(rifty.exit, `row ${row.argv}`).toEqual({ code: 0, signal: null });
-      // One terminal for every row; the oracle's PTY is fresh, 80x24, each time. The child
-      // waits for that resize, so the run is alive when it lands.
-      if (row.steps.some((step) => 'resize' in step))
-        await execLineKeys(page, 'node child.cjs resize', [{ after: TTY_STEP, resize: [80, 24] }]);
+      // One terminal for every row; the oracle's PTY is fresh, 80x24, each time.
+      await resizeTerminal(page, 80, 24);
     }
   } finally {
     await closeOwner(page);

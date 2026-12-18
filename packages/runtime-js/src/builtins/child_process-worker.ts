@@ -195,7 +195,10 @@ export function activeProcessStdio(): ParentStdio {
   };
 }
 
-type TtyProcess = ActiveProcess & { readonly [TTY_FDS]?: readonly boolean[] };
+type TtyProcess = ActiveProcess & {
+  readonly [TTY_FDS]?: readonly boolean[];
+  readonly [TTY_MODE]?: TtyModePost;
+};
 interface TtyWriteStream {
   readonly columns?: unknown;
   readonly rows?: unknown;
@@ -235,10 +238,7 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
     return typeof value === 'number' && value > 0 ? value : fallback;
   };
   // Any TTY fd: Node's child resets the tty through it at exit.
-  const mode =
-    stdinIsTTY || stdoutIsTTY || stderrIsTTY
-      ? (process?.stdin as { [TTY_MODE]?: TtyModePost } | undefined)?.[TTY_MODE]
-      : undefined;
+  const mode = stdinIsTTY || stdoutIsTTY || stderrIsTTY ? process?.[TTY_MODE] : undefined;
   const refused = refusesRawMode(mode);
   const rawModeRefused = refused && stdinIsTTY;
   const post = refused ? undefined : mode;
