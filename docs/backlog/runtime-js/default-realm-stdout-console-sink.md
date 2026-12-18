@@ -4,7 +4,7 @@ status: draft
 title: Spec-less default process writes stdout bytes, not console.log lines
 created: 2026-11-17
 why: the default `riftyProcess` (no KernelProcessSpec) turns each stdout/stderr write into a console.log call, adding a newline per write
-sources: [tools/node-parity-runner/cases/process/default-realm-stdout-bom.case.ts]
+sources: [tools/node-parity-runner/cases/process/default-realm-stdout-bom.case.ts, tests/no-coi/readline-stdin.spec.ts]
 code: [packages/runtime-js/src/builtins/process.ts, packages/runtime-js/src/repl/console.ts, packages/runtime-js/src/worker-entry.ts]
 ---
 
@@ -26,7 +26,15 @@ Dedup: git grep riftyProcess / console sink / stdout newline over
 docs/backlog — no match.
 Fault: corrupt-input (extra bytes) at the default-realm stdio sink.
 
+User path (2026-12-18, readline-prompt-parity): SDK no-COI `sandbox.toolchain.runBin` (Chromium,
+`playwright.no-coi.config.ts`, `sandbox.runtime.on` stdout chunks, `writeStdin('abc\n')`). Per
+program, chunks after `ready\n`: `process.stdout.write('Q\n')` → `"Q\n\n"`; `write('Name? ')` →
+`"Name? \n"`; readline `rl.question('Name?\n', …)` → `"Name?\n\n"`; `console.log` and a stdin
+`'data'` / readline `'line'` reader without writes → no extra bytes. Node: no extra `\n` in any.
+So every readline prompt (`rl.question`, `rl.prompt`) on that host prints a stray newline. Same
+per-write `\n` as above; the runBin → sink path is not traced.
+
 ## Next
 
-Owner runtime-js; trigger: an embedder or program writing partial lines to
-`process.stdout` in the runtime worker realm. RED first: the probe above.
+Owner runtime-js; trigger: an embedder or program writing to `process.stdout`
+in the runtime worker realm (no-COI `runBin` included). RED first: the probe above.

@@ -548,7 +548,7 @@ Each outcome must still be honest, never a silent truncation. Durability after `
 - **Other areas**:
   - `cjs-record-guest-writable-lifecycle` (module loader);
   - ~~fs-promises-filehandle~~ done (branch `t3/fs-fd-filehandle`); its browser-host streams: `runtime-js/fs-filehandle-named-gaps` (9r/9w);
-  - `readline-chunk-stateful-decode`;
+  - ~~readline-chunk-stateful-decode~~ done (Node's own readline, parity `readline/chunk-decode`);
   - `builtin-function-names`, `guest-builtin-names`;
   - `fs-mode-arguments-ignored` (the VFS has no modes) — delivered by PR #733 (ADR-0596).
 - **Compat fact**: `docs/public/compat/streams.md` «Legacy streams ✅» contradicts `m3` 0/4. It is

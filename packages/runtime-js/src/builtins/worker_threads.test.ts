@@ -723,7 +723,6 @@ globalThis.onmessage = ({ data }) => {
       const child = seededWorkerProcess(capturedSpec?.env ?? {});
       const childStdin = child.stdin as NodeProcess['stdin'] & {
         pipe(destination: unknown): unknown;
-        readonly setRawMode?: unknown;
       };
       expect(() => childStdin.pipe(new Writable())).toThrow(
         expect.objectContaining({
@@ -731,8 +730,8 @@ globalThis.onmessage = ({ data }) => {
           feature: 'process.stdin.pipe',
         }),
       );
-      // A worker thread's stdin is never a TTY: Node gives it no raw mode (ADR-0619).
-      expect(childStdin.setRawMode).toBeUndefined();
+      // A non-TTY stdin has no `setRawMode`, as Node's piped stdin (parity `readline/pipe-stdin-raw-mode`).
+      expect([childStdin.isTTY, 'setRawMode' in childStdin]).toEqual([false, false]);
 
       await worker.terminate();
     });
