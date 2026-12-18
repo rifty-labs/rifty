@@ -212,17 +212,19 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
   if (spawnParentPid !== null) return spawnParentTerminal;
   const process = activeProcess() as TtyProcess | undefined;
   const fds = process?.[TTY_FDS] ?? [];
-  const fdOf = (target: WritableTarget | undefined): number | undefined => {
-    if (target === undefined) return undefined;
-    if (target === process?.stdout) return 1;
-    if (target === process?.stderr) return 2;
-    return OWN_FD.get(target);
+  // A stream getter is read only for a TTY fd: a file stdout stays lazy (Node opens it on use).
+  const onTty = (target: WritableTarget | undefined): boolean => {
+    if (target === undefined) return false;
+    const fd = OWN_FD.get(target);
+    if (fd !== undefined) return fds[fd] === true;
+    return (
+      (fds[1] === true && target === process?.stdout) ||
+      (fds[2] === true && target === process?.stderr)
+    );
   };
-  const stdinIsTTY = plan.stdin !== undefined && plan.stdin === process?.stdin && fds[0] === true;
-  const stdoutFd = fdOf(plan.stdout);
-  const stderrFd = fdOf(plan.stderr);
-  const stdoutIsTTY = stdoutFd !== undefined && fds[stdoutFd] === true;
-  const stderrIsTTY = stderrFd !== undefined && fds[stderrFd] === true;
+  const stdinIsTTY = fds[0] === true && plan.stdin !== undefined && plan.stdin === process?.stdin;
+  const stdoutIsTTY = onTty(plan.stdout);
+  const stderrIsTTY = onTty(plan.stderr);
   const stdoutIsFile = plan.stdout?.isFile === true;
   if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !stdoutIsFile) return undefined;
   const screen = (fds[1] ? process?.stdout : fds[2] ? process?.stderr : undefined) as

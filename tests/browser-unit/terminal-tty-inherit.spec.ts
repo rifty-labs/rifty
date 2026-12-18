@@ -11,6 +11,7 @@ import {
 import {
   TTY_INHERIT_FILES,
   TTY_INHERIT_ROWS,
+  TTY_STEP,
   runTtyInheritOracle,
   ttyTranscript,
 } from './fixtures/tty-inherit-programs.ts';
@@ -36,6 +37,9 @@ test('a child and a grandchild on inherited stdio share the Workbench terminal a
       const rifty = await execLineKeys(page, `node parent.cjs ${row.argv}`, row.steps);
       expect.soft(ttyTranscript(rifty.out), `row ${row.argv}`).toBe(oracle.out);
       expect.soft(rifty.exit, `row ${row.argv}`).toEqual({ code: 0, signal: null });
+      // One terminal for every row; the oracle's PTY is fresh, 80x24, each time.
+      if (row.steps.some((step) => 'resize' in step))
+        await execLineKeys(page, `echo ${TTY_STEP}`, [{ after: TTY_STEP, resize: [80, 24] }]);
     }
   } finally {
     await closeOwner(page);

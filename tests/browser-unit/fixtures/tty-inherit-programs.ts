@@ -8,8 +8,8 @@ import { dirname, join } from 'node:path';
 export const TTY_STEP = '__RIFTY_TTY_STEP__';
 
 /**
- * Prints its terminal shape, then by mode: `exit`/`kill` raw, one key, then exit or ask
- * for SIGKILL; `cooked` setRawMode(false) without having set raw (libuv: a no-op), one
+ * Prints its terminal shape, then by mode: `exit`/`kill`/`term` raw, one key, then exit or
+ * ask for SIGKILL/SIGTERM; `cooked` setRawMode(false) without having set raw (libuv: a no-op), one
  * chunk; `toggle` raw then cooked (libuv: back to the mode before raw), one chunk; `late`
  * leaves the mode alone and exits once its parent went raw; `resize` its size after the
  * next resize.
@@ -41,7 +41,7 @@ if (mode === 'late') {
   if (mode === 'toggle') s.setRawMode(false);
   s.once('data', (c) => {
     process.stdout.write('C key ' + c.toString('hex') + '\\n');
-    if (mode === 'kill') process.send('raw');
+    if (mode === 'kill' || mode === 'term') process.send('raw');
     else process.exit(0);
   });
   process.stdout.write('${TTY_STEP}\\n');
@@ -51,9 +51,10 @@ if (mode === 'late') {
 /**
  * `node parent.cjs <via> <mode>`: child.cjs on the inherited terminal (`sh`: through
  * sh -c; `sh-pipe`: sh -c with the child's stdout into `cat`; `sh-out-pipe`/`sh-err-pipe`:
- * sh's fd 1/2 piped; `pipe-in`: fd 0 piped; `ipc`: forked, SIGKILL on its message;
+ * sh's fd 1/2 piped; `pipe-in`: fd 0 piped; `ipc`: forked, SIGKILL (`term`: SIGTERM) on its
+ * message;
  * `raw-parent`: this process raw first). A `late` child: this process goes raw once the
- * child is up. After an `exit`/`kill`/`late` child it reads one chunk itself.
+ * child is up. After an `exit`/`kill`/`term`/`late` child it reads one chunk itself.
  */
 const PARENT = `const fs = require('node:fs');
 const { fork, spawn } = require('node:child_process');
@@ -70,7 +71,7 @@ const child = via.startsWith('sh')
   : spawn('node', ['child.cjs', mode], { stdio });
 if (via === 'pipe-in') child.stdin.end();
 if (via === 'sh-out-pipe') child.stdout.pipe(process.stdout);
-if (via === 'ipc') child.on('message', () => child.kill('SIGKILL'));
+if (via === 'ipc') child.on('message', () => child.kill(mode === 'term' ? 'SIGTERM' : 'SIGKILL'));
 if (mode === 'late') {
   const wait = setInterval(() => {
     if (!fs.existsSync('late.ready')) return;
@@ -82,7 +83,7 @@ if (mode === 'late') {
 child.on('exit', (code, signal) => {
   console.log('P exit ' + code + ' ' + signal + ' isRaw=' + process.stdin.isRaw);
   if (via === 'raw-parent') return void process.stdin.pause();
-  if (mode !== 'exit' && mode !== 'kill' && mode !== 'late') return;
+  if (!['exit', 'kill', 'term', 'late'].includes(mode)) return;
   process.stdin.once('data', (d) => {
     console.log('P got ' + d.toString('hex'));
     process.stdin.pause();
@@ -120,6 +121,8 @@ export const TTY_INHERIT_ROWS: readonly TtyInheritRow[] = [
   { argv: 'sh exit', steps: keys('k', 'ab\r') },
   // Child raw, SIGKILL by the parent: the terminal stays raw, the parent's isRaw stays false.
   { argv: 'ipc kill', steps: keys('k', 'x') },
+  // Child raw, SIGTERM: Node's handler restores the mode from its start, cooked.
+  { argv: 'ipc term', steps: keys('k', 'ab\r') },
   // A piped fd 0 is not a TTY; inherited fds 1/2 still are.
   { argv: 'pipe-in shape', steps: [] },
   // Under a raw parent, a child's setRawMode(false) is a no-op: its key arrives raw.
@@ -136,7 +139,8 @@ export const TTY_INHERIT_ROWS: readonly TtyInheritRow[] = [
   { argv: 'sh-pipe shape', steps: [] },
   { argv: 'sh-out-pipe shape', steps: [] },
   { argv: 'sh-err-pipe shape', steps: [] },
-  // A resize reaches the inheriting child (one axis: one SIGWINCH).
+  // A resize reaches the inheriting child (one axis: one SIGWINCH), through sh -c too.
+  { argv: 'sh resize', steps: [{ after: TTY_STEP, resize: [100, 24] }] },
   { argv: 'direct resize', steps: [{ after: TTY_STEP, resize: [100, 24] }] },
 ];
 

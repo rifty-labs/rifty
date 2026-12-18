@@ -39,7 +39,7 @@ export interface ChildCommandStdio {
   readonly stdout: ChildCommandOutput;
   readonly stderr: ChildCommandOutput;
   readonly signal?: AbortSignal;
-  /** stdout/stderr are the terminal (ADR-0619): its size. */
+  /** stdout is the terminal (ADR-0619): its size. fd 2 is never redirected: sh's own. */
   readonly terminal?: TerminalResizeSource;
   /** stdin is the terminal (ADR-0619): its mode, as the stage's `ctx.terminalInput`. */
   readonly terminalInput?: TerminalInput;
