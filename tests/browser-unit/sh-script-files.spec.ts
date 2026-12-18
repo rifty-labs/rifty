@@ -205,8 +205,10 @@ function observed(line: string, run: Run, root: string) {
   const stdout = text(run.stdout)
     .split('\n')
     .map((l) => {
-      if (!l.startsWith('{') || line.startsWith('node parent.cjs')) return l;
-      const { pid: _pid, ppid: _ppid, ...rest } = JSON.parse(l) as Record<string, unknown>;
+      if (!l.startsWith('{')) return l;
+      const row = JSON.parse(l) as Record<string, unknown>;
+      if (line.startsWith('node parent.cjs')) return row;
+      const { pid: _pid, ppid: _ppid, ...rest } = row;
       return rest;
     });
   return { stdout, stderr: text(run.stderr), status: run.status };
