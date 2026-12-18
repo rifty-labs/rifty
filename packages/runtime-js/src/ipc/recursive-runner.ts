@@ -34,9 +34,9 @@ import {
 } from '@riftydev/kernel';
 import {
   buildConfiguredNodeEntryWorkerEntry,
+  getConfiguredNodeEntryWorkerUrl,
   nodeChildSpawnOptions,
 } from '../builtins/node-entry-runtime-config.ts';
-import { getNodeEntryWorkerUrl } from '../builtins/node-entry-url.ts';
 
 /**
  * What the handler hands the runner: the resolved script PATH (in the owner /
@@ -121,7 +121,7 @@ export function buildRecursiveWorkerEnv(
  */
 export function makeRecursiveRunner(): NodeEntryRunner {
   return (spec, context) => {
-    const url = getNodeEntryWorkerUrl();
+    const url = getConfiguredNodeEntryWorkerUrl();
     if (url === null) {
       // Loud, never a silent empty-mirror child: a `kind:'url'` node-entry child
       // needs the bootstrap worker URL. Reachable only from a realm that serves

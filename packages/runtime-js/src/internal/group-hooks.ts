@@ -1,4 +1,6 @@
+import { NotImplementedError } from '@riftydev/io';
 import type { createChildProcessBuiltin } from '../builtins/child_process.ts';
+import type { KernelWorkers } from '../builtins/kernel-workers.ts';
 import type { Worker, createWorkerThreadsModule } from '../builtins/worker_threads.ts';
 
 /**
@@ -17,8 +19,19 @@ interface GroupHooks {
     readonly Worker: typeof Worker;
     readonly create: typeof createWorkerThreadsModule;
   };
+  /** Children and threads in kernel Workers; set with the node-entry worker URL. */
+  kernelWorkers?: KernelWorkers;
   /** The QuickJS engine, loaded before a program that selected it runs. */
   loadQuickjs?: () => Promise<unknown>;
 }
 
 export const groupHooks: GroupHooks = {};
+
+/** For a realm already known to start kernel Workers: one without their code is a wiring error. */
+export function kernelWorkers(): KernelWorkers {
+  if (groupHooks.kernelWorkers !== undefined) return groupHooks.kernelWorkers;
+  throw new NotImplementedError(
+    'kernelWorkers',
+    'this realm runs with kernel Workers and its entry did not bring their code: call configureNodeEntryWorker(...) from @riftydev/runtime-js/builtins/node-entry-url at boot',
+  );
+}

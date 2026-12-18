@@ -7,8 +7,8 @@ import {
   encodeBinaryRequest,
   encodeReply,
   encodeRequest,
-  getKernelDispatcher,
 } from '@riftydev/kernel';
+import { getKernelHandlers } from '@riftydev/kernel/internal';
 import { syncMirror } from '@riftydev/vfs';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
@@ -104,8 +104,8 @@ export function installNoCoiChildFsOwner(
       ...(ownerImageUrl ? { npmImageUrl: ownerImageUrl } : {}),
       ...(registry ? { httpRegistry: registry } : {}),
     });
-    const dispatcher = getKernelDispatcher();
-    installRuntimeJsFsHandlers(dispatcher, syncMirror);
+    const handlers = getKernelHandlers();
+    installRuntimeJsFsHandlers(handlers, syncMirror);
     port.onmessage = async (request: MessageEvent) => {
       const reply = request.ports[0];
       if (!reply) return;
@@ -115,7 +115,7 @@ export function installNoCoiChildFsOwner(
         const caller = callers.get(request.data.caller);
         if (caller === undefined) throw new Error('child filesystem route is no longer live');
         const decoded = decodeRequest(request.data.bytes);
-        const value = await dispatcher.dispatch(decoded, caller);
+        const value = await handlers.dispatch(decoded, caller);
         reply.postMessage(
           value instanceof Uint8Array ? encodeBinaryReply(value) : encodeReply({ ok: true, value }),
         );

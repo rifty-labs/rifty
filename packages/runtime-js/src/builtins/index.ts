@@ -22,6 +22,7 @@ import { baseBuiltins } from './groups/base.ts';
 import { childProcessBuiltins } from './groups/child-process.ts';
 import { wasiBuiltins } from './groups/wasi.ts';
 import { workerThreadsBuiltins } from './groups/worker-threads.ts';
+import { installKernelWorkers } from './kernel-workers.ts';
 import { vmModule } from './vm/group.ts';
 
 export { loadBuiltin, type BuiltinFactory } from '@riftydev/io';
@@ -29,6 +30,7 @@ export { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
 
 /** Every public function that needs them calls it too: a bundler may drop this module's load. */
 export function ensureRuntimeJsBuiltinsRegistered(): void {
+  installKernelWorkers();
   registerBuiltins([
     baseBuiltins,
     childProcessBuiltins,
