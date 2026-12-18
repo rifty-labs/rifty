@@ -6,7 +6,6 @@ import {
   matchesBrowserTwin,
   needsBrowserTwin,
 } from '@riftydev/shadow-registry/runtime/twin-triggers';
-import type { FsSync } from '@riftydev/vfs';
 
 export interface PreparedTwins {
   catalogue: TwinSubstitutionOptions['catalogue'];
@@ -28,8 +27,7 @@ export function twinOptions(
     typeof source === 'function' ? { catalogue: [], results: [] } : source;
   return {
     catalogue,
-    matches: matchesBrowserTwin,
-    accepts: browserTwinHooks.accepts,
+    ...browserTwinHooks,
     onMissingRule(name, version, subpath, bytes) {
       if (!needsBrowserTwin(name, subpath, bytes)) return;
       if (typeof source === 'function') {
@@ -59,10 +57,11 @@ export function twinOptions(
 export async function invocationTwins(
   source: Parameters<typeof twinOptions>[0],
 ): Promise<TwinSubstitution> {
-  const { mainSource } = browserTwinHooks;
+  const { accepts, mainSource } = browserTwinHooks;
   if (typeof source !== 'function' && !source.catalogue.length) {
-    const hook: TwinSubstitution = (vfs) => ({
+    return (vfs) => ({
       matches: matchesBrowserTwin,
+      mainSource: (id, dir) => mainSource(vfs, id, dir),
       redirect(path, owner, bytes): undefined {
         if (!owner || typeof owner.pkg.name !== 'string') return;
         const { name } = owner.pkg;
@@ -70,16 +69,15 @@ export async function invocationTwins(
         const subpath = path.slice(owner.dir === '/' ? 1 : owner.dir.length + 1);
         if (
           needsBrowserTwin(name, subpath, bytes) &&
-          browserTwinHooks.accepts(name, version, subpath, bytes, vfs, owner.dir)
+          accepts(name, version, subpath, bytes, vfs, owner.dir)
         )
           unseen(name, version || 'unknown');
       },
     });
-    return Object.assign(hook, { mainSource });
   }
   const { createTwinSubstitutionHook } = await import(
     '@riftydev/runtime-js/internal/twin-substitution'
   );
   const options = twinOptions(source);
-  return Object.assign((vfs: FsSync) => createTwinSubstitutionHook(vfs, options), { mainSource });
+  return (vfs) => createTwinSubstitutionHook(vfs, options);
 }

@@ -49,7 +49,7 @@ import {
 import { exitNodeProcessNaturally } from '@riftydev/runtime-js/internal';
 import { type TwinSubstitution, createTwinSubstitutionHook } from '@riftydev/runtime-js/loader';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
-import { type FsSync, syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs';
 import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,
@@ -122,10 +122,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // without double-applying remoteFsRoot. execSync's local ENOENT preflight
     // receives project-logical paths, so only its resolver uses the scoped mirror.
     const options = nodeEntryTwins(syncApi.call, entryPath);
-    if (options) {
-      const hook = (vfs: FsSync) => createTwinSubstitutionHook(vfs, options);
-      twins = { twinSubstitution: Object.assign(hook, { mainSource: options.mainSource }) };
-    }
+    if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
     for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
     installInheritedNodeSpawn(getKernelDispatcher());

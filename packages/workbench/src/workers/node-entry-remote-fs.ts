@@ -5,7 +5,7 @@ import {
   type SyncRpcFsSync,
   installRemoteSyncFs,
 } from '@riftydev/runtime-js';
-import type { TwinSubstitution, TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
+import type { TwinSubstitutionOptions } from '@riftydev/runtime-js/loader';
 import { browserTwinHooks } from '@riftydev/shadow-registry/runtime';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { createGuestLayout } from './guest-layout.ts';
@@ -35,7 +35,7 @@ function twinRoot(name: string, version: string) {
 export function nodeEntryTwins(
   call: SyncCall,
   entry?: string,
-): (TwinSubstitutionOptions & Pick<TwinSubstitution, 'mainSource'>) | undefined {
+): TwinSubstitutionOptions | undefined {
   const view = syncStore();
   if (!(view instanceof ProjectTerminalFsSync)) return;
   let rules: TwinSubstitutionOptions['catalogue'] | undefined;

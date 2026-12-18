@@ -1,6 +1,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
+import { importNodeMain } from '../builtins/node-entry-main.ts';
 import { createModuleLoader } from './loader.ts';
 import {
   type TwinRedirectEvent,
@@ -476,4 +477,36 @@ it('does not read a lazy catalogue for unrelated modules, even behind a type mar
     '/lib/main.js',
   );
   expect(reads).toBe(1);
+});
+
+it('replaces only the CommonJS main through the standard hook factory', async () => {
+  const vfs = new MemoryFsSync();
+  writePkg(
+    vfs,
+    '/app',
+    { name: 'app', version: '1.0.0' },
+    {
+      'install.js': 'module.exports = require("./dep.js");',
+      'dep.js': 'module.exports = "original";',
+    },
+  );
+  const seen: string[] = [];
+  const loader = createModuleLoader(vfs, {
+    cwd: '/app',
+    twinSubstitution: twins({
+      catalogue: [],
+      ensureTwin: () => null,
+      mainSource(fs, id, dir) {
+        seen.push(`${id} ${dir}`);
+        expect(fs.existsSync(id)).toBe(true);
+        return 'module.exports = "replaced:" + require("./dep.js");';
+      },
+    }),
+  });
+  let main: { exports: unknown } | undefined;
+  await importNodeMain(loader, '/app/install.js', '/app/install.js', (module) => {
+    main = module;
+  });
+  expect(main?.exports).toBe('replaced:original');
+  expect(seen).toEqual(['/app/install.js /app']);
 });

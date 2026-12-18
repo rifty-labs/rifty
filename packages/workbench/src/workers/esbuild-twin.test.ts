@@ -138,3 +138,24 @@ it('keeps local entries executable even outside the catalogue range', async () =
   });
   expect(loader.require(bin)).toBe('local');
 });
+
+it.each([false, true])('replaces the admitted installer main (twin hints %s)', async (hinted) => {
+  const version = '0.28.2';
+  const fs = fixture(version);
+  const prepare = createTwinPreparation(
+    fs,
+    fs,
+    TWIN_CACHE_PREFIX,
+    async () => undefined,
+    () => undefined,
+  );
+  const ready = hinted
+    ? await prepare(packageRoot, bin, { name: 'esbuild', version })
+    : { catalogue: [], results: [] };
+  expect(ready.catalogue.length > 0).toBe(hinted);
+  const hook = (await invocationTwins(ready))(fs);
+  expect(hook.mainSource?.(`${packageRoot}/install.js`, packageRoot)).toContain(
+    `expected esbuild-wasm@' + version + ' --version`,
+  );
+  expect(hook.mainSource?.(`${packageRoot}/lib/main.js`, packageRoot)).toBeUndefined();
+});

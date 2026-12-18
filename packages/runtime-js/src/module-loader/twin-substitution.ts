@@ -25,6 +25,8 @@ export interface TwinRedirectEvent {
 }
 
 export interface TwinSubstitutionOptions {
+  /** Only a resolved CommonJS main, never imports, preloads or require.resolve. */
+  readonly mainSource?: (fs: FsSync, id: string, dir: string | null) => string | undefined;
   readonly accepts?: (
     name: string,
     version: string,
@@ -57,16 +59,14 @@ export interface TwinSubstitutionHook {
   redirect(realPath: string, owner: PackageScope | null, bytes: Uint8Array): string | undefined;
   owns?(scope: PackageScope): boolean;
   clearCaches?(): void;
+  mainSource?(id: string, dir: string | null): string | undefined;
 }
 
 /**
  * A loader's hook, made over its resolver's view. The caller builds it with
  * {@link createTwinSubstitutionHook}: a loader without twins carries neither the hook nor `semver`.
  */
-export type TwinSubstitution = ((vfs: FsSync) => TwinSubstitutionHook) & {
-  /** Only a resolved CommonJS main, never imports, preloads or require.resolve. */
-  readonly mainSource?: (fs: FsSync, id: string, dir: string | null) => string | undefined;
-};
+export type TwinSubstitution = (vfs: FsSync) => TwinSubstitutionHook;
 
 const utf8 = new TextDecoder();
 
@@ -91,9 +91,11 @@ export function createTwinSubstitutionHook(
     | undefined;
   const roots = new Map<string, { root: string; realRoot: string }>();
 
+  const { mainSource } = options;
   return {
     matches: options.matches ?? (() => true),
     clearCaches: () => roots.clear(),
+    ...(mainSource && { mainSource: (id: string, dir: string | null) => mainSource(vfs, id, dir) }),
     owns({ dir, pkg }) {
       return roots.get(`${pkg.name}@${pkg.version}`)?.realRoot === dir;
     },
