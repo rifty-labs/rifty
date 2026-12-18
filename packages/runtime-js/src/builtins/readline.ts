@@ -13,15 +13,16 @@ import { kIsNodeError } from '@riftydev/io/errors';
 import { publicNodeProcess } from './process-public.ts';
 import createNodeReadline from './readline/generated/node-readline.js';
 import { CODE_POINT_WIDTH_RUNS } from './readline/generated/string-width.js';
-// Node's internals, never the public slots a guest can replace (`util.format = …`): module bindings.
-import { debuglog, format, inspect } from './util.ts';
 import { isNativeError, isPromise } from './util-types.ts';
+import { debuglog, format, inspect } from './util.ts';
 
 type Mod = Record<string, unknown>;
 const gap = (feature: string): never => {
   throw new NotImplementedError(feature);
 };
 const builtin = (id: string): Mod => loadBuiltin(id) ?? gap(id);
+// Node's internals (`util`, `types`, `debuglog`, `isWritable`) are module bindings, never public
+// slots a guest can replace before loading readline (`util.format = …`).
 
 /** ICU's column width of one code point (Node v24.16.0's answer, generated). */
 function codePointWidth(cp: number): number {
