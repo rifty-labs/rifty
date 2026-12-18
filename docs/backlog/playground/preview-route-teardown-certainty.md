@@ -23,9 +23,9 @@ no repro.
   (`preview-port-wiring.ts:24-28`); a throw in the first skips the other two,
   on every caller including close.
 - The SW-facing page listener is removed in `finally` even when GOODBYE throws
-  (`preview-bridge.ts:456-462`), so the retired handler cannot answer SW
-  requests; what remains is the page net-registry entry and an undisposed
-  bridge. `registerPort` silently overwrites a same-port entry
+  (`preview-bridge.ts:492-496`), so the retired handler cannot answer SW
+  requests (the page answers 503 instead, ADR-0271 §Correction); what remains
+  is the page net-registry entry and an undisposed bridge. `registerPort` silently overwrites a same-port entry
   (`net/src/registry.ts:38-45`).
 - Close awaits SW control proof (`playground-preview-registry.ts:491-495`);
   `workbench-browser-owner.test.ts:2214` pins only a throw after GOODBYE

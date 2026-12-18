@@ -146,6 +146,45 @@ for (const { entry, persistence, relative = false, coi = false, wrapper = false 
   });
 }
 
+for (const coi of [false, true]) {
+  test(`a blocking call in a child names its own gap${coi ? ', COI host' : ''}`, async ({
+    page,
+  }) => {
+    await page.goto(coi ? `http://localhost:${coiPort}/unit-harness.html` : '/no-coi-harness.html');
+    const stdout = await page.evaluate(async (root) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+      });
+      try {
+        await sandbox.fs.writeFile(
+          '/children/parent.cjs',
+          "require('node:child_process').fork('./child.cjs');",
+        );
+        await sandbox.fs.writeFile(
+          '/children/child.cjs',
+          `const { execSync, spawnSync } = require('node:child_process');
+for (const call of [() => execSync('node x.cjs'), () => spawnSync('node', ['x.cjs'], { stdio: 'inherit' })])
+  try { call(); } catch (error) { console.log(error.name, error.feature, error.message.includes('kernelWorkers')); }`,
+        );
+        const run = sandbox.project({ root: '/children' }).run('node parent.cjs');
+        return (await run.completion).stdout;
+      } finally {
+        await sandbox.dispose();
+      }
+    }, root);
+    expect(stdout).toBe(
+      'NotImplementedError child_process.execSync false\n' +
+        'NotImplementedError child_process.spawnSync false\n',
+    );
+  });
+}
+
 test('no SW refuses children while ordinary SDK functions remain usable', async ({ page }) => {
   await page.goto('/no-coi-harness.html');
   const observed = await page.evaluate(async (root) => {

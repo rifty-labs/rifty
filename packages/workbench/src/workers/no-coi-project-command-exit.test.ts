@@ -2,6 +2,7 @@ import { installProcessGlobals, riftyProcess } from '@riftydev/runtime-js/builti
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import '@riftydev/runtime-js';
 
 // ADR-0445 in-process host: the no-COI toolchain realm's active process is the
 // shared `riftyProcess` (runtime-js worker entry `installProcessGlobals`). Its

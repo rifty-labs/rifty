@@ -9,13 +9,12 @@ import {
   globalProcessManager,
   observeProcessTerminalOutcome,
 } from '@riftydev/kernel';
-import { NODE_PROCESS_IDENTITY } from '@riftydev/runtime-js';
 import {
   type NodeEntryLaunch,
   type NodeEntryRuntimeBinding,
   buildNodeEntryWorkerEntry,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
-import { endExecSyncInput } from '@riftydev/runtime-js/internal';
+import { NODE_PROCESS_IDENTITY, endExecSyncInput } from '@riftydev/runtime-js/internal';
 import type { InstallRuntimeJsExecSyncOptions } from '@riftydev/runtime-js/ipc/exec-sync-handler';
 import type { CommandContext, ProcessExit } from '@riftydev/shell';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';

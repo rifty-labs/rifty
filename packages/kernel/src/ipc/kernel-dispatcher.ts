@@ -1,6 +1,6 @@
 /**
- * Module-level singleton {@link SyncRpcDispatcher} backing every
- * kernel-spawned Worker.
+ * Module-level singletons behind every kernel-spawned Worker: the realm's RPC handlers, and the
+ * {@link SyncRpcDispatcher} that serves them over SharedArrayBuffer rings.
  *
  * Singleton (not per-child) to avoid N busy-poll `setInterval(1ms)` timers
  * on the main realm — one instance serves many rings (ADR-0011 phase 3).
@@ -11,8 +11,16 @@
  */
 
 import { SyncRpcDispatcher } from './sync-dispatch.ts';
+import { SyncRpcHandlers } from './sync-handlers.ts';
 
+let kernelHandlers: SyncRpcHandlers | null = null;
 let kernelDispatcher: SyncRpcDispatcher | null = null;
+
+/** The realm's handler table alone: all a realm without rings uses, so all its bundle holds. */
+export function getKernelHandlers(): SyncRpcHandlers {
+  kernelHandlers ??= new SyncRpcHandlers();
+  return kernelHandlers;
+}
 
 /**
  * Returns the shared dispatcher, lazily constructing it on first call.
@@ -20,17 +28,16 @@ let kernelDispatcher: SyncRpcDispatcher | null = null;
  * layers install their handlers explicitly.
  */
 export function getKernelDispatcher(): SyncRpcDispatcher {
-  if (kernelDispatcher !== null) return kernelDispatcher;
-  kernelDispatcher = new SyncRpcDispatcher();
+  kernelDispatcher ??= new SyncRpcDispatcher({}, getKernelHandlers());
   return kernelDispatcher;
 }
 
 /**
- * Test-only: drop the singleton so the next call recreates it. Detaches
+ * Test-only: drop the singletons so the next call recreates them. Detaches
  * every still-attached ring so the previous instance's timer dies with it.
  */
 export function clearKernelDispatcher(): void {
-  if (kernelDispatcher === null) return;
-  kernelDispatcher.detachAll();
+  kernelDispatcher?.detachAll();
   kernelDispatcher = null;
+  kernelHandlers = null;
 }

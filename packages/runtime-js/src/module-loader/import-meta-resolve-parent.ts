@@ -4,8 +4,7 @@
  * ignores `parent`; with it `parent` (a string or URL) is the resolution base.
  */
 
-import { NotImplementedError } from '@riftydev/io';
-import { isBuiltinSpecifier } from '../builtins/index.ts';
+import { NotImplementedError, isBuiltinSpecifier } from '@riftydev/io';
 import { invalidArgType } from '../internal/node-received.ts';
 import { nodeStartupOptions } from '../internal/node-startup-options.ts';
 import { URLConstructor, fileURLToPathPosix, isNodeUrl } from '../internal/posix-file-url.ts';

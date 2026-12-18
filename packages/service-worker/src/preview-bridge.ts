@@ -384,12 +384,42 @@ export function installPreviewInterceptor(
   return () => handle.teardown();
 }
 
+/** Requests a bridge of this page took, shared by every copy of this or a later version on it (two bundles, a module reload). */
+function takenPreviewRequests(): WeakSet<MessageEvent> {
+  const key = Symbol.for('rifty.service-worker.taken-preview-requests.v1');
+  const page = globalThis as { [key: symbol]: WeakSet<MessageEvent> | undefined };
+  page[key] ??= new WeakSet();
+  return page[key];
+}
+
+/**
+ * The SW sends by its own view of readiness, so a request can meet a page that does not serve its
+ * port: the goodbye is still queued, the request was already on its way, or the SW waited for a page
+ * that came up with another port. Only the page can settle it: once every listener has seen the
+ * request, whatever their order.
+ */
+function answerUntakenRequest(event: MessageEvent): void {
+  const data = event.data as { type?: string; request?: SerializedRequest };
+  if (data?.type !== SW_PREVIEW_REQUEST || !data.request) return;
+  const { port } = data.request;
+  setTimeout(() => {
+    if (takenPreviewRequests().has(event)) return;
+    event.ports[0]?.postMessage({
+      status: 503,
+      statusText: '',
+      headers: { 'content-type': 'text/plain;charset=UTF-8' },
+      body: new TextEncoder().encode(`No client to serve preview port ${String(port)}`),
+    } satisfies SerializedResponse);
+  });
+}
+
 /**
  * Main-thread side. Listens for `rifty:preview:request` messages from the SW
  * and dispatches each to the given handler. Posts the
  * `rifty:preview:ready` handshake to the active SW on init so the SW knows
  * this client is subscribed; posts `rifty:preview:goodbye` on teardown.
- * Returns a teardown function.
+ * Returns a teardown function. From the first bridge on, the page answers 503 for
+ * every request no bridge took.
  */
 export function setupPreviewBridge(
   handler: PreviewHandler,
@@ -412,6 +442,7 @@ export function setupPreviewBridge(
     if (ownedPorts && !ownedPorts.has(data.request.port)) return;
     const replyPort = event.ports[0];
     if (!replyPort) return;
+    takenPreviewRequests().add(event);
     // ADR-0031 / ADR-0040 — every data frame carries both `frameVersion` and
     // `routingVersion`; receivers validate both at decode time. On mismatch
     // we reply with a structured error carrying both `(expected, got)` pairs
@@ -451,6 +482,8 @@ export function setupPreviewBridge(
     }
   };
   navigator.serviceWorker.addEventListener('message', listener);
+  // Stays after teardown; the same function registers once.
+  navigator.serviceWorker.addEventListener('message', answerUntakenRequest);
   navigator.serviceWorker.addEventListener('controllerchange', announceReady);
   announceReady();
   return (): void => {

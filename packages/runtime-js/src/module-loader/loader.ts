@@ -1,13 +1,12 @@
-import { NotImplementedError, createHttpBuiltins } from '@riftydev/io';
+import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
 import { type FsSync, joinPath } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
-import childProcess, { createChildProcessBuiltin } from '../builtins/child_process.ts';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
-import { loadBuiltin } from '../builtins/index.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
 import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
+import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
@@ -209,8 +208,9 @@ function createModuleLoaderCore(
     if (id === 'node:child_process') {
       // Embedders such as the isolate replace the entire child_process surface.
       const source = loadBuiltinOrThrow(id, builtinOverrides);
-      if (source !== childProcess) return source;
-      childProcessBuiltin ??= createChildProcessBuiltin(
+      const own = groupHooks.childProcess;
+      if (own === undefined || source !== own.module) return source;
+      childProcessBuiltin ??= own.forLoader(
         (cwd, overrides, globals) =>
           createModuleLoaderCore(
             store,

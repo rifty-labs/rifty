@@ -23,7 +23,11 @@
  * stands in for the owner (the only mocked boundary).
  */
 
-import { type SyncBinaryCall, type SyncCall, SyncRpcFsSync } from '@riftydev/runtime-js';
+import {
+  type SyncBinaryCall,
+  type SyncCall,
+  SyncRpcFsSync,
+} from '@riftydev/runtime-js/internal/worker-realm';
 import type { FsSync } from '@riftydev/vfs';
 import { type LinkMount, linkView, mountedLinkRealm } from '@riftydev/vfs/internal';
 

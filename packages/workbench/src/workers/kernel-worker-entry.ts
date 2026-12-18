@@ -1,4 +1,3 @@
-import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
 // ADR-0011 phase 2 + ADR-0039 — entry module for `new Worker(url, { type: 'module' })`
 // invocations dispatched by `globalProcessManager.spawnWorker(...)`.
 //
@@ -30,15 +29,31 @@ import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/work
 // worker gets timers + the drain/unhandledrejection trap + the fetch and host-async
 // keepalive, regardless of Node-vs-WASI),
 // NOT inside the pre-entry hook.
+import { registerBuiltins } from '@riftydev/io';
+import { installWorkerEntry, setKernelPreEntryHook } from '@riftydev/kernel/worker-entry';
+import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
+import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
 import {
   installEventLoopKeepalive,
   installFetchKeepalive,
   installHostAsyncKeepalive,
-} from '@riftydev/runtime-js';
-import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
-import { installNodeRuntime } from '@riftydev/runtime-js/install-process';
+  installNodeRuntime,
+} from '@riftydev/runtime-js/internal/worker-realm';
 import { DEV_SERVER_CHILD_BOOTSTRAP_PROTOCOL } from './dev-server-child-config.ts';
 import { OWNER_BOOTSTRAP, bindOwnerPagePort } from './owner-page-ipc.ts';
+
+// Every child realm starts here. The owner, node and dev-server entries it then loads add net and sqlite.
+registerBuiltins([
+  baseBuiltins,
+  childProcessBuiltins,
+  workerThreadsBuiltins,
+  vmBuiltins,
+  wasiBuiltins,
+]);
 
 setKernelPreEntryHook((spec) => {
   const protocol = spec.entry.kind === 'url' ? spec.entry.bootstrap?.protocol : undefined;

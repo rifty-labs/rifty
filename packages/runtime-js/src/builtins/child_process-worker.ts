@@ -1,20 +1,13 @@
 /** Validated Worker launch and stdio plan shared by child_process adapters. */
 
 import { NotImplementedError, type Readable, type Writable } from '@riftydev/io';
-import { type ProcessHandle, type SpawnWorkerSpec, globalProcessManager } from '@riftydev/kernel';
-import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
-import {
-  buildConfiguredNodeEntryWorkerEntry,
-  nodeChildSpawnOptions,
-  readNodeEntryBootstrapIfPresent,
-} from './node-entry-runtime-config.ts';
+import { readNodeEntryBootstrapIfPresent } from './node-entry-runtime-config.ts';
 import {
   readActiveNodeProcessBootstrap,
   readNodeProcessBootstrapIdentity,
 } from './process-bootstrap-identity.ts';
-import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
 import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
@@ -412,6 +405,7 @@ export function forkExecArgv(value: unknown): readonly string[] {
   ).execArgv;
 }
 
+/** A `node` child in its own Worker, whichever tier starts it. */
 export interface SpawnWorkerChildOptions {
   readonly stdoutIsFile?: boolean;
   readonly cwd?: string;
@@ -426,72 +420,4 @@ export interface SpawnWorkerChildOptions {
     readonly print: boolean;
     readonly execArgv: readonly string[];
   };
-}
-
-const FILE_STDOUT_TERMINAL = {
-  stdinIsTTY: false,
-  stdoutIsTTY: false,
-  stdoutIsFile: true,
-  stderrIsTTY: false,
-  cols: 80,
-  rows: 24,
-} as const;
-
-/** Translate a validated `node <script>` / `node -e` launch to one real remote-FS Worker. */
-export function spawnWorkerChild(
-  command: string,
-  args: readonly string[],
-  options: SpawnWorkerChildOptions,
-): ProcessHandle {
-  const parent = activeChildProcessContext();
-  if (options.eval !== undefined) {
-    const cwd = buildChildExecutionPlan(parent.cwd, options.cwd).cwd;
-    const entry = buildConfiguredNodeEntryWorkerEntry({
-      kind: 'eval',
-      ...options.eval,
-      remoteFs: true,
-      ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
-    });
-    return globalProcessManager.spawnWorker(
-      command,
-      {
-        stdinMode: 'pull',
-        entry,
-        argv: [NODE_PROCESS_IDENTITY.execPath, ...args],
-        env: snapshotChildEnvironment(options.env, parent.env),
-        cwd,
-        serve: true,
-      },
-      parent.pid,
-      nodeChildSpawnOptions(cwd, parent.federated),
-    );
-  }
-  const plan = buildChildExecutionPlan(parent.cwd, options.cwd, args[0]);
-  if (plan.entryPath === undefined) throw new Error('child_process.spawn: missing Node entry path');
-  const entryPath = plan.entryPath;
-  const entry = buildConfiguredNodeEntryWorkerEntry({
-    kind: 'program',
-    bin: false,
-    remoteFs: true,
-    ipc: options.ipc,
-    nodeServe: true,
-    ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
-    ...(options.execArgv === undefined || options.execArgv.length === 0
-      ? {}
-      : { execArgv: options.execArgv }),
-  });
-  const spec: SpawnWorkerSpec = {
-    stdinMode: 'pull',
-    entry,
-    argv: ['rifty', entryPath, ...args.slice(1)],
-    env: snapshotChildEnvironment(options.env, parent.env),
-    cwd: plan.cwd,
-    serve: true,
-  };
-  return globalProcessManager.spawnWorker(
-    command,
-    spec,
-    parent.pid,
-    nodeChildSpawnOptions(plan.cwd, parent.federated),
-  );
 }

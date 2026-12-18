@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { appendFile, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,21 +39,33 @@ export async function createPublicScaleFixture(directory: string) {
   });
   const assets = join(directory, 'assets');
   await cp(resolve('packages/workbench/dist/assets'), assets, { recursive: true });
-  const chunk = (
-    await Promise.all(
-      (
-        await readdir(assets)
-      )
-        .filter((name) => name.startsWith('chunk-') && name.endsWith('.js'))
-        .map(async (name) => ({ name, source: await readFile(join(assets, name), 'utf8') })),
-    )
-  ).find(({ source }) => /export\s*\{[^}]*\bOpfsFsSync\b/s.test(source));
-  if (!chunk) throw new Error('Published owner VFS binding missing');
+  // The owner's VFS class: the chunk of owner-worker.js's static graph that defines it (the no-COI
+  // worker's graph holds a copy of its own). esbuild exports it only if another chunk imports it, so
+  // the copy here exports the same binding under one more name; no other byte changes.
+  const ownerGraph = new Map<string, string>();
+  const visit = async (name: string): Promise<void> => {
+    if (ownerGraph.has(name)) return;
+    const source = await readFile(join(assets, name), 'utf8');
+    ownerGraph.set(name, source);
+    // esbuild's static chunk import, as `esbuild-legacy-retirement.mjs` reads it.
+    for (const [, next] of source.matchAll(
+      /^import (?:\{[^}]*\} from )?"\.\/(chunk-[A-Z0-9]{8}\.js)";$/gm,
+    ))
+      await visit(next!);
+  };
+  await visit('owner-worker.js');
+  const defining = [...ownerGraph].filter(([, source]) => /\bOpfsFsSync = class\b/.test(source));
+  if (defining.length !== 1)
+    throw new Error(`Published owner VFS binding: ${defining.length} chunks of the owner graph`);
+  const [[chunk, source]] = defining as [[string, string]];
+  if (!/export\s*\{[^}]*\binit_src\b/s.test(source))
+    throw new Error(`Published owner VFS binding: ${chunk} does not export init_src`);
+  await appendFile(join(assets, chunk), '\nexport { OpfsFsSync as measuredOpfsFsSync };\n');
   // Observe the SAME class imported by the shipped owner; every method calls its original.
   await writeFile(
     join(assets, 'owner-measured.js'),
     `
-import {OpfsFsSync, init_src} from './${chunk.name}';
+import {measuredOpfsFsSync as OpfsFsSync, init_src} from './${chunk}';
 init_src();
 const nativeFlush=OpfsFsSync.prototype.flush, nativeWrite=OpfsFsSync.prototype.writeFileSync;
 let flushes=[], writes=new Set();

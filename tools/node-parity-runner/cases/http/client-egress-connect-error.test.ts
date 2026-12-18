@@ -4,12 +4,12 @@
  * retry logic (axios, got, make-fetch-happen) reads `err.code`. The host fetch
  * reports it as its failure's `cause` (undici); Chromium names none (compat `http.md`).
  */
-import { createServer } from 'node:net';
 import { networkInterfaces } from 'node:os';
 import { beforeAll, expect, it } from 'vitest';
 import { runInNode } from '../../src/run-in-node.ts';
 import { runInRifty } from '../../src/run-in-rifty.ts';
 import type { ParityCase } from '../../src/types.ts';
+import { deadPort } from './dead-port.ts';
 
 let base: string;
 beforeAll(async () => {
@@ -17,13 +17,7 @@ beforeAll(async () => {
     .flat()
     .find((info) => info?.family === 'IPv4' && !info.internal)?.address;
   if (address === undefined) throw new Error('no non-loopback IPv4 interface');
-  // A port just freed: nothing listens on it.
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '0.0.0.0', resolve));
-  const listening = probe.address();
-  if (listening === null || typeof listening === 'string') throw new Error('server has no port');
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
-  base = `http://${address}:${listening.port}/`;
+  base = `http://${address}:${await deadPort(address)}/`;
 });
 
 it('a refused outside connection is ECONNREFUSED', async () => {

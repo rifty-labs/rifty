@@ -16,7 +16,7 @@ import {
   type VfsMutationIntent,
   guardVfsMutations,
 } from '@riftydev/vfs';
-import { linkStore } from '@riftydev/vfs/internal';
+import { linkStore, retainOwner } from '@riftydev/vfs/internal';
 import {
   FS_METHODS,
   type FsStatShape,
@@ -72,7 +72,7 @@ function applyMutation(
  * TSDoc mirrors `FsSync` — see `@riftydev/vfs` for contracts.
  */
 export function installRuntimeJsFsHandlers(
-  dispatcher: SyncRpcDispatcher,
+  dispatcher: Pick<SyncRpcDispatcher, 'register'>,
   realmVfs: VfsAccessor,
   mutationGuard?: VfsMutationGuard,
 ): void {
@@ -225,6 +225,10 @@ export function installRuntimeJsFsHandlers(
     return applyMutation(mutationGuard, { kind: 'symlink', path }, () => {
       getVfs().symlinkSync(target, path);
     });
+  });
+  dispatcher.register(FS_METHODS.retainOwner, (p): null | Promise<null> => {
+    const path = str(obj(p), 'path');
+    return applyMutation(mutationGuard, { kind: 'chmod', path }, () => retainOwner(getVfs(), path));
   });
   dispatcher.register(FS_METHODS.chmod, (p): null | Promise<null> => {
     const r = obj(p);
