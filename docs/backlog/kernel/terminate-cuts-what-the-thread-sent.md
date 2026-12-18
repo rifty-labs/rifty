@@ -17,12 +17,17 @@ pin). Compat process.md «What a thread sent before `Worker#terminate()`» ⚠�
 | row | Node 24.16.0 | rifty (COI kernel child) |
 |---|---|---|
 | `message`: thread posts `a`, `b`; owner terminates on `a` | `message a / after call / message b / exit 1 / settled 1` | `message b` absent |
-| `error`: thread throws, owner blocks 300 ms, then terminates | `message up / after call / error boom / exit 1 / settled 1` | no `'error'` |
+| `error`: thread throws, owner blocks 300 ms, then terminates | `message up / after call / error boom / exit 1 / settled 1` | as Node since PR #888 (pin `node`) |
 | `exit-code`: thread `process.exit(5)`, owner blocks 300 ms, then terminates | `exit 5 / settled 5` | `exit 1 / settled 1` |
 
 Counts: each cell one outcome — Node 20/20 unloaded and 40/40 beside 20 busy
 loops (20 cores); rifty PR #759 head 20/20 unloaded and 40/40 under the same
 load, main 10/10 (`message`, `error`).
+`error` before/after PR #888 (2026-12-18, COI, 10 runs each, load 15–54): main
+`99ea1ba5d` no `'error'` 10/10; #888 head `5d1c056ca` Node's line 10/10; that
+head with main's `runtime-js/src/builtins/node-entry.ts` no `'error'` 10/10. #888
+drops the entry re-resolve after a throw (`entryOrigin`) before the fatal
+dispatch; mechanism of the delay not traced. The row no longer exercises the cut.
 
 Node: `node --expose-internals -p "require('internal/worker').Worker.toString()"`
 (v24.16.0) — `[kOnExit]` runs `drainMessagePort(this[kPublicPort])` and

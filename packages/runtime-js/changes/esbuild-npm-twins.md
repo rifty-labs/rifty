@@ -1,1 +1,2 @@
 - Allow a twin provider to recognize the CommonJS main separately from imports and to preserve edited launchers.
+- A COI worker thread's fatal error posted before `Worker#terminate()` reaches the owner as in Node: the entry is no longer resolved again after its throw.

@@ -4,7 +4,7 @@ import type { NodeFileProgram } from './node-file-programs.ts';
 // its 'exit' (a message, its fatal error, its own exit code all reach the owner). rifty's SIGKILL
 // cuts what is still in flight (compat process.md «What a thread sent before `Worker#terminate()`», ⚠️;
 // backlog kernel/terminate-cuts-what-the-thread-sent). Pinned both ways: the oracle must still
-// print Node's line, rifty its pin — a kernel drain reds them.
+// print Node's line, rifty its pin — a kernel drain reds them. 'error' equals Node since PR #888.
 const THREAD = `const { parentPort, workerData } = require('node:worker_threads');
 const shape = workerData.shape;
 const flag = new Int32Array(workerData.flag);

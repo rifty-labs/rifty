@@ -1605,11 +1605,7 @@
       "stderr": "",
       "exitCode": 0
     },
-    "worker-threads-terminate-cuts-error": {
-      "stdout": "message up\nafter call\nexit 1\nsettled 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "worker-threads-terminate-cuts-error": "node",
     "worker-threads-terminate-cuts-exit-code": {
       "stdout": "message up\nafter call\nexit 1\nsettled 1\n",
       "stderr": "",
