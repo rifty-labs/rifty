@@ -101,8 +101,9 @@ test('vmEngine quickjs: the program and its child run on the real realm, as Node
   expect(oracle.stdout).toBe(isolated);
   const requests = engineRequests(page);
   await openSandbox(page, 'quickjs');
-  expect(requests.length).toBeGreaterThan(0);
   expect(await run(page, 'node vm.cjs')).toMatchObject({ exitCode: 0, stdout: isolated });
+  // With what runs a program, after ready (ADR-0620); the first program waited for it.
+  expect(requests.length).toBeGreaterThan(0);
   const child = await run(page, 'node parent.cjs');
   expect(child, child.stderr).toMatchObject({
     exitCode: 0,
@@ -128,6 +129,8 @@ test('engine code that fails to load in a child ends the child, not its parent',
 }) => {
   test.skip(browserName === 'firefox', unrouted);
   await openSandbox(page, 'quickjs');
+  // The owner's engine lands with its first program, after ready (ADR-0620).
+  expect(await run(page, 'node plain.cjs')).toMatchObject({ exitCode: 0, stdout: 'plain\n' });
   await page.context().route(engineCode, (route) => route.abort());
   const failed = await run(page, 'node parent.cjs');
   expect(failed, failed.stderr).toMatchObject({

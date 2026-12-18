@@ -1,0 +1,1 @@
+- New internal subpath `@riftydev/runtime-js/internal/runtime-worker-boot`: a runtime Worker's boot with what runs a program given by its entry, loaded at start or later. `internal/runtime-worker` keeps the generic worker as it was. `ToolchainRuntimeController.fetchProgram()` asks a no-COI owner to fetch it after ready (ADR-0620).

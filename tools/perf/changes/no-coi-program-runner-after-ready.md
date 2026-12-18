@@ -1,0 +1,1 @@
+- `bench:no-coi-build`: `beforeReady` counts the requests that arrived before `createSandbox()` resolved, by the clock; what the toolchain Worker fetches right after ready no longer races into it.

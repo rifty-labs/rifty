@@ -220,6 +220,10 @@ function proveQuickjsUnselected(report) {
   }
 }
 
+/**
+ * ADR-0620: ready does not wait for the selected engine; what runs a program loads after ready,
+ * the WASM with it, and the first program waits for it (ADR-0142: never a sync `vm` call without).
+ */
 async function proveReadinessJoin(browser, base, { entry, quickjs }) {
   const context = await browser.newContext();
   let release;
@@ -228,35 +232,55 @@ async function proveReadinessJoin(browser, base, { entry, quickjs }) {
   });
   try {
     const page = await context.newPage();
+    const wasm = [];
+    page.on('request', (request) => {
+      if (request.url() === `${base}/quickjs.wasm`) wasm.push(request.url());
+    });
     await page.route(`${base}/quickjs.wasm`, async (route) => {
       await released;
       await route.continue();
     });
     await page.goto(base);
-    const requested = page.waitForRequest(`${base}/quickjs.wasm`);
-    const code = Promise.all(quickjs.map((path) => page.waitForRequest(`${base}${path}`)));
-    code.catch(() => {}); // Awaited below; an earlier failure is the one to report.
     await page.evaluate((entry) => {
       const worker = new Worker(entry, { type: 'module', name: 'rifty-vm-engine=quickjs' });
-      globalThis.vmBarrier = { worker, ready: false, pong: false };
+      globalThis.vmBarrier = { worker, ready: false, pong: false, result: null };
       worker.onmessage = ({ data }) => {
         if (data.type === 'ready') globalThis.vmBarrier.ready = true;
         if (data.type === 'pong') globalThis.vmBarrier.pong = true;
+        if (data.type === 'result') globalThis.vmBarrier.result = data.result;
       };
     }, entry);
+    await page.waitForFunction(() => globalThis.vmBarrier.ready);
+    assert.deepEqual(wasm, [], 'ready waited for the selected WASM');
+    const requested = page.waitForRequest(`${base}/quickjs.wasm`);
+    const code = Promise.all(quickjs.map((path) => page.waitForRequest(`${base}${path}`)));
+    code.catch(() => {}); // Awaited below; an earlier failure is the one to report.
+    await page.evaluate(() => {
+      const { worker } = globalThis.vmBarrier;
+      worker.postMessage({ type: 'toolchain-program' });
+      worker.postMessage({
+        type: 'eval',
+        request: { id: 1, code: "require('node:vm').runInNewContext('6 * 7')" },
+      });
+    });
     await requested;
     await page.evaluate(() => globalThis.vmBarrier.worker.postMessage({ type: 'ping' }));
     // Actual same-peer FIFO pong is a causal barrier, not an elapsed-time guess.
     await page.waitForFunction(() => globalThis.vmBarrier.pong);
     assert.equal(
-      await page.evaluate(() => globalThis.vmBarrier.ready),
-      false,
-      'ready escaped while selected WASM was held',
+      await page.evaluate(() => globalThis.vmBarrier.result),
+      null,
+      'a program ran while the selected WASM was held',
     );
     // All engine code is requested while the WASM is held: none waits for it.
     await code;
     release();
-    await page.waitForFunction(() => globalThis.vmBarrier.ready);
+    await page.waitForFunction(() => globalThis.vmBarrier.result !== null);
+    assert.deepEqual(await page.evaluate(() => globalThis.vmBarrier.result), {
+      id: 1,
+      ok: true,
+      value: undefined,
+    });
     await page.evaluate(() => globalThis.vmBarrier.worker.terminate());
   } finally {
     release();

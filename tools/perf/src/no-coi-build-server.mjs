@@ -60,14 +60,15 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
     response.end();
   }
 
-  async function answer(request) {
+  /** `at`: when the request arrived, on the clock the page's `readyAt` reads. */
+  async function answer(request, at) {
     const path = decodeURIComponent(new URL(request.url, 'http://bench.invalid').pathname);
     if (path === '/') return { type: 'text/html', body: Buffer.from(PAGE), cache: 'no-store' };
     const file = files.get(path);
     if (file !== undefined) {
       // The browser asks for the service worker script again to see if it changed: a 304.
       if (request.headers['if-none-match'] === file.etag) return { status: 304 };
-      log.push({ kind: 'rifty', path });
+      log.push({ kind: 'rifty', path, at });
       return {
         type: 'text/javascript',
         encoding: 'gzip',
@@ -79,22 +80,23 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
     if (path === SNAPSHOT_PATH && snapshot !== undefined) {
       if (!/\bbr\b/u.test(request.headers['accept-encoding'] ?? ''))
         throw new Error(`${SNAPSHOT_PATH}: the browser does not accept br`);
-      log.push({ kind: 'snapshot', path, bytes: snapshot.length });
+      log.push({ kind: 'snapshot', path, bytes: snapshot.length, at });
       return { type: 'application/x-tar', encoding: 'br', body: snapshot, cache: 'no-store' };
     }
     if (path.startsWith('/npm-registry/')) {
       const name = path.slice('/npm-registry/'.length);
       const found = await registry(name, request.headers.accept ?? '*/*');
-      log.push({ kind: 'npm', path: name, bytes: found.body.length });
+      log.push({ kind: 'npm', path: name, bytes: found.body.length, at });
       return found;
     }
     throw new Error(`${request.method} ${path} is nothing the bench serves`);
   }
 
   const server = createServer(async (request, response) => {
+    const at = performance.timeOrigin + performance.now();
     try {
       if (profile !== null) await sleep(profile.latencyMs);
-      const { status = 200, type, encoding, etag, body, cache } = await answer(request);
+      const { status = 200, type, encoding, etag, body, cache } = await answer(request, at);
       if (status === 304) return void response.writeHead(304).end();
       response.writeHead(200, {
         'content-type': type,

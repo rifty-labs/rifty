@@ -33,6 +33,7 @@ export default defineConfig({
     'internal/builtins/wasi': 'src/builtins/groups/wasi.ts',
     'internal/builtins/worker-threads': 'src/builtins/groups/worker-threads.ts',
     'internal/runtime-worker': 'src/runtime-worker.ts',
+    'internal/runtime-worker-boot': 'src/runtime-worker-boot.ts',
     'internal/worker-realm': 'src/worker-realm.ts',
     'internal/twin-substitution': 'src/module-loader/twin-substitution.ts',
   },

@@ -52,7 +52,8 @@ know whether two files were taken alternately.
 - **Bytes**: files the server sent, from its log, in one traced run per scenario. `gzip` is what is
   sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
   `child loads` is everything the child evaluates, most of it from the HTTP cache. `beforeReady`
-  ends when `createSandbox()` resolves, `untilBuilt` when `vite build` exits. The embedder's data
+  holds the requests that arrived before `createSandbox()` resolved, by the clock (what the worker
+  fetches right after ready is not in it), `untilBuilt` all until `vite build` exits. The embedder's data
   is counted apart: npm tarballs, and the snapshot (`dependency snapshot · KB`, the Brotli bytes
   sent); package metadata not at all. `beforeReady` is the same code on both routes: the route
   starts after ready. A file the bundler emits and nobody fetches is not

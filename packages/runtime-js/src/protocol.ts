@@ -278,7 +278,9 @@ export type WorkerMessage =
 export type ToolchainHostMessage =
   | HostMessage
   | { readonly type: 'toolchain'; readonly request: ToolchainRequest }
-  | { readonly type: 'toolchain-command-stop'; readonly id: number };
+  | { readonly type: 'toolchain-command-stop'; readonly id: number }
+  /** After ready: fetch what runs a program (ADR-0620). */
+  | { readonly type: 'toolchain-program' };
 
 export type ToolchainWorkerMessage =
   | WorkerMessage

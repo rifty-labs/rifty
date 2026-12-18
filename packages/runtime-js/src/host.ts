@@ -120,6 +120,8 @@ export interface RuntimeCommandCall {
 
 export interface ToolchainRuntimeController extends RuntimeController {
   connectChildProcesses(endpoint: string, port: MessagePort): void;
+  /** After ready: fetch what runs a program now, so the first one finds it (ADR-0620). */
+  fetchProgram(): void;
   projectFs(options: ToolchainProjectOptions): RuntimeFs;
   command(input: ToolchainCommandInput, observer: RuntimeCommandObserver): RuntimeCommandCall;
   readonly toolchain: RuntimeToolchain;
@@ -645,6 +647,9 @@ function createRuntimeController(
       worker.postMessage({ type: 'no-coi-child-fs-connect', endpoint, workerUrl: childWorkerUrl }, [
         port,
       ]);
+    },
+    fetchProgram() {
+      worker?.postMessage({ type: 'toolchain-program' } satisfies ToolchainHostMessage);
     },
     async reset() {
       throw new NotImplementedError(

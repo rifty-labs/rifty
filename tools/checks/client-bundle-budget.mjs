@@ -20,13 +20,16 @@
  * Previous rebaseline 2026-09-13 @db50e46b2 (PR #299 follow-up); lazy default-vfs entry kept.
  * Bumps require remeasurement + cause here in the same PR. Absolute caps:
  * cumulative small growth can cross one; this is not a shrink-only ratchet.
+ * 2026-12-18, toolchain only (ADR-0620): what runs a program loads after ready; the cap covers
+ * the start graph. Cleaned 1219763/379215 → 478504/150018 B (main 0f1419411 + PR); ×1.5 cap.
+ * After ready, reported beside it, not capped: 1113492/368540 B.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {
   main: { min: 76_000, gzip: 26_000 },
   sw: { min: 27_000, gzip: 10_000 },
   generic: { min: 1_628_000, gzip: 501_000 },
-  toolchain: { min: 1_830_000, gzip: 569_000 },
+  toolchain: { min: 718_000, gzip: 226_000 },
 };
 
 /** The report must already include all readiness-joined JS requests. */

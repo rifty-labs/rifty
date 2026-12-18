@@ -188,6 +188,15 @@ Worker. Service-worker registration, guest execution and snapshot/install work
 have separate lifetimes. Startup configuration is captured before effects;
 restart retains it.
 
+Ready means the Worker can open, write files, install and apply a snapshot. What runs
+a Node program (module loader, Node's globals and builtins, the child's module) it
+fetches right after ready, in the background; the first `runBin`, `startBin`,
+`project.run` or `runtime.eval` waits for it, and so does an `install`, `open` or
+`applySnapshot` that starts before it lands. If that fetch fails (offline, a 503),
+each program call rejects with `SandboxProgramLoadError` naming the browser's reason
+(`project.run` settles as `failed` with it); `fs`, `install`, `open` and
+`applySnapshot` keep working, and the error names the recovery: `sandbox.restart()`.
+
 The Worker fetches the installer and the project command's code when first used. A
 file that fails to load stops the call before it writes, with the browser's reason:
 
@@ -279,7 +288,8 @@ const sandbox = await opening; // Still waits for actual readiness.
 ```
 
 `SandboxOpening<T>` is a Promise with an early runtime.on view. No replay; attach
-before await. Boot phases: worker-spawned → storage-admitted → toolchain-ready.
+before await. Boot phases: worker-spawned → storage-admitted → toolchain-ready (what runs a
+program loads after it: Headerless toolchain).
 Native contention adds waiting-for-storage-writer with its cause before admission.
 Generic mode has no toolchain handshake phase.
 

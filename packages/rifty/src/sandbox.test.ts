@@ -625,6 +625,8 @@ describe('createSandbox', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(second.sent).toEqual([
+      // Right after ready, before the restore: fetch what runs a program (ADR-0620).
+      { type: 'toolchain-program' },
       {
         type: 'toolchain',
         request: {

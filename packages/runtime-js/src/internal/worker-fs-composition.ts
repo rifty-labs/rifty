@@ -16,7 +16,7 @@ export function setRuntimeWorkerModuleInvalidation(callback: () => void): void {
   invalidateModules = callback;
 }
 
+/** No loader yet (the no-COI owner before its first program): no module cache to drop. */
 export function invalidateRuntimeWorkerModules(): void {
-  if (invalidateModules === undefined) throw new Error('runtime Worker module loader is not ready');
-  invalidateModules();
+  invalidateModules?.();
 }

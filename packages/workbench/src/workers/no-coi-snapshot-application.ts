@@ -1,8 +1,9 @@
-import {
-  type SnapshotProgress,
-  type ToolchainApplySnapshotRequest,
-  checkedRuntimeFsFlush,
+import type {
+  SnapshotProgress,
+  ToolchainApplySnapshotRequest,
 } from '@riftydev/runtime-js/internal';
+// Not `./internal`: applied before ready, its barrel would fetch what runs a program (ADR-0620).
+import { checkedRuntimeFsFlush } from '@riftydev/runtime-js/internal/runtime-worker-boot';
 import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
 import { prepareDepSnapshotApplication } from '../glue/dep-snapshot-application.ts';
 import { fetchVerifiedDepSnapshot } from '../glue/dep-snapshot.ts';

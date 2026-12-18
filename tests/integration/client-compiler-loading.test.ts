@@ -100,10 +100,11 @@ process.exit(0);
 
   it.each([
     ['packages/runtime-js/src/worker-entry.ts'],
-    // The entry asks for both graphs with import() on every boot.
+    // Every boot asks for the owner; right after ready, for what runs a program and the child.
     [
       'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
       'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+      'packages/workbench/src/workers/no-coi-owner-program.ts',
       'packages/workbench/src/workers/no-coi-child-entry.ts',
     ],
   ])('keeps TypeScript outside the complete boot graph of %s', async (entry, ...imported) => {
