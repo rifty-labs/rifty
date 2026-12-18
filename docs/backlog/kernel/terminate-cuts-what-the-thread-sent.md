@@ -29,10 +29,12 @@ head with main's `runtime-js/src/builtins/node-entry.ts` no `'error'` 10/10. By
 reading (PR #888 round-3 reviews): main's `entryOrigin` resolved the thrown entry
 again, a sync file read served by the owner realm, which spins 300 ms and then
 kills the thread inside `terminate()`; `ipc:error` was never posted. #888 dropped
-that re-resolve: the thread posts `ipc:error` during the spin, the owner reads it
-after `terminate()` but before the deferred `_closeControl()` (`ipc:error`,
-unlike `ipc:message`, ignores the disconnect). PR #888 head `aa729a8e3`: 20/20,
-load 6–10. The row no longer exercises the cut.
+that re-resolve: the thread posts `ipc:error` during the spin and it reached the
+owner 20/20 (head `aa729a8e3`, load 6–10). The row no longer exercises the cut.
+Why that frame survives the kill while `b` in `-message` does not is not
+established: before `_closeControl()` the kernel handles `ipc:message` and
+`ipc:error` alike (`process-manager.ts` `_startIpc`); one reading is that a
+thread that finished sealed its control and the cut waits for that seal.
 
 Node: `node --expose-internals -p "require('internal/worker').Worker.toString()"`
 (v24.16.0) — `[kOnExit]` runs `drainMessagePort(this[kPublicPort])` and
