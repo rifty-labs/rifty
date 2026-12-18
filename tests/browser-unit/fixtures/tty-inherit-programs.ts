@@ -38,16 +38,16 @@ if (mode === 'resize') {
 
 /**
  * `node parent.cjs <via> <mode>`: child.cjs on the inherited terminal (`sh`: through
- * sh -c; `pipe-in`: fd 0 piped; `ipc`: SIGKILL on its message; `raw-parent`: this
+ * sh -c; `pipe-in`: fd 0 piped; `ipc`: forked, SIGKILL on its message; `raw-parent`: this
  * process raw first). After an `exit`/`kill` child it reads one chunk itself.
  */
-const PARENT = `const { spawn } = require('node:child_process');
+const PARENT = `const { fork, spawn } = require('node:child_process');
 const [via, mode] = process.argv.slice(2);
 if (via === 'raw-parent') process.stdin.setRawMode(true);
-const stdio = via === 'pipe-in' ? ['pipe', 'inherit', 'inherit']
-  : via === 'ipc' ? ['inherit', 'inherit', 'inherit', 'ipc'] : 'inherit';
+const stdio = via === 'pipe-in' ? ['pipe', 'inherit', 'inherit'] : 'inherit';
 const child = via === 'sh'
   ? spawn('sh', ['-c', 'node child.cjs ' + mode], { stdio })
+  : via === 'ipc' ? fork('child.cjs', [mode])
   : spawn('node', ['child.cjs', mode], { stdio });
 if (via === 'pipe-in') child.stdin.end();
 if (via === 'ipc') child.on('message', () => child.kill('SIGKILL'));
