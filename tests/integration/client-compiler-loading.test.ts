@@ -100,7 +100,7 @@ process.exit(0);
 
   it.each([
     ['packages/runtime-js/src/worker-entry.ts'],
-    // Every boot asks for the owner; right after ready, for what runs a program and the child.
+    // Every boot asks for the owner; the owner, beside opening, for what runs a program and the child.
     [
       'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
       'packages/workbench/src/workers/no-coi-toolchain-owner.ts',

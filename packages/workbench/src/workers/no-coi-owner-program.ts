@@ -1,8 +1,8 @@
 /// <reference lib="webworker" />
 /**
  * What runs a Node program in the no-COI owner: the builtins, Node's globals, the module loader,
- * the shell, `runBin` and the resident bin. The owner fetches it after ready (ADR-0620).
- * Module code does nothing: `install` does it, when it lands.
+ * the shell, `runBin` and the resident bin. The owner fetches it from its start, beside opening;
+ * ready never waits for it (ADR-0620). Module code does nothing: `install` does, after opening.
  */
 import { registerBuiltins } from '@riftydev/io';
 import { dispatchToPort, installHttpRegistry, serveCrossRealmPreview } from '@riftydev/net';

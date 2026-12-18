@@ -211,7 +211,7 @@ export class DrainDirHandleCache {
 
 /**
  * A timer cleared by the `clearTimeout` that was current when it was armed: a runtime may install
- * Node's timers between the two (the no-COI owner, after ready), whose `clearTimeout` ignores it.
+ * Node's timers between the two (the no-COI owner, after opening), whose `clearTimeout` ignores it.
  */
 function armTimer(run: () => void, ms: number): { clear(): void } {
   const clear = globalThis.clearTimeout;

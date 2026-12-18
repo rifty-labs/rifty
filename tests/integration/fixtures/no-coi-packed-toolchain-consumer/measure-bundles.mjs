@@ -141,15 +141,15 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       return { min, gzip };
     };
     const servedPath = (path) => `/${relative(root, resolve(root, path)).replaceAll('\\', '/')}`;
-    // What the owner fetches right after ready: the program's runner and the child's module.
-    let afterReady = null;
+    // What the owner fetches beside opening, ready never awaits: the runner and the child's module.
+    let runner = null;
     if (name === 'toolchain') {
       const program = outputsOf(
         /\/@riftydev\/workbench\/dist\/no-coi-(?:owner-program|child-entry)-/u,
       );
       if (program.length !== 2) throw new Error('Missing toolchain program or child output');
       const paths = [...closure(program)].filter((path) => !eager.has(path));
-      afterReady = { ...sum(paths), eager: paths.map((path) => servedPath(path)) };
+      runner = { ...sum(paths), eager: paths.map((path) => servedPath(path)) };
     }
     let min = 0;
     let gzip = 0;
@@ -265,7 +265,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       min,
       gzip,
       inputs,
-      afterReady,
+      runner,
       entry: servedPath(entry),
       eager: [...eager].map(servedPath),
       compiler,

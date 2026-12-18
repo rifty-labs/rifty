@@ -471,7 +471,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0599 | Owner reactions run only for revisions whose reach they read |
 | 0611 | Publish one contiguous guest file change over the existing project revision chain |
 | 0612 | Mount original npm for opted-in no-COI project commands |
-| 0620 | The no-COI owner fetches what runs a program after ready |
+| 0620 | No-COI ready does not wait for what runs a program |
 
 ## Superseded (removed)
 

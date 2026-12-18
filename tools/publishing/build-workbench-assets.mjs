@@ -94,7 +94,7 @@ export async function buildWorkbenchWorkerGraph({
   });
   // ADR-0381: unconditional runtime boot must not pull in the eval compiler.
   // The no-COI entry boots through an import() of the owner's or the child's graph; the owner
-  // asks for what runs a program right after ready.
+  // asks for what runs a program from its start, beside opening.
   const bootEntries = rawEntries['no-coi-toolchain-worker']
     ? [
         'no-coi-toolchain-worker',

@@ -19,7 +19,7 @@ async function start(): Promise<void> {
     enumerable: false,
     writable: false,
   });
-  // What runs a program, the child's module with it, comes after ready (the owner asks).
+  // The owner fetches what runs a program itself, beside opening (ADR-0620).
   await import('./no-coi-toolchain-owner.ts');
 }
 

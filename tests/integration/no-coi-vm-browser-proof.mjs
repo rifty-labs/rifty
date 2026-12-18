@@ -221,8 +221,8 @@ function proveQuickjsUnselected(report) {
 }
 
 /**
- * ADR-0620: ready does not wait for the selected engine; what runs a program loads after ready,
- * the WASM with it, and the first program waits for it (ADR-0142: never a sync `vm` call without).
+ * ADR-0620: ready does not wait for the selected engine; it loads when what runs a program
+ * installs, after opening, and the first program waits for it (ADR-0142: never a sync `vm` call without).
  */
 async function proveReadinessJoin(browser, base, { entry, quickjs }) {
   const context = await browser.newContext();
@@ -257,7 +257,7 @@ async function proveReadinessJoin(browser, base, { entry, quickjs }) {
     code.catch(() => {}); // Awaited below; an earlier failure is the one to report.
     await page.evaluate(() => {
       const { worker } = globalThis.vmBarrier;
-      worker.postMessage({ type: 'toolchain-program' });
+      worker.postMessage({ type: 'toolchain-program', withinMs: 600_000 });
       worker.postMessage({
         type: 'eval',
         request: { id: 1, code: "require('node:vm').runInNewContext('6 * 7')" },

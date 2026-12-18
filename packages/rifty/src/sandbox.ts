@@ -461,7 +461,7 @@ async function bootToolchainSandbox(
     if (sw.active) await connectChildren();
     if (!current.isReady()) throw new Error('toolchain Worker stopped while the sandbox opened');
     vfs = current.toolchainVfs;
-    current.fetchProgram();
+    current.installProgram();
   } catch (error) {
     current.dispose();
     throw error;
@@ -663,7 +663,7 @@ async function bootToolchainSandbox(
         await current.toolchainReady;
         if (sw.active) await connectChildren();
         vfs = current.toolchainVfs;
-        current.fetchProgram();
+        current.installProgram();
       } finally {
         detachStartup();
       }

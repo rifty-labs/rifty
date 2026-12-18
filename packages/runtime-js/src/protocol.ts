@@ -279,8 +279,8 @@ export type ToolchainHostMessage =
   | HostMessage
   | { readonly type: 'toolchain'; readonly request: ToolchainRequest }
   | { readonly type: 'toolchain-command-stop'; readonly id: number }
-  /** After ready: fetch what runs a program (ADR-0620). */
-  | { readonly type: 'toolchain-program' };
+  /** After opening: install what runs a program; fail it if not landed within `withinMs` (ADR-0620). */
+  | { readonly type: 'toolchain-program'; readonly withinMs: number };
 
 export type ToolchainWorkerMessage =
   | WorkerMessage

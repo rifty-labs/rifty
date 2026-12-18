@@ -189,13 +189,15 @@ have separate lifetimes. Startup configuration is captured before effects;
 restart retains it.
 
 Ready means the Worker can open, write files, install and apply a snapshot. What runs
-a Node program (module loader, Node's globals and builtins, the child's module) it
-fetches right after ready, in the background; the first `runBin`, `startBin`,
-`project.run` or `runtime.eval` waits for it, and so does an `install`, `open` or
-`applySnapshot` that starts before it lands. If that fetch fails (offline, a 503),
-each program call rejects with `SandboxProgramLoadError` naming the browser's reason
-(`project.run` settles as `failed` with it); `fs`, `install`, `open` and
-`applySnapshot` keep working, and the error names the recovery: `sandbox.restart()`.
+a Node program (module loader, Node's globals and builtins, the child's module) the
+Worker fetches from its start, beside opening; ready does not wait for it. The first
+`runBin`, `startBin`, `project.run` or `runtime.eval` does, and so does an `install`,
+`open` or `applySnapshot` that starts before it lands. `startupTimeoutMs` still binds
+it, counted from the Worker's start as on readiness. If it fails (offline, a 503) or
+has not landed by then (nor the QuickJS engine, where selected), each program call rejects with `SandboxProgramLoadError`
+naming the reason (`project.run` settles as `failed` with it); `fs`, `install`,
+`open` and `applySnapshot` keep working, and the error names the recovery:
+`sandbox.restart()`.
 
 The Worker fetches the installer and the project command's code when first used. A
 file that fails to load stops the call before it writes, with the browser's reason:
@@ -498,5 +500,7 @@ Toolchain sandboxes default `node:vm` to `rewrite`, with no QuickJS WASM preload
 This is degraded: direct eval can reach host globals, fresh contexts see host
 globals, and cross-realm `instanceof` differs. The capability report discloses it.
 Pass top-level `vmEngine: 'quickjs'` to `createSandbox` for the existing real-realm
-engine; it loads WASM before the first eval and retains selection on restart.
+engine; it loads WASM before the first program, not before ready (ADR-0620), and
+retains selection on restart. A failed load fails the `vm` call that needs it;
+`sandbox.restart()` loads it again.
 Generic runtime defaults remain unchanged (ADR-0383).

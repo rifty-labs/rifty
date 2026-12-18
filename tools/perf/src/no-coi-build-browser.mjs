@@ -140,8 +140,12 @@ export async function runScenario({ server, project, route, snapshot, persistenc
     return {
       time: { bootMs, ...steps, buildMs },
       memory: { afterBoot, afterBuild },
-      // By arrival: the Worker's after-ready fetches can reach the log before this reads it.
+      // By arrival: what the Worker fetches beside opening can be asked for before ready.
       beforeReady: server.log.filter(({ at }) => at <= readyAt),
+      // rifty's bytes on the wire when ready came, whatever ready waited for.
+      sentByReady: server.log
+        .flatMap(({ sent = [] }) => sent)
+        .reduce((sum, [time, bytes]) => (time <= readyAt ? sum + bytes : sum), 0),
       untilBuilt: server.log.slice(0, requestsAtBuilt),
       loaded: cdp.loaded,
       dist,

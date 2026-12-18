@@ -1197,12 +1197,12 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
     assertClientBundleBudgets(measured, boot);
     for (const row of measured.rows.filter((row) => row.name in CLIENT_BUNDLE_BUDGETS)) {
       const ceiling = CLIENT_BUNDLE_BUDGETS[row.name];
-      // What the no-COI owner fetches right after ready (ADR-0620): reported, outside the cap.
-      const afterReady = row.afterReady
-        ? `; after ready min ${row.afterReady.min} B, gzip ${row.afterReady.gzip} B`
+      // What the no-COI owner fetches beside opening, ready never awaits (ADR-0620): outside the cap.
+      const runner = row.runner
+        ? `; runner, beside opening, min ${row.runner.min} B, gzip ${row.runner.gzip} B`
         : '';
       console.log(
-        `${row.name}: min ${row.min}/${ceiling.min} B; gzip ${row.gzip}/${ceiling.gzip} B${afterReady}`,
+        `${row.name}: min ${row.min}/${ceiling.min} B; gzip ${row.gzip}/${ceiling.gzip} B${runner}`,
       );
     }
   }

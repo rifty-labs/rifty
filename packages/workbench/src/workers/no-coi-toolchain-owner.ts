@@ -49,46 +49,63 @@ type OwnerProgram = ReturnType<typeof import('./no-coi-owner-program.ts')['insta
 /** A failed fetch is the program's error. Chromium keeps a failed import() for the Worker's life. */
 function programLoadError(cause: unknown): Error {
   const error = new Error(
-    `What runs a Node program did not load after ready (${cause instanceof Error ? cause.message : String(cause)}). This Worker cannot fetch it again: sandbox.restart() opens one that does.`,
+    `What runs a Node program did not load (${cause instanceof Error ? cause.message : String(cause)}). This Worker cannot fetch it again: sandbox.restart() opens one that does.`,
     { cause },
   );
   error.name = 'SandboxProgramLoadError';
   return error;
 }
 
-let fetchProgram!: () => void;
+// Fetched from the start, beside opening; ready never waits for it (ADR-0620). The child's module
+// too, or the first child waits for the network; if it fails, that child reports it.
+const fetched = Promise.all([
+  import('./no-coi-owner-program.ts'),
+  import('./no-coi-child-entry.ts').catch(() => {}),
+]).then(
+  ([module]) => module,
+  (cause: unknown) => {
+    throw programLoadError(cause);
+  },
+);
+let opened!: () => void;
+const afterOpening = new Promise<void>((resolve) => {
+  opened = resolve;
+});
+let armDeadline!: (withinMs: number) => void;
+// The host's: Node's globals replace this realm's timers when it installs.
+const hostSetTimeout = globalThis.setTimeout;
+/** The startup deadline binds it still, as on main where ready waited for all of it. */
+const deadline = new Promise<number>((resolve) => {
+  armDeadline = resolve;
+}).then(
+  (withinMs) =>
+    new Promise<never>((_, reject) => {
+      hostSetTimeout(
+        () => reject(programLoadError(new Error("not within the sandbox's startupTimeoutMs"))),
+        withinMs,
+      );
+    }),
+);
+deadline.catch(() => {});
 /**
- * What runs a program, fetched once after ready and installed as it lands. Every handler that
- * needs it waits on this one promise, so what arrived first goes first. Every other toolchain
- * operation waits for it to land or fail: Node's globals never change under a running one.
+ * Installed once opening is done and it landed. Every handler that needs it waits on this one
+ * promise, so what arrived first goes first. Every other toolchain operation waits for it to land
+ * or fail: Node's globals never change under a running one.
  */
-const installed = new Promise<void>((resolve) => {
-  fetchProgram = resolve;
-})
-  .then(() => {
-    // The child's module too, or the first child waits for the network. Both evaluate before
-    // Node's globals replace the host's timers they keep. If it fails, that child reports it.
-    const child = import('./no-coi-child-entry.ts').catch(() => {});
-    return import('./no-coi-owner-program.ts').then(async (module) => {
-      await child;
-      return module;
-    });
-  })
-  .then(
-    (module) => module.install(),
-    (cause: unknown) => {
-      throw programLoadError(cause);
-    },
-  );
+const installed = Promise.race([fetched, deadline]).then(async (module) => {
+  await afterOpening;
+  return module.install();
+});
 const program = installed.then(async (ready) => {
   // A failed engine fails the `vm` call that needs it, not every program (as boot did).
-  await ready.vmEngine?.catch((error: unknown) => {
+  const engine = ready.vmEngine?.catch((error: unknown) => {
     const reason = error instanceof Error ? error.message : String(error);
     self.postMessage({
       type: 'stderr',
       chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
     });
   });
+  await Promise.race([engine, deadline]);
   return ready;
 });
 // Its failure is each program's to report; nothing ran, so it never closes the Worker.
@@ -97,9 +114,9 @@ program.catch((error: unknown) => {
   programFailure = error;
 });
 
-/** Starts the fetch if nothing has (the page asks right after ready), then waits for it. */
+/** The first program that needs it installs it, if the host has not said opening is done. */
 function ownerProgram(): Promise<OwnerProgram> {
-  fetchProgram();
+  opened();
   return program;
 }
 
@@ -382,7 +399,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     );
   }
   if (!PROGRAM_OPS.has(request.op)) {
-    fetchProgram();
+    opened();
     await installed.then(
       () => {},
       () => {},
@@ -508,7 +525,8 @@ let busy = false;
 let mustTerminate = false;
 self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?: unknown }>) => {
   if (event.data?.type === 'toolchain-program') {
-    void ownerProgram().catch(() => {});
+    opened();
+    armDeadline((event.data as { withinMs: number }).withinMs);
     return;
   }
   if (event.data?.type === 'toolchain-command-stop') {

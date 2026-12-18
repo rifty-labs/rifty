@@ -1,0 +1,74 @@
+# ADR 0620: No-COI ready does not wait for what runs a program
+
+Status: Accepted
+Date: 2026-12
+
+> TL;DR: the no-COI owner's start set (what ready waits for) holds what opening, fs, install,
+> snapshot and restore need. Module loader, Node's globals and builtins, and the child's module
+> are fetched from the owner's start, beside opening, installed after opening, behind one promise
+> the first program waits on. `startupTimeoutMs` still binds them. A failure is that program's
+> error; recovery is `sandbox.restart()`.
+
+## Context
+
+The owner imported everything a Node program needs before `toolchain-ready`: module loader,
+acorn, cjs-module-lexer, zlib, web globals with Node's fetch, net/http, every builtin. Opening,
+fs, install, apply snapshot and restore use none of it. A prototype with two dynamic boundaries
+split the child's graph 12→16 files and failed the speed rule for later children.
+
+Fetching it only after ready failed the speed rule on fast-4g (opening + first program 1.13–1.18
+of main): 365 KB gzip in a two-level waterfall after ready, where main overlapped those bytes with
+opening's latency-bound work.
+
+Hazards found on the way:
+
+- Runtime modules keep the host's timers at evaluation (`timers.ts`, keepalive drain). They must
+  evaluate before any of Node's globals replace them, so no global installs early.
+- Guest `clearTimeout(number)` clears only guest ids. A vfs OPFS drain watchdog armed with the
+  host's timer before the switch was never cleared: spurious persistence timeout (vfs unit RED).
+- Switching globals under a running install/open/snapshot (npm-client timers, streams) is unsafe.
+
+## Decision
+
+- **Start set** = what ready waits for: the owner's static start graph plus anything ready
+  awaits. That is the budget (`client-bundle-budget.mjs`) and the bench's `startSet`. Bytes on
+  the wire by ready are reported beside it (`sent by ready`, per network): the runner competes for
+  the link from the start.
+- One dynamic boundary: `workers/no-coi-owner-program.ts`. The owner imports it with
+  `no-coi-child-entry.ts` at its start; both evaluate when they land, before any install.
+- Install after opening: the page posts `toolchain-program` once `createSandbox` (or a restart) has
+  opened; Node's globals install when that and the landing have both happened.
+- Deadline: that message carries what is left of `startupTimeoutMs`, counted from the Worker's
+  start as the handshake's. Not landed by then (with the selected QuickJS engine) →
+  `SandboxProgramLoadError` for every program. No new knob; on main a stall failed the opening at
+  the same moment.
+- One promise (`program`) gates every handler that needs it: run-bin, start-bin, command, eval,
+  stdin, registry config. Handlers chain on it in arrival order; no new queue. An fs request
+  behind a waiting eval waits on the same promise.
+- Every other toolchain operation (install, open, apply snapshot, project fs, restore) waits for
+  the install or its failure before it starts, so none runs across the switch. On failure they
+  run without it.
+- `@riftydev/runtime-js` splits its worker boot (`internal/runtime-worker-boot`, program source
+  injected) from the program (`runtime-program.ts`). The generic worker installs both at start, as
+  before. The owner imports its pre-ready needs from that subpath: the `./internal` barrel's
+  re-exports put every program chunk in an importer's start graph under code splitting.
+- `vmEngine: 'quickjs'` (opt-in, ADR-0383): its WASM loads with the install, not before ready.
+  User-visible: ready no longer waits for it; the first program does. A failed load stays the
+  `vm` call's error (ADR-0142); fs works; `sandbox.restart()` loads it again. Loading it before
+  ready would split the child's graph one file more.
+- A drain watchdog timer is cleared by the `clearTimeout` current when it was armed.
+- Load failure: `SandboxProgramLoadError` per program, naming the reason and `sandbox.restart()`.
+  Chromium keeps a failed `import()` for the Worker's life; no retry in place.
+
+## Consequences
+
+- Start set 1656.4 → 548.0 KB min (bench, main 0f1419411); packed toolchain start graph
+  1219763 → 478504 B. On a slow link the runner shares the wire with opening: `sent by ready`
+  is larger than the start set there.
+- Offline or a 503: every program rejects until `sandbox.restart()`; fs, install, snapshot work.
+- An install, open or snapshot asked for right after ready starts once the runner is installed;
+  a stalled fetch holds them until the deadline, as it held opening on main.
+- `vmEngine: 'quickjs'`: ready no longer waits for the WASM; the first program does.
+- Child graph 12 → 13 files: the owner needs a 54 KB slice (kernel codecs, fs handlers, console)
+  of the child's former shared chunk. Any cut that takes the loader out of the start graph does.
+- Budget: the toolchain cap measures the start set; the runner's bytes are reported beside it.

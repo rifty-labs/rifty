@@ -20,9 +20,10 @@
  * Previous rebaseline 2026-09-13 @db50e46b2 (PR #299 follow-up); lazy default-vfs entry kept.
  * Bumps require remeasurement + cause here in the same PR. Absolute caps:
  * cumulative small growth can cross one; this is not a shrink-only ratchet.
- * 2026-12-18, toolchain only (ADR-0620): what runs a program loads after ready; the cap covers
- * the start graph. Cleaned 1219763/379215 → 478504/150018 B (main 0f1419411 + PR); ×1.5 cap.
- * After ready, reported beside it, not capped: 1113492/368540 B.
+ * 2026-12-18, toolchain only (ADR-0620): ready does not wait for what runs a program; the cap
+ * covers the start set (what ready waits for). Cleaned 1219763/379215 → 478504/150018 B (main
+ * 0f1419411 + PR); ×1.5 cap. The runner, fetched beside opening, reported, not capped:
+ * 1113492/368540 B.
  * Raw reports/requests: docs/backlog/toolchain-build/reference/client-bundle-budget-evidence.json.
  */
 export const CLIENT_BUNDLE_BUDGETS = {

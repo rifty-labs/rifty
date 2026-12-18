@@ -1,7 +1,7 @@
 import { execFile } from 'node:child_process';
 import { createRequire } from 'node:module';
 import { promisify } from 'node:util';
-import { type Page, expect, test } from './fixtures/test.ts';
+import { type Page, type Route, expect, test } from './fixtures/test.ts';
 
 /** QuickJS is loaded at an async point before the program that selected it, or fails out loud. */
 const exec = promisify(execFile);
@@ -102,7 +102,7 @@ test('vmEngine quickjs: the program and its child run on the real realm, as Node
   const requests = engineRequests(page);
   await openSandbox(page, 'quickjs');
   expect(await run(page, 'node vm.cjs')).toMatchObject({ exitCode: 0, stdout: isolated });
-  // With what runs a program, after ready (ADR-0620); the first program waited for it.
+  // With what runs a program, installed after opening (ADR-0620); the first program waited for it.
   expect(requests.length).toBeGreaterThan(0);
   const child = await run(page, 'node parent.cjs');
   expect(child, child.stderr).toMatchObject({
@@ -129,7 +129,7 @@ test('engine code that fails to load in a child ends the child, not its parent',
 }) => {
   test.skip(browserName === 'firefox', unrouted);
   await openSandbox(page, 'quickjs');
-  // The owner's engine lands with its first program, after ready (ADR-0620).
+  // The owner's engine loads when what runs a program installs, after opening (ADR-0620).
   expect(await run(page, 'node plain.cjs')).toMatchObject({ exitCode: 0, stdout: 'plain\n' });
   await page.context().route(engineCode, (route) => route.abort());
   const failed = await run(page, 'node parent.cjs');
@@ -142,20 +142,36 @@ test('engine code that fails to load in a child ends the child, not its parent',
   expect(await run(page, 'node vm.cjs')).toMatchObject({ exitCode: 0, stdout: isolated });
 });
 
-test('engine code that fails to load at boot fails the vm call, not the sandbox', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName === 'firefox', unrouted);
-  await page.context().route(engineCode, (route) => route.abort());
-  await openSandbox(page, 'quickjs');
-  const failed = await run(page, 'node vm.cjs');
-  expect(failed).toMatchObject({ status: 'exited', exitCode: 1, stdout: '' });
-  expect(failed.stderr).toMatch(
-    new RegExp(`QuickJS vm engine failed to load: (${importFailure})`, 'u'),
-  );
-  expect(await run(page, 'node plain.cjs')).toMatchObject({ exitCode: 0, stdout: 'plain\n' });
-});
+for (const [what, url] of [
+  ['engine code', engineCode],
+  ['the WASM', '**/quickjs.wasm'],
+] as const) {
+  test(`${what} that fails to load in the owner fails the vm call, not the sandbox; restart recovers`, async ({
+    page,
+    browserName,
+  }) => {
+    test.skip(browserName === 'firefox', unrouted);
+    const abort = (route: Route) => route.abort();
+    await page.context().route(url, abort);
+    await openSandbox(page, 'quickjs');
+    const failed = await run(page, 'node vm.cjs');
+    expect(failed).toMatchObject({ status: 'exited', exitCode: 1, stdout: '' });
+    expect(failed.stderr).toMatch(/QuickJS vm engine failed to load: /u);
+    expect(await run(page, 'node plain.cjs')).toMatchObject({ exitCode: 0, stdout: 'plain\n' });
+    expect(
+      await page.evaluate(async () => {
+        const sandbox = Reflect.get(globalThis, 'vmSandbox');
+        await sandbox.fs.writeFile('/vm/still.txt', 'fs works');
+        return new TextDecoder().decode(await sandbox.fs.readFile('/vm/still.txt'));
+      }),
+    ).toBe('fs works');
+    await page.context().unroute(url, abort);
+    await page.evaluate(() =>
+      Reflect.get(globalThis, 'vmSandbox').restart({ preview: { src: '' } }),
+    );
+    expect(await run(page, 'node vm.cjs')).toMatchObject({ exitCode: 0, stdout: isolated });
+  });
+}
 
 /** Runs `code` as the first eval of a raw generic worker that gets `frames` at construction. */
 function evalInGenericWorker(

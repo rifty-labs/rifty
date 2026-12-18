@@ -1,26 +1,22 @@
 import type { Route } from '@playwright/test';
-import { expect, test } from './fixtures/test.ts';
+import { type Page, expect, test } from './fixtures/test.ts';
 
-// ADR-0620: the owner fetches what runs a program right after ready.
+// ADR-0620: the owner fetches what runs a program beside opening; ready never waits for it.
+/** `packages/runtime-js/src/internal/worker-startup-options.ts`: the documented default. */
+const DEFAULT_STARTUP_TIMEOUT_MS = 10_000;
 const root = process.cwd().replaceAll('\\', '/');
 const ROUTE_ONLY_CHROMIUM = 'Playwright does not route Worker module requests in Firefox';
 const PROGRAM = '**/workers/no-coi-owner-program.ts*';
-const BIN = '/after-ready/node_modules/.bin/tool';
+const BIN = '/program-runner/node_modules/.bin/tool';
 // The linker's launcher shim: runs its import() target, resolved from the shim.
 const SHIM = "import('../../tool.cjs');\n";
 
-test('what runs a program fails to load after ready: the program fails, fs works, restart recovers', async ({
-  page,
-  browserName,
-}) => {
-  test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
-  test.setTimeout(120_000);
-  // An offline host: the opening's files came, this one does not.
-  await page.route(PROGRAM, (route) => route.abort('internetdisconnected'));
-  await page.goto('/no-coi-harness.html');
-  const failed = await page.evaluate(
+/** Opens a sandbox and calls every program entry while the runner is held from it. */
+function failedCalls(page: Page) {
+  return page.evaluate(
     async ({ root, bin, shim }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const opening = performance.now();
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
@@ -28,51 +24,64 @@ test('what runs a program fails to load after ready: the program fails, fs works
           workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
         },
       });
-      Object.assign(globalThis, { afterReady: sandbox });
-      await sandbox.fs.writeFile('/after-ready/tool.cjs', 'console.log("ran");\n');
+      Object.assign(globalThis, { runnerSandbox: sandbox });
+      await sandbox.fs.writeFile('/program-runner/tool.cjs', 'console.log("ran");\n');
       await sandbox.fs.writeFile(bin, shim);
       const runBin = await sandbox.toolchain
-        .runBin({ cwd: '/after-ready', binPath: bin, args: [] })
+        .runBin({ cwd: '/program-runner', binPath: bin, args: [] })
         .then(
           () => null,
           (error: Error) => ({ name: error.name, message: error.message }),
         );
+      const failedAfterMs = performance.now() - opening;
       // A resident start that fails to load keeps the Worker: nothing ran.
       const startBin = await sandbox.toolchain
-        .startBin({ cwd: '/after-ready', binPath: bin, args: [], port: 5174 })
+        .startBin({ cwd: '/program-runner', binPath: bin, args: [], port: 5174 })
         .then(
           () => null,
           (error: Error) => ({ name: error.name, message: error.message }),
         );
-      const run = await sandbox.project({ root: '/after-ready' }).run('node -e 1').completion;
+      const run = await sandbox.project({ root: '/program-runner' }).run('node -e 1').completion;
       const evaluated = await sandbox.runtime.eval('1 + 1');
-      await sandbox.fs.writeFile('/after-ready/still.txt', 'fs works');
+      await sandbox.fs.writeFile('/program-runner/still.txt', 'fs works');
       return {
-        runBin,
-        startBin,
-        run: { status: run.status, name: run.error?.name, message: run.error?.message },
-        eval: { ok: evaluated.ok, name: evaluated.error?.name, message: evaluated.error?.message },
-        read: new TextDecoder().decode(await sandbox.fs.readFile('/after-ready/still.txt')),
+        failedAfterMs,
+        calls: {
+          runBin,
+          startBin,
+          run: { status: run.status, name: run.error?.name, message: run.error?.message },
+          eval: {
+            ok: evaluated.ok,
+            name: evaluated.error?.name,
+            message: evaluated.error?.message,
+          },
+          read: new TextDecoder().decode(await sandbox.fs.readFile('/program-runner/still.txt')),
+        },
       };
     },
     { root, bin: BIN, shim: SHIM },
   );
+}
+
+function expectNamed(calls: unknown, reason: string): void {
   const named = {
     name: 'SandboxProgramLoadError',
-    message: expect.stringContaining('sandbox.restart()'),
+    message: expect.stringMatching(new RegExp(`${reason}.*sandbox\\.restart\\(\\)`, 'u')),
   };
-  expect(failed).toEqual({
+  expect(calls).toEqual({
     runBin: named,
     startBin: named,
     run: { status: 'failed', ...named },
     eval: { ok: false, ...named },
     read: 'fs works',
   });
+}
 
-  await page.unroute(PROGRAM);
-  const recovered = await page.evaluate(async (bin) => {
-    const { afterReady: sandbox } = globalThis as unknown as {
-      afterReady: {
+/** With the runner reachable again, a restarted sandbox runs the bin. */
+function restartAndRun(page: Page) {
+  return page.evaluate(async (bin) => {
+    const { runnerSandbox: sandbox } = globalThis as unknown as {
+      runnerSandbox: {
         runtime: { on(listener: (event: { type: string; chunk?: string }) => void): void };
         restart(options: { preview: { src: string } }): Promise<unknown>;
         toolchain: {
@@ -90,7 +99,7 @@ test('what runs a program fails to load after ready: the program fails, fs works
     try {
       await sandbox.restart({ preview: { src: '' } });
       const { exitCode } = await sandbox.toolchain.runBin({
-        cwd: '/after-ready',
+        cwd: '/program-runner',
         binPath: bin,
         args: [],
       });
@@ -99,7 +108,38 @@ test('what runs a program fails to load after ready: the program fails, fs works
       sandbox.dispose();
     }
   }, BIN);
-  expect(recovered).toEqual({ exitCode: 0, stdout: 'ran\n' });
+}
+
+test('what runs a program fails to load: the program fails, fs works, restart recovers', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
+  test.setTimeout(120_000);
+  // An offline host: the opening's files came, this one does not.
+  await page.route(PROGRAM, (route) => route.abort('internetdisconnected'));
+  await page.goto('/no-coi-harness.html');
+  expectNamed((await failedCalls(page)).calls, 'Failed to fetch dynamically imported module');
+  await page.unroute(PROGRAM);
+  expect(await restartAndRun(page)).toEqual({ exitCode: 0, stdout: 'ran\n' });
+});
+
+test('what runs a program never answers: the program fails at the startup deadline, not later', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
+  test.setTimeout(120_000);
+  // Accepted, never answered. On main, ready waited for it: the opening failed at this deadline.
+  await page.route(PROGRAM, () => {});
+  await page.goto('/no-coi-harness.html');
+  const { failedAfterMs, calls } = await failedCalls(page);
+  expectNamed(calls, 'startupTimeoutMs');
+  // The deadline counts from the Worker's start, after `createSandbox` was called.
+  expect(failedAfterMs).toBeGreaterThanOrEqual(DEFAULT_STARTUP_TIMEOUT_MS);
+  expect(failedAfterMs).toBeLessThan(DEFAULT_STARTUP_TIMEOUT_MS + 3_000);
+  await page.unroute(PROGRAM);
+  expect(await restartAndRun(page)).toEqual({ exitCode: 0, stdout: 'ran\n' });
 });
 
 test('what reaches the owner before its program runner keeps its order', async ({
@@ -130,17 +170,17 @@ test('what reaches the owner before its program runner keeps its order', async (
         if (event.type === 'stdout') stdout += event.chunk;
       });
       await sandbox.fs.writeFile(
-        '/after-ready/tool.cjs',
+        '/program-runner/tool.cjs',
         "process.stdin.once('data', (d) => { console.log('stdin', String(d).trim(), globalThis.order); process.exit(0); });\n",
       );
       await sandbox.fs.writeFile(bin, shim);
       const evaluated = sandbox.runtime.eval(
-        "require('node:fs').writeFileSync('/after-ready/order.txt', 'eval-wrote'); globalThis.order = 'eval-first'; void 0",
+        "require('node:fs').writeFileSync('/program-runner/order.txt', 'eval-wrote'); globalThis.order = 'eval-first'; void 0",
       );
       // An fs request after the eval waits for it, not only for the runner.
-      const read = sandbox.fs.readFile('/after-ready/order.txt');
+      const read = sandbox.fs.readFile('/program-runner/order.txt');
       sandbox.runtime.writeStdin('sent-before\n');
-      const ran = sandbox.toolchain.runBin({ cwd: '/after-ready', binPath: bin, args: [] });
+      const ran = sandbox.toolchain.runBin({ cwd: '/program-runner', binPath: bin, args: [] });
       Object.assign(globalThis, {
         settled: Promise.all([evaluated, read, ran]).then(([evaluation, bytes, run]) => {
           sandbox.dispose();

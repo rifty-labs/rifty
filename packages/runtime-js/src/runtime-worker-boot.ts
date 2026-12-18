@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 /**
  * The boot of a runtime Worker: storage, then `ready`. What runs a program comes from its entry
- * (`RuntimeProgramSource`): the generic worker takes it at start, the no-COI owner after ready.
+ * (`RuntimeProgramSource`): the generic worker takes it at start, the no-COI owner after opening.
  *
  * Boot is async (ADR-0072): a `boot` promise awaits `initBackend()` (OPFS when
  * cross-origin-isolated, else in-memory), then posts `ready`. The message listener is attached
@@ -62,7 +62,7 @@ export type RuntimeProgramSource =
       readonly create: () => RuntimeProgram;
     }
   /**
-   * After ready, as the no-COI owner: asked for at the first eval or stdin. Its one promise is
+   * Later, as the no-COI owner: installed after opening or at the first eval or stdin. Its one promise is
    * what those handlers wait on, in arrival order; a rejection fails each eval that needs it.
    */
   | { readonly load: () => Promise<RuntimeProgram> };

@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 /**
  * What a runtime Worker needs to run a program, beside its storage: Node's globals, the module
- * loader, the REPL. The generic worker takes it at start; the no-COI owner after ready.
+ * loader, the REPL. The generic worker takes it at start; the no-COI owner after opening.
  */
 import { installAbortSignalPatch } from '@riftydev/io';
 import { syncMirror } from '@riftydev/vfs';

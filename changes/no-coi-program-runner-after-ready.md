@@ -1,1 +1,1 @@
-- Client bundle budget: the no-COI toolchain cap covers its start graph, 1830000/569000 → 718000/226000 B; what its owner fetches after ready is reported beside it (ADR-0620).
+- Client bundle budget: the no-COI toolchain cap covers its start set (what ready waits for), 1830000/569000 → 718000/226000 B; what runs a program, fetched beside opening, is reported beside it (ADR-0620).

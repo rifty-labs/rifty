@@ -2354,7 +2354,7 @@ describe('OpfsFsSync per-lane watchdog (ADR-0358)', () => {
     vi.restoreAllMocks();
   });
 
-  // The no-COI owner installs Node's timers after ready, while a write may be draining. Node's
+  // The no-COI owner installs Node's timers after opening, while a write may be draining. Node's
   // clearTimeout does not know the host's id: the watchdog armed before must still be cleared.
   it('a watchdog armed before the realm installs other timers is cleared by its own kind', async () => {
     vi.useFakeTimers();
