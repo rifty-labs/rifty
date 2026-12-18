@@ -1,62 +1,55 @@
 ---
 area: distribution
 status: draft
-title: Applying a raw-gzip dependency snapshot in no-COI took longer than npm install of the same lockfile on localhost; the Brotli route is not measured quietly
+title: No-COI snapshot apply now matches npm install on localhost under load; where its remaining seconds go (OPFS flush, activationSnapshot) is not measured, and no quiet-machine reading exists
 created: 2026-12-18
-why: the snapshot is the user's main route; served as a raw gzip file it was the slower way to the same node_modules on localhost, and the documented Brotli delivery has only a reading under heavy load
+why: the snapshot is the user's main route; it should be no slower than installing the same lockfile, and the claim rests on a loaded machine
 epic: no-coi-composable-sandbox
 sources: [tools/perf/no-coi-build/README.md, docs/backlog/epics/no-coi-composable-sandbox/goal.md]
-code: [packages/workbench/src/workers/no-coi-snapshot-application.ts, packages/workbench/src/glue/dep-snapshot.ts, packages/workbench/src/glue/dep-snapshot-application.ts]
+code: [packages/workbench/src/workers/no-coi-snapshot-application.ts, packages/workbench/src/glue/dep-snapshot.ts, packages/workbench/src/glue/dep-snapshot-application.ts, packages/workbench/src/glue/workspace-archive-overlay.ts]
 ---
 
 ## Context
 
-`pnpm bench:no-coi-build run` (5 rounds), medians (min–max) ms, frozen snapshot.
+Earlier readings (`pnpm bench:no-coi-build run`, 5 rounds): 9d48ac445, raw gzip archive, localhost
+apply 3992 ms vs install 1590 (memory), 5187 vs 2945 (OPFS), ranges apart; 7bf3d9c83, Brotli, load
+8→47, every pair overlapped (raw: perf/no-coi-build-times-{9d48ac445,7bf3d9c83}.json).
 
-9d48ac445, 2026-12-18 (raw: perf/no-coi-build-times-9d48ac445.json), machine's load not recorded; the
-archive served as a raw gzip file (21918 KB, no `Content-Encoding`):
+Bytes apply (`t3/no-coi-apply-bytes`, b7c08ecd1 vs base 0f1419411): the TAR stays bytes (no base64
+round trip), the prepared-snapshot check reads only the lockfile and the files it plans from, header
+fields parse byte by byte. Same Brotli snapshot (11905 KB, `sha256:f22ea14a…`), base/head/base2 in
+turn, 10 rounds a cell, under `/tmp/rifty-heavy.lock`, load average 11–28 (shared machine, not
+quiet). Medians ms; ratio = median of per-round ratios [IQR]:
 
-| | localhost | fast-4g |
-|---|---|---|
-| memory · `applySnapshot` | 3992 (3935–7033) | 26641 (26433–27504) |
-| memory · `install` (20773 KB tarballs + metadata) | 1590 (1581–1630) | 23013 (22991–23495) |
-| OPFS · `applySnapshot` | 5187 (5065–5270) | 27545 (27484–28869) |
-| OPFS · `install` | 2945 (2891–3115) | 24228 (24185–25251) |
+| cell | base | head | head/base | base2/base |
+|---|---|---|---|---|
+| memory localhost · apply | 4180 | 1906 | 0.454 [0.446–0.467] | 1.040 |
+| memory localhost · build | 5938 | 6164 | 0.995 [0.969–1.055] | 1.045 |
+| memory localhost · total | 10408 | 8387 | 0.779 [0.765–0.809] | 1.031 |
+| OPFS localhost · apply | 5750 | 3425 | 0.592 [0.568–0.599] | 1.007 |
+| OPFS localhost · build | 6238 | 6282 | 1.006 [1.000–1.009] | 1.000 |
+| OPFS localhost · total | 12604 | 10028 | 0.791 [0.787–0.815] | 1.004 |
+| memory fast-4g · apply | 17039 | 14197 | 0.851 [0.815–0.863] | 1.003 |
+| memory fast-4g · build | 7085 | 7147 | 0.991 [0.979–1.015] | 0.998 |
+| memory fast-4g · total | 25972 | 23042 | 0.897 [0.867–0.913] | 0.991 |
+| OPFS fast-4g · apply | 19473 | 16398 | 0.846 [0.732–0.884] | 1.046 |
+| OPFS fast-4g · build | 7903 | 8902 | 0.986 [0.935–1.111] | 1.273 |
+| OPFS fast-4g · total | 28876 | 27232 | 0.904 [0.756–0.939] | 1.274 |
 
-7bf3d9c83, 2026-12-18 (raw: perf/no-coi-build-times-7bf3d9c83.json), load average 8 at the start, 47
-at the end; the archive served as
-`packages/workbench/README.md` says (Brotli, 11905 KB, `Content-Encoding: br`):
-
-| | localhost | fast-4g |
-|---|---|---|
-| memory · `applySnapshot` | 5592 (4670–9447) | 17380 (16661–28401) |
-| memory · `install` | 2235 (1871–6094) | 25983 (23312–32964) |
-| OPFS · `applySnapshot` | 7329 (6139–27571) | 19086 (18208–34717) |
-| OPFS · `install` | 7335 (3501–10388) | 31056 (25144–43878) |
-
-On the second reading every apply/install pair overlaps: no difference is shown. On fast-4g the
-Brotli snapshot sends 8868 KB fewer than the tarballs (about 8.8 s at 1,012,500 B/s). On the first,
-localhost apply took longer than install in both storages, ranges apart.
-
-`buildMs` on 9d48ac445, fast-4g OPFS: 6149 (6048–6292) after apply, 5759 (5716–5888) after install,
-ranges apart; memory overlaps. Build on the snapshot route also fetches `no-coi-toolchain-install`
-and one chunk (`runBin` → `prepareSavedToolchain`), which the install route fetched during install:
-2 requests at 165 ms each.
-
-Apply loads its own code first (`no-coi-snapshot-application` and the installer chunks it imports,
-`no-coi-snapshot-route-fetches-installer.md`: network requests on fast-4g; install loads the same
-installer chunks inside its own step), fetches the snapshot
-whole (the browser decodes `Content-Encoding`; a raw gzip file is gunzipped by the host
-`DecompressionStream`), hashes the decoded TAR (`sha256Identity`), parses it, prepares the cache,
-writes the payload, flushes, and copies the project's files to the host (`activationSnapshot`; the
-install route pays the same copy, `no-coi-command-snapshot-transfer.md`). Which step costs the time
-is not measured.
+Apply vs install on head, localhost, snapshot/install in turn, 10 rounds: memory 1860 vs 1831 ms,
+0.994 [0.967–1.054]; OPFS 3811 vs 3904, 0.972 [0.853–1.145]. Build after either: 0.984 / 1.015.
+On this machine apply is no longer slower than install in either storage.
 
 ## Question
 
-On a quiet machine, is apply of the Brotli snapshot slower than install of the same lockfile; where
-do its seconds go, and can it be no slower? Owner: the epic (I3 names apply).
+Left open: (1) a quiet-machine reading of apply vs install (all of the above ran at load 11–28);
+(2) where apply's remaining seconds go — the overlay's per-file work and progress IPC
+(`workspace-archive-overlay.ts`, `opfs-drain-scheduler.ts`: the parallel no-COI apply PR), the OPFS
+flush, the host copy (`activationSnapshot`, `no-coi-command-snapshot-transfer.md`); none is timed per
+step. Owner: the epic (I3 names apply).
 
 ## Decisions
 
 - 2026-12-18 — captured from the bench PR; product code left alone there by its brief.
+- 2026-12-18 — bytes apply readings added; kept open for (1) and (2), not deleted: the loaded
+  machine leaves the localhost parity unproven quiet.

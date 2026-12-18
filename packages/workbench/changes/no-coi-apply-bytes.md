@@ -1,1 +1,2 @@
 - `applySnapshot` and snapshot restore keep a TAR snapshot's files as bytes: no base64 encode and two decodes of the payload. The installed-file check before apply writes into its scratch tree only the files it reads, not the whole payload. Same checks, same refusals.
+- No-COI `applySnapshot` of the bench project (11.9 MB Brotli) on localhost: 4180 → 1906 ms in memory, 5750 → 3425 ms on OPFS (medians, `pnpm bench:no-coi-build`); now on par with `npm install` of the same lockfile.
