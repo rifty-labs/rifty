@@ -16,6 +16,8 @@ Provisional contract for no-COI browser twin delivery using the single `redirect
 
 Manager's default for in-place runs: route top-level `node`/`.bin` into an ADR-0539 child Worker whenever a controlling Service Worker is active, unifying COI and no-COI on one `twin.ensure` path; measure the child-Worker routing cost quietly in this unit before treating the choice as final.
 
+ADR-0614 follow-up — a cold in-place `node -e 1` with Rollup in npm’s hidden lock still waits 30 s for stalled headers. Evaluate routing just cold launches through a child while preserving no-SW, bin and resident behavior (see `no-coi-twins.fault.test.ts`).
+
 ## User scenario
 
 In fresh Chromium no-COI SDK (`crossOriginIsolated === false`), run `project.run('vite build')` on an unmodified `vite@7.3.8` tree (and `lightningcss@1.33.0`): cold fetch produces `dist/` byte-identical to live Node 24.16.0 with Window `longTasks = 0`, warm and `page.reload()` make 0 HTTP requests; running `vite@8.4.2` must fail loudly naming `SharedArrayBuffer` at launch or binding load. The installed binding currently throws `ReferenceError`. Whether to preserve that error or issue a generic capability refusal is open. Count installation traffic separately. On `cpu=wasm32` both package managers install `@rolldown/binding-wasm32-wasi` directly. It never requests a twin.

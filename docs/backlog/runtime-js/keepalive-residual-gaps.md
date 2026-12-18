@@ -26,6 +26,8 @@ effective-descriptor guard; compat `process.md`: WebAssembly streaming ❌.
 
 **(e) Nested-spawn dispatcher backstop — DONE (mechanism).** `sync-dispatch.ts` now captures the HOST `setInterval`/`clearInterval` at module load and arms the backstop on them, so the infra timer never enters the keepalive count by construction (ADR-0152 §5 precedent) — at ANY recursion depth. Removes the prior depth-1 count-then-`.unref()` coupling. Guard: `packages/kernel/src/ipc/sync-dispatch.test.ts` (backstop arms the host timer, not the keepalive-wrapped global).
 
+SDK owner work also takes guest refs under ADR-0529. Node 24.16.0, `installToolchainPackages` with the committed ms@2.1.3 archive and host hooks installed, `activeRefs()` 0 → 1 → 0. Resident concurrency is refused. Revisit shared-realm owner holds if installs can overlap guest exit.
+
 ## Residual (blocked)
 
 The gap-e mechanism is proven by the unit guard (backstop is uncounted at any depth). An END-TO-END depth-2 test — a node child that spawns another node child and drains correctly — cannot be written today: `execSync` of a node command is `EUNSUPPORTED` (a speculative host-timer fix was reverted as premature). Add the recursion-depth-2 drain guard when nested node-spawn becomes reachable. This item's own residual is end-to-end verification blocked on an absent capability.

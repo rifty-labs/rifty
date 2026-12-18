@@ -99,9 +99,14 @@ process.exit(0);
   });
 
   it.each([
-    'packages/runtime-js/src/worker-entry.ts',
-    'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
-  ])('keeps TypeScript outside the complete boot graph of %s', async (entry) => {
+    ['packages/runtime-js/src/worker-entry.ts'],
+    // The entry asks for both graphs with import() on every boot.
+    [
+      'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
+      'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+      'packages/workbench/src/workers/no-coi-child-entry.ts',
+    ],
+  ])('keeps TypeScript outside the complete boot graph of %s', async (entry, ...imported) => {
     const result = await build({
       entryPoints: [entry],
       bundle: true,
@@ -112,15 +117,13 @@ process.exit(0);
       metafile: true,
       outdir: '/tmp/rifty-compiler-boot-proof',
     });
-    // Workbench dynamically imports runtime worker unconditionally during boot.
+    const boot = [entry, ...imported];
     const roots = Object.entries(result.metafile.outputs)
-      .filter(([, output]) =>
-        [entry, 'packages/runtime-js/src/worker-entry.ts'].includes(output.entryPoint ?? ''),
-      )
+      .filter(([, output]) => boot.includes(output.entryPoint ?? ''))
       .map(([path]) => path);
     const eager = staticClosure(result.metafile, roots);
     expect(compilerOutputs(result.metafile).length).toBeGreaterThan(0);
-    expect(roots.length).toBeGreaterThan(0);
+    expect(roots).toHaveLength(boot.length);
     expect(compilerOutputs(result.metafile).filter((path) => eager.has(path))).toEqual([]);
   });
 

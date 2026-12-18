@@ -9,7 +9,10 @@ export class Semaphore {
   private permits: number;
   private readonly waiters: Array<() => void> = [];
 
-  constructor(max: number) {
+  constructor(
+    max: number,
+    private readonly PromiseCtor: PromiseConstructor = Promise,
+  ) {
     if (max < 1) throw new RangeError(`Semaphore max must be >= 1, got ${max}`);
     this.permits = max;
   }
@@ -19,7 +22,7 @@ export class Semaphore {
       this.permits--;
       return;
     }
-    return new Promise<void>((resolve) => this.waiters.push(resolve));
+    return new this.PromiseCtor<void>((resolve) => this.waiters.push(resolve));
   }
 
   private release(): void {
