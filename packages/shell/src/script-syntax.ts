@@ -183,7 +183,7 @@ class Parser {
       if (end < 0) this.syntax('missing }', start);
       name = this.source.slice(this.i, end).replaceAll('\\\n', '');
       this.i = end + 1;
-      if (!/^(?:[a-zA-Z_]\w*|0|[1-9]\d*|[@?#])$/u.test(name))
+      if (!/^(?:[a-zA-Z_]\w*|0|[1-9]\d{0,8}|[@?#])$/u.test(name))
         this.gap('parameter', this.source.slice(start, this.i), start);
     } else {
       const token = parameter.exec(this.source.slice(this.i))?.[0];

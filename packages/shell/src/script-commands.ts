@@ -6,8 +6,8 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
-import { normalizePath } from '@riftydev/vfs';
 import { DASH_SH_BUILTINS, SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
+import { programDirName, reach } from './program-dirs.ts';
 import { type Command, type Program, type Word, parseScript } from './script-syntax.ts';
 import { parseShInvocation } from './sh-invocation.ts';
 import type { StdinReader, Writer } from './types.ts';
@@ -76,6 +76,7 @@ export const COMMANDS: Readonly<Record<string, (args: Words, use: Use) => void>>
   export: (args) => {
     if (args.length === 0 || args.some((w) => !/^[a-zA-Z_]\w*(=|$)/u.test(w)))
       gap('export', show('export', args));
+    if (args.some((w) => /^IFS(=|$)/u.test(w))) gap('ifs', show('export', args));
   },
   command: (args) => {
     if (args.length !== 2 || args[0] !== '-v' || !NAME.test(args[1]!))
@@ -106,7 +107,7 @@ export const COMMANDS: Readonly<Record<string, (args: Words, use: Use) => void>>
       );
     const [target, ...rest] = args as [string, ...string[]];
     if (target.startsWith('-')) gap('exec', show('exec', args));
-    checkExecForm(normalizePath(target).split('/').pop()!, rest, args);
+    checkExecForm(target.slice(target.lastIndexOf('/') + 1), rest, args);
   },
 };
 
@@ -121,7 +122,7 @@ export function checkCommand(name: string, args: Words, use: Use, reached: boole
     );
 }
 
-/** `exec node` without options, `exec sh` on a file; `name`: the target's canonical name. */
+/** `exec node` without options, `exec sh` on a file; `name`: the target's name (spelled, then as reached). */
 export function checkExecForm(name: string, rest: Words, args: Words): void {
   if (name === 'node' && rest[0]?.startsWith('-'))
     throw new NotImplementedError('child_process.sh.exec-node-option', show('exec', args));
@@ -168,19 +169,22 @@ export function runTest(name: string, words: Words, fs: FsSync, cwd: string): nu
 function unary(op: string, operand: string, fs: FsSync, cwd: string): boolean {
   if (op === '-z') return operand === '';
   if (op === '-n') return operand !== '';
-  if (operand === '') return false;
-  const stat = fs.statSyncOrNull(operand.startsWith('/') ? operand : `${cwd}/${operand}`);
-  // A trailing `/` names a directory only (ENOTDIR).
-  if (stat === null || (operand.endsWith('/') && !stat.isDirectory)) return false;
-  if (op === '-f') return stat.isFile;
-  if (op === '-d') return stat.isDirectory;
+  // What open/execve reach (program-dirs.ts): this machine's programs are files, as `command -v` finds them.
+  const reached = reach(fs, cwd, operand);
+  const name = reached.kind === 'missing' && reached.path && programDirName(reached.path);
+  if (name && PROGRAMS.has(name)) return op !== '-d';
+  if (reached.kind === 'missing') return false;
+  if (op === '-f') return reached.kind === 'file';
+  if (op === '-d') return reached.kind === 'dir';
   // A directory's size is its filesystem's (ext4 4096, an empty btrfs one 0).
-  if (op === '-s') return stat.isFile ? (stat.size ?? 0) > 0 : gap('test', `-s ${operand}`);
+  if (op === '-s')
+    return reached.kind === 'file' ? (reached.stat?.size ?? 0) > 0 : gap('test', `-s ${operand}`);
   if (op === '-x') {
-    // rifty has no users: whose bits apply is known only when the three agree.
-    const bits = (stat.mode ?? 0) & 0o111;
-    if (bits !== 0 && bits !== 0o111)
-      gap('test', `-x ${operand}: mode ${(stat.mode ?? 0).toString(8)}`);
+    // A machine dir the file system lacks is searchable; rifty has no users: whose bits apply is
+    // known only when the three agree.
+    const mode = (reached.kind === 'dir' ? fs.statSyncOrNull(reached.path) : reached.stat)?.mode;
+    const bits = (mode ?? (reached.kind === 'dir' ? 0o755 : 0)) & 0o111;
+    if (bits !== 0 && bits !== 0o111) gap('test', `-x ${operand}: mode ${mode?.toString(8)}`);
     return bits !== 0;
   }
   return true;
@@ -215,7 +219,7 @@ function sedScript(args: Words): { from: string; to: string; global: boolean } {
 /** One checked substitution over each line of stdin (a pipe or `/dev/null`: it ends). */
 export async function runSed(args: Words, stdin: StdinReader, stdout: Writer) {
   const { from, to, global } = sedScript(args);
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder('utf-8', { ignoreBOM: true });
   let text = '';
   for (let chunk = await stdin.read(); chunk; chunk = await stdin.read())
     text += decoder.decode(chunk, { stream: true });
@@ -341,7 +345,7 @@ const single = (word: Word): boolean =>
   );
 
 /** An assignment rifty runs as dash: not `IFS` (rifty splits on the default only), no `~` dash would expand. */
-function assignment(word: Word): void {
+export function assignment(word: Word): void {
   if (word.raw.startsWith('IFS=')) gap('ifs', word.raw);
   for (const part of word.parts)
     if (part.kind === 'literal' && !part.quoted && /[=:]~/u.test(part.text)) gap('tilde', word.raw);

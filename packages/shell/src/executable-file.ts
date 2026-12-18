@@ -19,7 +19,7 @@ import {
   splitEnvArguments,
 } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { isProgramDir, programDirName } from './program-dirs.ts';
+import { isProgramDir, programDirName, reach } from './program-dirs.ts';
 import { preflightScript } from './script-commands.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
@@ -115,12 +115,13 @@ export function openShFile(
   file: string,
   cwd: string,
 ): { readonly code: number; readonly message: string } | undefined {
-  const path = normalizePath(isAbsolute(file) ? file : joinPath(cwd, file));
-  const kind = file === '' ? 'absent' : pathKind(fs, path);
-  if (kind === 'absent')
-    return { code: 2, message: `${name}: 0: cannot open ${file}: No such file\n` };
-  if (kind === 'other') return { code: 0, message: '' };
-  checkShFile(path, fs.readFileBytesSync(path));
+  const reached = reach(fs, cwd, file);
+  if (reached.kind === 'missing') {
+    const why = reached.code === 'ELOOP' ? 'Too many levels of symbolic links' : 'No such file';
+    return { code: 2, message: `${name}: 0: cannot open ${file}: ${why}\n` };
+  }
+  if (reached.kind !== 'file') return { code: 0, message: '' };
+  checkShFile(reached.path, fs.readFileBytesSync(reached.path));
 }
 
 /** `PATH` entries as absolute directories; an empty entry is the cwd (POSIX). */

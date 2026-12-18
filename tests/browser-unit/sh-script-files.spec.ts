@@ -1,5 +1,5 @@
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
@@ -32,9 +32,9 @@ const HEAD = [
   '',
 ];
 
-/** cmd-shim's sh launcher as pnpm 11.5.2 writes it for `../tool/<bin>`: `n` (a node file), `a` (a `#!/bin/sh` file), `d` (no `#!`), `w` (`env -S node --no-warnings`). */
-function launcher(root: string, form: 'n' | 'a' | 'd' | 'w', bin: string): string {
-  const target = `"$basedir/../tool/${bin}"`;
+/** cmd-shim's sh launcher as pnpm 11.5.2 writes it for `<to>/<bin>` (default `../tool`): `n` (a node file), `a` (a `#!/bin/sh` file), `d` (no `#!`), `w` (`env -S node --no-warnings`). */
+function launcher(root: string, form: 'n' | 'a' | 'd' | 'w', bin: string, to = '../tool'): string {
+  const target = `"$basedir/${to}/${bin}"`;
   const paths = `${root}/node_modules/tool/node_modules:${root}/node_modules/.pnpm/node_modules`;
   const exec = (program: string, args: string) => [
     `if [ -x "$basedir/${program}" ]; then`,
@@ -102,6 +102,20 @@ c.on('close', (code, signal) => {
 c.stdin.end(Buffer.from([0, 65, 255, 10]));
 `;
 
+/** `child_process.spawn(file, args)` with `PATH` = `<path>:$PATH` (`-`: inherited). */
+const SPAWN_PATH = `const { spawn } = require('node:child_process');
+const [path, file, ...args] = process.argv.slice(2);
+const env = path === '-' ? process.env : { ...process.env, PATH: path + ':' + process.env.PATH };
+const c = spawn(file, args, { env });
+let out = '';
+let err = '';
+c.stdout.on('data', (b) => { out += b; });
+c.stderr.on('data', (b) => { err += b; });
+c.on('error', (e) => console.log(JSON.stringify({ error: e.code })));
+c.on('close', (code, signal) => console.log(JSON.stringify({ out, err, code, signal })));
+c.stdin.end();
+`;
+
 /**
  * A preflight refusal as a spawning program sees it: execa (pnpm's) catches a synchronous
  * `spawn` throw and carries it on `new ChildProcess()`; `spawnSync` and `execFile` too.
@@ -132,6 +146,19 @@ try {
 }
 `;
 
+// pnpm's isolated layout (as pnpm 11.5.2 makes it): packages in the store, `node_modules/<pkg>`
+// links into it, a package's own `node_modules/.bin` launchers reaching a dependency by
+// `$basedir/../../../../../<dep>` (physical `..` through the links); and a `bin → node_modules/.bin` link.
+const STORE = 'node_modules/.pnpm/st@1.0.0/node_modules';
+const APP = 'node_modules/.pnpm/app@1.0.0/node_modules/app';
+const LINKS: Readonly<Record<string, string>> = {
+  'node_modules/st': '.pnpm/st@1.0.0/node_modules/st',
+  'node_modules/app': '.pnpm/app@1.0.0/node_modules/app',
+  'node_modules/.pnpm/app@1.0.0/node_modules/st': '../../st@1.0.0/node_modules/st',
+  bin: 'node_modules/.bin',
+};
+const TO_STORE = '../../../../../st@1.0.0/node_modules/st';
+
 const EXECUTABLE = [
   'node_modules/.bin/tool',
   'node_modules/.bin/a',
@@ -146,6 +173,10 @@ const EXECUTABLE = [
   'reach.sh',
   'refused.sh',
   'canonical.sh',
+  `${STORE}/st/a`,
+  `${STORE}/st/d`,
+  `${APP}/node_modules/.bin/sa`,
+  `${APP}/node_modules/.bin/sd`,
 ];
 
 const files = (root: string): Record<string, string> => ({
@@ -166,9 +197,14 @@ const files = (root: string): Record<string, string> => ({
   'exec-bare.sh': '#!/bin/sh\necho early\nexec node\n',
   'reach.sh': '#!/bin/sh\necho early\ncat empty\necho late\n',
   'refused.sh': '#!/bin/sh\necho early\nprintf x\n',
-  // An exec target judged by its canonical path: `/bin//sh -c` is `sh -c`.
+  // An exec target judged by its resolved path: `/bin//sh -c` is `sh -c`.
   'canonical.sh': '#!/bin/sh\necho early\ns=/bin//sh\nexec "$s" -c "echo line"\n',
   'refused.cjs': REFUSED,
+  'spawn-path.cjs': SPAWN_PATH,
+  [`${STORE}/st/a`]: '#!/bin/sh\necho "st-a:$0:" "$@"\n',
+  [`${STORE}/st/d`]: 'echo "st-d:$0:" "$@"\n',
+  [`${APP}/node_modules/.bin/sa`]: launcher(root, 'a', 'a', TO_STORE),
+  [`${APP}/node_modules/.bin/sd`]: launcher(root, 'd', 'd', TO_STORE),
 });
 
 // Terminal path, bare name and `sh file`; the Workbench's `npm run` (its terminal shell runs the
@@ -186,6 +222,18 @@ const LINES = [
   './node_modules/.bin/a x "y z"',
   'd x "y z"',
   './node_modules/.bin/gone x',
+  // Launchers reached through the links (contract (1)): path, `sh file`, spawn, `PATH` lookup.
+  './node_modules/app/node_modules/.bin/sa x "y z"',
+  './node_modules/app/node_modules/.bin/sd x',
+  'sh ./node_modules/app/node_modules/.bin/sa x',
+  'node spawn-path.cjs - ./node_modules/app/node_modules/.bin/sd x',
+  'node spawn-path.cjs node_modules/app/node_modules/.bin sa x',
+  `node spawn-path.cjs ${APP}/node_modules/.bin sd x`,
+  './bin/a x "y z"',
+  './bin/d x',
+  'node spawn-path.cjs - ./bin/a x',
+  'node spawn-path.cjs bin a x',
+  'node spawn-path.cjs ./bin/ d x',
 ];
 
 /** Refused by name: earlier output stands, the refused command has no effect, a failure status. */
@@ -260,6 +308,7 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
       writeFileSync(join(root, path), text);
     }
     for (const path of EXECUTABLE) chmodSync(join(root, path), 0o755);
+    for (const [link, target] of Object.entries(LINKS)) symlinkSync(target, join(root, link));
     const nodeDir = dirname(process.execPath);
     const env = { PATH: `${nodeDir}:${root}/node_modules/.bin:/usr/bin:/bin` };
     const oracle = (line: string, input = '') => {
@@ -312,6 +361,11 @@ test('pnpm sh launchers run as under dash and Node on every start route (COI Wor
       `node -e "for (const p of ${JSON.stringify(EXECUTABLE).replaceAll('"', "'")}) require('fs').chmodSync(p, 0o755)"`,
     );
     expect(mode.exit, mode.out).toBe(0);
+    const links = await execLine(
+      page,
+      `node -e "for (const [l, t] of ${JSON.stringify(Object.entries(LINKS)).replaceAll('"', "'")}) require('fs').symlinkSync(t, l)"`,
+    );
+    expect(links.exit, links.out).toBe(0);
     for (const [index, line] of LINES.entries()) {
       const run = await terminalRun(page, line);
       expect

@@ -13,6 +13,7 @@ import { dirname, join } from 'node:path';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
 import { type ScriptEnd, runScriptFile } from '../src/script-execution.ts';
+import { handedOff } from './_sh-handoff.ts';
 
 /** Prints its arguments, all of stdin and `X`/`NODE_PATH`, exits 7. */
 const CHILD =
@@ -30,12 +31,21 @@ const asRifty = (text: string): string => text.replaceAll(`${NODE_DIR}/`, '/usr/
 
 const FILES: Readonly<Record<string, [string, number]>> = {
   tool: ['#!/bin/sh\necho "tool:$0:$#:$1"', 0o755],
-  'bin/tool': ['#!/bin/sh\necho "bin:$0:$*"', 0o755],
+  'bin/tool': ['#!/bin/sh\necho "bin:$0:$@"', 0o755],
   plain: ['p', 0o644],
-  'sub/tool2': ['#!/bin/sh\necho "tool2:$0:$*"', 0o755],
+  'sub/tool2': ['#!/bin/sh\necho "tool2:$0:$@"', 0o755],
+  'sub/inner/.keep': ['', 0o644],
+  noexec: ['echo ran', 0o644],
+  'shadow/sed': ['#!/no/such/interpreter\n', 0o755],
+  'k.cjs': [
+    "console.log(JSON.stringify(Object.entries(process.env).filter(([k])=>k==='a-b'||k==='__proto__')))",
+    0o644,
+  ],
   bad: ['#!/no/such/interpreter\n', 0o755],
   't.cjs': [CHILD, 0o644],
 };
+
+const LINKS: Readonly<Record<string, string>> = { link: 'tool', deep: 'sub/inner', loop: 'loop' };
 
 const root = mkdtempSync(join(tmpdir(), 'rifty-sh-exec-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -52,8 +62,11 @@ function fixture(name: string, files: Readonly<Record<string, [string, number]>>
     writeFileSync(join(cwd, file), text, { mode });
     fs.writeFileSync(join(cwd, file), new TextEncoder().encode(text), mode);
   }
-  symlinkSync('tool', join(cwd, 'link'));
-  linkView(fs).symlinkSync('tool', join(cwd, 'link'));
+  // `deep/..` is `sub` (the link's target's parent), not the cwd.
+  for (const [link, target] of Object.entries(LINKS)) {
+    symlinkSync(target, join(cwd, link));
+    linkView(fs).symlinkSync(target, join(cwd, link));
+  }
   return { cwd, fs };
 }
 
@@ -65,42 +78,39 @@ function capture() {
   };
 }
 
-/** rifty's run of `./test.sh`; its `exec` handoff run by the real program on the untouched stdin, as the caller would. */
 /** The process's stdin: a file both shells' programs read (or never do). */
 function stdin(cwd: string, input: string): number {
   writeFileSync(join(cwd, '.stdin'), input);
   return openSync(join(cwd, '.stdin'), 'r');
 }
 
-async function rifty(fs: MemoryFsSync, cwd: string, args: readonly string[], input = '') {
-  const stdout = capture();
-  const stderr = capture();
-  const end = await runScriptFile('./test.sh', args, {
-    cwd,
-    env: ENV,
-    fileSystem: fs,
-    stdout,
-    stderr,
+/** rifty's run of `./test.sh` (handoffs as the Worker takes them); node on the untouched stdin. */
+function rifty(
+  fs: MemoryFsSync,
+  cwd: string,
+  args: readonly string[],
+  input = '',
+  env: Readonly<Record<string, string>> = ENV,
+) {
+  return handedOff(fs, { cwd, env, args, stdout: capture(), stderr: capture() }, (argv, at) => {
+    const fd = stdin(cwd, input);
+    const r = spawnSync(process.execPath, argv, { ...at, stdio: [fd, 'pipe', 'pipe'] });
+    closeSync(fd);
+    if (r.error) throw r.error;
+    return [r.status, r.stdout.toString(), r.stderr.toString()];
   });
-  if (end.kind === 'exit') return [end.code, stdout.text(), stderr.text()] as const;
-  const fd = stdin(cwd, input);
-  const replaced = spawnSync(end.file, end.argv, {
-    cwd: end.cwd,
-    env: end.env,
-    stdio: [fd, 'pipe', 'pipe'],
-  });
-  closeSync(fd);
-  if (replaced.error) throw replaced.error;
-  stdout.write(replaced.stdout);
-  stderr.write(replaced.stderr);
-  return [replaced.status, stdout.text(), stderr.text()] as const;
 }
 
-function dash(cwd: string, args: readonly string[], input = '') {
+function dash(
+  cwd: string,
+  args: readonly string[],
+  input = '',
+  env: Readonly<Record<string, string>> = ENV,
+) {
   const fd = stdin(cwd, input);
   const r = spawnSync('/bin/dash', ['./test.sh', ...args], {
     cwd,
-    env: ENV,
+    env,
     stdio: [fd, 'pipe', 'pipe'],
     encoding: 'utf8',
   });
@@ -192,6 +202,25 @@ const rows: [name: string, source: string, args?: string[]][] = [
   ['exec a sh file on PATH', 'PATH="$PWD/bin:$PATH"; exec tool a "b c"'],
   ['exec sh', 'exec /bin/sh ./tool q'],
   ['exec sh on a missing file', 'exec /bin/sh ./absent.sh'],
+  // Each component as open/execve meets it: `..` after a link is its target's parent.
+  ['exec through a linked dir', 'exec ./deep/../tool2 a'],
+  ['sh through a linked dir', 'exec /bin/sh ./deep/../tool2 b'],
+  ['exec past a missing dir', 'exec ./missing/../tool'],
+  ['exec past a file', 'exec ./tool/.'],
+  ['exec a program with a trailing slash', 'exec /bin/sh/ ./tool'],
+  ['exec a directory on PATH', 'PATH=.; exec sub'],
+  ['exec a link loop', 'exec ./loop'],
+  ['sh on a link loop', 'exec /bin/sh ./loop'],
+  [
+    'lookup by components',
+    'PATH=missing/..; command -v tool; echo $?; PATH=deep/..; command -v tool2; PATH=.:/bin; command -v loop; echo $?',
+  ],
+  [
+    'test machine programs',
+    '[ -x /bin/sh ]; echo $?; [ -f /bin/sh ]; echo $?; [ -d /usr/bin ]; echo $?',
+  ],
+  ['byte order mark', 'echo "$(echo \ufeffhi)"; echo \ufeffa | sed s/a/b/'],
+  ['many fields', `v='${'x '.repeat(150_000)}'; : $v; echo ok`],
 ];
 
 describe.runIf(process.platform === 'linux')('script files against dash', () => {
@@ -269,10 +298,73 @@ describe.runIf(process.platform === 'linux')('script files against dash', () => 
     expect(end).toEqual({
       kind: 'exec',
       file: 'node',
+      target: { program: 'node' },
       argv: ['t.cjs', 'a'],
       cwd,
       env: { ...ENV, NODE_PATH: '/n', PWD: cwd },
     } satisfies ScriptEnd);
+  });
+});
+
+/** An environment with odd names (an object literal would take `__proto__` as its prototype). */
+const ODD_ENV: Readonly<Record<string, string>> = JSON.parse(
+  JSON.stringify({ ...ENV, 'a-b': '1' }).replace(/^\{/u, '{"__proto__":"yes",'),
+);
+
+/**
+ * Known differences from dash outside launcher forms, declared (compat ⚠️, backlog
+ * shell/sh-executor-dash-differences.md): dash's reading next to rifty's, both pinned. A change
+ * to either reds the row; a fix deletes it with its backlog line.
+ */
+describe.runIf(process.platform === 'linux')('declared differences from dash', () => {
+  type Reading = readonly [number | null, string, string];
+  it.each<[string, string, Reading, Reading | string, Readonly<Record<string, string>>?]>([
+    [
+      'a file without its interpreter shadows a program on PATH',
+      'PATH=shadow:$PATH; echo a | sed s/a/b/',
+      [0, 'b\n', ''],
+      'shell.script.external-command',
+    ],
+    [
+      "dash's own variables",
+      'echo "[$PS1][$PS2][$PS4][$OPTIND]"; [ -n "$PPID" ]; echo $?; echo "[$IFS]"',
+      [0, '[$ ][> ][+ ][1]\n0\n[ \t\n]\n', ''],
+      [0, '[][][][]\n1\n[]\n', ''],
+    ],
+    [
+      "dash's PATH when the environment has none",
+      'echo "$PATH"; command -v sed',
+      [0, '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin\n/usr/bin/sed\n', ''],
+      [0, '\n/bin/sed\n', ''],
+      {},
+    ],
+    [
+      'environment names',
+      'exec node k.cjs',
+      [0, '[["__proto__","yes"]]\n', ''],
+      [0, '[["a-b","1"]]\n', ''],
+      ODD_ENV,
+    ],
+    [
+      'a file without the execute bit',
+      'exec ./noexec',
+      [126, '', './test.sh: 2: exec: ./noexec: Permission denied\n'],
+      [0, 'ran\n', ''],
+    ],
+    ['an empty substitution', 'false; x=$(); echo $?', [0, '0\n', ''], [0, '1\n', '']],
+    [
+      'a line number inside backticks',
+      'echo 1\necho 2\nx=`echo a; echo b; PATH=/absent uname`',
+      [127, '1\n2\n', './test.sh: 1: uname: not found\n'],
+      [127, '1\n2\n', './test.sh: 4: uname: not found\n'],
+    ],
+  ])('%s', async (name, source, theirs, ours, env = ENV) => {
+    const { cwd, fs } = fixture(`declared ${name}`, {
+      'test.sh': [`#!/bin/sh\n${source}\n`, 0o644],
+    });
+    expect(dash(cwd, [], '', env)).toEqual(theirs);
+    if (typeof ours === 'string') await expect(rifty(fs, cwd, [], '', env)).rejects.toThrow(ours);
+    else expect(await rifty(fs, cwd, [], '', env)).toEqual(ours);
   });
 });
 
@@ -354,6 +446,8 @@ describe('preflight refuses before any effect', () => {
     ['x=~/a', 'shell.script.tilde'],
     ['export y=a:~/b', 'shell.script.tilde'],
     ['echo a[1]', 'shell.script.pathname'],
+    ['export "IFS=:"', 'shell.script.ifs'],
+    ['echo "${4294967297}"', 'shell.script.parameter'],
   ])('%s', async (tail, feature) => {
     const { run, stdout, stderr } = await refusal(tail);
     await expect(run).rejects.toThrow(feature);
@@ -387,6 +481,9 @@ describe('a form known only when run refuses at its command, before its effect',
     ['x=300; exit $x', 'shell.script.exit'],
     ['o=--no-warnings; exec node $o t.cjs', 'child_process.sh.exec-node-option'],
     ["v='a*'; echo $v", 'shell.script.pathname'],
+    ['v="IFS=:"; export "$v"', 'shell.script.ifs'],
+    ['e=export; $e a=~/x', 'shell.script.tilde'],
+    ['e=export; $e a=x:~/y', 'shell.script.tilde'],
   ])('%s', async (tail, feature) => {
     const { run, stdout, stderr, fs } = await refusal(tail);
     await expect(run).rejects.toThrow(feature);

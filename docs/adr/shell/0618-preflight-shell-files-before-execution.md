@@ -24,9 +24,13 @@ Property: (a) syntax outside the cut, a dash builtin not carried, a construct ou
 literal form outside a command's table → preflight, nothing runs; (b) a command's words are expanded
 first, as sh does; then a program other than the `exec` operand, or words outside the command's
 table, → named refusal, the command unstarted, non-zero status, earlier effects stand (launchers
-name `cygpath` in a dead branch, so not preflight); (c) an `exec` target is judged at the `exec` by
-its canonical path (links, `.`, `..`, `//`, a trailing `/`): dash's 127/126, node or a sh file takes
-the process, another program or a builtin name found as one → refused. Outside the tables (2b):
+name `cygpath` in a dead branch, so not preflight); (c) an `exec` target is judged at the `exec`
+through one physical resolver on the VFS (`program-dirs.ts` `reach`, what `execve`/`open` do: links
+followed, `..` after a link physical, no lexical fallback), shared by `sh file`, `command -v`, `test`
+and the child lookup: dash's 127/126, node or a sh file takes the process, another program or a
+builtin name found as one → refused; the Worker gets the resolved file and `$0` as spelled, no second
+lookup. Known differences from dash inside the tables are a declared ceiling: pinned rows (dash's
+reading next to rifty's), compat ⚠️, `backlog/shell/sh-executor-dash-differences`. Outside the tables (2b):
 echo `\`, sed past a literal single-byte `s`, numeric `test` past short decimals, `exit` past
 0–255, `command -v` past a plain name, case patterns past literal ASCII `*`/`?`, `${00}`-style
 names, assignments with redirects, globs across word parts; programs before `exec`, a shared fd 0.

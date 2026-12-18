@@ -7,7 +7,7 @@
  */
 import { NotImplementedError } from '@riftydev/io';
 import { classifyNodeInvocation, lookupChildCommand } from '@riftydev/runtime-js/internal';
-import { runShFile } from '@riftydev/shell/child-commands';
+import { execTarget, runShFile } from '@riftydev/shell/child-commands';
 import { joinPath, normalizePath } from '@riftydev/vfs';
 
 type NodeProcess = typeof globalThis.process;
@@ -33,7 +33,10 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
     proc.env = { ...end.env };
     if (end.cwd !== proc.cwd()) proc.chdir(end.cwd);
     const line = `exec ${end.file} ${end.argv.join(' ')}`;
-    const found = lookupChildCommand(end.file, end.argv, { cwd: end.cwd, env: end.env });
+    // What `exec` reached, taken there (no second search); `$0` as execvp spelled it.
+    const found = execTarget(end, (file, argv) =>
+      lookupChildCommand(file, argv, { cwd: end.cwd, env: end.env }),
+    );
     // Another sh file: this process stays a shell.
     if (found.kind === 'sh') {
       [name, args] = [found.argv[0]!, found.argv.slice(1)];

@@ -59,3 +59,32 @@ it.each(['-c echo', 'other'])(
     preflight(`#!/usr/bin/env -S sh ${args}\n(((`, 'shell.exec.interpreter-argument');
   },
 );
+
+/** `spawn(file)` from `/p`: `/p/bin` links to `node_modules/.bin`, a sh file in each dir. */
+function spawned(file: string, path: string, cwd = '/p') {
+  const fs = linkView(new MemoryFsSync());
+  fs.mkdirSync('/p/node_modules/.bin', { recursive: true });
+  for (const at of ['/p/node_modules/x', '/p/node_modules/.bin/tool'])
+    fs.writeFileSync(at, new TextEncoder().encode('#!/bin/sh\necho x\n'), 0o755);
+  fs.symlinkSync('node_modules/.bin', '/p/bin');
+  return createShellChildCommands({ fileSystem: () => fs }).lookup(file, ['a'], {
+    cwd,
+    env: { PATH: path },
+    programs: ['node'],
+  });
+}
+
+// Node's spawn, live: PATH `sub` → `$0` `sub/t`, `./sub` → `./sub/t`, `sub/` → `sub//t`, `` → `t`.
+it.each([
+  ['node_modules/.bin:/bin', '/p', 'node_modules/.bin/tool'],
+  ['./node_modules/.bin/:/bin', '/p', './node_modules/.bin//tool'],
+  [':/bin', '/p/node_modules/.bin', 'tool'],
+])('spawn spells $0 as execvp does for PATH %s', (path, cwd, zero) => {
+  expect(spawned('tool', path, cwd)).toEqual({ kind: 'sh', argv: [zero, 'a'] });
+});
+
+// open/execve walk each component: `bin/..` is `node_modules`, the link's target's parent.
+it('spawn reaches a path as the kernel does, `..` after a link physical', () => {
+  expect(spawned('./bin/../x', '/bin')).toEqual({ kind: 'sh', argv: ['./bin/../x', 'a'] });
+  expect(spawned('./x/../bin/tool', '/bin')).toEqual({ kind: 'error', code: 'ENOENT' });
+});

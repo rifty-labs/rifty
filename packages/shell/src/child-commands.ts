@@ -8,17 +8,16 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, isAbsolute, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { type FsSync, syncMirror } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
   envMissMessage,
-  isProgramDir,
   openShFile,
-  pathDirectories,
   programDirName,
   startFile,
 } from './executable-file.ts';
+import { reach } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { ScriptSyntaxError } from './script-syntax.ts';
 import { parseShInvocation } from './sh-invocation.ts';
@@ -93,10 +92,6 @@ const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
   SIGALRM: 14,
   SIGTERM: 15,
 };
-
-function errorCode(error: unknown): unknown {
-  return typeof error === 'object' && error !== null ? (error as { code?: unknown }).code : null;
-}
 
 /** A child's exit as the shell sees it: signals it cannot carry become `128 + n` (POSIX). */
 function shellExit(exit: ChildCommandExit): ProcessExit {
@@ -255,17 +250,6 @@ function shellCommandRefusal(name: string): ChildCommandLookup {
   };
 }
 
-/** Stat as `execve` sees it: a directory is EACCES, an absent path ENOENT. */
-function statLookup(fs: FsSync, path: string): 'file' | 'ENOENT' | 'EACCES' {
-  try {
-    return fs.statSync(path).isFile ? 'file' : 'EACCES';
-  } catch (error) {
-    const code = errorCode(error);
-    if (code === 'ENOENT' || code === 'ENOTDIR') return 'ENOENT';
-    throw error;
-  }
-}
-
 /**
  * A name found in a program dir (no file there): the runtime's own program,
  * a shell command's refusal, or nothing (`null`: the search goes on).
@@ -273,6 +257,24 @@ function statLookup(fs: FsSync, path: string): 'file' | 'ENOENT' | 'EACCES' {
 function programLookup(name: string, programs: readonly string[]): ChildCommandLookup | null {
   if (programs.includes(name)) return { kind: 'machine', name };
   return SHELL_RUN_PROGRAM_NAMES.has(name) ? shellCommandRefusal(name) : null;
+}
+
+/** Linux's paths of this machine's programs a script's `exec` may reach. */
+const MACHINE: Readonly<Record<string, string>> = { node: '/usr/bin/node', sh: '/bin/sh' };
+
+/**
+ * What a script's `exec` becomes (ADR-0618): its target taken where the executor reached it
+ * (`lookup` of that path, no search), `$0` or node's script argument as execvp spelled it.
+ */
+export function execTarget(
+  end: Extract<ScriptEnd, { kind: 'exec' }>,
+  lookup: (file: string, argv: readonly string[]) => ChildCommandLookup,
+): ChildCommandLookup {
+  const path = 'path' in end.target ? end.target.path : MACHINE[end.target.program]!;
+  const found = lookup(path, end.argv);
+  if (found.kind !== 'sh' && found.kind !== 'node') return found;
+  const at = found.argv.indexOf(path);
+  return { ...found, argv: found.argv.map((arg, i) => (i === at ? end.file : arg)) };
 }
 
 /** Run a sh file in this process (ADR-0618); the executor loads on first use. */
@@ -291,34 +293,30 @@ export function createShellChildCommands(
       const programAt = (name: string) =>
         name === 'npx' && externalNpx ? null : programLookup(name, at.programs);
       const fs = fileSystem?.() ?? syncMirror();
+      // What `spelled` reaches as execve walks it: a file, sh, a program dir's program, or EACCES.
+      const start = (spelled: string): ChildCommandLookup | 'EACCES' | null => {
+        const reached = reach(fs, at.cwd, spelled);
+        const path = 'path' in reached ? reached.path : undefined;
+        if (path && SH_PATHS.has(path)) return shellLookup(spelled, fs, args, at, options);
+        if (reached.kind === 'file') return fileLookup(fs, path!, spelled, args, at, externalNpx);
+        if (reached.kind !== 'missing') return 'EACCES';
+        const program = path && programDirName(path);
+        return (program && programAt(program)) || null;
+      };
       if (file.includes('/')) {
-        const path = normalizePath(isAbsolute(file) ? file : joinPath(at.cwd, file));
-        if (SH_PATHS.has(path)) return shellLookup(file, fs, args, at, options);
-        const stat = statLookup(fs, path);
-        if (stat === 'file') return fileLookup(fs, path, file, args, at, externalNpx);
-        const program = stat === 'ENOENT' ? programDirName(path) : undefined;
-        return (program && programAt(program)) || { kind: 'error', code: stat };
+        const found = start(file);
+        return found === 'EACCES' || found === null
+          ? { kind: 'error', code: found ?? 'ENOENT' }
+          : found;
       }
       if (file === '') return { kind: 'error', code: 'ENOENT' };
       let denied = false;
-      // execvp, in PATH order: a file, or this machine's program in a program dir.
-      for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
-        const path = joinPath(dir, file);
-        if (SH_PATHS.has(path)) return shellLookup(file, fs, args, at, options);
-        const stat = statLookup(fs, path);
-        if (stat === 'file') {
-          const found = fileLookup(fs, path, path, args, at, externalNpx);
-          // An `execve` ENOENT (an interpreter this machine lacks) goes on searching.
-          if (found.kind !== 'error') return found;
-          continue;
-        }
-        // A non-executable hit is remembered, the search goes on; it shadows the dir's program.
-        if (stat === 'EACCES') {
-          denied = true;
-          continue;
-        }
-        const program = isProgramDir(dir, file) ? programAt(file) : null;
-        if (program !== null) return program;
+      // execvp, in PATH order, each candidate spelled `entry/file` (sh's `$0`, as Node passes it).
+      for (const entry of (at.env.PATH ?? DEFAULT_PATH).split(':')) {
+        const found = start(entry === '' ? file : `${entry}/${file}`);
+        // A non-file is remembered (EACCES); an `execve` ENOENT (an interpreter this machine lacks) goes on.
+        if (found === 'EACCES') denied = true;
+        else if (found !== null && found.kind !== 'error') return found;
       }
       return { kind: 'error', code: denied ? 'EACCES' : 'ENOENT' };
     },

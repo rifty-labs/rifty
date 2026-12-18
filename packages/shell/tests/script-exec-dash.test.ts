@@ -28,6 +28,7 @@ import {
   type Use,
 } from '../src/script-commands.ts';
 import { runScriptFile } from '../src/script-execution.ts';
+import { handedOff } from './_sh-handoff.ts';
 
 /**
  * Generated sh files run by live dash and by rifty's executor. Operands come from a wide pool
@@ -118,6 +119,8 @@ const PATHS = [
   '/usr//bin:/bin',
   '"$PWD/bin:$PATH"',
   'bin/:$PATH',
+  'deep/..:$PATH',
+  'missing/..:$PATH',
 ];
 
 const quote = (word: string): string => `'${word.replaceAll("'", "'\\''")}'`;
@@ -317,7 +320,10 @@ const EXEC_RUN = [
   ...['./absent', './sub', './sub/', './bad', './tool z', '"$PWD/tool"', '/bin/sh ./tool q'],
   ...['./tool/', './link q', './dangling', './/sub/../tool r', './sub/./tool2 s', 'sub/tool2'],
   ...['/bin//sh ./tool', '/usr/bin/../bin/sh ./tool', 'node t.cjs', '/usr/bin//node t.cjs'],
-  ...['exit', 'export', '"$PWD/link"', 'tool2'],
+  ...['exit', 'export', '"$PWD/link"', 'tool2', 'sub'],
+  // Each component as execve walks it: `deep/..` is `sub`, a file or missing dir stops the walk.
+  ...['./deep/../tool2 t', '/bin/sh ./deep/../tool2 u', './missing/../tool', './tool/.'],
+  ...['/bin/sh/ ./tool', './deep/./tool2/', '"$PWD/deep/../tool2" w'],
 ];
 const EXEC_TARGETS = [
   ...EXEC_RUN,
@@ -333,13 +339,18 @@ const FILES: Readonly<Record<string, [string, number]>> = {
   tool: ['#!/bin/sh\necho "tool:$0:$#:$1:$v"', 0o755],
   'bin/tool': ['#!/bin/sh\necho "bin:$0:$#:$1"', 0o755],
   'sub/tool2': ['#!/bin/sh\necho "tool2:$0:$#:$1"', 0o755],
+  'sub/inner/.keep': ['', 0o644],
   bad: ['#!/no/such/interpreter\n', 0o755],
   // Test operands only: rifty does not check a file's execute bit when it starts (declared ceiling).
   plain: ['p', 0o644],
   odd: ['o', 0o610],
   't.cjs': [CHILD, 0o644],
 };
-const LINKS: Readonly<Record<string, string>> = { link: 'tool', dangling: 'absent' };
+const LINKS: Readonly<Record<string, string>> = {
+  link: 'tool',
+  dangling: 'absent',
+  deep: 'sub/inner',
+};
 
 const root = mkdtempSync(join(tmpdir(), 'rifty-sh-gen-'));
 afterAll(() => rmSync(root, { recursive: true, force: true }));
@@ -408,13 +419,16 @@ function start(fs: MemoryFsSync, cwd: string, args: readonly string[]) {
   return { end, stdout, stderr };
 }
 
-/** rifty's run; an `exec` handoff run by the real program on the untouched stdin, as the caller would. */
-async function rifty(fs: MemoryFsSync, cwd: string, args: readonly string[]) {
-  const { end, stdout, stderr } = start(fs, cwd, args);
-  const ended = await end;
-  if (ended.kind === 'exit') return [ended.code, stdout.text(), stderr.text()] as const;
-  const r = run(ended.cwd, ended.file, ended.argv, { ...ended.env });
-  return [r.status, stdout.text() + r.stdout, stderr.text() + r.stderr] as const;
+/** rifty's run, its handoffs as the Worker takes them; node the real program on the untouched stdin. */
+function rifty(fs: MemoryFsSync, cwd: string, args: readonly string[]) {
+  return handedOff(
+    fs,
+    { cwd, env: ENV, args, stdout: capture(), stderr: capture() },
+    (argv, at) => {
+      const r = run(at.cwd, process.execPath, argv, { ...at.env });
+      return [r.status, r.stdout, r.stderr];
+    },
+  );
 }
 
 const range = /^(\d+)-(\d+)$/u.exec(process.env.RIFTY_SH_SEEDS ?? '');
