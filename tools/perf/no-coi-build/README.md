@@ -1,8 +1,19 @@
 # no-COI build bench
 
-A page without COOP/COEP opens the sandbox, installs `project/` (Vite 7.3.6, React, TypeScript,
-`@gravity-ui/uikit`, a few frontend libraries; npm's own lockfile) and runs `vite build`. Carrier of
-`docs/backlog/epics/no-coi-composable-sandbox`.
+A page without COOP/COEP opens the sandbox and builds `project/` (Vite 7.3.6, React, TypeScript,
+`@gravity-ui/uikit`, a few frontend libraries; npm's own lockfile) with `vite build`, by two routes.
+Carrier of `docs/backlog/epics/no-coi-composable-sandbox`.
+
+- **snapshot**, the user's route, the one the goal's numbers speak of: the embedder ships the
+  project's dependencies as a snapshot. The bench makes it once per `run` as an embedder's CI does:
+  `produceDependencySnapshot` of the published `@riftydev/workbench` (its `dist/`, bundled for
+  Node), profile `frozen` (the installed tree, no replay archives), gzip, from the same lockfile and
+  registry. The page applies it with `sandbox.toolchain.applySnapshot`, writes the sources, builds.
+  No registry is configured.
+- **install**: the page writes the sources and runs `sandbox.toolchain.install` against
+  `/npm-registry`, then builds. Install is an optional capability; these rows measure it.
+
+Each route runs on memory and OPFS storage: four scenarios, `<route> · <storage>`.
 
 ```sh
 flock /tmp/rifty-heavy.lock pnpm bench:no-coi-build run --out perf/no-coi-build-<name>.json  # 5 rounds
@@ -38,23 +49,28 @@ know whether two files were taken alternately.
 - **Bytes**: files the server sent, from its log, in one traced run per storage. `gzip` is what is
   sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
   `child loads` is everything the child evaluates, most of it from the HTTP cache. `beforeReady`
-  ends when `createSandbox()` resolves, `untilBuilt` when `vite build` exits. npm tarballs are
-  counted apart, package metadata not at all. A file the bundler emits and nobody fetches is not
+  ends when `createSandbox()` resolves, `untilBuilt` when `vite build` exits. The embedder's data
+  is counted apart: npm tarballs, and the snapshot (`dependency snapshot · KB`, the gzip file as
+  sent); package metadata not at all. `beforeReady` is the same code on both routes: the route
+  starts after ready. A file the bundler emits and nobody fetches is not
   counted: these bytes do not show that a capability is absent from the artifacts.
 - **Source groups**: each minified byte goes through the bundle's source map to its source file;
   the group is read off the path (`builtin:<module>`, `<package>/<dir>`, `npm:<package>`).
-- **Time**: `bootMs` runs from navigation to ready, `installMs` and `buildMs` around the SDK call.
+- **Time**: `bootMs` runs from navigation to ready; `applyMs` (snapshot), `installMs` (install) and
+  `buildMs` around the SDK call.
   Every run has a fresh browser profile on disk and an empty HTTP cache.
 - **within spread**: the runs of base and head overlap, so the difference is not given. It proves
   neither a gain nor "not slower", and more rounds only widen the ranges. Ranges of 5 runs part by
   chance in about 1 row of 100, of 3 runs in 1 of 10; a machine that got busier between the two
   files parts them too.
 - **Networks**: `localhost`, and `fast-4g` (165 ms per request, 1,012,500 B/s shared by everything,
-  the registry included). HTTP/1.1, so at most 6 requests at once. Registry answers come from a
+  the registry and the snapshot included). HTTP/1.1, so at most 6 requests at once. Registry answers come from a
   disk cache (`node_modules/.cache/rifty-no-coi-build`): npm's speed is not measured. Package
   metadata stays as first fetched; delete the cache on both sides or on neither.
 - **Memory**: after a full GC, `jsHeap` = live JS objects, `backing` = ArrayBuffers (file contents)
   and strings V8 keeps outside the heap. Page and worker only. Between the steps, not the peak inside them.
+- **Result file**: schema 2 (`scenarios`, `snapshot`: its id, profile, encoding, bytes). `report`
+  reads a schema 1 file (install route only) as the `install` rows.
 - **dist**: every run's files against `npm ci && vite build` in this Node, byte for byte. The
   report names every file that differs, and the esbuild of each side: the lockfile's in Node, its
   substitute in rifty. Runs that differ from each other, in `dist` or in the rifty files fetched in

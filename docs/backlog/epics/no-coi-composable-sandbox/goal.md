@@ -21,9 +21,14 @@ User, 2026-12-17: «в noCOI реальный проект на vite собир�
 ## User scenario
 
 On a page without COOP/COEP, with rifty from its published packages and the page's own
-bundler: compose the frontend-build sandbox, write a real project (Vite 7, React, TypeScript,
-`@gravity-ui/uikit` and a few ordinary frontend libraries), `npm install`, `vite build`, read
-`dist/`. Same files as Node gives.
+bundler: compose the frontend-build sandbox, apply the dependency snapshot of a real project (Vite 7,
+React, TypeScript, `@gravity-ui/uikit` and a few ordinary frontend libraries; made from its lockfile
+by the producer rifty publishes) through the public SDK, write its sources, `vite build`, read
+`dist/`. Same files as Node gives. `npm install` in place of the snapshot is optional, a capability
+of its own.
+
+User, 2026-12-18: «в сценарии install опционален. Хочется чтобы был минимальный размер при работе из
+снэпшота с зависимостями».
 
 ## Invariants
 
@@ -50,21 +55,22 @@ I6 — false: `tools/checks/client-bundle-budget.mjs` caps four start graphs (ma
 toolchain), no set and no bytes fetched after ready. Today: 1652.0 KB min / 538.3 gzip before
 ready, 2226.7 / 717.3 until the build ends. -->
 
-- I1. The scenario completes; `dist/` is byte-equal to real Node's for the same lockfile.
+- I1. The scenario completes, from the snapshot and, with install composed, after `npm install`;
+  `dist/` is byte-equal to real Node's for the same lockfile.
 - I2. The frontend-build set is minimal: taking out any one of its capabilities reds the
   scenario, and no code of an uncomposed capability is in its artifacts.
-- I3. Boot, install and build of the scenario are not slower than the full sandbox's on the
-  same commit; no PR of this goal makes either slower than its own base; at the end neither is
-  slower than the pre-epic code, rebuilt on the same machine from 72ca5423a (the bench on the
-  packages of 1051f1db3). No check the full sandbox makes is skipped to get there.
+- I3. Boot, snapshot apply, install and build of the scenario are not slower than the full
+  sandbox's on the same commit; no PR of this goal makes either slower than its own base; at the
+  end neither is slower than the pre-epic code, rebuilt on the same machine from 72ca5423a (the
+  bench on the packages of 1051f1db3). No check the full sandbox makes is skipped to get there.
 - I4. One implementation: the full sandbox is the same code composed with everything, and
   every existing no-COI spec passes on it unchanged.
 - I5. Using anything uncomposed, by any way in (a Node module, `npm run`, storage, a child
   process, a preview), throws an error naming the capability to add. Importing an uncomposed Node
   module still works; no read of it ever yields a value Node would not give. Storage without OPFS:
   omitted or `preferred` runs in memory and reports it, `required` throws.
-- I6. The set has its own byte budget in CI: bytes before ready, and all rifty bytes
-  fetched until the build ends.
+- I6. The set has its own byte budget in CI on the snapshot route, both budgeted: bytes before
+  ready, and all rifty bytes fetched until the build ends.
 
 ## Challenge
 
@@ -105,11 +111,16 @@ evidence, not the user's full conversation; the facts below were checked against
     only Node modules.
   - git is a capability of its own beside shell: a shell without it answers `git` with the I5 error.
   - «минимальный размер» is counted in bytes fetched until the build ends; code of an uncomposed
-    capability is also absent from the artifacts (Outcome).
+    capability is also absent from the artifacts (Outcome). User, 2026-12-18, on bytes until the
+    build ends: «и стартовый набор смотрим и финальный» — before ready and until built, both.
   - OPFS storage is the embedder's choice beside the set. The smallest set, the one I2 speaks of, runs
-    in memory; adding storage keeps the project across a page reload. Both are measured.
+    in memory; adding storage keeps the project across a page reload. Both are measured. User,
+    2026-12-18: «ок если что-то значительно экономит».
   - The set runs tools with `runBin`. `npm run <script>` needs the shell capability and is measured as
-    its own line.
+    its own line. User, 2026-12-18: «ок».
+- The scenario starts from a dependency snapshot; `npm install` is an optional capability, measured
+  as its own route (user, 2026-12-18: «в сценарии install опционален. Хочется чтобы был минимальный
+  размер при работе из снэпшота с зависимостями»).
 - "Builds" is `vite build`. Dev server, HMR and preview come with the server capability.
 - rejected route: runtime flags — violates Outcome (the code still ships).
 - rejected route: a second, smaller worker beside the stock one — violates I4.
