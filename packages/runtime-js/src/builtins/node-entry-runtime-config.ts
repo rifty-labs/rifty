@@ -23,6 +23,7 @@ export interface NodeEntryRuntimeBinding {
 }
 
 export interface NodeEntryProgramLaunch {
+  readonly shellFile?: boolean;
   readonly kind: 'program';
   readonly bin: boolean;
   readonly remoteFs: boolean;
@@ -332,6 +333,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       [
         'kind',
         'bin',
+        'shellFile',
         'remoteFs',
         'remoteFsRoot',
         'publicRoot',
@@ -359,6 +361,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
     return Object.freeze({
       kind: 'program',
+      ...(optionalOwnField(record, 'shellFile') === true ? { shellFile: true } : {}),
       bin,
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),

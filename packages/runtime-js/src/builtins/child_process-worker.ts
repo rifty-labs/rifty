@@ -413,6 +413,7 @@ export function forkExecArgv(value: unknown): readonly string[] {
 }
 
 export interface SpawnWorkerChildOptions {
+  readonly shellFile?: boolean;
   readonly stdoutIsFile?: boolean;
   readonly cwd?: string;
   readonly env?: Record<string, string>;
@@ -471,6 +472,7 @@ export function spawnWorkerChild(
   const entryPath = plan.entryPath;
   const entry = buildConfiguredNodeEntryWorkerEntry({
     kind: 'program',
+    ...(options.shellFile ? { shellFile: true } : {}),
     bin: false,
     remoteFs: true,
     ipc: options.ipc,

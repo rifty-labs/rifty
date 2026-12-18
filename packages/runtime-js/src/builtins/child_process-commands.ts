@@ -48,6 +48,7 @@ export interface ChildCommandIo extends ChildCommandStdio {
 export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandExit>;
 
 export type ChildCommandLookup =
+  | { readonly kind: 'script'; readonly argv: readonly string[] }
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
   | { readonly kind: 'node'; readonly argv: readonly string[] }

@@ -239,6 +239,11 @@ function spawnCommand(
     opts.__found === true
       ? foundCommand(file, args, { cwd, env })
       : lookupChildCommand(file, args, { cwd, env });
+  if (found.kind === 'script') {
+    if (!nodeWorkerRouteAvailable() || ipc !== null) throw Error('COI only');
+    const plan = { cwd, env, ipc: 'none' as const, shellFile: true };
+    return wrapWorkerChild(spawnWorkerChild('sh', found.argv, plan), null, stdio);
+  }
   if (found.kind === 'machine') {
     if (found.name === 'node') {
       return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, args, {
