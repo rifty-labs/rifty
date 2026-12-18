@@ -435,7 +435,7 @@ function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' 
 /** One isolated worker-style process for stdin/TTY cases; owns every port/global it installs. */
 function installSeededProcessMode(
   cwd: string,
-  tty: false | { readonly keys?: readonly string[] },
+  tty: false | { readonly keys?: readonly string[]; readonly interrupt?: true },
   createMessageChannel: () => MessageChannel,
   stdinTimeoutMs: number,
 ): SeededProcessMode {
@@ -506,7 +506,8 @@ function installSeededProcessMode(
         ipc: ipc.port1,
       },
     });
-    if (tty && tty.keys !== undefined) keys = attachRiftyTtyKeys(tty.keys, { stdin, ipc, stdout });
+    if (tty && tty.keys !== undefined)
+      keys = attachRiftyTtyKeys(tty.keys, { stdin, ipc, stdout }, tty.interrupt);
     cleanups.defer(() => keys?.dispose());
     if (tty) {
       applyNodeProcessTerminalBootstrap(seeded, {
@@ -1802,6 +1803,7 @@ export async function runInRiftyInCurrentRealm(
           cwd,
           isTtyCase(testCase) && {
             keys: testCase.kind === 'tty-keys' ? (testCase.ttyKeys ?? []) : undefined,
+            ...(testCase.ttyInterrupt ? { interrupt: testCase.ttyInterrupt } : {}),
           },
           createMessageChannel,
           feedTimeoutMs,

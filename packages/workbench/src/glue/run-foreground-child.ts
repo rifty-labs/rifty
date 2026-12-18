@@ -90,13 +90,11 @@ async function pumpForegroundStdin(
   destination: ReturnType<typeof ownForwardedStdin>,
   stopped: Promise<void>,
   isStopped: () => boolean,
+  leave: AbortSignal,
 ): Promise<void> {
-  // A stopped pump withdraws its pending read: the run's next reader gets those bytes.
-  const leave = new AbortController();
-  void stopped.then(() => leave.abort());
   while (!isStopped()) {
     const read = await untilStopped(
-      Promise.resolve().then(() => source.read(leave.signal)),
+      Promise.resolve().then(() => source.read(leave)),
       stopped,
     );
     if (read.kind === 'stopped' || isStopped()) return;
@@ -141,12 +139,15 @@ export function runForegroundChild(
 
     let stopInputResolve = (): void => {};
     let inputStopped = false;
+    // A stopped pump withdraws its pending read at once: the run's next reader gets those bytes.
+    const leave = new AbortController();
     const inputStop = new Promise<void>((resolveStop) => {
       stopInputResolve = resolveStop;
     });
     const stopInput = (): void => {
       if (inputStopped) return;
       inputStopped = true;
+      leave.abort();
       stopInputResolve();
     };
 
@@ -191,10 +192,10 @@ export function runForegroundChild(
     let controlFailed = false;
     let killSent = false;
     const failWithoutExit = (error: unknown): void => {
+      stopInput();
       restoreTty();
       lifecycleErrors.push(asError(error));
       outputClosed = true;
-      stopInput();
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -208,11 +209,11 @@ export function runForegroundChild(
     };
     peerEvents.on('peererror', (error) => {
       if (exited || promiseSettled) return;
+      stopInput();
       restoreTty();
       const cause = asError(error);
       lifecycleErrors.push(new ShellCommandLifecycleError(cause.message, { cause }));
       outputClosed = true;
-      stopInput();
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -258,9 +259,9 @@ export function runForegroundChild(
     handle.on('exit', (code, exitSignal) => {
       if (exited) return;
       exited = true;
+      stopInput();
       restoreTty();
       outputClosed = true;
-      stopInput();
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -297,9 +298,13 @@ export function runForegroundChild(
     if (!exited && !aborted && !controlFailed && ctx.stdin) {
       try {
         const input = ownForwardedStdin(handle.stdin(), stopInput, inputFailed);
-        void pumpForegroundStdin(ctx.stdin, input, inputStop, () => inputStopped).catch(
-          inputFailed,
-        );
+        void pumpForegroundStdin(
+          ctx.stdin,
+          input,
+          inputStop,
+          () => inputStopped,
+          leave.signal,
+        ).catch(inputFailed);
       } catch (error) {
         inputFailed(error);
       }

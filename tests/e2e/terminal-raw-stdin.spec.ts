@@ -131,3 +131,26 @@ test('closing a busy tab hangs up a raw program that ignores ^C; a new terminal 
   await runTerminalLineSettled(page, 'echo AFTER_HANGUP');
   await waitFor(page, line('AFTER_HANGUP'));
 });
+
+test('closing the running project tab stops the project without an error toast', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+  test.setTimeout(240_000);
+  await bootProjectFiles(page);
+  // Opening a shell waits until the project's own tab (first, running) is up.
+  await openShellTerminal(page);
+  const project = page.locator('.rf-terminal-tab').first();
+  await expect(project).toHaveAttribute('data-running', 'true', { timeout: 60_000 });
+  const tabs = await page.locator('.rf-terminal-tab').count();
+  await project.locator('.rf-terminal-tab__close').click();
+  await expect(page.locator('.rf-terminal-tab')).toHaveCount(tabs - 1);
+  // A user hang-up is a stop, not a project failure: the failure toast would come with this state.
+  await expect(page.locator('.rf-livepill')).toHaveAttribute('data-state', 'stopped', {
+    timeout: 60_000,
+  });
+  await expect(page.locator('.rf-toast[data-tone="error"]')).toHaveCount(0);
+  await runTerminalLineSettled(page, 'echo AFTER_PROJECT_CLOSE');
+  await waitFor(page, line('AFTER_PROJECT_CLOSE'));
+});

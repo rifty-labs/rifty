@@ -1,1 +1,2 @@
 - A terminal tab can be closed while its command runs: closing hangs the program up (a raw-mode program that ignores Ctrl+C included), ADR-0619.
+- Closing the running project tab is a stop, not a "Project process failed" error.

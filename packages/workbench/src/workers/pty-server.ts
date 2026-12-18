@@ -168,8 +168,8 @@ class PtySessionActor {
       interrupt: () => run.controller.abort(),
       refuse: (message) => this.#emitChunk(run, message, 'stderr'),
     });
-    // A non-TTY run reads its input as a pipe: bytes unechoed and unprocessed.
-    if (!frame.isTTY) stdin.setRaw(true);
+    // A run whose fd 0 is no terminal reads its input as a pipe: unechoed, unprocessed.
+    if (!frame.isTTY || frame.stdinIsTTY === false) stdin.setRaw(true);
     const run: RunState = {
       rid: frame.rid,
       admission: Object.freeze({
@@ -363,7 +363,7 @@ class PtySessionActor {
           cols: size.cols,
           rows: size.rows,
           stdin: run.stdin,
-          ...(frame.isTTY ? { terminalInput: run.stdin } : {}),
+          ...(frame.isTTY && frame.stdinIsTTY !== false ? { terminalInput: run.stdin } : {}),
           terminal: run.terminal,
           awaitAbortSettlement: true,
         };
@@ -442,6 +442,8 @@ class PtySessionActor {
     this.#lifetime.abort();
     const run = this.#active;
     run?.controller.abort();
+    // Hangup: the terminal's reads end (EOF), so a builtin waiting on input settles too.
+    run?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} hung up`));
     this.#shutdownPromise = (async () => {
       const failures: unknown[] = [];
       try {

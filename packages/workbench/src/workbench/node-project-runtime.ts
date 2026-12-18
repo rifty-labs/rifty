@@ -112,7 +112,8 @@ export function createNodeCliProjectRuntime(
         dependencies.acquisition,
         cwd,
       );
-      const run = dependencies.terminal.run(command);
+      // No key reaches an auto-started run: its fd 0 is no terminal (ADR-0619).
+      const run = dependencies.terminal.run(command, { stdinIsTTY: false });
       const retired = run.exited.then(
         () => {
           for (const candidate of states) {

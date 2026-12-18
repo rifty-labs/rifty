@@ -39,6 +39,17 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   folds `\r\n`; the kernel → `runForegroundChild` → pty-server path and
   mode-frame/key races are covered only by unit and browser tests.
 
+- #915 R2 nits:
+  - the echo decoder drops a leading UTF-8 BOM (`\uFEFFx⏎`: Node echoes the
+    BOM; reads equal);
+  - a `^S` refusal is printed before the echo of the same write's earlier keys;
+  - n_tty overflow drops a byte for a refused key (`^Z`/`^\`/`^S`) on a full
+    4096-byte line;
+  - `tty.ReadStream.prototype.setRawMode` is not enumerable (Node: enumerable);
+  - `mouse-demo` reads without `ctx.signal`, so `ProjectTerminal.stop()` waits
+    for a key or the session close;
+  - the prompt column (`noteOutput`, canon column) has no test of its own.
+
 ## Options or Next
 
 Job control needs background jobs with stopped state (`shell/background-job-*`)

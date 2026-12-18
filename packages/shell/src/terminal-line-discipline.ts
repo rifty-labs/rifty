@@ -33,7 +33,11 @@ const QUIT = 0x1c;
 const ERASE = 0x7f;
 /** n_tty's read buffer: a canonical line overflows past it (last byte replaced). */
 const N_TTY_BUF_SIZE = 4096;
-/** Input a pty accepts unread before its writer waits (tty flip buffers). */
+/**
+ * Unread input acked before the writer waits, in slots: a byte, or a cooked
+ * EOF record (n_tty stores `^D` too). Holding input until read waits on the
+ * read-demand stdin PR; the child's pipe and one chunk in flight add to it.
+ */
 const INPUT_BOUND = 65_536;
 
 const UNSUPPORTED: Readonly<Record<number, string>> = {
@@ -68,7 +72,8 @@ export class TerminalLineDiscipline implements StdinReader {
   #raw = false;
   /** Bytes ready for readers; `null` is a cooked EOF (one empty read). */
   readonly #ready: Array<Uint8Array | null> = [];
-  #readyBytes = 0;
+  /** {@link INPUT_BOUND} slots in `#ready`. */
+  #readySlots = 0;
   readonly #readers: Array<(chunk: Uint8Array | null) => void> = [];
   readonly #waitingAcks: Array<(error?: Error) => void> = [];
   /** The canonical line: n_tty's read buffer from `canon_head`. */
@@ -77,6 +82,9 @@ export class TerminalLineDiscipline implements StdinReader {
   /** n_tty `column` / `canon_column`: the output column and where the line's echo began. */
   #column = 0;
   #canonColumn = 0;
+  /** Columns as of the last echo flushed: ISIG drops the echo not yet flushed. */
+  #flushedColumn = 0;
+  #flushedCanonColumn = 0;
   #echoed: number[] = [];
   #ended = false;
   #aborted: Error | null = null;
@@ -95,12 +103,15 @@ export class TerminalLineDiscipline implements StdinReader {
   setRaw(raw: boolean): void {
     if (raw === this.#raw) return;
     this.#raw = raw;
+    this.#lnext = false; // n_tty_set_termios on an ICANON change
     if (raw && this.#line.length > 0) this.#release(this.#takeLine());
   }
 
   /** Terminal output passed through, for the echo column (OPOST/ONLCR). */
   noteOutput(text: string): void {
     for (const byte of this.#encoder.encode(text)) this.#output(byte);
+    this.#flushedColumn = this.#column;
+    this.#flushedCanonColumn = this.#canonColumn;
   }
 
   /**
@@ -120,7 +131,7 @@ export class TerminalLineDiscipline implements StdinReader {
       }
       this.#flushEcho();
     }
-    if (this.#readyBytes > INPUT_BOUND || this.#waitingAcks.length > 0) {
+    if (this.#readySlots > INPUT_BOUND || this.#waitingAcks.length > 0) {
       this.#waitingAcks.push(ack);
     } else ack();
     return true;
@@ -137,7 +148,9 @@ export class TerminalLineDiscipline implements StdinReader {
     }
     if (!this.#ended && this.#line.length > 0) this.#release(this.#takeLine());
     this.#ended = true;
-    ack();
+    // FIFO with the data acks a full buffer still holds.
+    if (this.#waitingAcks.length > 0) this.#waitingAcks.push(ack);
+    else ack();
     this.#serve();
   }
 
@@ -146,7 +159,7 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#aborted = error;
     this.#ended = true;
     this.#ready.length = 0;
-    this.#readyBytes = 0;
+    this.#readySlots = 0;
     for (const ack of this.#waitingAcks.splice(0)) ack(error);
     for (const reader of this.#readers.splice(0)) reader(null);
   }
@@ -183,7 +196,10 @@ export class TerminalLineDiscipline implements StdinReader {
   /** Non-canonical reads take every byte; canonical reads take one line. */
   #take(): Uint8Array | null {
     const first = this.#ready.shift() ?? null;
-    if (first === null) return null;
+    if (first === null) {
+      this.#taken(1);
+      return null;
+    }
     let chunk = first;
     if (this.#raw) {
       const parts = [first];
@@ -199,14 +215,18 @@ export class TerminalLineDiscipline implements StdinReader {
         }
       }
     }
-    this.#readyBytes -= chunk.length;
-    if (this.#readyBytes <= INPUT_BOUND) for (const ack of this.#waitingAcks.splice(0)) ack();
+    this.#taken(chunk.length);
     return chunk;
+  }
+
+  #taken(slots: number): void {
+    this.#readySlots -= slots;
+    if (this.#readySlots <= INPUT_BOUND) for (const ack of this.#waitingAcks.splice(0)) ack();
   }
 
   #release(chunk: Uint8Array | null): void {
     this.#ready.push(chunk);
-    if (chunk) this.#readyBytes += chunk.length;
+    this.#readySlots += chunk ? chunk.length : 1;
     this.#serve();
   }
 
@@ -278,12 +298,15 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#line.push(byte);
   }
 
-  /** ISIG: flush pending input (no NOFLSH), then echo. */
+  /** n_tty `isig` (no NOFLSH): drop unflushed echo and pending input, then echo. */
   #signal(): void {
+    this.#echoed = [];
+    this.#column = this.#flushedColumn;
+    this.#canonColumn = this.#flushedCanonColumn;
     this.#line = [];
     this.#lnext = false;
     this.#ready.length = 0;
-    this.#readyBytes = 0;
+    this.#readySlots = 0;
     for (const ack of this.#waitingAcks.splice(0)) ack();
     this.#echoChar(INTR);
     this.#flushEcho();
@@ -362,6 +385,8 @@ export class TerminalLineDiscipline implements StdinReader {
   }
 
   #flushEcho(): void {
+    this.#flushedColumn = this.#column;
+    this.#flushedCanonColumn = this.#canonColumn;
     if (this.#echoed.length === 0) return;
     const bytes = Uint8Array.from(this.#echoed);
     this.#echoed = [];

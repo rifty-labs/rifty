@@ -20,6 +20,8 @@ export type PtyExec = {
   cols: number;
   rows: number;
   isTTY: boolean;
+  /** fd 0 is not the terminal: no key reaches the run (an auto-started project, ADR-0619). */
+  stdinIsTTY?: false;
 };
 export type PtyStdin = {
   type: 'pty:stdin';

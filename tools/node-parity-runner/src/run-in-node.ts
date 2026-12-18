@@ -456,7 +456,7 @@ export async function runInNode(
       proc.on('close', (code) => {
         if (timeoutError) {
           rejectOnce(timeoutError);
-        } else if (code !== 0) {
+        } else if (code !== (testCase.ttyInterrupt ? 130 : 0)) {
           rejectOnce(new Error(`Node exited ${code}: ${err.trim() || out.trim()}`));
         } else {
           try {
