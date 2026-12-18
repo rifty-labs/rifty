@@ -85,6 +85,24 @@ function build(): Readonly<Bag> {
       return withResolvers;
     },
   );
+  // ES2023 `toSorted` (Chromium 110; Node's readline completer sorts with it): the spec's copy
+  // (holes read as `undefined`) sorted by the native `sort`.
+  const nativeSort = Array.prototype.sort;
+  seedFloorPrimordial(
+    Array.prototype,
+    'toSorted',
+    'ArrayPrototypeToSorted',
+    'function',
+    undefined, // `Array.prototype` owns it: absent as an own data property means absent
+    () =>
+      function toSorted(self: ArrayLike<unknown>, comparefn?: unknown): unknown[] {
+        if (comparefn !== undefined && typeof comparefn !== 'function')
+          throw new TypeError('The comparison function must be either a function or undefined');
+        const copy = new Array<unknown>(self.length);
+        for (let i = 0; i < copy.length; i++) copy[i] = self[i];
+        return Reflect.apply(nativeSort, copy, [comparefn]) as unknown[];
+      },
+  );
   nodePrimordials(undefined, p);
   if (typeof p.SymbolDispose !== 'symbol')
     throw new TypeError(
