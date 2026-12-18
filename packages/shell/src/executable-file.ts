@@ -313,7 +313,7 @@ function quoteName(name: string): string {
   return `'${out}'`;
 }
 
-type FileExecutor = (
+export type FileExecutor = (
   path: string,
   args: string[],
   ctx: CommandContext,

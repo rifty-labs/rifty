@@ -64,14 +64,40 @@ const WORDS = [
   String.raw`'a\tb'`,
   '"$0"',
 ];
-const VALUES = ['x', "'a b'", "''", '"$1"', '$1', '"$@"', '$@', 'a~b', 'p:q', '$(echo s)', '"$v$w"', '${w}-', '"$?"', '-n'];
+const VALUES = [
+  'x',
+  "'a b'",
+  "''",
+  '"$1"',
+  '$1',
+  '"$@"',
+  '$@',
+  'a~b',
+  'p:q',
+  '$(echo s)',
+  '"$v$w"',
+  '${w}-',
+  '"$?"',
+  '-n',
+];
 const ARGS = ['a b', '', 'c', '-n', '!', 'x~y'];
 const QUOTED = ['"$v"', '"$w"', '"$1"', '"$#"', '"$?"', "''", 'a', '"!"', '"="', '"-n"', '"-z"'];
 const NUMBERS = ['0', '1', '12', '"$#"', '" 4"', 'x', '"$?"'];
-const REDIRECTS = ['>/dev/null', '2>/dev/null', '>&2', '2>&1', '2>&1 >/dev/null', '</dev/null', '>/dev/null 2>&1'];
+const REDIRECTS = [
+  '>/dev/null',
+  '2>/dev/null',
+  '>&2',
+  '2>&1',
+  '2>&1 >/dev/null',
+  '</dev/null',
+  '>/dev/null 2>&1',
+];
 const DELIMITERS = ['/', ',', '|', '#', ':'];
 /** dash's `test` operators: those outside rifty's tables are refused. */
-const DASH_TEST = '-b -c -d -e -f -g -h -k -L -n -O -G -p -r -s -S -t -u -w -x -z = != < > -eq -ne -gt -ge -lt -le -nt -ot -ef -a -o ( )'.split(' ');
+const DASH_TEST =
+  '-b -c -d -e -f -g -h -k -L -n -O -G -p -r -s -S -t -u -w -x -z = != < > -eq -ne -gt -ge -lt -le -nt -ot -ef -a -o ( )'.split(
+    ' ',
+  );
 
 class Generator {
   constructor(private readonly r: () => number) {}
@@ -90,10 +116,17 @@ class Generator {
   /** A form of `test` from the operator tables, after one `!` or none. */
   test(): string {
     const binary = this.pick(Object.keys(TEST_BINARY));
-    const operand = () => (binary === '=' || binary === '!=' ? this.pick(QUOTED) : this.pick(NUMBERS));
+    const operand = () =>
+      binary === '=' || binary === '!=' ? this.pick(QUOTED) : this.pick(NUMBERS);
     const form = this.pick([
       () => (this.chance(0.3) ? '' : this.pick(QUOTED)),
-      () => `${this.pick([...TEST_UNARY])} ${this.pick([...QUOTED, 'tool', 'sub', 'plain', 'absent'])}`,
+      () => {
+        const op = this.pick([...TEST_UNARY]);
+        // `-s` of a directory is refused: its size is its filesystem's.
+        const files =
+          op === '-s' ? ['tool', 'plain', 'absent'] : ['tool', 'sub', 'plain', 'absent'];
+        return `${op} ${this.pick([...QUOTED, ...files])}`;
+      },
       () => `${operand()} ${binary} ${operand()}`,
     ])();
     return `${this.chance(0.4) ? '! ' : ''}${form}`.trim();
@@ -102,7 +135,9 @@ class Generator {
   sed(special?: string): string {
     const d = this.pick(DELIMITERS);
     const text = () =>
-      Array.from({ length: 1 + this.below(3) }, () => this.pick(['a', 'b', 'o', ' ', `\\${d}`, '\\\\'])).join('');
+      Array.from({ length: 1 + this.below(3) }, () =>
+        this.pick(['a', 'b', 'o', ' ', `\\${d}`, '\\\\']),
+      ).join('');
     let from = text();
     if (special !== undefined) from = `${from}${special}`;
     return `'s${d}${from}${d}${this.chance(0.3) ? '' : text()}${d}${this.pick(['', 'g'])}'`;
@@ -119,21 +154,24 @@ class Generator {
       `-v ${this.pick([...Object.keys(COMMANDS), 'sh', 'node', 'tool', './tool', 'absent', '/bin/sh', 'cat', 'printf'])}`,
     test: () => this.test(),
     '[': () => `${this.test()} ]`,
-    dirname: () => this.pick(['"$0"', 'a/b', '//a', "''", '"$v"', 'x/', '/', '.']),
+    dirname: () => this.pick(['"$0"', 'a/b', '//a', "''", '"x/$v"', 'x/', '/', '.']),
     uname: () => this.pick(['', '-s']),
     sed: () => this.sed(),
     exec: () => 'node t.cjs',
   };
   simple(): string {
     const name = this.pick(Object.keys(COMMANDS).filter((n) => n !== 'exec' && n !== 'exit'));
-    const prefix = this.chance(0.2) ? `${this.pick(['v', 'w', 'PATH'])}=${this.pick(['x', "'a b'", '/absent', '"$v"'])} ` : '';
+    const prefix = this.chance(0.2)
+      ? `${this.pick(['v', 'w', 'PATH'])}=${this.pick(['x', "'a b'", '/absent', '"$v"'])} `
+      : '';
     const command =
       name === 'sed'
         ? `echo ${this.pick(['ab', "'a/b,c'", "'o|a#b'", '"$v"', "'a\\\\b'"])} | ${prefix}sed ${this.args.sed!()}`
         : this.pick([
             () => `${prefix}${name} ${this.args[name]!()}`,
             () => `${this.pick(['v', 'w'])}=${this.pick(VALUES)}`,
-            () => `${this.pick(['v', 'w'])}=${this.pick(VALUES)} ${this.pick(['v', 'w'])}=${this.pick(VALUES)}`,
+            () =>
+              `${this.pick(['v', 'w'])}=${this.pick(VALUES)} ${this.pick(['v', 'w'])}=${this.pick(VALUES)}`,
           ])();
     return command + (this.chance(0.15) ? ` ${this.pick(REDIRECTS)}` : '');
   }
@@ -146,7 +184,8 @@ class Generator {
       () => this.simple(),
       () => `${this.simple()} | ${this.pick(['true', `sed ${this.sed()}`])}`,
       () => `${this.simple()} ${this.pick(['&&', '||'])} ${this.simple()}`,
-      () => `if ${list()}; then ${list()};${this.chance(0.5) ? ` else ${list()};` : ''} fi${this.chance(0.2) ? ` ${this.pick(REDIRECTS)}` : ''}${status}`,
+      () =>
+        `if ${list()}; then ${list()};${this.chance(0.5) ? ` else ${list()};` : ''} fi${this.chance(0.2) ? ` ${this.pick(REDIRECTS)}` : ''}${status}`,
       () =>
         `case ${this.pick(WORDS)} in ${this.pick(['a', '"b c"', '-n', "''", '"$v"', 'x*', '?', '!'])}) ${list()};; ${this.pick(['*', 'c|d', '"*"'])}) ${this.chance(0.5) ? list() : ''};; esac${status}`,
       () => `(${list()})${this.chance(0.3) ? ` ${this.pick(REDIRECTS)}` : ''}${status}`,
@@ -162,8 +201,10 @@ class Generator {
     return this.pick([
       () => '',
       () => `exit ${this.args.exit!()}`,
-      () => `${this.chance(0.5) ? `${this.pick(['v', 'X'])}=${this.pick(['x', "'a b'"])} ` : ''}exec node t.cjs ${this.words(2)}`,
-      () => `exec ${this.pick(['./absent', './sub', './bad', './tool z', '"$PWD/tool"', '/bin/sh ./tool q'])}`,
+      () =>
+        `${this.chance(0.5) ? `${this.pick(['v', 'X'])}=${this.pick(['x', "'a b'"])} ` : ''}exec node t.cjs ${this.words(2)}`,
+      () =>
+        `exec ${this.pick(['./absent', './sub', './bad', './tool z', '"$PWD/tool"', '/bin/sh ./tool q'])}`,
       () => `PATH="$PWD/bin:$PATH"; exec ${this.pick(['tool y', 'absent'])}`,
       () => `e=${this.pick(['echo', 'sed', 'node'])}; PATH=/absent; exec $e t.cjs`,
       () => 'exec',
@@ -243,7 +284,6 @@ function start(fs: MemoryFsSync, cwd: string, args: readonly string[]) {
     fileSystem: fs,
     stdout,
     stderr,
-    programs: ['node'],
   });
   return { end, stdout, stderr };
 }
@@ -266,23 +306,42 @@ describe.runIf(process.platform === 'linux')('generated sh files: executor again
   it.each(SEEDS)('seed %i', async (seed) => {
     const { source, args } = new Generator(random(seed)).script();
     const { cwd, fs } = fixture(`run-${seed}`, source);
-    expect(await rifty(fs, cwd, args), `${source}\nargs ${JSON.stringify(args)}`).toEqual(dash(cwd, args));
+    expect(await rifty(fs, cwd, args), `${source}\nargs ${JSON.stringify(args)}`).toEqual(
+      dash(cwd, args),
+    );
   });
 });
 
 /** Forms outside the tables, the name rifty refuses each by; `top`: an `exec` form of the script's own shell. */
 function outside(g: Generator): [source: string, feature: string, top?: true] {
   return g.pick<() => [string, string, true?]>([
-    () => [`${g.pick([...DASH_BUILTINS].filter((n) => !Object.hasOwn(COMMANDS, n)))} a`, 'shell.script.builtin'],
+    () => [
+      `${g.pick([...DASH_BUILTINS].filter((n) => !Object.hasOwn(COMMANDS, n)))} a`,
+      'shell.script.builtin',
+    ],
     () => {
-      const op = g.pick(DASH_TEST.filter((o) => !TEST_UNARY.has(o) && !Object.hasOwn(TEST_BINARY, o)));
-      return [g.pick([`[ '${op}' a ]`, `[ a '${op}' b ]`, `test a '${op}' b`]), 'shell.script.test'];
+      const op = g.pick(
+        DASH_TEST.filter((o) => !TEST_UNARY.has(o) && !Object.hasOwn(TEST_BINARY, o)),
+      );
+      return [
+        g.pick([`[ '${op}' a ]`, `[ a '${op}' b ]`, `test a '${op}' b`]),
+        'shell.script.test',
+      ];
     },
-    () => [`echo a | sed ${g.sed(g.pick([...SED_SPECIAL].filter((c) => c !== '\n')))}`, 'shell.script.sed'],
+    () => [
+      `echo a | sed ${g.sed(g.pick([...SED_SPECIAL].filter((c) => c !== '\n')))}`,
+      'shell.script.sed',
+    ],
     () => ['sed s/a/b/', 'shell.script.sed'],
-    () => [`echo a ${g.pick(['0>/dev/null', '1</dev/null', '2</dev/null', '0>&1', '1>&0'])}`, 'shell.script.fd'],
+    () => [
+      `echo a ${g.pick(['0>/dev/null', '1</dev/null', '2</dev/null', '0>&1', '1>&0'])}`,
+      'shell.script.fd',
+    ],
     () => [`echo a ${g.pick(['>out', '>>out', '<in'])}`, 'shell.script.redirect'],
-    () => [g.pick(['(exec node t.cjs)', 'v=$(exec node t.cjs)', 'exec node t.cjs | true']), 'shell.script.exec'],
+    () => [
+      g.pick(['(exec node t.cjs)', 'v=$(exec node t.cjs)', 'exec node t.cjs | true']),
+      'shell.script.exec',
+    ],
     () => [`exec node t.cjs ${g.pick(REDIRECTS)}`, 'shell.script.exec', true],
     () => [`exec ${g.pick(Object.keys(COMMANDS))} a`, 'shell.script.exec', true],
     () => ['exec node --no-warnings t.cjs', 'child_process.sh.exec-node-option', true],
@@ -300,41 +359,58 @@ const PLACES: [place: (x: string) => string, top?: true][] = [
   [(x) => `${x} | true`],
 ];
 
-describe.runIf(process.platform === 'linux')('generated sh files: refusals before any effect', () => {
-  it.each(SEEDS)('seed %i', async (seed) => {
-    const g = new Generator(random(1000 + seed));
-    const { source, args } = g.script(false);
-    const [form, feature, topOnly] = outside(g);
-    const [place] = g.pick(PLACES.filter(([, top]) => top || !topOnly));
-    const lines = source.split('\n');
-    lines.splice(g.below(lines.length + 1), 0, place(form));
-    const script = lines.join('\n');
-    const { cwd, fs } = fixture(`refuse-${seed}`, script);
-    const before = fs.readdirSync(cwd);
-    const { end, stdout, stderr } = start(fs, cwd, args);
-    await expect(end, script).rejects.toThrow(feature);
-    expect([stdout.text(), stderr.text(), fs.readdirSync(cwd)], script).toEqual(['', '', before]);
-  });
-});
+describe.runIf(process.platform === 'linux')(
+  'generated sh files: refusals before any effect',
+  () => {
+    it.each(SEEDS)('seed %i', async (seed) => {
+      const g = new Generator(random(1000 + seed));
+      const { source, args } = g.script(false);
+      const [form, feature, topOnly] = outside(g);
+      const [place] = g.pick(PLACES.filter(([, top]) => top || !topOnly));
+      const lines = source.split('\n');
+      lines.splice(g.below(lines.length + 1), 0, place(form));
+      const script = lines.join('\n');
+      const { cwd, fs } = fixture(`refuse-${seed}`, script);
+      const before = fs.readdirSync(cwd);
+      const { end, stdout, stderr } = start(fs, cwd, args);
+      await expect(end, script).rejects.toThrow(feature);
+      expect([stdout.text(), stderr.text(), fs.readdirSync(cwd)], script).toEqual(['', '', before]);
+    });
+  },
+);
 
-describe.runIf(process.platform === 'linux')('generated sh files: a program, when reached, refused before its effect', () => {
-  it.each(SEEDS)('seed %i', async (seed) => {
-    const g = new Generator(random(2000 + seed));
-    const { source, args } = g.script(false);
-    const programs = [...SHELL_RUN_PROGRAM_NAMES].filter((n) => !Object.hasOwn(COMMANDS, n) && !DASH_BUILTINS.has(n));
-    const [form, feature] = g.pick<() => [string, string]>([
-      () => [`${g.pick([...programs, './tool', 'node', '/bin/echo'])} a`, 'shell.script.external-command'],
-      () => [`c=${g.pick(programs)}; $c a`, 'shell.script.external-command'],
-      () => [`c=${g.pick([...DASH_BUILTINS].filter((n) => !Object.hasOwn(COMMANDS, n) && n !== '.'))}; $c a`, 'shell.script.builtin'],
-      () => [`o='${g.pick(DASH_TEST.filter((o) => !Object.hasOwn(TEST_BINARY, o)))}'; [ a "$o" b ]`, 'shell.script.test'],
-      () => ["o=-V; command $o echo", 'shell.script.command'],
-    ])();
-    // dash runs the file up to the form; rifty runs the whole file and refuses there.
-    const { cwd, fs } = fixture(`reach-${seed}`, `${source}\n${form}`);
-    writeFileSync(join(cwd, 'test.sh'), `#!/bin/sh\n${source}\n`);
-    const oracle = dash(cwd, args);
-    const { end, stdout, stderr } = start(fs, cwd, args);
-    await expect(end, `${source}\n${form}`).rejects.toThrow(feature);
-    expect([stdout.text(), stderr.text()], `${source}\n${form}`).toEqual([oracle[1], oracle[2]]);
-  });
-});
+describe.runIf(process.platform === 'linux')(
+  'generated sh files: a program, when reached, refused before its effect',
+  () => {
+    it.each(SEEDS)('seed %i', async (seed) => {
+      const g = new Generator(random(2000 + seed));
+      const { source, args } = g.script(false);
+      const programs = [...SHELL_RUN_PROGRAM_NAMES].filter(
+        (n) => !Object.hasOwn(COMMANDS, n) && !DASH_BUILTINS.has(n),
+      );
+      const [form, feature] = g.pick<() => [string, string]>([
+        () => [
+          `${g.pick([...programs, './tool', 'node', '/bin/echo'])} a`,
+          'shell.script.external-command',
+        ],
+        () => [`c=${g.pick(programs)}; $c a`, 'shell.script.external-command'],
+        () => [
+          `c=${g.pick([...DASH_BUILTINS].filter((n) => !Object.hasOwn(COMMANDS, n) && n !== '.'))}; $c a`,
+          'shell.script.builtin',
+        ],
+        () => [
+          `o='${g.pick(DASH_TEST.filter((o) => !Object.hasOwn(TEST_BINARY, o)))}'; [ a "$o" b ]`,
+          'shell.script.test',
+        ],
+        () => ['o=-V; command $o echo', 'shell.script.command'],
+      ])();
+      // dash runs the file up to the form; rifty runs the whole file and refuses there.
+      const { cwd, fs } = fixture(`reach-${seed}`, `${source}\n${form}`);
+      writeFileSync(join(cwd, 'test.sh'), `#!/bin/sh\n${source}\n`);
+      const oracle = dash(cwd, args);
+      const { end, stdout, stderr } = start(fs, cwd, args);
+      await expect(end, `${source}\n${form}`).rejects.toThrow(feature);
+      expect([stdout.text(), stderr.text()], `${source}\n${form}`).toEqual([oracle[1], oracle[2]]);
+    });
+  },
+);

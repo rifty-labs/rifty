@@ -28,7 +28,6 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
       env,
       stdout,
       stderr,
-      programs: ['node'],
     });
     if (end.kind === 'exit') return end;
     proc.env = { ...end.env };
@@ -63,7 +62,10 @@ export async function runShProcess(proc: NodeProcess, zero: string): Promise<ShP
       invocation?.kind === 'badOption' ||
       (invocation?.kind === 'entry' && invocation.execArgv !== undefined)
     )
-      throw new NotImplementedError('child_process.sh.exec-node-option', `${line}: node options at exec`);
+      throw new NotImplementedError(
+        'child_process.sh.exec-node-option',
+        `${line}: node options at exec`,
+      );
     if (invocation?.kind !== 'entry')
       throw new NotImplementedError(
         'child_process.sh.exec',

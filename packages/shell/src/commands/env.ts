@@ -10,6 +10,7 @@ import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs'
 import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
 import {
   DEFAULT_PATH,
+  type FileExecutor,
   envMissMessage,
   isProgramDir,
   lacksInterpreter,
@@ -19,12 +20,6 @@ import {
   runFile,
 } from '../executable-file.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
-
-type FileExecutor = (
-  path: string,
-  args: string[],
-  ctx: CommandContext,
-) => Promise<ShellCommandResult>;
 
 export interface EnvPrograms {
   /** A host's own program (`node`, `ps` …): a file in each program dir, as the shell's. */

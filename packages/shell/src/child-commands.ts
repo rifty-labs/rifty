@@ -179,18 +179,12 @@ function shellLookup(
   at: Parameters<ChildCommandExecutor['lookup']>[2],
   options: ShellChildCommandOptions,
 ): ChildCommandLookup {
-  let invocation: ReturnType<typeof parseShInvocation> | undefined;
-  const refused = checked(() => {
-    invocation = parseShInvocation(args);
-    return null;
-  });
-  if (invocation === undefined) return refused!;
-  if (invocation.kind === 'line')
-    return { kind: 'program', run: shellProgram(invocation.line, options) };
-  const { file, args: rest } = invocation;
-  return checked(() => {
-    const failed = openShFile(fs, name, file, at.cwd);
-    if (failed === undefined) return { kind: 'sh', argv: [file, ...rest] };
+  return checked((): ChildCommandLookup => {
+    const invocation = parseShInvocation(args);
+    if (invocation.kind === 'line')
+      return { kind: 'program', run: shellProgram(invocation.line, options) };
+    const failed = openShFile(fs, name, invocation.file, at.cwd);
+    if (failed === undefined) return { kind: 'sh', argv: [invocation.file, ...invocation.args] };
     return {
       kind: 'program',
       run: async (io) => {

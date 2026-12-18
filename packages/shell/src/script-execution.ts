@@ -1,10 +1,7 @@
 /**
- * Run a sh file as Linux `/bin/sh` (dash) does (ADR-0618). The whole file is
- * parsed and preflighted before its first effect; words expand when their
- * command is selected, and the command's check (script-commands.ts) judges
- * the expanded words before its effect. The script starts no child: `exec` in
- * its own shell ends the walk with a handoff the caller performs (the same
- * process, its stdin untouched, becomes the program).
+ * Run a sh file as dash (ADR-0618): preflight first; each command's check
+ * (script-commands.ts) judges its expanded words before its effect. No child:
+ * a top-level `exec` ends the walk with a handoff to the caller (same process).
  */
 import { NotImplementedError } from '@riftydev/io';
 import {
@@ -17,6 +14,8 @@ import {
 } from '@riftydev/vfs';
 import { linkView } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
+import { escapeRegExp } from './commands/_shared.ts';
+import { dirOf } from './commands/dirname.ts';
 import {
   DEFAULT_PATH,
   classifyExecutable,
@@ -34,7 +33,6 @@ import {
   checkExecTarget,
   checkRedirect,
   dashEcho,
-  dirname,
   preflightScript,
   runSed,
   runTest,
@@ -48,8 +46,6 @@ export interface ScriptIo {
   readonly stdout: Writer;
   readonly stderr: Writer;
   readonly fileSystem?: FsSync;
-  /** Programs the runtime provides by name in a program dir (`node`): what `exec` can become. */
-  readonly programs: readonly string[];
 }
 
 export type ScriptEnd =
@@ -65,7 +61,6 @@ export type ScriptEnd =
 
 /** dash's special builtins: their assignments stay in the shell. */
 const SPECIAL = new Set([':', 'exec', 'exit', 'export']);
-const NAME = /^[a-zA-Z_]\w*$/u;
 const decoder = new TextDecoder();
 const encoder = new TextEncoder();
 const NULL: Writer = { write() {} };
@@ -124,7 +119,7 @@ export async function runScriptFile(
     params: args,
   };
   const fds: Fds = { stdout: io.stdout, stderr: io.stderr };
-  const runner = new Runner(io, fs, path, source, fds);
+  const runner = new Runner(fs, path, source, fds);
   try {
     await runner.list(program, state, fds, true);
     return { kind: 'exit', code: state.status };
@@ -153,7 +148,6 @@ type Found =
 
 class Runner {
   constructor(
-    private readonly io: ScriptIo,
     private readonly fs: FsSync,
     private readonly name: string,
     private readonly source: string,
@@ -161,11 +155,9 @@ class Runner {
     private readonly root: Fds,
   ) {}
 
-  private line(at: number): number {
-    return this.source.slice(0, at).split('\n').length;
-  }
   private report(fds: Fds, at: number, message: string): void {
-    fds.stderr.write(`${this.name}: ${this.line(at)}: ${message}\n`);
+    const line = this.source.slice(0, at).split('\n').length;
+    fds.stderr.write(`${this.name}: ${line}: ${message}\n`);
   }
 
   async list(program: Program, state: State, fds: Fds, main: boolean): Promise<void> {
@@ -176,23 +168,17 @@ class Runner {
     }
   }
 
-  /** Stages run at once, each a subshell, joined by byte pipes; the last one's status. */
+  /** Each stage a subshell: builtins only, so each runs to its end and the next reads its bytes; the last one's status. */
   private async pipeline(stages: readonly Command[], state: State, fds: Fds): Promise<void> {
     let stdin = fds.stdin;
-    const runs: Promise<number>[] = [];
+    let status = 0;
     for (const [index, stage] of stages.entries()) {
-      const last = index === stages.length - 1;
-      const link = last ? undefined : pipe();
-      const stageFds = { stdin, stdout: link?.writer ?? fds.stdout, stderr: fds.stderr };
-      runs.push(
-        this.subshell((own) => this.command(stage, own, stageFds, false), state).finally(() =>
-          link?.close(),
-        ),
-      );
-      stdin = link?.reader;
+      const out = index === stages.length - 1 ? undefined : collect();
+      const stageFds = { stdin, stdout: out?.writer ?? fds.stdout, stderr: fds.stderr };
+      status = await this.subshell((own) => this.command(stage, own, stageFds, false), state);
+      stdin = out && reader(out.chunks);
     }
-    const statuses = await Promise.all(runs);
-    state.status = statuses.at(-1)!;
+    state.status = status;
   }
 
   private async subshell(run: (state: State) => Promise<void>, state: State): Promise<number> {
@@ -361,16 +347,21 @@ class Runner {
         `${name}: ${found.kind === 'file' ? found.path : name} would run as a child of the script`,
       );
     if (name === 'sed') return runSed(args, fds.stdin ?? EMPTY, fds.stdout);
-    fds.stdout.write(name === 'uname' ? 'Linux\n' : `${dirname(args[0]!)}\n`);
+    fds.stdout.write(name === 'uname' ? 'Linux\n' : `${dirOf(args[0]!)}\n`);
     return 0;
   }
 
   /** dash's search: builtins (not for `exec`), then `PATH` in order (a file, or a program in a program dir). */
-  private lookup(name: string, state: State, search = state.vars.get('PATH'), execvp = false): Found {
+  private lookup(
+    name: string,
+    state: State,
+    search = state.vars.get('PATH'),
+    execvp = false,
+  ): Found {
     if (!execvp && DASH_BUILTINS.has(name)) return { kind: 'builtin' };
     const own = (dir: string, base: string): Found | undefined => {
       const path = `${dir === '/' ? '' : dir}/${base}`;
-      if (this.io.programs.includes(base) || base === 'sh') return { kind: 'machine', path };
+      if (base === 'node' || base === 'sh') return { kind: 'machine', path };
       if (Object.hasOwn(COMMANDS, base) || SHELL_RUN_PROGRAM_NAMES.has(base))
         return { kind: 'command', path };
     };
@@ -502,11 +493,7 @@ class Runner {
     fds: Fds,
     track?: { status: number },
   ): Promise<string> {
-    const chunks: Uint8Array[] = [];
-    const stdout = {
-      write: (chunk: string | Uint8Array) =>
-        void chunks.push(typeof chunk === 'string' ? encoder.encode(chunk) : new Uint8Array(chunk)),
-    };
+    const { chunks, writer: stdout } = collect();
     const code = await this.subshell(
       (own) => this.list(body, own, { ...fds, stdout }, false),
       state,
@@ -533,8 +520,6 @@ class Runner {
   }
 }
 
-const escapeRegExp = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/]/gu, '\\$&');
-
 function globSource(text: string): string {
   let out = '';
   for (let i = 0; i < text.length; i++) {
@@ -548,38 +533,14 @@ function globSource(text: string): string {
   return out;
 }
 
-/** One pipeline link: chunks in order, end when the writer's stage ends. */
-function pipe(): { writer: Writer; reader: StdinReader; close(): void } {
+/** A writer whose bytes are read once its command ends. */
+function collect(): { chunks: Uint8Array[]; writer: Writer } {
   const chunks: Uint8Array[] = [];
-  let closed = false;
-  let wake: (() => void) | undefined;
-  const notify = (): void => {
-    const resume = wake;
-    wake = undefined;
-    resume?.();
-  };
-  return {
-    writer: {
-      write(chunk) {
-        chunks.push(typeof chunk === 'string' ? encoder.encode(chunk) : new Uint8Array(chunk));
-        notify();
-      },
-    },
-    reader: {
-      async read() {
-        for (;;) {
-          const chunk = chunks.shift();
-          if (chunk !== undefined) return chunk;
-          if (closed) return null;
-          await new Promise<void>((resolve) => {
-            wake = resolve;
-          });
-        }
-      },
-    },
-    close() {
-      closed = true;
-      notify();
-    },
-  };
+  const write = (chunk: string | Uint8Array) =>
+    void chunks.push(typeof chunk === 'string' ? encoder.encode(chunk) : new Uint8Array(chunk));
+  return { chunks, writer: { write } };
 }
+
+const reader = (chunks: Uint8Array[]): StdinReader => ({
+  read: async () => chunks.shift() ?? null,
+});

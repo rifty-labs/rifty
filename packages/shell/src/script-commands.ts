@@ -1,10 +1,7 @@
 /**
- * What a sh file runs (ADR-0618): dash's builtins and the `/bin` programs
- * below, each with the one check of its admitted forms. Preflight calls it on
- * a command's literal words before the file's first effect, the run on the
- * expanded words before the command's own effect; anything else is refused by
- * name. A child process of the script is never admitted: only `exec` hands the
- * process, its stdin untouched, to a program.
+ * What a sh file runs (ADR-0618): dash builtins and the `/bin` programs below,
+ * each with one check of its admitted forms, called by preflight on literal
+ * words and by the run on expanded ones; the rest is refused by name.
  */
 import { NotImplementedError } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
@@ -62,7 +59,10 @@ export const COMMANDS: Readonly<Record<string, (args: Args, open: boolean, use: 
       gap('exit', show('exit', args));
   },
   export: (args, open) => {
-    if ((!open && args.length === 0) || args.some((w) => w !== undefined && !/^[a-zA-Z_]\w*(=|$)/u.test(w)))
+    if (
+      (!open && args.length === 0) ||
+      args.some((w) => w !== undefined && !/^[a-zA-Z_]\w*(=|$)/u.test(w))
+    )
       gap('export', show('export', args));
   },
   command: (args, open) => {
@@ -86,11 +86,7 @@ export const COMMANDS: Readonly<Record<string, (args: Args, open: boolean, use: 
   exec: checkExec,
 };
 
-/**
- * The one check of a command; `undefined` name: known when run. A name rifty
- * does not run is refused when reached (`reached`): a launcher names
- * programs in branches Linux never takes (`cygpath`).
- */
+/** `undefined` name: known when run. Other programs are refused when reached: launchers name `cygpath` in dead branches. */
 export function checkCommand(
   name: string | undefined,
   args: Args,
@@ -99,10 +95,13 @@ export function checkCommand(
   reached: boolean,
 ): void {
   if (name === undefined) return;
-  if (Object.hasOwn(COMMANDS, name)) return COMMANDS[name]!(args, open, use);
-  if (DASH_BUILTINS.has(name)) gap('builtin', show(name, args));
-  if (reached)
-    gap('external-command', `${show(name, args)}: a script runs dash's builtins and hands off with exec`);
+  if (Object.hasOwn(COMMANDS, name)) COMMANDS[name]!(args, open, use);
+  else if (DASH_BUILTINS.has(name)) gap('builtin', show(name, args));
+  else if (reached)
+    gap(
+      'external-command',
+      `${show(name, args)}: a script runs dash's builtins and hands off with exec`,
+    );
 }
 
 /** In the script's own shell only, descriptors unredirected; node without options, sh on a file. */
@@ -119,15 +118,16 @@ function checkExec(args: Args, open: boolean, use: Use): void {
   const name = target.includes('/') ? programDirName(target) : target;
   if (name === 'node' && rest[0]?.startsWith('-'))
     throw new NotImplementedError('child_process.sh.exec-node-option', show('exec', args));
-  if (name === 'sh' && !open && rest.every((w) => w !== undefined) && parseShInvocation(rest).kind !== 'file')
+  if (
+    name === 'sh' &&
+    !open &&
+    rest.every((w) => w !== undefined) &&
+    parseShInvocation(rest).kind !== 'file'
+  )
     gap('exec', show('exec', args));
 }
 
-/**
- * What `exec` can make of this process: node, sh, or a file. A builtin's name
- * or a program dir's other program is refused: preflight checks a literal
- * target, the run the path it found (a missing one is dash's 127 first).
- */
+/** `exec` becomes node, sh or a file; not a builtin or another `/bin` program (run: after dash's 127). */
 export function checkExecTarget(target: string): void {
   const name = target.includes('/') ? programDirName(target) : target;
   if (name === undefined || name === 'node' || name === 'sh') return;
@@ -140,12 +140,13 @@ function checkTest(name: string, words: Args, open: boolean): void {
   // Fields after an unquoted expansion: the form is known when run.
   if (open) return;
   const args = name === '[' ? words.slice(0, -1) : words;
-  const negated = args[0] === '!' && args[1] !== '!' && form(args.slice(1));
+  const negated = args[0] === '!' && form(args.slice(1));
   if ((name === '[' && words.at(-1) !== ']') || !(form(args) || negated))
     gap('test', show(name, words));
 }
 
-const binary = (op: string | undefined): boolean => op === undefined || Object.hasOwn(TEST_BINARY, op);
+const binary = (op: string | undefined): boolean =>
+  op === undefined || Object.hasOwn(TEST_BINARY, op);
 
 /** `s`, `op s` or `s op s`; `undefined`: a word known only when run. */
 function form(args: Args): boolean {
@@ -178,7 +179,8 @@ export function runTest(
         return 2;
       }
       // Beyond a double's exact integers dash (intmax_t) and rifty part.
-      if ([left, right].some((n) => n.replace(/\D/gu, '').length > 15)) gap('test', show(name, words));
+      if ([left, right].some((n) => n.replace(/\D/gu, '').length > 15))
+        gap('test', show(name, words));
       result = TEST_BINARY[op]!(Number(left), Number(right));
     }
   }
@@ -193,7 +195,8 @@ function unary(op: string, operand: string, fs: FsSync, cwd: string): boolean {
   if (stat === null) return false;
   if (op === '-f') return stat.isFile;
   if (op === '-d') return stat.isDirectory;
-  if (op === '-s') return (stat.size ?? 0) > 0;
+  // A directory's size is its filesystem's (ext4 4096, an empty btrfs one 0).
+  if (op === '-s') return stat.isFile ? (stat.size ?? 0) > 0 : gap('test', `-s ${operand}`);
   // As root is not this machine's user: an execute bit, read from the file's mode.
   if (op === '-x') return ((stat.mode ?? 0) & 0o111) !== 0;
   return true;
@@ -224,23 +227,18 @@ function sedScript(args: Args): { from: string; to: string; global: boolean } | 
   return { from: from!, to: to!, global: flags === 'g' };
 }
 
-/** One checked substitution over stdin, line by line as data arrives. */
+/** One checked substitution over each line of stdin (a pipe or `/dev/null`: it ends). */
 export async function runSed(args: readonly string[], stdin: StdinReader, stdout: Writer) {
   const { from, to, global } = sedScript(args)!;
   const decoder = new TextDecoder();
-  let pending = '';
-  const edit = (line: string): string => line[global ? "replaceAll" : "replace"](from, () => to);
-  const feed = (text: string, end: boolean): void => {
-    pending += text;
-    const lines = pending.split('\n');
-    pending = end ? '' : lines.pop()!;
-    const last = end ? lines.pop()! : undefined;
-    for (const line of lines) stdout.write(`${edit(line)}\n`);
-    if (last) stdout.write(edit(last));
-  };
+  let text = '';
   for (let chunk = await stdin.read(); chunk; chunk = await stdin.read())
-    feed(decoder.decode(chunk, { stream: true }), false);
-  feed(decoder.decode(), true);
+    text += decoder.decode(chunk, { stream: true });
+  const lines = (text + decoder.decode()).split('\n');
+  const last = lines.pop()!;
+  const edit = (line: string): string => line[global ? 'replaceAll' : 'replace'](from, () => to);
+  for (const line of lines) stdout.write(`${edit(line)}\n`);
+  if (last) stdout.write(edit(last));
   return 0;
 }
 
@@ -280,15 +278,6 @@ const ESCAPES: Readonly<Record<string, string>> = {
   v: '\v',
   '\\': '\\',
 };
-
-/** GNU `dirname` of one operand. */
-export function dirname(path: string): string {
-  const trimmed = path.replace(/\/+$/u, '');
-  if (trimmed === '') return path === '' ? '.' : '/';
-  const slash = trimmed.lastIndexOf('/');
-  if (slash < 0) return '.';
-  return trimmed.slice(0, slash).replace(/\/+$/u, '') || '/';
-}
 
 /** `/dev/null` on 0 (`<`), 1 or 2 (`>`, `>>`), and `>&1`/`>&2` from 1 or 2; `undefined`: known when run. */
 export function checkRedirect(op: string, fd: number, target: string | undefined): void {
