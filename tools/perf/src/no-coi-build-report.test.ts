@@ -205,6 +205,12 @@ describe('no-COI build bench accounting', () => {
     expect(report).toContain(
       '| install · memory · beforeReady · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
     );
+    // The first schema 1 files (pre-epic, 72ca5423a) record no esbuild.
+    const { esbuild: _esbuild, ...noEsbuild } = scenarios['install · memory'];
+    const oldest = { ...v1, storages: { memory: noEsbuild, opfs: noEsbuild } };
+    expect(renderReport(oldest, result(150_000, [100]))).toContain(
+      'base · install · memory · esbuild: not recorded',
+    );
   });
 
   it('names a scenario one side lacks, and compares none of its groups', () => {

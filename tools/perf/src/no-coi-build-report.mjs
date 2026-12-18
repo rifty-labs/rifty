@@ -165,7 +165,7 @@ export function renderReport(base, head = base) {
       const where = [side, scenario].filter(Boolean).join(' · ');
       const size = (bytes) => (bytes === null ? 'absent' : `${bytes} B`);
       lines.push(
-        `${where} · esbuild: Node ${esbuild.node}, rifty ${esbuild.rifty}`,
+        `${where} · esbuild: ${esbuild === undefined ? 'not recorded' : `Node ${esbuild.node}, rifty ${esbuild.rifty}`}`,
         ...dist.map(
           ({ path, node, rifty }) =>
             `${where} · dist/${path}: Node ${size(node)}, rifty ${size(rifty)}`,
