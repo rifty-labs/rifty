@@ -2,7 +2,8 @@ import type {
   SnapshotProgress,
   ToolchainApplySnapshotRequest,
 } from '@riftydev/runtime-js/internal';
-// Not `./internal`: applied before ready, its barrel would fetch what runs a program (ADR-0620).
+// Not `./internal`: this module is in the owner's start graph; that barrel would put what runs a
+// program there (ADR-0620).
 import { checkedRuntimeFsFlush } from '@riftydev/runtime-js/internal/runtime-worker-boot';
 import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
 import { prepareDepSnapshotApplication } from '../glue/dep-snapshot-application.ts';

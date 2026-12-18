@@ -324,14 +324,15 @@ async function startInstalledBin(
     error.name = 'SandboxResidentToolBusyError';
     throw error;
   }
+  const install = early(import('./no-coi-toolchain-install.ts'));
+  // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
+  const ready = await ownerProgram();
   if (!claimSandboxToolchainResidentTransition()) {
     const error = new Error('resident launch transition is already active');
     error.name = 'SandboxToolchainBusyError';
     throw error;
   }
   try {
-    const install = early(import('./no-coi-toolchain-install.ts'));
-    const ready = await ownerProgram();
     const { prepareSavedToolchain } = await install;
     await prepareSavedToolchain(input.cwd);
     const started = await ready.startBin(
@@ -385,11 +386,15 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   await prepareSavedToolchain(state.cwd);
 }
 
-/** Ops that need what runs a program; the others wait for it to land (or fail) first. */
-const PROGRAM_OPS: ReadonlySet<ToolchainRequest['op']> = new Set([
-  'run-bin',
-  'start-bin',
-  'command',
+/**
+ * Long ops that need no program: they start once it is installed (or failed), never across the
+ * switch. Project fs does not wait, as root fs does not.
+ */
+const AFTER_INSTALL: ReadonlySet<ToolchainRequest['op']> = new Set([
+  'install',
+  'open',
+  'apply-snapshot',
+  'restore',
 ]);
 async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue | undefined> {
   if (
@@ -406,7 +411,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       'install/open/runBin while a resident bin is active is not supported',
     );
   }
-  if (!PROGRAM_OPS.has(request.op)) {
+  if (AFTER_INSTALL.has(request.op)) {
     opened();
     await installed.then(
       () => {},
@@ -415,6 +420,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   }
   if (request.op === 'project-fs') {
     const project = validateProjectOptions(request.input.project);
+    await runtimeWorker.evalTurn();
     const release = projectContext.activate(project);
     if (!claimSandboxToolchainResidentTransition()) {
       release();
@@ -434,11 +440,6 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   }
   if (request.op === 'command') {
     const input = validateCommandInput(request.input);
-    const release = projectContext.activate(input.project);
-    if (!claimSandboxToolchainResidentTransition()) {
-      release();
-      throw new Error('toolchain realm is already owned');
-    }
     const controller = new AbortController();
     const imageUrl = noCoiNpmImageUrl();
     activeCommand = {
@@ -449,9 +450,17 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     self.postMessage({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
     let unsettled = false;
+    let release: (() => void) | undefined;
     try {
       const commandChunk = early(import('./no-coi-project-command.ts'));
+      // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
       await ownerProgram();
+      release = projectContext.activate(input.project);
+      if (!claimSandboxToolchainResidentTransition()) {
+        release();
+        release = undefined;
+        throw new Error('toolchain realm is already owned');
+      }
       if (imageUrl !== undefined && !projectContext.imageMounted) {
         const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
         assertFreshSandbox(installContext.fs);
@@ -509,8 +518,10 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     } finally {
       if (!unsettled) {
         activeCommand = null;
-        release();
-        releaseSandboxToolchainResidentTransition();
+        if (release !== undefined) {
+          release();
+          releaseSandboxToolchainResidentTransition();
+        }
       }
     }
   }

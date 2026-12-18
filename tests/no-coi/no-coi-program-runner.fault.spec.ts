@@ -1,4 +1,5 @@
 import type { Route } from '@playwright/test';
+import { registryLock } from '../registry-locks/locks.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
 // ADR-0620: the owner fetches what runs a program beside opening; ready never waits for it.
@@ -14,8 +15,10 @@ const SHIM = "import('../../tool.cjs');\n";
 /** Opens a sandbox and calls every program entry while the runner is held from it. */
 function failedCalls(page: Page) {
   return page.evaluate(
-    async ({ root, bin, shim, deadlineMs }) => {
-      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+    async ({ root, bin, shim, deadlineMs, packageLock }) => {
+      const { createSandbox, sandboxErrorKind } = await import(
+        `/@fs${root}/packages/rifty/src/index.ts`
+      );
       const opening = performance.now();
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
@@ -36,7 +39,11 @@ function failedCalls(page: Page) {
         .runBin({ cwd: '/program-runner', binPath: bin, args: [] })
         .then(
           () => null,
-          (error: Error) => ({ name: error.name, message: error.message }),
+          (error: Error) => ({
+            name: error.name,
+            message: error.message,
+            kind: sandboxErrorKind(error),
+          }),
         );
       const failedAfterMs = performance.now() - opening;
       const beforeOpeningDeadline = !pastOpeningDeadline;
@@ -50,6 +57,24 @@ function failedCalls(page: Page) {
       const run = await sandbox.project({ root: '/program-runner' }).run('node -e 1').completion;
       const evaluated = await sandbox.runtime.eval('1 + 1');
       await sandbox.fs.writeFile('/program-runner/still.txt', 'fs works');
+      // Install needs none of it: it runs in the realm Node's globals never reached.
+      await sandbox.fs.writeFile(
+        '/program-runner/package.json',
+        JSON.stringify({ name: 'program-runner', dependencies: { nanoid: '3.3.18' } }),
+      );
+      if (packageLock !== undefined)
+        await sandbox.fs.writeFile('/program-runner/package-lock.json', packageLock);
+      const install = await sandbox.toolchain
+        .install({ cwd: '/program-runner', registryUrl: '/npm-registry' })
+        .then(
+          async () =>
+            JSON.parse(
+              new TextDecoder().decode(
+                await sandbox.fs.readFile('/program-runner/node_modules/nanoid/package.json'),
+              ),
+            ).version,
+          (error: Error) => `${error.name}: ${error.message}`,
+        );
       return {
         beforeOpeningDeadline,
         failedAfterMs,
@@ -63,10 +88,17 @@ function failedCalls(page: Page) {
             message: evaluated.error?.message,
           },
           read: new TextDecoder().decode(await sandbox.fs.readFile('/program-runner/still.txt')),
+          install,
         },
       };
     },
-    { root, bin: BIN, shim: SHIM, deadlineMs: DEFAULT_STARTUP_TIMEOUT_MS },
+    {
+      root,
+      bin: BIN,
+      shim: SHIM,
+      deadlineMs: DEFAULT_STARTUP_TIMEOUT_MS,
+      packageLock: registryLock('nocoi-nanoid'),
+    },
   );
 }
 
@@ -76,11 +108,12 @@ function expectNamed(calls: unknown, reason: string): void {
     message: expect.stringMatching(new RegExp(`${reason}.*sandbox\\.restart\\(\\)`, 'u')),
   };
   expect(calls).toEqual({
-    runBin: named,
+    runBin: { ...named, kind: 'program-load' },
     startBin: named,
     run: { status: 'failed', ...named },
     eval: { ok: false, ...named },
     read: 'fs works',
+    install: '3.3.18',
   });
 }
 
@@ -214,4 +247,63 @@ test('what reaches the owner before its program runner keeps its order', async (
     exitCode: 0,
     stdout: 'stdin sent-before eval-first\n',
   });
+});
+
+test('a program waiting for its runner holds nothing that came before it', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
+  test.setTimeout(120_000);
+  let ask!: (route: Route) => void;
+  const asked = new Promise<Route>((resolve) => {
+    ask = resolve;
+  });
+  await page.route(PROGRAM, (route) => ask(route));
+  await page.goto('/no-coi-harness.html');
+  const held = await page.evaluate(
+    async ({ root }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        toolchain: {
+          workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
+        },
+        // Not the deadline: what is checked is what settles while the runner is held.
+        startupTimeoutMs: 60_000,
+      });
+      const settles = (call: Promise<unknown>) =>
+        Promise.race([
+          call.then(
+            () => 'settled',
+            (error: Error) => error.name,
+          ),
+          new Promise((resolve) => setTimeout(() => resolve('waiting'), 5_000)),
+        ]);
+      const project = sandbox.project({ root: '/program-runner' });
+      // fs never waits for it, a project's neither.
+      const projectFs = await settles(project.fs.writeFile('/program-runner/project.txt', 'p'));
+      // A command waiting for it does not own the realm yet: fs and a later eval are not refused.
+      const run = project.run('node -e 0').completion;
+      const fs = await settles(sandbox.fs.writeFile('/program-runner/root.txt', 'r'));
+      const evaluated = sandbox.runtime.eval('1 + 1');
+      Object.assign(globalThis, {
+        settled: Promise.all([run, evaluated]).then(([done, evaluation]) => {
+          sandbox.dispose();
+          return {
+            run: { status: done.status, exitCode: done.exitCode },
+            eval: evaluation.ok ? 'ok' : evaluation.error?.name,
+          };
+        }),
+      });
+      return { projectFs, fs };
+    },
+    { root },
+  );
+  expect(held).toEqual({ projectFs: 'settled', fs: 'settled' });
+  await (await asked).continue();
+  expect(
+    await page.evaluate(() => (globalThis as unknown as { settled: Promise<unknown> }).settled),
+  ).toEqual({ run: { status: 'exited', exitCode: 0 }, eval: 'ok' });
 });

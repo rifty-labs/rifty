@@ -72,6 +72,8 @@ export function bootRuntimeWorker(source: RuntimeProgramSource): {
   /** Selected backend after the runtime Worker has one authoritative VFS. */
   readonly backend: Promise<'opfs' | 'memory'>;
   readonly storage: Promise<{ backend: 'opfs' | 'memory'; reason: string | undefined }>;
+  /** Settles once every eval waiting for the program has had its turn: fs behind one waits. */
+  readonly evalTurn: () => Promise<void>;
   /** The host functions before guest setup: a statically importing owner still needs them. */
   readonly host: {
     readonly fetch: typeof fetch;
@@ -93,6 +95,10 @@ export function bootRuntimeWorker(source: RuntimeProgramSource): {
   let program: RuntimeProgram | undefined;
   let loading: Promise<RuntimeProgram> | undefined;
   let evalsWaiting = 0;
+  const evalTurn = async (): Promise<void> => {
+    // The same promise the evals wait on, so theirs come first.
+    if (evalsWaiting > 0 && loading !== undefined) await loading.catch(() => {});
+  };
   const programNow = (): RuntimeProgram | Promise<RuntimeProgram> => {
     if (program !== undefined) return program;
     if ('installGlobals' in source) throw new Error('runtime Worker program is not ready');
@@ -242,11 +248,12 @@ export function bootRuntimeWorker(source: RuntimeProgramSource): {
     // `eval`/`load-fixture` need the wired backend. Awaiting `boot` lets
     // an eval posted before readiness run against the wired tree instead of being lost.
     await boot;
-    // Behind an eval waiting for the program: the same promise, so the eval's turn comes first.
-    if (evalsWaiting > 0 && loading !== undefined) await loading.catch(() => {});
+    // Owned when it arrived: a later op that claims the realm while this waits does not refuse it.
+    const owned = isSandboxToolchainResidentTransitionActive();
+    await evalTurn();
     switch (msg.type) {
       case 'load-fixture': {
-        if (isSandboxToolchainResidentTransitionActive()) {
+        if (owned) {
           post({
             type: 'stderr',
             chunk:
@@ -280,7 +287,7 @@ export function bootRuntimeWorker(source: RuntimeProgramSource): {
             evalsWaiting--;
           }
         } else ready = now;
-        if (isSandboxToolchainResidentTransitionActive()) {
+        if (owned) {
           post({
             type: 'result',
             result: {
@@ -302,7 +309,7 @@ export function bootRuntimeWorker(source: RuntimeProgramSource): {
         break;
       }
       case 'fs': {
-        if (isSandboxToolchainResidentTransitionActive()) {
+        if (owned) {
           post({
             type: 'fs-result',
             result: {
@@ -344,6 +351,7 @@ export function bootRuntimeWorker(source: RuntimeProgramSource): {
   return {
     backend: boot.then(({ backend }) => backend),
     storage: boot.then(({ backend, reason }) => ({ backend, reason })),
+    evalTurn,
     host,
   };
 }

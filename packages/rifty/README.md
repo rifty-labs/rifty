@@ -192,12 +192,14 @@ Ready means the Worker can open, write files, install and apply a snapshot. What
 a Node program (module loader, Node's globals and builtins, the child's module) the
 Worker fetches from its start, beside opening; ready does not wait for it. The first
 `runBin`, `startBin`, `project.run` or `runtime.eval` does, and so does an `install`,
-`open` or `applySnapshot` that starts before it lands. `startupTimeoutMs` still binds
+`open` or `applySnapshot` that starts before it lands; `fs` (the sandbox's or a project's)
+does not. `startupTimeoutMs` still binds
 it, counted from the Worker's start as on readiness. If it fails (offline, a 503) or
-has not landed by then (nor the QuickJS engine, where selected), each program call rejects with `SandboxProgramLoadError`
-naming the reason (`project.run` settles as `failed` with it); `fs`, `install`,
-`open` and `applySnapshot` keep working, and the error names the recovery:
-`sandbox.restart()`.
+has not landed by then (nor the QuickJS engine, where selected), each program call fails with
+`SandboxProgramLoadError` (`sandboxErrorKind`: `program-load`) naming the reason: `runBin` and
+`startBin` reject, `project.run` settles as `failed` with it, `runtime.eval` resolves
+`ok: false` with it. `fs`, `install`, `open` and `applySnapshot` need none of it and keep
+working; the error names the recovery: `sandbox.restart()`.
 
 The Worker fetches the installer and the project command's code when first used. A
 file that fails to load stops the call before it writes, with the browser's reason:
@@ -269,6 +271,7 @@ Unknown failures return undefined; preserve their original name/message/cause.
 | restart-busy | Active restart has settled. |
 | registry-missing | Configure toolchain.registryUrl when creating the sandbox; a per-call host override does not connect shell installs. |
 | persistence | Clear native storage fault and inspect effects/live data before recovery; a failed receipt can already have applied writes. |
+| program-load | What runs a Node program did not load in this Worker; `sandbox.restart()` fetches it again. |
 
 Unreadable OPFS preload rejects: clear the native fault and recreate the sandbox.
 A permission/import timeout or hydration stall after admission is not occupied.
