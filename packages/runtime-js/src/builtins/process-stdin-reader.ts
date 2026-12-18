@@ -6,7 +6,14 @@ import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
 import { STDIN_FD, type StdinFdSource, terminalInputWriter } from './stdio-fd-source.ts';
 import { queueIoCompletion } from './timers.ts';
-import { TTY_FDS, TTY_MODE, type TtyModePost, setRawMode, ttyClasses } from './tty-classes.ts';
+import {
+  TTY_FDS,
+  TTY_MODE,
+  TTY_SCREEN,
+  type TtyModePost,
+  setRawMode,
+  ttyClasses,
+} from './tty-classes.ts';
 
 // The Worker bootstrap and the node entry can be different bundle copies.
 const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
@@ -521,7 +528,7 @@ export function shapeStdinTty(stdin: NodeStdin, isTTY: boolean): void {
  * the first its start on the terminal (Node saves the mode its exit restores).
  */
 export function markTty(
-  proc: { readonly stdin: NodeStdin },
+  proc: { readonly stdin: NodeStdin; readonly stdout: object; readonly stderr: object },
   terminal: {
     stdinIsTTY: boolean;
     stdoutIsTTY: boolean;
@@ -537,6 +544,8 @@ export function markTty(
     terminal.stderrIsTTY,
   ];
   Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
+  const screen = fds[1] ? proc.stdout : fds[2] ? proc.stderr : undefined;
+  Object.defineProperty(proc, TTY_SCREEN, { value: screen, configurable: true });
   const mode = terminal.rawModeRefused ? refuseRawMode : post;
   if (!mode) return;
   // On the process too: a spawn takes it there, never through a guest's stdin getter.

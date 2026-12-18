@@ -8,6 +8,8 @@ export const TTY_MODE = Symbol.for('rifty.runtime-js.tty-mode.v1');
 export type TtyModePost = (mode: TtyMode, pid?: number) => void;
 /** `process[TTY_FDS]`: which of fds 0–2 are the terminal, whatever streams replace them. */
 export const TTY_FDS = Symbol.for('rifty.runtime-js.tty-fds.v1');
+/** `process[TTY_SCREEN]`: the stream its terminal size and resizes are read from, kept at start. */
+export const TTY_SCREEN = Symbol.for('rifty.runtime-js.tty-screen.v1');
 const CLASSES = Symbol.for('rifty.runtime-js.tty-classes.v1');
 
 export interface TtyClasses {

@@ -15,8 +15,14 @@ import {
 import { publicNodeProcess } from './process-public.ts';
 import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
 import { refusesRawMode } from './process-stdin-reader.ts';
-import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
-import { TTY_FDS, TTY_MODE, type TtyModePost } from './tty-classes.ts';
+import {
+  OUTPUT_FD,
+  type OutputFdSource,
+  PROCESS_FDS,
+  type ProcessFdSources,
+  STDIN_FD,
+} from './stdio-fd-source.ts';
+import { TTY_FDS, TTY_MODE, TTY_SCREEN, type TtyModePost } from './tty-classes.ts';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -198,6 +204,8 @@ export function activeProcessStdio(): ParentStdio {
 type TtyProcess = ActiveProcess & {
   readonly [TTY_FDS]?: readonly boolean[];
   readonly [TTY_MODE]?: TtyModePost;
+  readonly [TTY_SCREEN]?: TtyWriteStream;
+  readonly [PROCESS_FDS]?: ProcessFdSources;
 };
 interface TtyWriteStream {
   readonly columns?: unknown;
@@ -215,24 +223,29 @@ export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefine
   if (spawnParentPid !== null) return spawnParentTerminal;
   const process = activeProcess() as TtyProcess | undefined;
   const fds = process?.[TTY_FDS] ?? [];
-  // A stream getter is read only for a TTY fd: a file stdout stays lazy (Node opens it on use).
+  const sources = process?.[PROCESS_FDS];
+  // By fd, as Node's: never through the process's stream getters (a file stdout stays lazy).
   const onTty = (target: WritableTarget | undefined): boolean => {
     if (target === undefined) return false;
-    const fd = OWN_FD.get(target);
-    if (fd !== undefined) return fds[fd] === true;
-    return (
-      (fds[1] === true && target === process?.stdout) ||
-      (fds[2] === true && target === process?.stderr)
-    );
+    const source = (target as { [OUTPUT_FD]?: OutputFdSource })[OUTPUT_FD];
+    const fd =
+      OWN_FD.get(target) ??
+      (source === undefined
+        ? undefined
+        : source === sources?.stdout
+          ? 1
+          : source === sources?.stderr
+            ? 2
+            : undefined);
+    return fd !== undefined && fds[fd] === true;
   };
-  const stdinIsTTY = fds[0] === true && plan.stdin !== undefined && plan.stdin === process?.stdin;
+  const input = (plan.stdin as { [STDIN_FD]?: unknown } | undefined)?.[STDIN_FD];
+  const stdinIsTTY = fds[0] === true && input !== undefined && input === sources?.stdin;
   const stdoutIsTTY = onTty(plan.stdout);
   const stderrIsTTY = onTty(plan.stderr);
   const stdoutIsFile = plan.stdout?.isFile === true;
   if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !stdoutIsFile) return undefined;
-  const screen = (fds[1] ? process?.stdout : fds[2] ? process?.stderr : undefined) as
-    | TtyWriteStream
-    | undefined;
+  const screen = process?.[TTY_SCREEN];
   const size = (key: 'columns' | 'rows', fallback: number): number => {
     const value = screen?.[key];
     return typeof value === 'number' && value > 0 ? value : fallback;
