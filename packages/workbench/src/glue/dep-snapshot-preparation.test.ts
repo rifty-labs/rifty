@@ -21,24 +21,24 @@ beforeAll(async () => {
   const files = await extractTarGz(
     await readFile(new URL('../workers/test-fixtures/emnapi-core-1.10.0.tgz', import.meta.url)),
   );
-  const pick = (from: Record<string, Uint8Array | undefined>) =>
-    Object.fromEntries([READABLE, MINIFIED].map((path) => [path, from[path] ?? new Uint8Array()]));
-  raw = pick(files);
+  const pick = (from: (path: string) => Uint8Array | undefined) =>
+    Object.fromEntries(
+      [READABLE, MINIFIED].map((path) => {
+        const bytes = from(path);
+        if (bytes === undefined) throw new Error(`@emnapi/core 1.10.0 has no ${path}`);
+        return [path, bytes];
+      }),
+    );
+  raw = pick((path) => files[path]);
   const { fsSync } = createMemoryFs();
   fsSync.mkdirSync('/p/node_modules/@emnapi/core/dist', { recursive: true });
   fsSync.writeFileSync('/p/package-lock.json', new TextEncoder().encode(lock()));
   for (const [path, bytes] of Object.entries(raw))
     fsSync.writeFileSync(`/p/node_modules/@emnapi/core/${path}`, bytes);
   finalizeToolchainInstallFiles({ root: '/p', fs: fsSync });
-  prepared = pick(
-    Object.fromEntries(
-      [READABLE, MINIFIED].map((path) => [
-        path,
-        fsSync.readFileBytesSync(`/p/node_modules/@emnapi/core/${path}`),
-      ]),
-    ),
-  );
-  expect(Buffer.compare(prepared[READABLE] ?? raw[READABLE], raw[READABLE])).not.toBe(0);
+  prepared = pick((path) => fsSync.readFileBytesSync(`/p/node_modules/@emnapi/core/${path}`));
+  for (const path of [READABLE, MINIFIED])
+    expect(prepared[path], 'the finalizer patches both builds').not.toEqual(raw[path]);
 });
 
 function lock(installPath = 'node_modules/@emnapi/core', entry: object = { version: '1.10.0' }) {
