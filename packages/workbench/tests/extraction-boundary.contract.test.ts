@@ -394,7 +394,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 191 → 193: workers/no-coi-child-entry.ts, the child's own graph behind the shared Worker entry;
     // workers/no-coi-project-shell.ts, the shell that graph and the owner's share.
     // 193 → 195 (ADR-0614): no-COI twin preparation in the owner and rules shared with children.
-    expect(packageProductionFiles).toHaveLength(195);
+    // 195 → 196 (ADR-0618): workers/node-entry-sh.ts, a sh file's process before its exec'd node.
+    expect(packageProductionFiles).toHaveLength(196);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
