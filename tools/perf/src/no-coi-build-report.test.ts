@@ -207,6 +207,16 @@ describe('no-COI build bench accounting', () => {
     );
   });
 
+  it('names a scenario one side lacks, and compares none of its groups', () => {
+    const install = result(1, [1]);
+    const snapshot = result(1, [1], {}, 'snapshot');
+    const head = { ...snapshot, scenarios: { ...install.scenarios, ...snapshot.scenarios } };
+    const report = renderReport(install, head);
+    expect(report).toContain('snapshot · memory: head only');
+    expect(report).not.toContain('snapshot · memory · min bytes by source group');
+    expect(report).toContain('install · memory · min bytes by source group');
+  });
+
   it('lists the source groups of each scenario', () => {
     const groups = { 'worker vm': 1, 'worker opfs': 7 };
     const head = result(1, [1], { groups: { beforeReady: groups, untilBuilt: groups } });

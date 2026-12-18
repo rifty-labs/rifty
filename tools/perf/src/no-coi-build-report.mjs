@@ -132,8 +132,7 @@ function rowsOf(result) {
 }
 
 function groupRows(base, head, scenario) {
-  const of = (result) =>
-    scenariosOf(result)[scenario]?.groups ?? { beforeReady: {}, untilBuilt: {} };
+  const of = (result) => scenariosOf(result)[scenario].groups;
   const names = new Set([base, head].flatMap((r) => Object.keys(of(r).untilBuilt)));
   return [...names]
     .map((name) => ({
@@ -182,6 +181,12 @@ export function renderReport(base, head = base) {
       `${where}snapshot: ${snapshot.templateId} ${snapshot.snapshotId}, ${snapshot.profile}, ${snapshot.encoding} ${KB(snapshot.bytes)} KB`,
     );
   }
+  // A scenario one side lacks has nothing to differ from: named, never compared against zero.
+  const baseNames = Object.keys(scenariosOf(base));
+  const headNames = Object.keys(scenariosOf(head));
+  const names = baseNames.filter((name) => headNames.includes(name));
+  for (const name of baseNames) if (!names.includes(name)) lines.push(`${name}: base only`);
+  for (const name of headNames) if (!names.includes(name)) lines.push(`${name}: head only`);
   lines.push('');
   const headRows = new Map(rowsOf(head).map((row) => [row.name, row]));
   lines.push(
@@ -202,7 +207,6 @@ export function renderReport(base, head = base) {
     ),
   );
   const weight = single ? ({ cells }) => cells[1] : ({ cells }) => Math.abs(cells[5]);
-  const names = new Set([base, head].flatMap((result) => Object.keys(scenariosOf(result))));
   for (const scenario of names) {
     const rows = groupRows(base, head, scenario).sort((a, b) => weight(b) - weight(a));
     lines.push(

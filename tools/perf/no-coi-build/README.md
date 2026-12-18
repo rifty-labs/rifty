@@ -7,9 +7,12 @@ Carrier of `docs/backlog/epics/no-coi-composable-sandbox`.
 - **snapshot**, the user's route, the one the goal's numbers speak of: the embedder ships the
   project's dependencies as a snapshot. The bench makes it once per `run` as an embedder's CI does:
   `produceDependencySnapshot` of the published `@riftydev/workbench` (its `dist/`, bundled for
-  Node), profile `frozen` (the installed tree, no replay archives), gzip, from the same lockfile and
-  registry. The page applies it with `sandbox.toolchain.applySnapshot`, writes the sources, builds.
-  No registry is configured.
+  Node), profile `frozen` (the installed tree, no replay archives), Brotli, from the same lockfile
+  and registry. Served as `packages/workbench/README.md` says: the TAR with `Content-Encoding: br`,
+  the browser decodes. On this project: replay gzip 25665 KB, frozen gzip 21918, frozen br 11905.
+  Brotli takes about 4 minutes of each `run`. The page applies it with
+  `sandbox.toolchain.applySnapshot`, then writes the sources (the payload's `package.json` is the
+  producer's canonical spelling; the project's overwrites it), builds. No registry is configured.
 - **install**: the page writes the sources and runs `sandbox.toolchain.install` against
   `/npm-registry`, then builds. Install is an optional capability; these rows measure it.
 
@@ -46,11 +49,11 @@ know whether two files were taken alternately.
   2026-12-17 against packed and installed tarballs: rifty's own files are the same. npm packages are
   the workspace's versions; a fresh `npm install` takes the newest in range (that day: −26 KB of the
   worker's 5.75 MB emitted).
-- **Bytes**: files the server sent, from its log, in one traced run per storage. `gzip` is what is
+- **Bytes**: files the server sent, from its log, in one traced run per scenario. `gzip` is what is
   sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
   `child loads` is everything the child evaluates, most of it from the HTTP cache. `beforeReady`
   ends when `createSandbox()` resolves, `untilBuilt` when `vite build` exits. The embedder's data
-  is counted apart: npm tarballs, and the snapshot (`dependency snapshot · KB`, the gzip file as
+  is counted apart: npm tarballs, and the snapshot (`dependency snapshot · KB`, the Brotli bytes
   sent); package metadata not at all. `beforeReady` is the same code on both routes: the route
   starts after ready. A file the bundler emits and nobody fetches is not
   counted: these bytes do not show that a capability is absent from the artifacts.
@@ -70,7 +73,8 @@ know whether two files were taken alternately.
 - **Memory**: after a full GC, `jsHeap` = live JS objects, `backing` = ArrayBuffers (file contents)
   and strings V8 keeps outside the heap. Page and worker only. Between the steps, not the peak inside them.
 - **Result file**: schema 2 (`scenarios`, `snapshot`: its id, profile, encoding, bytes). `report`
-  reads a schema 1 file (install route only) as the `install` rows.
+  reads a schema 1 file (install route only) as the `install` rows; a scenario only one file has is
+  named, not compared.
 - **dist**: every run's files against `npm ci && vite build` in this Node, byte for byte. The
   report names every file that differs, and the esbuild of each side: the lockfile's in Node, its
   substitute in rifty. Runs that differ from each other, in `dist` or in the rifty files fetched in

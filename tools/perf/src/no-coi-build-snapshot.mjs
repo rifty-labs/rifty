@@ -10,8 +10,10 @@ import { build } from 'esbuild';
 import { publishedPackages } from './no-coi-build-bundle.mjs';
 
 export const TEMPLATE_ID = 'no-coi-build';
-/** Installed tree as is, no replay archives: the smallest snapshot (packages/rifty/README.md). */
+/** Installed tree as is, no replay archives (packages/rifty/README.md). */
 export const PROFILE = 'frozen';
+/** The producer's smaller encoding, served as packages/workbench/README.md says. */
+export const ENCODING = 'br';
 
 async function loadProducer(root) {
   const result = await build({
@@ -51,6 +53,7 @@ export async function produceSnapshot({ root, project, registryUrl }) {
     registryUrl,
     templateId: TEMPLATE_ID,
     profile: PROFILE,
+    encoding: ENCODING,
   });
   return {
     archive: Buffer.from(produced.archive),

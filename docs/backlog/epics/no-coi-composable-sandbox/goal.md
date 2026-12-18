@@ -32,7 +32,7 @@ User, 2026-12-18: «в сценарии install опционален. Хочет
 
 ## Invariants
 
-<!-- Bytes: main 7fc96c152 (`pnpm bench:no-coi-build`, raw: perf/no-coi-build-baseline.json; its gitSha
+<!-- Bytes: main 7fc96c152 (`pnpm bench:no-coi-build`, raw: a81072fa0:perf/no-coi-build-baseline.json; its gitSha
 differs from main in no file of packages/). Times: one reading on 1051f1db3, 2026-12-17, machine's load
 not recorded (raw: 72ca5423a:perf/no-coi-build-baseline.json):
 I1 — false only as the scenario states it: nothing composes a frontend-build sandbox. With the stock
@@ -72,7 +72,8 @@ than installing (backlog distribution/no-coi-snapshot-apply-slower-than-install.
 - I3. Boot, snapshot apply, install and build of the scenario are not slower than the full
   sandbox's on the same commit; no PR of this goal makes either slower than its own base; at the
   end neither is slower than the pre-epic code, rebuilt on the same machine from 72ca5423a (the
-  bench on the packages of 1051f1db3). No check the full sandbox makes is skipped to get there.
+  bench on the packages of 1051f1db3; snapshot apply, which that bench does not run: the bench that
+  measures it, on the same packages). No check the full sandbox makes is skipped to get there.
 - I4. One implementation: the full sandbox is the same code composed with everything, and
   every existing no-COI spec passes on it unchanged.
 - I5. Using anything uncomposed, by any way in (a Node module, `npm run`, storage, a child

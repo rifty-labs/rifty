@@ -18,8 +18,8 @@ export const NETWORKS = {
 const PAGE =
   '<!doctype html><meta charset="utf-8"><title>rifty no-COI build bench</title><link rel="icon" href="data:,"><script type="module" src="/page/page.js"></script>';
 const CHUNK = 16 * 1024;
-/** The producer's gzip archive as it is, as a static host serves a file (no Content-Encoding). */
-export const SNAPSHOT_PATH = '/snapshot/no-coi-build.tar.gz';
+/** The producer's Brotli archive as an HTTP representation of the TAR (packages/workbench/README.md). */
+export const SNAPSHOT_PATH = '/snapshot/no-coi-build.tar';
 
 /** Registry answers, kept on disk: npm's speed is not part of the measurement. */
 function registryCache(upstream, dir) {
@@ -77,8 +77,10 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
       };
     }
     if (path === SNAPSHOT_PATH && snapshot !== undefined) {
+      if (!/\bbr\b/u.test(request.headers['accept-encoding'] ?? ''))
+        throw new Error(`${SNAPSHOT_PATH}: the browser does not accept br`);
       log.push({ kind: 'snapshot', path, bytes: snapshot.length });
-      return { type: 'application/gzip', body: snapshot, cache: 'no-store' };
+      return { type: 'application/x-tar', encoding: 'br', body: snapshot, cache: 'no-store' };
     }
     if (path.startsWith('/npm-registry/')) {
       const name = path.slice('/npm-registry/'.length);
