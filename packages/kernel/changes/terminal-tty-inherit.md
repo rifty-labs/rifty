@@ -1,0 +1,1 @@
+- `control:tty-mode` carries an optional `pid`: a frame relayed from that descendant; `raw: null` with `pid` resets that descendant's mode (ADR-0619 amendment). `TtyModeListener` is `(raw: boolean | null, pid?: number)`.

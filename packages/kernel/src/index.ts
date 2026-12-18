@@ -13,6 +13,7 @@ export type {
   ProcessSnapshot,
   SameRealmProcessHandle,
   SpawnOptions,
+  TtyModeListener,
   WorkerProcessHandle,
 } from './process-manager.ts';
 export {

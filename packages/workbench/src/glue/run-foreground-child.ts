@@ -42,7 +42,7 @@ export interface ForegroundChildHandle {
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
   /** The child's `setRawMode` requests (kernel `control:tty-mode`, ADR-0619). */
-  onTtyMode?: (listener: (raw: boolean) => void) => unknown;
+  onTtyMode?: (listener: (raw: boolean | null, pid?: number) => void) => unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
 }
@@ -157,9 +157,20 @@ export function runForegroundChild(
       ttyRestored = true;
       tty.setRaw(spawnedRaw);
     };
+    // A descendant's mode arrives relayed with its pid; its reset restores the mode before
+    // its first change (libuv's per-process orig_termios), never after a SIGKILL death.
+    const beforeFirstChange = new Map<number, boolean>();
     if (tty)
-      handle.onTtyMode?.((raw) => {
-        if (!ttyRestored) tty.setRaw(raw);
+      handle.onTtyMode?.((raw, pid) => {
+        if (ttyRestored) return;
+        if (pid === undefined || raw !== null) {
+          if (pid !== undefined && !beforeFirstChange.has(pid)) beforeFirstChange.set(pid, tty.raw);
+          if (raw !== null) tty.setRaw(raw);
+          return;
+        }
+        const before = beforeFirstChange.get(pid);
+        beforeFirstChange.delete(pid);
+        if (before !== undefined) tty.setRaw(before);
       });
 
     let unsubscribeResize: (() => void) | undefined;

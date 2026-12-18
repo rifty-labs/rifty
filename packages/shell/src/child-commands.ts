@@ -18,7 +18,13 @@ import {
   programDirName,
   startFile,
 } from './executable-file.ts';
-import type { CommandContext, ProcessExit, StdinReader } from './types.ts';
+import type {
+  CommandContext,
+  ProcessExit,
+  StdinReader,
+  TerminalInput,
+  TerminalResizeSource,
+} from './types.ts';
 
 export interface ChildCommandOutput {
   write(chunk: Uint8Array | string): void;
@@ -32,6 +38,10 @@ export interface ChildCommandStdio {
   readonly stdout: ChildCommandOutput;
   readonly stderr: ChildCommandOutput;
   readonly signal?: AbortSignal;
+  /** stdout/stderr are the terminal (ADR-0619): its size. */
+  readonly terminal?: TerminalResizeSource;
+  /** stdin is the terminal (ADR-0619): its mode, as the stage's `ctx.terminalInput`. */
+  readonly terminalInput?: TerminalInput;
 }
 
 export type ChildCommandExit =
@@ -110,6 +120,8 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
     stdout: ctx.stdout,
     stderr: ctx.stderr,
     ...(ctx.signal === undefined ? {} : { signal: ctx.signal }),
+    ...(ctx.isTTY && ctx.terminal ? { terminal: ctx.terminal } : {}),
+    ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
   };
 }
 
@@ -149,6 +161,8 @@ function shellProgram(
       const result = await shell.run(args[1], {
         ...(io.signal === undefined ? {} : { signal: io.signal }),
         ...(io.stdin === undefined ? {} : { stdin: io.stdin }),
+        ...(io.terminal ? { isTTY: true, terminal: io.terminal, ...io.terminal.current() } : {}),
+        ...(io.terminalInput ? { terminalInput: io.terminalInput } : {}),
         onOutput: (bytes, stream) => (stream === 'stdout' ? io.stdout : io.stderr).write(bytes),
         awaitAbortSettlement: true,
       });

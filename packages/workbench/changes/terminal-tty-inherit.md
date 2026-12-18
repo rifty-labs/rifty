@@ -1,0 +1,1 @@
+- The terminal run applies the raw mode of any descendant on inherited stdio and, at its reset, restores the mode from before that descendant's first change (ADR-0619 amendment).

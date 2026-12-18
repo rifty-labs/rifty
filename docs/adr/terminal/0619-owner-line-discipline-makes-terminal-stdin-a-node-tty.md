@@ -80,3 +80,33 @@ no `setRawMode`.
   readline's terminal mode (raw + its own echo) looks as before.
 - Parity `tty-keys` cases run Node under a real PTY against the real discipline
   plus runtime process; browser proof types real keys.
+
+## Amendment 2026-12: the terminal passes to children
+
+Node: a child on `stdio: 'inherit'` (direct, through `sh -c`, under `npm run`)
+shares the tty by fd — TTY fds, the terminal's size, SIGWINCH; its raw mode is
+the terminal's. Its exit, SIGINT or SIGTERM resets the mode it found before its
+first change (libuv `orig_termios`, per process); SIGKILL/SIGHUP/SIGQUIT leave
+the terminal raw and the parent's `isRaw` false; `setRawMode` to the current mode
+changes nothing (`uv_tty_set_mode`), even under a raw parent (evidence
+`terminal-tty/inherit/`).
+
+- A spawning process gives a child whose fd 0/1/2 is its own terminal fd the TTY
+  bootstrap (size from its stdout) and binds it: resizes forwarded, the child's
+  mode frames re-posted on its own control channel tagged with the child's pid,
+  a descendant's passed as tagged, a reset frame `{raw: null, pid}` at an exit
+  that resets, nothing after the child's end (exit or peer death).
+- `sh` (a host program in its caller's realm) takes the terminal from its caller
+  and hands it to its stages and their children the same way.
+- The owner keeps one mode per pid from before that pid's first change; a reset
+  restores it. The root's exit still restores the spawn-time mode.
+- `setRawMode` posts only on a mode change.
+
+Rejected: a kernel federation RPC from the descendant straight to the owner
+(the `control:listening` precedent). It travels on a different channel than the
+root's own frames, so a root's `setRawMode` and a child's could be applied out
+of the order they happened in; hop-by-hop frames stay FIFO per channel.
+
+Not covered: the dev-server launch (`npm run dev` → `stdinIsTTY: false`, its
+own child config); a `spawnSync` child gets TTY fds but its frames reach no one
+(the blocked caller cannot relay). The latter is a compat row.

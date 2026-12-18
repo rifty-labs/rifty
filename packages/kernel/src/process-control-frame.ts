@@ -31,8 +31,11 @@ export type IpcFrame =
       readonly order: number;
       readonly attestation: string;
     }
-  /** `tty.ReadStream#setRawMode` on a process whose fd 0 is the terminal (ADR-0619). */
-  | { readonly kind: 'control:tty-mode'; readonly raw: boolean }
+  /**
+   * `tty.ReadStream#setRawMode` on a process whose fd 0 is the terminal (ADR-0619);
+   * with `pid`, relayed from that descendant; `raw: null`: `pid` ended, its mode resets.
+   */
+  | { readonly kind: 'control:tty-mode'; readonly raw: boolean | null; readonly pid?: number }
   | {
       readonly kind: 'control:listening';
       readonly ports: readonly number[];
@@ -147,11 +150,14 @@ export function decodeIpcFrame(value: unknown): IpcFrame {
       };
     }
     case 'control:tty-mode': {
-      const record = fields(['raw']);
-      if (typeof record.raw !== 'boolean') {
-        throw new TypeError('process control tty mode must be a boolean');
+      const relayed = Object.prototype.hasOwnProperty.call(value, 'pid');
+      const record = fields(relayed ? ['raw', 'pid'] : ['raw']);
+      if (typeof record.raw !== 'boolean' && !(relayed && record.raw === null)) {
+        throw new TypeError('process control tty mode must be a boolean (null: a relayed reset)');
       }
-      return { kind, raw: record.raw };
+      return relayed
+        ? { kind, raw: record.raw, pid: positivePid(record.pid, 'process control tty mode pid') }
+        : { kind, raw: record.raw };
     }
     case 'control:stdio-order':
       return decodeWorkerStdioOrderFrame(value);

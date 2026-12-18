@@ -256,6 +256,60 @@ describe('WorkerProcessHandle.send / disconnect (ADR-0045)', () => {
     expect((factoryWorker as FakeWorker).terminate).toHaveBeenCalledTimes(1);
   });
 
+  it('delivers own and relayed terminal mode frames with the descendant pid (ADR-0619)', async () => {
+    const pm = new ProcessManager();
+    const handle = pm.spawnWorker('node', {
+      entry: { kind: 'source', code: 'void 0;', sourceUrl: '/tmp/x.js' },
+      argv: ['rifty', '/tmp/x.js'],
+      env: {},
+      cwd: '/workspace',
+    });
+    if (handle.kind !== 'worker') throw new Error('expected worker handle');
+    const init = (factoryWorker as FakeWorker).posted[0] as {
+      spec: { stdio: { ipc: MessagePort } };
+    };
+    const modes: unknown[] = [];
+    handle.onTtyMode((raw, pid) => modes.push([raw, pid]));
+    try {
+      init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: true });
+      init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: true, pid: 7 });
+      init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', raw: null, pid: 7 });
+      await vi.waitFor(() =>
+        expect(modes).toEqual([
+          [true, undefined],
+          [true, 7],
+          [null, 7],
+        ]),
+      );
+      expect(handle.exitCode).toBeNull();
+    } finally {
+      handle.kill('SIGTERM');
+    }
+  });
+
+  it.each([
+    ['a reset without the pid it resets', { raw: null }],
+    ['a relayed frame with a non-pid', { raw: true, pid: 0 }],
+    ['a relayed frame with an extra field', { raw: false, pid: 7, cols: 80 }],
+  ])('settles the run on %s', async (_name, frame) => {
+    const pm = new ProcessManager();
+    const handle = pm.spawnWorker('node', {
+      entry: { kind: 'source', code: 'void 0;', sourceUrl: '/tmp/x.js' },
+      argv: ['rifty', '/tmp/x.js'],
+      env: {},
+      cwd: '/workspace',
+    });
+    if (handle.kind !== 'worker') throw new Error('expected worker handle');
+    const init = (factoryWorker as FakeWorker).posted[0] as {
+      spec: { stdio: { ipc: MessagePort } };
+    };
+    const modes: unknown[] = [];
+    handle.onTtyMode((raw, pid) => modes.push([raw, pid]));
+    init.spec.stdio.ipc.postMessage({ kind: 'control:tty-mode', ...frame });
+    await vi.waitFor(() => expect(handle.exitCode).toBe(1), { timeout: 500 });
+    expect(modes).toEqual([]);
+  });
+
   it('settles current-session Worker peer death exactly once despite a late exit frame', async () => {
     const pm = new ProcessManager();
     const handle = pm.spawnWorker('node', {

@@ -5,7 +5,9 @@ import { type ProcessHandle, type SpawnWorkerSpec, globalProcessManager } from '
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts';
 import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
+import type { ChildTerminal } from './child_process-terminal.ts';
 import {
+  type NodeEntryTerminalBootstrap,
   buildConfiguredNodeEntryWorkerEntry,
   nodeChildSpawnOptions,
   readNodeEntryBootstrapIfPresent,
@@ -18,6 +20,7 @@ import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
 import { type OutputFdSource, PROCESS_FDS, type ProcessFdSources } from './stdio-fd-source.ts';
+import { TTY_FDS, TTY_MODE, type TtyModePost } from './tty-classes.ts';
 
 type Listener = (...args: unknown[]) => void;
 
@@ -104,15 +107,18 @@ function stringEnv(value: unknown): Record<string, string> {
 
 /** A host program's pid while it starts its own `node` child (child_process-commands.ts). */
 let spawnParentPid: number | null = null;
+/** That host program's terminal for this child: its stdio, not this process's, is the child's. */
+let spawnParentTerminal: ChildTerminal | undefined;
 
-/** Run `start` with `pid` as the parent of the children it spawns. */
-export function withChildParent<T>(pid: number, start: () => T): T {
-  const previous = spawnParentPid;
+/** Run `start` with `pid` (on `terminal`, if any) as the parent of the children it spawns. */
+export function withChildParent<T>(pid: number, start: () => T, terminal?: ChildTerminal): T {
+  const previous = [spawnParentPid, spawnParentTerminal] as const;
   spawnParentPid = pid;
+  spawnParentTerminal = terminal;
   try {
     return start();
   } finally {
-    spawnParentPid = previous;
+    [spawnParentPid, spawnParentTerminal] = previous;
   }
 }
 
@@ -162,27 +168,96 @@ export function snapshotChildEnvironment(
   return Object.fromEntries(pairs);
 }
 
+/** This process's own fd 1/2 behind an inherited target: Node shares the fd itself. */
+const OWN_FD = new WeakMap<object, 1 | 2>();
+
 export function activeProcessStdio(): ParentStdio {
   const process = activeProcess();
   const sources = (process as { [PROCESS_FDS]?: ProcessFdSources } | undefined)?.[PROCESS_FDS];
-  const rawOutput = (source: OutputFdSource): WritableTarget => ({
-    isFile: source.isFile,
-    write(chunk) {
-      if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
-        throw new TypeError('stdio chunk must be bytes or string');
-      source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
-    },
-  });
+  const rawOutput = (source: OutputFdSource, fd: 1 | 2): WritableTarget => {
+    const target: WritableTarget = {
+      isFile: source.isFile,
+      write(chunk) {
+        if (typeof chunk !== 'string' && !(chunk instanceof Uint8Array))
+          throw new TypeError('stdio chunk must be bytes or string');
+        source.write(typeof chunk === 'string' ? new TextEncoder().encode(chunk) : chunk);
+      },
+    };
+    OWN_FD.set(target, fd);
+    return target;
+  };
   return {
     get stdin() {
       return readable(process?.stdin);
     },
     get stdout() {
-      return sources?.stdout ? rawOutput(sources.stdout) : writable(process?.stdout);
+      return sources?.stdout ? rawOutput(sources.stdout, 1) : writable(process?.stdout);
     },
     get stderr() {
-      return sources?.stderr ? rawOutput(sources.stderr) : writable(process?.stderr);
+      return sources?.stderr ? rawOutput(sources.stderr, 2) : writable(process?.stderr);
     },
+  };
+}
+
+type TtyProcess = ActiveProcess & { readonly [TTY_FDS]?: readonly boolean[] };
+interface TtyWriteStream {
+  readonly columns?: unknown;
+  readonly rows?: unknown;
+  on?(event: 'resize', listener: () => void): unknown;
+  off?(event: 'resize', listener: () => void): unknown;
+}
+
+/**
+ * The terminal a Worker child takes from `plan` (ADR-0619): an fd is the terminal when
+ * it is this process's own terminal fd, as Node's inherited fd; `undefined` when none is
+ * and stdout is no file.
+ */
+export function childTerminalOf(plan: WorkerStdioPlan): ChildTerminal | undefined {
+  if (spawnParentPid !== null) return spawnParentTerminal;
+  const process = activeProcess() as TtyProcess | undefined;
+  const fds = process?.[TTY_FDS] ?? [];
+  const fdOf = (target: WritableTarget | undefined): number | undefined => {
+    if (target === undefined) return undefined;
+    if (target === process?.stdout) return 1;
+    if (target === process?.stderr) return 2;
+    return OWN_FD.get(target);
+  };
+  const stdinIsTTY = plan.stdin !== undefined && plan.stdin === process?.stdin && fds[0] === true;
+  const stdoutFd = fdOf(plan.stdout);
+  const stderrFd = fdOf(plan.stderr);
+  const stdoutIsTTY = stdoutFd !== undefined && fds[stdoutFd] === true;
+  const stderrIsTTY = stderrFd !== undefined && fds[stderrFd] === true;
+  const stdoutIsFile = plan.stdout?.isFile === true;
+  if (!stdinIsTTY && !stdoutIsTTY && !stderrIsTTY && !stdoutIsFile) return undefined;
+  const screen = (fds[1] ? process?.stdout : fds[2] ? process?.stderr : undefined) as
+    | TtyWriteStream
+    | undefined;
+  const size = (key: 'columns' | 'rows', fallback: number): number => {
+    const value = screen?.[key];
+    return typeof value === 'number' && value > 0 ? value : fallback;
+  };
+  const post = stdinIsTTY
+    ? (process?.stdin as { [TTY_MODE]?: TtyModePost } | undefined)?.[TTY_MODE]
+    : undefined;
+  return {
+    bootstrap: {
+      stdinIsTTY,
+      stdoutIsTTY,
+      ...(stdoutIsFile ? { stdoutIsFile } : {}),
+      stderrIsTTY,
+      cols: size('columns', 80),
+      rows: size('rows', 24),
+    },
+    ...(post ? { post } : {}),
+    ...((stdoutIsTTY || stderrIsTTY) && screen?.on && screen.off
+      ? {
+          onResize(listener: (cols: number, rows: number) => void) {
+            const resized = (): void => listener(size('columns', 80), size('rows', 24));
+            screen.on?.('resize', resized);
+            return () => void screen.off?.('resize', resized);
+          },
+        }
+      : {}),
   };
 }
 
@@ -413,7 +488,8 @@ export function forkExecArgv(value: unknown): readonly string[] {
 }
 
 export interface SpawnWorkerChildOptions {
-  readonly stdoutIsFile?: boolean;
+  /** The fds it shares with this process's terminal (`childTerminalOf`). */
+  readonly terminal?: NodeEntryTerminalBootstrap;
   readonly cwd?: string;
   readonly env?: Record<string, string>;
   /** The fork's public IPC lane (`serialization`); `none` for a plain spawn. */
@@ -428,15 +504,6 @@ export interface SpawnWorkerChildOptions {
   };
 }
 
-const FILE_STDOUT_TERMINAL = {
-  stdinIsTTY: false,
-  stdoutIsTTY: false,
-  stdoutIsFile: true,
-  stderrIsTTY: false,
-  cols: 80,
-  rows: 24,
-} as const;
-
 /** Translate a validated `node <script>` / `node -e` launch to one real remote-FS Worker. */
 export function spawnWorkerChild(
   command: string,
@@ -450,7 +517,7 @@ export function spawnWorkerChild(
       kind: 'eval',
       ...options.eval,
       remoteFs: true,
-      ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
+      ...(options.terminal ? { terminal: options.terminal } : {}),
     });
     return globalProcessManager.spawnWorker(
       command,
@@ -475,7 +542,7 @@ export function spawnWorkerChild(
     remoteFs: true,
     ipc: options.ipc,
     nodeServe: true,
-    ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
+    ...(options.terminal ? { terminal: options.terminal } : {}),
     ...(options.execArgv === undefined || options.execArgv.length === 0
       ? {}
       : { execArgv: options.execArgv }),

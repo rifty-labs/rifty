@@ -3,6 +3,8 @@ import { type Duplex, NotImplementedError } from '@riftydev/io';
 
 /** Posts the terminal mode for a TTY stdin; registered across bundle copies. */
 export const TTY_MODE = Symbol.for('rifty.runtime-js.tty-mode.v1');
+/** This process's mode (no `pid`), or one relayed from descendant `pid` (`null`: its reset). */
+export type TtyModePost = (raw: boolean | null, pid?: number) => void;
 /** `process[TTY_FDS]`: which of fds 0–2 are the terminal, whatever streams replace them. */
 export const TTY_FDS = Symbol.for('rifty.runtime-js.tty-fds.v1');
 const CLASSES = Symbol.for('rifty.runtime-js.tty-classes.v1');
@@ -14,13 +16,14 @@ export interface TtyClasses {
 
 interface TtyReadable {
   isRaw: boolean;
-  [TTY_MODE]?: (raw: boolean) => void;
+  [TTY_MODE]?: TtyModePost;
 }
 
 /** Node's: the terminal mode changes, then `isRaw`; returns the stream. */
 export function setRawMode<T extends TtyReadable>(this: T, flag: unknown): T {
   const raw = !!flag;
-  this[TTY_MODE]?.(raw);
+  // libuv's uv_tty_set_mode: the same mode again changes nothing.
+  if (raw !== this.isRaw) this[TTY_MODE]?.(raw);
   this.isRaw = raw;
   return this;
 }

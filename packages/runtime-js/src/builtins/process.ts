@@ -485,7 +485,9 @@ export class NodeProcess extends EventEmitter {
       this.stderr = makeStdioWriter(spec.stdio.stderr, 2, terminal.stderrIsTTY, size, nextTick);
       const reader = makeStdinReader(spec.stdio.stdin, terminal.stdinIsTTY, spec.stdio.input);
       this.stdin = reader.stdin;
-      markTty(this, terminal, (raw) => this.#postControl({ kind: 'control:tty-mode', raw }));
+      markTty(this, terminal, (raw, pid) =>
+        this.#postControl({ kind: 'control:tty-mode', raw, ...(pid === undefined ? {} : { pid }) }),
+      );
       this.#stdinPush = reader.push;
       if (
         launch?.kind === 'eval' ||

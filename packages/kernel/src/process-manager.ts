@@ -29,6 +29,7 @@ import type {
   ProcessListeningControl,
   ProcessSnapshot,
   SameRealmProcessHandle,
+  TtyModeListener,
   WorkerProcessHandle,
 } from './process-handle.ts';
 import {
@@ -54,6 +55,7 @@ export type {
   ProcessHandle,
   ProcessListeningControl,
   SameRealmProcessHandle,
+  TtyModeListener,
   WorkerProcessHandle,
   ProcessSnapshot,
 } from './process-handle.ts';
@@ -794,7 +796,7 @@ export class ProcessManager {
               manager.failRecord(record, 1);
             }
           } else if (frame.kind === 'control:tty-mode') {
-            this.emit('control:tty-mode', frame.raw);
+            this.emit('control:tty-mode', frame.raw, frame.pid);
           } else if (frame.kind === 'control:peer-closing') {
             this._peerClose(new Error(`Worker peer for PID ${String(pid)} closed unexpectedly`));
           } else if (frame.kind === 'control:self-signal' && frame.signal === 'SIGUSR2') {
@@ -890,7 +892,7 @@ export class ProcessManager {
         this.on('control:listening', listener as (...args: unknown[]) => void);
         return () => this.off('control:listening', listener as (...args: unknown[]) => void);
       }
-      onTtyMode(listener: (raw: boolean) => void): () => void {
+      onTtyMode(listener: TtyModeListener): () => void {
         this.on('control:tty-mode', listener as (...args: unknown[]) => void);
         return () => this.off('control:tty-mode', listener as (...args: unknown[]) => void);
       }

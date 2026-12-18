@@ -6,7 +6,7 @@ import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
 import { STDIN_FD, type StdinFdSource } from './stdio-fd-source.ts';
 import { queueIoCompletion } from './timers.ts';
-import { TTY_FDS, TTY_MODE, setRawMode, ttyClasses } from './tty-classes.ts';
+import { TTY_FDS, TTY_MODE, type TtyModePost, setRawMode, ttyClasses } from './tty-classes.ts';
 
 // The Worker bootstrap and the node entry can be different bundle copies.
 const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
@@ -29,7 +29,7 @@ export interface NodeStdin extends EventEmitter {
   /** Only on a TTY stdin, as Node's `tty.ReadStream` (ADR-0619). */
   setRawMode?(enabled: boolean): NodeStdin;
   isRaw?: boolean;
-  [TTY_MODE]?: (raw: boolean) => void;
+  [TTY_MODE]?: TtyModePost;
   [Symbol.asyncIterator](): never;
 }
 
@@ -492,7 +492,7 @@ export function markTty(
     stderrIsTTY: boolean;
     stdoutIsFile?: boolean;
   },
-  post?: (raw: boolean) => void,
+  post?: TtyModePost,
 ): void {
   const fds = [
     terminal.stdinIsTTY,

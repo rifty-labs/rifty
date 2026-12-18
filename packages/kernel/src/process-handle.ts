@@ -97,9 +97,14 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
   disconnect(): void;
   controlKill(pid: number, signal: string, cascade: boolean): boolean;
   onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
-  /** The child's terminal raw/cooked requests, in order (ADR-0619). */
-  onTtyMode(listener: (raw: boolean) => void): () => void;
+  /**
+   * The child's terminal raw/cooked requests, in order (ADR-0619): its own (no `pid`), or
+   * relayed from descendant `pid` (`null`: that descendant ended resetting its mode).
+   */
+  onTtyMode(listener: TtyModeListener): () => void;
 }
+
+export type TtyModeListener = (raw: boolean | null, pid?: number) => void;
 
 /**
  * Public handle. Sealed discriminated union of {@link SameRealmProcessHandle}
