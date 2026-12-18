@@ -20,8 +20,10 @@ import {
   encodeNodeIpcMessage,
 } from '../internal/node-ipc-serialization.ts';
 import { WorkerReference } from '../internal/worker-reference.ts';
+import { inspect } from '../repl/inspect.ts';
 import type { SameRealmParent } from './child_process-owner.ts';
 import type { resolveWorkerStdio } from './child_process-worker.ts';
+import { constants } from './os.ts';
 import {
   readActiveNodeProcessBootstrap,
   setActiveNodeProcessBootstrap,
@@ -44,22 +46,25 @@ export let sameRealmChild: (
 /** A shell command has a same-realm handle too, without a logical Node receiver. */
 export let retiredParentCleanup: (child: object) => ((release: () => void) => void) | undefined;
 
+// Public construction ignores arguments. Only the runtime can supply a live handle.
+export const childStart = Symbol('childStart');
+
 export class ChildProcess extends EventEmitter {
   /** Allocated by `ProcessManager` — PID space is unified across the runtime. */
-  readonly pid: number;
-  readonly stdout: Readable;
-  readonly stderr: Readable;
-  readonly stdin: Writable;
-  readonly stdio: readonly (Readable | Writable | null)[];
+  declare readonly pid: number;
+  declare readonly stdout: Readable;
+  declare readonly stderr: Readable;
+  declare readonly stdin: Writable;
+  declare readonly stdio: readonly (Readable | Writable | null)[];
   killed = false;
   connected = false;
   declare channel?: ReturnType<typeof nodeIpcChannel> | null;
   declare send?: (message: unknown, ...unsupported: unknown[]) => boolean;
   declare disconnect?: () => void;
-  private readonly handle: ProcessHandle;
+  private readonly handle?: ProcessHandle;
   readonly #receiver?: SameRealmParent;
   private readonly ownerProcess: unknown;
-  private readonly ownerBootstrap: ReturnType<typeof readActiveNodeProcessBootstrap>;
+  private readonly ownerBootstrap?: ReturnType<typeof readActiveNodeProcessBootstrap>;
   readonly #reference = new WorkerReference();
   readonly #pipeReferences: WorkerReference[] = [];
   #releaseLifetime?: () => void;
@@ -73,19 +78,39 @@ export class ChildProcess extends EventEmitter {
   readonly inboundIpc: EventEmitter = new EventEmitter();
 
   constructor(
-    handle: ProcessHandle,
-    /** The fork's IPC `serialization`; `null` without an IPC channel. */
-    ipc: NodeIpcSerialization | null,
-    streams: {
-      readonly receiver?: SameRealmParent;
-      readonly stdout: Readable;
-      readonly stderr: Readable;
-      readonly stdin: Writable;
-      readonly expose: readonly [boolean, boolean, boolean];
-      readonly slots: number;
-    },
+    ...args:
+      | []
+      | [
+          start: typeof childStart,
+          handle: ProcessHandle,
+          /** The fork's IPC `serialization`; `null` without an IPC channel. */
+          ipc: NodeIpcSerialization | null,
+          streams: {
+            readonly receiver?: SameRealmParent;
+            readonly stdout: Readable;
+            readonly stderr: Readable;
+            readonly stdin: Writable;
+            readonly expose: readonly [boolean, boolean, boolean];
+            readonly slots: number;
+          },
+        ]
   ) {
     super();
+    // Node lets an unstarted ChildProcess carry an early spawn failure (execa).
+    // No pid, pipes, lifecycle events or process keeping the parent alive.
+    if (args.length !== 4 || args[0] !== childStart) {
+      WorkerReference.dispose(this.#reference);
+      for (const key of ['spawnfile', 'exitCode', 'signalCode']) {
+        Object.defineProperty(this, key, {
+          value: null,
+          writable: true,
+          configurable: true,
+          enumerable: true,
+        });
+      }
+      return;
+    }
+    const [, handle, ipc, streams] = args;
     this.handle = handle;
     const receiver = streams.receiver;
     this.#receiver = receiver;
@@ -303,11 +328,11 @@ export class ChildProcess extends EventEmitter {
 
   static {
     sameRealmChild = (child) => {
-      if (!(#receiver in child) || !child.#receiver) return undefined;
+      if (!(#receiver in child) || !child.#receiver || !child.handle) return undefined;
       return { receiver: child.#receiver, handle: child.handle };
     };
     retiredParentCleanup = (child) => {
-      if (!(#receiver in child) || child.handle.kind !== 'same-realm') return undefined;
+      if (!(#receiver in child) || child.handle?.kind !== 'same-realm') return undefined;
       return (release) => {
         const previous = child.#releaseLifetime;
         child.#releaseLifetime = () => {
@@ -342,29 +367,50 @@ export class ChildProcess extends EventEmitter {
     return this.#status?.signal ?? null;
   }
   /** Per-ADR-0019: cwd is owned by the kernel record. */
-  get cwd(): string {
-    return this.handle.cwd;
+  get cwd(): string | undefined {
+    return this.handle?.cwd;
+  }
+
+  spawn(): never {
+    throw new NotImplementedError('child_process.ChildProcess.spawn', 'use child_process.spawn');
   }
 
   kill(signal = 'SIGTERM'): boolean {
+    const handle = this.handle;
+    if (!handle) {
+      validateUnstartedSignal(signal);
+      return false;
+    }
     if (this.#status !== null) return false;
     this.killed = true;
     // Ended but its exit not yet reported: kill(2) on an unreaped process succeeds.
-    if (this.handle.exitCode !== null || this.handle.signalCode !== null) return true;
-    if (this.handle.kind === 'same-realm') {
+    if (handle.exitCode !== null || handle.signalCode !== null) return true;
+    if (handle.kind === 'same-realm') {
       queueMicrotask(() => {
         if (signal === 'SIGUSR2' && this.inboundIpc.emit('signal', signal)) return;
-        this.handle.kill(signal);
+        handle.kill(signal);
       });
       return true;
     }
     this.#killing = true;
     try {
-      return this.handle.kill(signal);
+      return handle.kill(signal);
     } finally {
       this.#killing = false;
     }
   }
+}
+
+// Linux Node also accepts the signal aliases missing from the guest os table.
+function validateUnstartedSignal(signal: unknown): void {
+  if (typeof signal === 'number' && Number.isInteger(signal) && signal >= 0 && signal <= 31) return;
+  if (typeof signal === 'string') {
+    const name = signal.toUpperCase();
+    if (Object.hasOwn(constants.signals, name) || ['SIGIOT', 'SIGPOLL', 'SIGSTKFLT'].includes(name))
+      return;
+  }
+  const value = typeof signal === 'string' ? signal : inspect(signal);
+  throw Object.assign(new TypeError(`Unknown signal: ${value}`), { code: 'ERR_UNKNOWN_SIGNAL' });
 }
 
 /**

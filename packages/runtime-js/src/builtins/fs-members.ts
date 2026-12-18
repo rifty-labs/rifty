@@ -13,11 +13,11 @@ import { fsError, withSyscall } from './fs-errors.ts';
 import { statStrictOrNull } from './fs-fd-sync.ts';
 import { ioTurn } from './fs-io-turn.ts';
 import { setLinkTimes } from './fs-links.ts';
-import { chmodPromise } from './fs-modes.ts';
+import { chmodPromise, chownPromise } from './fs-modes.ts';
 import { followedPath, pathToString } from './fs-path.ts';
 import { setTimes } from './fs-times.ts';
 
-const MODES = 'file owners are not modelled by the rifty VFS yet (W10)';
+const MODES = 'only path-based chown of the guest account is supported';
 const refuse = (name: string, why?: string) =>
   ({
     [name.slice(name.lastIndexOf('.') + 1)](..._args: unknown[]): never {
@@ -32,8 +32,7 @@ const refuseAsync = (name: string, why?: string) =>
   })[name.slice(name.lastIndexOf('.') + 1)] as (...args: unknown[]) => Promise<never>;
 
 export { chmod, chmodSync, fchmod, fchmodSync } from './fs-modes.ts';
-export const chown = refuse('fs.chown', MODES);
-export const chownSync = refuse('fs.chownSync', MODES);
+export { chown, chownSync } from './fs-modes.ts';
 export const fchown = refuse('fs.fchown', MODES);
 export const fchownSync = refuse('fs.fchownSync', MODES);
 export const lchown = refuse('fs.lchown', MODES);
@@ -129,7 +128,7 @@ export function _toUnixTimestamp(time: unknown, name = 'time'): number {
 
 export const promisesMembers = {
   chmod: chmodPromise,
-  chown: refuseAsync('fs.promises.chown', MODES),
+  chown: chownPromise,
   lchown: refuseAsync('fs.promises.lchown', MODES),
   /** Linux: Node itself refuses it (no `O_SYMLINK`). */
   async lchmod(_path: unknown, _mode: unknown): Promise<never> {

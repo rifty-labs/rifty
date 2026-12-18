@@ -5,17 +5,9 @@ import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
 
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, registerBuiltins } from '@riftydev/io';
 import { dispatchToPort, installHttpRegistry, serveCrossRealmPreview } from '@riftydev/net';
-import { registerNetBuiltins } from '@riftydev/net/register-builtins';
-import {
-  type SerializedRuntimeError,
-  awaitDrain,
-  installEventLoopKeepalive,
-  installFetchKeepalive,
-  installHostAsyncKeepalive,
-} from '@riftydev/runtime-js';
-import { runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
+import { netBuiltins } from '@riftydev/net/internal/builtins';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -23,11 +15,13 @@ import {
 } from '@riftydev/runtime-js/builtins/process';
 import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
+  type SerializedRuntimeError,
   type ToolchainActivationState,
   type ToolchainCommandResult,
   type ToolchainRequest,
   type ToolchainResult,
   type ToolchainResultValue,
+  awaitDrain,
   captureNodeProcessIdentity,
   checkedRuntimeFsFlush,
   claimSandboxToolchainResidentTransition,
@@ -39,13 +33,24 @@ import {
   noCoiNpmImageUrl,
   openCommandStdio,
   releaseSandboxToolchainResidentTransition,
+  runNodeEntry,
   serializeRuntimeError,
   setRuntimeWorkerFsComposition,
   takeUnhandledRejection,
   validateCommandInput,
   validateProjectOptions,
 } from '@riftydev/runtime-js/internal';
-import { runtimeWorkerHost, runtimeWorkerStorage } from '@riftydev/runtime-js/worker';
+import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
+import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
+import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
+import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
+import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import { startRuntimeWorker } from '@riftydev/runtime-js/internal/runtime-worker';
+import {
+  installEventLoopKeepalive,
+  installFetchKeepalive,
+  installHostAsyncKeepalive,
+} from '@riftydev/runtime-js/internal/worker-realm';
 import { dirname, syncMirror } from '@riftydev/vfs';
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -63,6 +68,15 @@ import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
+registerBuiltins([
+  baseBuiltins,
+  childProcessBuiltins,
+  workerThreadsBuiltins,
+  vmBuiltins,
+  wasiBuiltins,
+  netBuiltins,
+]);
+const runtimeWorker = startRuntimeWorker();
 let httpRegistry: string | undefined;
 installNoCoiChildFsOwner(
   self,
@@ -72,7 +86,7 @@ installNoCoiChildFsOwner(
   },
   () => activeCommand?.allowedCommands,
 );
-const twinHost = captureTwinHost(runtimeWorkerHost);
+const twinHost = captureTwinHost(runtimeWorker.host);
 let twins: ReturnType<typeof createTwinPreparation> | undefined;
 async function ownerTwins() {
   if (twins) return twins;
@@ -94,7 +108,6 @@ getKernelDispatcher().register('twin.prepare', async (request, caller) =>
 installEventLoopKeepalive();
 // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
 markSharedRealm();
-registerNetBuiltins();
 installProjectShell();
 const closeToolchainWorker = installToolchainCloseSignal();
 
@@ -539,7 +552,7 @@ self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?
     });
 });
 
-void runtimeWorkerStorage.then(({ backend: vfsBackend, reason }) => {
+void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
   runtimeBackend = vfsBackend;
   installFetchKeepalive();
   installHostAsyncKeepalive();

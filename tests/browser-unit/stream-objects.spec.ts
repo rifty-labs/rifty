@@ -23,6 +23,8 @@
  */
 import { execFile, execFileSync, spawn, spawnSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -683,3 +685,54 @@ async function expectChild(
   );
   expect(output.trim()).toBe(`child:${oracle.code}:${oracle.stdout.trim()}`);
 }
+
+test('same-realm child drains pending Blob and Fetch body reads', async ({ page }) => {
+  const server = createServer((_, response) => {
+    response.setHeader('access-control-allow-origin', '*');
+    response.write('hello-');
+    setTimeout(() => response.end('world'), 50);
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+  try {
+    const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/stream`;
+    for (const [setup, expected] of [
+      ['consume(new Blob([new Uint8Array(16777216)]).stream())', '16777216'],
+      [`fetch('${url}').then(response=>consume(response.body))`, '11'],
+    ] as const) {
+      const source = `
+        const {finished} = require('node:stream/promises');
+        function consume(body) {
+          const done = finished(body);
+          (async()=>{
+            let length=0;
+            for await (const chunk of body) length += chunk.byteLength;
+            await done;
+            console.log(String(length));
+          })();
+        }
+        ${setup};
+      `;
+      const oracle = await runNodeOracle(source);
+      expect(oracle.code, oracle.stderr).toBe(0);
+      expect(oracle.stdout.trim()).toBe(expected);
+      await expectChild(page, source, oracle);
+    }
+  } finally {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+
+test('same-realm child can exit with a full fetch queue after a partial read', async ({ page }) => {
+  const source = `
+    fetch('data:text/plain,' + 'x'.repeat(65537)).then(async res => {
+      const reader = res.body.getReader({ mode: 'byob' });
+      const { value } = await reader.read(new Uint8Array(1));
+      console.log(String(value[0]));
+    });
+  `;
+  const oracle = await runNodeOracle(source);
+  expect(oracle.code, oracle.stderr).toBe(0);
+  expect(oracle.stdout.trim()).toBe('120');
+  await expectChild(page, source, oracle);
+});
