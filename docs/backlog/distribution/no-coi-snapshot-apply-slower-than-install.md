@@ -13,8 +13,8 @@ code: [packages/workbench/src/workers/no-coi-snapshot-application.ts, packages/w
 
 `pnpm bench:no-coi-build run` (5 rounds), medians (min–max) ms, frozen snapshot.
 
-9d48ac445, 2026-12-18, machine's load not recorded; the archive served as a raw gzip file (21918 KB,
-no `Content-Encoding`):
+9d48ac445, 2026-12-18 (raw: perf/no-coi-build-times-9d48ac445.json), machine's load not recorded; the
+archive served as a raw gzip file (21918 KB, no `Content-Encoding`):
 
 | | localhost | fast-4g |
 |---|---|---|
@@ -23,7 +23,8 @@ no `Content-Encoding`):
 | OPFS · `applySnapshot` | 5187 (5065–5270) | 27545 (27484–28869) |
 | OPFS · `install` | 2945 (2891–3115) | 24228 (24185–25251) |
 
-7bf3d9c83, 2026-12-18, load average 8 at the start, 47 at the end; the archive served as
+7bf3d9c83, 2026-12-18 (raw: perf/no-coi-build-times-7bf3d9c83.json), load average 8 at the start, 47
+at the end; the archive served as
 `packages/workbench/README.md` says (Brotli, 11905 KB, `Content-Encoding: br`):
 
 | | localhost | fast-4g |
@@ -43,7 +44,8 @@ and one chunk (`runBin` → `prepareSavedToolchain`), which the install route fe
 2 requests at 165 ms each.
 
 Apply loads its own code first (`no-coi-snapshot-application` and the installer chunks it imports,
-`no-coi-snapshot-route-fetches-installer.md`: network requests on fast-4g), fetches the snapshot
+`no-coi-snapshot-route-fetches-installer.md`: network requests on fast-4g; install loads the same
+installer chunks inside its own step), fetches the snapshot
 whole (the browser decodes `Content-Encoding`; a raw gzip file is gunzipped by the host
 `DecompressionStream`), hashes the decoded TAR (`sha256Identity`), parses it, prepares the cache,
 writes the payload, flushes, and copies the project's files to the host (`activationSnapshot`; the

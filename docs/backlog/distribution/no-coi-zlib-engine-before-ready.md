@@ -26,8 +26,7 @@ calls `zlib.gzip(string, callback)` 4 times (its compressed-size report, which
 
 The engine in the bundle is ADR-0573's decision (node:zlib computed on every host). Can its bytes
 leave the start set (fetched on first use) without making boot, apply or
-build slower (I3), and is the move worth it against the goal's 20 KB bar? Owner: the epic's map
-item 2.
+build slower (I3), and is the move worth it against the goal's 20 KB bar? Owner: the epic.
 
 ## Decisions
 

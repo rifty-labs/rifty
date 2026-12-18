@@ -55,17 +55,21 @@ I6 — false: `tools/checks/client-bundle-budget.mjs` caps four start graphs (ma
 toolchain), no set and no bytes fetched after ready. On 7fc96c152: 1652.0 KB min / 538.3 gzip before
 ready, 2226.7 / 717.3 until the build ends.
 Snapshot route, 2026-12-18, 84b77f765 (main 99ea1ba5d + the route in the bench; raw:
-perf/no-coi-build-baseline.json, schema 2). Snapshot: `produceDependencySnapshot`, frozen, Brotli
+3c73d40b0:perf/no-coi-build-baseline.json, schema 2). Snapshot: `produceDependencySnapshot`, frozen, Brotli
 11905.3 KB served with `Content-Encoding: br` (packages/workbench/README.md; raw gzip 21918.4), the
 embedder's data, counted apart. I1 — with the stock sandbox it holds, memory and OPFS: apply and
 `vite build` finish, `dist/` byte-equal to Node's, no npm request. I6 — 1706.2 KB min / 555.3 gzip
 before ready, 1891.3 / 618.0 until built; the install route 1887.1 / 615.4 until built: the snapshot
 route fetches the installer too, pulled by apply (backlog
-distribution/no-coi-snapshot-route-fetches-installer.md).
-I1 also held in all 20 timed runs of each route on 7bf3d9c83. I3, the same 5 rounds, load average 8
+distribution/no-coi-snapshot-route-fetches-installer.md). Until built, install route, against
+7fc96c152: −339.6 KB, from main meanwhile (isomorphic-git, shell commands, git, pako and QuickJS no
+longer fetched); before ready +54.2.
+I1 also held in all 20 timed runs of each route on 7bf3d9c83 (main 26ed5d4a3 + the route; raw:
+perf/no-coi-build-times-7bf3d9c83.json). I3, the same 5 rounds, load average 8
 rising to 47, localhost medians ms, memory / OPFS: boot 314 / 389, apply 5592 / 7329, build 7234 /
 7110; install route: install 2235 / 7335, build 6995 / 10180. Every apply/install pair's ranges
-overlap; on 9d48ac445 (raw gzip, load not recorded) localhost apply took longer than install
+overlap; on 9d48ac445 (raw gzip, load not recorded; raw: perf/no-coi-build-times-9d48ac445.json)
+localhost apply took longer than install
 (backlog distribution/no-coi-snapshot-apply-slower-than-install.md). -->
 
 - I1. The scenario completes, from the snapshot and, with install composed, after `npm install`;

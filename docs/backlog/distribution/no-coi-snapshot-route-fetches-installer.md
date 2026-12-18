@@ -35,7 +35,7 @@ registry configured) → `runBin vite build`; zero npm requests, `dist/` equal t
 
 Which of the installer bytes fetched after ready does the snapshot route actually need, and what
 keeps the rest off the route, with every no-COI spec unchanged (I4) and no slower boot/apply/build
-(I3)? Owner: the epic's map item 2 or 5.
+(I3)? Owner: the epic (map item 5).
 
 ## Decisions
 
