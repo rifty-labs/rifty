@@ -1240,6 +1240,34 @@ describe('pty-server', () => {
     expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
   });
 
+  it('a Stop during prepareShell keeps preparation’s failed exit; only a hang-up interrupts', async () => {
+    const out: OwnerToPageFrame[] = [];
+    const server = createPtyServer({
+      send: (frame) => out.push(frame),
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      prepareShell: async (signal) => {
+        await aborted(signal);
+        throw new Error('npm image aborted');
+      },
+    });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const run = server.handleFrame({
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'echo unexpected',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    server.handleFrame({ type: 'pty:signal', sid: 's1', rid: 'r1', signal: 'SIGINT' });
+    await run;
+    const exit = out.find((frame) => frame.type === 'pty:exit');
+    expect(exit).toMatchObject({ code: 1, error: 'npm image aborted' });
+    await server.close();
+  });
+
   // The page API over the real client + actor.
   function hangupTerminal(
     deps: Omit<Parameters<typeof createPtyServer>[0], 'send'>,
@@ -1302,6 +1330,27 @@ describe('pty-server', () => {
     if (phase === 'after exit') await run.exited;
     await expect(terminal.close()).resolves.toBeUndefined();
     if (stopped !== null) await expect(stopped).resolves.toMatchObject({ signal: 'SIGINT' });
+    await server.close();
+  });
+
+  // Manager decision 166: a hang-up ends the session even over a pending Stop (a window closed after Ctrl-C).
+  it('a close while a Stop waits on prepareShell resolves both: the run ends by SIGINT', async () => {
+    const preparing = deferred();
+    const { server, terminal } = hangupTerminal({
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      prepareShell: async (signal) => {
+        preparing.resolve();
+        await aborted(signal);
+        await new Promise((resolve) => setTimeout(resolve, 10)); // the close lands before it rejects
+        throw new Error('npm image aborted');
+      },
+    });
+    const run = terminal.run('echo unexpected');
+    await run.ready;
+    await preparing.promise;
+    const stopped = run.stop(); // reaches the owner before the close (FIFO)
+    await expect(terminal.close()).resolves.toBeUndefined();
+    await expect(stopped).resolves.toMatchObject({ signal: 'SIGINT' });
     await server.close();
   });
 

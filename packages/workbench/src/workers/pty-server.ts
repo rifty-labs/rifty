@@ -404,21 +404,22 @@ class PtySessionActor {
     let exit: ProcessExit = { code: 0, signal: null };
     let error: string | undefined;
     try {
-      const { signal } = run.controller;
-      // A stop or hang-up before the line starts (preparation included) interrupts it; no failure.
-      if (!signal.aborted) {
-        await this.#deps.prepareShell?.(signal).catch((caught: unknown) => {
-          if (!signal.aborted) throw caught;
-        });
-      }
-      if (signal.aborted) {
+      // A hang-up during preparation interrupts the line; a Stop keeps preparation's failure.
+      const interrupted =
+        run.controller.signal.aborted ||
+        (await this.#deps.prepareShell?.(run.controller.signal).then(
+          () => false,
+          (caught: unknown) =>
+            this.#shutdownPromise === undefined ? Promise.reject(caught) : true,
+        ));
+      if (interrupted) {
         code = 130;
         exit = { code: null, signal: 'SIGINT' };
       } else {
         const size = run.terminal.current();
         const result = await this.#shell.run(frame.line, {
           onChunk: (chunk: string, stream: PtyStream) => this.#emitChunk(run, chunk, stream),
-          signal,
+          signal: run.controller.signal,
           isTTY: frame.isTTY,
           cols: size.cols,
           rows: size.rows,

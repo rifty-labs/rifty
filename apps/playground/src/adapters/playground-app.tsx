@@ -607,13 +607,12 @@ export function App(props: AppProps) {
         },
       );
       void run.exited
-        .catch((error: unknown) => {
-          flashSessionError(project, run.id, `Project process failed: ${errorMessage(error)}`);
-        })
-        .then(() => {
+        .then(undefined, (error: unknown) => `Project process failed: ${errorMessage(error)}`)
+        .then((failure) => {
           if (bound() !== project) return;
-          persistTerminalSession(project, run.id);
+          persistTerminalSession(project, run.id); // throws once the owner died, as on main: no toast
           setRunState('stopped');
+          if (failure !== undefined) flashSessionError(project, run.id, failure);
         });
       return project;
     } catch (error) {
