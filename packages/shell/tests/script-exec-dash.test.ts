@@ -17,8 +17,11 @@ import { runScriptFile } from '../src/script-execution.ts';
 /**
  * Generated sh files from the commands' own tables (script-commands.ts), each
  * run by live dash and by rifty's executor: stdout, stderr and status must
- * match. A form outside the tables, put anywhere, must end in its named
- * refusal before any effect; a program name, when reached, before its own.
+ * match. (a) A literal form outside the tables or a builtin the executor does
+ * not carry, put anywhere: refused in preflight, nothing run. (b) A program
+ * other than the `exec` operand, or a form known only when run: refused when
+ * reached, output so far equal to dash's run of the file up to it. (c) An
+ * `exec` target known only when run: judged at the `exec`, as dash (127/126).
  * Fixed seeds: a red names its seed and script.
  */
 

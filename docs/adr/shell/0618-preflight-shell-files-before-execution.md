@@ -13,8 +13,16 @@ Keep quote provenance, defer expansion and preserve redirect order. No launcher
 text matching. Preflight at `startFile` when the interpreter resolves to sh. One sh entry
 (`sh` argv, options parsed once) serves `startFile`, `sh file` and `sh -c`. In the COI Workbench
 a node-entry Worker runs the file; a top-level `exec node file` continues that Worker as the
-program (same pid, ppid, stdio), as `execve`; `exec` dash runs in another process (pipeline,
-subshell, `$()`) runs a child. No kernel protocol change. Local `npx` keeps its route for now.
+program (same pid, ppid, stdio), as `execve`. No kernel protocol change. Local `npx` keeps its
+route for now.
+
+The script starts no child, so its stdin stays the process's (2026-12). One check per admitted
+command (`script-commands.ts`), called by preflight on literal words and by the run on expanded
+ones. Property: (a) syntax outside the cut, a dash builtin not carried and a refused literal form
+→ preflight, nothing runs; (b) any other program than the `exec` operand → named refusal when
+reached, before that command's effect, non-zero status, earlier effects stand (launchers name
+`cygpath` in a dead branch, so not preflight); (c) an `exec` target known only when run is judged
+at the `exec` (dash's 127/126 first). Programs before `exec` and a shared fd 0: later.
 
 ## Evidence
 
