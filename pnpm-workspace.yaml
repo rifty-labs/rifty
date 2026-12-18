@@ -23,6 +23,8 @@ allowBuilds:
   esbuild: true
   # @riftydev/isolate-host child process (ADR-0557); install picks a shipped prebuild.
   isolated-vm: true
+  # pnpm store parity uses only the JavaScript MessagePack decoder.
+  msgpackr-extract: false
   protobufjs: false
 # Vitest 5.0.2's worker-RPC nextTick fix, backported (trap vitest-process-stand-in-nexttick); drop on a
 # bump to >= 5.0.2 (backlog/toolchain-build/vitest-nexttick-patch-drop.md).
