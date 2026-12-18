@@ -201,7 +201,8 @@ const waitWriter = `
 import {parentPort,workerData as flag} from 'node:worker_threads';
 import {DatabaseSync} from 'node:sqlite';
 import {closeSync,existsSync,fsyncSync,openSync,readFileSync,readdirSync,renameSync,rmSync,statSync,writeFileSync} from 'node:fs';
-const db=new DatabaseSync('./wait.db');
+// timeout: COMMIT can meet the parent's busy-retry SHARED lock; without it Node's COMMIT is SQLITE_BUSY by timing (#918).
+const db=new DatabaseSync('./wait.db',{timeout:1500});
 db.exec('BEGIN IMMEDIATE;INSERT INTO t VALUES(9)');
 parentPort.postMessage('locked');
 while(Atomics.load(flag,0)===0)Atomics.wait(flag,0,0);

@@ -15,7 +15,7 @@ const PACKAGE_DIRS = {
 };
 
 /** `@riftydev/x/sub` → the built file the published package serves for it. */
-function publishedPackages(root) {
+export function publishedPackages(root) {
   return {
     name: 'published-packages',
     setup(setup) {

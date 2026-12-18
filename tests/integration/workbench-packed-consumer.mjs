@@ -24,6 +24,7 @@ import {
 } from '../../tools/checks/client-bundle-budget.mjs';
 import { provePackedArchive } from './agent-archive-browser-proof.mjs';
 import { browserRegistryPackages } from './browser-registry-fixture.mjs';
+import { provePackedBuiltinLists } from './builtin-lists-proof.mjs';
 import { provePackedCompilerLoading } from './client-bundle-browser-proof.mjs';
 import {
   closeServer,
@@ -1170,6 +1171,7 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   const report = () => readJson(resolve(consumerRoot, 'measure/report.json'));
   const boot = await provePackedCompilerLoading(consumerRoot, await report());
   await provePackedVmSelection(consumerRoot, await report());
+  await provePackedBuiltinLists(consumerRoot);
   await proveSdkPackaging(consumerRoot, await report());
   await provePackedInstallLoading(consumerRoot, await report());
   await proveNoCoiEsbuildGraph(consumerRoot);

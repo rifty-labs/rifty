@@ -13,7 +13,7 @@ import {
   snapshotChildEnvironment,
 } from '../builtins/child_process-worker.ts';
 import { nodeChildSpawnOptions } from '../builtins/node-entry-runtime-config.ts';
-import { resolveVmEngineName } from '../builtins/vm/engine-config.ts';
+import { resolveVmEngineName } from '../builtins/vm/engine-name.ts';
 import { buildChildExecutionPlan } from '../internal/node-entry-path.ts';
 import { NO_COI_CHILD_NAME, openNoCoiChildRoute } from './no-coi-child-transport.ts';
 import type { NoCoiChildInit } from './no-coi-child-worker.ts';

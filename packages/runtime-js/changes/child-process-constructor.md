@@ -1,0 +1,1 @@
+- Support an unstarted `new ChildProcess()` so execa can report the original launch error.

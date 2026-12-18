@@ -117,6 +117,7 @@ export {
 } from './deferral.ts';
 export {
   registerBuiltin,
+  registerBuiltins,
   createHttpBuiltins,
   registerHttpBuiltinFactory,
   registerHttpTls,
@@ -128,6 +129,7 @@ export {
   loadBuiltin,
   listBuiltins,
   type BuiltinFactory,
+  type BuiltinGroup,
 } from './builtin-registry.ts';
 export {
   DEFAULT_PREVIEW_PREFIX,

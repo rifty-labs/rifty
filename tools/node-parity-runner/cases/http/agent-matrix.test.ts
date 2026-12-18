@@ -23,6 +23,7 @@ import {
   parseCells,
   serverHandler,
 } from './agent-matrix.ts';
+import { deadPort } from './dead-port.ts';
 
 const NODE_RUNS = 2;
 const BATCH = 40;
@@ -46,11 +47,7 @@ beforeAll(async () => {
   const address = server.address();
   if (address === null || typeof address === 'string') throw new Error('server has no port');
   egress = `${hostAddress()}:${address.port}`;
-  // A port nothing listens on: listened, then closed.
-  const probe = createServer();
-  await new Promise<void>((resolve) => probe.listen(0, '0.0.0.0', resolve));
-  dead = (probe.address() as { port: number }).port;
-  await new Promise<void>((resolve) => probe.close(() => resolve()));
+  dead = await deadPort(hostAddress());
 });
 
 afterAll(async () => {

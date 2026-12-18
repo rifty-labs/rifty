@@ -89,6 +89,11 @@ const SPEC = {
     assetExports: { './sql.wasm': './vendor/sql-wasm.wasm' },
     extraFiles: ['vendor'],
     sideEffects: ['./dist/register-builtins.js', './dist/sqlite/register-builtins.js'],
+    addExports: {
+      // The same modules as groups, for a worker entry's list (`@riftydev/runtime-js/internal/builtins/*`).
+      './internal/builtins': './src/builtins.ts',
+      './internal/sqlite-builtins': './src/sqlite/builtins.ts',
+    },
     keywords: ['http', 'net', 'websocket', 'sqlite'],
   },
   '@riftydev/git': { dir: 'packages/git', sideEffects: false, keywords: ['git', 'vcs'] },
@@ -108,8 +113,20 @@ const SPEC = {
       // Repo-only composition seam shared by SDK + Workbench. The packed
       // consumer suite proves its JS and declaration graph; root stays closed.
       './internal': './src/internal/index.ts',
+      // Repo-only too: the builtin groups a worker entry lists, and the boot it then calls. One
+      // subpath each, so what a list leaves out is out of the entry's graph, not up to tree shaking.
+      './internal/builtins/base': './src/builtins/groups/base.ts',
+      './internal/builtins/child-process': './src/builtins/groups/child-process.ts',
+      './internal/builtins/vm': './src/builtins/groups/vm.ts',
+      './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
+      './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
+      './internal/runtime-worker': './src/runtime-worker.ts',
       // Workbench loads the hook without importing the rest of the loader or changing isolate boot.
       './internal/twin-substitution': './src/module-loader/twin-substitution.ts',
+      // What a kernel worker sets up before its program, apart from the module loader `./internal` has.
+      './internal/worker-realm': './src/worker-realm.ts',
+      // Over `node-entry.ts`: the published runNodeEntry has every builtin registered.
+      './builtins/node-entry': './src/builtins/node-entry-public.ts',
       './ipc/exec-sync-handler': './src/ipc/exec-sync-handler.ts',
       // The real node:child_process surface (execSync/spawn/exec/fork). Exposed
       // so a kernel-spawned guest entry (kind:'url', no module loader) can call

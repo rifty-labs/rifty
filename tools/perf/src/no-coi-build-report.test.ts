@@ -58,6 +58,7 @@ describe('no-COI build bench accounting', () => {
           ...beforeReady,
           { kind: 'npm', path: 'vite/-/vite-7.3.6.tgz', bytes: 7 },
           { kind: 'npm', path: 'esbuild-wasm', bytes: 1000 },
+          { kind: 'snapshot', path: '/snapshot/a.tar.gz', bytes: 9 },
           rifty('/worker/late.js'),
           rifty('/child/child.js'),
         ],
@@ -82,6 +83,7 @@ describe('no-COI build bench accounting', () => {
       'child child': 30,
     });
     expect(counted.npm).toEqual({ requests: 2, tarballBytes: 7 });
+    expect(counted.snapshotBytes).toBe(9);
   });
 
   it('reports a dist file that differs, is missing or is extra', () => {
@@ -98,7 +100,7 @@ describe('no-COI build bench accounting', () => {
     ]);
   });
 
-  const result = (worker: number, buildMs: number[], more: object = {}) => {
+  const result = (worker: number, buildMs: number[], more: object = {}, route = 'install') => {
     const sized = (min: number) => ({ min, gzip: min / 10, files: [] });
     const phase = {
       total: sized(worker),
@@ -117,11 +119,12 @@ describe('no-COI build bench accounting', () => {
       childLoads: sized(0),
       groups: { beforeReady: groups, untilBuilt: groups },
       npm: { requests: 0, tarballBytes: 0 },
+      snapshotBytes: route === 'snapshot' ? 21_000_000 : 0,
       esbuild: { node: '0.28.2', rifty: '0.28.0' },
       dist: [],
       samples: {
         localhost: buildMs.map((ms) => ({
-          time: { bootMs: 1, installMs: 1, buildMs: ms },
+          time: { bootMs: 1, [route === 'install' ? 'installMs' : 'applyMs']: 1, buildMs: ms },
           memory: { afterBoot: heap, afterBuild: heap },
         })),
       },
@@ -132,17 +135,27 @@ describe('no-COI build bench accounting', () => {
       scenarioSha256: 'scenario',
       networks: {},
       environment: {},
-      storages: { memory: storage, opfs: { ...storage, ...more } },
+      snapshot: {
+        templateId: 'no-coi-build',
+        snapshotId: 'sha256:00',
+        profile: 'frozen',
+        encoding: 'gzip',
+        bytes: 21_000_000,
+      },
+      scenarios: {
+        [`${route} · memory`]: storage,
+        [`${route} · opfs`]: { ...storage, ...more },
+      },
     };
   };
 
   it('compares two results, and refuses two scenarios', () => {
     const report = renderReport(result(200_000, [100, 102, 104]), result(150_000, [110, 112, 114]));
     expect(report).toContain(
-      '| memory · beforeReady · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
+      '| install · memory · beforeReady · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
     );
     expect(report).toContain(
-      '| memory · localhost · buildMs | 102 (100–104) | 112 (110–114) | +10 | +9.8 |',
+      '| install · memory · localhost · buildMs | 102 (100–104) | 112 (110–114) | +10 | +9.8 |',
     );
     expect(report).toContain('| worker vm | 200000 | 150000 | -50000 | 200000 | 150000 | -50000 |');
     expect(report).not.toContain('worker fs');
@@ -153,7 +166,7 @@ describe('no-COI build bench accounting', () => {
 
   it('compares only bytes with a file that holds no timed runs', () => {
     const report = renderReport(result(200_000, []), result(150_000, [1, 2]));
-    expect(report).toContain('| memory · untilBuilt · total · min KB | 200.0 | 150.0 |');
+    expect(report).toContain('| install · memory · untilBuilt · total · min KB | 200.0 | 150.0 |');
     expect(report).not.toMatch(/Ms|jsHeap/u);
     expect(renderReport(result(1, [1, 2]), result(1, []))).not.toMatch(/Ms|jsHeap/u);
   });
@@ -161,7 +174,7 @@ describe('no-COI build bench accounting', () => {
   it('gives no difference where the runs of both sides overlap', () => {
     const report = renderReport(result(1, [100, 200, 300]), result(1, [90, 120, 210]));
     expect(report).toContain(
-      '| memory · localhost · buildMs | 200 (100–300) | 120 (90–210) | within spread |  |',
+      '| install · memory · localhost · buildMs | 200 (100–300) | 120 (90–210) | within spread |  |',
     );
   });
 
@@ -170,11 +183,47 @@ describe('no-COI build bench accounting', () => {
     const base = result(1, [1]);
     const report = renderReport(base, result(1, [1], { dist }));
     expect(report).toContain('esbuild: Node 0.28.2, rifty 0.28.0');
-    expect(report).toContain('head · opfs · dist/assets/a.js: Node 14 B, rifty absent');
+    expect(report).toContain('head · install · opfs · dist/assets/a.js: Node 14 B, rifty absent');
     expect(renderReport(base)).not.toContain('dist/assets');
   });
 
-  it('lists the source groups of each storage', () => {
+  it('names each route’s steps and the snapshot, apart from rifty’s bytes', () => {
+    const report = renderReport(result(1, [1], {}, 'snapshot'));
+    expect(report).toContain('snapshot: no-coi-build sha256:00, frozen, gzip 21000.0 KB');
+    expect(report).toContain('| snapshot · memory · localhost · applyMs | 1 (1–1) |');
+    expect(report).toContain('| snapshot · opfs · dependency snapshot · KB | 21000.0 |');
+    expect(report).not.toContain('installMs');
+  });
+
+  it('reads a schema 1 file as the install route', () => {
+    const { scenarios, snapshot: _snapshot, ...rest } = result(200_000, [100]);
+    const v1 = {
+      ...rest,
+      storages: { memory: scenarios['install · memory'], opfs: scenarios['install · opfs'] },
+    };
+    const report = renderReport(v1, result(150_000, [100]));
+    expect(report).toContain(
+      '| install · memory · beforeReady · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
+    );
+    // The first schema 1 files (pre-epic, 72ca5423a) record no esbuild.
+    const { esbuild: _esbuild, ...noEsbuild } = scenarios['install · memory'];
+    const oldest = { ...v1, storages: { memory: noEsbuild, opfs: noEsbuild } };
+    expect(renderReport(oldest, result(150_000, [100]))).toContain(
+      'base · install · memory · esbuild: not recorded',
+    );
+  });
+
+  it('names a scenario one side lacks, and compares none of its groups', () => {
+    const install = result(1, [1]);
+    const snapshot = result(1, [1], {}, 'snapshot');
+    const head = { ...snapshot, scenarios: { ...install.scenarios, ...snapshot.scenarios } };
+    const report = renderReport(install, head);
+    expect(report).toContain('snapshot · memory: head only');
+    expect(report).not.toContain('snapshot · memory · min bytes by source group');
+    expect(report).toContain('install · memory · min bytes by source group');
+  });
+
+  it('lists the source groups of each scenario', () => {
     const groups = { 'worker vm': 1, 'worker opfs': 7 };
     const head = result(1, [1], { groups: { beforeReady: groups, untilBuilt: groups } });
     const report = renderReport(result(1, [1]), head);

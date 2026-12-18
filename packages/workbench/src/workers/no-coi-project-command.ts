@@ -1,27 +1,26 @@
 import { NotImplementedError } from '@riftydev/io';
 import { listPorts } from '@riftydev/net';
 import {
-  type SerializedRuntimeError,
-  awaitDrain,
-  classifyNodeInvocation,
-} from '@riftydev/runtime-js';
-import { type RunNodeEntryOptions, runNodeEntry } from '@riftydev/runtime-js/builtins/node-entry';
-import {
   resetNodeProcessExit,
   riftyProcess,
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import {
+  type RunNodeEntryOptions,
+  type SerializedRuntimeError,
   type ToolchainCommandInput,
   type ToolchainCommandResult,
   activeRefs,
   assertProjectCommand,
+  awaitDrain,
   captureNodeProcessGlobals,
+  classifyNodeInvocation,
   exitNodeProcessNaturally,
   installConsole,
   isNodeProcessExiting,
   openCommandHttp,
   openCommandStdio,
+  runNodeEntry,
   setDefaultProcessOutputSink,
   takeUnhandledRejection,
   terminateFatal,

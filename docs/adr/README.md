@@ -132,6 +132,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0595 | child_process commands run by the host's executor |
 | 0601 | Report guest architecture as wasm32 |
 | 0613 | Browser guests use Node web streams |
+| 0616 | A worker entry lists its builtin groups |
 
 ### runtime-wasi
 
@@ -353,6 +354,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0357 | Git facade carries exact storage read failures; absence is proven, never inferred |
 | 0362 | One command resolution authority across execution and owner-backed discovery |
 | 0545 | Execute local npx binaries through the existing command resolver |
+| 0618 | Preflight shell files before execution |
 
 ### terminal
 

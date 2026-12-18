@@ -466,7 +466,7 @@ async function fchmod(handle: FileHandle, mode: unknown): Promise<void> {
   return ioTurn(() => fchmodSync(fd, bits));
 }
 async function fchown(_handle: FileHandle, _uid: unknown, _gid: unknown): Promise<void> {
-  throw new NotImplementedError('fs.FileHandle.chown', 'file owners arrive with fs.chown');
+  throw new NotImplementedError('fs.FileHandle.chown', 'only path-based chown is supported');
 }
 
 /**
