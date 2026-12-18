@@ -94,6 +94,7 @@ async function sequence(
 test('global pnpm installs Express, runs a project bin and survives a Workbench reopen', async ({
   page,
 }) => {
+  // ≥2× projected queue time: 156 s local alone × 1.06 CI/local for pnpm-express (PR #917).
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-terminal-'));
   const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
