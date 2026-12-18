@@ -30,7 +30,9 @@ reading (PR #888 round-3 reviews): main's `entryOrigin` resolved the thrown entr
 again, a sync file read served by the owner realm, which spins 300 ms and then
 kills the thread inside `terminate()`; `ipc:error` was never posted. #888 dropped
 that re-resolve: the thread posts `ipc:error` during the spin and it reached the
-owner 20/20 (head `aa729a8e3`, load 6–10). The row no longer exercises the cut.
+owner 20/20 (head `aa729a8e3`, load 6–10), 100/100 with the owner on a starved
+core (`taskset -c 0` beside a spinner, `6dcdb6411`; Node there 100/100 its line;
+`message`, `exit-code` keep the cut 100/100). The row no longer exercises the cut.
 Why that frame survives the kill while `b` in `-message` does not is not
 established: before `_closeControl()` the kernel handles `ipc:message` and
 `ipc:error` alike (`process-manager.ts` `_startIpc`); one reading is that a
@@ -55,9 +57,13 @@ the one control port: what's missing is reading its queue before close, without
 letting thread code run after the stop. PR #763 drains committed stdio separately (ADR-0340).
 It leaves this control-port decision and the accepted status unchanged.
 Related: `kernel/sigkill-escalation-after-accepted-outcome`.
-node-file row `worker-error-terminate-race` (COI pin `message before / exit 1 /
-terminate resolved 1`, no `'error'`) is this cut's racing form; its pin moves
-with the fix.
+node-file row `worker-error-terminate-race` (terminate at the thread's message,
+the thread throwing right after) is this cut's racing form. Node races there
+(stalled core: no `'error'` 109, message first 61, `'error'` first 20 of 190);
+so does rifty since #888 (starved core, 100 runs: main `99ea1ba5d` 100 no
+`'error'`; #888 `6dcdb6411` 91 / 9 message first; that head with main's
+`node-entry.ts` 100 no `'error'`). Pin `invariant`: Node's `TERMINATE_RACE` on
+both sides, stderr and status as Node; a drain keeps it.
 
 ## Question
 

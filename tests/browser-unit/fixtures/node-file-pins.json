@@ -1551,11 +1551,7 @@
       "exitCode": 1
     },
     "worker-error-preload": "node",
-    "worker-error-terminate-race": {
-      "stdout": "message before\nexit 1\nterminate resolved 1\n",
-      "stderr": "",
-      "exitCode": 0
-    },
+    "worker-error-terminate-race": "invariant",
     "worker-error-sibling-survives": "node",
     "worker-error-parent-waits": "node",
     "function-identity-across-modules-cjs": "node",
