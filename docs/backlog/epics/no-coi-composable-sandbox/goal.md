@@ -59,7 +59,11 @@ perf/no-coi-build-baseline.json, schema 2). Snapshot: `produceDependencySnapshot
 21918.4 KB, the embedder's data, counted apart. I1 — with the stock sandbox it holds, memory and
 OPFS: apply and `vite build` finish, `dist/` byte-equal to Node's, no npm request. I6 — 1693.8 KB min
 / 550.6 gzip before ready, 1878.9 / 613.4 until built; the install route 1874.7 / 610.7 until built:
-the snapshot route fetches the installer too (backlog distribution/no-coi-snapshot-route-fetches-installer.md). -->
+the snapshot route fetches the installer too (backlog distribution/no-coi-snapshot-route-fetches-installer.md).
+I1 also held in all 20 timed runs of each route on 9d48ac445. I3, the same 5 rounds (machine's load not
+recorded), localhost medians ms, memory / OPFS: boot 217 / 259, apply 3992 / 5187, build 4756 /
+4941; install route: install 1590 / 2945, build 4777 / 4920. Applying the snapshot takes longer
+than installing (backlog distribution/no-coi-snapshot-apply-slower-than-install.md). -->
 
 - I1. The scenario completes, from the snapshot and, with install composed, after `npm install`;
   `dist/` is byte-equal to real Node's for the same lockfile.
