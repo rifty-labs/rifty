@@ -130,7 +130,7 @@ describe('generate-node-events', () => {
   });
 
   // inspect.js: `let getStringWidth;` then `if (hasIntl) { getStringWidth = … } else { … }`.
-  it('the slicer keeps a top-level if that assigns a taken binding, refuses other compound forms', async () => {
+  it('the slicer keeps a top-level if that names a taken binding, refuses other compound forms', async () => {
     const set = (sel: string) =>
       buildModuleSet({
         label: 'probe',
@@ -166,14 +166,17 @@ describe('generate-node-events', () => {
     await expect(
       set("'use strict';\nlet w;\ntry { w = 1; } catch {}\nmodule.exports = { w };\n"),
     ).rejects.toThrow('probe: sel completes w by an unrecognised statement: try { w = 1; }');
-    // Scopes are not resolved: a name assigned anywhere in it takes the statement, even shadowed
-    // or through a member or pattern (kept if an `if`, else refused), never dropped in silence.
+    // Scopes are not resolved and no assignment forms are listed: any mention of a taken name
+    // takes the statement, even shadowed (kept if an `if`, else refused), never dropped in silence.
     for (const body of [
       'w = function (w) { return w; };',
-      'const f = () => { let w = 1; return w; }; w = f;',
+      'const f = () => { let w = 1; return w; };',
       '[w] = [1];',
       'w.x = 1;',
       'w++;',
+      'register(w);',
+      'ObjectSetPrototypeOf(w, null);',
+      'const { a } = w;',
     ]) {
       const shadowed = await set(
         `'use strict';\nlet w = {};\nif (true) { ${body} }\nmodule.exports = { w };\n`,
@@ -188,5 +191,10 @@ describe('generate-node-events', () => {
     await expect(
       set("'use strict';\nlet w = 0;\nfor (w of [1, 2]) {}\nmodule.exports = { w };\n"),
     ).rejects.toThrow('probe: sel completes w by an unrecognised statement: for (w of [1, 2]) {}');
+    await expect(
+      set(
+        "'use strict';\nconst w = {};\nwhile (false) { register(w); }\nmodule.exports = { w };\n",
+      ),
+    ).rejects.toThrow('probe: sel completes w by an unrecognised statement: while (false) {');
   });
 });

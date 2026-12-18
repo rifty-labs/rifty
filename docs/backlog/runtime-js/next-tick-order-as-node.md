@@ -442,3 +442,7 @@ plain core streams, `const w = new Writable({ write(c, e, cb) { setImmediate(cb)
 null; pipeline(async function* () { yield 'z'; throw new Error('EX'); }, w, console.log); })` → Node logs `EX`, the guest (and Node with
 rifty's ticks) nothing. Counted in the guest over the 10 carrier and 14 office-library programs (`require('stream')`'s functions, not a
 package's own `readable-stream`): `pipeline` into an ended destination 0 of 1, `end(cb)` on a destroyed stream 0 of 30, `wrap` 0.
+
+2026-12-18 (#923 review round 3, Node v24.16.0): `readline/promises` `new Readline(output, { autoCommit: true })`
+commits on a tick. `await Promise.resolve(); r.clearLine(0); await Promise.resolve(); output.write('ready')` →
+Node output `"ready\u001b[2K"`, rifty `"\u001b[2Kready"` (compat modules.md readline row).
