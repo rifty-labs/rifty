@@ -1,0 +1,1 @@
+- `nodeEventsShared(id)` hands Node's own `internal/events/symbols` and `abort_listener` to other generated sets, so `events.on` recognises their `kFirstEventParam`. `Primordials` types `StringPrototypeCodePointAt`.

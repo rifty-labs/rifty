@@ -1,8 +1,7 @@
 /**
- * Loud stubs/subsets for network-ish and terminal-ish Node builtins. `node:dns`
- * has a localhost lookup subset; `node:readline` has the line-oriented CLI
- * subset plus cursor helpers that real package CLIs reach. Unsupported members
- * still throw NotImplementedError rather than silently corrupting behaviour.
+ * Loud stubs/subsets for network-ish Node builtins. `node:dns` has a localhost
+ * lookup subset. Unsupported members throw NotImplementedError rather than
+ * silently corrupting behaviour. `node:readline` is Node's own (`./readline.ts`).
  * `node:https` lives in `@riftydev/net/https.ts` (ADR-0181: client request/get
  * over the page fetch; TLS server/socket surface still throws — ADR-0010);
  * `node:zlib` is Node’s deflate family in `./zlib.ts` (ADR-0573).
@@ -11,205 +10,15 @@ import {
   NotImplementedError,
   admitPool,
   admitTick,
-  bytesToString,
   connectHttpTls,
-  deferTick,
   noteDnsLookup,
 } from '@riftydev/io';
 import { invalidCallback } from '../internal/node-received.ts';
-import { EventEmitter } from './events.ts';
 import { HTTP2_CONSTANTS } from './http2-constants.ts';
 
 const notImpl = (feature: string) => () => {
   throw new NotImplementedError(feature);
 };
-
-interface ReadlineWritable {
-  write(chunk: string): boolean;
-}
-
-type ReadlineCallback = (error: null) => void;
-
-interface ReadlineReadable extends EventEmitter {
-  setEncoding?(encoding: string): void;
-  resume?(): void;
-  pause?(): void;
-}
-
-interface ReadlineOptions {
-  readonly input: ReadlineReadable;
-  readonly output?: ReadlineWritable;
-  readonly prompt?: string;
-}
-
-type CreateInterfaceArgs = ReadlineReadable | ReadlineOptions;
-
-function writeControl(stream: ReadlineWritable, sequence: string, cb?: ReadlineCallback): boolean {
-  if (cb !== undefined && typeof cb !== 'function') throw invalidCallback(cb);
-  // Node: no stream, nothing to write; the callback comes all the same.
-  const ok = stream === null || stream === undefined || stream.write(sequence);
-  if (cb) deferTick(() => cb(null));
-  return ok;
-}
-
-function clearLine(stream: ReadlineWritable, dir = 0, cb?: ReadlineCallback): boolean {
-  const mode = dir < 0 ? 1 : dir > 0 ? 0 : 2;
-  return writeControl(stream, `\x1b[${mode}K`, cb);
-}
-
-function clearScreenDown(stream: ReadlineWritable, cb?: ReadlineCallback): boolean {
-  return writeControl(stream, '\x1b[0J', cb);
-}
-
-function cursorTo(
-  stream: ReadlineWritable,
-  x: number,
-  yOrCb?: number | ReadlineCallback,
-  cb?: ReadlineCallback,
-): boolean {
-  const y = typeof yOrCb === 'number' ? yOrCb : undefined;
-  const callback = typeof yOrCb === 'function' ? yOrCb : cb;
-  const sequence = y === undefined ? `\x1b[${Math.max(0, x) + 1}G` : `\x1b[${y + 1};${x + 1}H`;
-  return writeControl(stream, sequence, callback);
-}
-
-function moveCursor(
-  stream: ReadlineWritable,
-  dx: number,
-  dy: number,
-  cb?: ReadlineCallback,
-): boolean {
-  let sequence = '';
-  if (dx < 0) sequence += `\x1b[${-dx}D`;
-  else if (dx > 0) sequence += `\x1b[${dx}C`;
-  if (dy < 0) sequence += `\x1b[${-dy}A`;
-  else if (dy > 0) sequence += `\x1b[${dy}B`;
-  return writeControl(stream, sequence, cb);
-}
-
-function isReadlineOptions(value: CreateInterfaceArgs): value is ReadlineOptions {
-  return typeof (value as ReadlineOptions).input !== 'undefined';
-}
-
-function resolveReadlineOptions(
-  inputOrOptions: CreateInterfaceArgs,
-  output?: ReadlineWritable,
-): ReadlineOptions {
-  if (isReadlineOptions(inputOrOptions)) return inputOrOptions;
-  return { input: inputOrOptions, output };
-}
-
-// Buffer's codec: keeps a leading BOM like Node's readline StringDecoder.
-function decodeReadlineChunk(chunk: unknown): string {
-  if (typeof chunk === 'string') return chunk;
-  if (chunk instanceof Uint8Array) return bytesToString(chunk, 'utf8');
-  if (chunk instanceof ArrayBuffer) return bytesToString(new Uint8Array(chunk), 'utf8');
-  if (ArrayBuffer.isView(chunk)) {
-    return bytesToString(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength), 'utf8');
-  }
-  return String(chunk);
-}
-
-export class Interface extends EventEmitter {
-  readonly input: ReadlineReadable;
-  readonly output?: ReadlineWritable;
-  line = '';
-  #closed = false;
-  #prompt: string;
-  #questionCallbacks: Array<(answer: string) => void> = [];
-  readonly #onData = (chunk: unknown): void => {
-    this.#acceptChunk(decodeReadlineChunk(chunk));
-  };
-  readonly #onEnd = (): void => {
-    if (this.line.length > 0) {
-      this.#emitLine(this.line);
-      this.line = '';
-    }
-    this.close();
-  };
-
-  constructor(options: ReadlineOptions) {
-    super();
-    this.input = options.input;
-    this.output = options.output;
-    this.#prompt = options.prompt ?? '';
-    this.input.setEncoding?.('utf8');
-    this.input.on('data', this.#onData);
-    this.input.once('end', this.#onEnd);
-    this.input.once('close', this.#onEnd);
-    this.input.resume?.();
-  }
-
-  question(query: string, cb: (answer: string) => void): void {
-    if (this.#closed) throw new Error('readline.Interface is closed');
-    this.output?.write(query);
-    this.#questionCallbacks.push(cb);
-  }
-
-  close(): void {
-    if (this.#closed) return;
-    this.#closed = true;
-    this.input.removeListener('data', this.#onData);
-    this.input.removeListener('end', this.#onEnd);
-    this.input.removeListener('close', this.#onEnd);
-    this.input.pause?.();
-    this.emit('close');
-  }
-
-  pause(): this {
-    this.input.pause?.();
-    return this;
-  }
-
-  resume(): this {
-    this.input.resume?.();
-    return this;
-  }
-
-  prompt(): void {
-    if (this.#prompt.length > 0) this.output?.write(this.#prompt);
-  }
-
-  setPrompt(prompt: string): void {
-    this.#prompt = prompt;
-  }
-
-  getPrompt(): string {
-    return this.#prompt;
-  }
-
-  #acceptChunk(text: string): void {
-    let pending = this.line + text;
-    while (pending.length > 0) {
-      const nl = pending.search(/\r\n|\n|\r/u);
-      if (nl === -1) {
-        this.line = pending;
-        return;
-      }
-      const sep = pending[nl] === '\r' && pending[nl + 1] === '\n' ? 2 : 1;
-      const line = pending.slice(0, nl);
-      pending = pending.slice(nl + sep);
-      this.#emitLine(line);
-    }
-    this.line = '';
-  }
-
-  #emitLine(line: string): void {
-    const question = this.#questionCallbacks.shift();
-    if (question) {
-      question(line);
-      return;
-    }
-    this.emit('line', line);
-  }
-}
-
-function createInterface(
-  inputOrOptions: CreateInterfaceArgs,
-  output?: ReadlineWritable,
-): Interface {
-  return new Interface(resolveReadlineOptions(inputOrOptions, output));
-}
 
 // Browser-only "dns": only `localhost` resolves. Vite's `server.listen()` calls
 // `dns.promises.lookup('localhost', …)` to choose 127.0.0.1 vs ::1 — the one
@@ -349,14 +158,4 @@ export const http2 = {
   constants: HTTP2_CONSTANTS,
   Http2ServerRequest,
   Http2ServerResponse,
-};
-
-export const readline = {
-  createInterface,
-  Interface,
-  cursorTo,
-  moveCursor,
-  clearLine,
-  clearScreenDown,
-  emitKeypressEvents: notImpl('readline.emitKeypressEvents'),
 };

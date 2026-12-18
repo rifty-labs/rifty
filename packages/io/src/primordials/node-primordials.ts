@@ -160,6 +160,7 @@ export interface Primordials {
   readonly Set: SetConstructor;
   readonly SetPrototypeForEach: <T>(self: Set<T>, each: (value: T) => void) => void;
   readonly String: (value: unknown) => string;
+  readonly StringPrototypeCodePointAt: Uncurried<number | undefined, [index: number]>;
   readonly StringPrototypeIncludes: Uncurried<boolean, [search: string]>;
   readonly StringPrototypeSlice: Uncurried<string, [start: number, end?: number]>;
   readonly StringPrototypeStartsWith: Uncurried<boolean, [search: string]>;

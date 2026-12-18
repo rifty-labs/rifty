@@ -103,10 +103,10 @@ export const SITES = [
     },
   },
   {
-    file: 'packages/runtime-js/src/builtins/null-net-stubs.ts',
-    site: 'readline cursor callbacks',
+    file: 'packages/runtime-js/src/builtins/readline.ts',
+    site: 'readline cursor callbacks (Node’s lib: the stream write, or `process.nextTick`)',
     node: 'the write callback’s tick; the callback is validated in the call',
-    gates: 1,
+    gates: 0,
     cells: Object.fromEntries(
       [
         ['cursorTo', '0, 0, '],
