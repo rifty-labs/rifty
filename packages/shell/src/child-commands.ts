@@ -147,9 +147,9 @@ function shellProgram(line: string | undefined, options: ShellChildCommandOption
       assertCommand,
       execBin: async (path, argv, ctx) => {
         const args = [path, ...argv];
-        return shellExit(
-          await io.spawn('node', args, { kind: 'node', argv: args, cwd: ctx.cwd }, stdioOf(ctx)),
-        );
+        const cwd = physicalCwd(fileSystem?.() ?? syncMirror(), ctx.cwd); // getcwd's
+        const found = { kind: 'node', argv: args, cwd } as const;
+        return shellExit(await io.spawn('node', args, found, stdioOf({ ...ctx, cwd })));
       },
       execSh: async (path, argv, ctx) => {
         const args = [path, ...argv];

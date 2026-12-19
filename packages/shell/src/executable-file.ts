@@ -99,8 +99,9 @@ function shScript(file: Admitted, bytes: Uint8Array, args: readonly string[]): F
   return { kind: 'sh', argv: [file.spelled, ...args] };
 }
 
-/** Node's `argv[1]` for its script as written: `path.resolve` of it from getcwd, as Node. */
+/** Node's `argv[1]` as written: an option word as is (node parses it), else `path.resolve` from getcwd. */
 function nodeEntry(fs: FsSync, cwd: string, spelled: string): string {
+  if (spelled.startsWith('-')) return spelled;
   return normalizePath(spelled.startsWith('/') ? spelled : joinPath(physicalCwd(fs, cwd), spelled));
 }
 

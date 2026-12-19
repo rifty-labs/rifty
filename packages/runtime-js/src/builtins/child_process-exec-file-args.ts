@@ -6,6 +6,7 @@ import type { ChildCommandFound } from './child_process-commands.ts';
 import type { BufferedExecutionCallback } from './child_process-output.ts';
 import type { SpawnStdio } from './child_process-worker.ts';
 
+export const FOUND: unique symbol = Symbol('found');
 export interface SpawnOptions {
   cwd?: string;
   env?: Record<string, string>;
@@ -22,8 +23,8 @@ export interface SpawnOptions {
   __fork?: boolean;
   /** Internal: fork's compiled startup tokens (ADR-0449). */
   __execArgv?: readonly string[];
-  /** Internal: a host program's child as it found it (on `PATH`, as a builtin, by path). */
-  __found?: ChildCommandFound;
+  /** Internal, out of a caller's reach: a host program's child as it found it (on `PATH`, as a builtin, by path). */
+  [FOUND]?: ChildCommandFound;
 }
 
 export interface ExecOptions extends SpawnOptions {

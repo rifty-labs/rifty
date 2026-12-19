@@ -47,16 +47,19 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/script-command
 - **`node ../up.cjs` from a cwd through a link** (spawn, typed): runtime-js joins the entry with the
   logical cwd and runs the root's `up.cjs`; Node the physical cwd's (`real/up.cjs`). Owned by
   `shell/cwd-through-link-physical-dotdot` (pinned row `runtime-js/src/internal/node-entry-path.test.ts`).
-- **A typed node file without node options from a cwd through a link**: the terminal hands it to the
-  host's node in the logical cwd (its `process.cwd()` `<root>/lnk`); Node, a spawn and a `#!` line
-  with node options: the physical one. Owned by `shell/cwd-through-link-physical-dotdot` (row «a node
+- **A typed node file without `-S` words from a cwd through a link**: the terminal hands it to the
+  host's node in the logical cwd (its `process.cwd()` `<root>/lnk`); Node, a spawn, a `sh -c` line and a `#!` line
+  with `-S` words: the physical one. Owned by `shell/cwd-through-link-physical-dotdot` (row «a node
   file started from a linked cwd», `tests/integration/shell-started-once.test.ts`).
 - **A regular `#!…node` file in `.bin`, typed** (E3 typed): the Workbench hands a file inside
   `node_modules/.bin` to its launcher, which refuses one that is no link or launcher shim
   (`runtime-js.bin-launcher`); Linux runs it as node (pinned `runtime-js/src/builtins/node-entry.test.ts`).
-- **Node options other than `-r`/`-C` on a `#!` line** (`env -S node --no-warnings`, spawn and typed,
-  M5): refused by name (`child_process.spawn.node-option`, compat process.md); Node runs them.
-- **A node file named `-v` found on `PATH` `:…`** (K1 spawn): node takes it as its option, as Node,
+- **Node options on a `#!` line** (`env -S node --no-warnings` M5, `-S node -C prod` N1): a spawn
+  refuses those other than `-r`/`-C` by name (`child_process.spawn.node-option`, compat process.md);
+  typed, the Workbench's node keeps its named gaps for any (`workbench.node.preload-context`, `node:
+  bad option`, 9; pinned workbench-project-runtime.test.ts «typed node file with node options in its
+  #! line»); Node runs them.
+- **A node file named `-v` found on `PATH` `:…`** (K1 spawn; typed and in a `sh -c` line alike): node takes it as its option, as Node,
   and prints rifty's node version (v24.0.0, `process-identity.ts`), not the host's.
 - **The `exec` route opens its target twice**: the script executor reaches it, then the Worker
   (`node-entry-sh.ts`, `execTarget`) looks up the admitted physical path again to open it (no name
