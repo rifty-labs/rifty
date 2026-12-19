@@ -227,6 +227,7 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
       assert.equal(backend, 'opfs');
       return {
         fetchedTwins: () => requests.some((path) => worker.twinPreparation.includes(path)),
+        fetchedInstaller: () => requests.filter((path) => worker.installer.includes(path)),
         fetched: () =>
           Object.keys(worker.parts).filter((part) =>
             requests.some((path) => worker.parts[part].includes(path)),
@@ -286,6 +287,11 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     assert.equal(exitCode, 7);
     assert(saved.fetchedTwins(), 'Node launch never fetched twin preparation');
     assert.deepEqual(saved.fetched(), [], 'a saved project: open and runBin');
+    assert.deepEqual(
+      saved.fetchedInstaller(),
+      [],
+      'a saved project: open and runBin fetched the installer',
+    );
     const exec = async ({ command, registryUrl }) => {
       let output = '';
       const { result } = globalThis.partsProof.runtime.command(
