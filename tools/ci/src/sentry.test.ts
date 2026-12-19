@@ -45,10 +45,19 @@ function world() {
     m1: ['m0', 'm1'],
     p1c: ['m0', 'm1', 'p1c'],
     q2: ['m0', 'm1', 'p1c', 'q2'],
-    // queue build concurrency > 1: PR 6's candidate built on PR 5's (q1) before q1 lands
+    // queue build concurrency > 1: PR 6's candidate built on PR 5's (q1) before q1 lands, PR 8's
+    // on PR 6's; q1r = PR 5 queued again at the same head; q7 = PR 7's candidate on q1
     p6: ['m0', 'p6'],
     q6: ['m0', 'p1', 'q1', 'p6', 'q6'],
+    p8: ['m0', 'p8'],
+    q8: ['m0', 'p1', 'q1', 'p6', 'q6', 'p8', 'q8'],
+    q1r: ['m0', 'p1', 'q1r'],
+    p7: ['m0', 'p7'],
+    q7: ['m0', 'p1', 'q1', 'p7', 'q7'],
   };
+  // two merges of one PR head have two merge bases (the head, main): GitHub's compare named
+  // main's in 8 of 10 real pairs (2026-12-19) — a row sets the pair it needs
+  const mergeBases = new Map<string, string>();
   const runs: Array<Record<string, unknown>> = [];
   const jobs = new Map<number, Job[] | null>();
   const logs = new Map<number, string | null>();
@@ -136,7 +145,10 @@ function world() {
     compare: async (a: string, b: string) => {
       const of = (x: string) => anc[x] ?? [];
       const common = of(a).filter((x) => of(b).includes(x));
-      const mb = common.find((c) => common.every((d) => of(c).includes(d))) as string;
+      const mb =
+        mergeBases.get(`${a}|${b}`) ??
+        mergeBases.get(`${b}|${a}`) ??
+        (common.find((c) => common.every((d) => of(c).includes(d))) as string);
       const st = a === b ? 'identical' : of(b).includes(a) ? 'ahead' : 'diverged';
       return { status: st, merge_base: mb, files: [] };
     },
@@ -169,7 +181,7 @@ function world() {
       },
     ],
   };
-  return { run, nightly, source, logs };
+  return { run, nightly, source, logs, mergeBases };
 }
 
 const vitest = (...ids: string[]) =>
@@ -328,7 +340,7 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
       expect(c.rows.find((x: { run: number }) => x.run === run).outcome).toMatch(/^not filed/);
   });
 
-  // Build concurrency > 1 (ADR-0588 correction 2026-12-19): q6 = main + PR 5 + PR 6.
+  // Build concurrency > 1 (ADR-0588 correction 2026-12-19b): q6 = main + PR 5 + PR 6.
   const BEHIND = 'gh-readonly-queue/main/pr-6-q1';
   it('never files a red of a candidate and of the one built on it: the break may be the one ahead', async () => {
     const w = world();
@@ -373,6 +385,47 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
         branch: BEHIND,
       }),
     ]);
+  });
+
+  it("never files a break of the PR ahead off the stack built on it: the stack carries that PR's change", async () => {
+    const w = world();
+    const red = { 'browser-unit-chromium (3)': vitest(X) };
+    const mg = { event: 'merge_group' };
+    // PR 5 breaks X: its candidate, the two built on it, its re-queue at the same head and its
+    // rebased PR run are all red; no tree without PR 5's change is
+    const ahead = w.run('q1', QUEUE, 5, red, mg);
+    const behind = w.run('q6', BEHIND, 5, red, mg);
+    const third = w.run('q8', 'gh-readonly-queue/main/pr-8-q6', 5, red, mg);
+    const again = w.run('q1r', QUEUE, 7, red, mg);
+    const rebased = w.run('p1c', 'b1', 8, { 'unit-and-conformance (run)': vitest(X) });
+    for (const stacked of ['q6', 'q8']) w.mergeBases.set(`q1r|${stacked}`, 'm0');
+    const c = await go(w, again, true);
+    expect(c.occurrences).toEqual([]);
+    for (const run of [ahead, behind, third, again, rebased])
+      expect(c.rows.find((x: { run: number }) => x.run === run).outcome, String(run)).toMatch(
+        /^not filed/,
+      );
+  });
+
+  it('files a flake on a candidate built on one that landed: that change is main’s by then', async () => {
+    const w = world();
+    const red = { 'browser-unit-chromium (3)': vitest(X) };
+    // PR 5's candidate q1 passed and is main's tip at t(6); PR 6's on it, then PR 7's, red on X
+    const src = w.source as unknown as {
+      mainLog: () => Promise<unknown[]>;
+      commit: (sha: string) => Promise<unknown>;
+    };
+    const commit = src.commit;
+    src.mainLog = async () => [
+      { before: 'm0', after: 'q1', at: t(6), type: 'pr_merge' },
+      { before: '0', after: 'm0', at: t(-48), type: 'branch_creation' },
+    ];
+    src.commit = async (sha) =>
+      sha === 'q1' ? { sha, date: t(6), parents: ['m0', 'p1'] } : commit(sha);
+    const behind = w.run('q6', BEHIND, 5, red, { event: 'merge_group' });
+    const later = w.run('q7', 'gh-readonly-queue/main/pr-7-q1', 8, red, { event: 'merge_group' });
+    const c = await go(w, later, true);
+    expect(c.occurrences.map((o: { run: number }) => o.run).sort()).toEqual([behind, later]);
   });
 
   it("never files a PR's own red across a rebase and a re-queue, its PR closed since", async () => {

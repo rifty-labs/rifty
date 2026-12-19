@@ -537,6 +537,7 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0588 §Decision 3 build concurrency 1; §Consequences serial candidates | note 2026-12-19b (§Corrections) | the queue builds 3 candidates at once; flake-sentry and `ci:report` read a candidate's stack |
 | 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |
 | 0348 §2 builtin names from the runtime object, no Node export table | 0621 / note 2026-12-19 | an absent module has no runtime object: its names are Node's, generated with a drift check; composed modules unchanged |
 | 0616 Consequences "an unlisted module is 'not found'" | 0621 / note 2026-12-19 | only for an entry that lists neither the group nor its absence |

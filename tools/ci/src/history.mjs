@@ -7,7 +7,17 @@ import { IncompleteDataError } from './github.mjs';
  * @typedef {import('./source.mjs').Commit & { at: string, update: RefUpdate }} MainCommit
  *   reached main at `at`, brought by `update`
  * @typedef {{ chain: MainCommit[], update(sha: string): RefUpdate | undefined, tipBefore(t: string): string | null, mergeShas: Set<string> }} Main
+ * @typedef {{ head_sha: string, head_branch: string, created_at: string, event: string }} TreeRun
  */
+
+/** `gh-readonly-queue/main/pr-<N>-<base sha>` → N */
+export const queuedPr = (/** @type {string} */ branch) =>
+  Number(/^gh-readonly-queue\/[^/]+\/pr-(\d+)-/.exec(branch)?.[1] ?? Number.NaN);
+
+/** `gh-readonly-queue/main/pr-<N>-<base sha>` → the commit the candidate is built on: main's tip,
+ * or — queue build concurrency > 1 — the head of the candidate ahead of it. */
+export const queuedBase = (/** @type {string} */ branch) =>
+  /^gh-readonly-queue\/[^/]+\/pr-\d+-(.+)$/.exec(branch)?.[1] ?? null;
 
 const MAX_PUSH = 1000; // commits one ref update may bring; past it the walk left main's chain
 
@@ -69,26 +79,55 @@ export async function loadMain(source, since) {
 }
 
 /**
+ * @template {TreeRun} R
  * @param {import('./source.mjs').Source} source
  * @param {Main} main
+ * @param {R[]} runs the window's runs: a candidate's stack is read off them
  */
-export function ancestry(source, main) {
+export function ancestry(source, main, runs) {
   /** @type {Map<string, Promise<boolean | null>>} */
   const memo = new Map();
+  const candidate = new Map(
+    runs.filter((r) => r.event === 'merge_group').map((r) => [r.head_sha, r]),
+  );
+  /**
+   * The candidates a queue candidate is built on that have not landed, nearest first (build
+   * concurrency > 1): its tree carries their PRs' changes until the one ahead is main's commit.
+   * One the window does not hold ends the stack.
+   * @param {TreeRun} run
+   * @returns {R[]}
+   */
+  function ahead(run) {
+    /** @type {R[]} */
+    const out = [];
+    for (let r = run; r.event === 'merge_group'; ) {
+      const base = queuedBase(r.head_branch);
+      const next = base === null || main.mergeShas.has(base) ? undefined : candidate.get(base);
+      if (!next || out.includes(next)) break;
+      out.push(next);
+      r = next;
+    }
+    return out;
+  }
   /**
    * True when `other`'s tree holds none of `run`'s own commits (those reachable from its head and
-   * not from main's tip when the run was created): merge-base(other, head) is an ancestor of
-   * that tip. null = the API no longer has a commit (force-pushed away): undecidable.
-   * A queue candidate built on the one ahead of it (build concurrency > 1) carries that PR's
-   * commits too: they count as its own, so the pair is no evidence for each other — a break
-   * the one ahead brought is not filed as a flake off the one behind (sentry.test.ts).
-   * @param {{ head_sha: string, created_at: string, event: string }} run
+   * not from its base): merge-base(other, head) is an ancestor of that base. null = the API no
+   * longer has a commit (force-pushed away): undecidable.
+   * Base: main's tip when the run was created; a queue candidate's is the commit it is built on
+   * once that is main's (the candidate ahead landed: its change is main's, no longer this
+   * run's own). Until then the stack's commits count as its own (`ahead` names whose).
+   * @param {TreeRun} run
    * @param {string} other head sha of the other run
    */
   function lacksDiff(run, other) {
     // a push to main: main before that update (its `before`), its own commits excluded
     const pushed = run.event === 'push' ? main.update(run.head_sha) : undefined;
-    const base = pushed ? pushed.before : main.tipBefore(run.created_at);
+    const built = run.event === 'merge_group' ? queuedBase(run.head_branch) : null;
+    const base = pushed
+      ? pushed.before
+      : built !== null && main.mergeShas.has(built)
+        ? built
+        : main.tipBefore(run.created_at);
     const key = `${run.head_sha}|${base}|${other}`;
     let p = memo.get(key);
     if (!p) {
@@ -105,5 +144,5 @@ export function ancestry(source, main) {
     }
     return p;
   }
-  return { lacksDiff };
+  return { lacksDiff, ahead };
 }

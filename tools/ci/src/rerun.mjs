@@ -61,10 +61,11 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
   if (pr.fork) refuse(`PR #${n} is from a fork: flake-sentry never files a fork's run`);
   const job = await gh.job(jobId);
   const run = await gh.run(job.run_id);
-  // the candidate's red ejected the PR from the queue (ADR-0588): a green re-run merges nothing
+  // the queue acted on the candidate's red — ejected the PR, or is rebuilding its candidate
+  // (ADR-0588): a green re-run merges nothing
   if (run.event === 'merge_group')
     refuse(
-      `job ${jobId}: run ${run.id} is a merge-queue candidate: its red already ejected #${n}, a re-run merges nothing (re-enqueue: map Open questions)`,
+      `job ${jobId}: run ${run.id} is a merge-queue candidate: on its red the queue ejected #${n} or is rebuilding its candidate, a re-run merges nothing (re-enqueue: map Open questions)`,
     );
   if (run.event !== 'pull_request' || !run.path.endsWith(`/${workflow}`))
     refuse(`job ${jobId}: run ${run.id} is not a ${workflow} pull_request run`);

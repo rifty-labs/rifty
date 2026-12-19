@@ -141,7 +141,7 @@ Next, in order (each its own item when started):
    → I1, I3
 10. `t3/merge-queue` (ADR-0588) — native merge queue: PR runs static + build + node (their
     gate admits to the queue); browser lanes once per candidate in `merge_group` (one PR per
-    candidate, build concurrency 1); a push to main whose SHA a green `merge_group` run
+    candidate, build concurrency 1 — 3 since ADR-0588 correction 2026-12-19b); a push to main whose SHA a green `merge_group` run
     proved skips node + browser; a docs-only candidate (queue base..head) → static.
     flake-sentry and `ci:report` read `merge_group` (ejections by cause). Docs-only stays
     exposed to `toolchain-build/ci-scope-doc-inputs-skip-tests`, now for candidates too;
@@ -219,13 +219,15 @@ image is a lane input; drift = a non-PR class).
 
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
   2026-12-06; separate tasks. Moot for the train since the org move (M2 retired).
-- Merge queue (ADR-0588) — build concurrency 3 since 2026-12-19 (user: «делай»; ADR-0588
-  correction 2026-12-19b: 12-17's serial queue was busy 16.5 h of 18.3, enqueue → merge
-  median 62 min; at the 22% candidate red rate 3 is the least depth that fits 2× that day).
-  flake-sentry's base stays `main`'s tip at the candidate's creation — «use the candidate's
-  first parent» withdrawn there. At 5× (95/day ≈ 122 candidates at that red rate) depth 3
-  gives ≈ 19 h of cycles: the red rate, or the depth against the 180 cap, is next — owner:
-  agent — `ci:report`'s queue line (passed / ejected / superseded) over 14 days. Batching
+- Merge queue (ADR-0588) — build concurrency 3, the ruleset set by hand at the merge of
+  ADR-0588 correction 2026-12-19b (user 2026-12-19: «делай»; 12-17's serial queue was busy
+  16.5 h of 18.3, enqueue → merge median 62 min; at the 22% candidate red rate 2× that day
+  takes depth 2 the whole 18.3 h span, depth 3 13.8 h). flake-sentry and `ci:report` read a
+  candidate's stack off its branch name (that correction); on real stacks neither has run
+  yet — owner: agent — the first week's sentry summaries and `ci:report` queue line (passed /
+  ejected / superseded), each `superseded` and each `flake:` filed off a stacked candidate
+  read first-hand. At 5× (95/day ≈ 122 candidates at that red rate) depth 3 gives ≈ 19 h of
+  cycles: the red rate, or the depth against the 180 cap, is next — owner: agent. Batching
   (> 1 PR per candidate) saves a full run per extra PR but a red no longer names its PR —
   not built. A re-enqueue without a change is no I5 signal (goal Decisions 2026-12-08; the
   report counts it apart).
