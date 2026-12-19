@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain .mjs module without type declarations
 import { gatingLane, reportLane } from './lanes.mjs';
@@ -145,6 +146,12 @@ describe('lanes', () => {
     expect(gatingLane('lint-and-typecheck')).toBe('static');
     expect(gatingLane('CI gate')).toBe('gate');
     expect(gatingLane('CI probe gate')).toBe('gate'); // a browser probe's verdict job
+    // a gate that never started keeps its `name:` expression as its name (run 50524738331)
+    const name = /\n {2}ci-gate:\n(?:\s*#.*\n)*\s*name: \$\{\{ (.+) \}\}\n/u.exec(
+      readFileSync(new URL('../../../.github/workflows/ci.yml', import.meta.url), 'utf8'),
+    )?.[1];
+    expect(name).toBe("github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate'");
+    expect(gatingLane(String(name))).toBe('gate');
     expect(gatingLane('Change scope')).toBe('change-scope');
     expect(gatingLane('unit-and-conformance (run, 2, 2)')).toBe('node');
     expect(reportLane('CI', 'unit-and-conformance (run, 2, 2)', true)).toBe('node:run');

@@ -594,7 +594,8 @@ jobs:
 
   ci-gate:
     # A probe's verdict carries another name: a second `CI gate` check on the PR's head would
-    # stand in for the PR run's (the ruleset's required check, ci:report I4).
+    # stand in for the PR run's (the ruleset's required check, ci:report I4). A gate that never
+    # starts (cancelled run) is listed under this expression's raw text: `tools/ci/src/lanes.mjs`.
     name: ${{ github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate' }}
     # !cancelled() is false only for a cancelled run (superseded push): the gate
     # then never starts, no runner (conclusion `cancelled`, not `skipped` —
