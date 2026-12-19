@@ -15,6 +15,8 @@ export type {
   SpawnOptions,
   WorkerProcessHandle,
 } from './process-manager.ts';
+export type { TtyModeListener } from './process-handle.ts';
+export type { TtyMode } from './process-control-frame.ts';
 export {
   observeProcessTerminalOutcome,
   type ProcessTerminalEventSource,

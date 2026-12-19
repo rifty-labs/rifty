@@ -1,5 +1,6 @@
 import type { Readable, Writable } from '@riftydev/io';
 import type { EventEmitter } from './internal/event-emitter.ts';
+import type { TtyMode } from './process-control-frame.ts';
 import type { WorkerStdioPorts } from './worker-entry.ts';
 
 export interface ProcessIO {
@@ -97,9 +98,14 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
   disconnect(): void;
   controlKill(pid: number, signal: string, cascade: boolean): boolean;
   onListeningControl(listener: (control: ProcessListeningControl) => void): () => void;
-  /** The child's terminal raw/cooked requests, in order (ADR-0619). */
-  onTtyMode(listener: (raw: boolean) => void): () => void;
+  /**
+   * The child's terminal mode events, in order (ADR-0619): its own (no `pid`), or relayed
+   * from descendant `pid`.
+   */
+  onTtyMode(listener: TtyModeListener): () => void;
 }
+
+export type TtyModeListener = (mode: TtyMode, pid?: number) => void;
 
 /**
  * Public handle. Sealed discriminated union of {@link SameRealmProcessHandle}

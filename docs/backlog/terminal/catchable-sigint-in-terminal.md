@@ -30,6 +30,24 @@ child. Catchable signals other than SIGUSR2 are not delivered to a guest
 `runtime-js/process-self-signal-listener` (self `SIGUSR2`),
 `distribution/no-coi-stop-sigint-listener-status` (no-COI stop status).
 
+### Process tree (#929, decision 176, 2026-12-19)
+
+Cooked `^C` with a parent waiting on an inherited-stdio child
+(`tests/browser-unit/fixtures/tty-inherit-programs.ts`, rows `* sigint`,
+pinned as declared):
+
+| | output after the child's shape line | status |
+|---|---|---|
+| Node 24.16.0 under script(1) | `^C` | 130 |
+| rifty head (PR #929) | `^CP exit null SIGTERM isRaw=false` (through sh: `P exit 143 null`) | run.exited `signal: 'SIGTERM'` |
+| rifty main a2b967d39 (child not a TTY there) | `^CP exit null SIGTERM isRaw=false` | run.exited `signal: 'SIGTERM'` |
+
+rifty ends the child first; the parent's `'exit'` listener runs and prints.
+Evidence: `rifty-npm-pnpm-research/terminal-tty/inherit/seams/`
+(`green-routes-fix.log`, `main-a2b967d39-sigint-tree.log`). Delivering SIGINT
+to the foreground group as a signal (Next) closes it: flip the rows to Node's
+reading.
+
 ## Next
 
 Deliver SIGINT to the foreground process group as a signal: a listener runs
