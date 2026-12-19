@@ -58,10 +58,13 @@ const LOADS = {
     loader: 'ts',
   }),
   // Its `class Gzip extends Transform` evaluates at load. The guest's `zlib` is Node's lib/zlib.js
-  // from the core (`node-streams.ts` `loadZlib`), and this module's only importer registers it.
+  // on the core (`node-streams.ts` `loadZlib`), and this module's importers register it.
   [ZLIB]: () => ({ contents: 'export default undefined;\n', loader: 'ts' }),
   // `withStreamCore` puts the text in: printed by esbuild, 40 of Node's functions are renamed.
-  [CORE]: () => ({ contents: `${IMPORT}export default ${MARK}(setPrimordials);\n`, loader: 'js' }),
+  [CORE]: () => ({
+    contents: `${IMPORT}const core = ${MARK}(setPrimordials);\nexport default core.createNodeStreamCore;\nexport const evaluateNodeZlib = core.evaluateNodeZlib;\n`,
+    loader: 'js',
+  }),
 };
 
 export const nodeStreamCore = {
@@ -95,11 +98,15 @@ export const nodeStreamCore = {
   },
 };
 
-/** The generated module (strict, as an ES module is) as one expression: its factory, by its import. */
+/**
+ * The generated module (strict, as an ES module is) as one expression of its import: its two
+ * functions, the core's factory and Node's lib/zlib.js over a core.
+ */
 export function coreExpression(text) {
   const own = cut(text, IMPORT, CORE).join('');
-  const [head, body] = cut(own, /^export default (?=function createNodeStreamCore\()/m, CORE);
-  return `((setPrimordials) => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}return ${body}})`;
+  const [head, tail] = cut(own, /^export default (?=function createNodeStreamCore\()/m, CORE);
+  const [core, zlib] = cut(tail, /^export (?=function evaluateNodeZlib\()/m, CORE);
+  return `((setPrimordials) => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}${core}${zlib}return { createNodeStreamCore, evaluateNodeZlib };\n})`;
 }
 
 /** The bundle with the generated core's text, as generated, in place of the mark. */

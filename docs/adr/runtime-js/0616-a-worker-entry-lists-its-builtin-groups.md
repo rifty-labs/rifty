@@ -8,6 +8,13 @@ Date: 2026-12-17
 > Correction 2026-12-19 (ADR-0621): an entry that leaves a group out lists its absence group; its
 > modules import and throw by name on use. "Not found" only without either.
 
+> Correction 2026-12-19: `zlib` is a group of its own (§2), no longer in base: base holds its place
+> (`zlib: undefined`), `installRootStreams` rebinds it per process only through the group's hook. Its
+> lib/zlib.js is `evaluateNodeZlib` in the stream core's generated file, apart from the core; the core
+> binds only the constants adapters reads. Without the group a worker emits neither the engine nor
+> its WASM, nor lib/zlib.js, nor the constants table (packed proof). Stock lists carry it: same
+> modules, same order.
+
 ## Context
 
 Epic `no-coi-composable-sandbox`: what an embedder does not take must not ship. Importing almost
@@ -20,7 +27,7 @@ own by import side effect. What a worker carried could be read nowhere.
 1. `BuiltinGroup` (`@riftydev/io`) = named factories + an optional `install()`.
    `registerBuiltins(groups)` registers each group once per realm, in order. No ids, options or
    dependency solving.
-2. Groups: base, child-process, worker-threads, vm, wasi (`@riftydev/runtime-js/internal/builtins/*`),
+2. Groups: base, child-process, worker-threads, vm, wasi, zlib (`@riftydev/runtime-js/internal/builtins/*`),
    net (`@riftydev/net/internal/builtins`), sqlite (`@riftydev/net/internal/sqlite-builtins`;
    ADR-0035 holds). Under `internal`: no public promise until the epic's composable entry.
    One subpath each: leaving one out cuts the import, so no bundler has to tree-shake it. Measured

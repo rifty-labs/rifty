@@ -1,4 +1,10 @@
-import { NotImplementedError, admitPool, primordials } from '@riftydev/io';
+import {
+  type NodeZlibCore,
+  NotImplementedError,
+  admitPool,
+  createNodeZlib,
+  primordials,
+} from '@riftydev/io';
 import { ref, unref } from '../internal/event-loop-keepalive.ts';
 import { type ScheduleWork, createNodeZlibBinding } from '../zlib-engine/index.ts';
 import { inFlightIo } from './fs-io-submitted.ts';
@@ -66,12 +72,11 @@ function ceiling(name: string, codec: string) {
   };
 }
 
-export default function zlibModule(
-  load: (binding: object) => Record<string, unknown>,
-  owner?: SameRealmCallbacks,
-) {
+/** `node:zlib` of a process: Node's lib/zlib.js on its stream core (`core`) and the wasm engine. */
+export default function zlibModule(core: NodeZlibCore, owner?: SameRealmCallbacks) {
   const completion = turn(owner, queueIoCompletion);
-  const zlib = load(
+  const zlib = createNodeZlib(
+    core,
     createNodeZlibBinding(turn(owner, work), (cb) => completion(() => deliver(cb))),
   );
   for (let i = 0; i < classes.length; i++) {

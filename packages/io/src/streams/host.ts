@@ -7,7 +7,10 @@ import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
 import { coreBindings, createNodeStreamCore } from './node/index.ts';
 import { createWebStreams } from './node/web.ts';
-import { zlibConstants } from './node/zlib-constants.ts';
+import type { NodeZlibCore } from './node/zlib.ts';
+
+// Node's lib/zlib.js on a core: only the zlib group imports it (ADR-0616).
+export { type NodeZlibCore, createNodeZlib } from './node/zlib.ts';
 
 export type {
   ReadableOptions,
@@ -79,16 +82,8 @@ export function createHostStreams(
     }
     return bindings.bind(id);
   };
-  let zlibBinding: object | undefined;
-  const load = createNodeStreamCore(
-    (id) => {
-      if (id === 'zlib' && zlibBinding) return zlibBinding;
-      if (id === 'constants' && zlibBinding) return { zlib: zlibConstants() };
-      return bindings.internalBinding(id);
-    },
-    bind,
-    streamProcess(process as HostProcess | undefined),
-  );
+  const coreProcess = streamProcess(process as HostProcess | undefined);
+  const load = createNodeStreamCore(bindings.internalBinding, bind, coreProcess);
   const stream = load('stream') as Core;
   preserveName(stream.Stream, 'Stream');
   preserveName(stream.Readable, 'Readable');
@@ -109,22 +104,9 @@ export function createHostStreams(
       for (const name of primordials.ObjectKeys(classes)) preserveName(classes[name], name);
       return { ...web('stream/web'), ...classes };
     },
-    loadZlib(binding: object) {
-      zlibBinding = binding;
-      // The SDK reuses the root stream core across commands. Only the process
-      // registry may cache its zlib module, never the core's module record.
-      try {
-        const record = (
-          load as unknown as { moduleOf(id: string): { exports: Namespace; loaded: boolean } }
-        ).moduleOf('zlib');
-        const zlib = record.exports;
-        record.loaded = false;
-        record.exports = {};
-        return zlib;
-      } finally {
-        zlibBinding = undefined;
-      }
-    },
+    // What `createNodeZlib` runs Node's lib/zlib.js on, anew per call: the SDK reuses the root core
+    // across commands, and only the process registry may cache a zlib module.
+    zlibCore: { load, process: coreProcess } as NodeZlibCore,
     get classes() {
       if (!classes) {
         classes = load('internal/fs/streams') as Namespace;

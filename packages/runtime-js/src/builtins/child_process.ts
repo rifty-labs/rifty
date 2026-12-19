@@ -28,6 +28,7 @@ import { type NodeInvocation, classifyNodeInvocation } from '../node-cli-invocat
 import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
 import {
+  type ChildCommandFound,
   type ChildCommandProgram,
   MACHINE_PROGRAMS,
   commandErrno,
@@ -109,10 +110,10 @@ function spawnProcess(
   args: string[],
   opts: SpawnOptions,
 ): ChildProcess {
-  // `node` by name is found on `PATH` (spawnCommand); fork and a found child skip the search.
+  // `node` by name is found on `PATH` (spawnCommand); fork skips the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||
-    (executable === 'node' && (opts.__fork === true || opts.__found === true));
+    (executable === 'node' && opts.__fork === true);
   const stdio = resolveWorkerStdio(
     opts.stdio,
     activeProcessStdio(),
@@ -206,15 +207,11 @@ function spawnCommand(
   const env = snapshotChildEnvironment(opts.env, parent.env);
   // The child runs on the pairs its lookup saw: Node coerces each value once.
   const taken: SpawnOptions = { ...opts, env };
-  const found =
-    opts.__found === true
-      ? foundCommand(file, args, { cwd, env })
-      : lookupChildCommand(file, args, { cwd, env });
+  const found = handed.get(opts) ?? lookupChildCommand(file, args, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
       return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, args, {
         ...taken,
-        __found: true,
       });
     }
     return spawnHostProgram(launch, file, taken, stdio, ipc, machineProgram(found.name, args));
@@ -227,21 +224,13 @@ function spawnCommand(
     );
   }
   if (found.kind === 'node') {
-    return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, [...found.argv], taken);
+    return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, [...found.argv], {
+      ...taken,
+      cwd: found.cwd,
+    });
   }
   if (found.kind === 'sh') return spawnShFile(found.argv, taken, stdio, ipc);
   return spawnHostProgram(launch, file, taken, stdio, ipc, found.run);
-}
-
-/** A name a host program (sh, env) already found — a builtin `kill`, `/bin/ps`, `/bin/sh` — runs without a second search. */
-function foundCommand(
-  file: string,
-  args: string[],
-  at: Parameters<typeof lookupChildCommand>[2],
-): ReturnType<typeof lookupChildCommand> {
-  return (MACHINE_PROGRAMS as readonly string[]).includes(file)
-    ? { kind: 'machine', name: file }
-    : lookupChildCommand(`/bin/${file}`, args, at);
 }
 
 function spawnHostProgram(
@@ -268,10 +257,11 @@ function spawnHostProgram(
       ppid: parent.pid,
       federated: parent.federated,
     },
-    (ppid, file, argv, stdio, terminal) =>
-      spawnUnder(ppid, file, argv, stdio, terminal, (f, a, o) =>
-        launch.builtin.spawn(f, a, { ...o, __found: true }),
-      ),
+    (ppid, file, argv, found, stdio, terminal) =>
+      spawnUnder(ppid, file, argv, stdio, terminal, (f, a, o) => {
+        handed.set(o, found);
+        return launch.builtin.spawn(f, a, o);
+      }),
     [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
     childTerminalOf(stdio),
   );
@@ -291,6 +281,9 @@ function spawnHostProgram(
   );
   return child;
 }
+
+/** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */
+const handed = new WeakMap<SpawnOptions, ChildCommandFound>();
 
 /** `node -e/-p <source>`: an eval launch on the routes that carry one. */
 function spawnNodeEval(

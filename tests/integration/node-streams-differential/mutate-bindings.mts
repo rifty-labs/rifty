@@ -305,7 +305,7 @@ function memberForms(key: string, member: string, p: Probe, ctx: Ctx): Forms {
       undefined: val(() => undefined),
     });
   if (p.data === 'value') Object.assign(forms, { 'off-by-one': val((o) => (o as number) + 1) });
-  if (p.data === 'table')
+  if (p.data === 'table' || p.data === 'failures')
     Object.assign(forms, {
       'missing-key': val((o) => {
         const ks = ObjectKeys(o as Mod);

@@ -44,8 +44,13 @@ export type ChildCommandExit =
   | { readonly code: null; readonly signal: string };
 
 export interface ChildCommandIo extends ChildCommandStdio {
-  /** Start `file <argv>` (`node`, or one of `programs`) as a child of this process; resolves its exit. */
-  spawn(file: string, argv: readonly string[], stdio: ChildCommandStdio): Promise<ChildCommandExit>;
+  /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
+  spawn(
+    file: string,
+    argv: readonly string[],
+    found: ChildCommandFound,
+    stdio: ChildCommandStdio,
+  ): Promise<ChildCommandExit>;
   /** This machine's programs the runtime itself provides (`ps`, `kill`, node's path): a shell runs them by name. */
   readonly programs: readonly string[];
 }
@@ -54,14 +59,17 @@ export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandEx
 
 export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
-  /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
-  | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
+  | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
   /** `sh <file> <args>` (ADR-0618): a sh process runs the preflighted file; `argv[0]` is `$0`. */
   | { readonly kind: 'sh'; readonly argv: readonly string[] }
   /** One of `at.programs` (runtime-js's own), found in a program dir: runtime-js runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
   | { readonly kind: 'refusal'; readonly error: Error };
+
+/** A child its parent program already found: it starts as is. */
+export type ChildCommandFound = Exclude<ChildCommandLookup, { readonly kind: 'refusal' }>;
 
 export interface ChildCommandExecutor {
   lookup(
@@ -147,7 +155,7 @@ export function lookupChildCommand(
     readonly env: Readonly<Record<string, string>>;
     readonly argv0?: string;
   },
-): Exclude<ChildCommandLookup, { readonly kind: 'refusal' }> {
+): ChildCommandFound {
   const executor = childCommandExecutor();
   if (executor === null) {
     const name = file.replace(/^\/(?:usr\/)?bin\//u, '');
@@ -241,6 +249,7 @@ export function startHostCommand(
     ppid: number,
     file: string,
     argv: readonly string[],
+    found: ChildCommandFound,
     stdio: ChildCommandStdio,
     terminal: ChildTerminal | undefined,
   ) => Promise<ChildCommandExit>,
@@ -266,8 +275,8 @@ export function startHostCommand(
         stdout: { write: (chunk) => io.write('stdout', chunk) },
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
-        spawn: (child, argv, stdio) =>
-          spawnChild(own.pid, child, argv, stdio, host?.childTerminal(stdio)),
+        spawn: (child, argv, found, stdio) =>
+          spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio)),
         programs,
         ...host?.stdio,
       }).finally(() => host?.close());
