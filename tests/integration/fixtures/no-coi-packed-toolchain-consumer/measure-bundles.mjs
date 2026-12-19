@@ -154,7 +154,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     // What the start set imports on demand, but the runner: an op may ask for it before the runner
     // lands, so it evaluates before or after Node's globals install (ADR-0620 §Across the switch).
     // Start set and runner always evaluate before it. Out: a project command's chunk (third-party
-    // load-time probes, ADR-0620's declared limit) and npm's, asked only by a running command.
+    // load-time probes, ADR-0620's declared limit) and npm's, whose graph lies inside it.
     let eitherSide;
     if (name === 'toolchain') {
       const runnerEntries = new Set(

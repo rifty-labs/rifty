@@ -86,16 +86,16 @@ What runs while Node's globals install, and why it is safe:
   data. Its promise is always handled: no unhandled-rejection trap. Writes, flush and the result
   start after the switch.
 - Chunks asked for before it (apply's, the installer's, install's claims) evaluate before or after
-  it, by timing. Their load-time code, the start set's and the runner's aside, reads no host global
-  but `TextEncoder`/`TextDecoder`, which the install leaves. The packed consumer checks every chunk
-  the start set imports on demand, scope-resolved, entering functions a load-time call runs or is
-  handed (CommonJS wrappers, IIFEs, local helpers) (`tools/checks/load-time-reads.mjs`; limits in
-  its header). Each op asks for its own chunks in its handler.
-- Limit, older than this ADR: a project command's chunk, asked for before the runner too, carries
-  third-party load-time probes (semver's and `ignore`'s `typeof process`, is-callable's
-  `document`, get-intrinsic's `Proxy`, typed-array helpers' `globalThis`): what they capture
-  depends on timing. The check leaves it out by name, with npm's chunk (asked only by a running
-  command).
+  it, by timing. Their load-time code reads no host global but `TextEncoder`/`TextDecoder`, which
+  the install leaves. The packed consumer checks it on the bytes that ship: one program over those
+  chunks and what they import, names resolved by scope, entering every function or class a
+  load-time call runs, constructs or is handed, wherever declared (`tools/checks/load-time-reads.mjs`;
+  limits in its header). Each op asks for its own chunks in its handler.
+- Limit, from this ADR's early ask for a project command's chunk (not this check's): that chunk's
+  graph carries third-party load-time probes (semver's and `ignore`'s `typeof process`,
+  is-callable's `document`, get-intrinsic's `Proxy`, typed-array helpers' `globalThis`/`global`,
+  crc-32's and AMD's `DO_NOT_EXPORT_CRC`/`define`): what they capture depends on timing. The check
+  leaves out by name its root and npm's, whose graph lies inside it.
 - Not overlapped: the installer's own network (npm-client fetches, unpacks and writes in one
   pass, with its own timers and streams), open's and restore's work. They start after it.
 

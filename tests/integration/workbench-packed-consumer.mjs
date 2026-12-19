@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   cp,
   lstat,
@@ -1180,9 +1180,10 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   await proveSdkPackaging(consumerRoot, await report());
   await provePackedInstallLoading(consumerRoot, await report());
   await proveNoCoiEsbuildGraph(consumerRoot);
-  const eitherSide = assertNoLoadTimeHostReads(await report(), (path) =>
-    readFileSync(join(consumerRoot, path), 'utf8'),
-  );
+  const eitherSide = assertNoLoadTimeHostReads(await report(), (path) => {
+    const file = join(consumerRoot, path);
+    return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+  });
   console.log(
     `No-COI chunks evaluated on either side of the switch: ${eitherSide}, no load-time host read`,
   );

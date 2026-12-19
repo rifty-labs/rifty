@@ -89,8 +89,8 @@ const deadline = new Promise<number>((resolve) => {
 deadline.catch(() => {});
 /**
  * Installed once opening is done and it landed. Every handler that needs it waits on this one
- * promise, so what arrived first goes first. Every other toolchain operation waits for it to land
- * or fail: Node's globals never change under a running one.
+ * promise, so what arrived first goes first. Every other toolchain operation writes only once it
+ * landed or failed (`switched`): Node's globals never change under a running write.
  */
 const installed = Promise.race([fetched, deadline]).then(async (module) => {
   await afterOpening;
@@ -109,9 +109,9 @@ const program = installed.then(async (ready) => {
   return ready;
 });
 /**
- * Settles once Node's globals are installed or failed to. Install, open, apply and restore start
- * their work after it; only their chunks' fetch and evaluation and apply's download run across it
- * (ADR-0620 §Across the switch).
+ * Settles once Node's globals are installed or failed to. Install, open and restore start their
+ * work after it, apply its writes; only their chunks' fetch and evaluation and apply's download and
+ * checks run across it (ADR-0620 §Across the switch).
  */
 const switched = installed.then(
   () => {},

@@ -3,15 +3,17 @@
  * runner lands evaluates before or after Node's globals install, by timing: what its load-time
  * code captures would differ. So that code reads no host global. Allowed: ECMAScript's own globals
  * (a fresh `vm` context's) but `Proxy`, which the install replaces, and the host names the install
- * leaves (`LEFT_BY_INSTALL`); `globalThis` counts as a host read. Names resolve by scope (the
- * TypeScript binder).
- * Load-time = top level, class heritage, computed names, static fields and blocks, and every
- * function a load-time call runs or is handed: an IIFE, a local function called by name, a
- * bundler's module wrapper (`__commonJS(fn)`, `__esm({ m() {} })`), `.call`/`.apply`. Other bodies
- * run when called. Limits: a function reached through a member or a reassigned variable (`o.f()`)
- * is not entered; names only — a load-time read of a member the install patches on an intrinsic
- * (`Promise.prototype.then`) passes.
+ * leaves (`LEFT_BY_INSTALL`); `globalThis` counts as a host read. One TypeScript program over the
+ * chunks and what they import resolves names by scope and across chunks.
+ * Load-time = top level, class heritage, computed names, static members, and every function or
+ * class a load-time call runs, constructs or is handed (an IIFE, `new C`, a callback by name, a
+ * bundler's module wrapper, a helper imported from another chunk or the start set), entered where
+ * it is declared. Other bodies run when called. Limits: a function reached through a member
+ * (`o.f()`), an alias (`var d = c; d()`, `(0, c)()`), a tagged template, a getter, iterator or
+ * thenable is not entered; names only — a load-time read of a member the install patches on an
+ * intrinsic (`Promise.prototype.then`) passes.
  */
+import { posix } from 'node:path';
 import vm from 'node:vm';
 import ts from 'typescript';
 
@@ -46,35 +48,74 @@ const unwrap = (node) => (ts.isParenthesizedExpression(node) ? unwrap(node.expre
 const isStatic = (member) =>
   member.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword);
 
-/** Host globals `code` (one emitted ES module) reads at load, each once. */
-export function loadTimeHostReads(code) {
-  const name = '/chunk.js';
-  const file = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
-  const options = { allowJs: true, noLib: true, noResolve: true, types: [], noEmit: true };
+/**
+ * Host globals each of `paths` (emitted ES modules, absolute paths) reads at load, by the file the
+ * read is in. `read` gives a path's code, or undefined; the `.js` files they import are read too.
+ */
+export function loadTimeHostReadsOf(paths, read) {
+  const options = {
+    allowJs: true,
+    noLib: true,
+    types: [],
+    noEmit: true,
+    module: ts.ModuleKind.ESNext,
+    moduleResolution: ts.ModuleResolutionKind.Bundler,
+  };
+  const files = new Map();
+  const source = (path) => {
+    const key = posix.normalize(path);
+    if (!files.has(key)) {
+      const code = key.endsWith('.js') ? read(key) : undefined;
+      const file =
+        code === undefined
+          ? undefined
+          : ts.createSourceFile(key, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+      files.set(key, file);
+    }
+    return files.get(key);
+  };
   const host = ts.createCompilerHost(options);
-  host.getSourceFile = (path) => (path === name ? file : undefined);
-  host.fileExists = (path) => path === name;
-  const checker = ts.createProgram([name], options, host).getTypeChecker();
-  const reads = new Set();
+  host.getSourceFile = source;
+  host.fileExists = (path) => source(path) !== undefined;
+  host.readFile = (path) => source(path)?.text;
+  host.getCurrentDirectory = () => '/';
+  host.directoryExists = () => true;
+  host.realpath = (path) => path;
+  const checker = ts.createProgram(paths, options, host).getTypeChecker();
+  const reads = new Map();
   const entered = new Set();
 
-  /** The local function `callee` names, if it names one. */
-  const localFunction = (callee) => {
-    if (!ts.isIdentifier(callee)) return undefined;
-    const declaration = checker.getSymbolAtLocation(callee)?.valueDeclaration;
-    if (declaration && ts.isFunctionDeclaration(declaration)) return declaration;
-    const init = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
-    return init && ts.isFunctionLike(unwrap(init)) ? unwrap(init) : undefined;
+  /** The function or class `name` declares, wherever (an import followed). */
+  const declared = (name) => {
+    let symbol = checker.getSymbolAtLocation(name);
+    if (symbol && symbol.flags & ts.SymbolFlags.Alias) symbol = checker.getAliasedSymbol(symbol);
+    const declaration = symbol?.valueDeclaration;
+    if (!declaration) return undefined;
+    if (ts.isFunctionDeclaration(declaration) || ts.isClassDeclaration(declaration))
+      return declaration;
+    const init =
+      ts.isVariableDeclaration(declaration) &&
+      declaration.initializer &&
+      unwrap(declaration.initializer);
+    return init && (ts.isFunctionLike(init) || ts.isClassLike(init)) ? init : undefined;
   };
-  /** A function a load-time call runs or is handed, or an object of them. */
+  /** A function or class a load-time call runs, constructs or is handed, or an object of them. */
   const enter = (handed) => {
     const node = unwrap(handed);
-    if (ts.isFunctionLike(node)) {
+    if (ts.isFunctionLike(node) || ts.isClassLike(node)) {
       if (entered.has(node)) return;
       entered.add(node);
+      if (ts.isClassLike(node)) {
+        for (const member of node.members) {
+          if (ts.isConstructorDeclaration(member)) enter(member);
+          else if (ts.isPropertyDeclaration(member) && member.initializer && !isStatic(member))
+            load(member.initializer);
+        }
+        load(node);
+        return;
+      }
       if (node.name && ts.isComputedPropertyName(node.name)) load(node.name);
-      for (const parameter of node.parameters)
-        if (parameter.initializer) load(parameter.initializer);
+      for (const parameter of node.parameters) load(parameter);
       if (node.body) load(node.body);
     } else if (ts.isObjectLiteralExpression(node)) {
       for (const property of node.properties) {
@@ -83,7 +124,11 @@ export function loadTimeHostReads(code) {
         else if (ts.isPropertyAssignment(property)) enter(property.initializer);
         else load(property);
       }
-    } else load(node);
+    } else {
+      const target = ts.isIdentifier(node) ? declared(node) : undefined;
+      if (target) enter(target);
+      load(node);
+    }
   };
   function load(node) {
     if (ts.isFunctionLike(node)) {
@@ -94,7 +139,7 @@ export function loadTimeHostReads(code) {
       let callee = unwrap(node.expression);
       if (ts.isPropertyAccessExpression(callee) && ['call', 'apply'].includes(callee.name.text))
         callee = unwrap(callee.expression);
-      enter(localFunction(callee) ?? callee);
+      enter(callee);
       for (const argument of node.arguments ?? []) enter(argument);
       return;
     }
@@ -113,25 +158,38 @@ export function loadTimeHostReads(code) {
         ? checker.getShorthandAssignmentValueSymbol(node.parent)
         : checker.getSymbolAtLocation(node);
       // Unresolved, or the binder's own `globalThis` (no declaration): the host's.
-      if (!symbol?.declarations?.length) reads.add(node.text);
+      if (!symbol?.declarations?.length) {
+        const file = node.getSourceFile().fileName;
+        if (!reads.has(file)) reads.set(file, new Set());
+        reads.get(file).add(node.text);
+      }
     }
     ts.forEachChild(node, load);
   }
-  load(file);
-  return [...reads];
+  for (const path of paths) {
+    const file = source(path);
+    if (file === undefined) throw new Error(`load-time reads: no code for ${path}`);
+    load(file);
+  }
+  return new Map([...reads].map(([file, names]) => [file, [...names]]));
+}
+
+/** Host globals `code`, one emitted ES module importing nothing it reads, reads at load. */
+export function loadTimeHostReads(code) {
+  const path = '/chunk.js';
+  return loadTimeHostReadsOf([path], (p) => (p === path ? code : undefined)).get(path) ?? [];
 }
 
 /**
  * `report` from the packed consumer's `measure-bundles.mjs`: its toolchain row's `eitherSide`
- * (served paths); `read` gives a path's code.
+ * (served paths); `read` gives a served path's code, or undefined.
  */
 export function assertNoLoadTimeHostReads(report, read) {
   const chunks = report.rows.find((row) => row.name === 'toolchain')?.eitherSide ?? [];
   if (chunks.length === 0) throw new Error('toolchain: no chunk asked for before the runner lands');
-  const failures = chunks.flatMap((path) => {
-    const reads = loadTimeHostReads(read(path));
-    return reads.length === 0 ? [] : [`${path} reads ${reads.join(', ')} at load`];
-  });
+  const failures = [...loadTimeHostReadsOf(chunks, read)].map(
+    ([path, names]) => `${path} reads ${names.join(', ')} at load`,
+  );
   if (failures.length > 0)
     throw new Error(
       `Chunks evaluated on either side of the switch read host globals at load (ADR-0620):\n${failures.join('\n')}`,
