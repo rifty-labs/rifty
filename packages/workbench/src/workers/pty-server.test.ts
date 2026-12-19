@@ -1355,6 +1355,37 @@ describe('pty-server', () => {
   });
 
   // Frames as postMessage tasks: the Stop's failed exit leaves the owner before it sees the close.
+  // Only a pending Stop takes a run failure off close(): a protocol fault stays the close's.
+  it.each(['no Stop', 'a Stop whose signal send failed'] as const)(
+    'a run failure during a close with %s rejects ProjectTerminal.close()',
+    async (stop) => {
+      const client = createPtyClient({
+        send: (frame) => {
+          if (frame.type === 'pty:signal') throw new Error('signal send failed');
+          queueMicrotask(() => void server.handleFrame(frame));
+        },
+      });
+      const server = createPtyServer({
+        makeShell: () => new Shell({ cwd: '/', env: {} }),
+        // A malformed exit (protocol fault) fails the run page-side.
+        send: (frame) =>
+          queueMicrotask(() =>
+            client.onFrame(frame.type === 'pty:exit' ? { ...frame, code: -5 } : frame),
+          ),
+      });
+      const terminal = createProjectTerminal({
+        id: 's1',
+        port: { ...client, closed: new Promise(() => {}), isAlive: () => true },
+      });
+      const run = terminal.run('cat');
+      void run.exited.catch(() => {});
+      await run.ready;
+      if (stop !== 'no Stop') await expect(run.stop()).rejects.toThrow('signal send failed');
+      await expect(terminal.close()).rejects.toThrow(/non-negative safe integer/);
+      await server.close();
+    },
+  );
+
   it('a close behind a Stop that already failed preparation resolves; the Stop keeps that failure', async () => {
     const preparing = deferred();
     const client = createPtyClient({

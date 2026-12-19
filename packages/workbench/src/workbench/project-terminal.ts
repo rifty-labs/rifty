@@ -140,7 +140,7 @@ export function createProjectTerminal(_options: {
   let idleResizeTail: Promise<void> = Promise.resolve();
   const idleResizeWaiters = new Set<Deferred<void>>();
   let active: RunState | null = null;
-  // A failed exit under a pending Stop is that Stop's result (`stop()`/`exited`), not a close's.
+  // Any run failure while a Stop is still pending is that Stop's result (`stop()`/`exited`), not a close's.
   const stopFailures = new WeakSet<Error>();
   let terminalClosed = false;
   let terminalClosing = false;
@@ -564,7 +564,7 @@ export function createProjectTerminal(_options: {
           },
           (error: unknown) => {
             const failure = errorFrom(error);
-            if (state.stopOutcome !== null) stopFailures.add(failure);
+            if (state.stopOutcome?.settled() === false) stopFailures.add(failure);
             failRun(state, failure);
           },
         );
