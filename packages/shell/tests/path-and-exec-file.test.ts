@@ -615,3 +615,32 @@ describe.runIf(process.platform === 'linux')('the typed line looks up physically
     }
   });
 });
+
+// `which` prints a `PATH` hit as found, `./name` for an empty entry: which (debianutils), live.
+describe.runIf(process.platform === 'linux')('which prints the PATH hit as which does', () => {
+  it.each([
+    ['a', 'bin:/usr/bin:/bin'],
+    ['a', 'bin/:/usr/bin:/bin'],
+    ['e', ':/usr/bin:/bin'],
+    ['e', '.:/usr/bin:/bin'],
+  ])('which %s with PATH %s', async (name, path) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'rifty-which-'));
+    const fs = linkView(new MemoryFsSync());
+    try {
+      for (const file of ['node_modules/.bin/a', 'e']) {
+        mkdirSync(dirname(join(cwd, file)), { recursive: true });
+        fs.mkdirSync(dirname(join(cwd, file)), { recursive: true });
+        writeFileSync(join(cwd, file), '#!/bin/sh\n', { mode: 0o755 });
+        fs.writeFileSync(join(cwd, file), new TextEncoder().encode('#!/bin/sh\n'), 0o755);
+      }
+      symlinkSync('node_modules/.bin', join(cwd, 'bin'));
+      fs.symlinkSync('node_modules/.bin', join(cwd, 'bin'));
+      const r = spawnSync('/usr/bin/which', [name], { cwd, env: { PATH: path }, encoding: 'utf8' });
+      const shell = new Shell({ cwd, env: { PATH: path }, fileSystem: fs });
+      const { exitCode, stdout } = await shell.run(`which ${name}`);
+      expect([exitCode, stdout]).toEqual([r.status, r.stdout]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
