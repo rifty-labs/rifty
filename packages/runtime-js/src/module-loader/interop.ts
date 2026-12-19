@@ -82,10 +82,16 @@ function addStaticNames(
     if (name === 'default' || (kind === 'cjs' && name === 'module.exports')) continue;
     if (state.namedValues.has(name)) continue;
     state.namedValues.set(name, undefined);
-    defineGetter(namespace, name, () => {
-      const value = state.namedValues.get(name);
-      return value === READ_LIVE ? (state.outer as Record<string, unknown>)[name] : value;
-    });
+    defineGetter(
+      namespace,
+      name,
+      kind === 'builtin'
+        ? () => {
+            const value = state.namedValues.get(name);
+            return value === READ_LIVE ? (state.outer as Record<string, unknown>)[name] : value;
+          }
+        : () => state.namedValues.get(name),
+    );
   }
 }
 
