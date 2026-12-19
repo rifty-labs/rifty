@@ -21,6 +21,12 @@ const FILES: Record<string, string> = {
   'build.cjs': `${WAIT}console.log("BUILD_READY");process.stdout.on("resize",()=>{console.log("BUILT");process.exit(0)});`,
   'flow.cjs': `${WAIT}const s=process.stdin;s.once("data",c=>{console.log("FLOW:"+JSON.stringify(c.toString()));s.pause();console.log("FLOW_PAUSED")});process.stdout.on("resize",()=>{console.log("FLOW_DONE");process.exit(0)});console.log("FLOW_READY");`,
   'rawflow.cjs': `${WAIT}const s=process.stdin;s.setRawMode(true);s.once("data",c=>{console.log("RAW1:"+c.toString("hex"));s.pause();console.log("RAW1_PAUSED")});process.stdout.on("resize",()=>{s.setRawMode(false);console.log("RAW1_DONE");process.exit(0)});console.log("RAW1_READY");`,
+  // Pauses a turn after its first chunk: the stream has asked again, so pause() withdraws that ask.
+  'later.cjs': `${WAIT}const s=process.stdin;s.once("data",c=>{console.log("LATER:"+JSON.stringify(c.toString()));setTimeout(()=>{s.pause();console.log("LATER_PAUSED")},100)});process.stdout.on("resize",()=>{console.log("LATER_DONE");process.exit(0)});console.log("LATER_READY");`,
+  'asinherit.cjs':
+    'const c=require("child_process").spawn(process.execPath,["noread.cjs"],{stdio:"inherit"});' +
+    'process.stdout.on("resize",()=>{c.kill();console.log("PARENT_DONE");process.exit(0)});',
+  'noread.cjs': `${WAIT}console.log("CHILD_READY");`,
   'short.cjs':
     'const b=Buffer.alloc(1);console.log("SHORT_READY");const n=require("fs").readSync(0,b);' +
     'console.log("SHORT:"+n+":"+b.toString("hex"));',
@@ -169,4 +175,46 @@ test('a line typed while a spawnSync child does not read reaches the next comman
   await waitFor(page, /\n\s*yes\s*\n\s*BUILT\s*\n/u);
   // Node: `ask got "yes\n"`.
   await waitFor(page, line('ASK:"yes\\n"'), 30_000);
+});
+
+test('a line typed after a reader paused with its next read asked reaches the next command', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await runTerminalLine(page, 'node later.cjs; node ask.cjs');
+  await waitFor(page, line('LATER_READY'));
+  await focusTerminal(page);
+  await page.keyboard.insertText('one');
+  await page.keyboard.press('Enter');
+  await waitFor(page, line('LATER_PAUSED'));
+  await page.keyboard.insertText('two');
+  await page.keyboard.press('Enter');
+  await waitFor(page, /LATER_PAUSED\s*\n\s*two\s*\n/u);
+  await resize(page);
+  await waitFor(page, /\n\s*two\s*\n\s*LATER_DONE\s*\n/u);
+  // Node (later-pause): `flow got "one\n"`, then `ask got "two\n"`.
+  expect(await terminalBuffer(page)).toMatch(line('LATER:"one\\n"'));
+  await waitFor(page, line('ASK:"two\\n"'), 30_000);
+});
+
+// Declared until "children share the parent's stdin" (PR 3): an async `stdio: 'inherit'` child gets a
+// copy, so a line it never reads is lost. Node (async-inherit-kill): `ask got "yes\n"`. Pinned at
+// rifty's reading: the next command reads the line typed after.
+test('a line typed while an async inherit child does not read is lost to the next command (declared)', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await runTerminalLine(page, 'node asinherit.cjs; node ask.cjs');
+  await waitFor(page, line('CHILD_READY'));
+  await focusTerminal(page);
+  await page.keyboard.insertText('yes');
+  await page.keyboard.press('Enter');
+  await waitFor(page, /CHILD_READY\s*\n\s*yes\s*\n/u);
+  await resize(page);
+  await waitFor(page, line('PARENT_DONE'));
+  await page.keyboard.insertText('z');
+  await page.keyboard.press('Enter');
+  await waitFor(page, line('ASK:"z\\n"'), 30_000);
 });

@@ -76,16 +76,21 @@ no `setRawMode`.
   reads the discipline (`attachStdin`, `StdinReader.read(signal, length)`) only
   while a reader asks: a blocking `readSync(0)`, or a poll that found nothing
   (a flowing stream, `fs.read(0)`, an inheriting child) until it stops
-  (`unwant`: readStop/pause). One read in flight, ≤ the reader's length (n_tty
-  leaves the rest of a line); bytes released before a withdrawal reach that
-  child (Node: its stream buffer). A blocked spawnSync parent asks for nothing;
+  (`unwant`: readStop/pause). A blocking read replaces the poll (the blocked
+  guest's stream asks again when woken). One read in flight, of the reader's
+  length (another length withdraws it and asks again; n_tty leaves the rest of a
+  line); bytes released before a withdrawal reach that child (Node: its stream
+  buffer). A source answering more than asked (`< file`) is held as a write, the
+  pipe copying ≤ 65 536 (ADR-0542). A blocked spawnSync parent asks for nothing;
   its child reads the shared input. Exit, abort or detach withdraws the read
   in flight, then the mode seen at spawn is restored; run end resets to cooked.
   Not Node's, declared: `setRawMode` travels on the control port, a read on the
   sync RPC, unordered at the owner, so a read right after `setRawMode` may be
   served cooked (`x^D` then raw `readSync(0)`: Node `7800`, rifty `78` or
   `7800`); a cooked `^D` still ends the input for good; async `inherit` and
-  sh's children copy the parent's input.
+  sh's children copy the parent's input; a flowing stream's demand stands while
+  its JavaScript runs, so a line then typed moves to it even if it pauses or
+  exits before yielding (Node: the tty keeps it).
 - Closing a busy terminal tab hangs up its run (#928, compat process.md): the
   way out of a raw program that ignores `^C`.
 - Named gaps (compat): guest SIGINT handlers, job control (`^Z`), `^\`, flow

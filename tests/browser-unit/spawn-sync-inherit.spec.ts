@@ -519,7 +519,7 @@ for (const pending of [false, true]) {
         const run = terminal.run(pending ? 'node main.cjs stop' : 'node main.cjs stop descendant');
         try {
           await parked;
-          // Nobody reads: the write stays pending, as a PTY master's past the tty buffer.
+          // Nobody reads: the write stays pending, as into a full pipe (this run's stdin is not a tty).
           const input = pending
             ? terminal.write(new Uint8Array(131072)).then(
                 () => 'written',

@@ -782,6 +782,69 @@ describe('foreground child stdin read demand', () => {
     expect(text(await ask.guest.readSync(100))).toBe('bc\r'); // Node: ask got "bc\r"
   });
 
+  it('a shorter read beside a longer one in flight takes only its length (fs.read(0, 1) while flowing)', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    expect(h.guest.poll()).toBe(null); // the flowing stream
+    await flush();
+    // fs.read(0) into 1 byte; the stream pauses, but the pending fs.read keeps asking.
+    expect(h.guest.poll(1)).toBe(null);
+    tty.write(encoder.encode('abc\r'), () => {});
+    await flush();
+    expect(hex(h.guest.poll(1))).toBe('61');
+    expect(tty.unread).toBe(3);
+    h.emitExit(0);
+    await run;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('bc\n'); // Node (short-read): ask got "bc\n"
+  });
+
+  it('a blocking read replaces a standing poll: after it, input waits for the next ask', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    expect(h.guest.poll()).toBe(null); // the flowing stream
+    await flush();
+    const read = h.guest.readSync(1); // fs.readSync(0) into 1 byte: the guest thread blocks
+    tty.write(encoder.encode('abc\r'), () => {});
+    expect(hex(await read)).toBe('61');
+    await flush();
+    expect(tty.unread).toBe(3); // the stream pauses before it reads again
+    h.emitExit(0);
+    await run;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('bc\n');
+  });
+
+  // Declared until "^D record" (PR 2): a cooked ^D ends the child's input for good. Node (twice-ctrlD,
+  // ctrlD-typed-ahead): `first 0`, then `second 2 7a0a`. Pinned at rifty's reading; PR 2 flips it.
+  it.each([
+    ['typed while the child reads', false],
+    ['typed ahead while the previous child does not read', true],
+  ])('a cooked ^D %s: rifty ends the input for good (declared)', async (_when, ahead) => {
+    const tty = terminal();
+    if (ahead) {
+      const build = foregroundHarness();
+      const buildRun = runForegroundChild(build.handle, ctxFor(tty));
+      tty.write(encoder.encode('\x04'), () => {});
+      await flush();
+      build.emitExit(0);
+      await buildRun;
+    }
+    const twice = foregroundHarness();
+    void runForegroundChild(twice.handle, ctxFor(tty));
+    const first = twice.guest.readSync(100);
+    if (!ahead) tty.write(encoder.encode('\x04'), () => {});
+    expect(await first).toEqual(new Uint8Array()); // Node: first 0
+    const second = twice.guest.readSync(100);
+    tty.write(encoder.encode('z\r'), () => {});
+    expect(await second).toEqual(new Uint8Array()); // Node: second 2 7a0a
+    expect(tty.unread).toBe(2); // `z\n` stays in the terminal
+  });
+
   it('a blocked spawnSync parent asks for nothing; its child reads, then the parent asks again', async () => {
     const tty = terminal();
     const h = foregroundHarness();
@@ -820,6 +883,10 @@ describe('foreground child stdin read demand', () => {
       // `asked`: the longest read the child has outstanding; `taken`/`got`: bytes the terminal
       // released / the child received, since this child started.
       let model = { wanting: false, syncPending: false, asked: 0, taken: 0, got: 0 };
+      // The terminal's slots as n_tty counts them (no ^D here): typed, less what reads took.
+      // `line`: the cooked line still editable; a mode switch releases it.
+      let slots = 0;
+      let line = 0;
       const source: StdinReader = {
         read(signal, length = 65_536) {
           if (!signal) throw new Error('a source read with no withdrawal signal');
@@ -840,7 +907,10 @@ describe('foreground child stdin read demand', () => {
             // Released before a withdrawal reached it: the child's (a Node stream's buffer).
             if (bytes && !own.wanting && !own.syncPending && !signal.aborted)
               faults.push(`seed ${seed}: bytes moved with no demand`);
-            if (bytes) own.taken += bytes.length;
+            if (bytes) {
+              own.taken += bytes.length;
+              slots -= bytes.length;
+            }
             return bytes;
           });
         },
@@ -858,7 +928,15 @@ describe('foreground child stdin read demand', () => {
         const op = next(8);
         if (op <= 1) {
           const keys = tty.raw ? ['a', 'bc', 'z'] : ['a', 'bc', '\r', 'x\r', '\x7f'];
-          tty.write(encoder.encode(keys[next(keys.length)] as string), () => {});
+          const key = keys[next(keys.length)] as string;
+          for (const char of key) {
+            if (tty.raw) slots++;
+            else if (char === '\x7f') {
+              if (line > 0) [line, slots] = [line - 1, slots - 1];
+            } else if (char === '\r') [line, slots] = [0, slots + 1];
+            else [line, slots] = [line + 1, slots + 1];
+          }
+          tty.write(encoder.encode(key), () => {});
         } else if (op === 2) {
           const length = 1 + next(4);
           model.wanting = true; // an empty poll asks before it returns
@@ -874,7 +952,8 @@ describe('foreground child stdin read demand', () => {
         } else if (op === 4 && !model.syncPending) {
           const length = 1 + next(4);
           model.syncPending = true;
-          model.asked = Math.max(model.asked, length);
+          model.wanting = false; // the blocked guest's stream asks again only when woken
+          model.asked = length;
           const own = model;
           void child.guest.readSync(length).then(
             (bytes) => {
@@ -886,8 +965,10 @@ describe('foreground child stdin read demand', () => {
               own.syncPending = false;
             },
           );
-        } else if (op === 5) child.emitTtyMode(!tty.raw);
-        else if (op === 6) {
+        } else if (op === 5) {
+          child.emitTtyMode(!tty.raw);
+          line = 0;
+        } else if (op === 6) {
           await flush(); // a settled readSync's bytes reach the child first
           drain();
           child.emitExit(0);
@@ -902,9 +983,17 @@ describe('foreground child stdin read demand', () => {
         // What left the terminal sits in the child's pipe at most one read's worth.
         const held = model.taken - model.got;
         if (held < 0 || held > 4) faults.push(`seed ${seed}: ${held} bytes held in the pipe`);
+        if (tty.unread !== slots) faults.push(`seed ${seed}: ${tty.unread} unread, ${slots} typed`);
       }
       await flush();
       drain();
+      // What the terminal still counts, it still gives: raw, one read takes it all.
+      child.emitExit(0);
+      if (!tty.raw) tty.setRaw(true);
+      const rest = tty.unread;
+      const left = rest > 0 ? ((await tty.read(undefined, 65_536))?.length ?? 0) : 0;
+      if (left !== rest || rest !== slots)
+        faults.push(`seed ${seed}: ${rest} unread, ${slots} typed, ${left} read`);
       expect(faults).toEqual([]);
     }
   });

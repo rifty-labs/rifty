@@ -59,4 +59,62 @@ describe('physical worker input ownership', () => {
     expect(error).toMatchObject({ code: 'EPIPE' });
     expect(() => writing.read(1, false)).toThrow(/EBADF/);
   });
+  it('a source that returns more than a read asked fills the pipe only to its bound (ADR-0542)', async () => {
+    // A `< file` / pipe source answers a 1-byte read with all it has; the pipe copies at most its bound.
+    const sizes: number[] = [];
+    class Counted extends Uint8Array {
+      constructor(arg: number | ArrayBuffer, offset?: number, length?: number) {
+        super(arg as ArrayBuffer, offset, length);
+        if (typeof arg === 'number') sizes.push(arg);
+      }
+    }
+    class Whole extends Uint8Array {
+      static get [Symbol.species]() {
+        return Counted;
+      }
+    }
+    const whole = Whole.from({ length: 2 * WORKER_INPUT_CAPACITY + 5 }, (_, i) => i % 251);
+    let reads = 0;
+    const input = new WorkerInput(() => {});
+    input.attach(
+      {
+        read: async () => (reads++ === 0 ? whole : null),
+      },
+      (error) => {
+        throw error;
+      },
+    );
+    const got: number[] = [...((await input.read(1, true)) as Uint8Array)];
+    for (;;) {
+      const chunk = (await input.read(WORKER_INPUT_CAPACITY, true)) as Uint8Array;
+      if (!chunk.length) break;
+      got.push(...chunk);
+    }
+    expect(Uint8Array.from(got)).toEqual(Uint8Array.from(whole));
+    expect(Math.max(...sizes)).toBeLessThanOrEqual(WORKER_INPUT_CAPACITY);
+  });
+  it('a source that rejects a withdrawn read does not fail the input; the next demand reads again', async () => {
+    let reads = 0;
+    const failures: unknown[] = [];
+    const input = new WorkerInput(() => {});
+    input.attach(
+      {
+        read(signal) {
+          reads++;
+          return new Promise((_, reject) =>
+            signal.addEventListener('abort', () => reject(new DOMException('gone', 'AbortError')), {
+              once: true,
+            }),
+          );
+        },
+      },
+      (error) => failures.push(error),
+    );
+    expect(input.read(4, false)).toBe(null);
+    input.unwant();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(failures).toEqual([]);
+    expect(input.read(4, false)).toBe(null);
+    expect(reads).toBe(2);
+  });
 });

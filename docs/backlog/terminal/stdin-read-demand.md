@@ -14,12 +14,14 @@ Found in the #915 review (R2) and from the shell side in #911. The foreground
 child's kernel `WorkerInput` now reads the terminal discipline only on the
 child's read demand (`attachStdin`, `unwant`; ADR-0619 2026-12): typeahead,
 raw keys while paused, short reads and a spawnSync child that does not read
-match Node (e2e `terminal-stdin-read-demand`). Left (Node 24.16.0 under a PTY,
+match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
+`run-foreground-child.test.ts`). Left (Node 24.16.0 under a PTY,
 `rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt`):
 
 - two `fs.readSync(0)` around a cooked `^D`: Node `0` then `7a0a`; rifty EOF
   forever (the discipline's empty `^D` line reads `null`, which ends the input);
-  also `^D` typed ahead for the next command (`ctrlD-typed-ahead`);
+  also `^D` typed ahead for the next command (`ctrlD-typed-ahead`); both pinned
+  at rifty's reading (`run-foreground-child.test.ts`);
 - `x^D`, then `setRawMode(true)` and `readSync(0)`: Node `7800`; rifty `78` or
   `7800` — `control:tty-mode` (control port) and the read demand (sync RPC) are
   unordered at the owner. Pinned both orders (`run-foreground-child.test.ts`).
@@ -27,7 +29,13 @@ match Node (e2e `terminal-stdin-read-demand`). Left (Node 24.16.0 under a PTY,
 - async `stdio: 'inherit'` children and sh's `node` children copy the parent's
   input (`INHERIT_STDIN` push, `spawnUnder` loop): bytes a child leaves are lost
   (`async-child-noread`, `sh-c-children`; parity `child_process/sh-shared-stdin-matrix`
-  8 declared cells, `backlog/runtime-js/sh-children-share-stdin`).
+  8 declared cells, `backlog/runtime-js/sh-children-share-stdin`); async pinned
+  e2e `terminal-stdin-read-demand` (`async-inherit-kill`);
+- a flowing stream's demand stands while its JavaScript runs: a line arriving
+  then moves into its pipe, and a `pause()` or `process.exit()` before it yields
+  keeps or loses it there
+  (Node `busy-then-pause`: the tty keeps it, the next command reads it). Needs
+  demand tied to the guest's event-loop turn, not its stream state.
 
 ## Next
 

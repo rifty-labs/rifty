@@ -111,6 +111,7 @@ export {
 export { bindNodeAborted } from '../builtins/util-aborted.ts';
 export { endExecSyncInput } from '../ipc/recursive-runner.ts';
 export { ownForwardedStdin } from '../builtins/process-stdin-inherit.ts';
+export { installInputStream, makeStdinReader } from '../builtins/process-stdin-reader.ts';
 // For realms that list their builtins (`../builtins/groups`): the public entries register them all.
 export { runNodeEntry, type RunNodeEntryOptions } from '../builtins/node-entry.ts';
 export { createModuleLoader } from '../module-loader/loader.ts';

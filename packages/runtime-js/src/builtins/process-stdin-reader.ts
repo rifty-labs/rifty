@@ -207,7 +207,6 @@ export function makeStdinReader(
       deferPool(() => request.callback(null, bytes));
     }
     syncKeepalive();
-    syncDemand();
     while ((handle.reading || inheritors.size > 0) && pending.length > 0) {
       if (handle.reading && handle.sink && !turn) {
         schedule();

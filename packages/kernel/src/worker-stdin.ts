@@ -45,8 +45,9 @@ export class WorkerInput {
   #want = 0;
   #source: WorkerInputSource | null = null;
   #fail: (error: unknown) => void = () => {};
-  /** The one source read in flight. */
+  /** The one source read in flight, and the length it asked. */
   #pull: AbortController | null = null;
+  #pullLength = 0;
 
   readonly #borrowers: { notify(): void }[] = [];
 
@@ -131,6 +132,8 @@ export class WorkerInput {
       return null;
     }
     if (this.#read !== null) throw new Error('worker stdin: concurrent reader');
+    // The guest thread blocks: its stream reads nothing until woken, when it asks again.
+    this.#want = 0;
     const read = new Promise<Uint8Array>((resolve, reject) => {
       this.#read = { length, resolve, reject };
     });
@@ -157,13 +160,15 @@ export class WorkerInput {
   #demand(): void {
     const length = this.#read?.length ?? this.#want;
     if (this.#pull) {
-      if (length === 0 || this.#closed) this.#pull.abort();
+      // Another length: withdrawn, asked again at its settle.
+      if (length !== this.#pullLength || this.#closed) this.#pull.abort();
       return;
     }
     const source = this.#source;
     if (!source || length === 0 || this.#size > 0 || this.#ended) return;
     const pull = new AbortController();
     this.#pull = pull;
+    this.#pullLength = length;
     let reading: Promise<Uint8Array | null>;
     try {
       reading = source.read(pull.signal, length);
@@ -175,17 +180,21 @@ export class WorkerInput {
         this.#pull = null;
         if (this.#closed) return;
         // Released before the withdrawal reached the source: read, as a Node stream's buffer.
+        // More than asked (a `< file` source): queued as a write, copied up to the bound.
         if (bytes?.length) {
-          this.#chunks.push(copyOf(bytes, 0, bytes.length));
-          this.#size += bytes.length;
+          this.#write = { bytes, offset: 0, done: () => {} };
+          this.#fill();
           this.#wake();
         } else if (bytes === null && !pull.signal.aborted) this.end();
         this.#demand();
       },
       (error: unknown) => {
         this.#pull = null;
+        if (this.#closed) return;
+        // A withdrawn read's answer is not the reader's (a detach aborted it: the source may be another).
+        if (pull.signal.aborted) return this.#demand();
         this.#source = null;
-        if (!this.#closed) this.#fail(error);
+        this.#fail(error);
       },
     );
   }
