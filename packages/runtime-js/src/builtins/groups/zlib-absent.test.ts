@@ -63,6 +63,34 @@ describe('node:zlib without the zlib group', () => {
     expect(zlib.notAZlibName).toBe(node.notAZlibName);
   });
 
+  // Node's read-only names (`create*`, `constants`, `codes`, the deprecated constants): no heir
+  // takes a value, and the non-configurable ones stay, so no later read yields `undefined`.
+  it("guards Node's read-only and non-configurable names as Node does", () => {
+    const fresh = () => (zlibAbsent.builtins.zlib as () => Record<string, unknown>)();
+    for (const name of Object.getOwnPropertyNames(node)) {
+      const { writable, configurable } = Object.getOwnPropertyDescriptor(node, name)!;
+      const zlib = fresh();
+      expect(Object.getOwnPropertyDescriptor(zlib, name)?.configurable, name).toBe(configurable);
+      expect(Reflect.deleteProperty(zlib, name), name).toBe(configurable);
+      if (!configurable)
+        expect(
+          thrown(() => zlib[name]),
+          name,
+        ).toBeInstanceOf(NotImplementedError);
+      const heir = Object.create(fresh()) as Record<string, unknown>;
+      if (writable) {
+        heir[name] = 1;
+        expect(heir[name], name).toBe(1);
+      } else {
+        expect(
+          thrown(() => Reflect.set(heir, name, 1)),
+          name,
+        ).toBeInstanceOf(NotImplementedError);
+        expect(Object.hasOwn(heir, name), name).toBe(false);
+      }
+    }
+  });
+
   it('keeps its place in the builtin list', () => {
     expect(listBuiltins().slice(-4)).toEqual(['cluster', 'zlib', 'stream', 'stream/promises']);
   });

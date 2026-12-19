@@ -30,7 +30,7 @@ const hooks = Module.registerHooks({
         }
       : next(url, context),
 });
-const { default: createNodeStreamCore } = require(
+const { default: createNodeStreamCore, evaluateNodeZlib } = require(
   join(__dirname, '../../../packages/io/src/streams/node/generated/node-streams.js'),
 );
 hooks.deregister();
@@ -41,7 +41,24 @@ const bind = (id) =>
   id === 'rifty-io/errors'
     ? { kIsNodeError: nodeRequire('internal/errors').kIsNodeError }
     : nodeRequire(id);
-const load = createNodeStreamCore(internalBinding, bind, process);
+const loadCore = createNodeStreamCore(internalBinding, bind, process);
+// lib/zlib.js is apart from the core (`evaluateNodeZlib`), run as io's `createNodeZlib` runs it. It
+// defines a non-configurable `jsref` on `binding.Zlib.prototype` at load: this copy gets a subclass
+// of Node's native `Zlib`, so Node's own `require('zlib')` still loads in this process.
+const zlibBinding = {
+  ...internalBinding('zlib'),
+  Zlib: class Zlib extends internalBinding('zlib').Zlib {},
+};
+let zlib;
+const load = (id) => {
+  if (id !== 'zlib') return loadCore(id);
+  zlib ??= evaluateNodeZlib(
+    loadCore,
+    (b) => (b === 'zlib' ? zlibBinding : internalBinding(b)),
+    process,
+  );
+  return zlib;
+};
 const { fsWithCoreStreams } = require('./fs-facade.cjs');
 const over = {
   __proto__: null,

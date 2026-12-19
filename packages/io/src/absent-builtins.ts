@@ -17,6 +17,7 @@ import {
   workerThreadsExports,
   zlibExports,
   zlibHidden,
+  zlibReadOnly,
 } from './generated/node-builtin-exports.ts';
 
 // Captured at load: the factory runs at a guest's first require, after it may have replaced them.
@@ -24,12 +25,14 @@ const defineProperty = Object.defineProperty;
 
 /**
  * Node's names, each an accessor whose get and set throw: no read yields a value Node would not give.
- * A write through an heir defines the heir's own property, as over Node's data property.
+ * A write through an heir defines the heir's own property, as over Node's writable data property;
+ * over a read-only one (`readOnly[i]` `r`, `f`) it throws too, and an `f` name is not configurable.
  */
 function absentModule(
   module: string,
   names: readonly string[],
   hidden: number,
+  readOnly: string,
   capability: string,
 ): object {
   const outer = {};
@@ -42,30 +45,35 @@ function absentModule(
         `node:${module} is not in this sandbox: add the '${capability}' capability`,
       );
     };
+    // In range only: past the end a string index reads the guest's `String.prototype`.
+    const flag = i < readOnly.length ? readOnly[i] : 'w';
     function set(this: object, value: unknown): void {
-      if (this === outer) use();
+      if (this === outer || flag !== 'w') use();
       defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true });
     }
     const enumerable = i < names.length - hidden;
-    defineProperty(outer, name, { get: use, set, enumerable, configurable: true });
+    defineProperty(outer, name, { get: use, set, enumerable, configurable: flag !== 'f' });
   }
   return outer;
 }
 
 /**
  * `modules`: per module, its space-separated export names; `hidden`: the own names Node does not
- * enumerate (zlib's deprecated constants), accessors too, not enumerable, as in Node.
+ * enumerate (zlib's deprecated constants), accessors too, not enumerable, as in Node; `readOnly`:
+ * per name of both, Node's writability (`generated/node-builtin-exports.ts`).
  */
 function absentBuiltins(
   capability: string,
   modules: Readonly<Record<string, string>>,
   hidden: Readonly<Record<string, string>> = {},
+  readOnly: Readonly<Record<string, string>> = {},
 ): BuiltinGroup {
   const builtins: Record<string, () => object> = {};
   for (const module of Object.keys(modules)) {
     const last = hidden[module]?.split(' ') ?? [];
     const names = [...(modules[module] as string).split(' '), ...last];
-    builtins[module] = () => absentModule(module, names, last.length, capability);
+    const flags = readOnly[module] ?? '';
+    builtins[module] = () => absentModule(module, names, last.length, flags, capability);
   }
   return { builtins, absent: true };
 }
@@ -90,4 +98,5 @@ export const zlibAbsent = /* @__PURE__ */ absentBuiltins(
   'zlib',
   { zlib: zlibExports },
   { zlib: zlibHidden },
+  { zlib: zlibReadOnly },
 );
