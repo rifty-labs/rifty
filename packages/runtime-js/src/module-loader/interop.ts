@@ -94,13 +94,16 @@ export function cjsNamespaceFor(
       // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
       // rifty's (Node would give a value), never yields one.
       if (record.kind === 'builtin' || isGap(error)) {
-        threw ??= new Map();
+        // Swapped at the first throw: a read later in this loop (a cycle) throws too.
+        if (threw === undefined) {
+          threw = new Map();
+          state.namedValues = new ThrewValues(state.namedValues, threw, outer);
+        }
         threw.set(name, error);
       }
     }
     state.namedValues.set(name, value);
   }
-  if (threw) state.namedValues = new ThrewValues(state.namedValues, threw, outer);
 
   Object.preventExtensions(namespace);
   state.hydrated = true;

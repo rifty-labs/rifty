@@ -229,6 +229,30 @@ export const read = () => [revoked === cjs.revoked, trapped === cjs.trapped, cjs
     }
   });
 
+  it('a read of a thrown member during the rest of hydration (a cycle) throws, never undefined', async () => {
+    const loader = loaderWith({
+      '/work/root.mjs': `
+import './child.mjs';
+import * as ns from './c.cjs';
+export function readGap() { return ns.get; }
+export const observed = ns.later;`,
+      '/work/child.mjs': `import { readGap } from './root.mjs'; globalThis.__absentReadGap = readGap;`,
+      '/work/c.cjs': `
+exports.get = undefined;
+Object.defineProperty(exports, 'get', { enumerable: true, get() { return require('node:http').get; } });
+exports.later = undefined;
+Object.defineProperty(exports, 'later', { enumerable: true, get() {
+  try { return globalThis.__absentReadGap(); } catch (error) { return error.feature; }
+} });`,
+    });
+    try {
+      const root = (await loader.import('./root.mjs', FROM)) as Record<string, unknown>;
+      expect(root.observed).toBe('http.get');
+    } finally {
+      Reflect.deleteProperty(globalThis, '__absentReadGap');
+    }
+  });
+
   it('a missing name of a composed module still fails at link (ADR-0443)', async () => {
     const loader = loaderWith({ '/work/miss.mjs': `import { notAPathExport } from 'node:path';` });
     await expect(loader.import('./miss.mjs', FROM)).rejects.toThrow(SyntaxError);
