@@ -1,5 +1,7 @@
-import { TARBALL_CACHE_ROOT } from '@riftydev/npm-client';
-import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
+import {
+  TARBALL_CACHE_ROOT,
+  planShadowSubstitutionsFromLockfile,
+} from '@riftydev/npm-client/installed';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import { type PersistFailureReport, joinPath } from '@riftydev/vfs';
 import { assertPreparedDependencySnapshot } from './dep-snapshot-preparation.ts';

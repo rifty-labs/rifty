@@ -1,6 +1,5 @@
 import { Buffer } from '@riftydev/io';
-import type { Lockfile } from '@riftydev/npm-client';
-import { reprojectShadowLockfile } from '@riftydev/npm-client/internal';
+import { type Lockfile, reprojectShadowLockfile } from '@riftydev/npm-client/installed';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import type { DepSnapshot } from './dep-snapshot.ts';
 import {

@@ -26,9 +26,9 @@ import {
 } from './internal/shadow/admission.ts';
 import type { ShadowSubstitutionPlan } from './internal/shadow/planner.ts';
 import { registryShadowEmbeddedSourcesFromLockfile } from './internal/shadow/planner.ts';
+import { assertRegistryShadowProjection } from './internal/shadow/registry-projection.ts';
 import {
   type SubstitutionReporter,
-  assertRegistryShadowProjection,
   replayedShadowFact,
   shadowMaterializationInstallPath,
   syntheticManifest,
@@ -36,9 +36,9 @@ import {
 } from './internal/shadow/substitution.ts';
 import type { Lockfile } from './linker.ts';
 import { assertNativeSupported } from './native-gate.ts';
+import { resolveEffectivePackageRequest } from './overrides.ts';
 import type { Packument, VersionManifest } from './registry.ts';
 import { matchesRange, pickBestVersion } from './semver.ts';
-import { resolveEffectivePackageRequest } from './shadow-shims.ts';
 import { Semaphore } from './utils/semaphore.ts';
 
 export interface SourcePlan {
