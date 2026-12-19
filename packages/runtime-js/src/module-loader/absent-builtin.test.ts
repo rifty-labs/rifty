@@ -169,6 +169,36 @@ Object.defineProperty(exports, 'get', { enumerable: true, get: function () { ret
     expect(thrown(() => via.later?.())).toEqual(absentUse('http.get'));
   });
 
+  it('a member whose read threw never yields a value, though a later read would not throw', async () => {
+    // Node: the getter runs once, \`get\` is a function. Here the first read throws, then the getter
+    // is gone and a re-read would give \`undefined\`.
+    const loader = loaderWith({
+      '/work/once.cjs': `
+exports.get = undefined;
+Object.defineProperty(exports, 'get', {
+  enumerable: true,
+  configurable: true,
+  get() { delete exports.get; return require('node:http').get; },
+});`,
+      '/work/via-once.mjs': `import { get } from './once.cjs'; export const later = () => get;`,
+    });
+    const via = (await loader.import('./via-once.mjs', FROM)) as Record<string, () => unknown>;
+    expect(thrown(() => via.later?.())).toEqual(absentUse('http.get'));
+    expect(thrown(() => via.later?.())).toEqual(absentUse('http.get'));
+  });
+
+  it('a file CJS getter throwing a value whose class check throws snapshots undefined, as Node', async () => {
+    const loader = loaderWith({
+      '/work/trap.cjs': `
+const trap = new Proxy({}, { getPrototypeOf() { throw new Error('trap'); } });
+exports.x = undefined;
+Object.defineProperty(exports, 'x', { enumerable: true, get() { throw trap; } });`,
+      '/work/via-trap.mjs': `import { x } from './trap.cjs'; export const read = () => x;`,
+    });
+    const via = (await loader.import('./via-trap.mjs', FROM)) as Record<string, () => unknown>;
+    expect(via.read?.()).toBeUndefined();
+  });
+
   it('a missing name of a composed module still fails at link (ADR-0443)', async () => {
     const loader = loaderWith({ '/work/miss.mjs': `import { notAPathExport } from 'node:path';` });
     await expect(loader.import('./miss.mjs', FROM)).rejects.toThrow(SyntaxError);
@@ -177,11 +207,14 @@ Object.defineProperty(exports, 'get', { enumerable: true, get: function () { ret
 
 describe('Node’s builtin lists name an absent module', () => {
   it('builtinModules and isBuiltin', () => {
-    for (const name of ['net', 'http', 'https', 'sqlite']) {
+    for (const name of ['net', 'http', 'https']) {
       expect(builtinModules()).toContain(name);
       expect(moduleModule.builtinModules).toContain(name);
       expect(isBuiltin(name)).toBe(true);
       expect(isBuiltin(`node:${name}`)).toBe(true);
     }
+    // Node lists only \`node:sqlite\`; rifty's registry also claims bare \`sqlite\`, composed or absent
+    // (backlog runtime-js/process-module-loader-surface).
+    expect(isBuiltin('node:sqlite')).toBe(true);
   });
 });

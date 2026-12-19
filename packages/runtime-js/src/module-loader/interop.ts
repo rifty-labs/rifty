@@ -8,8 +8,19 @@ interface PrimedCjsNamespaceState {
 }
 
 const primedCjsNamespaces = new WeakMap<Record<string, unknown>, PrimedCjsNamespaceState>();
-/** A member whose read threw a rifty gap (ADR-0621): each namespace read reads it again. */
-const READ_LIVE = Symbol('read live');
+/** A member whose read threw a rifty gap (ADR-0621): no namespace read of it yields a value. */
+class ReadThrew {
+  constructor(readonly error: unknown) {}
+}
+
+/** io's `NotImplementedError`: Node would have given a value. A throwing class check is not one. */
+function isGap(error: unknown): boolean {
+  try {
+    return error instanceof NotImplementedError;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Allocate the namespace identity needed during ESM instantiation without
@@ -63,8 +74,7 @@ export function cjsNamespaceFor(
     } catch (error) {
       // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
       // rifty's (Node would give a value), never yields one.
-      value =
-        record.kind === 'builtin' || error instanceof NotImplementedError ? READ_LIVE : undefined;
+      value = record.kind === 'builtin' || isGap(error) ? new ReadThrew(error) : undefined;
     }
     state.namedValues.set(name, value);
   }
@@ -87,7 +97,10 @@ function addStaticNames(
     state.namedValues.set(name, undefined);
     defineGetter(namespace, name, () => {
       const value = state.namedValues.get(name);
-      return value === READ_LIVE ? (state.outer as Record<string, unknown>)[name] : value;
+      if (!(value instanceof ReadThrew)) return value;
+      // Read again so the error names this use site; a read that no longer throws yields no value.
+      void (state.outer as Record<string, unknown>)[name];
+      throw value.error;
     });
   }
 }
