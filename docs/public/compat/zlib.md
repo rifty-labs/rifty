@@ -17,11 +17,13 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | Async work | ⚠️ | Work holds the event loop through completion. Each chunk runs on the guest thread and completes in the next I/O turn. Long chunks block the realm and concurrent calls can finish in a different order from Node’s thread pool. A racing `params()` follows queued work except for a buffered `end(data)`. Compressed bytes can vary with this order. |
 | Caller buffers (ADR-0573 §1) | ⚠️ | Each write snapshots input and copies output back on completion. Mutation between continuation writes, overlapping buffers, shared or resized memory, transfers and `params()` after moving output can differ from Node’s live views. Invalid transferred ranges report `Z_STREAM_ERROR` where Node aborts. |
 | Brotli and zstd | ❌ | All forms throw a named `NotImplementedError` at the call. See `runtime-js/zlib-brotli-zstd`. |
+| A worker entry without zlib (ADR-0616, ADR-0621) | ⚠️ | `node:zlib` is a builtin group of its own (`@riftydev/runtime-js/internal/builtins/zlib`); every shipped entry lists it. An entry that lists `zlibAbsent` in its place ships neither the engine and its WASM, nor Node's `lib/zlib.js`, nor the constants table: `node:zlib` imports with Node's names (the deprecated constants non-enumerable, as Node), each use throws `NotImplementedError('zlib.<member>')` naming the 'zlib' capability, Node's `CompressionStream` / `DecompressionStream` (globals and `node:stream/web`) included; stdio, streams and `fetch` (the browser decodes the body) need no zlib. Vite's build reporter gzips: it fails there unless `build.reportCompressedSize: false`. No public composition yet (`no-coi-composable-sandbox` map item 7). No-COI `no-coi-uncomposed-zlib.spec.ts`, unit `groups/zlib-absent.test.ts`, packed `builtin-lists-proof.mjs` |
 
 ## Test Sources
 
 - `tests/browser-unit/zlib-scenario.spec.ts`
 - `tests/no-coi/zlib-scenario.spec.ts`
+- `tests/no-coi/no-coi-uncomposed-zlib.spec.ts`
 - `tests/browser-unit/zlib-engine.spec.ts`
 - `tests/conformance/builtins/zlib.test.ts`
 - `tests/conformance/builtins/zlib-ceiling-reasons.test.ts`

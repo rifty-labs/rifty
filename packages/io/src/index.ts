@@ -105,6 +105,8 @@ export {
   bindRootStreams,
   browserWebStreams,
 } from './streams/host.ts';
+// Node's lib/zlib.js on a core: only the zlib group imports it (ADR-0616).
+export { type NodeZlibCore, createNodeZlib } from './streams/node/zlib.ts';
 export {
   admitPool,
   admitTask,
@@ -139,6 +141,7 @@ export {
   vmAbsent,
   wasiAbsent,
   workerThreadsAbsent,
+  zlibAbsent,
 } from './absent-builtins.ts';
 export {
   DEFAULT_PREVIEW_PREFIX,

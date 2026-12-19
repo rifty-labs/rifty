@@ -28,6 +28,7 @@ import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/chi
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import {
   createRuntimeProgram,
   installRuntimeGlobals,
@@ -54,6 +55,7 @@ export function install() {
     workerThreadsBuiltins,
     vmBuiltins,
     wasiBuiltins,
+    zlibBuiltins,
     netBuiltins,
   ]);
   // QuickJS, where selected (ADR-0142): its WASM before the first program, as boot did on main.

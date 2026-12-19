@@ -45,7 +45,6 @@ import { debuglog } from '../../util/debuglog.ts';
 import { format } from '../../util/format.ts';
 import stringDecoderModule from '../../util/string_decoder.ts';
 import { isNativeError, isPromise } from '../../util/util-types.ts';
-import { ZLIB_CONSTANTS } from './zlib-constants.ts';
 
 type Mod = Record<string, unknown>;
 type Uncurried = (self: unknown, ...args: unknown[]) => unknown;
@@ -242,11 +241,53 @@ const MODULES = {
     isWritableStream: anonymous((value: unknown) => branded(host().writableLocked, value)),
   }),
 } as unknown as Table;
+/**
+ * Of Node's `internalBinding('constants').zlib`, what the core reads: `ZLIB_FAILURES` (adapters.js:94),
+ * `Z_NEED_DICT` and every negative code, Node's values and order. The whole table comes with zlib
+ * (`zlib.ts`): a core without it carries none (ADR-0616).
+ */
+const ZLIB_FAILURE_CODES = {
+  __proto__: null,
+  Z_NEED_DICT: 2,
+  Z_ERRNO: -1,
+  Z_STREAM_ERROR: -2,
+  Z_DATA_ERROR: -3,
+  Z_MEM_ERROR: -4,
+  Z_BUF_ERROR: -5,
+  Z_VERSION_ERROR: -6,
+  Z_DEFAULT_COMPRESSION: -1,
+  Z_MIN_LEVEL: -1,
+  Z_DEFAULT_LEVEL: -1,
+  BROTLI_DECODER_ERROR_FORMAT_EXUBERANT_NIBBLE: -1,
+  BROTLI_DECODER_ERROR_FORMAT_RESERVED: -2,
+  BROTLI_DECODER_ERROR_FORMAT_EXUBERANT_META_NIBBLE: -3,
+  BROTLI_DECODER_ERROR_FORMAT_SIMPLE_HUFFMAN_ALPHABET: -4,
+  BROTLI_DECODER_ERROR_FORMAT_SIMPLE_HUFFMAN_SAME: -5,
+  BROTLI_DECODER_ERROR_FORMAT_CL_SPACE: -6,
+  BROTLI_DECODER_ERROR_FORMAT_HUFFMAN_SPACE: -7,
+  BROTLI_DECODER_ERROR_FORMAT_CONTEXT_MAP_REPEAT: -8,
+  BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_1: -9,
+  BROTLI_DECODER_ERROR_FORMAT_BLOCK_LENGTH_2: -10,
+  BROTLI_DECODER_ERROR_FORMAT_TRANSFORM: -11,
+  BROTLI_DECODER_ERROR_FORMAT_DICTIONARY: -12,
+  BROTLI_DECODER_ERROR_FORMAT_WINDOW_BITS: -13,
+  BROTLI_DECODER_ERROR_FORMAT_PADDING_1: -14,
+  BROTLI_DECODER_ERROR_FORMAT_PADDING_2: -15,
+  BROTLI_DECODER_ERROR_FORMAT_DISTANCE: -16,
+  BROTLI_DECODER_ERROR_DICTIONARY_NOT_SET: -19,
+  BROTLI_DECODER_ERROR_INVALID_ARGUMENTS: -20,
+  BROTLI_DECODER_ERROR_ALLOC_CONTEXT_MODES: -21,
+  BROTLI_DECODER_ERROR_ALLOC_TREE_GROUPS: -22,
+  BROTLI_DECODER_ERROR_ALLOC_CONTEXT_MAP: -25,
+  BROTLI_DECODER_ERROR_ALLOC_RING_BUFFER_1: -26,
+  BROTLI_DECODER_ERROR_ALLOC_RING_BUFFER_2: -27,
+  BROTLI_DECODER_ERROR_ALLOC_BLOCK_TYPE_TREES: -30,
+  BROTLI_DECODER_ERROR_UNREACHABLE: -31,
+};
 /** `internalBinding(id)` (the generator's `EXPECTED.internalBindings`). */
 const INTERNAL = {
   __proto__: null,
-  // Only `.zlib` is read (adapters.js:94, zlib.js:75): the data.
-  constants: () => ({ zlib: ZLIB_CONSTANTS }),
+  constants: () => ({ zlib: ZLIB_FAILURE_CODES }),
   // StreamBase handles: Node's field indices (src/stream_base.h), no native handle to wrap.
   stream_wrap: () => ({
     WriteWrap: gapClass('stream_wrap.WriteWrap'),
@@ -260,8 +301,7 @@ const INTERNAL = {
   // C++ IsNativeError/IsPromise: rifty's `util.types` (its declared brand approximation).
   types: () => ({ isNativeError: atCreation().isNativeError, isPromise: atCreation().isPromise }),
   uv: () => ({ UV_EOF: -4095, errname: gap('uv.errname'), getErrorMap: gap('uv.getErrorMap') }),
-  // The engine is runtime-js's (ADR-0573): a host binds it over this id (the isolate guest's
-  // `node-streams.ts`); a core created without it names the gap at `require('zlib')`.
+  // The engine is runtime-js's (ADR-0573): `zlib.ts` binds it with Node's lib/zlib.js, never the core.
   zlib: /* @__PURE__ */ gap('zlib engine binding'),
 } as unknown as Table;
 

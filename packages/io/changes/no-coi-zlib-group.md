@@ -1,0 +1,2 @@
+- Add `zlibAbsent`: a worker entry that leaves the zlib group out lists it. `node:zlib` imports with Node 24.16's names, its deprecated constants non-enumerable as in Node; every use, Node's `CompressionStream` / `DecompressionStream` included, throws `NotImplementedError` naming the 'zlib' capability (ADR-0621).
+- Node's `lib/zlib.js` and its constants table leave the stream core: `createNodeZlib` runs them on a core, and only what composes zlib imports it. The core binds just the failure codes it reads (ADR-0616).
