@@ -24,6 +24,7 @@ import { installTimerGlobals } from '@riftydev/runtime-js/builtins/timers';
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { asyncVfs, syncMirror } from '@riftydev/vfs';
 import { MemoryFsSync, setSyncMirror } from '@riftydev/vfs/internal';
+import { netAbsent, registerBuiltins } from '../../../packages/io/src/index.ts';
 import type {
   WorkerEntryDescriptor,
   WorkerProcessHandle,
@@ -1656,6 +1657,7 @@ export async function runInRiftyInCurrentRealm(
 
     // The HTTP factory binds each guest's agents at loader construction.
     if (testCase.kind === 'http') cleanups.defer(await installHttpMode());
+    if (testCase.composedWithoutNet) registerBuiltins([netAbsent]);
 
     // `ts-esm` threads a real esbuild type-strip hook (ADR-0052) so `.ts`
     // resolves and its types are stripped before the AST ESM rewrite.
@@ -2038,7 +2040,7 @@ export async function runInRifty(
   );
   validateRunOptions(testCase, options);
   if (
-    (isSeededProcessCase(testCase) || testCase.patchesSharedRealm === true) &&
+    (isSeededProcessCase(testCase) || testCase.patchesSharedRealm || testCase.composedWithoutNet) &&
     options.createMessageChannel === undefined
   ) {
     return runInDisposableWorker(

@@ -1,0 +1,172 @@
+// A Node module the composition left out (ADR-0621): every way of importing it succeeds, every use
+// throws `NotImplementedError` naming the module, the member and the capability to add. This realm
+// carries runtime-js's groups, not `net` or `sqlite`: their absence groups stand in.
+import { NotImplementedError, netAbsent, registerBuiltins, sqliteAbsent } from '@riftydev/io';
+import { MemoryFsSync } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { ensureRuntimeJsBuiltinsRegistered } from '../builtins/index.ts';
+import moduleModule, { builtinModules, isBuiltin } from '../builtins/module.ts';
+import { createModuleLoader } from './loader.ts';
+
+ensureRuntimeJsBuiltinsRegistered();
+registerBuiltins([netAbsent, sqliteAbsent]);
+
+const FROM = '/work/main.js';
+/** Node v24.16.0: `Object.keys(require('node:http'))`. */
+const HTTP_NAMES =
+  '_connectionListener METHODS STATUS_CODES Agent ClientRequest IncomingMessage OutgoingMessage Server ServerResponse createServer validateHeaderName validateHeaderValue get request setMaxIdleHTTPParsers setGlobalProxyFromEnv maxHeaderSize globalAgent WebSocket CloseEvent MessageEvent'.split(
+    ' ',
+  );
+
+function loaderWith(files: Record<string, string> = {}) {
+  const vfs = new MemoryFsSync();
+  vfs.loadFixture({ '/work/package.json': '{}', ...files });
+  return createModuleLoader(vfs, { cwd: '/work' });
+}
+
+function absentUse(member: string, capability = 'net') {
+  const module = member.slice(0, member.indexOf('.'));
+  return expect.objectContaining({
+    name: 'NotImplementedError',
+    feature: member,
+    message: `Not implemented: ${member} (node:${module} is not in this sandbox: add the '${capability}' capability)`,
+  });
+}
+
+function thrown(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  throw new Error('did not throw');
+}
+
+describe('require of an absent module', () => {
+  it('returns one object for both spellings, with Node’s export names', () => {
+    const loader = loaderWith();
+    const http = loader.require('http', FROM) as object;
+    expect(loader.require('node:http', FROM)).toBe(http);
+    expect(typeof http).toBe('object');
+    expect(Object.getPrototypeOf(http)).toBe(Object.prototype);
+    expect(Object.keys(http)).toEqual(HTTP_NAMES);
+  });
+
+  it('throws by name on a call, new, a member read, a write and destructuring', () => {
+    const http = loaderWith().require('node:http', FROM) as Record<string, () => unknown>;
+    for (const [member, use] of [
+      ['http.createServer', () => http.createServer?.()],
+      ['http.Agent', () => new (http.Agent as unknown as new () => unknown)()],
+      ['http.STATUS_CODES', () => http.STATUS_CODES],
+      ['http.maxHeaderSize', () => http.maxHeaderSize],
+      [
+        'http.globalAgent',
+        () => {
+          (http as Record<string, unknown>).globalAgent = {};
+        },
+      ],
+      [
+        'http._connectionListener',
+        () => {
+          const { ...copy } = http;
+          return copy;
+        },
+      ],
+    ] as const) {
+      const error = thrown(use);
+      expect(error).toBeInstanceOf(NotImplementedError);
+      expect(error).toEqual(absentUse(member));
+    }
+  });
+
+  it('answers a name Node does not export as Node does', () => {
+    const http = loaderWith().require('node:http', FROM) as Record<string, unknown>;
+    expect(http.notANodeExport).toBeUndefined();
+    expect('createServer' in http).toBe(true);
+  });
+});
+
+describe('import of an absent module', () => {
+  const files = {
+    '/work/named.mjs': `
+import { STATUS_CODES, createServer, get } from 'node:http';
+export const call = () => createServer();
+export const read = () => STATUS_CODES;
+export const later = () => get;`,
+    '/work/default.mjs': `
+import http from 'node:http';
+export { http };
+export const call = () => http.get('http://x/');`,
+    '/work/star.mjs': `
+import * as ns from 'node:https';
+export { ns };`,
+    '/work/reexport.mjs': `export { request as req } from 'node:http';`,
+    '/work/star-reexport.mjs': `export * from 'node:http';`,
+    '/work/nested.mjs': `
+import { constants } from 'node:sqlite';
+export const read = () => constants.SQLITE_CHANGESET_OMIT;`,
+    '/work/dynamic.mjs': `export const load = () => import('node:net');`,
+  };
+
+  it('links named imports by Node’s names; a use throws, not the link', async () => {
+    const loader = loaderWith(files);
+    const named = (await loader.import('./named.mjs', FROM)) as Record<string, () => unknown>;
+    expect(() => named.call?.()).toThrow(NotImplementedError);
+    expect(thrown(() => named.call?.())).toEqual(absentUse('http.createServer'));
+    expect(thrown(() => named.read?.())).toEqual(absentUse('http.STATUS_CODES'));
+    expect(thrown(() => named.later?.())).toEqual(absentUse('http.get'));
+  });
+
+  it('default, namespace, re-export, nested object and import()', async () => {
+    const loader = loaderWith(files);
+    const http = loader.require('node:http', FROM);
+    const dflt = (await loader.import('./default.mjs', FROM)) as Record<string, () => unknown>;
+    expect(dflt.http).toBe(http);
+    expect(thrown(() => dflt.call?.())).toEqual(absentUse('http.get'));
+
+    const star = (await loader.import('./star.mjs', FROM)) as { ns: Record<string, unknown> };
+    expect(Object.keys(star.ns).sort()).toEqual(
+      ['Agent', 'Server', 'createServer', 'default', 'get', 'globalAgent', 'request'].sort(),
+    );
+    expect(thrown(() => star.ns.request)).toEqual(absentUse('https.request'));
+
+    const re = (await loader.import('./reexport.mjs', FROM)) as Record<string, unknown>;
+    expect(thrown(() => re.req)).toEqual(absentUse('http.request'));
+    const starRe = (await loader.import('./star-reexport.mjs', FROM)) as Record<string, unknown>;
+    expect(Object.keys(starRe)).toEqual([...HTTP_NAMES].sort());
+    expect(thrown(() => starRe.METHODS)).toEqual(absentUse('http.METHODS'));
+
+    const nested = (await loader.import('./nested.mjs', FROM)) as Record<string, () => unknown>;
+    expect(thrown(() => nested.read?.())).toEqual(absentUse('sqlite.constants', 'sqlite'));
+
+    const dynamic = (await loader.import('./dynamic.mjs', FROM)) as {
+      load: () => Promise<Record<string, unknown>>;
+    };
+    const net = await dynamic.load();
+    expect(net.default).toBe(loader.require('net', FROM));
+    expect(thrown(() => net.connect)).toEqual(absentUse('net.connect'));
+  });
+
+  it('a binding read at evaluation is a use: the module fails by name', async () => {
+    const loader = loaderWith({
+      '/work/eager.mjs': `import { get } from 'node:http'; export const bound = typeof get;`,
+    });
+    await expect(loader.import('./eager.mjs', FROM)).rejects.toEqual(absentUse('http.get'));
+  });
+
+  it('a missing name of a composed module still fails at link (ADR-0443)', async () => {
+    const loader = loaderWith({ '/work/miss.mjs': `import { notAPathExport } from 'node:path';` });
+    await expect(loader.import('./miss.mjs', FROM)).rejects.toThrow(SyntaxError);
+  });
+});
+
+describe('Node’s builtin lists name an absent module', () => {
+  it('builtinModules and isBuiltin', () => {
+    for (const name of ['net', 'http', 'https', 'sqlite']) {
+      expect(builtinModules()).toContain(name);
+      expect(moduleModule.builtinModules).toContain(name);
+      expect(isBuiltin(name)).toBe(true);
+      expect(isBuiltin(`node:${name}`)).toBe(true);
+    }
+  });
+});

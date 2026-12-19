@@ -7,6 +7,8 @@ interface PrimedCjsNamespaceState {
 }
 
 const primedCjsNamespaces = new WeakMap<Record<string, unknown>, PrimedCjsNamespaceState>();
+/** A builtin's member whose read threw (an absent module, ADR-0621): each namespace read reads it again. */
+const READ_LIVE = Symbol('read live');
 
 /**
  * Allocate the namespace identity needed during ESM instantiation without
@@ -58,7 +60,8 @@ export function cjsNamespaceFor(
     try {
       value = (outer as Record<string, unknown> | null | undefined)?.[name];
     } catch {
-      value = undefined;
+      // File CJS: Node's snapshot turns a throwing getter into `undefined`. A builtin never yields one.
+      value = record.kind === 'builtin' ? READ_LIVE : undefined;
     }
     state.namedValues.set(name, value);
   }
@@ -79,7 +82,10 @@ function addStaticNames(
     if (name === 'default' || (kind === 'cjs' && name === 'module.exports')) continue;
     if (state.namedValues.has(name)) continue;
     state.namedValues.set(name, undefined);
-    defineGetter(namespace, name, () => state.namedValues.get(name));
+    defineGetter(namespace, name, () => {
+      const value = state.namedValues.get(name);
+      return value === READ_LIVE ? (state.outer as Record<string, unknown>)[name] : value;
+    });
   }
 }
 

@@ -5,6 +5,9 @@ Date: 2026-12-17
 
 > TL;DR: builtins come in coarse groups; each worker entry names the ones it carries in one call, and what no list names is not in that worker's files
 
+> Correction 2026-12-19 (ADR-0621): an entry that leaves a group out lists its absence group; its
+> modules import and throw by name on use. "Not found" only without either.
+
 ## Context
 
 Epic `no-coi-composable-sandbox`: what an embedder does not take must not ship. Importing almost

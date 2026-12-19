@@ -1,0 +1,1 @@
+- An ES module's binding to a builtin member whose read throws (a module the entry left out, ADR-0621) throws at each read instead of reading `undefined`.
