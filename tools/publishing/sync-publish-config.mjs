@@ -157,7 +157,8 @@ const SPEC = {
   '@riftydev/npm-client': {
     dir: 'packages/npm-client',
     sideEffects: false,
-    addExports: { './internal': './src/internal/index.ts' },
+    // `./installed`: snapshot apply and a saved open without the installer.
+    addExports: { './internal': './src/internal/index.ts', './installed': './src/installed.ts' },
     keywords: ['npm', 'semver', 'install'],
   },
   '@riftydev/shell': { dir: 'packages/shell', sideEffects: false, keywords: ['shell', 'bash'] },

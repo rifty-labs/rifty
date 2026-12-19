@@ -9,6 +9,12 @@ export async function provePackedInstallLoading(root, report) {
     [],
     'install machinery remains in the eager toolchain graph',
   );
+  assert(worker.installer.length > 0, 'toolchain has no installer provenance');
+  assert.deepEqual(
+    worker.snapshotRoute.filter((path) => worker.installer.includes(path)),
+    [],
+    'the snapshot route (apply, a saved open, runBin) reaches the installer',
+  );
   await withClientServer(root, async (browser, base) => {
     const host = report.rows.find((row) => row.name === 'toolchainHost').entry;
     await provePendingImport(browser, base, host, worker);
@@ -221,6 +227,7 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
       assert.equal(backend, 'opfs');
       return {
         fetchedTwins: () => requests.some((path) => worker.twinPreparation.includes(path)),
+        fetchedInstaller: () => requests.filter((path) => worker.installer.includes(path)),
         fetched: () =>
           Object.keys(worker.parts).filter((part) =>
             requests.some((path) => worker.parts[part].includes(path)),
@@ -280,6 +287,11 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
     assert.equal(exitCode, 7);
     assert(saved.fetchedTwins(), 'Node launch never fetched twin preparation');
     assert.deepEqual(saved.fetched(), [], 'a saved project: open and runBin');
+    assert.deepEqual(
+      saved.fetchedInstaller(),
+      [],
+      'a saved project: open and runBin fetched the installer',
+    );
     const exec = async ({ command, registryUrl }) => {
       let output = '';
       const { result } = globalThis.partsProof.runtime.command(

@@ -37,6 +37,18 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
     return map.sources.some((source) => /\/src\/(?:shell\.ts|commands\/)/u.test(source));
   }
+  /** The installer: acquisition, linking, registry client, unpacking; the install op's own glue. */
+  const INSTALLER = {
+    'npm-client':
+      /\/src\/(?:installer[^/]*|linker|registry|unpacker|fetch-and-unpack|bounded-fetch|eddy-[^/]*|tarball-cache)\.ts$/u,
+    workbench: /\/src\/(?:glue\/registry-fetch|workers\/no-coi-toolchain-install)\.ts$/u,
+  };
+  async function isInstallerInput(input) {
+    const owner = /\/@riftydev\/(npm-client|workbench)\/dist\/.*\.js$/u.exec(input)?.[1];
+    if (owner === undefined) return false;
+    const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
+    return map.sources.some((source) => INSTALLER[owner].test(source));
+  }
   /** First-use parts of an install, by the source that carries each. */
   const PARTS = {
     claims: /\/src\/glue\/(?:install-stamp-authority|install-mirror-vfs)\.ts$/u,
@@ -151,6 +163,15 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       const paths = [...closure(program)].filter((path) => !eager.has(path));
       runner = { ...sum(paths), eager: paths.map((path) => servedPath(path)) };
     }
+    // The snapshot route after ready: apply, a saved open, runBin with its twin preparation.
+    let snapshotRoute = null;
+    if (name === 'toolchain') {
+      const route = outputsOf(
+        /\/@riftydev\/workbench\/dist\/no-coi-(?:snapshot-application|saved-toolchain|twin-preparation)-/u,
+      );
+      if (route.length !== 3) throw new Error('Missing toolchain snapshot route outputs');
+      snapshotRoute = [...closure(route)].map((path) => servedPath(path));
+    }
     let min = 0;
     let gzip = 0;
     const inputs = {};
@@ -177,6 +198,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
         .map(([path]) => servedPath(path));
     };
     const compiler = await outputsHolding(isCompilerInput);
+    const installer = await outputsHolding(isInstallerInput);
     const quickjs = await outputsHolding(isQuickjsInput);
     if (['generic', 'toolchain', 'eval'].includes(name) && compiler.length === 0) {
       throw new Error(`${name}: compiler provenance missing from packed source maps`);
@@ -257,6 +279,8 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       throw new Error('Missing provenance of the install parts');
     rows.push({
       install,
+      installer,
+      snapshotRoute,
       twinPreparation,
       parts,
       installLoad: installEntry ? servedPath(installEntry[0]) : null,
