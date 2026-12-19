@@ -1,0 +1,1 @@
+- `tools/checks/load-time-reads.mjs`: the packed consumer fails when a chunk the no-COI owner's start set imports on demand (apply, installer, claims, project command; not the program runner) reads a host global at load: it may evaluate before or after the runner installs Node's globals (ADR-0620).

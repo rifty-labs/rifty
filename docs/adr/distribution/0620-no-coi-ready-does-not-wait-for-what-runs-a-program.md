@@ -53,7 +53,7 @@ Hazards found on the way:
 - A program op claims the realm (resident transition) once it has the runner, not while it waits:
   an eval or fs is refused as busy if the realm was owned when it arrived.
 - Install, open, apply snapshot and restore wait for the install or its failure before they
-  write, so none runs across the switch. On failure they run without it. Their chunk is asked for
+  write, so none writes across the switch. On failure they run without it. Their chunk is asked for
   as they arrive, beside the runner; apply also downloads and checks its snapshot meanwhile
   (§Across the switch). Fs (root and project) does not wait: it crosses the switch, as the drain
   watchdog below.
@@ -78,16 +78,17 @@ What runs while Node's globals install, and why it is safe:
 
 - Apply's download (`fetchVerifiedDepSnapshot`: fetch, Brotli/gzip decode, SHA-256, parse). Fetch
   is the host's (`fetchHost`: `HOST_FETCH`, or the native one before it exists); body read with
-  the native reader; gzip through the captured host codec. `AbortController` is never replaced
-  (the abort patch wraps only symbol-carrying listeners). Each header/body timer keeps the `clearTimeout` of its own arming
-  (unit fault test). `crypto.subtle` after the switch is the same native digest, wrapped to hold
+  the native reader; gzip through the native `DecompressionStream` (the host's, captured or not
+  yet). `AbortController` is never replaced (the abort patch wraps only symbol-carrying
+  listeners). Each header/body timer keeps the `clearTimeout` of its own arming (unit fault test). `crypto.subtle` after the switch is the same native digest, wrapped to hold
   the guest loop while pending. Progress `postMessage` carries plain data. Its promise is always
   handled: no unhandled-rejection trap. Writes, flush and the result start after the switch.
-- Chunks fetched before it: apply's and the installer's. Their modules outside the start set and
-  the runner have no load-time read of anything the install replaces (timers, fetch classes, web
-  streams, `process`, `Buffer`, `performance`, keepalive-wrapped host APIs, `MessageEvent.data`,
-  `postMessage`): checked on the bundle's chunks, their load-time code only. The installer chunk
-  already evaluated before it when `runBin` asked for it first.
+- Chunks asked for before it (apply's, the installer's, install's claims, a project command's)
+  evaluate before or after it, by timing. Outside the start set and the runner, their load-time
+  code reads no host global but `TextEncoder`/`TextDecoder`, which the install leaves. The packed
+  consumer checks every chunk the start set imports on demand, the runner's aside
+  (`tools/checks/load-time-reads.mjs`). Each op asks for its own chunks in its handler, the one
+  place that also imports them.
 - Not overlapped: the installer's own network (npm-client fetches, unpacks and writes in one
   pass, with its own timers and streams), open's and restore's work. They start after it.
 

@@ -118,18 +118,13 @@ it('[fault: poisoned-cache] rejects a corrupt replay cache before any cache or p
 }, 60_000);
 
 // ADR-0620: the no-COI owner downloads beside its program runner; writes wait for the switch.
-it('[fault: observable-order] downloads and checks before writes may start, and writes nothing until then', async () => {
-  const baked = bakedVite();
-  const bytes = new TextEncoder().encode(serializeDepSnapshot(baked));
-  const snapshotId = serveSnapshot(bytes);
-  const { fsSync } = createMemoryFs();
-  fsSync.mkdirSync('/project', { recursive: true });
+/** A promise that sees its own await: an apply parked on it is past every check. */
+function parkedGate() {
   let release!: () => void;
   let awaited!: () => void;
   const reached = new Promise<void>((resolve) => {
     awaited = resolve;
   });
-  // A promise that sees its own await: the apply is parked on it, past every check.
   class Gate extends Promise<void> {
     static override get [Symbol.species]() {
       return Promise;
@@ -146,7 +141,16 @@ it('[fault: observable-order] downloads and checks before writes may start, and 
   const beforeWrites = new Gate((resolve) => {
     release = resolve;
   });
-  const digest = vi.spyOn(globalThis.crypto.subtle, 'digest');
+  return { beforeWrites, reached, release };
+}
+
+function parkedApply() {
+  const baked = bakedVite();
+  const bytes = new TextEncoder().encode(serializeDepSnapshot(baked));
+  const snapshotId = serveSnapshot(bytes);
+  const { fsSync } = createMemoryFs();
+  fsSync.mkdirSync('/project', { recursive: true });
+  const gate = parkedGate();
   const input = {
     cwd: '/project',
     snapshot: {
@@ -159,20 +163,37 @@ it('[fault: observable-order] downloads and checks before writes may start, and 
   const applied = applyNoCoiSnapshot(input, {
     fs: fsSync,
     flush: async () => undefined,
-    beforeWrites,
+    beforeWrites: gate.beforeWrites,
   });
-  void applied.finally(() => {
-    settled = true;
-  });
-
-  await Promise.race([
-    reached,
-    applied.then(() => {
-      throw new Error('settled without waiting for beforeWrites');
-    }),
+  void applied.then(
+    () => {
+      settled = true;
+    },
+    () => {
+      settled = true;
+    },
+  );
+  const parked = Promise.race([
+    gate.reached,
+    applied.then(
+      () => {
+        throw new Error('settled without waiting for beforeWrites');
+      },
+      (error: unknown) => {
+        throw error;
+      },
+    ),
   ]);
+  return { fsSync, input, applied, parked, release: gate.release, settled: () => settled };
+}
+
+it('[fault: observable-order] downloads and checks before writes may start, and writes nothing until then', async () => {
+  const digest = vi.spyOn(globalThis.crypto.subtle, 'digest');
+  const { fsSync, input, applied, parked, release, settled } = parkedApply();
+
+  await parked;
   expect(digest).toHaveBeenCalledWith('SHA-256', expect.anything());
-  expect(settled).toBe(false);
+  expect(settled()).toBe(false);
   expect(fsSync.readdirSync('/project')).toEqual([]);
   expect(fsSync.existsSync(TARBALL_CACHE_ROOT)).toBe(false);
   release();
@@ -180,10 +201,44 @@ it('[fault: observable-order] downloads and checks before writes may start, and 
   expect(fsSync.existsSync('/project/node_modules/vite/package.json')).toBe(true);
 
   // A failed check is the apply's error at once: it does not wait for the writes it never makes.
+  const never = {
+    fs: fsSync,
+    flush: async () => undefined,
+    beforeWrites: new Promise<void>(() => {}),
+  };
   await expect(
     applyNoCoiSnapshot(
       { ...input, snapshot: { ...input.snapshot, snapshotId: `sha256:${'0'.repeat(64)}` } },
-      { fs: fsSync, flush: async () => undefined, beforeWrites: new Promise<void>(() => {}) },
+      never,
     ),
-  ).rejects.toMatchObject({ name: 'SandboxSnapshotMismatchError' });
+  ).rejects.toMatchObject({ name: 'SandboxSnapshotMismatchError', message: /identity/ });
+  await expect(
+    applyNoCoiSnapshot({ ...input, snapshot: { ...input.snapshot, templateId: 'other' } }, never),
+  ).rejects.toMatchObject({ name: 'SandboxSnapshotMismatchError', message: /template/ });
+  const foreign = new TextEncoder().encode(
+    serializeDepSnapshot({ ...bakedVite(), installArtifactIdentity: `sha256:${'1'.repeat(64)}` }),
+  );
+  await expect(
+    applyNoCoiSnapshot(
+      { ...input, snapshot: { ...input.snapshot, snapshotId: serveSnapshot(foreign) } },
+      never,
+    ),
+  ).rejects.toMatchObject({
+    name: 'SandboxSnapshotMismatchError',
+    message: /runtime compatibility/,
+  });
+}, 60_000);
+
+// Root fs crosses the switch: what it writes while the apply is parked is the conflict check's.
+it('[fault: observable-order] a file written while the apply is parked is a conflict, kept as written', async () => {
+  const { fsSync, applied, parked, release } = parkedApply();
+  await parked;
+  const written = new TextEncoder().encode('{"name":"written-meanwhile"}');
+  fsSync.writeFileSync('/project/package.json', written);
+  release();
+  await expect(applied).rejects.toMatchObject({
+    name: 'SnapshotApplicationConflictError',
+    conflictingPaths: ['/package.json'],
+  });
+  expect(fsSync.readFileBytesSync('/project/package.json')).toEqual(written);
 }, 60_000);

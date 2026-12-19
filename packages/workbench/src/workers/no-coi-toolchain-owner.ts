@@ -109,8 +109,9 @@ const program = installed.then(async (ready) => {
   return ready;
 });
 /**
- * Settles once Node's globals are installed or failed to. A long op starts after it; only what it
- * does first (its chunk's fetch, a snapshot's download) runs across it (ADR-0620 §Across the switch).
+ * Settles once Node's globals are installed or failed to. Install, open, apply and restore start
+ * their work after it; only their chunk's fetch and apply's download run across it (ADR-0620
+ * §Across the switch).
  */
 const switched = installed.then(
   () => {},
@@ -122,9 +123,9 @@ program.catch((error: unknown) => {
   programFailure = error;
 });
 
-/** A chunk a program op needs, asked for now: its fetch runs beside the runner's, not after it. */
+/** A chunk asked for now: its fetch runs beside the runner's, not after it. */
 function early<T>(chunk: Promise<T>): Promise<T> {
-  chunk.catch(() => {}); // Awaited after the runner: the runner's failure is the one to report.
+  chunk.catch(() => {}); // Awaited after the runner: a program op reports the runner's failure.
   return chunk;
 }
 
@@ -226,9 +227,12 @@ async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
   npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
 ) {
+  const installer = early(import('./no-coi-toolchain-install.ts'));
+  early(import('./no-coi-install-claims.ts'));
+  await switched;
   // One wait for both, before the first write: a chunk that fails to load leaves nothing behind.
   const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
-    import('./no-coi-toolchain-install.ts'),
+    installer,
     installContext.installClaims(),
   ]);
   const identity = {
@@ -274,7 +278,9 @@ async function installManifest(
 }
 
 async function openInstallation(input: Extract<ToolchainRequest, { op: 'open' }>['input']) {
-  const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+  const installer = early(import('./no-coi-toolchain-install.ts'));
+  await switched;
+  const { prepareSavedToolchain } = await installer;
   const bindings = await prepareSavedToolchain(input.cwd);
   return activationSnapshot(input.cwd, bindings);
 }
@@ -361,10 +367,12 @@ async function startInstalledBin(
 }
 
 async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
+  const installer = early(import('./no-coi-toolchain-install.ts'));
+  await switched;
   activationCwd = state.cwd;
   activationBindings = state.bindings;
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
-  const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+  const { prepareSavedToolchain } = await installer;
   if (runtimeBackend === 'memory' || runtimeBackend !== state.vfsBackend) {
     // The trusted recovery image includes the owner's read-only twin cache.
     const fs = installContext.fs;
@@ -395,12 +403,6 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   await prepareSavedToolchain(state.cwd);
 }
 
-/**
- * Long ops that need no program: they start once it is installed (or failed), never across the
- * switch; their chunk is fetched beside the runner. Apply waits inside, after its download. Project
- * fs does not wait, as root fs does not.
- */
-const AFTER_INSTALL: ReadonlySet<ToolchainRequest['op']> = new Set(['install', 'open', 'restore']);
 async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue | undefined> {
   if (
     residentPort !== null &&
@@ -416,13 +418,15 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       'install/open/runBin while a resident bin is active is not supported',
     );
   }
-  if (request.op === 'apply-snapshot') opened();
-  if (AFTER_INSTALL.has(request.op)) {
+  // Long ops that need no program wait for its install (or failure) inside, after asking for their
+  // chunks: never written across the switch. Project fs does not wait, as root fs does not.
+  if (
+    request.op === 'install' ||
+    request.op === 'open' ||
+    request.op === 'apply-snapshot' ||
+    request.op === 'restore'
+  )
     opened();
-    early(import('./no-coi-toolchain-install.ts'));
-    if (request.op === 'install') early(import('./no-coi-install-claims.ts'));
-    await switched;
-  }
   if (request.op === 'project-fs') {
     const project = validateProjectOptions(request.input.project);
     await runtimeWorker.evalTurn();
