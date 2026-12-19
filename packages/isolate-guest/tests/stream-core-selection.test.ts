@@ -88,6 +88,7 @@ describe('the bundle', () => {
       'packages/io/src/streams/node/generated/node-streams.js',
       'packages/io/src/streams/node/index.ts',
       'packages/io/src/streams/node/zlib-constants.ts',
+      'packages/io/src/streams/node/zlib.ts',
     ]);
     // Nor of rifty's fs streams (unit 9-i).
     expect(
@@ -149,12 +150,16 @@ globalThis.probe = () => {
     expect(bundleText().indexOf(core, at + 1)).toBe(-1);
     // `coreExpression` back to the file: nothing but its ES import and exports' spelling is not the file's.
     const [comments, ...rest] = core
-      .slice("((setPrimordials) => {\n'use strict';\n".length, -'})'.length)
+      .slice(
+        "((setPrimordials) => {\n'use strict';\n".length,
+        -'return { createNodeStreamCore, evaluateNodeZlib };\n})'.length,
+      )
       .replace(
         /^const (?=(?:PRIMORDIALS|BINDINGS|INTERNAL_BINDINGS|PROCESS_MEMBERS) = )/gm,
         'export const ',
       )
-      .replace(/^return (?=function createNodeStreamCore\()/m, 'export default ')
+      .replace(/^(?=function createNodeStreamCore\()/m, 'export default ')
+      .replace(/^(?=function evaluateNodeZlib\()/m, 'export ')
       .split(/^(?=export const PRIMORDIALS)/m);
     const file = `${comments}import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\n${rest.join('')}`;
     expect(file).toBe(GENERATED);
@@ -213,8 +218,12 @@ globalThis.probe = () => {
 
   it('the text is strict, as an ES module and Node’s files are', () => {
     const probe =
-      "import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\nexport default function createNodeStreamCore() { return (function () { return this; })(); }";
-    expect(runInNewContext(`${coreExpression(probe)}({})()`)).toBe(undefined);
+      "import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\nexport default function createNodeStreamCore() { return (function () { return this; })(); }\nexport function evaluateNodeZlib() { return (function () { return this; })(); }";
+    const { createNodeStreamCore, evaluateNodeZlib } = runInNewContext(
+      `${coreExpression(probe)}({})`,
+    );
+    expect(createNodeStreamCore()).toBe(undefined);
+    expect(evaluateNodeZlib()).toBe(undefined);
   });
 });
 
@@ -230,6 +239,11 @@ describe('a replacement that is not met fails the build', () => {
     expect(() => coreExpression(GENERATED.replace('export default function', 'function'))).toThrow(
       /found 0 times/,
     );
+    expect(() =>
+      coreExpression(
+        GENERATED.replace('export function evaluateNodeZlib', 'function evaluateNodeZlib'),
+      ),
+    ).toThrow(/found 0 times/);
     expect(() => coreExpression(GENERATED + GENERATED)).toThrow(/found 2 times/);
     expect(() => withStreamCore('no mark')).toThrow(/found 0 times/);
     const mark = '__RIFTY_NODE_STREAM_CORE__';

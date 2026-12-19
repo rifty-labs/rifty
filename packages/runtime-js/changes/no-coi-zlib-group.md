@@ -1,0 +1,1 @@
+- `node:zlib` is a builtin group of its own, `@riftydev/runtime-js/internal/builtins/zlib` (ADR-0616). Every shipped entry lists it: same modules, same `module.builtinModules` order. A worker entry that lists `zlibAbsent` instead ships neither the zlib engine and its WASM nor Node's `lib/zlib.js`; its root and same-realm processes run their stdio and streams without them.

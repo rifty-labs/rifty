@@ -105,6 +105,7 @@ export {
   bindRootStreams,
   browserWebStreams,
 } from './streams/host.ts';
+export { type NodeZlibCore, createNodeZlib } from './streams/host.ts';
 export {
   admitPool,
   admitTask,
@@ -139,6 +140,7 @@ export {
   vmAbsent,
   wasiAbsent,
   workerThreadsAbsent,
+  zlibAbsent,
 } from './absent-builtins.ts';
 export {
   DEFAULT_PREVIEW_PREFIX,
