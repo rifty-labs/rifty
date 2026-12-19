@@ -65,8 +65,9 @@ Hazards found on the way:
   User-visible: ready no longer waits for it; the first program does. A failed load stays the
   `vm` call's error (ADR-0142); fs works; `sandbox.restart()` loads it again. Loading it before
   ready would split the child's graph one file more.
-- A drain watchdog timer is cleared by the `clearTimeout` current when it was armed; a snapshot
-  download's header and body timers too.
+- A timer armed before the switch and cleared after it is cleared by the `clearTimeout` current
+  when it was armed: the OPFS drain watchdog, a snapshot download's header and body timers. One
+  helper, `armTimer` (`@riftydev/vfs/internal/pure`).
 - Load failure: `SandboxProgramLoadError` per program (`sandboxErrorKind`: `program-load`), naming
   the reason and `sandbox.restart()`.
   Chromium keeps a failed `import()` for the Worker's life; no retry in place.

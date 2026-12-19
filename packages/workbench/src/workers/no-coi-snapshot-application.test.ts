@@ -118,7 +118,7 @@ it('[fault: poisoned-cache] rejects a corrupt replay cache before any cache or p
 }, 60_000);
 
 // ADR-0620: the no-COI owner downloads beside its program runner; writes wait for the switch.
-it('[fault: ordering] downloads and checks before writes may start, and writes nothing until then', async () => {
+it('[fault: observable-order] downloads and checks before writes may start, and writes nothing until then', async () => {
   const baked = bakedVite();
   const bytes = new TextEncoder().encode(serializeDepSnapshot(baked));
   const snapshotId = serveSnapshot(bytes);
