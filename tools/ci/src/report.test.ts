@@ -713,10 +713,10 @@ describe('merge queue (ADR-0588)', () => {
       job('CI gate', 605, 0, 'cancelled', 1, false),
     ]);
     // Build concurrency > 1: a candidate is built on the one ahead of it (its branch names that
-    // head) and is rebuilt by the queue when that one does not land: superseded, whatever its
+    // head) and is rebuilt by the queue when that one does not land, whatever its
     // run concluded — cancelled (#9), red (#11, its static red the stack's), passed (#12) — and
     // its PR's next candidate is no re-enqueue. A gate passed is not a landing (#14 passed, main
-    // never moved onto it: #15 behind it is superseded). #10 behind a candidate that landed
+    // never moved onto it: #15 behind it is rebuilt). #10 behind a candidate that landed
     // (#13: its head is main's m1) keeps its own verdict.
     const on = (pr: number, ahead: string) => ({
       event: 'merge_group',
@@ -757,12 +757,12 @@ describe('merge queue (ADR-0588)', () => {
       pr: [pr.id, lint.id, queued.id, ahead.id],
       nonPr: [nonPr.id, onLanded.id],
       none: [none.id, cut.id],
-      superseded: [dropped.id, droppedRed.id, droppedGreen.id, onUnlanded.id],
+      rebuilt: [dropped.id, droppedRed.id, droppedGreen.id, onUnlanded.id],
       staticRed: [lint.id, queued.id, cut.id, ahead.id],
       reEnqueued: ['#1'],
     });
     expect(render(r, { fingerprint: 'f' })).toContain(
-      `Merge queue: 16 candidates (merge_group runs); passed 4; ejected — PR-caused 4 (runs ${pr.id} ${lint.id} ${queued.id} ${ahead.id}), non-PR 2 (runs ${nonPr.id} ${onLanded.id}), no verdict (timeout, dequeue, cancel) 2 (runs ${none.id} ${cut.id}); superseded (the candidate ahead did not land, rebuilt by the queue) 4 (runs ${dropped.id} ${droppedRed.id} ${droppedGreen.id} ${onUnlanded.id}); static stage red 4 (runs ${lint.id} ${queued.id} ${cut.id} ${ahead.id}) (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: #1`,
+      `Merge queue: 16 candidates (merge_group runs); passed 4; ejected — PR-caused 4 (runs ${pr.id} ${lint.id} ${queued.id} ${ahead.id}), non-PR 2 (runs ${nonPr.id} ${onLanded.id}), no verdict (timeout, dequeue, cancel) 2 (runs ${none.id} ${cut.id}); rebuilt (the candidate ahead did not land or is still on its way) 4 (runs ${dropped.id} ${droppedRed.id} ${droppedGreen.id} ${onUnlanded.id}); static stage red 4 (runs ${lint.id} ${queued.id} ${cut.id} ${ahead.id}) (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: #1`,
     );
   });
 });

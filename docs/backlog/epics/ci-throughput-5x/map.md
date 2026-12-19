@@ -226,9 +226,10 @@ image is a lane input; drift = a non-PR class).
   takes depth 2 the whole 18.3 h span, depth 3 13.8 h). flake-sentry and `ci:report` read a
   candidate's stack off its branch name (that correction); on real stacks neither has run
   yet — owner: agent — the first week's sentry summaries and `ci:report` queue line (passed /
-  ejected / superseded), each `superseded` and each `flake:` filed off a stacked candidate
+  ejected / rebuilt), each `rebuilt` and each `flake:` filed off a stacked candidate
   read first-hand. At 5× (95/day ≈ 122 candidates at that red rate) depth 3 gives ≈ 19 h of
-  cycles: the red rate, or the depth against the 180 cap, is next — owner: agent. Batching
+  cycles: the red rate is next — owner: agent; a depth past 3 against the 180 cap — owner:
+  user — the user's answer. Batching
   (> 1 PR per candidate) saves a full run per extra PR but a red no longer names its PR —
   not built. A re-enqueue without a change is no I5 signal (goal Decisions 2026-12-08; the
   report counts it apart).

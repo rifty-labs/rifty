@@ -113,16 +113,17 @@ export function ancestry(source, main, runs) {
    * True when `other`'s tree holds none of `run`'s own commits (those reachable from its head and
    * not from its base): merge-base(other, head) is an ancestor of that base. null = the API no
    * longer has a commit (force-pushed away): undecidable.
-   * Base: main's tip when the run was created; a queue candidate's is the commit it is built on
-   * once that is main's (the candidate ahead landed: its change is main's, no longer this
-   * run's own). Until then the stack's commits count as its own (`ahead` names whose).
+   * Base: main's tip when the run was created; a queue candidate's is the commit its stack is
+   * built on once that is main's (a candidate that landed: its change is main's, no longer
+   * this run's own). The commits of the stack that did not land count as its own (`ahead`).
    * @param {TreeRun} run
    * @param {string} other head sha of the other run
    */
   function lacksDiff(run, other) {
     // a push to main: main before that update (its `before`), its own commits excluded
     const pushed = run.event === 'push' ? main.update(run.head_sha) : undefined;
-    const built = run.event === 'merge_group' ? queuedBase(run.head_branch) : null;
+    const root = [run, ...ahead(run)].at(-1) ?? run;
+    const built = root.event === 'merge_group' ? queuedBase(root.head_branch) : null;
     const base = pushed
       ? pushed.before
       : built !== null && main.mergeShas.has(built)

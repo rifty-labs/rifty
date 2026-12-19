@@ -79,7 +79,7 @@ function changeBranch(pulls) {
  * `changeBranch`) carries that diff (a rebase or amend rewrites its commits, not its change), so
  * it is never that evidence. Nor is a run sharing a PR's change through the queue's stack (build
  * concurrency > 1: a candidate carries the changes of those ahead of it, `anc.ahead`) — commits
- * cannot tell: two merges of one PR head have two merge bases, and GitHub names main's.
+ * cannot tell: two merges of one PR head have two merge bases, and GitHub names either.
  * @param {Red[]} reds
  * @param {{ lacksDiff(run: RunX, other: string): Promise<boolean | null>, ahead(run: RunX): RunX[] }} anc
  * @param {Pull[]} pulls every PR (a candidate's PR → its branch)
@@ -397,10 +397,10 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * passed; ejected by a red the candidate's diff explains (every failing id red only on trees
  * carrying it, or a red with no test job: static, build, scope); ejected by a non-PR red (an id
  * also red on a tree without the diff, or unclassified: no log, no id, ancestry); no verdict (no
- * gate concluded: queue timeout, dequeue, cancel); superseded (build concurrency > 1: built on a
+ * gate concluded: queue timeout, dequeue, cancel); rebuilt (build concurrency > 1: built on a
  * candidate ahead of it that did not land — the queue drops the one ahead and rebuilds this PR's
  * candidate: no verdict on it, whatever its run concluded; one whose candidate ahead is still
- * on its way to main reads superseded until that lands). Re-enqueued = a PR's candidate after
+ * on its way to main reads rebuilt until that lands). Re-enqueued = a PR's candidate after
  * its ejected one. Each run's latest attempt in the window; a candidate ahead that the window
  * does not hold is taken as main's tip.
  * @param {Model} model
@@ -408,8 +408,8 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * @param {(run: RunX) => RunX[]} ahead the candidates a candidate is built on that did not land
  */
 export function queueOutcomes(model, verdicts, ahead) {
-  /** @type {Record<'passed' | 'pr' | 'nonPr' | 'none' | 'superseded', number[]>} */
-  const by = { passed: [], pr: [], nonPr: [], none: [], superseded: [] };
+  /** @type {Record<'passed' | 'pr' | 'nonPr' | 'none' | 'rebuilt', number[]>} */
+  const by = { passed: [], pr: [], nonPr: [], none: [], rebuilt: [] };
   const candidates = model.runs.filter((r) => r.gating && r.event === 'merge_group');
   /** @type {number[]} candidates whose static stage went red (ADR-0323 correction 2026-12-07:
    * revisit lanes-beside-static at 2 in a week) */
@@ -421,7 +421,7 @@ export function queueOutcomes(model, verdicts, ahead) {
     const reds = (last?.jobs ?? []).filter((j) => j.red && !j.duplicate);
     const outcome =
       ahead(r).length > 0
-        ? 'superseded'
+        ? 'rebuilt'
         : last?.gate === 'success'
           ? 'passed'
           : last?.gate !== 'failure'
@@ -430,10 +430,10 @@ export function queueOutcomes(model, verdicts, ahead) {
               ? 'nonPr'
               : 'pr';
     by[/** @type {keyof typeof by} */ (outcome)].push(r.id);
-    // `red` marks test jobs only; `failed` is the same reading for the static job. A superseded
+    // `red` marks test jobs only; `failed` is the same reading for the static job. A rebuilt
     // candidate's static red is the stack's: counted once, on the candidate that owns a verdict
     if (
-      outcome !== 'superseded' &&
+      outcome !== 'rebuilt' &&
       (last?.jobs ?? []).some((j) => j.failed && gatingLane(j.name) === 'static')
     )
       staticRed.push(r.id);
@@ -441,7 +441,7 @@ export function queueOutcomes(model, verdicts, ahead) {
     prs.set(n, [...(prs.get(n) ?? []), outcome]);
   }
   const reEnqueued = [...prs]
-    .filter(([, o]) => o.slice(0, -1).some((x) => x !== 'passed' && x !== 'superseded'))
+    .filter(([, o]) => o.slice(0, -1).some((x) => x !== 'passed' && x !== 'rebuilt'))
     .map(([n]) => (Number.isNaN(n) ? 'branch without a PR number' : `#${n}`));
   return { ...by, staticRed, reEnqueued };
 }

@@ -56,7 +56,7 @@ Refused because the run has more than one red job, or the red has no failing tes
 
 `.github/workflows/flake-sentry.yml` runs `pnpm ci:sentry` after every CI run and scheduled nightly run that is not green, and after every push to `main` (each merge, green too), and re-files the whole 7-day window of both, so a missed or failed sentry run is healed by the next red or merge — no timer: in a quiet hour nothing re-files. Its API snapshot (cache) is saved only by a run woken by a push to `main`: GitHub denies the cache write to one woken by a `pull_request` or `merge_group` run (observed 2026-12-06), which restores the last merge's snapshot and reads the rest live. Rules are the throughput report's (`tools/ci/src/invariants.mjs` `classifyReds`), per failing test id:
 
-- red within 7 days on a tree without this run's diff (another run of the same PR never counts: its branch, its queue candidates `gh-readonly-queue/main/pr-<N>-…`, or a candidate built on one of them) → issue `flake: <test id>`, one per id across shards and projects;
+- red within 7 days on a tree without this run's diff (a run sharing the PR's change never counts, either way: its branch, its queue candidates `gh-readonly-queue/main/pr-<N>-…`, the candidates built on them) → issue `flake: <test id>`, one per id across shards and projects;
 - log gone, no failing id, ancestry undecidable → issue `unclassified red: <reason> (<lane>)`;
 - red only on trees carrying this diff → not filed, listed in the run summary;
 - a fork's run → never filed, never evidence;
