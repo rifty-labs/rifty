@@ -69,26 +69,35 @@ if (mode === 'late') {
  * sh's fd 1/2 piped; `pipe-in`: fd 0 piped; `ipc`: forked, SIGKILL (`term`: SIGTERM) on its
  * message;
  * `raw-parent`: this process raw first; `sh-file`/`launcher`/`pnpm`: a sh file, a `#!/bin/sh`
- * launcher, pnpm's `.bin` launcher, each `exec node` on child.cjs). A `late` child: this process goes raw once the
+ * launcher, pnpm's `.bin` launcher, each `exec node` on child.cjs; `sh-pre <exit|exec>`: a sh
+ * file whose preamble waits while this process goes raw, then exits or `exec`s node;
+ * `raw-launcher`: this process raw first, then the launcher). A `late` child: this process goes raw once the
  * child is up. After an `exit`/`kill`/`term`/`late` child it reads one chunk itself.
  */
 const PARENT = `const fs = require('node:fs');
 const { fork, spawn } = require('node:child_process');
 const [via, mode] = process.argv.slice(2);
-if (via === 'raw-parent') process.stdin.setRawMode(true);
+if (via === 'raw-parent' || via === 'raw-launcher') process.stdin.setRawMode(true);
+fs.rmSync('sh.go', { force: true });
 fs.rmSync('late.ready', { force: true });
 fs.rmSync('late.go', { force: true });
 const stdio = via === 'pipe-in' ? ['pipe', 'inherit', 'inherit']
   : via === 'sh-out-pipe' ? ['inherit', 'pipe', 'inherit']
-  : via === 'sh-err-pipe' ? ['inherit', 'inherit', 'pipe'] : 'inherit';
+  : via === 'sh-err-pipe' ? ['inherit', 'inherit', 'pipe']
+  : via === 'sh-pre' ? ['inherit', 'pipe', 'inherit'] : 'inherit';
 const file = { 'sh-file': ['sh', ['launch.sh', mode]], launcher: ['./launch', [mode]],
-  pnpm: ['node_modules/.bin/child', [mode]] }[via];
+  pnpm: ['node_modules/.bin/child', [mode]], 'raw-launcher': ['./launch', [mode]],
+  'sh-pre': ['./pre.sh', [mode]] }[via];
 const child = file ? spawn(file[0], file[1], { stdio })
   : via.startsWith('sh')
   ? spawn('sh', ['-c', 'node child.cjs ' + mode + (via === 'sh-pipe' ? ' | cat' : '')], { stdio })
   : via === 'ipc' ? fork('child.cjs', [mode])
   : spawn('node', ['child.cjs', mode], { stdio });
 if (via === 'pipe-in') child.stdin.end();
+if (via === 'sh-pre') child.stdout.once('data', () => {
+  process.stdin.setRawMode(true);
+  fs.writeFileSync('sh.go', '');
+});
 if (via === 'sh-out-pipe') child.stdout.pipe(process.stdout);
 if (via === 'ipc') child.on('message', () => child.kill(mode === 'term' ? 'SIGTERM' : 'SIGKILL'));
 if (mode === 'late') {
@@ -102,7 +111,8 @@ if (mode === 'late') {
 child.on('exit', (code, signal) => {
   console.log('P exit ' + code + ' ' + signal + ' isRaw=' + process.stdin.isRaw);
   if (via === 'raw-parent') return void process.stdin.pause();
-  if (!['exit', 'kill', 'term', 'late'].includes(mode)) return;
+  const reads = via === 'sh-pre' || via === 'raw-launcher';
+  if (!reads && !['exit', 'kill', 'term', 'late'].includes(mode)) return;
   process.stdin.once('data', (d) => {
     console.log('P got ' + d.toString('hex'));
     process.stdin.pause();
@@ -144,6 +154,11 @@ export const TTY_INHERIT_FILES: Readonly<Record<string, string>> = {
   'node_modules/.bin/child': PNPM_LAUNCHER,
   'node_modules/pkg/cli.js': CHILD,
   plaunch: '#!/bin/sh\nexec node parent.cjs "$@"\n',
+  // sh's preamble loops by `exec` of itself (no `while`, no child in a sh file, ADR-0618).
+  'pre.sh': '#!/bin/sh\necho ready\nexec ./wait-$1.sh\n',
+  'wait-exit.sh': '#!/bin/sh\n[ -e sh.go ] || exec ./wait-exit.sh\nexit 0\n',
+  'wait-exec.sh': '#!/bin/sh\n[ -e sh.go ] || exec ./wait-exec.sh\nexec node noop.cjs\n',
+  'noop.cjs': '',
   'node_modules/.bin/pparent': PNPM_LAUNCHER.replaceAll('pkg/cli.js', 'pparent/cli.js'),
   'node_modules/pparent/cli.js': PARENT,
 };
@@ -152,6 +167,9 @@ export const TTY_INHERIT_FILES: Readonly<Record<string, string>> = {
 export const TTY_INHERIT_EXECUTABLES = [
   'launch',
   'plaunch',
+  'pre.sh',
+  'wait-exit.sh',
+  'wait-exec.sh',
   'node_modules/.bin/child',
   'node_modules/.bin/pparent',
 ];
@@ -248,6 +266,13 @@ export const TTY_ROUTE_ROWS: readonly TtyInheritRow[] = [
   { argv: 'pnpm resize', steps: resize },
   // Cooked Ctrl+C ends the whole foreground tree (Node: the process group's SIGINT).
   { argv: 'direct sigint', steps: keys('\x03'), declared: sigintGap('null SIGTERM') },
+  // The parent goes raw while a sh file's preamble runs: sh posts no mode (dash never touches
+  // the tty), so sh's exit leaves the terminal raw; `exec node` starts node raw, which its exit
+  // restores.
+  { argv: 'sh-pre exit', steps: keys('ab\r') },
+  { argv: 'sh-pre exec', steps: keys('ab\r') },
+  // The other order: raw before the spawn; the launcher's node starts raw and leaves it raw.
+  { argv: 'raw-launcher shape', steps: keys('ab\r') },
   // ref/unref on an inherited TTY stdin: Node's hold, as the parent's (parity `process/tty-stdin-ref`).
   { argv: 'direct ref', steps: keys('x') },
   { argv: 'sh-file ref', steps: keys('x') },
