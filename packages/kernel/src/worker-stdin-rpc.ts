@@ -29,6 +29,10 @@ export function registerWorkerInput(
         binding.dispose();
         return null;
       }
+      if (request.op === 'unwant') {
+        binding.input.unwant();
+        return null;
+      }
       if (
         request.op !== 'read' ||
         typeof request.length !== 'number' ||
@@ -60,6 +64,9 @@ export function workerInputReader(api: KernelSyncApi): KernelStdioInputReader {
       if (result !== null && !(result instanceof Uint8Array))
         throw new TypeError('invalid stdin reply');
       return result;
+    },
+    unwant() {
+      api.call(METHOD, { op: 'unwant' });
     },
     close() {
       api.call(METHOD, { op: 'close' });

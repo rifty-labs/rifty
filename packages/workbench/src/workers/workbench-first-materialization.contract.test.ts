@@ -3,6 +3,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { globalProcessManager } from '@riftydev/kernel';
+import { WorkerInput } from '@riftydev/kernel/internal';
 import {
   type InstallOptions,
   type InstallResult,
@@ -868,18 +869,13 @@ async function settlePromptly<T>(
   return outcome;
 }
 
-interface ChildInput extends EventEmitter {
-  write(chunk: unknown, callback?: (error?: Error | null) => void): boolean;
-  end(): ChildInput;
-}
-
 class ChildWorker extends EventEmitter {
   readonly kind = 'worker' as const;
   readonly #control = new MessageChannel();
   readonly ports = { ipc: this.#control.port1 };
   readonly stdoutOutput = new EventEmitter();
   readonly stderrOutput = new EventEmitter();
-  readonly input = new EventEmitter() as ChildInput;
+  readonly input = new WorkerInput(() => {});
   killedWith: string | null = null;
 
   constructor(
@@ -887,14 +883,6 @@ class ChildWorker extends EventEmitter {
     readonly spec: Parameters<typeof globalProcessManager.spawnWorker>[1],
   ) {
     super();
-    this.input.write = (_chunk, callback) => {
-      callback?.();
-      return true;
-    };
-    this.input.end = () => {
-      queueMicrotask(() => this.input.emit('finish'));
-      return this.input;
-    };
   }
 
   stdout(): EventEmitter {
@@ -905,8 +893,8 @@ class ChildWorker extends EventEmitter {
     return this.stderrOutput;
   }
 
-  stdin(): ChildInput {
-    return this.input;
+  attachStdin(...args: Parameters<WorkerInput['attach']>): () => void {
+    return this.input.attach(...args);
   }
 
   send(): boolean {
@@ -933,6 +921,7 @@ class ChildWorker extends EventEmitter {
   finish(output: string, exit: ProcessExit = { code: 0, signal: null }): void {
     this.stdoutOutput.emit('data', encoder.encode(output));
     this.emit('exit', exit.code, exit.signal);
+    this.input.close();
     this.#control.port1.close();
     this.#control.port2.close();
   }

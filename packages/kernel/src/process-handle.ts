@@ -1,6 +1,7 @@
 import type { Readable, Writable } from '@riftydev/io';
 import type { EventEmitter } from './internal/event-emitter.ts';
 import type { WorkerStdioPorts } from './worker-entry.ts';
+import type { WorkerInputSource } from './worker-stdin.ts';
 
 export interface ProcessIO {
   /** Publish a handler process's terminal outcome through its manager. */
@@ -80,6 +81,12 @@ export interface WorkerProcessHandle extends ProcessHandleBase {
    * Same instance is returned on repeated calls.
    */
   stdin(): Writable;
+  /**
+   * Instead of {@link stdin}: the child's fd 0 reads `source` (a terminal) as it reads,
+   * nothing taken ahead (`WorkerInput`). `fail`: the source's read rejected. Returns the
+   * detach, which withdraws a read in flight.
+   */
+  attachStdin(source: WorkerInputSource, fail: (error: unknown) => void): () => void;
   /**
    * Send an IPC message to the worker child (ADR-0045). Returns `false`
    * after `disconnect()` or worker exit (matches Node's `subprocess.send`

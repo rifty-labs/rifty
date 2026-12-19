@@ -128,6 +128,7 @@ export function makeStdinReader(
       cancel?.();
       cancel = undefined;
       syncKeepalive();
+      syncDemand();
       if (inheritors.size) deferTask(pump);
     },
     close() {
@@ -150,6 +151,8 @@ export function makeStdinReader(
   let referenced = true;
   let pulling = false;
   let closed = false;
+  /** The kernel input holds this process's read demand: no input moves to a reader that stopped. */
+  let wanting = false;
   const reads: Array<{
     length: number;
     callback: (error: Error | null, bytes?: Uint8Array) => void;
@@ -167,6 +170,11 @@ export function makeStdinReader(
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
     else unrefEventLoop();
+  };
+  const syncDemand = (): void => {
+    if (!wanting || closed || handle.reading || inheritors.size > 0 || reads.length > 0) return;
+    wanting = false;
+    input?.unwant();
   };
   const stdin = new NodeStdinEmitter(() => {
     if (explicitlyPaused) return;
@@ -199,6 +207,7 @@ export function makeStdinReader(
       deferPool(() => request.callback(null, bytes));
     }
     syncKeepalive();
+    syncDemand();
     while ((handle.reading || inheritors.size > 0) && pending.length > 0) {
       if (handle.reading && handle.sink && !turn) {
         schedule();
@@ -276,6 +285,7 @@ export function makeStdinReader(
       if (!input) return;
       // A descriptor read must leave its tail in the shared pipe for other processes.
       const bytes = input.read(Math.min(reads[0]?.length ?? MAX_PULL, MAX_PULL), false);
+      wanting = bytes === null;
       if (bytes === null) break;
       if (bytes.length === 0) {
         end(turn);
@@ -328,13 +338,17 @@ export function makeStdinReader(
       explicitlyPaused = true;
       handle.reading = false;
       syncKeepalive();
+      syncDemand();
       return stdin;
     },
   });
   const inherit: InheritStdin = (inheritor) => {
     inheritors.add(inheritor);
     deferTask(pump);
-    return () => inheritors.delete(inheritor);
+    return () => {
+      inheritors.delete(inheritor);
+      syncDemand();
+    };
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
   const fd: StdinFdSource = {
@@ -353,6 +367,7 @@ export function makeStdinReader(
         );
       const bytes = input.read(Math.min(length, MAX_PULL), true);
       if (bytes === null) throw new Error('blocking stdin read returned no result');
+      wanting = false;
       if (bytes.length === 0) end();
       return bytes;
     },

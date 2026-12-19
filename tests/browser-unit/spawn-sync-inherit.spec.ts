@@ -519,9 +519,17 @@ for (const pending of [false, true]) {
         const run = terminal.run(pending ? 'node main.cjs stop' : 'node main.cjs stop descendant');
         try {
           await parked;
-          if (pending) await terminal.write(new Uint8Array(131072));
+          // Nobody reads: the write stays pending, as a PTY master's past the tty buffer.
+          const input = pending
+            ? terminal.write(new Uint8Array(131072)).then(
+                () => 'written',
+                (error: Error) => error.message,
+              )
+            : null;
           await run.stop();
-          return { exit: await run.exited, closed: await run.close() };
+          const exit = await run.exited;
+          const closed = await run.close();
+          return { exit, closed, input: await input };
         } finally {
           detach();
           await terminal.close();
@@ -531,6 +539,8 @@ for (const pending of [false, true]) {
     );
     expect(result.exit).toEqual({ code: null, signal: 'SIGTERM' });
     expect(result.closed).toEqual(result.exit);
+    // The run's end settles the write the stopped tree never read.
+    if (pending) expect(result.input).toMatch(/^ClosedHandleError: /u);
     expect((await readOwnerFile(page, '/scratch/resumed')).text).toBe('no');
     await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
     expect(errors).toEqual([]);
@@ -550,10 +560,13 @@ for (const role of ['quiet-kill', 'quiet-fallback']) {
   });
 }
 
-for (const role of ['shell-pump', 'pump']) {
+// Terminal input reaches a foreground child only on its read (no Writable to fault);
+// sh's children still copy it (backlog terminal/stdin-read-demand).
+{
+  const role = 'shell-pump';
   test(`late input after the private Worker pipe ends via ${role}`, async ({ page }) => {
     const initial = new Set(page.workers());
-    const owner = role === 'shell-pump' ? page.waitForEvent('worker') : page.workers()[0]!;
+    const owner = page.waitForEvent('worker');
     const terminal = await page.evaluateHandle(
       async ({ url, role }) => {
         const fixture = await import(/* @vite-ignore */ url);
@@ -591,8 +604,8 @@ for (const role of ['shell-pump', 'pump']) {
         )
         .toBe(true);
       const late = terminal.evaluate(({ terminal }) => terminal.write('late'));
-      // The foreground pump waits for the pending write before its next read.
-      if (role === 'shell-pump') await late;
+      // sh's pump waits for the pending write before its next read.
+      await late;
       await writeOwnerFile(page, '/scratch/release', 'yes');
       await late;
       const result = await terminal.evaluate(async ({ run, output }) => ({
