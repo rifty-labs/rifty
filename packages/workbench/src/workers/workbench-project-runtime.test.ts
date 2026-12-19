@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import {
   type WorkerSpawnSpec,
   getKernelWorkerUrl,
@@ -2913,5 +2917,90 @@ describe('Workbench project runtime', () => {
         send: () => {},
       }),
     ).toThrow(/project root/i);
+  });
+});
+
+// A typed node file whose `#!` line gives node options (#938): the shell hands the host's `node`
+// `[...options, spelled]`; the host keeps its named gaps. Declared (live Node runs the file):
+// tests/integration/shell-argv-as-written.test.ts N1/M5 typed, compat shell.md ⚠️.
+describe('typed node file with node options in its #! line', () => {
+  it.each([
+    ['lnk', '../app.cjs', 1, '../app.cjs: Not implemented: workbench.node.preload-context\n'],
+    ['', './nw', 9, 'node: bad option: --no-warnings\n'],
+  ] as const)('from /%s: %s → the host gap', async (dir, line, code, stderr) => {
+    const h = await harness(undefined, nodeCliPackageConfig);
+    const put = (path: string, text: string) =>
+      h.authority.writeFileSync(`${ROOT}/${path}`, new TextEncoder().encode(text), 0o755);
+    h.authority.mkdirSync(`${ROOT}/real/dir`, { recursive: true });
+    h.authority.symlinkSync('real/dir', `${ROOT}/lnk`);
+    put('real/app.cjs', '#!/usr/bin/env -S node -C prod\nconsole.log(process.argv[1])\n');
+    put('app.cjs', 'console.log("ROOT app.cjs")\n');
+    put('nw', '#!/usr/bin/env -S node --no-warnings\nconsole.log(process.argv[1])\n');
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 's', cwd: `${ROOT}/${dir}` });
+    await h.runtime.handlePtyFrame({
+      type: 'pty:exec',
+      sid: 's',
+      rid: 'r',
+      line,
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    const text = (stream: 'stdout' | 'stderr') =>
+      h.frames
+        .filter(
+          (f): f is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
+            f.type === 'pty:chunk' && f.stream === stream,
+        )
+        .map((f) => new TextDecoder().decode(f.data))
+        .join('');
+    expect([text('stdout'), text('stderr')]).toEqual(['', stderr]);
+    expect(h.frames).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r', code }));
+    await h.runtime.close();
+  });
+});
+
+// K1 (#938): a node file named `-v` found on an empty PATH entry. Linux execs node with `-v` as
+// written, which node takes for its option; the Workbench starts the file. Declared: compat
+// shell.md ⚠️, backlog shell/sh-executor-dash-differences.
+describe('typed node file named -v', () => {
+  it('typed `-v` on PATH `:…`: the host starts the file (live: node prints its version)', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'rifty-k1-'));
+    try {
+      writeFileSync(join(dir, '-v'), '#!/usr/bin/env node\nconsole.log("FILE -v")\n');
+      chmodSync(join(dir, '-v'), 0o755);
+      const live = spawnSync('/bin/sh', ['-c', '"-v"'], {
+        cwd: dir,
+        env: { PATH: `:${dirname(process.execPath)}:/usr/bin:/bin` },
+        encoding: 'utf8',
+      });
+      expect(live.stdout).toBe(`${process.version}\n`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const worker = boundaryWorker();
+    const h = await harness(undefined, nodeCliPackageConfig);
+    h.authority.writeFileSync(
+      `${ROOT}/-v`,
+      new TextEncoder().encode('#!/usr/bin/env node\nconsole.log("FILE -v")\n'),
+      0o755,
+    );
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'k1', env: { PATH: ':/usr/bin:/bin' } });
+    const running = Promise.resolve(
+      h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'k1',
+        rid: 'k1',
+        line: '-v',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      }),
+    );
+    await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
+    expect([worker.command(), worker.spec()?.argv]).toEqual(['/-v', ['rifty', '/-v']]);
+    worker.emitExit(0);
+    await running;
+    await h.runtime.close();
   });
 });

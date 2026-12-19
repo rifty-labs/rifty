@@ -29,6 +29,7 @@ import { inspect } from '../repl/inspect.ts';
 import { ChildProcess, childStart, failedSpawn, releaseOwnerLoop } from './child_process-child.ts';
 import {
   type ChildCommandExit,
+  type ChildCommandFound,
   type ChildCommandProgram,
   type ChildCommandStdio,
   MACHINE_PROGRAMS,
@@ -111,10 +112,10 @@ function spawnProcess(
   args: string[],
   opts: SpawnOptions,
 ): ChildProcess {
-  // `node` by name is found on `PATH` (spawnCommand); fork and a found child skip the search.
+  // `node` by name is found on `PATH` (spawnCommand); fork skips the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||
-    (executable === 'node' && (opts.__fork === true || opts.__found === true));
+    (executable === 'node' && opts.__fork === true);
   const stdio = resolveWorkerStdio(
     opts.stdio,
     activeProcessStdio(),
@@ -208,15 +209,11 @@ function spawnCommand(
   const env = snapshotChildEnvironment(opts.env, parent.env);
   // The child runs on the pairs its lookup saw: Node coerces each value once.
   const taken: SpawnOptions = { ...opts, env };
-  const found =
-    opts.__found === true
-      ? foundCommand(file, args, { cwd, env })
-      : lookupChildCommand(file, args, { cwd, env });
+  const found = handed.get(opts) ?? lookupChildCommand(file, args, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
       return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, args, {
         ...taken,
-        __found: true,
       });
     }
     return spawnHostProgram(launch, file, taken, stdio, ipc, machineProgram(found.name, args));
@@ -229,21 +226,13 @@ function spawnCommand(
     );
   }
   if (found.kind === 'node') {
-    return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, [...found.argv], taken);
+    return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, [...found.argv], {
+      ...taken,
+      cwd: found.cwd,
+    });
   }
   if (found.kind === 'sh') return spawnShFile(found.argv, taken, stdio, ipc);
   return spawnHostProgram(launch, file, taken, stdio, ipc, found.run);
-}
-
-/** A name a host program (sh, env) already found — a builtin `kill`, `/bin/ps`, `/bin/sh` — runs without a second search. */
-function foundCommand(
-  file: string,
-  args: string[],
-  at: Parameters<typeof lookupChildCommand>[2],
-): ReturnType<typeof lookupChildCommand> {
-  return (MACHINE_PROGRAMS as readonly string[]).includes(file)
-    ? { kind: 'machine', name: file }
-    : lookupChildCommand(`/bin/${file}`, args, at);
 }
 
 function spawnHostProgram(
@@ -290,22 +279,20 @@ function spawnHostProgram(
   return child;
 }
 
+/** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */
+const handed = new WeakMap<SpawnOptions, ChildCommandFound>();
 /** `file <argv>` started by a host program as its own child (`ppid`), on piped stdio. */
 function spawnUnder(
   launch: Launch,
   ppid: number,
   file: string,
   argv: readonly string[],
+  found: ChildCommandFound,
   stdio: ChildCommandStdio,
 ): Promise<ChildCommandExit> {
-  const child = withChildParent(ppid, () =>
-    launch.builtin.spawn(file, [...argv], {
-      cwd: stdio.cwd,
-      env: { ...stdio.env },
-      stdio: 'pipe',
-      __found: true,
-    }),
-  );
+  const options: SpawnOptions = { cwd: stdio.cwd, env: { ...stdio.env }, stdio: 'pipe' };
+  handed.set(options, found);
+  const child = withChildParent(ppid, () => launch.builtin.spawn(file, [...argv], options));
   releaseOwnerLoop(child);
   return new Promise((resolve) => {
     let inputStopped = false;

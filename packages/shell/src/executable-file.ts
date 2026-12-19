@@ -19,7 +19,7 @@ import {
   splitEnvArguments,
 } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { isProgramDir, programDirName, reach } from './program-dirs.ts';
+import { physicalCwd, programDirName, reach, spellings } from './program-dirs.ts';
 import { preflightScript } from './script-commands.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
@@ -87,10 +87,21 @@ export function classifyExecutable(bytes: Uint8Array): ExecutableKind {
   return { kind: 'bad-interpreter', interpreter };
 }
 
-/** `sh path args…` once the whole file passes preflight (ADR-0618). */
-function shScript(path: string, bytes: Uint8Array, args: readonly string[]): FileStart {
-  checkShFile(path, bytes);
-  return { kind: 'sh', argv: [path, ...args] };
+/** A file admitted to start: `path` where open/execve reached it, `spelled` the pathname as written. */
+export interface Admitted {
+  readonly path: string;
+  readonly spelled: string;
+}
+
+/** `sh <spelled> args…` once the whole file passes preflight (ADR-0618). */
+function shScript(file: Admitted, bytes: Uint8Array, args: readonly string[]): FileStart {
+  checkShFile(file.path, bytes);
+  return { kind: 'sh', argv: [file.spelled, ...args] };
+}
+
+/** Node's `argv[1]` for its script as written: `path.resolve` of it from getcwd, as Node. */
+function nodeEntry(fs: FsSync, cwd: string, spelled: string): string {
+  return normalizePath(spelled.startsWith('/') ? spelled : joinPath(physicalCwd(fs, cwd), spelled));
 }
 
 /** A file sh will read: UTF-8 without NUL, whole-file preflight; a refusal names what stops it. */
@@ -140,9 +151,9 @@ export const DEFAULT_PATH = '/bin:/usr/bin';
 /** Interpreter files one start may pass through (an `env` loop would never end). */
 const MAX_INTERPRETERS = 8;
 
-/** What `execve(path, [path, ...args])` starts on this machine. */
+/** What `execve(spelled, [spelled, ...args])` starts on this machine. */
 export type FileStart =
-  /** `node <options> <argv>`: one process, as Node's `execve` of a `#!…node` file. */
+  /** `node <options> <argv>`, the file as written: node's own parse finds its script. */
   | {
       readonly kind: 'node';
       readonly options: readonly string[];
@@ -176,18 +187,21 @@ export function pathKind(fs: FsSync, path: string): 'file' | 'other' | 'absent' 
 }
 
 /**
- * Start a file as `execve` does; `#!/usr/bin/env <program>` searches the
- * environment's `PATH` as env's `execvp` does (past a file whose interpreter
- * is absent). A form rifty cannot run throws its named refusal.
+ * Start a file as `execve` does, its argv built here once as the kernel builds it for a `#!` file:
+ * interpreter, its words, the pathname as written, the caller's arguments (Decision 167); only
+ * `file.path` is opened. `#!/usr/bin/env <program>` searches the environment's `PATH` as env's
+ * `execvp` does (past a file whose interpreter is absent), each candidate walked by `reach`.
+ * A form rifty cannot run throws its named refusal.
  */
 export function startFile(
   fs: FsSync,
-  path: string,
+  file: Admitted,
   args: readonly string[],
   at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
   externalNpx: boolean,
   depth = 0,
 ): FileStart {
+  const { path, spelled } = file;
   if (depth === MAX_INTERPRETERS) {
     throw new NotImplementedError(
       'shell.exec.interpreter-chain',
@@ -198,68 +212,44 @@ export function startFile(
   const kind = classifyExecutable(bytes);
   switch (kind.kind) {
     case 'node':
-      return { kind: 'node', options: [], argv: [path, ...args] };
+      return { kind: 'node', options: [], argv: [spelled, ...args] };
     case 'sh-script':
-      return shScript(path, bytes, args);
+      return shScript(file, bytes, args);
     case 'bad-interpreter':
       return { kind: 'no-interpreter', interpreter: kind.interpreter };
     case 'env': {
       const { program, words } = kind;
-      const argv = [...words, path, ...args];
+      const argv = [...words, spelled, ...args];
       // This machine's program of that name (no file there).
       const machine = (name: string): FileStart | null => {
-        if (name === 'node') return { kind: 'node', options: words, argv: [path, ...args] };
+        if (name === 'node') return { kind: 'node', options: words, argv: [spelled, ...args] };
         if (name === 'sh') {
           if (words.length)
             throw new NotImplementedError(
               'shell.exec.interpreter-argument',
               `${path}: sh ${words.join(' ')}`,
             );
-          return shScript(path, bytes, args);
+          return shScript(file, bytes, args);
         }
         if (externalNpx && name === 'npx') return null;
         if (SHELL_RUN_PROGRAM_NAMES.has(name)) return { kind: 'shell-command', program: name };
         return null;
       };
-      // execvp: an empty name is ENOENT; a name with `/` is run as is (from the cwd), never searched.
-      if (program === '') return { kind: 'env-miss', program, denied: false };
-      if (program.includes('/')) {
-        const candidate = normalizePath(isAbsolute(program) ? program : joinPath(at.cwd, program));
-        const found = pathKind(fs, candidate);
-        if (found === 'file') {
-          const started = startFile(fs, candidate, argv, at, externalNpx, depth + 1);
-          return started.kind === 'no-interpreter'
-            ? { kind: 'env-miss', program, denied: false }
-            : started;
-        }
-        if (found === 'other') return { kind: 'env-miss', program, denied: true };
-        const name = programDirName(candidate);
-        return (
-          (name === undefined ? null : machine(name)) ?? {
-            kind: 'env-miss',
-            program,
-            denied: false,
-          }
-        );
-      }
-      // In PATH order: a file, or this machine's program in a program dir; a
-      // non-file is EACCES, remembered while the search goes on.
+      // execvp in PATH order (a name with `/`: run as is, never searched): a file, or this
+      // machine's program in a program dir; a non-file is EACCES, remembered while it goes on.
       let denied = false;
-      for (const dir of pathDirectories(at.env.PATH ?? DEFAULT_PATH, at.cwd)) {
-        const candidate = joinPath(dir, program);
-        const found = pathKind(fs, candidate);
-        if (found === 'file') {
-          const started = startFile(fs, candidate, argv, at, externalNpx, depth + 1);
+      for (const candidate of spellings(program, at.env.PATH ?? DEFAULT_PATH)) {
+        const reached = reach(fs, at.cwd, candidate);
+        if (reached.kind === 'file') {
+          const next = { path: reached.path, spelled: candidate };
+          const started = startFile(fs, next, argv, at, externalNpx, depth + 1);
           if (started.kind !== 'no-interpreter') return started;
-          continue;
+        } else if (reached.kind !== 'missing') denied = true;
+        else {
+          const name = reached.path && programDirName(reached.path);
+          const own = name ? machine(name) : null;
+          if (own !== null) return own;
         }
-        if (found === 'other') {
-          denied = true;
-          continue;
-        }
-        if (!isProgramDir(dir, program)) continue;
-        const own = machine(program);
-        if (own !== null) return own;
       }
       return { kind: 'env-miss', program, denied };
     }
@@ -323,7 +313,7 @@ export type FileExecutor = (
 /**
  * Run a resolved file as the kernel would: by its `#!` line; node via
  * `execBin`, or with node options (`env -S node --flag`) via the shell's `node`;
- * a sh file via `execSh` (`$0`: the typed name with a `/`, else the found path).
+ * a sh file via `execSh`; argv as `startFile` built it.
  */
 export async function runFile(
   fs: FsSync,
@@ -331,16 +321,17 @@ export async function runFile(
   execSh: FileExecutor | undefined,
   node: ShellCommand | undefined,
   cmd: string,
-  path: string,
+  file: Admitted,
   args: string[],
   ctx: CommandContext,
   externalNpx: boolean,
 ): Promise<ShellCommandResult> {
-  const started = startFile(fs, path, args, ctx, externalNpx);
+  const { path } = file;
+  const started = startFile(fs, file, args, ctx, externalNpx);
   switch (started.kind) {
     case 'node':
       if (started.options.length === 0) {
-        return execBin(started.argv[0]!, started.argv.slice(1), ctx);
+        return execBin(nodeEntry(fs, ctx.cwd, started.argv[0]!), started.argv.slice(1), ctx);
       }
       if (node === undefined) {
         throw new NotImplementedError(
@@ -348,13 +339,13 @@ export async function runFile(
           `${path}: node options on its '#!' line need a node command in this shell`,
         );
       }
-      return node([...started.options, ...started.argv], ctx);
+      // node parses its options and finds its script from its cwd, the physical one (getcwd).
+      return node([...started.options, ...started.argv], { ...ctx, cwd: physicalCwd(fs, ctx.cwd) });
     case 'sh': {
       if (execSh === undefined)
         throw new NotImplementedError('shell.script.host', `${path}: this host runs no sh process`);
-      // The file itself is `$0` as typed; an interpreter file an env chain found, as found.
       const [zero, ...rest] = started.argv;
-      return execSh(zero === path && cmd.includes('/') ? cmd : zero!, rest, ctx);
+      return execSh(zero!, rest, ctx);
     }
     case 'env-miss':
       ctx.stderr.write(envMissMessage(started.program, started.denied));
