@@ -13,10 +13,16 @@ export interface NodeZlibCore {
  * zlib imports this: the core alone carries neither (ADR-0616).
  */
 export function createNodeZlib(core: NodeZlibCore, binding: object): Record<string, unknown> {
-  const internalBinding = (id: string): unknown => {
-    if (id === 'zlib') return binding;
-    if (id === 'constants') return { zlib: zlibConstants() };
-    throw new Error(`node-zlib: no internalBinding ${id}`);
-  };
-  return evaluateNodeZlib(core.load, internalBinding, core.process);
+  // An argument, not a named const: a dev transform's keepNames would define its `name` at the
+  // guest's first require, through whatever the guest made of `Object.prototype` (parity
+  // `zlib/intrinsics`).
+  return evaluateNodeZlib(
+    core.load,
+    (id: string): unknown => {
+      if (id === 'zlib') return binding;
+      if (id === 'constants') return { zlib: zlibConstants() };
+      throw new Error(`node-zlib: no internalBinding ${id}`);
+    },
+    core.process,
+  );
 }
