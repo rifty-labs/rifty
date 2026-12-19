@@ -33,10 +33,11 @@ speculative export table, names from the runtime object).
    `undefined`, as Node. An ordinary assignment through an heir (`Object.create(http).request = f`,
    follow-redirects < 1.14.9 at load) defines the heir's own property, as over Node's data property;
    over a name Node makes read-only (zlib's `create*`, `constants`, `codes`, deprecated constants:
-   `zlibReadOnly`) it throws, and Node's non-configurable ones stay non-configurable (`delete` fails).
+   `zlibReadOnly`) it throws, and Node's non-configurable ones stay non-configurable (`delete` fails). Descriptors
+   have a null prototype: a guest's `Object.prototype.get`/`value` changes neither.
 3. Error: `NotImplementedError`, `feature` = `<module>.<member>`, message
    `Not implemented: http.createServer (node:http is not in this sandbox: add the 'net' capability)`.
-   Capability = the group's id (`child-process`, `worker-threads`, `vm`, `wasi`, `net`, `sqlite`)
+   Capability = the group's id (`child-process`, `worker-threads`, `vm`, `wasi`, `net`, `sqlite`, `zlib`)
    until map item 5 names capabilities; it is the absence group's only rifty-chosen string.
 4. Registry: a group marked `absent` fills only names no group has; a composed group registered
    before or after replaces it. Order of listing never hides a composed module.
