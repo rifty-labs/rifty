@@ -1,0 +1,1 @@
+- No-COI: an `applySnapshot` that starts before what runs a program has landed downloads its snapshot meanwhile and writes after it; an `install` or `open` then still waits for it, fetching its own code meanwhile (ADR-0620).

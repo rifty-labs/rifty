@@ -1,0 +1,1 @@
+- `armTimer` (`@riftydev/vfs/internal/pure`): a timer cleared by the `clearTimeout` current when it was armed, for a realm that installs Node's timers in between (ADR-0620). The OPFS drain watchdog uses it; no behaviour change.
