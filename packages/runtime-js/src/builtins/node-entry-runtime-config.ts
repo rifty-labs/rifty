@@ -17,6 +17,8 @@ export interface NodeEntryTerminalBootstrap {
   readonly rows: number;
   /** No owner applies this process's terminal mode (a spawnSync child): raw mode throws. */
   readonly rawModeRefused?: boolean;
+  /** A sh file's process (ADR-0618): no mode until `exec` makes it node (`startTtyMode`). */
+  readonly startAtExec?: boolean;
 }
 
 export interface NodeEntryRuntimeBinding {
@@ -301,6 +303,7 @@ const TERMINAL_FIELDS = [
   'cols',
   'rows',
   'rawModeRefused',
+  'startAtExec',
 ] as const;
 
 /** Package-internal exact-own snapshot shared by entry and late process bootstraps. */
@@ -317,6 +320,7 @@ export function snapshotNodeEntryTerminalBootstrap(
   const cols = requiredOwnField(record, 'cols', owner);
   const rows = requiredOwnField(record, 'rows', owner);
   const rawModeRefused = optionalOwnField(record, 'rawModeRefused');
+  const startAtExec = optionalOwnField(record, 'startAtExec');
   return Object.freeze({
     stdinIsTTY: booleanValue(stdinIsTTY, 'stdinIsTTY', owner),
     stdoutIsTTY: booleanValue(stdoutIsTTY, 'stdoutIsTTY', owner),
@@ -329,6 +333,9 @@ export function snapshotNodeEntryTerminalBootstrap(
     ...(rawModeRefused === undefined
       ? {}
       : { rawModeRefused: booleanValue(rawModeRefused, 'rawModeRefused', owner) }),
+    ...(startAtExec === undefined
+      ? {}
+      : { startAtExec: booleanValue(startAtExec, 'startAtExec', owner) }),
   });
 }
 

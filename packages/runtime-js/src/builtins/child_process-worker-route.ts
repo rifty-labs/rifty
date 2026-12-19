@@ -29,7 +29,7 @@ export function wrapWorkerChild(
   handle: ProcessHandle,
   ipc: NodeIpcSerialization | null,
   stdio: ReturnType<typeof resolveWorkerStdio>,
-  terminal?: ChildTerminal,
+  terminal: ChildTerminal | undefined,
 ): ChildProcess {
   if (handle.kind !== 'worker') throw new Error('child_process.spawn: expected Worker handle');
   // First on the handle: Node's child resets the tty before its parent sees it exit.
@@ -65,7 +65,7 @@ export function spawnShFile(
     env: opts.env,
     ipc: 'none',
     sh: true,
-    ...(terminal ? { terminal: terminal.bootstrap } : {}),
+    ...(terminal ? { terminal: { ...terminal.bootstrap, startAtExec: true } } : {}),
   });
   return wrapWorkerChild(handle, null, stdio, terminal);
 }

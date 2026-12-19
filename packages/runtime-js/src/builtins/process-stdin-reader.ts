@@ -547,6 +547,7 @@ export function markTty(
     stderrIsTTY: boolean;
     stdoutIsFile?: boolean;
     rawModeRefused?: boolean;
+    startAtExec?: boolean;
     cols: number;
     rows: number;
   },
@@ -567,7 +568,13 @@ export function markTty(
   // On the process too: a spawn takes it there, never through a guest's stdin getter.
   for (const owner of [proc, proc.stdin])
     Object.defineProperty(owner, TTY_MODE, { value: mode, configurable: true });
-  if (fds.some(Boolean)) mode('start');
+  if (fds.some(Boolean) && !terminal.startAtExec) mode('start');
+}
+
+/** A sh process `exec`ing node: node's start mode, the one its exit restores (dash posts none). */
+export function startTtyMode(proc: object): void {
+  const tty = proc as { [TTY_FDS]?: boolean[]; [TTY_MODE]?: TtyModePost };
+  if (tty[TTY_FDS]?.some(Boolean)) tty[TTY_MODE]?.('start');
 }
 
 // The Worker bootstrap and the node entry can be different bundle copies.

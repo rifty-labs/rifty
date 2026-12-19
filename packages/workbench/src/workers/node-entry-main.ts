@@ -47,6 +47,7 @@ import {
   installChildCommandExecutor,
   installConsole,
   runNodeEntry,
+  startTtyMode,
 } from '@riftydev/runtime-js/internal';
 import {
   type TwinSubstitution,
@@ -158,6 +159,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     if (next.kind === 'exit') return nodeExit(next.code);
     entryPath = next.entry;
     proc.argv = [proc.execPath, next.entry, ...next.args];
+    startTtyMode(proc);
   }
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.
