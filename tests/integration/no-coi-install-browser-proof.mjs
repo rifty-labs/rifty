@@ -59,7 +59,10 @@ export async function provePackedInstallLoading(root, report) {
             !requests.some((path) => worker.install.includes(path)),
             'boot/eval/fs fetched install machinery',
           );
-          assert(!requests.includes(firstUse), `boot/eval/fs fetched ${operation}'s first-use module`);
+          assert(
+            !requests.includes(firstUse),
+            `boot/eval/fs fetched ${operation}'s first-use module`,
+          );
           assert(
             !requests.some((path) => worker.twinPreparation.includes(path)),
             'boot/eval/fs fetched twin preparation',
@@ -100,7 +103,10 @@ export async function provePackedInstallLoading(root, report) {
             },
             { operation, registryUrl: `${base}/registry` },
           );
-          assert(requests.includes(firstUse), `first ${operation} never fetched its first-use module`);
+          assert(
+            requests.includes(firstUse),
+            `first ${operation} never fetched its first-use module`,
+          );
           if (operation === 'restore')
             assert.deepEqual(
               requests.filter((path) => worker.installer.includes(path)),
