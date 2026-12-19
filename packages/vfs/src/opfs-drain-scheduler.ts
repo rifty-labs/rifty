@@ -36,7 +36,8 @@
  *   input. `total` is fixed at registration = |pending| (the reporting-barrier
  *   watermark universe); `persisted` counts watermark ops settled
  *   SUCCESSFULLY — failure-settles and timed-out (watchdog-released) ops never
- *   advance it, so an unclean drain never mints `persisted === total`.
+ *   advance it, so an unclean drain never mints `persisted === total`. One
+ *   snapshot per settle: an op, or a whole replica batch.
  */
 
 import { dirnameNormalized } from './path.ts';
@@ -336,8 +337,8 @@ export class OpfsDrainScheduler {
   }
 
   /** Observes flush progress over the CURRENT pending watermark (ADR-0359).
-   * `onProgress` fires synchronously per watermark op that REALLY settles
-   * successfully; the observer unregisters itself once every watermark op has
+   * `onProgress` fires synchronously per settle (an op, or a replica batch)
+   * in which watermark ops REALLY settled successfully; the observer unregisters itself once every watermark op has
    * settled (success or failure). No pending ops → nothing to observe. */
   observeFlushProgress(onProgress: (snapshot: FlushProgressSnapshot) => void): void {
     if (this.pending.size === 0) return;
@@ -433,7 +434,7 @@ export class OpfsDrainScheduler {
     }, this.reportTimeoutMs);
     const finish = (ok: boolean, error?: unknown) => {
       clearTimeout(timer);
-      for (const op of ops) this.settle(op, ok, error);
+      this.settle(ops, ok, error);
     };
     let outcome: Promise<void>;
     try {
@@ -465,7 +466,7 @@ export class OpfsDrainScheduler {
     }, this.reportTimeoutMs);
     const finish = (succeeded: boolean, error?: unknown): void => {
       clearTimeout(timer);
-      this.settle(op, succeeded, error);
+      this.settle([op], succeeded, error);
     };
     let outcome: Promise<void>;
     try {
@@ -484,38 +485,47 @@ export class OpfsDrainScheduler {
     );
   }
 
-  private settle(op: ScheduledOp, succeeded: boolean, error?: unknown): void {
-    op.settleReporting();
-    op.settleOp(succeeded ? { ok: true } : { ok: false, error });
-    this.timedOutHolders.delete(op);
-    this.pending.delete(op.operation.sequence);
-    for (const path of op.operation.paths) {
-      if (this.registry.get(path) === op) this.registry.delete(path);
-      const parent = dirnameNormalized(path);
-      if (this.lastChildIn.get(parent) === op) this.lastChildIn.delete(parent);
+  /** Settles ops that ended together: one op, or a whole atomic batch (one commit). */
+  private settle(ops: readonly ScheduledOp[], succeeded: boolean, error?: unknown): void {
+    for (const op of ops) {
+      op.settleReporting();
+      op.settleOp(succeeded ? { ok: true } : { ok: false, error });
+      this.timedOutHolders.delete(op);
+      this.pending.delete(op.operation.sequence);
+      for (const path of op.operation.paths) {
+        if (this.registry.get(path) === op) this.registry.delete(path);
+        const parent = dirnameNormalized(path);
+        if (this.lastChildIn.get(parent) === op) this.lastChildIn.delete(parent);
+      }
+      this.activeCount -= 1;
+      for (const dependent of op.dependents) {
+        dependent.pendingDeps -= 1;
+        if (dependent.pendingDeps === 0) this.ready.push(dependent);
+      }
+      op.dependents.clear();
     }
-    this.activeCount -= 1;
-    for (const dependent of op.dependents) {
-      dependent.pendingDeps -= 1;
-      if (dependent.pendingDeps === 0) this.ready.push(dependent);
-    }
-    op.dependents.clear();
     // Drain idle — the dir-handle cache dies with its drain (ADR-0358).
     if (this.pending.size === 0 && !this.batch) this.dirHandles.clear();
-    this.notifyProgress(op, succeeded);
+    this.notifyProgress(ops, succeeded);
     this.admit();
   }
 
-  /** One synchronous snapshot per qualifying settle: watermark member,
-   * task success, never timed out (a watchdog-released op's reporting is
-   * already a dirty-report fact — its late success must not mint progress). */
-  private notifyProgress(op: ScheduledOp, succeeded: boolean): void {
+  /** One synchronous snapshot per settle that advances an observer: watermark
+   * members, task success, never timed out (a watchdog-released op's reporting
+   * is already a dirty-report fact — its late success must not mint progress).
+   * An atomic batch is one settle: its ops become durable together, so one
+   * count, not one per op (ADR-0359: O(progress), not O(ops)). */
+  private notifyProgress(ops: readonly ScheduledOp[], succeeded: boolean): void {
     for (const observer of this.progressObservers) {
-      if (!observer.watermark.delete(op.operation.sequence)) continue;
-      if (succeeded && !op.timedOut) {
-        observer.persisted += 1;
-        observer.onProgress({ persisted: observer.persisted, total: observer.total });
+      let advanced = false;
+      for (const op of ops) {
+        if (!observer.watermark.delete(op.operation.sequence)) continue;
+        if (succeeded && !op.timedOut) {
+          observer.persisted += 1;
+          advanced = true;
+        }
       }
+      if (advanced) observer.onProgress({ persisted: observer.persisted, total: observer.total });
       if (observer.watermark.size === 0) this.progressObservers.delete(observer);
     }
   }
