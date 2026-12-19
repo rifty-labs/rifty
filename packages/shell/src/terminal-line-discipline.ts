@@ -108,6 +108,8 @@ export class TerminalLineDiscipline implements StdinReader {
   #flushedCanonColumn = 0;
   #echoed: number[] = [];
   #ended = false;
+  /** The input end's slot, held until a reader takes its EOF. */
+  #endSlot = 0;
   #aborted: Error | null = null;
   readonly #encoder = new TextEncoder();
   readonly #decoder = new TextDecoder();
@@ -120,24 +122,30 @@ export class TerminalLineDiscipline implements StdinReader {
     return this.#raw;
   }
 
-  /** Slots held for the program: released and unread, plus the canonical line. */
+  /** Slots held for the program: released and unread, the canonical line, the input end. */
   get unread(): number {
-    return this.#readySlots + this.#line.length;
+    return this.#readySlots + this.#line.length + this.#endSlot;
   }
 
   /**
    * `tty.ReadStream#setRawMode`. Leaving canonical mode releases the pending
-   * line, and an unread EOF mark reads as its NUL byte (n_tty `__DISABLED_CHAR`).
+   * line. n_tty_set_termios on an ICANON change clears the line marks: unread
+   * input is one run of bytes, an EOF mark its NUL (`__DISABLED_CHAR`); back in
+   * canonical mode that run is one line, a trailing NUL dropped by the read.
    */
   setRaw(raw: boolean): void {
     if (raw === this.#raw) return;
     this.#raw = raw;
-    this.#lnext = false; // n_tty_set_termios on an ICANON change
-    if (!raw) return;
-    this.#ready.forEach((entry, at) => {
-      if (entry.eof) this.#ready[at] = { bytes: concat([entry.bytes, NUL_BYTE]), eof: false };
-    });
-    if (this.#line.length > 0) this.#release(this.#takeLine(), false);
+    this.#lnext = false;
+    if (raw && this.#line.length > 0) this.#ready.push({ bytes: this.#takeLine(), eof: false });
+    if (this.#ready.length === 0) return;
+    const run = concat(
+      this.#ready.map(({ bytes, eof }) => (eof ? concat([bytes, NUL_BYTE]) : bytes)),
+    );
+    const eof = !raw && run[run.length - 1] === 0;
+    this.#ready.splice(0, this.#ready.length, { bytes: eof ? run.subarray(0, -1) : run, eof });
+    this.#readySlots = run.length;
+    this.#serve();
   }
 
   /** Terminal output passed through, for the echo column (OPOST/ONLCR). */
@@ -162,6 +170,10 @@ export class TerminalLineDiscipline implements StdinReader {
         // n_tty overflow: a full canonical line keeps taking bytes over its last one.
         if (this.#line.length >= N_TTY_BUF_SIZE) this.#line.pop();
         this.#receive(byte);
+        if (this.#aborted) {
+          ack(this.#aborted); // its own INTR ended the input
+          return true;
+        }
       }
       this.#flushEcho();
     }
@@ -179,7 +191,10 @@ export class TerminalLineDiscipline implements StdinReader {
       ack(this.#aborted);
       return;
     }
-    if (!this.#ended && this.#line.length > 0) this.#release(this.#takeLine(), false);
+    if (!this.#ended) {
+      if (this.#line.length > 0) this.#release(this.#takeLine(), false);
+      this.#endSlot = 1;
+    }
     this.#ended = true;
     this.#waitingAcks.push(ack);
     this.#settle();
@@ -192,6 +207,9 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#ended = true;
     this.#ready.length = 0;
     this.#readySlots = 0;
+    this.#line = [];
+    this.#lnext = false;
+    this.#endSlot = 0;
     for (const ack of this.#waitingAcks.splice(0)) ack(error);
     for (const reader of this.#readers.splice(0)) reader(null);
   }
@@ -226,19 +244,30 @@ export class TerminalLineDiscipline implements StdinReader {
     while (this.#readers.length > 0) {
       let chunk: Uint8Array | null;
       if (this.#ready.length > 0) chunk = this.#take();
-      else if (this.#ended) chunk = null;
-      else return;
+      else if (this.#ended) {
+        chunk = null;
+        if (this.#endSlot > 0) {
+          this.#endSlot = 0;
+          this.#settle();
+        }
+      } else return;
       this.#readers.shift()?.(chunk);
     }
   }
 
   /**
    * A canonical read takes one line (an empty `^D` line reads as EOF); a
-   * non-canonical read takes what is ready, up to {@link READ_SIZE} bytes.
+   * non-canonical read takes what is ready. Either takes at most {@link READ_SIZE} bytes.
    */
   #take(): Uint8Array | null {
     if (!this.#raw) {
-      const { bytes, eof } = this.#ready.shift() as Released;
+      const { bytes, eof } = this.#ready[0] as Released;
+      if (bytes.length > READ_SIZE) {
+        this.#ready[0] = { bytes: bytes.subarray(READ_SIZE), eof };
+        this.#taken(READ_SIZE);
+        return bytes.subarray(0, READ_SIZE);
+      }
+      this.#ready.shift();
       this.#taken(bytes.length + (eof ? 1 : 0));
       return eof && bytes.length === 0 ? null : bytes;
     }
@@ -284,6 +313,7 @@ export class TerminalLineDiscipline implements StdinReader {
       case START:
         return; // IXON: output is never stopped, so START is consumed alone.
       case STOP:
+        this.#flushEcho();
         this.#hooks.refuse(`rifty: terminal ${UNSUPPORTED[byte]} is not supported\r\n`);
         return;
       case INTR:

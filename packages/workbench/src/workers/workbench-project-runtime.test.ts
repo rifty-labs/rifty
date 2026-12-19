@@ -1111,6 +1111,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         cols: 101,
         rows: 41,
         isTTY: true,
+        stdinIsTTY: true, // the typed line: the gap below is not the opt-out
       }),
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());

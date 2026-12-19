@@ -6,12 +6,14 @@ import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
 import { STDIN_FD, type StdinFdSource, terminalInputWriter } from './stdio-fd-source.ts';
 import { queueIoCompletion } from './timers.ts';
-import { TTY_FDS, TTY_MODE, setRawMode, ttyClasses } from './tty-classes.ts';
+import { TTY_FDS, TTY_MODE, TTY_REF, setRawMode, ttyClasses } from './tty-classes.ts';
 
 // The Worker bootstrap and the node entry can be different bundle copies.
 const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
 interface InputHandle {
   reading: boolean;
+  /** `ref()`/`unref()`: whether reading holds the event loop. */
+  hold(held: boolean): void;
   sink?: (chunk: string | Uint8Array | null, error?: Error) => void;
   readStart(): void;
   readStop(): void;
@@ -112,6 +114,10 @@ export function makeStdinReader(
   let cancel: (() => void) | undefined;
   const handle: InputHandle = {
     reading: false,
+    hold(held) {
+      referenced = held;
+      syncKeepalive();
+    },
     readStart() {
       this.reading = true;
       syncKeepalive();
@@ -141,6 +147,8 @@ export function makeStdinReader(
   let eofReceived = false;
   let endEmitted = false;
   let keepaliveHeld = false;
+  let referenced = true;
+  let pulling = false;
   let closed = false;
   const reads: Array<{
     length: number;
@@ -151,7 +159,9 @@ export function makeStdinReader(
   const inheritors = new Set<StdinInheritor>();
   const syncKeepalive = (): void => {
     const shouldHold =
-      port !== undefined && (handle.reading || reads.length > 0) && !eofReceived && !closed;
+      referenced &&
+      !closed &&
+      (pulling || (port !== undefined && (handle.reading || reads.length > 0) && !eofReceived));
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
@@ -229,10 +239,9 @@ export function makeStdinReader(
   }
   // The SDK shell has an async source. Descriptor and stream reads consume
   // the same pending bytes, including the suffix of a short descriptor read.
-  let pulling = false;
   async function pullCommand(source: NonNullable<typeof command>): Promise<void> {
     pulling = true;
-    refEventLoop();
+    syncKeepalive();
     try {
       const bytes = await source.read();
       if (closed) return;
@@ -247,7 +256,7 @@ export function makeStdinReader(
       else if (handle.reading) stdin.emit('error', failure);
     } finally {
       pulling = false;
-      unrefEventLoop();
+      syncKeepalive();
     }
     pump();
   }
@@ -445,6 +454,7 @@ export function installInputStream(
     () => handle.readStop(),
     () => delivering,
   );
+  Object.defineProperty(input, TTY_REF, { value: (held: boolean) => handle.hold(held) });
   for (const key of [STDIN_FD, INHERIT_STDIN, TTY_MODE, 'fd'] as const) {
     Object.defineProperty(input, key, {
       configurable: true,
@@ -454,6 +464,19 @@ export function installInputStream(
   }
   Object.defineProperty(input, TTY_STREAMS, { value: ttyClasses(Duplex) });
   shapeStdinTty(input as unknown as NodeStdin, source.isTTY === true);
+  // Node's net.Socket `writeAfterFIN`: once input ends, a TTY's write past its ended side fails EPIPE.
+  input.once('end', () => {
+    const { write } = input;
+    input.write = function (this: typeof input & { isTTY?: boolean }, ...args: unknown[]) {
+      if (!this.writableEnded || this.isTTY !== true) return Reflect.apply(write, this, args);
+      const fin = new Error('This socket has been ended by the other party');
+      (fin as Error & { code?: string }).code = 'EPIPE';
+      const done = args.findLast((arg) => typeof arg === 'function') as (e: Error) => void;
+      if (done) target.nextTick(() => done(fin));
+      this.destroy(fin);
+      return false;
+    } as typeof write;
+  });
   target.stdin = input as unknown as NodeStdin;
 }
 

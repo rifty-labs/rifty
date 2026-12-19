@@ -5,6 +5,7 @@ import {
   openShellTerminal,
   runTerminalLine,
   terminalBuffer,
+  terminalHistoryExitCode,
 } from './helpers/playground.ts';
 import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
@@ -37,6 +38,10 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
  * Requires cross-origin isolation (owner is SAB-IPC-gated, no PAGE fallback);
  * the e2e harness serves COOP/COEP. Chromium-only, matching the other COI specs.
  */
+// Its stdin `end` and `exit` listeners print: Node under a PTY dies of the ^C without running
+// either (terminal-tty/r5-fix/intr-death.txt: transcript `BLOCKED\r\n^C`, killed by SIGINT).
+const BLOCKED_LINE = `node -e 'process.stdin.on("data",()=>{});process.stdin.on("end",()=>console.log("STDIN_END"));process.on("exit",()=>console.log("EXIT_RAN"))'`;
+
 test.describe('owner supervisor serves concurrent child CLIs + Ctrl-C kills a child (supervised child-CLI model, ADR-0150)', () => {
   test('a sibling shell draws while one child blocks; Ctrl-C recovers the blocked shell', async ({
     page,
@@ -65,7 +70,7 @@ test.describe('owner supervisor serves concurrent child CLIs + Ctrl-C kills a ch
     // and occupying this session. No prompt returns; do NOT wait for output.
     // Confirm the line was accepted (echoed) before moving on so the child is
     // actually live when the sibling runs.
-    await runTerminalLine(page, `node -e 'process.stdin.on("data",()=>{})'`);
+    await runTerminalLine(page, BLOCKED_LINE);
     await expectTerminalContains(page, /> node -e\b/, 10_000);
     // The blocked child has drawn nothing — no cow yet.
     expect(await terminalBuffer(page, blocked)).not.toContain('< hi >');
@@ -99,5 +104,11 @@ test.describe('owner supervisor serves concurrent child CLIs + Ctrl-C kills a ch
     // blocked child was killed (else `echo alive` would land in cowsay's stdin).
     await runTerminalLine(page, 'echo alive');
     await expectTerminalContains(page, 'alive', 15_000);
+    // Killed, as by SIGINT: exit 130, no `end` or `exit` listener ran (ADR-0619).
+    expect(await terminalHistoryExitCode(page, BLOCKED_LINE)).toBe(130);
+    const after = await terminalBuffer(page, blocked);
+    // Whole output lines: the echoed command line spells both markers.
+    expect(after).not.toMatch(/(?:^|\n)\s*STDIN_END\s*(?:\n|$)/u);
+    expect(after).not.toMatch(/(?:^|\n)\s*EXIT_RAN\s*(?:\n|$)/u);
   });
 });

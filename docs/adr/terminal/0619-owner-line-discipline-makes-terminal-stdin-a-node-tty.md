@@ -40,9 +40,13 @@ no `setRawMode`.
   (today's SIGINT path); EOF, ERASE, KILL, WERASE, LNEXT, REPRINT, ICRNL,
   ECHOCTL, column/tab bookkeeping, echo through the run's terminal output.
   Raw: bytes pass unchanged. Switching to raw releases the pending cooked line.
+  A mode switch clears the line marks (n_tty_set_termios): unread input is one
+  run, an EOF mark its NUL; back in cooked that run is one line, a trailing NUL
+  dropped. Any read takes ≤ 65 536 bytes.
   `end()` (SDK/host input end) releases a pending line as `^D`, then EOF.
-- Busy page input sends `\x03` as a byte; `ProjectTerminal.stop()` stays the
-  out-of-band kill.
+- Busy page input of a typed line's run sends `\x03` as a byte; a run that
+  does not read the terminal gets Ctrl+C as `onSignal` (stop), as on main.
+  `ProjectTerminal.stop()` stays the out-of-band kill.
 - `pty:stdin` data and EOF ack on discipline acceptance (a PTY master write
   returns before the program reads: 0.1 ms vs read 1.25 s later). One account:
   past 65 536 slots held unread (released bytes, the pending line, a cooked
@@ -56,9 +60,11 @@ no `setRawMode`.
   is the terminal; executors derive `stdinIsTTY` from it. A run's stdin is the
   terminal only by opt-in (`ProjectTerminal.run(line, { stdinIsTTY: true })`,
   `pty:exec stdinIsTTY: true`), and one caller opts in: the interactive terminal
-  running the line the user typed, the only run keys reach. Every other run
-  (project runtimes, agent shells, SDK `terminal.run`) reads a pipe, as on main.
-  Table of callers: `tests/integration/terminal-stdin-callers.test.ts`.
+  running the line the user typed. Every other run (project runtimes, agent
+  shells, SDK `terminal.run`) reads a pipe, as on main; a tab busy with one (an
+  agent line) sends it keys as pipe bytes and Ctrl+C as SIGINT (`onSignal`), as
+  on main. The typed line's run gets every key, Ctrl+C too, through the
+  discipline. Callers and keys: `tests/integration/terminal-stdin-callers.test.ts`.
 - runtime-js: real `tty.ReadStream`/`WriteStream` classes; TTY stdio are their
   instances; `setRawMode` sets `isRaw` synchronously and posts
   `control:tty-mode {raw}` on the process-control channel. Latency equals

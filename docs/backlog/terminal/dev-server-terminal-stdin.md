@@ -1,22 +1,25 @@
 ---
 area: terminal
 status: draft
-title: `npm run dev` started from the Workbench terminal gets the terminal as its stdin
+title: A node-server project's `npm run dev` typed in the Workbench terminal gets the terminal as its stdin
 created: 2026-12-18
-why: Node's `npm run dev` child reads the PTY (`isTTY` true, keys reach it); rifty's owner dev-server child has non-TTY stdin and no terminal input, so Vite's `h + enter` shortcuts and any dev script that reads keys never see them
+why: Node's `npm run dev` child reads the PTY (`isTTY` true, keys reach it); rifty runs a node-server project's `dev` as the owner dev-server child, with non-TTY stdin and no terminal input, so a dev server that reads keys never sees them
 sources: [docs/adr/terminal/0619-owner-line-discipline-makes-terminal-stdin-a-node-tty.md, docs/public/compat/process.md]
 code: [packages/workbench/src/workers/owner-child-dev-server.ts, packages/workbench/src/workers/workbench-project-runtime.ts, packages/workbench/src/glue/child-terminal.ts]
 ---
 
 ## Context
 
-Finding (#915 review). `npm run dev` on a node-server or Vite project does not
-spawn npm → sh → node: `workbench-project-runtime.ts` routes it to the owner
+Finding (#915 review). `npm run dev` on a node-server project, whose `dev` is
+the template's exact command (`directNodeServerCommand`), does not spawn
+npm → sh → node: `workbench-project-runtime.ts` routes it to the owner
 dev-server child (`owner-child-dev-server.ts`), which builds its bootstrap
 with `childTerminalBootstrap(params)` without `stdinIsTTY` and wires no stdin
-pump and no `onTtyMode`. Expectation pinned as the gap:
-`workbench-project-runtime.test.ts` "runs node-server npm dev …"
-(`stdinIsTTY: false`).
+pump and no `onTtyMode`. Any other script (a Vite project's `vite`) runs
+through the nested shell (`runNestedShellCommand`), which passes the run's
+`ctx.terminalInput` on. Expectation pinned as the gap:
+`workbench-project-runtime.test.ts` "runs node-server npm dev …" (a typed
+line, `stdinIsTTY: true`; the child gets `stdinIsTTY: false`).
 
 Live Node 24.16.0 under a Linux PTY: `npm run` child prints
 `[process.stdin.isTTY, process.stdout.isTTY]` → `[true,true]`
@@ -29,4 +32,4 @@ this child is not a guest `child_process` spawn.
 
 Give the dev-server child the run's `ctx.terminalInput` exactly as the node
 executor does (pump + `control:tty-mode` + restore), flip the test expectation
-with its PTY reading, browser proof: Vite's `h + enter` prints its help.
+with its PTY reading, browser proof: a node-server dev script reading a key gets it.

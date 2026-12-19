@@ -2,9 +2,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { Shell, type ShellCommand } from '@riftydev/shell';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPlaygroundTerminalUi } from '../../apps/playground/src/adapters/playground-terminal-ui.ts';
 import { createWorkbenchAgentHost } from '../../packages/agent/src/workbench-host.ts';
+import { RiftyTerminal } from '../../packages/terminal/src/terminal.ts';
 import { createPtyClient } from '../../packages/workbench/src/glue/pty-client.ts';
 import {
   createNodeCliProjectRuntime,
@@ -23,6 +24,15 @@ import {
 } from '../../packages/workbench/src/workbench/project-terminal.ts';
 import { createViteProjectRuntime } from '../../packages/workbench/src/workbench/vite-project-runtime.ts';
 import { createPtyServer } from '../../packages/workbench/src/workers/pty-server.ts';
+
+// xterm's fit addon reads `self` at load; the widget is driven without a DOM (never mounted).
+vi.mock('../../packages/terminal/node_modules/@xterm/addon-fit/lib/addon-fit.js', () => ({
+  FitAddon: class {
+    activate(): void {}
+    dispose(): void {}
+    fit(): void {}
+  },
+}));
 
 // ADR-0619: a run's stdin is the terminal only by opt-in, and exactly one caller opts in:
 // the interactive terminal running the line the user typed (only there keys reach it).
@@ -234,4 +244,106 @@ describe('each caller, through the real terminal', () => {
     expect(await ui.runLine(id, 'probe', { stdinIsTTY: true })).toBe(0);
     expect(live.output()).toBe('stdin:pipe\nstdin:tty\n');
   });
+});
+
+/** Reads one chunk: says what it got (bytes, EOF, or the run's abort). */
+const readKey: ShellCommand = async (_args, ctx) => {
+  ctx.stdout.write('ready\n');
+  const chunk = await Promise.race([
+    ctx.stdin.read(),
+    new Promise<'aborted'>((resolve) =>
+      ctx.signal?.addEventListener('abort', () => resolve('aborted'), { once: true }),
+    ),
+  ]);
+  ctx.stdout.write(
+    `${chunk === 'aborted' ? chunk : chunk === null ? 'eof' : Buffer.from(chunk).toString('hex')}\n`,
+  );
+  return chunk === 'aborted' ? 130 : 0;
+};
+
+/** The playground's wiring of one tab (`TerminalPanel`, `playground-app.tsx`) over the real widget. */
+function playgroundTab() {
+  const server = createPtyServer({
+    send: (frame) => client.onFrame(inspectOwnerPtyFrame(structuredClone(frame))),
+    makeShell: () => {
+      const shell = new Shell({ cwd: '/', env: {} });
+      shell.registerCommand('readkey', readKey);
+      return shell;
+    },
+  });
+  const client = createPtyClient({
+    send: (frame) => {
+      const handled = server.handleFrame(inspectPagePtyFrame(structuredClone(frame)));
+      if (handled) void handled;
+    },
+  });
+  const terminal = createProjectTerminal({
+    id: 'keys',
+    port: { ...client, closed: new Promise<never>(() => {}), isAlive: () => true },
+    initialState: { cwd: '/', env: {} },
+  });
+  let output = '';
+  terminal.attach((chunk) => {
+    output += chunk;
+  });
+  const ui = createPlaygroundTerminalUi(sessionOver(terminal));
+  const { id } = ui.createSession('keys', terminal);
+  const widget = new RiftyTerminal({
+    onInput: (line) => ui.runLine(id, line, { cols: 80, rows: 24, stdinIsTTY: true }),
+    onRawInput: (data) => void ui.write(id, data),
+    onSignal: () => void ui.stop(id),
+  });
+  ui.bindPresenter(id, async (line, execute) => {
+    const code = await widget.executeLine(line, (submitted) =>
+      execute(submitted, { cols: 80, rows: 24 }),
+    );
+    return code ?? -1;
+  });
+  return { ui, id, widget, output: () => output };
+}
+
+async function untilReady(output: () => string): Promise<void> {
+  while (!output().includes('ready\n')) await new Promise((resolve) => setTimeout(resolve, 1));
+}
+
+describe('keys while a run is busy, per caller with a terminal tab (ADR-0619)', () => {
+  beforeEach(() => resetSyncMirror());
+
+  // Read on main first (rifty-npm-pnpm-research/terminal-tty/r5-fix/keys-main.txt): there every
+  // busy run gets Ctrl+C as the terminal's SIGINT (`onSignal` → stop) and other keys as pipe
+  // bytes. The typed line's run now reads the terminal; every other run keeps main's rows.
+  const PIPE = {
+    '\x03': { code: 130, output: 'ready\naborted\n' },
+    '\x04': { code: 0, output: 'ready\n04\n' },
+    'hi\r': { code: 0, output: 'ready\n68690d\n' },
+  } as const;
+  const TERMINAL = {
+    '\x03': 'ready\n^Caborted\n',
+    '\x04': 'ready\neof\n',
+    'hi\r': 'ready\nhi\r\n68690a\n',
+  } as const;
+
+  it.each(Object.keys(PIPE) as (keyof typeof PIPE)[])(
+    'an agent line (presentLine): %j as on main',
+    async (key) => {
+      const tab = playgroundTab();
+      const exited = tab.ui.presentLine(tab.id, 'readkey');
+      await untilReady(tab.output);
+      await tab.widget.handleInput(key);
+      expect({ code: await exited, output: tab.output() }).toEqual(PIPE[key]);
+    },
+  );
+
+  it.each(Object.keys(TERMINAL) as (keyof typeof TERMINAL)[])(
+    'the typed line: %j reaches the terminal discipline',
+    async (key) => {
+      const tab = playgroundTab();
+      await tab.widget.handleInput('readkey');
+      const entered = tab.widget.handleInput('\r');
+      await untilReady(tab.output);
+      await tab.widget.handleInput(key);
+      await entered;
+      expect(tab.output()).toBe(TERMINAL[key]);
+    },
+  );
 });

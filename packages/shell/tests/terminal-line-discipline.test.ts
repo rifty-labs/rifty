@@ -149,6 +149,38 @@ describe('TerminalLineDiscipline raw', () => {
     }
   });
 
+  // Node under a PTY: rifty-npm-pnpm-research/terminal-tty/r5-fix/mode-switch.txt. An ICANON
+  // change clears n_tty's line marks; back in canonical mode the pending input is one line
+  // ending at its last byte, a trailing NUL (an EOF mark's) dropped.
+  it('pending input across an ICANON change reads as one line, a trailing EOF mark dropped', async () => {
+    for (const [keys, raw, bytes] of [
+      [['x', '\x04'], false, '78'],
+      [['\x04'], false, null],
+      [['ab\r', 'cd\r'], false, '61620a63640a'],
+      [['x\x04', 'yz\r'], false, '7800797a0a'],
+      [['abc'], true, '616263'],
+      [['ab\rcd'], true, '61620d6364'],
+      [['a\x00'], true, '61'],
+    ] as const) {
+      const t = tty();
+      if (raw) t.discipline.setRaw(true);
+      t.type(...keys);
+      if (!raw) t.discipline.setRaw(true);
+      t.discipline.setRaw(false);
+      expect(await t.reads(1), keys.join('|')).toEqual([bytes]);
+    }
+  });
+
+  it('a canonical read of input queued raw takes at most 65 536 bytes (libuv)', async () => {
+    const t = tty();
+    t.discipline.setRaw(true);
+    t.discipline.write(new Uint8Array(131_073).fill(0x61), () => {});
+    t.discipline.setRaw(false);
+    const lengths = [];
+    for (let i = 0; i < 3; i++) lengths.push((await t.discipline.read())?.length);
+    expect(lengths).toEqual([65_536, 65_536, 1]);
+  });
+
   it('holds the writer past 64 KiB of unread cooked lines, acks in write order', async () => {
     const t = tty();
     const acked: string[] = [];
@@ -199,6 +231,57 @@ describe('TerminalLineDiscipline input end', () => {
     u.discipline.abort(new Error('gone'));
     expect(errors).toHaveLength(1);
     expect(await u.discipline.read()).toBeNull();
+  });
+});
+
+describe('TerminalLineDiscipline end, abort and refusal order', () => {
+  it('the input end takes a slot: on a full account its ack waits for a read', async () => {
+    const t = tty();
+    let acked = 0;
+    const line = new TextEncoder().encode(`${'x'.repeat(4095)}\r`);
+    for (let i = 0; i < 16; i++) t.discipline.write(line, () => acked++);
+    expect([acked, t.discipline.unread]).toEqual([16, 65_536]);
+    let ended = false;
+    t.discipline.end(() => {
+      ended = true;
+    });
+    expect([ended, t.discipline.unread]).toEqual([false, 65_537]);
+    await t.reads(1);
+    expect(ended).toBe(true);
+  });
+
+  it('abort drops the pending line', async () => {
+    const t = tty();
+    t.type('secret');
+    t.discipline.abort(new Error('gone'));
+    t.discipline.setRaw(true);
+    expect(t.discipline.unread).toBe(0);
+    expect(await t.discipline.read()).toBeNull();
+  });
+
+  it('a write stops at an abort its own INTR caused, and fails its ack', () => {
+    const echoed: string[] = [];
+    const gone = new Error('gone');
+    const discipline: TerminalLineDiscipline = new TerminalLineDiscipline({
+      echo: (text) => echoed.push(text),
+      interrupt: () => discipline.abort(gone),
+      refuse: () => {},
+    });
+    const acks: unknown[] = [];
+    discipline.write(new TextEncoder().encode('ab\x03cd'), (error) => acks.push(error));
+    expect(echoed).toEqual(['^C']);
+    expect(acks).toEqual([gone]);
+  });
+
+  it('refuses ^S after echoing what the same write typed before it', () => {
+    const events: string[] = [];
+    const discipline = new TerminalLineDiscipline({
+      echo: (text) => events.push(`echo:${text}`),
+      interrupt: () => {},
+      refuse: () => events.push('refuse'),
+    });
+    discipline.write(new TextEncoder().encode('ab\x13'), () => {});
+    expect(events).toEqual(['echo:ab', 'refuse']);
   });
 });
 
