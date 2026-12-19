@@ -57,6 +57,7 @@ link('bin/runsh', '/bin/sh');
 file('real/dir/cwd.cjs', '#!/usr/bin/env -S node cwd-runner.cjs\n');
 file('real/dir/cwd-runner.cjs', 'console.log(process.cwd())\n');
 file('real/dir/plain.cjs', '#!/usr/bin/env node\n');
+file('real/dir/show.cjs', '#!/usr/bin/env node\nconsole.log(process.cwd())\n');
 link('lnk', 'real/dir');
 const NODE_DIR = join(process.execPath, '..');
 const ENV = { PATH: '/usr/bin:/bin', HOME: root };
@@ -204,7 +205,7 @@ describe('a started program is searched once (Decision 167/172)', () => {
 });
 
 // A node file's process.cwd() is getcwd, the physical dir, as Node (live). The typed line hands a
-// node file without node options to the host's node in the logical cwd (declared: compat shell.md
+// node file without `-S` words to the host's node in the logical cwd (declared: compat shell.md
 // ⚠️, backlog shell/cwd-through-link-physical-dotdot).
 describe.runIf(process.platform === 'linux')('a node file started from a linked cwd', () => {
   const here = join(root, 'lnk');
@@ -219,13 +220,70 @@ describe.runIf(process.platform === 'linux')('a node file started from a linked 
   it('spawn: process.cwd() as Node', async () => {
     expect(await spawned('./cwd.cjs', [], here)).toEqual(live());
   });
-  it('typed with node options: process.cwd() as Node', async () => {
+  it('typed with `-S` words: process.cwd() as Node', async () => {
     expect(await typed('./cwd.cjs', here)).toEqual(live());
   });
-  it('typed without node options: declared, the host gets the logical cwd', async () => {
+  // A same-realm child runs no `#!` file: read the cwd the line hands runtime-js's node (its cwd).
+  it('sh -c line, no `-S` words: node handed the cwd process.cwd() reads in Node', async () => {
+    const lookup = createShellChildCommands({ fileSystem: () => view }).lookup(
+      'sh',
+      ['-c', './show.cjs'],
+      { cwd: here, env: ENV, programs: ['node'] },
+    );
+    if (lookup.kind !== 'program') throw new Error(lookup.kind);
+    const handed: string[] = [];
+    await lookup.run({
+      cwd: here,
+      env: ENV,
+      stdout: { write: () => {} },
+      stderr: { write: () => {} },
+      programs: ['node'],
+      spawn: async (name, _argv, _found, stdio) => {
+        handed.push(`${name} ${clean(stdio.cwd)}\n`);
+        return { code: 0, signal: null };
+      },
+    });
+    const live = spawnSync('/bin/sh', ['-c', './show.cjs'], {
+      cwd: here,
+      env: { PATH: `${NODE_DIR}:/usr/bin:/bin`, PWD: here },
+      encoding: 'utf8',
+    });
+    expect(handed).toEqual([`node ${clean(live.stdout)}`]);
+  });
+  it('typed without `-S` words: declared, the host gets the logical cwd', async () => {
     const hostCwds: string[] = [];
     await typed('./plain.cjs', here, hostCwds);
     expect(live()[1]).toBe('<root>/real/dir\n');
     expect(hostCwds).toEqual(['<root>/lnk']);
+  });
+});
+
+// The lookup a host program hands its child is out of a caller's reach: spawn's options are Node's.
+describe('spawn options cannot carry a lookup', () => {
+  const options = [{ __found: { kind: 'machine', name: 'node' } }, { __found: false }];
+  it.each(options.map((o) => [JSON.stringify(o), o] as const))('%s: as Node', async (_, extra) => {
+    const node = (name: string, args: string[]) => {
+      const r = spawnSync(name, args, { cwd: root, env: ENV, encoding: 'utf8', ...extra });
+      return [(r.error as NodeJS.ErrnoException | undefined)?.code ?? r.status, r.stdout ?? ''];
+    };
+    const rifty = async (name: string, args: string[]) => {
+      const child = spawn(name, args, { cwd: root, env: ENV, ...extra });
+      let out = '';
+      child.stdout?.on('data', (d: Uint8Array) => {
+        out += String(d);
+      });
+      return [
+        await new Promise((resolve) => {
+          child.once('error', (e: NodeJS.ErrnoException) => resolve(e.code));
+          child.once('close', resolve);
+        }),
+        out,
+      ];
+    };
+    for (const [name, args] of [
+      ['absent-938', ['--version']],
+      ['/bin/sh', ['-c', 'echo ok']],
+    ] as const)
+      expect(await rifty(name, [...args])).toEqual(node(name, [...args]));
   });
 });

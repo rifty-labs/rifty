@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { afterAll, describe, expect, it } from 'vitest';
+import { NotImplementedError } from '../../packages/io/src/index.ts';
 import { NODE_PROCESS_IDENTITY } from '../../packages/runtime-js/src/builtins/process-identity.ts';
 import { buildChildExecutionPlan } from '../../packages/runtime-js/src/internal/node-entry-path.ts';
 import { classifyNodeInvocation } from '../../packages/runtime-js/src/node-cli-invocation.ts';
@@ -134,7 +135,7 @@ const PROBES: readonly Probe[] = [
   { id: 'G2', routes: ALL, path: `.:${P}`, file: 'script', args: ['arg'] },
   { id: 'G3', routes: ALL, file: './linked', args: ['arg'] },
   { id: 'H1', routes: ALL, path: P, file: './main', args: ['arg'] },
-  { id: 'K1', routes: ['spawn'], path: `:${P}`, file: '-v', args: [] },
+  { id: 'K1', routes: ['spawn', 'typed'], path: `:${P}`, file: '-v', args: [] },
   { id: 'M1', routes: ALL, file: './lnk/../up.cjs', args: [] },
   { id: 'M2', routes: ALL, file: `${root}/real//dir///pkg.cjs`, args: [] },
   { id: 'M3', routes: ALL, dir: 'lnk', path: `:${P}`, file: 'pkg.cjs', args: [] },
@@ -157,7 +158,8 @@ const PROBES: readonly Probe[] = [
  * shell/sh-executor-dash-differences): spawn's errors are ENOENT/EACCES only (Node ENOTDIR); the
  * terminal reports a file as a directory as bash does (dash 127 `not found`); rifty's node is
  * v24.0.0 (`process-identity.ts`); node options other than `-r`/`-C` are refused by name
- * (`child_process.spawn.node-option`, compat process.md). Not here: E4 spawn and typed (`node ../up.cjs` from a linked cwd: runtime-js joins it with the
+ * (`child_process.spawn.node-option`, compat process.md); the terminal host's node keeps its named
+ * gaps for any node option (`workbench.node.preload-context`, `bad option`; M5/N1 typed). Not here: E4 spawn and typed (`node ../up.cjs` from a linked cwd: runtime-js joins it with the
  * logical cwd, same backlog, pinned runtime-js/src/internal/node-entry-path.test.ts); E3 typed (the
  * Workbench hands a regular file in `.bin` to its launcher, `runtime-js.bin-launcher`, pinned
  * runtime-js/src/builtins/node-entry.test.ts); M5 exec (`exec node <option>`, refused by name).
@@ -166,8 +168,14 @@ const DECLARED: Readonly<Record<string, Cell>> = {
   'C3/spawn': { status: 'ENOENT', out: '', err: '' },
   'C3/typed': { status: 126, out: '', err: './node_modules/.bin/a/: Not a directory' },
   'K1/spawn': { status: 0, out: 'v24.0.0\n', err: '' },
+  'K1/typed': { status: 0, out: 'v24.0.0\n', err: '' },
   'M5/spawn': { status: 'refused: badOption', out: '', err: '' },
-  'M5/typed': { status: 1, out: '', err: 'refused: badOption' },
+  'M5/typed': { status: 9, out: '', err: 'node: bad option: --no-warnings' },
+  'N1/typed': {
+    status: 1,
+    out: '',
+    err: '../app.cjs: Not implemented: workbench.node.preload-context',
+  },
 };
 
 type Cell = { readonly status: number | string | null; readonly out: string; readonly err: string };
@@ -218,14 +226,17 @@ function runNode(argv: readonly string[], cwd: string): [number | null, string, 
 /** A node argv runtime-js's launcher refuses by name (`child_process.spawn.node-option` …). */
 class Refused extends Error {}
 const node = (argv: readonly string[], cwd: string): Cell => cell(...runNode(argv, cwd));
-/** The terminal host's node: a refusal is its message, status 1. */
+/**
+ * The terminal host's node (the Workbench's `node` command): runtime-js's parse, node options its
+ * named gaps — pinned on the real host, workbench-project-runtime.test.ts «typed node file with
+ * node options in its #! line».
+ */
 function hosted(argv: readonly string[], cwd: string): Cell {
-  try {
-    return node(argv, cwd);
-  } catch (error) {
-    if (error instanceof Refused) return cell(1, '', `refused: ${error.message}`);
-    throw error;
-  }
+  const invocation = classifyNodeInvocation(argv);
+  if (invocation.kind === 'badOption') return cell(9, '', `node: bad option: ${invocation.flag}`);
+  if (invocation.kind === 'entry' && invocation.execArgv !== undefined)
+    throw new NotImplementedError('workbench.node.preload-context');
+  return node(argv, cwd);
 }
 
 /** A sh process from `zero`, each `exec` taken as the Worker takes it (node: its physical cwd). */
