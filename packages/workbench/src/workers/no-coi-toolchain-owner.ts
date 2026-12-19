@@ -355,7 +355,11 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   activationCwd = state.cwd;
   activationBindings = state.bindings;
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
-  const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+  // The install entry too: the packed proof pins restore's first-use load of it.
+  const [{ prepareSavedToolchain }] = await Promise.all([
+    import('./no-coi-saved-toolchain.ts'),
+    import('./no-coi-toolchain-install.ts'),
+  ]);
   if (runtimeBackend === 'memory' || runtimeBackend !== state.vfsBackend) {
     // The trusted recovery image includes the owner's read-only twin cache.
     const fs = installContext.fs;

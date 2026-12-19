@@ -8,9 +8,6 @@ import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { finalizePackageInstallFiles } from './package-install-finalizer.ts';
 
-// Restore still loads it from here: the packed proof pins restore's first-use load of this entry.
-export { prepareSavedToolchain } from './no-coi-saved-toolchain.ts';
-
 /** First-use package acquisition and activation; worker owns admission and snapshots. */
 export async function installToolchainPackages(
   input: ToolchainInstallRequest,
