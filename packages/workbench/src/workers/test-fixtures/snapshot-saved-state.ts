@@ -7,8 +7,12 @@ import {
   type ProducedDependencySnapshot,
   produceDependencySnapshot,
 } from '../../glue/dep-snapshot-producer.ts';
-import { decodeDepSnapshotTar } from '../../glue/dep-snapshot-tar.ts';
-import { type DepSnapshot, parseDepSnapshot } from '../../glue/dep-snapshot.ts';
+import {
+  type DepSnapshot,
+  parseDepSnapshot,
+  parseDepSnapshotTar,
+  serializeDepSnapshot,
+} from '../../glue/dep-snapshot.ts';
 import { SyncMirrorVfs } from '../../glue/sync-mirror-vfs.ts';
 import { createPlaygroundProjectCatalog } from '../../workbench/internal/playground-project-catalog.ts';
 import { definePlaygroundProject } from '../../workbench/internal/playground-project-definition.ts';
@@ -95,8 +99,9 @@ export async function bakeSavedSnapshotFixture(
   });
   return {
     ...produced,
+    // The JSON form: callers edit and re-serialize it as JSON.
     payload: parseDepSnapshot(
-      JSON.stringify(decodeDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),
+      serializeDepSnapshot(parseDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),
     ),
     descriptor: {
       snapshotId: produced.snapshotId,

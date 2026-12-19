@@ -1,7 +1,7 @@
 import { TARBALL_CACHE_ROOT } from '@riftydev/npm-client';
 import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
-import type { PersistFailureReport } from '@riftydev/vfs';
+import { type PersistFailureReport, joinPath } from '@riftydev/vfs';
 import { assertPreparedDependencySnapshot } from './dep-snapshot-preparation.ts';
 import { type DepSnapshot, prepareDepSnapshotForRuntimeTier } from './dep-snapshot.ts';
 import {
@@ -10,13 +10,7 @@ import {
 } from './workspace-archive-overlay.ts';
 import { decodeWorkspaceArchive, prepareWorkspaceArchiveImport } from './workspace-archive.ts';
 
-function encodedText(text: string): string {
-  const bytes = new TextEncoder().encode(text);
-  let binary = '';
-  for (let index = 0; index < bytes.length; index += 0x8000)
-    binary += String.fromCharCode(...bytes.subarray(index, index + 0x8000));
-  return btoa(binary);
-}
+const enc = new TextEncoder();
 
 /** Full producer validation/preflight has no filesystem or install-claim effects. */
 export async function prepareDepSnapshotApplication(
@@ -32,28 +26,24 @@ export async function prepareDepSnapshotApplication(
   },
 ) {
   const snapshot = await prepareDepSnapshotForRuntimeTier(source, options.runtimeTier);
-  assertPreparedDependencySnapshot(snapshot);
+  // Validate original legacy schema/paths before composing disjoint decoded namespaces.
+  const nodeModules = decodeWorkspaceArchive(snapshot.nodeModules, {
+    root: joinPath(root, 'node_modules'),
+    rebase: true,
+  });
+  assertPreparedDependencySnapshot(snapshot, nodeModules);
   const project = decodeWorkspaceArchive(
     {
       version: 1,
       root: '/workspace',
       files: [
-        {
-          path: 'package.json',
-          encoding: 'base64',
-          content: encodedText(snapshot.packageJsonText),
-        },
-        { path: 'package-lock.json', encoding: 'base64', content: encodedText(snapshot.lockfile) },
+        { path: 'package.json', encoding: 'bytes', content: enc.encode(snapshot.packageJsonText) },
+        { path: 'package-lock.json', encoding: 'bytes', content: enc.encode(snapshot.lockfile) },
       ],
       directories: ['node_modules'],
     },
     { root, rebase: true },
   );
-  // Validate original legacy schema/paths before composing disjoint decoded namespaces.
-  const nodeModules = decodeWorkspaceArchive(snapshot.nodeModules, {
-    root: `${project.root}/node_modules`,
-    rebase: true,
-  });
   const overlay = prepareWorkspaceArchiveOverlay(
     fs,
     {

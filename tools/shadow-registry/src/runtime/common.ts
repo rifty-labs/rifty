@@ -1,5 +1,6 @@
 export {
   type InstalledFilePreparation,
+  type InstalledFilesReader,
   finalizeToolchainInstallFiles,
   finalizerPackagesFromLockfile,
   planToolchainInstallFiles,
