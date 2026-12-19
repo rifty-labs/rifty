@@ -20,7 +20,7 @@ export interface BinWorkerHandle {
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
-  onTtyMode?: (listener: (raw: boolean) => void) => unknown;
+  onTtyMode?: (listener: (mode: boolean | 'start' | 'reset', pid?: number) => void) => unknown;
   send?(message: unknown): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
