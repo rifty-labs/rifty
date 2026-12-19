@@ -1,7 +1,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { Shell, type ShellCommand } from '@riftydev/shell';
-import { resetSyncMirror } from '@riftydev/vfs/internal';
+import { MemoryFsSync, resetSyncMirror } from '@riftydev/vfs/internal';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createPlaygroundTerminalUi } from '../../apps/playground/src/adapters/playground-terminal-ui.ts';
 import { createWorkbenchAgentHost } from '../../packages/agent/src/workbench-host.ts';
@@ -117,11 +117,11 @@ const probe: ShellCommand = async (_args, ctx) => {
 };
 
 /** A real terminal over the real PTY client and server (frames checked as the owner admits them). */
-function liveTerminal(id = 'callers') {
+function liveTerminal(id = 'callers', options: ConstructorParameters<typeof Shell>[0] = {}) {
   const server = createPtyServer({
     send: (frame) => client.onFrame(inspectOwnerPtyFrame(structuredClone(frame))),
     makeShell: () => {
-      const shell = new Shell({ cwd: '/', env: {} });
+      const shell = new Shell({ cwd: '/', env: {}, ...options });
       for (const name of ['probe', 'node', 'npm', 'vite']) shell.registerCommand(name, probe);
       return shell;
     },
@@ -223,6 +223,35 @@ describe('each caller, through the real terminal', () => {
     expect(live.output()).toBe('stdin:pipe\n');
   });
 
+  // Node 24.16.0 under a PTY (dash): `sh -c`, `sh file` and `#!/bin/sh` launchers whose `exec node`
+  // (pnpm 11.5.2's .bin shape included) read the terminal as the program typed directly
+  // (rifty-npm-pnpm-research/terminal-tty/r6-fix/routes/routes-node.txt).
+  it.each([
+    ['sh -c', 'sh -c probe', 'stdin:tty\n'],
+    ['sh file', 'sh launch.sh', 'sh launch.sh: stdin:tty\n'],
+    ['a #!/bin/sh launcher', './launch', 'sh ./launch: stdin:tty\n'],
+    ['a pnpm bin launcher', 'prog', 'sh /p/node_modules/.bin/prog: stdin:tty\n'],
+  ])('a typed line through %s reaches its program with the terminal', async (_route, line, out) => {
+    const fileSystem = new MemoryFsSync();
+    const launcher = readFileSync(join(ROOT, 'tests/fixtures/pnpm-bin-launcher.sh'), 'utf8');
+    fileSystem.loadFixture({
+      '/p/launch.sh': 'exec node prog.js "$@"\n',
+      '/p/launch': '#!/bin/sh\nexec node prog.js "$@"\n',
+      '/p/node_modules/.bin/prog': launcher,
+    });
+    // The bin executor keys the child's `stdinIsTTY` on `ctx.terminalInput`.
+    const executor =
+      (kind: string) => async (path: string, _args: string[], ctx: Parameters<ShellCommand>[1]) => {
+        ctx.stdout.write(`${kind} ${path}: ${ctx.terminalInput ? 'stdin:tty' : 'stdin:pipe'}\n`);
+        return 0;
+      };
+    const shell = { cwd: '/p', fileSystem, execBin: executor('bin'), execSh: executor('sh') };
+    const live = liveTerminal('routes', shell);
+    const run = live.terminal.run(line, { stdinIsTTY: true });
+    await run.exited;
+    expect(live.output()).toBe(out);
+  });
+
   it('the agent host shell gets a pipe', async () => {
     const live = liveTerminal();
     const host = createWorkbenchAgentHost({
@@ -266,7 +295,9 @@ function playgroundTab() {
   const server = createPtyServer({
     send: (frame) => client.onFrame(inspectOwnerPtyFrame(structuredClone(frame))),
     makeShell: () => {
-      const shell = new Shell({ cwd: '/', env: {} });
+      // `sh` exists where the shell has an sh process (#911); `sh -c` never starts one.
+      const execSh = () => Promise.reject(new Error('no sh process in this test'));
+      const shell = new Shell({ cwd: '/', env: {}, execSh });
       shell.registerCommand('readkey', readKey);
       return shell;
     },
@@ -339,6 +370,21 @@ describe('keys while a run is busy, per caller with a terminal tab (ADR-0619)', 
     async (key) => {
       const tab = playgroundTab();
       await tab.widget.handleInput('readkey');
+      const entered = tab.widget.handleInput('\r');
+      await untilReady(tab.output);
+      await tab.widget.handleInput(key);
+      await entered;
+      expect(tab.output()).toBe(TERMINAL[key]);
+    },
+  );
+
+  // Node under a PTY: `sh -c 'node p'` reads the terminal as `node p` typed directly
+  // (rifty-npm-pnpm-research/terminal-tty/r6-fix/routes/routes-node.txt).
+  it.each(Object.keys(TERMINAL) as (keyof typeof TERMINAL)[])(
+    'the typed line through sh -c: %j reaches the terminal discipline',
+    async (key) => {
+      const tab = playgroundTab();
+      await tab.widget.handleInput('sh -c readkey');
       const entered = tab.widget.handleInput('\r');
       await untilReady(tab.output);
       await tab.widget.handleInput(key);

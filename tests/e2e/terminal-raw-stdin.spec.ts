@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
@@ -90,4 +91,61 @@ test('raw-mode keys reach a Node program byte for byte, unechoed; cooked input e
   expect(await terminalHistoryExitCode(page, cookedLine)).toBe(0);
   // Echoed by the terminal, line by line, as on Node's PTY.
   expect(await terminalBuffer(page)).toMatch(/COOKED_READY\s*\n\s*ac\s*\n\s*COOKED:"ac\\n":false/u);
+});
+
+// Node 24.16.0 under a PTY (dash): each route reads the terminal as the program typed directly — TTY,
+// a raw key, cooked ^C kills it (rifty-npm-pnpm-research/terminal-tty/r6-fix/routes/routes-node.txt).
+const ROUTE_PROGRAM = [
+  'const t=process.argv[2];const s=process.stdin;',
+  'console.log(t+"_SHAPE:"+JSON.stringify([s.isTTY===true,typeof s.setRawMode]));',
+  's.setRawMode(true);s.once("data",k=>{console.log(t+"_RAW:"+k.toString("hex"));',
+  's.setRawMode(false);s.on("data",()=>{});console.log(t+"_COOKED")});console.log(t+"_READY");',
+].join('');
+const ROUTE_FILES: Record<string, string> = {
+  'prog.cjs': ROUTE_PROGRAM,
+  'node_modules/pkg/cli.js': ROUTE_PROGRAM,
+  'launch.sh': 'exec node prog.cjs "$@"\n',
+  launch: '#!/bin/sh\nexec node prog.cjs "$@"\n',
+  // pnpm 11.5.2's .bin launcher, exec'ing node on ../pkg/cli.js.
+  'node_modules/.bin/prog': readFileSync(
+    new URL('../fixtures/pnpm-bin-launcher.sh', import.meta.url),
+    'utf8',
+  ),
+};
+const ROUTES = [
+  ['DIRECT', 'node prog.cjs DIRECT'],
+  ['SHC', "sh -c 'node prog.cjs SHC'"],
+  ['SHFILE', 'sh launch.sh SHFILE'],
+  ['LAUNCH', './launch LAUNCH'],
+  ['PNPM', 'prog PNPM'],
+] as const;
+
+test('a typed line through sh -c, sh file, a #!/bin/sh or pnpm launcher reads the terminal as typed directly', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
+  test.setTimeout(300_000);
+  await bootProjectFiles(page);
+  await openShellTerminal(page);
+  await runTerminalLineSettled(page, 'mkdir -p node_modules/.bin node_modules/pkg');
+  for (const [path, text] of Object.entries(ROUTE_FILES)) {
+    const b64 = Buffer.from(text).toString('base64');
+    await runTerminalLineSettled(
+      page,
+      `node -e "require('fs').writeFileSync('${path}',Buffer.from('${b64}','base64'),{mode:0o755})"`,
+    );
+  }
+  for (const [tag, typed] of ROUTES) {
+    await runTerminalLine(page, typed);
+    await waitFor(page, line(`${tag}_READY`));
+    expect(await terminalBuffer(page)).toMatch(line(`${tag}_SHAPE:[true,"function"]`));
+    await focusTerminal(page);
+    await page.keyboard.press('x');
+    await waitFor(page, line(`${tag}_RAW:78`));
+    await waitFor(page, line(`${tag}_COOKED`));
+    await page.keyboard.press('Control+c');
+    await expect(activeTab(page)).toHaveAttribute('data-running', 'false', { timeout: 30_000 });
+    expect(await terminalHistoryExitCode(page, typed)).toBe(130);
+  }
 });
