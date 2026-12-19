@@ -1,7 +1,10 @@
 import type { SyncRpcCallerContext, SyncRpcHandler } from '@riftydev/kernel';
 import type { TwinDelivery } from '@riftydev/npm-client/internal';
 import { resolveAsFileOrDir } from '@riftydev/runtime-js/internal';
-import { isBrowserTwinPackage } from '@riftydev/shadow-registry/runtime/twin-triggers';
+import {
+  browserTwinLauncher,
+  isBrowserTwinPackage,
+} from '@riftydev/shadow-registry/runtime/twin-triggers';
 import {
   type FsSync,
   type PersistFailureReport,
@@ -94,7 +97,16 @@ export function createTwinLookup(fs: FsSync) {
         dir = dirname(dir);
       }
     }
-    if (entry) walk(dirname(normalizePath(isAbsolute(entry) ? entry : joinPath(cwd, entry))));
+    if (entry) {
+      const path = normalizePath(isAbsolute(entry) ? entry : joinPath(cwd, entry));
+      walk(dirname(path));
+      // npm's postinstall starts this launcher before writing the hidden lock.
+      const hint = browserTwinLauncher(view, path);
+      if (hint) {
+        const key = `${hint.name}@${hint.version}`;
+        if (!found.has(key)) found.set(key, hint);
+      }
+    }
     walk(normalizePath(cwd));
     return [...found.values()];
   };

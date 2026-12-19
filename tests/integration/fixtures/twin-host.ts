@@ -49,7 +49,13 @@ export async function twinHost() {
   setWorkerFactoryForTests(() => nodeWorker(url));
   return {
     close,
-    async run(vfs: MemoryFsSync, path: string, bin = false, args: string[] = []) {
+    async run(
+      vfs: MemoryFsSync,
+      path: string,
+      bin = false,
+      args: string[] = [],
+      env: Record<string, string> = {},
+    ) {
       clearKernelDispatcher();
       installRuntimeJsFsHandlers(getKernelDispatcher(), () => vfs);
       installProcessFederation(globalProcessManager);
@@ -61,7 +67,7 @@ export async function twinHost() {
       const handle = globalProcessManager.spawnWorker('node', {
         argv: ['node', path, ...args],
         cwd: '/project',
-        env: { HOME: '/project' },
+        env: { HOME: '/project', ...env },
         entry,
         federated: true,
       });
