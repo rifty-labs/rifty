@@ -33,9 +33,11 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 /**
  * Source files that make each capability, as repo paths. Start: the cut plan's attribution
  * (`caps.mjs`), owner realm only (no SW files). Not net: `io/src/preview-protocol.ts`, re-exported
- * by io's index. Not shell: `#!`/PATH lookup (`executable-file.ts`, `program-dirs.ts`), which stays
- * with child processes (cut plan §3 PR 5). npm installer as #934's packed guard draws it: every
- * npm-client source but what reads an installed tree, a new file the installer's until listed.
+ * by io's index. Not shell: `#!`/PATH lookup (`executable-file.ts`, `program-dirs.ts`, the names it
+ * reads in `command-names.ts`), which stays with child processes (cut plan §3 PR 5); file-grained,
+ * so `executable-file.ts`'s own `sh` parts count only through what they import. npm installer as
+ * #934's packed guard draws it: every npm-client source but what reads an installed tree, a new
+ * file the installer's until listed.
  * QuickJS's prebundled deps need no pattern: only `builtins/vm/` imports them.
  */
 const CAPABILITIES = {
@@ -44,7 +46,7 @@ const CAPABILITIES = {
     /^packages\/workbench\/src\/workers\/resident-node-entry\.ts$/,
   ],
   shell: [
-    /^packages\/shell\/src\/(?!commands\/_?git|executable-file\.ts$|program-dirs\.ts$)/,
+    /^packages\/shell\/src\/(?!commands\/_?git|(?:executable-file|program-dirs|command-names)\.ts$)/,
     /^packages\/workbench\/src\/workers\/no-coi-project-(?:command|shell)\.ts$/,
     /^packages\/workbench\/src\/glue\/run-nested-shell-command\.ts$/,
   ],
@@ -61,7 +63,7 @@ const CAPABILITIES = {
     /^packages\/npm-client\/src\/(?!(?:installed|dep-snapshot-envelope|tarball-integrity|semver|semver-loose-range|npm-alias|overrides|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$)/,
     /^packages\/workbench\/src\/(?:glue\/(?:registry-fetch|npm-shell-command)|workers\/no-coi-(?:toolchain-install|install-claims))\.ts$/,
   ],
-} satisfies Record<string, readonly [RegExp, ...RegExp[]]>;
+} satisfies Record<string, readonly RegExp[]>;
 type Capability = keyof typeof CAPABILITIES;
 
 /**
@@ -120,12 +122,16 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   // Node's dist is a recorded step (`frontend-build-node-dist.mts`); its inputs are these.
   expect(node.inputs, 'inputs changed: re-run frontend-build-node-dist.mts').toEqual(inputs());
   // A pattern that names no source file cannot red its row: a move would hide its capability.
-  const tracked = execFileSync('git', ['ls-files', 'packages'], { encoding: 'utf8' }).split('\n');
-  for (const [capability, patterns] of Object.entries(CAPABILITIES))
+  const sourceFiles = execFileSync('git', ['ls-files', 'packages'], { encoding: 'utf8' })
+    .split('\n')
+    .filter((path) => /^packages\/[^/]+\/src\//.test(path) && !/\.test\.ts$|fixture/.test(path));
+  for (const [capability, patterns] of Object.entries(CAPABILITIES)) {
+    expect(patterns.length, `${capability}: no patterns`).toBeGreaterThan(0);
     expect(
-      patterns.filter((pattern) => !tracked.some((path) => pattern.test(path))),
+      patterns.filter((pattern) => !sourceFiles.some((path) => pattern.test(path))),
       `${capability}: patterns naming no source file`,
     ).toEqual([]);
+  }
   const wire: string[] = [];
   context.on('request', (request) => wire.push(request.url()));
   // In creation order: the page spawns the owner, the owner each child, all from WORKER.
