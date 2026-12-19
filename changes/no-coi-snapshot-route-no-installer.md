@@ -1,1 +1,1 @@
-- Packed consumer: the no-COI snapshot route (apply, a saved open, runBin) must reach no installer file.
+- Packed consumer: the no-COI snapshot route (apply, a saved open, runBin, restore) must reach no installer file; npm-client sources outside what reads an installed tree count as installer.

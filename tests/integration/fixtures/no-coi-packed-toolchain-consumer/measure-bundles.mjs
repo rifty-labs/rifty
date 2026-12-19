@@ -37,17 +37,22 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
     return map.sources.some((source) => /\/src\/(?:shell\.ts|commands\/)/u.test(source));
   }
-  /** The installer: acquisition, linking, registry client, unpacking; the install op's own glue. */
+  /**
+   * The installer: in npm-client every source but what reads an installed tree (`src/installed.ts`'s
+   * closure; a new file is the installer's until listed here); the install op's own glue.
+   */
+  const INSTALLED_TREE =
+    /\/src\/(?:dep-snapshot-envelope|tarball-integrity|semver|semver-loose-range|npm-alias|overrides|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$/u;
   const INSTALLER = {
-    'npm-client':
-      /\/src\/(?:installer[^/]*|linker|registry|unpacker|fetch-and-unpack|bounded-fetch|eddy-[^/]*|tarball-cache)\.ts$/u,
-    workbench: /\/src\/(?:glue\/registry-fetch|workers\/no-coi-toolchain-install)\.ts$/u,
+    'npm-client': (source) => !INSTALLED_TREE.test(source),
+    workbench: (source) =>
+      /\/src\/(?:glue\/registry-fetch|workers\/no-coi-toolchain-install)\.ts$/u.test(source),
   };
   async function isInstallerInput(input) {
     const owner = /\/@riftydev\/(npm-client|workbench)\/dist\/.*\.js$/u.exec(input)?.[1];
     if (owner === undefined) return false;
     const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
-    return map.sources.some((source) => INSTALLER[owner].test(source));
+    return map.sources.some(INSTALLER[owner]);
   }
   /** First-use parts of an install, by the source that carries each. */
   const PARTS = {
@@ -241,9 +246,12 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
         ),
       )
       .map(([path]) => servedPath(path));
-    const installEntry = Object.entries(result.metafile.outputs).find(([, output]) =>
-      output.entryPoint?.includes('/@riftydev/workbench/dist/no-coi-toolchain-install-'),
-    );
+    const entryOf = (prefix) =>
+      Object.entries(result.metafile.outputs).find(([, output]) =>
+        output.entryPoint?.includes(`/@riftydev/workbench/dist/${prefix}-`),
+      );
+    const installEntry = entryOf('no-coi-toolchain-install');
+    const savedEntry = entryOf('no-coi-saved-toolchain');
     if (name === 'toolchain' && install.length === 0)
       throw new Error('Missing install machinery provenance');
     const shellInputs = new Set();
@@ -284,6 +292,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       twinPreparation,
       parts,
       installLoad: installEntry ? servedPath(installEntry[0]) : null,
+      savedLoad: savedEntry ? servedPath(savedEntry[0]) : null,
       shell,
       name,
       min,

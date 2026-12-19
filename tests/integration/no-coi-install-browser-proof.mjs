@@ -4,6 +4,7 @@ import { withClientServer } from './client-bundle-browser-proof.mjs';
 export async function provePackedInstallLoading(root, report) {
   const worker = report.rows.find((row) => row.name === 'toolchain');
   assert(worker.installLoad, 'toolchain has no first-use install entry');
+  assert(worker.savedLoad, 'toolchain has no first-use saved-toolchain entry');
   assert.deepEqual(
     worker.eager.filter((path) => worker.install.includes(path)),
     [],
@@ -22,12 +23,14 @@ export async function provePackedInstallLoading(root, report) {
     await provePartsLoadOnUse(browser, base, host, worker);
     for (const operation of ['install', 'restore'])
       for (const fault of [false, true]) {
+        // Restore reads the saved tree only: its first-use module is the saved toolchain's.
+        const firstUse = operation === 'install' ? worker.installLoad : worker.savedLoad;
         const context = await browser.newContext();
         try {
           const page = await context.newPage();
           const requests = [];
           page.on('request', (request) => requests.push(new URL(request.url()).pathname));
-          if (fault) await page.route(`${base}${worker.installLoad}`, (route) => route.abort());
+          if (fault) await page.route(`${base}${firstUse}`, (route) => route.abort());
           await page.goto(base);
           const before = await page.evaluate(
             async ({ host, worker }) => {
@@ -56,6 +59,7 @@ export async function provePackedInstallLoading(root, report) {
             !requests.some((path) => worker.install.includes(path)),
             'boot/eval/fs fetched install machinery',
           );
+          assert(!requests.includes(firstUse), `boot/eval/fs fetched ${operation}'s first-use module`);
           assert(
             !requests.some((path) => worker.twinPreparation.includes(path)),
             'boot/eval/fs fetched twin preparation',
@@ -81,8 +85,8 @@ export async function provePackedInstallLoading(root, report) {
               const evaluated = await runtime.eval('console.log(6*7);void 0');
               const value = await runtime.fs.readFile('/after.txt', 'utf8');
               const restored =
-                operation === 'restore' && !error
-                  ? await runtime.fs.readFile('/restored.txt', 'utf8')
+                operation === 'restore'
+                  ? await runtime.fs.readFile('/restored.txt', 'utf8').catch(() => null)
                   : null;
               const state = runtime.snapshotToolchainState();
               return {
@@ -96,10 +100,13 @@ export async function provePackedInstallLoading(root, report) {
             },
             { operation, registryUrl: `${base}/registry` },
           );
-          assert(
-            requests.includes(worker.installLoad),
-            'first operation never fetched install entry',
-          );
+          assert(requests.includes(firstUse), `first ${operation} never fetched its first-use module`);
+          if (operation === 'restore')
+            assert.deepEqual(
+              requests.filter((path) => worker.installer.includes(path)),
+              [],
+              'restore fetched the installer',
+            );
           assert.equal(result.evaluated.ok, true);
           assert.equal(result.value, 'after');
           assert.equal(result.output.trim(), '42\n42');
@@ -109,6 +116,7 @@ export async function provePackedInstallLoading(root, report) {
               /Failed to fetch dynamically imported module/u,
             );
             assert.equal(result.state, null);
+            assert.equal(result.restored, null, 'a failed restore load wrote the recovery image');
           } else {
             assert.equal(result.error, null);
             assert.deepEqual(result.state, { cwd: '/workspace', bindings: [] });
@@ -124,7 +132,7 @@ export async function provePackedInstallLoading(root, report) {
             );
           }
           assert.equal(
-            requests.filter((path) => path === worker.installLoad).length,
+            requests.filter((path) => path === firstUse).length,
             1,
             'first-use module must be reused',
           );
@@ -292,6 +300,12 @@ async function provePartsLoadOnUse(browser, base, host, worker) {
       [],
       'a saved project: open and runBin fetched the installer',
     );
+    // Restore onto the same OPFS backend: no recovery image to write, still no installer.
+    await saved.run(async () => {
+      const { runtime } = globalThis.partsProof;
+      await runtime.restoreToolchainState(runtime.snapshotToolchainState());
+    });
+    assert.deepEqual(saved.fetchedInstaller(), [], 'a same-backend restore fetched the installer');
     const exec = async ({ command, registryUrl }) => {
       let output = '';
       const { result } = globalThis.partsProof.runtime.command(

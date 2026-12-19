@@ -1,1 +1,1 @@
-- No-COI: applying a dependency snapshot, `toolchain.open` and `runBin`/`startBin` no longer fetch the npm installer (installer, linker, registry client, unpacker, tarball fetch); `npm install` fetches it as before. Restore after `sandbox.restart()` still does.
+- No-COI: applying a dependency snapshot, `toolchain.open`, `runBin`/`startBin` and the restore after `sandbox.restart()` no longer fetch the npm installer (installer, linker, registry client, unpacker, tarball fetch); `npm install` fetches it as before.
