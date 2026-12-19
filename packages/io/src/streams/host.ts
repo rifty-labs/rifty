@@ -9,6 +9,9 @@ import { coreBindings, createNodeStreamCore } from './node/index.ts';
 import { createWebStreams } from './node/web.ts';
 import type { NodeZlibCore } from './node/zlib.ts';
 
+// Node's lib/zlib.js on a core: only the zlib group imports it (ADR-0616).
+export { type NodeZlibCore, createNodeZlib } from './node/zlib.ts';
+
 export type {
   ReadableOptions,
   ReadableFromWebOptions,

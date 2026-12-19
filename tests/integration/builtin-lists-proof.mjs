@@ -10,9 +10,9 @@ import { withClientServer } from './client-bundle-browser-proof.mjs';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 /**
- * Each group, the builtins it gives, the sources nothing else in a worker may hold (and `text`, code
- * of a shared source file it alone ships), and the absence group an entry lists without it
- * (ADR-0621), with the capability its errors name.
+ * Each group, the builtins it gives, the sources nothing else in a worker may hold (and `text`, one
+ * pattern or several: code of a shared source file it alone ships), and the absence group an entry
+ * lists without it (ADR-0621), with the capability its errors name.
  */
 const GROUPS = {
   childProcessBuiltins: {
@@ -49,11 +49,11 @@ const GROUPS = {
   zlibBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/zlib',
     names: ['zlib'],
-    // The engine and its WASM, Node's constants table, the group's own files.
-    sources:
-      /\/runtime-js\/src\/(?:zlib-engine\/|builtins\/zlib\.ts)|\/io\/src\/streams\/node\/zlib(?:-constants)?\.ts/u,
-    // Node's lib/zlib.js, in the stream core's generated file (`evaluateNodeZlib`): its own strings.
-    text: /have should not go down|options\.windowBits/u,
+    // The engine and its WASM, the group's own file.
+    sources: /\/runtime-js\/src\/(?:zlib-engine\/|builtins\/zlib\.ts)/u,
+    // io's packed files hold the core beside them: their bytes, not their sources. Node's lib/zlib.js
+    // (`evaluateNodeZlib`) and the constants table, each by strings only it has.
+    text: [/have should not go down/u, /BROTLI_MODE_FONT|BROTLI_PARAM_LARGE_WINDOW/u],
     absent: 'zlibAbsent',
     capability: 'zlib',
   },
@@ -236,11 +236,12 @@ export async function provePackedBuiltinLists(root) {
         const held = await heldSources(inputs, sources);
         if (groups.includes(group)) {
           assert(held.length > 0, `${bundler} ${name}: no provenance for ${group}`);
-          if (text) assert.match(emitted, text, `${bundler} ${name}: no code of ${group}`);
+          for (const one of [text ?? []].flat())
+            assert.match(emitted, one, `${bundler} ${name}: no code of ${group}`);
         } else {
           assert.deepEqual(held, [], `${bundler} ${name}: ${group} is not listed and is shipped`);
-          if (text)
-            assert.doesNotMatch(emitted, text, `${bundler} ${name}: ${group}'s code is shipped`);
+          for (const one of [text ?? []].flat())
+            assert.doesNotMatch(emitted, one, `${bundler} ${name}: ${group}'s code is shipped`);
         }
       }
       rows.push({
