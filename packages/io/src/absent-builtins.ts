@@ -49,10 +49,23 @@ function absentModule(
     const flag = i < readOnly.length ? readOnly[i] : 'w';
     function set(this: object, value: unknown): void {
       if (this === outer || flag !== 'w') use();
-      defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true });
+      // Null-prototype descriptors: a guest's `Object.prototype.get`/`value` adds no field.
+      defineProperty(this, name, {
+        __proto__: null,
+        value,
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      } as PropertyDescriptor);
     }
     const enumerable = i < names.length - hidden;
-    defineProperty(outer, name, { get: use, set, enumerable, configurable: flag !== 'f' });
+    defineProperty(outer, name, {
+      __proto__: null,
+      get: use,
+      set,
+      enumerable,
+      configurable: flag !== 'f',
+    } as PropertyDescriptor);
   }
   return outer;
 }
