@@ -1,4 +1,9 @@
-import type { ShadowRegistryDependencyProjection } from '@riftydev/shadow-registry/internal';
+import { NotImplementedError } from '@riftydev/io';
+import type {
+  BuiltinShadowSubstitutionRecipe,
+  ShadowRegistryDependencyProjection,
+} from '@riftydev/shadow-registry/internal';
+import type { VersionManifest } from '../../registry.ts';
 
 /** Registry-owned metadata for a range recipe; never an admission allowlist. */
 export function registryMetadataProjection(manifest: {
@@ -36,4 +41,60 @@ export function registryMetadataProjection(manifest: {
     bundledDependencies: aliases[0] ?? [],
     unsupportedFeature: 'npm-client.registry.metadata',
   };
+}
+
+function exactStringRecord(actual: unknown, expected: Readonly<Record<string, string>>): boolean {
+  if (actual === undefined) return Object.keys(expected).length === 0;
+  if (actual === null || typeof actual !== 'object' || Array.isArray(actual)) return false;
+  const entries = Object.entries(actual as Record<string, unknown>);
+  return (
+    entries.length === Object.keys(expected).length &&
+    entries.every(([name, range]) => typeof range === 'string' && expected[name] === range)
+  );
+}
+
+function exactStringMembership(actual: unknown, expected: readonly string[]): boolean {
+  if (actual === undefined) return expected.length === 0;
+  if (!Array.isArray(actual) || actual.some((name) => typeof name !== 'string')) return false;
+  const actualNames = new Set(actual as string[]);
+  return (
+    actualNames.size === actual.length &&
+    actualNames.size === expected.length &&
+    expected.every((name) => actualNames.has(name))
+  );
+}
+
+export function assertRegistryShadowProjection(
+  recipe: BuiltinShadowSubstitutionRecipe,
+  manifest: Pick<VersionManifest, 'dependencies' | 'optionalDependencies' | 'peerDependencies'> & {
+    readonly bundleDependencies?: unknown;
+    readonly bundledDependencies?: unknown;
+  },
+): ShadowRegistryDependencyProjection {
+  if (recipe.acquisition.kind !== 'registry') {
+    throw new TypeError(`shadow recipe ${recipe.id} has no registry acquisition`);
+  }
+  const projection = recipe.acquisition.dependencyProjection;
+  if (projection === null) return registryMetadataProjection(manifest);
+  const bundleAliases = [manifest.bundleDependencies, manifest.bundledDependencies].filter(
+    (value) => value !== undefined,
+  );
+  const expectedOptionalDependencies = {
+    ...projection.optionalDependencies,
+    ...projection.omittedOptionalDependencies,
+  };
+  const matches =
+    exactStringRecord(manifest.dependencies, projection.dependencies) &&
+    exactStringRecord(manifest.optionalDependencies, expectedOptionalDependencies) &&
+    exactStringRecord(manifest.peerDependencies, projection.peerDependencies) &&
+    (bundleAliases.length === 0
+      ? projection.bundledDependencies.length === 0
+      : bundleAliases.every((value) =>
+          exactStringMembership(value, projection.bundledDependencies),
+        ));
+  if (matches) return projection;
+  throw new NotImplementedError(
+    projection.unsupportedFeature,
+    `shadow recipe ${recipe.id} registry dependency projection drifted`,
+  );
 }

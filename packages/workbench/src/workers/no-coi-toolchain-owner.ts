@@ -266,7 +266,7 @@ async function installManifest(
 }
 
 async function openInstallation(input: Extract<ToolchainRequest, { op: 'open' }>['input']) {
-  const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+  const { prepareSavedToolchain } = await import('./no-coi-saved-toolchain.ts');
   const bindings = await prepareSavedToolchain(input.cwd);
   return activationSnapshot(input.cwd, bindings);
 }
@@ -289,9 +289,9 @@ async function applySnapshot(
 async function runInstalledBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
 ): Promise<ToolchainResultValue> {
-  const install = early(import('./no-coi-toolchain-install.ts'));
+  const saved = early(import('./no-coi-saved-toolchain.ts'));
   const ready = await ownerProgram();
-  const { prepareSavedToolchain } = await install;
+  const { prepareSavedToolchain } = await saved;
   await prepareSavedToolchain(input.cwd);
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
   const exitCode = await ready.runBin(
@@ -324,7 +324,7 @@ async function startInstalledBin(
     error.name = 'SandboxResidentToolBusyError';
     throw error;
   }
-  const install = early(import('./no-coi-toolchain-install.ts'));
+  const saved = early(import('./no-coi-saved-toolchain.ts'));
   // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
   const ready = await ownerProgram();
   if (!claimSandboxToolchainResidentTransition()) {
@@ -333,7 +333,7 @@ async function startInstalledBin(
     throw error;
   }
   try {
-    const { prepareSavedToolchain } = await install;
+    const { prepareSavedToolchain } = await saved;
     await prepareSavedToolchain(input.cwd);
     const started = await ready.startBin(
       input,

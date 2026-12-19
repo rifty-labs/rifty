@@ -4,15 +4,16 @@ import {
   builtinRecipeById,
   canReprojectShadowRecipe,
 } from '@riftydev/shadow-registry/internal';
-import { type Lockfile, recordShadowSubstitutionPlan } from '../../linker.ts';
+import type { Lockfile } from '../../linker.ts';
 import { builtinRecipeForRequest, registryRecipeForResolution } from './admission.ts';
+import { recordShadowSubstitutionPlan } from './lockfile-receipt.ts';
 import {
   attestBuiltinShadowSubstitution,
   planAppliedShadowSubstitutions,
   planShadowSubstitutionsFromLockfile,
   registryAcquisitionInstallPath,
 } from './planner.ts';
-import { assertRegistryShadowProjection } from './substitution.ts';
+import { assertRegistryShadowProjection } from './registry-projection.ts';
 
 /** Select another host policy over verified current-catalog acquisition facts. */
 export function reprojectShadowLockfile(lockfile: Lockfile, runtimeTier: ShadowRuntimeTier) {
