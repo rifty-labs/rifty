@@ -19,6 +19,7 @@ import { basename, dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 import {
+  CLIENT_BUNDLE_BOOT_BUDGETS,
   CLIENT_BUNDLE_BUDGETS,
   assertClientBundleBudgets,
 } from '../../tools/checks/client-bundle-budget.mjs';
@@ -1197,10 +1198,13 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
     assertClientBundleBudgets(measured, boot);
     for (const row of measured.rows.filter((row) => row.name in CLIENT_BUNDLE_BUDGETS)) {
       const ceiling = CLIENT_BUNDLE_BUDGETS[row.name];
-      // What the no-COI owner fetches beside opening, ready never awaits (ADR-0620): outside the cap.
-      const runner = row.runner
-        ? `; runner, beside opening, min ${row.runner.min} B, gzip ${row.runner.gzip} B`
-        : '';
+      // What the no-COI owner fetches beside opening, ready never awaits (ADR-0620): its own row
+      // is outside the start-set cap, start set + runner within the boot cap.
+      const total = CLIENT_BUNDLE_BOOT_BUDGETS[row.name];
+      const runner =
+        row.runner && total
+          ? `; + runner min ${row.min + row.runner.min}/${total.min} B, gzip ${row.gzip + row.runner.gzip}/${total.gzip} B`
+          : '';
       console.log(
         `${row.name}: min ${row.min}/${ceiling.min} B; gzip ${row.gzip}/${ceiling.gzip} B${runner}`,
       );
