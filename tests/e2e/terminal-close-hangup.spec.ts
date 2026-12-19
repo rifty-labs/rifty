@@ -240,7 +240,8 @@ const RAW_PARENT = [
   'setInterval(()=>{},1e3);',
 ].join('');
 const RAW_CHILD = [
-  'globalThis.__rfHold="child";process.stdin.setRawMode(true);process.stdin.on("data",()=>{});',
+  'globalThis.__rfHold="child";process.stdin.setRawMode(true);',
+  'process.stdin.on("data",(k)=>console.log("CHILD_KEY:"+k.toString("hex")));',
   'setInterval(()=>{},1e3);console.log("CHILD_RAW:"+process.stdin.isRaw);',
 ].join('');
 
@@ -255,6 +256,10 @@ test('closing a busy tab while a child holds the terminal raw ends both programs
   await runTerminalLineSettled(page, `echo '${RAW_CHILD}' > raw-child.cjs`);
   await runTerminalLine(page, 'node raw-parent.cjs');
   await waitFor(page, line('CHILD_RAW:true'));
+  // The owner holds the terminal raw: one key, no Enter, reaches the child (`isRaw` is local).
+  await page.locator('.rf-terminal-slot[data-active="true"] [data-testid="terminal"]').click();
+  await page.keyboard.press('x');
+  await waitFor(page, line('CHILD_KEY:78'));
   const hosts = new Map<string, boolean>();
   for (const worker of page.workers().filter((w) => w.url().includes('kernel-worker-host'))) {
     const role = await worker.evaluate(() => (globalThis as { __rfHold?: string }).__rfHold);

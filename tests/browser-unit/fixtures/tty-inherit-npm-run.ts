@@ -22,7 +22,8 @@ export const NPM_RUN_STEPS: readonly PtyStep[] = [
 ];
 
 export const NPM_RUN_FILES: Readonly<Record<string, string>> = {
-  ...TTY_INHERIT_FILES,
+  // Only the program its script runs: the route launchers' nested paths are not its files.
+  'child.cjs': TTY_INHERIT_FILES['child.cjs'] as string,
   'package.json': `${JSON.stringify({
     name: 'app',
     version: '1.0.0',
