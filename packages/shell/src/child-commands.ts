@@ -8,7 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { type FsSync, syncMirror } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
@@ -17,7 +17,7 @@ import {
   programDirName,
   startFile,
 } from './executable-file.ts';
-import { reach } from './program-dirs.ts';
+import { reach, spellings } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { ScriptSyntaxError } from './script-syntax.ts';
 import { parseShInvocation } from './sh-invocation.ts';
@@ -203,14 +203,7 @@ function checked<T>(lookup: () => T): T | Extract<ChildCommandLookup, { kind: 'r
   }
 }
 
-/** Node's `argv[1]`: `path.resolve(spelling)`, a relative one from the physical cwd (getcwd). */
-function resolved(fs: FsSync, cwd: string, spelling: string): string | undefined {
-  if (spelling.startsWith('/')) return normalizePath(spelling);
-  const dir = reach(fs, cwd, '.');
-  return dir.kind === 'dir' ? normalizePath(joinPath(dir.path, spelling)) : undefined;
-}
-
-/** `spelling`: the name the program sees (sh's `$0`; a node file's `argv[1]` from it). */
+/** `spelling`: the pathname as written; `startFile` builds the argv from it (Decision 167). */
 function fileLookup(
   fs: FsSync,
   path: string,
@@ -219,21 +212,14 @@ function fileLookup(
   at: Parameters<ChildCommandExecutor['lookup']>[2],
   externalNpx: boolean,
 ): ChildCommandLookup {
-  const started = checked(() => startFile(fs, path, args, at, externalNpx));
+  const started = checked(() => startFile(fs, { path, spelled: spelling }, args, at, externalNpx));
   switch (started.kind) {
     case 'refusal':
       return started;
-    case 'sh': {
-      // The file itself (not an interpreter file an env chain found) is `$0`/`argv[1]` as spelled.
-      const [zero, ...rest] = started.argv;
-      return { kind: 'sh', argv: [zero === path ? spelling : zero!, ...rest] };
-    }
-    case 'node': {
-      const [entry, ...rest] = started.argv;
-      const named = entry === path ? resolved(fs, at.cwd, spelling) : entry!;
-      if (named === undefined) return { kind: 'error', code: 'ENOENT' };
-      return { kind: 'node', argv: [...started.options, named, ...rest] };
-    }
+    case 'sh':
+      return { kind: 'sh', argv: started.argv };
+    case 'node':
+      return { kind: 'node', argv: [...started.options, ...started.argv] };
     case 'env-miss':
       return {
         kind: 'program',
@@ -317,11 +303,10 @@ export function createShellChildCommands(
           ? { kind: 'error', code: found ?? 'ENOENT' }
           : found;
       }
-      if (file === '') return { kind: 'error', code: 'ENOENT' };
       let denied = false;
       // execvp, in PATH order, each candidate spelled `entry/file` (sh's `$0`, as Node passes it).
-      for (const entry of (at.env.PATH ?? DEFAULT_PATH).split(':')) {
-        const found = start(entry === '' ? file : `${entry}/${file}`);
+      for (const spelled of spellings(file, at.env.PATH ?? DEFAULT_PATH)) {
+        const found = start(spelled);
         // A non-file is remembered (EACCES); an `execve` ENOENT (an interpreter this machine lacks) goes on.
         if (found === 'EACCES') denied = true;
         else if (found !== null && found.kind !== 'error') return found;

@@ -810,6 +810,7 @@ export class Shell {
     const terminal = isTTY ? options.terminal : undefined;
     const ctx: CommandContext = {
       cwd: this._cwd,
+      argv0: cmd,
       env: { ...this.env, ...overrides },
       stdout: {
         write(c: string | Uint8Array): void {
@@ -882,7 +883,7 @@ export class Shell {
               this.execSh,
               this.commands.get('node'),
               cmd,
-              resolution.path,
+              resolution,
               a,
               c,
               !this.commands.has('npx'),

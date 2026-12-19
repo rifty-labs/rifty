@@ -347,11 +347,21 @@ const FILES: Readonly<Record<string, [string, number]>> = {
   plain: ['p', 0o644],
   odd: ['o', 0o610],
   't.cjs': [CHILD, 0o644],
+  // Interpreter chains: what the interpreter gets in the file's place.
+  interp: ['#!/bin/sh\necho "interp:$0:$#:$1:$2"', 0o755],
+  chain: ['#!/usr/bin/env {cwd}/interp\n', 0o755],
+  envrel: ['#!/usr/bin/env ./deep/../tool2\n', 0o755],
+  main: ['#!/usr/bin/env -S node t.cjs\n', 0o755],
 };
 const LINKS: Readonly<Record<string, string>> = {
   link: 'tool',
   dangling: 'absent',
   deep: 'sub/inner',
+  chainlink: 'chain',
+  mainlink: 'main',
+  lbin: 'sub',
+  'bin2/runsh': '/bin/sh',
+  'bin2/chainsh': 'runsh',
 };
 
 const root = mkdtempSync(join(tmpdir(), 'rifty-sh-gen-'));
@@ -371,10 +381,13 @@ function fixture(name: string, source: string) {
   for (const [file, [text, mode]] of Object.entries(files)) {
     mkdirSync(dirname(join(cwd, file)), { recursive: true });
     fs.mkdirSync(dirname(join(cwd, file)), { recursive: true });
-    writeFileSync(join(cwd, file), file === 'test.sh' ? hostNode(text) : text, { mode });
-    fs.writeFileSync(join(cwd, file), new TextEncoder().encode(text), mode);
+    const own = text.replaceAll('{cwd}', cwd);
+    writeFileSync(join(cwd, file), file === 'test.sh' ? hostNode(own) : own, { mode });
+    fs.writeFileSync(join(cwd, file), new TextEncoder().encode(own), mode);
   }
   for (const [link, target] of Object.entries(LINKS)) {
+    mkdirSync(dirname(join(cwd, link)), { recursive: true });
+    fs.mkdirSync(dirname(join(cwd, link)), { recursive: true });
     symlinkSync(target, join(cwd, link));
     linkView(fs).symlinkSync(target, join(cwd, link));
   }
@@ -676,5 +689,63 @@ describe.runIf(linux)('generated sh files: exec targets by their canonical path'
       viaWord ? `t=${target}; exec "$t" ${rest.join(' ')}` : `exec ${spelled}`,
       args,
     );
+  });
+});
+
+/**
+ * What an `exec` target sees, by the spelling axes that escaped the table above (Decision 167):
+ * a relative spelling from a cwd reached through a link (`deep` → `sub/inner`, its logical `PWD`
+ * inherited), a `PATH` the script sets but does not export with an empty environment,
+ * `#!/usr/bin/env <interp>` chains (by path, on `PATH`, through a link, `./deep/../tool2`) and
+ * `env -S node t.cjs`. Each runs, as dash.
+ */
+const SPELLINGS = [
+  ...['./chain c', 'chain c', './chainlink c', '"$PWD/chain" c', './envrel', 'envrel e'],
+  ...['./main m', 'main m', './mainlink m', 'runsh ./tool r', 'chainsh ./tool s', 'tool2 a'],
+  ...['../tool2 b', './../tool2', '../../tool d', '../../chain c', 'node ../../t.cjs n'],
+  ...['./tool', 'tool z', '../inner/../tool2 f', 'node t.cjs'],
+];
+const SPELLING_PATHS = ['.', '', 'sub', 'bin2', 'lbin', '..', '../..', 'deep/..', 'lbin/../bin2'];
+
+describe.runIf(linux)('generated sh files: what an exec target sees, by spelling', () => {
+  it.each(SEEDS)('seed %i', async (seed) => {
+    const g = new Generator(random(5_000_000 + seed));
+    const from = g.pick(['', 'deep']);
+    const empty = g.chance(0.5);
+    const entries = Array.from({ length: 1 + g.below(2) }, () => g.pick(SPELLING_PATHS));
+    // An empty environment has no `PATH` to append (dash's default differs: declared).
+    const rest = empty ? `${NODE_DIR}:/usr/bin:/bin` : '$PATH';
+    const set = empty || g.chance(0.7) ? `PATH=${[...entries, rest].join(':')}; ` : '';
+    const spelled = g.pick(SPELLINGS);
+    const [target, ...words] = spelled.split(' ');
+    const form = g.chance(0.4)
+      ? `${set}t=${target}; exec "$t" ${words.join(' ')}`
+      : `${set}exec ${spelled}`;
+    const { cwd: base, fs } = fixture(`spelling-${seed}`, form);
+    const cwd = join(base, from);
+    if (from) {
+      // The script and stdin where the linked cwd physically is.
+      const text = `#!/bin/sh\n${form}\n`;
+      writeFileSync(join(base, 'sub/inner/test.sh'), text);
+      fs.writeFileSync(join(base, 'sub/inner/test.sh'), new TextEncoder().encode(text), 0o644);
+      writeFileSync(join(base, 'sub/inner/.stdin'), INPUT);
+    }
+    const env: Record<string, string> = {
+      ...(empty ? {} : ENV),
+      ...(from ? { PWD: cwd } : {}),
+    };
+    const theirs = (() => {
+      const r = run(cwd, '/bin/dash', ['./test.sh'], env);
+      return [r.status, asRifty(r.stdout), asRifty(r.stderr)] as const;
+    })();
+    const ours = await handedOff(
+      fs,
+      { cwd, env, args: [], stdout: capture(), stderr: capture() },
+      (argv, at) => {
+        const r = run(at.cwd, process.execPath, argv, { ...at.env });
+        return [r.status, r.stdout, r.stderr];
+      },
+    );
+    expect(ours, `cd ${from || '.'}; env ${JSON.stringify(env)}\n${form}`).toEqual(theirs);
   });
 });

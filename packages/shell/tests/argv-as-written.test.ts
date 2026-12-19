@@ -144,10 +144,14 @@ const PROBES: readonly Probe[] = [
 
 /**
  * Declared, rifty's reading pinned next to the live one (compat shell.md ⚠️, backlog
- * shell/sh-executor-dash-differences): spawn's errors are ENOENT/EACCES only.
+ * shell/sh-executor-dash-differences): spawn's errors are ENOENT/EACCES only (Node ENOTDIR); the
+ * terminal reports a file as a directory as bash does (dash 127 `not found`). Not here: E4 spawn
+ * and typed (`node ../up.cjs` from a linked cwd: runtime-js joins it with the logical cwd,
+ * backlog shell/cwd-through-link-physical-dotdot); M5 exec (`exec node <option>`, refused by name).
  */
 const DECLARED: Readonly<Record<string, Cell>> = {
   'C3/spawn': { status: 'ENOENT', out: '', err: '' },
+  'C3/typed': { status: 126, out: '', err: './node_modules/.bin/a/: Not a directory' },
 };
 
 type Cell = { readonly status: number | string | null; readonly out: string; readonly err: string };

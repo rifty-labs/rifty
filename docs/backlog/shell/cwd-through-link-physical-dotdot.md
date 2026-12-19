@@ -30,6 +30,8 @@ gives the child the lexical join (`buildChildExecutionPlan`, `runtime-js/src/int
 same on main 8b0711b6f): its `process.cwd()` is `<root>/lnk`. Seen through a sh child: its relative
 `exec node ../up.cjs` ran the root's `up.cjs` until the sh Worker chdirs (PR #911,
 `review-r5/browser-pwd-red.log`); a node child's `process.cwd()` itself not yet probed in rifty.
+A node entry spawned or typed from such a cwd (`node ../up.cjs`): rifty runs the root's `up.cjs`,
+Node `real/up.cjs` — declared, pinned `runtime-js/src/internal/node-entry-path.test.ts`.
 
 Owner: shell. Trigger: a script/agent working inside a linked dir (pnpm `node_modules/<pkg>`)
 with `..` paths. Compat: none yet.

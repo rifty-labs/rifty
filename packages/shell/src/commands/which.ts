@@ -42,7 +42,7 @@ export const which =
           ctx.stdout.write(`${name}\n`);
           break;
         case 'file':
-          ctx.stdout.write(`${resolution.source === 'direct' ? name : resolution.path}\n`);
+          ctx.stdout.write(`${resolution.spelled}\n`);
           break;
         case 'miss':
           allFound = false; // silent on a miss; exit reflects it.

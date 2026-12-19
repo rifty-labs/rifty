@@ -45,6 +45,8 @@ export type ShellCommandResult = number | ProcessExit;
 
 export interface CommandContext {
   cwd: string;
+  /** The name the command was started by (its argv[0]: `./shlink` for sh through a link). */
+  readonly argv0?: string;
   env: Record<string, string>;
   /** File namespace owned by this shell invocation. */
   readonly fileSystem?: FsSync;
