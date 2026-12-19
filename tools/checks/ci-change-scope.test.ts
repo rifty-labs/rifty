@@ -425,7 +425,7 @@ describe('CI change scope', () => {
     expect(gate).toContain('if: ${{ !cancelled() }}');
     // Cancel group only for PRs; push/merge_group runs get their own group.
     expect(workflow).toContain(
-      "group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}\n  cancel-in-progress: true",
+      "group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('probe-{0}', github.ref) || format('run-{0}', github.run_id) }}\n  cancel-in-progress: true",
     );
     expect(gate).toContain('node tools/checks/ci-gate.mjs');
     expect(gate).toContain('EVENT: ${{ github.event_name }}');
