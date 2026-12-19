@@ -21,11 +21,12 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   at once observed. This route cannot close I1 by S alone; capacity is out of scope by the
   user 2026-12-06: the 5× criterion stays open until a separate capacity task (goal Decisions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
-- Capacity 2026-12-19, measured: the quota of 180 jobs at once binds (saturation probe, run
-  50520476057, `gh api repos/rifty-labs/rifty/actions/runs/50520476057/jobs`: 600 `sleep 240`
-  jobs on `ubuntu-24.04`, 170 with a runner beside 9 of other runs = 179 at once, 430 queued until the
-  cancel at +113 s). I1 at S = 180: ≤ 31.8 h/PR. Busiest day since the queue (12-17): 3095
-  jobs, 391 runner-h, peak 64 at once, start delay p99 5 s. The local machine was the
+- Capacity 2026-12-19, measured: the org runs 180 jobs at once (saturation probe, run
+  50520476057, `gh api --paginate repos/rifty-labs/rifty/actions/runs/50520476057/jobs`: 600
+  `sleep 240` jobs on `ubuntu-24.04`, 170 with a runner beside 10 of other runs = 180, 430
+  queued until the cancel ≈ 105 s in). I1 at S = 180: ≤ 31.8 h/PR. Busiest day since the
+  queue (12-17), workflow CI: 3095 jobs, 391 runner-h, peak 64 at once, start delay p99 5 s
+  (every workflow: 403 runner-h, peak 66, p99 6 s). The local machine was the
   bottleneck instead (traps heavy-lock-measurement-only) → the browser probe (unit 11).
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
