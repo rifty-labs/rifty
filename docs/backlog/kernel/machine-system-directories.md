@@ -47,7 +47,7 @@ Cells measured in PR #757 rounds 1–3 (Node; main = this lookup's answer, uncha
 
 | Cell | Node | main |
 |---|---|---|
-| `dir/../prog`, `./dir/../prog`, `<root>/dir/../prog` (`dir → deep/sub`; `deep/prog` `#!…node`, `prog` an absent interpreter) | runs (`top`: node loads the path as written) | `ENOENT` — declared, `child_process/exec-file-path-dotdot-declared.test.ts` (6 cells) |
+| `dir/../prog`, `./dir/../prog`, `<root>/dir/../prog` (`dir → deep/sub`; `deep/prog` `#!…node`, `prog` an absent interpreter) | runs (`top`: node loads the path as written) | `ENOENT`; runs as Node since PR #911 (`program-dirs.ts` `reach`), parity `child_process/exec-file-path-dotdot-after-link.test.ts` (6 cells) |
 | `/usr/bin/../bin/sh`, `/bin/../bin/sh`, `/bin/./sh`, `/bin//sh` | runs | runs |
 | `/tmp/../usr/bin/../bin/sh` | runs | runs |
 | `<root>/deep/..<up>/usr/bin/../bin/sh`, `<root>/L/../..<up>/usr/bin/../bin/sh` (`L → deep/sub`) | runs | runs |

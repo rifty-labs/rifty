@@ -43,6 +43,8 @@ export interface BinSpawnRequest {
   readonly previewScope?: string;
   /** Host-only project roots behind the child process's guest namespace (ADR-0531). */
   readonly guestRoots?: { readonly remoteFsRoot: string; readonly publicRoot: string };
+  /** `shimPath` is a sh file with this `$0`: the child runs it first (ADR-0618). */
+  readonly sh?: string;
 }
 
 export interface BinExecutorDeps {
