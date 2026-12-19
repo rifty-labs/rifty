@@ -4,7 +4,7 @@ status: draft
 title: "`require('node:module')` is Node's `Module` function"
 created: 2026-11-18
 why: rifty's `node:module` is a plain helper object (no `prototype`, `_resolveFilename`, `_load`, `_extensions`); Node returns the `Module` function, which require hooks patch (`Module.prototype.require = …` throws `TypeError` in rifty)
-sources: [docs/public/compat/modules.md]
+sources: [docs/public/compat/modules.md, tests/browser-unit/npm-terminal.spec.ts]
 code: [packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---
 
@@ -24,6 +24,11 @@ Related: `require-extensions-extensionless-resolution` (Node:
 `Module._extensions === require.extensions`).
 compat modules.md "`node:module` helpers" says `Module.*` mirrors are
 implemented.
+
+A user action it stops: `npm init -y` in the Workbench terminal (npm 11.21.3) →
+`npm error Module is not a constructor`, exit 1 — promzard 3 (`lib/index.js:60`)
+does `new Module(file, module)`. Pinned declared in `tests/browser-unit/npm-terminal.spec.ts`
+«npm test in a fresh npm init -y project…» (its manifest comes from Node's `npm init -y`).
 
 ## Next
 

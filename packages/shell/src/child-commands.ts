@@ -127,8 +127,8 @@ function stdioOf(ctx: CommandContext): ChildCommandStdio {
 const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio. */
-function shellProgram(line: string | undefined, options: ShellChildCommandOptions) {
+/** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio; `argv0` is `$0`. */
+function shellProgram(line: string | undefined, argv0: string, options: ShellChildCommandOptions) {
   const { fileSystem, externalNpx, assertCommand } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     if (line === undefined) {
@@ -143,6 +143,7 @@ function shellProgram(line: string | undefined, options: ShellChildCommandOption
       // A background job would outlive this sh; the kernel ends sh's tree with it.
       allowBackground: false,
       binSh: true,
+      shName: argv0,
       externalNpx: externalNpx?.(),
       assertCommand,
       execBin: async (path, argv, ctx) => {
@@ -198,7 +199,7 @@ function shellLookup(
   return checked((): ChildCommandLookup => {
     const invocation = parseShInvocation(args);
     if (invocation.kind === 'line')
-      return { kind: 'program', run: shellProgram(invocation.line, options) };
+      return { kind: 'program', run: shellProgram(invocation.line, name, options) };
     const failed = openShFile(fs, name, invocation.file, at.cwd);
     if (failed === undefined) return { kind: 'sh', argv: [invocation.file, ...invocation.args] };
     return {

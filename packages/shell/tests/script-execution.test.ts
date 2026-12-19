@@ -246,6 +246,13 @@ const rows: [name: string, source: string, args?: string[]][] = [
     'export named by an expansion',
     'e="export v=1"; s="a b"; $e x=$s; echo "$x"; x="1 b=2"; e=""; $e export a=$x; echo "$a:$b"',
   ],
+  // `exit`'s operand as dash's number() reads it (exit-status.ts), the `sh -c` line's meaning.
+  ['exit an illegal number', 'echo a; exit x; echo b'],
+  ['exit past 255', 'exit 256'],
+  ['exit past INT_MAX', 'echo a\nexit 2147483648'],
+  ['exit an expanded operand', 'x=300; exit $x'],
+  ['exit with a sign and blanks', 'exit " +7 "'],
+  ['exit illegal in a pipeline stage', 'echo a | exit -1; echo "after $?"'],
 ];
 
 describe.runIf(process.platform === 'linux')('script files against dash', () => {
@@ -486,7 +493,6 @@ describe('preflight refuses before any effect', () => {
     ['command echo hi', 'shell.script.command'],
     ['printf x', 'shell.script.builtin'],
     ['cd sub', 'shell.script.builtin'],
-    ['exit x', 'shell.script.exit'],
     ['export', 'shell.script.export'],
     ['dirname -z a', 'shell.script.dirname'],
     ['uname -a', 'shell.script.uname'],
@@ -516,8 +522,6 @@ describe('preflight refuses before any effect', () => {
     ['a=$(echo A >&2) 2>/dev/null', 'shell.script.redirect'],
     ['x=a; echo [$x]1', 'shell.script.pathname'],
     ["echo 'a\\tb'", 'shell.script.echo'],
-    ['exit 256', 'shell.script.exit'],
-    ['exit 2147483648', 'shell.script.exit'],
     ['[ " 4" -eq 4 ]', 'shell.script.test'],
     ['[ x -lt 1 ]', 'shell.script.test'],
     ['test 0 -eq 0000000000000000', 'shell.script.test'],
@@ -560,7 +564,6 @@ describe('a form known only when run refuses at its command, before its effect',
     ['exec /usr/bin/sed s/a/b/', 'shell.script.exec'],
     ['s=/bin//sh; exec "$s" -c x', 'shell.script.exec'],
     ["x='\\0101'; echo $x", 'shell.script.echo'],
-    ['x=300; exit $x', 'shell.script.exit'],
     ['o=--no-warnings; exec node $o t.cjs', 'child_process.sh.exec-node-option'],
     ["v='a*'; echo $v", 'shell.script.pathname'],
     ['v="IFS=:"; export "$v"', 'shell.script.ifs'],

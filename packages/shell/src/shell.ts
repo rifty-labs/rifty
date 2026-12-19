@@ -20,6 +20,7 @@ import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
 import { runFile } from './executable-file.ts';
+import { exitStatus } from './exit-status.ts';
 import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
@@ -70,6 +71,11 @@ export interface ShellOptions {
    * reports the first `PATH` hit's bad interpreter.
    */
   binSh?: boolean;
+  /**
+   * Set: this Shell runs one `sh -c` line, named so (`$0`) in its diagnostics: `exit` ends the
+   * line, as dash's. Unset (the terminal): `exit` stays a refusal (backlog shell/terminal-exit).
+   */
+  shName?: string;
   /** The host provides npx as a file on PATH. */
   externalNpx?: boolean;
 }
@@ -216,6 +222,11 @@ export class Shell {
   private readonly assertCommand?: ShellOptions['assertCommand'];
   private readonly allowBackground: boolean;
   private readonly binSh: boolean;
+  private readonly shName?: string;
+  /** `$?` for a bare `exit`; `ended`: an `exit` ran, the line is over. */
+  private status = 0;
+  private ended = false;
+  private line = '';
 
   constructor(options: ShellOptions = {}) {
     this._cwd = normalizePath(options.cwd ?? '/');
@@ -229,6 +240,7 @@ export class Shell {
     this.assertCommand = options.assertCommand;
     this.allowBackground = options.allowBackground ?? true;
     this.binSh = options.binSh ?? false;
+    this.shName = options.shName;
     this.commandResolver = new CommandResolver(
       this.commands,
       () => this.activeFileSystem(),
@@ -345,7 +357,8 @@ export class Shell {
     // own expansion — POSIX: `FOO=bar echo $FOO` prints the OUTER FOO.
     const tokens = tokenizeWords(line, this.vars());
     if (tokens.length === 0) return runResult(0, '', '');
-    assertSimpleCommands(line);
+    assertSimpleCommands(line, this.shName !== undefined);
+    this.line = line;
     if (!this.allowBackground && tokens.some((token) => isOp(token) && token.op === '&')) {
       throw new NotImplementedError('shell.background', 'background execution is prohibited');
     }
@@ -365,7 +378,7 @@ export class Shell {
       // `runTokens` owns cancellation only for its foreground prefix. Re-check
       // the host signal before the outer trailing-background dispatcher forks
       // an independent job (`;` / `||` must not turn SIGINT into a fresh run).
-      if (options.signal?.aborted) return foreground;
+      if (options.signal?.aborted || this.ended) return foreground;
       if (
         (background.joiner === '&&' && foreground.exitCode !== 0) ||
         (background.joiner === '||' && foreground.exitCode === 0)
@@ -458,6 +471,8 @@ export class Shell {
         lastExitCode = segResult.exitCode;
         lastExit = segResult.exit;
         executedAny = true;
+        this.status = lastExitCode;
+        if (this.ended) break;
         // Ctrl+C aborts the whole line — stop the chain.
         if (controller.signal.aborted) break;
       }
@@ -579,7 +594,7 @@ export class Shell {
 
   /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
   private async runShLine(line: string, ctx: CommandContext): Promise<ProcessExit> {
-    const shell = this.cloneForBackground(ctx.cwd, { ...ctx.env });
+    const shell = this.cloneForBackground(ctx.cwd, { ...ctx.env }, ctx.argv0 ?? 'sh');
     try {
       // The line runs on this command's terminal: its cancel, TTY and size.
       const result = await shell.run(line, {
@@ -599,8 +614,9 @@ export class Shell {
     }
   }
 
-  private cloneForBackground(cwd = this._cwd, env = this.env): Shell {
+  private cloneForBackground(cwd = this._cwd, env = this.env, shName?: string): Shell {
     const shell = new Shell({
+      shName,
       cwd,
       env,
       execBin: this.execBin,
@@ -742,11 +758,11 @@ export class Shell {
     // Command-name token (rest[0]) stays literal; only ARGUMENTS glob-expand.
     const args = this.expandArgs(rest.slice(1));
     this.assertCommand?.(cmd, args);
-    // POSIX: a prefix assignment (`PATH=… cmd`) is in force for the lookup too.
-    const resolution = this.commandResolver.resolve(cmd, this._cwd, {
-      ...this.vars(),
-      ...overrides,
-    });
+    // dash's special builtins come before any lookup; a prefix assignment (`PATH=… cmd`) is in force for it.
+    const special = this.specialBuiltin(cmd, pipelineStage);
+    const resolution = special
+      ? ({ kind: 'registered', command: special } as const)
+      : this.commandResolver.resolve(cmd, this._cwd, { ...this.vars(), ...overrides });
 
     const streamDisplayStdout = streamStdout && redirectTo === null;
     // Data plane = BYTES (ADR-0198): stdout captures Uint8Array chunks (strings
@@ -967,6 +983,22 @@ export class Shell {
     }
 
     return result(commandResult, exitCodeOverride);
+  }
+
+  /** `:`, and in a `sh -c` line `exit` (exit-status.ts): a pipeline stage's ends that stage only. */
+  private specialBuiltin(cmd: string, pipelineStage: boolean): ShellCommand | undefined {
+    if (cmd === ':') return async () => 0;
+    if (cmd !== 'exit' || this.shName === undefined) return undefined;
+    return async (args, ctx) => {
+      if (!pipelineStage) this.ended = true;
+      const status = exitStatus(args, this.status);
+      if (typeof status === 'number') return status;
+      // dash names the line; this Shell keeps no line numbers.
+      if (this.line.includes('\n'))
+        throw new NotImplementedError('shell.exit.line-number', `exit ${status.illegal}`);
+      ctx.stderr.write(`${this.shName}: 1: exit: Illegal number: ${status.illegal}\n`);
+      return 2;
+    };
   }
 
   /**

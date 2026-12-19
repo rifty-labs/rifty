@@ -1,0 +1,1 @@
+- `exit` in a `sh -c` line (npm scripts, `child_process`, a typed `sh -c`) runs as dash's: `npm test` in an `npm init -y` project prints its message and exits 1. Its operand is read as dash reads it, in sh files too (`Illegal number`, status 2). `:` runs (status 0). `exit` typed at the terminal is still refused.
