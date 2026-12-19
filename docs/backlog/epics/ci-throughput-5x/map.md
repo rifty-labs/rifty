@@ -22,7 +22,7 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   user 2026-12-06: the 5× criterion stays open until a separate capacity task (goal Decisions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
 - Capacity 2026-12-19, measured: the org runs 180 jobs at once (saturation probe, run
-  50520476057, `gh api --paginate repos/rifty-labs/rifty/actions/runs/50520476057/jobs`: 600
+  50520476057, `gh api --paginate 'repos/rifty-labs/rifty/actions/runs/50520476057/jobs?per_page=50'`: 600
   `sleep 240` jobs on `ubuntu-24.04`, 170 with a runner beside 10 of other runs = 180, 430
   queued until the cancel ≈ 105 s in). I1 at S = 180: ≤ 31.8 h/PR. Busiest day since the
   queue (12-17), workflow CI: 3095 jobs, 391 runner-h, peak 64 at once, start delay p99 5 s
@@ -142,7 +142,7 @@ Next, in order (each its own item when started):
    → I1, I3
 10. `t3/merge-queue` (ADR-0588) — native merge queue: PR runs static + build + node (their
     gate admits to the queue); browser lanes once per candidate in `merge_group` (one PR per
-    candidate, build concurrency 1); a push to main whose SHA a green `merge_group` run
+    candidate, build concurrency 1 — 3 since ADR-0588 correction 2026-12-19b); a push to main whose SHA a green `merge_group` run
     proved skips node + browser; a docs-only candidate (queue base..head) → static.
     flake-sentry and `ci:report` read `merge_group` (ejections by cause). Docs-only stays
     exposed to `toolchain-build/ci-scope-doc-inputs-skip-tests`, now for candidates too;
@@ -220,13 +220,19 @@ image is a lane input; drift = a non-PR class).
 
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
   2026-12-06; separate tasks. Moot for the train since the org move (M2 retired).
-- Merge queue (ADR-0588) — owner: agent: build concurrency 1 caps merges at ≈ 1440 / W
-  per day (W ≈ 50 min candidate wall → ≈ 28/day; 5× needs 95) — raise to 2 once ≥ ≈ 50
-  jobs run at once (two candidates ≈ 2 × 22 jobs + review rounds); batching (> 1 PR per
-  candidate) saves a full run per extra PR but a red no longer names its PR — not
-  built; flake-sentry's base for a candidate is `main`'s tip at its creation, right only
-  at concurrency 1 (raise ⇒ use the candidate's first parent); a re-enqueue without a
-  change is no I5 signal (goal Decisions 2026-12-08; the report counts it apart).
+- Merge queue (ADR-0588) — build concurrency 3, the ruleset set by hand at the merge of
+  ADR-0588 correction 2026-12-19b (user 2026-12-19: «делай»; 12-17's serial queue was busy
+  16.5 h of 18.3, enqueue → merge median 62 min; at the 22% candidate red rate 2× that day
+  takes depth 2 the whole 18.3 h span, depth 3 13.8 h). flake-sentry and `ci:report` read a
+  candidate's stack off its branch name (that correction); on real stacks neither has run
+  yet — owner: agent — the first week's sentry summaries and `ci:report` queue line (passed /
+  ejected / rebuilt), each `rebuilt` and each `flake:` filed off a stacked candidate
+  read first-hand. At 5× (95/day ≈ 122 candidates at that red rate) depth 3 gives ≈ 19 h of
+  cycles: the red rate is next — owner: agent; a depth past 3 against the 180 cap — owner:
+  user — the user's answer. Batching
+  (> 1 PR per candidate) saves a full run per extra PR but a red no longer names its PR —
+  not built. A re-enqueue without a change is no I5 signal (goal Decisions 2026-12-08; the
+  report counts it apart).
 - Merge queue (ADR-0588): a PR a red not from its diff ejected — answered by the user
   2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине».
   The agent that enqueued it reads the log first-hand, enqueues it again at once at the

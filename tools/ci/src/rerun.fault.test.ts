@@ -403,7 +403,10 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
       event: 'merge_group',
       head_branch: `gh-readonly-queue/main/pr-7-${'c'.repeat(40)}`,
     });
-    await refused(run(gh, job.id), /merge-queue candidate: its red already ejected #7/);
+    await refused(
+      run(gh, job.id),
+      /merge-queue candidate: on its red the queue ejected #7 or is rebuilding its candidate/,
+    );
     expect(gh.writes()).toEqual([]);
   });
 

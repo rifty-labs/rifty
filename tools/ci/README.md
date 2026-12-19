@@ -87,7 +87,9 @@ test id by `classifyReds` above, opens or bumps one public issue per non-PR sign
 `flake-sentry`; rules for agents: `docs/process/rules/flake-incidents.md`). Gating = `pull_request`,
 `merge_group` (merge queue candidate, ADR-0588) and `push` runs (`src/model.mjs` `GATING_EVENTS`);
 the report's `Merge queue` line counts candidates: passed, ejected PR-caused / non-PR / no
-verdict, PRs re-enqueued after an ejection. The issue body carries
+verdict, rebuilt (built on a candidate ahead that did not land, or is still on its way to
+`main`; a candidate ahead the window does not hold is taken as `main`'s tip), PRs re-enqueued
+after an ejection. The issue body carries
 its state (deflated in the last marker: every job of the last 8 days, the newest 20 in full), so
 `--all` re-filing the window is idempotent and heals a sentry run
 that failed or was replaced in the queue; duplicates from a race fold into the lowest number. Dry:

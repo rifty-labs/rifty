@@ -1,7 +1,10 @@
 # Merge queue: from a reviewed head to `main`
 
-Merge = enqueue (ADR-0588). The queue runs every lane on the PR merged with current `main`
-and merges on that run's green `CI gate`; one PR per candidate, so a red names its PR.
+Merge = enqueue (ADR-0588). The queue runs every lane on the PR's candidate and merges on that
+run's green `CI gate`; one PR per candidate. It builds up to 3 candidates at once, each on the
+one ahead of it: a candidate's tree is `main` + the PRs ahead + its own (branch
+`gh-readonly-queue/main/pr-<N>-<the head it is built on>`), so a red names its PR only once
+the candidates ahead of it landed.
 
 ## What runs where
 
@@ -64,6 +67,19 @@ Find the candidate's run (`gh run list --event merge_group`, branch
 - **Not the diff's**: enqueue again at once, same head.
 - **No verdict** (the 6 h timeout or a cancel, no `CI gate` concluded): a red test job in the
   run → the cases above; none → enqueue again and tell the user, runners are short.
+
+A red or cancelled candidate is an ejection only when the PR left the queue — read it, not
+the run (`null` = out):
+
+```sh
+gh api graphql -f query='query($o:String!,$r:String!,$n:Int!){repository(owner:$o,name:$r){pullRequest(number:$n){mergeQueueEntry{state position}}}}' \
+  -f o=<owner> -f r=<repo> -F n=<N>
+```
+
+A candidate built on one that did not land (its branch names a head `main` never reached)
+is rebuilt by the queue: still queued → nothing to do, the new candidate is the verdict
+(`ci:report`: rebuilt); out → the cases above, its red read against the tree it ran on (the
+PRs ahead included).
 
 `pnpm ci:report` counts candidates by outcome. More ejections by reds not from the diff, or
 more runs with no verdict, are the manager's to investigate.
