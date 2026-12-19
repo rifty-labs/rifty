@@ -11,13 +11,13 @@
 import { NotImplementedError } from '@riftydev/io';
 import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
 import { type Vfs, joinPath, normalizePath } from '@riftydev/vfs';
-import { recordShadowSubstitutionPlan } from './internal/shadow/lockfile-receipt.ts';
 import {
   type RegistryShadowEmbeddedSource,
   type ShadowSubstitutionLockfileTrace,
   type ShadowSubstitutionPlan,
   registryAcquisitionInstallPath,
 } from './internal/shadow/planner.ts';
+import { recordShadowSubstitutionPlan } from './internal/shadow/runtime-tier.ts';
 import { type NormalizedPackageBin, type PackageBin, normalizePackageBin } from './package-bin.ts';
 import { matchesRange } from './semver.ts';
 
