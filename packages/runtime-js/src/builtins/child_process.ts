@@ -42,7 +42,6 @@ import {
 import {
   type ExecFileOptions,
   type ExecOptions,
-  FOUND,
   type SpawnOptions,
   normalizeExecFileArguments,
   validateExecFilePlatformOptions,
@@ -113,7 +112,7 @@ function spawnProcess(
   args: string[],
   opts: SpawnOptions,
 ): ChildProcess {
-  // `node` by name is found on `PATH` or starts as found (spawnCommand); fork skips the search.
+  // `node` by name is found on `PATH` (spawnCommand); fork and a found child skip the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||
     (executable === 'node' && opts.__fork === true);
@@ -210,11 +209,12 @@ function spawnCommand(
   const env = snapshotChildEnvironment(opts.env, parent.env);
   // The child runs on the pairs its lookup saw: Node coerces each value once.
   const taken: SpawnOptions = { ...opts, env };
-  // A host program's child starts as that program found it (no second search).
-  const found = opts[FOUND] ?? lookupChildCommand(file, args, { cwd, env });
+  const found = handed.get(opts) ?? lookupChildCommand(file, args, { cwd, env });
   if (found.kind === 'machine') {
     if (found.name === 'node') {
-      return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, args, taken);
+      return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, args, {
+        ...taken,
+      });
     }
     return spawnHostProgram(launch, file, taken, stdio, ipc, machineProgram(found.name, args));
   }
@@ -280,6 +280,8 @@ function spawnHostProgram(
 }
 
 /** `file <argv>` started by a host program as its own child (`ppid`), on piped stdio. */
+/** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */
+const handed = new WeakMap<SpawnOptions, ChildCommandFound>();
 function spawnUnder(
   launch: Launch,
   ppid: number,
@@ -288,14 +290,9 @@ function spawnUnder(
   found: ChildCommandFound,
   stdio: ChildCommandStdio,
 ): Promise<ChildCommandExit> {
-  const child = withChildParent(ppid, () =>
-    launch.builtin.spawn(file, [...argv], {
-      cwd: stdio.cwd,
-      env: { ...stdio.env },
-      stdio: 'pipe',
-      [FOUND]: found,
-    }),
-  );
+  const options: SpawnOptions = { cwd: stdio.cwd, env: { ...stdio.env }, stdio: 'pipe' };
+  handed.set(options, found);
+  const child = withChildParent(ppid, () => launch.builtin.spawn(file, [...argv], options));
   releaseOwnerLoop(child);
   return new Promise((resolve) => {
     let inputStopped = false;
