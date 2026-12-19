@@ -218,10 +218,12 @@ async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
   npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
 ) {
-  // One wait for both, before the first write: a chunk that fails to load leaves nothing behind.
+  // One wait for all, before the first write: a chunk that fails to load leaves nothing behind.
+  // The saved-toolchain module too: runBin after an install must not wait for it.
   const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
     import('./no-coi-toolchain-install.ts'),
     installContext.installClaims(),
+    import('./no-coi-saved-toolchain.ts'),
   ]);
   const identity = {
     root: input.cwd,
