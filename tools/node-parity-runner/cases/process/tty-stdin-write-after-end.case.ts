@@ -8,6 +8,7 @@ const NODE =
  * A TTY `process.stdin` whose input ended (`^D`), not half-open: Node's `net.Socket`
  * `writeAfterFIN`. Declared ceiling, pinned to Node's exact reading: rifty fails the late write
  * `ERR_STREAM_WRITE_AFTER_END` (compat process.md ⚠️, backlog terminal/raw-stdin-deferred-items.md).
+ * A Node transcript other than `NODE` fails the row.
  */
 const c: ParityCase = {
   kind: 'tty-keys',
@@ -17,7 +18,7 @@ const c: ParityCase = {
           'cb-late EPIPE',
           'cb-late ERR_STREAM_WRITE_AFTER_END',
         )
-      : stdout,
+      : `node reading changed, not ${JSON.stringify(NODE)}:\n${stdout}`,
   ttyKeys: ['\x04'],
   code: `
     const s = process.stdin;

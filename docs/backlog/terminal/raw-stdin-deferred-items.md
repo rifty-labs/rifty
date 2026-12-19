@@ -30,9 +30,13 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   character device).
 - A non-TTY stdin keeps an own `isTTY: false` (Node: absent). Pre-existing.
 - A TTY stdin written after `^D` ended input and its write side ended fails
-  `ERR_STREAM_WRITE_AFTER_END`; Node fails `EPIPE` and destroys it (`net.Socket`
+  `ERR_STREAM_WRITE_AFTER_END`; Node fails `EPIPE` (`net.Socket`
   `writeAfterFIN`, installed at `'end'` unless `allowHalfOpen`). Pinned in parity
-  `process/tty-stdin-write-after-end`.
+  `process/tty-stdin-write-after-end`. A pipe stdin (not a TTY):
+  Node's late write fails `EPIPE` and `stdin.write` changes identity at `'end'`;
+  rifty keeps one `write`, as main (`identity` Node false, main and 9f249596d true:
+  `rifty-npm-pnpm-research/terminal-tty/r6-fix/access.txt`; `EPIPE`:
+  `terminal-tty/review/r5-codex/other.txt` pipeWrite).
 - A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
   cooked `^C` until `^D`. Pre-existing.
 - Typeahead during a busy run is echoed, then dropped at run end; bash hands
