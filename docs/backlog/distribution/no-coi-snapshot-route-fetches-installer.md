@@ -23,12 +23,16 @@ or on a saved open, runBin and restore at run time. Left:
   `internal.js`, so this fetches the `installer-lockfile-reader` / `installer-lockfile-replay` /
   `shadow-shims` / `shadow/install-result` chunk, which twin preparation never calls, and twin
   delivery's `bounded-fetch` / `unpacker` / `tarball-cache` chunk, which only acquisition needs.
-  Measured on the packed consumer (branch head 0ce370d05): a saved open + runBin with
-  `{"packages":{"node_modules/esbuild":{"version":"0.28.2"}}}` as the hidden lock and no registry
-  exits 7 as without it and fetches 4 installer files. Rifty's own install and a dependency
-  snapshot write no hidden lock (the bench's frozen snapshot has none), so `vite build` from a
-  snapshot does not reach it; a tree npm itself installed does. Neither guard sees it: the static
-  closure skips dynamic imports, the run-time row's bin has no trigger.
+  With a registry configured it also imports `glue/registry-fetch.ts`, and with it the root
+  entry's registry client: acquisition, legitimately. Measured on the packed consumer (branch head
+  0ce370d05): a saved open + runBin with `{"packages":{"node_modules/esbuild":{"version":"0.28.2"}}}`
+  as the hidden lock and no registry exits 7 as without it and fetches 4 files the guard counts as
+  installer (`twin-delivery` and 3 chunks holding the code above and `internal.js`'s own). Rifty's own install and
+  its snapshot producer write no hidden lock: the bench's frozen snapshot has none, and on its
+  `vite build` no realm fetched twin delivery or `internal.js` (neither trigger fired, in the
+  owner or for a child). A tree npm itself installed, or a snapshot that carries its hidden lock,
+  does reach it. Neither guard sees it: the static closure skips dynamic imports, the run-time
+  row's bin has no trigger.
 - **Install route** (`pnpm bench:no-coi-build run --runs 0`, ec542f32d → the branch head): until
   built 42 → 46 files, 1918.4 → 1918.5 KB min, 630.0 → 630.8 KB gzip; `installed.js` (re-exports
   only) is a file of its own.

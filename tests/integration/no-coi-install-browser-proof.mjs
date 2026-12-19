@@ -107,12 +107,6 @@ export async function provePackedInstallLoading(root, report) {
             requests.includes(firstUse),
             `first ${operation} never fetched its first-use module`,
           );
-          if (operation === 'restore')
-            assert.deepEqual(
-              requests.filter((path) => worker.installer.includes(path)),
-              [],
-              'restore fetched the installer',
-            );
           assert.equal(result.evaluated.ok, true);
           assert.equal(result.value, 'after');
           assert.equal(result.output.trim(), '42\n42');
@@ -122,7 +116,8 @@ export async function provePackedInstallLoading(root, report) {
               /Failed to fetch dynamically imported module/u,
             );
             assert.equal(result.state, null);
-            assert.equal(result.restored, null, 'a failed restore load wrote the recovery image');
+            if (operation === 'restore')
+              assert.equal(result.restored, null, 'a failed restore load wrote the recovery image');
           } else {
             assert.equal(result.error, null);
             assert.deepEqual(result.state, { cwd: '/workspace', bindings: [] });
@@ -137,6 +132,12 @@ export async function provePackedInstallLoading(root, report) {
               { operation, registryUrl: `${base}/registry` },
             );
           }
+          if (operation === 'restore')
+            assert.deepEqual(
+              requests.filter((path) => worker.installer.includes(path)),
+              [],
+              'restore fetched the installer',
+            );
           assert.equal(
             requests.filter((path) => path === firstUse).length,
             1,
