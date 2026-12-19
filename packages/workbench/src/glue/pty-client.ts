@@ -28,6 +28,7 @@ export interface ExecOptions {
   readonly cols: number;
   readonly rows: number;
   readonly isTTY: boolean;
+  readonly stdinIsTTY?: true;
   readonly onChunk: (chunk: string, stream: PtyStream) => void;
   /** Owner-admitted `rid`; lets the caller route controls to the live run. */
   readonly onStart?: (rid: string) => void;
@@ -504,6 +505,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           cols,
           rows,
           isTTY: opts.isTTY,
+          ...(opts.stdinIsTTY === true ? { stdinIsTTY: true } : {}),
         });
       } catch (error) {
         runs.delete(rid);

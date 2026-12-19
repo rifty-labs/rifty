@@ -23,7 +23,14 @@ export interface Writer {
  * (ADR-0089).
  */
 export interface StdinReader {
-  read(): Promise<Uint8Array | null>;
+  /** `signal` aborted: the reader left; a source that honors it keeps the bytes. */
+  read(signal?: AbortSignal): Promise<Uint8Array | null>;
+}
+
+/** The terminal behind a stage's stdin (ADR-0619): its termios raw/cooked flag. */
+export interface TerminalInput {
+  readonly raw: boolean;
+  setRaw(raw: boolean): void;
 }
 
 /** Current terminal grid, in character cells. */
@@ -65,6 +72,8 @@ export interface CommandContext {
   readonly rows?: number;
   /** Present only for an interactive foreground sink. */
   readonly terminal?: TerminalResizeSource;
+  /** Present only when {@link stdin} is the terminal itself (no pipe, no `<`). */
+  readonly terminalInput?: TerminalInput;
   /**
    * Aborts when the foreground command is cancelled (Ctrl+C / SIGINT). A
    * long-running command observes this to return early (conventionally exit

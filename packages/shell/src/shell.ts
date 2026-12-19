@@ -30,6 +30,7 @@ import type {
   ShellCommand,
   ShellCommandResult,
   StdinReader,
+  TerminalInput,
   TerminalResizeSource,
 } from './types.ts';
 
@@ -130,6 +131,8 @@ export interface RunOptions {
   /** Run-scoped live terminal dimensions for foreground process propagation. */
   readonly terminal?: TerminalResizeSource;
   readonly stdin?: CommandContext['stdin'];
+  /** The terminal's line discipline when {@link stdin} reads it (ADR-0619). */
+  readonly terminalInput?: TerminalInput;
 }
 
 type Joiner = '&&' | '||' | ';' | null;
@@ -586,6 +589,7 @@ export class Shell {
         cols: ctx.cols,
         rows: ctx.rows,
         stdin: ctx.stdin,
+        ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
         terminal: ctx.terminal,
         awaitAbortSettlement: true,
       });
@@ -833,6 +837,9 @@ export class Shell {
       },
       terminal,
       stdin: stageStdin,
+      ...(options.terminalInput && stageStdin === options.stdin
+        ? { terminalInput: options.terminalInput }
+        : {}),
       signal,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,

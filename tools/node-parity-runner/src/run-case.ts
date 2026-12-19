@@ -77,6 +77,7 @@ async function compare(file: string, testCase: ParityCase): Promise<CaseRun> {
       testCase.kind === 'worker-env' ||
       testCase.kind === 'child-worker' ||
       testCase.kind === 'tty-resize' ||
+      testCase.kind === 'tty-keys' ||
       testCase.kind === 'node-cli-eval' ||
       testCase.stdin !== undefined;
     const [nodeOut, riftyOut] = installsProcess

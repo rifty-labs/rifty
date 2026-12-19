@@ -41,7 +41,18 @@ export function inspectPagePtyFrame(value: unknown): PageProjectPtyFrame {
       break;
     }
     case 'pty:exec':
-      exact(frame, ['type', 'sid', 'rid', 'line', 'cols', 'rows', 'isTTY'], 'pty:exec frame');
+      exact(
+        frame,
+        optionalKeys(
+          frame,
+          ['type', 'sid', 'rid', 'line', 'cols', 'rows', 'isTTY'],
+          ['stdinIsTTY'],
+        ),
+        'pty:exec frame',
+      );
+      if (own(frame, 'stdinIsTTY') && frame.stdinIsTTY !== true) {
+        throw new TypeError('Invalid pty:exec stdinIsTTY');
+      }
       nonEmptyString(frame.sid, 'pty:exec sid');
       nonEmptyString(frame.rid, 'pty:exec rid');
       string(frame.line, 'pty:exec line');

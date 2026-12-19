@@ -96,7 +96,7 @@ export const baseBuiltins: BuiltinGroup = {
     diagnostics_channel: () => diagnosticsChannelModule,
     module: () => moduleModule,
     perf_hooks: defaultPerfHooks,
-    tty: () => ttyModule,
+    tty: ttyModule,
     string_decoder: () => stringDecoderModule,
     dns: () => dns,
     'dns/promises': () => dns.promises,

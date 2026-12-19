@@ -41,6 +41,8 @@ export interface ForegroundChildHandle {
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
+  /** The child's `setRawMode` requests (kernel `control:tty-mode`, ADR-0619). */
+  onTtyMode?: (listener: (raw: boolean) => void) => unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
 }
@@ -88,10 +90,11 @@ async function pumpForegroundStdin(
   destination: ReturnType<typeof ownForwardedStdin>,
   stopped: Promise<void>,
   isStopped: () => boolean,
+  leave: AbortSignal,
 ): Promise<void> {
   while (!isStopped()) {
     const read = await untilStopped(
-      Promise.resolve().then(() => source.read()),
+      Promise.resolve().then(() => source.read(leave)),
       stopped,
     );
     if (read.kind === 'stopped' || isStopped()) return;
@@ -136,14 +139,32 @@ export function runForegroundChild(
 
     let stopInputResolve = (): void => {};
     let inputStopped = false;
+    // A stopped pump withdraws its pending read at once: the run's next reader gets those bytes.
+    const leave = new AbortController();
     const inputStop = new Promise<void>((resolveStop) => {
       stopInputResolve = resolveStop;
     });
     const stopInput = (): void => {
       if (inputStopped) return;
       inputStopped = true;
+      leave.abort();
       stopInputResolve();
     };
+
+    // The child's terminal mode, and on its end Node's restore at exit plus the
+    // interactive shell's after a signal death: the mode it was spawned in.
+    const tty = ctx.terminalInput;
+    const spawnedRaw = tty?.raw;
+    let ttyRestored = false;
+    const restoreTty = (): void => {
+      if (ttyRestored || tty === undefined || spawnedRaw === undefined) return;
+      ttyRestored = true;
+      tty.setRaw(spawnedRaw);
+    };
+    if (tty)
+      handle.onTtyMode?.((raw) => {
+        if (!ttyRestored) tty.setRaw(raw);
+      });
 
     let unsubscribeResize: (() => void) | undefined;
     const stopResize = (): void => {
@@ -171,9 +192,10 @@ export function runForegroundChild(
     let controlFailed = false;
     let killSent = false;
     const failWithoutExit = (error: unknown): void => {
+      stopInput();
+      restoreTty();
       lifecycleErrors.push(asError(error));
       outputClosed = true;
-      stopInput();
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -187,10 +209,11 @@ export function runForegroundChild(
     };
     peerEvents.on('peererror', (error) => {
       if (exited || promiseSettled) return;
+      stopInput();
+      restoreTty();
       const cause = asError(error);
       lifecycleErrors.push(new ShellCommandLifecycleError(cause.message, { cause }));
       outputClosed = true;
-      stopInput();
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -236,8 +259,9 @@ export function runForegroundChild(
     handle.on('exit', (code, exitSignal) => {
       if (exited) return;
       exited = true;
-      outputClosed = true;
       stopInput();
+      restoreTty();
+      outputClosed = true;
       signal?.removeEventListener('abort', onAbort);
       try {
         stopResize();
@@ -274,9 +298,13 @@ export function runForegroundChild(
     if (!exited && !aborted && !controlFailed && ctx.stdin) {
       try {
         const input = ownForwardedStdin(handle.stdin(), stopInput, inputFailed);
-        void pumpForegroundStdin(ctx.stdin, input, inputStop, () => inputStopped).catch(
-          inputFailed,
-        );
+        void pumpForegroundStdin(
+          ctx.stdin,
+          input,
+          inputStop,
+          () => inputStopped,
+          leave.signal,
+        ).catch(inputFailed);
       } catch (error) {
         inputFailed(error);
       }

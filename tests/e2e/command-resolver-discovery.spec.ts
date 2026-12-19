@@ -320,9 +320,10 @@ test('foreground stdin receives Tab without issuing shell completion', async ({
     await runTerminalLineSettled(page, 'mkdir -p scripts');
     // A direct-run file names its interpreter, as on Linux (no `#!`: a shell script to execve).
     await runTerminalLineSettled(page, "echo '#!/usr/bin/env node' > scripts/tab-stdin.mjs");
+    // A key reaches a program unbuffered only in raw mode, as on a Linux PTY (ADR-0619).
     await runTerminalLineSettled(
       page,
-      `echo 'const timeout = setTimeout(() => { console.error("BUSY_TAB_" + "TIMEOUT"); process.exit(8); }, 3000); process.stdin.on("data", (chunk) => { clearTimeout(timeout); console.log("BUSY_TAB_BYTE:" + String(chunk[0])); process.exit(chunk[0] === 9 ? 0 : 9); });' >> scripts/tab-stdin.mjs`,
+      `echo 'process.stdin.setRawMode?.(true); const timeout = setTimeout(() => { console.error("BUSY_TAB_" + "TIMEOUT"); process.exit(8); }, 3000); process.stdin.on("data", (chunk) => { clearTimeout(timeout); console.log("BUSY_TAB_BYTE:" + String(chunk[0])); process.exit(chunk[0] === 9 ? 0 : 9); });' >> scripts/tab-stdin.mjs`,
     );
 
     const command = './scripts/tab-stdin.mjs';

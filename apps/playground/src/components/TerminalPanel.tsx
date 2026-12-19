@@ -698,7 +698,7 @@ export function TerminalPanel(props: {
       </Show>
       <Show when={busyNotice()}>
         <output class="rf-terminal-busy" data-testid="terminal-busy-notice">
-          Running command owns stdin · Ctrl+C interrupts
+          Running command owns stdin · Ctrl+C interrupts (a raw-mode program reads it as a key)
         </output>
       </Show>
       <Show when={quickFix()}>

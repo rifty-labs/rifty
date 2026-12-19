@@ -1141,6 +1141,42 @@ describe('pty-server', () => {
     expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r2', code: 130 }));
   });
 
+  it('a run gets no terminal stdin unless it opts in: unechoed, unbuffered', async () => {
+    // Only the interactive terminal's typed line opts in (ADR-0619); everything else reads a pipe.
+    const out: OwnerToPageFrame[] = [];
+    const seen: unknown[] = [];
+    const shell = new Shell({ cwd: '/', env: {} });
+    shell.registerCommand('probe', async (_args, ctx) => {
+      seen.push(ctx.terminalInput === undefined);
+      seen.push(new TextDecoder().decode((await ctx.stdin?.read()) ?? undefined));
+      return 0;
+    });
+    const server = createPtyServer({ send: (frame) => out.push(frame), makeShell: () => shell });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const frame = {
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'probe',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    } as const;
+    expect(() => inspectPagePtyFrame({ ...frame, stdinIsTTY: false })).toThrow(/stdinIsTTY/u);
+    const run = server.handleFrame(frame);
+    await vi.waitFor(() => expect(out.some((f) => f.type === 'pty:run-ready')).toBe(true));
+    server.handleFrame({
+      type: 'pty:stdin',
+      sid: 's1',
+      rid: 'r1',
+      opId: 'in-1',
+      data: new TextEncoder().encode('ab'),
+    });
+    await run;
+    expect(seen).toEqual([true, 'ab']);
+    expect(out.some((f) => f.type === 'pty:chunk')).toBe(false);
+  });
+
   it.each(['cat', 'wc'])(
     'closing a session hangs up %s blocked reading the terminal: its read ends, the close settles',
     async (line) => {
@@ -1444,7 +1480,8 @@ describe('pty-server', () => {
         sid,
         rid: 'r1',
         opId: 'in-1',
-        data: new TextEncoder().encode('x'),
+        // Held past the 65 536 bound: the only input a hang-up acks (acked on receive, ADR-0619).
+        data: new Uint8Array(65_537).fill(0x78),
       });
       return { run };
     };
@@ -1462,6 +1499,49 @@ describe('pty-server', () => {
     await expect(server.close()).rejects.toThrow('PtyServer close failed for 2 session(s)');
     await Promise.all(runs.map(({ run }) => run));
     expect(disposed.sort()).toEqual(['s1', 's2', 's3']);
+  });
+
+  it('a transport fault acking stdin at receive fails that frame, not the actor', async () => {
+    // The owner controller reports a throwing pty frame (`performProjectInput` → sendFailure).
+    const out: OwnerToPageFrame[] = [];
+    let failAck = true;
+    const server = createPtyServer({
+      send: (frame) => {
+        if (frame.type === 'pty:stdin-ack' && failAck) {
+          failAck = false;
+          throw new Error('transport closed on stdin-ack');
+        }
+        out.push(frame);
+      },
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+    });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const exec = (rid: string, line: string) =>
+      server.handleFrame({
+        type: 'pty:exec',
+        sid: 's1',
+        rid,
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+    const run = exec('r1', 'sleep 30');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const stdin = { type: 'pty:stdin', sid: 's1', rid: 'r1', opId: 'in-1' } as const;
+    expect(() => server.handleFrame({ ...stdin, data: new TextEncoder().encode('x') })).toThrow(
+      'transport closed on stdin-ack',
+    );
+    server.handleFrame({ type: 'pty:signal', sid: 's1', rid: 'r1', signal: 'SIGINT' });
+    await run;
+    expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r1', code: 130 }));
+    await exec('r2', 'echo after');
+    const after = out.filter((frame) => frame.type === 'pty:chunk' && frame.rid === 'r2');
+    const decode = (frame: OwnerToPageFrame) =>
+      frame.type === 'pty:chunk' ? new TextDecoder().decode(frame.data) : '';
+    expect(after.map(decode).join('')).toBe('after\n');
+    await server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
   });
 
   it('a hang-up whose owner shutdown fails rejects ProjectTerminal.close() with that failure', async () => {
@@ -2265,7 +2345,9 @@ describe('pty-server', () => {
       expect(texts).toContain('ping');
     });
 
-    it('ACKs queued stdin data and EOF only when the command reads them', async () => {
+    // Linux Node 24.16.0: a pty master write (line or ^D) returns in 0.1 ms while the
+    // program reads 1.25 s later (ADR-0619 evidence write-ack.txt).
+    it('ACKs stdin data and EOF once the terminal accepts them, before the command reads', async () => {
       const gate = deferred();
       const out: OwnerToPageFrame[] = [];
       const server = createPtyServer({
@@ -2297,18 +2379,17 @@ describe('pty-server', () => {
         opId: 'queued-eof',
       });
 
-      expect(out.filter((frame) => frame.type === 'pty:stdin-ack')).toEqual([]);
-      gate.resolve();
-      await run;
-
       expect(out.filter((frame) => frame.type === 'pty:stdin-ack')).toEqual([
         { type: 'pty:stdin-ack', sid: 's1', rid: 'r1', opId: 'queued-data', ok: true },
         { type: 'pty:stdin-ack', sid: 's1', rid: 'r1', opId: 'queued-eof', ok: true },
       ]);
+      gate.resolve();
+      await run;
+      expect(out.map(chunkText).join('')).toContain('read me');
     });
 
     it.each(['signal', 'close'] as const)(
-      '%s before the command reads stdin rejects queued stdin data and EOF loudly',
+      '%s before the command reads stdin drops accepted input and refuses later input loudly',
       async (stopKind) => {
         const gate = deferred();
         const out: OwnerToPageFrame[] = [];
@@ -2355,20 +2436,22 @@ describe('pty-server', () => {
                 opId: 'close-before-attach',
               });
         await Promise.all([run, stopped]);
+        server.handleFrame({
+          type: 'pty:stdin',
+          sid: 's1',
+          rid: 'r1',
+          opId: 'late-data',
+          data: enc.encode('late'),
+        });
 
         const acks = out.filter((frame) => frame.type === 'pty:stdin-ack' && frame.rid === 'r1');
         expect(acks).toEqual([
+          expect.objectContaining({ opId: 'queued-data', ok: true }),
+          expect.objectContaining({ opId: 'queued-eof', ok: true }),
           expect.objectContaining({
-            type: 'pty:stdin-ack',
-            opId: 'queued-data',
+            opId: 'late-data',
             ok: false,
-            error: expect.stringMatching(/ClosedHandleError/),
-          }),
-          expect.objectContaining({
-            type: 'pty:stdin-ack',
-            opId: 'queued-eof',
-            ok: false,
-            error: expect.stringMatching(/ClosedHandleError/),
+            error: expect.stringMatching(/StdinClosedError|StaleRunError/),
           }),
         ]);
         expect(

@@ -10,8 +10,13 @@ code: [packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/workbe
 
 ## Context
 
-Workbench reports non-TTY stdin even for terminal commands. The shell's
-`isTTY` describes output. Direct prompts, sh and inherited launches all held
+ADR-0619 landed the source through shell stages and redirection
+(`ctx.terminalInput`) and Node's zero high water mark for terminal input only.
+Left: inherited launches (a child of a terminal program) and removing the
+temporary reading mark for pipes, then re-checking the A/B sequences.
+
+
+Direct prompts, sh and inherited launches all held
 after one answer when stdin used ordinary pipe refill. Giving every input
 a zero high water mark truncated a pipe at 65,536 of 65,539 bytes when a
 listener called `read()` once per readable event. See the [terminal

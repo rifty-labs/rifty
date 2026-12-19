@@ -17,6 +17,10 @@ export { img } from './commands/img.ts';
 export { mouseDemo } from './commands/mouse-demo.ts';
 export { ShellCommandLifecycleError } from './lifecycle-error.ts';
 export {
+  TerminalLineDiscipline,
+  type TerminalLineDisciplineHooks,
+} from './terminal-line-discipline.ts';
+export {
   Shell,
   type BinExecutor,
   type ChunkStream,
@@ -44,6 +48,7 @@ export type {
   ShellCommand,
   ShellCommandResult,
   StdinReader,
+  TerminalInput,
   TerminalResizeSource,
   TerminalSize,
   Writer,

@@ -1111,6 +1111,7 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
         cols: 101,
         rows: 41,
         isTTY: true,
+        stdinIsTTY: true, // the typed line: the gap below is not the opt-out
       }),
     );
     await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
@@ -1141,6 +1142,9 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
             remoteFsRoot: ROOT,
             previewScope: expect.any(String),
             terminal: {
+              // Gap, not Node: Node's `npm run dev` child reads the PTY (isTTY true);
+              // the owner dev-server child has no terminal stdin yet
+              // (backlog terminal/dev-server-terminal-stdin).
               stdinIsTTY: false,
               stdoutIsTTY: true,
               stderrIsTTY: true,

@@ -227,13 +227,14 @@ export function buildNodeChildSpawnSpec(
   guestRoots?: GuestRoots,
   runtimeBindings: readonly NodeEntryRuntimeBinding[] = [],
   stdoutIsFile?: boolean,
+  stdinIsTTY = false,
 ): SpawnWorkerSpec {
   const projectedBindings = projectOwnerChildRuntimeBindings(runtimeBindings, guestRoots);
   const common = {
     remoteFs: true,
     ...(guestRoots ?? {}),
     ...(previewScope === undefined ? {} : { previewScope }),
-    terminal: childTerminalBootstrap({ isTTY: tty, cols, rows, stdoutIsFile }),
+    terminal: childTerminalBootstrap({ isTTY: tty, stdinIsTTY, cols, rows, stdoutIsFile }),
     runtimeBindings: projectedBindings,
   } as const;
   const launch: NodeEntryLaunch =
@@ -275,6 +276,7 @@ export interface NodeChildHandle {
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
+  onTtyMode?: (listener: (raw: boolean) => void) => unknown;
   send(message: unknown): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
@@ -336,6 +338,7 @@ export function createOwnerChildNodeExecutor(
           hooks.guestRoots,
           reservation.snapshot.runtimeBindings,
           ctx.stdoutIsFile,
+          ctx.terminalInput !== undefined,
         ),
       );
     } catch (error) {

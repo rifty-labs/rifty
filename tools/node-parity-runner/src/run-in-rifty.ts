@@ -86,6 +86,8 @@ import { caseStore } from './run-in-rifty-store.ts';
 import { runInRiftyWorker, tapStdout, tapStdoutText } from './run-stdout.ts';
 import { rootedFiles, writeSetupLinks } from './setup-links.ts';
 import { buildTsTransform } from './ts-esm-transform.ts';
+import { ttyKeysTranscript } from './tty-keys-transcript.ts';
+import { attachRiftyTtyKeys, installTtyResizeGlobal, isTtyCase } from './tty-keys.ts';
 import {
   type ParityCase,
   type ResolvedNodeCliEvalInvocation,
@@ -416,9 +418,7 @@ function expectedPhysicalWorkerCount(testCase: ParityCase): number {
 }
 
 function isSeededProcessCase(testCase: ParityCase): boolean {
-  return (
-    testCase.stdin !== undefined || isPhysicalWorkerCase(testCase) || testCase.kind === 'tty-resize'
-  );
+  return testCase.stdin !== undefined || isPhysicalWorkerCase(testCase) || isTtyCase(testCase);
 }
 
 function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' } {
@@ -432,7 +432,7 @@ function isStdinEofFrame(value: unknown): value is { readonly kind: 'stdin:eof' 
 /** One isolated worker-style process for stdin/TTY cases; owns every port/global it installs. */
 function installSeededProcessMode(
   cwd: string,
-  tty: boolean,
+  tty: false | { readonly keys?: readonly string[]; readonly interrupt?: true },
   createMessageChannel: () => MessageChannel,
   stdinTimeoutMs: number,
 ): SeededProcessMode {
@@ -466,6 +466,7 @@ function installSeededProcessMode(
   let acknowledgeFeed: (() => void) | undefined;
   let feedStarted = false;
   let failure: unknown | typeof NO_FAILURE = NO_FAILURE;
+  let keys: ReturnType<typeof attachRiftyTtyKeys> | undefined;
 
   try {
     stdout = ownChannel();
@@ -490,15 +491,24 @@ function installSeededProcessMode(
       cwd,
       stdio: {
         stdout: {
-          write: (bytes) => stdout.port1.postMessage(tapStdout(bytes)),
+          write: (bytes) => {
+            if (keys?.killed()) return;
+            stdout.port1.postMessage(tapStdout(bytes));
+            keys?.noteProgramOutput(bytes);
+          },
         },
         stderr: {
-          write: (bytes) => stderr.port1.postMessage(bytes),
+          write: (bytes) => {
+            if (!keys?.killed()) stderr.port1.postMessage(bytes);
+          },
         },
         stdin: stdin.port1,
         ipc: ipc.port1,
       },
     });
+    if (tty && tty.keys !== undefined)
+      keys = attachRiftyTtyKeys(tty.keys, { stdin, ipc, stdout }, tty.interrupt);
+    cleanups.defer(() => keys?.dispose());
     if (tty) {
       applyNodeProcessTerminalBootstrap(seeded, {
         stdinIsTTY: true,
@@ -530,36 +540,7 @@ function installSeededProcessMode(
       enumerable: priorProcess?.enumerable ?? false,
       configurable: true,
     });
-    if (tty) {
-      const ttyProcess = seeded;
-      let ttyCols = 80;
-      let ttyRows = 24;
-      const postTtyResize = (cols: number, rows: number): void => {
-        ipc.port2.postMessage({ kind: 'ipc:tty-resize', cols, rows });
-      };
-      Object.defineProperty(globalThis, '__riftyTtyResize', {
-        value: (cols: number, rows: number): void => {
-          const colsChanged = cols !== ttyCols;
-          const rowsChanged = rows !== ttyRows;
-          if (!colsChanged && !rowsChanged) return;
-          if (colsChanged && rowsChanged) {
-            ttyProcess.once('SIGWINCH', () => {
-              ttyRows = rows;
-              postTtyResize(cols, rows);
-            });
-            ttyCols = cols;
-            postTtyResize(cols, ttyRows);
-            return;
-          }
-          if (colsChanged) ttyCols = cols;
-          else ttyRows = rows;
-          postTtyResize(ttyCols, ttyRows);
-        },
-        writable: true,
-        enumerable: false,
-        configurable: true,
-      });
-    }
+    if (tty) installTtyResizeGlobal(seeded, ipc.port2);
     refreshRuntimeJsProcessBuiltin();
   } catch (error) {
     failure = error;
@@ -617,6 +598,7 @@ function installSeededProcessMode(
     },
     async drainStdio(): Promise<void> {
       await Promise.all([stdoutCapture.drain(), stderrCapture.drain()]);
+      keys?.assertClean();
     },
     outputText(stream): string {
       return (stream === 'stdout' ? stdoutCapture : stderrCapture).text();
@@ -1820,7 +1802,10 @@ export async function runInRiftyInCurrentRealm(
     const seededProcess = isSeededProcessCase(testCase)
       ? installSeededProcessMode(
           cwd,
-          testCase.kind === 'tty-resize',
+          isTtyCase(testCase) && {
+            keys: testCase.kind === 'tty-keys' ? (testCase.ttyKeys ?? []) : undefined,
+            ...(testCase.ttyInterrupt ? { interrupt: testCase.ttyInterrupt } : {}),
+          },
           createMessageChannel,
           feedTimeoutMs,
         )
@@ -1910,7 +1895,8 @@ export async function runInRiftyInCurrentRealm(
       }
     }
     physicalWorkerMode?.assertExpected();
-    const stdout = seededProcess?.outputText('stdout') ?? captured.join('');
+    const output = seededProcess?.outputText('stdout') ?? captured.join('');
+    const stdout = testCase.kind === 'tty-keys' ? ttyKeysTranscript(output) : output;
     return withStderr(testCase, stdout, seededProcess?.outputText('stderr'));
   } catch (error) {
     failure = error;

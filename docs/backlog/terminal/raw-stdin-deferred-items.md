@@ -1,42 +1,74 @@
 ---
 area: terminal
 status: draft
-title: Raw stdin residuals — tty.setRawMode/isRaw, literal ETX, richer process groups
+title: Terminal residuals after ADR-0619 — job control, SIGQUIT, flow control, termios
 created: 2026-06-13
-why: ADR-0230 shipped flowing child stdin/EOF, but stdin is no TTY (no setRawMode, as Node's piped stdin), isRaw is absent, Ctrl+C is always SIGINT, and richer process-group ownership is still deferred.
-user_story: As a user typing into the rifty terminal running an interactive Node TUI (inquirer/blessed), I want `process.stdin.setRawMode(true)` plus literal `Ctrl+C`/`\x03` reaching the program; today stdin is no TTY and has no `setRawMode()` (as Node's piped stdin), `isRaw` is absent, and Ctrl+C is always SIGINT, so a program that needs raw mode (`setRawMode`/`isRaw`) or a literal Ctrl+C cannot work. Key-by-key bytes already reach a running command's stdin, so readline's own terminal-mode editing works (e2e `readline-prompt-terminal`).
-sources: [ADR-0122, ADR-0225, ADR-0230, docs/public/compat/process.md]
-code: [packages/runtime-js/src/builtins/process.ts]
+why: ADR-0619 made terminal stdin a Node TTY (raw mode, cooked discipline, literal ETX); `^Z`, `^\`, `^S` and `stty` remain loud refusals
+user_story: As a user at the rifty terminal, I want `^Z`/`fg`, `^\` and `^S`/`^Q` to act as on a Linux PTY; today the discipline prints `rifty: terminal … is not supported` and keeps the input.
+sources: [ADR-0122, ADR-0230, ADR-0619, docs/public/compat/process.md]
+code: [packages/shell/src/terminal-line-discipline.ts, packages/workbench/src/workers/pty-server.ts]
 ---
 
 ## Context
 
-ADR-0230 ships ordered flowing child stdin, explicit host EOF, UTF-8 decoding,
-and real pause/resume; ADR-0225 ships live TTY resize. Runtime stdin is no TTY and,
-as Node's piped stdin, has no `setRawMode()` (one a bootstrap marks TTY throws
-`NotImplementedError`), has no `isRaw`, and the
-terminal still turns Ctrl+C into SIGINT before raw input. One PTY actor owns the
-active run, but raw/cooked state and richer process-group/job ownership do not
-exist. Interactive Node TUIs therefore cannot enter raw mode or receive literal
-ETX.
+ADR-0619 landed `setRawMode`/`isRaw`, `tty.ReadStream`/`WriteStream`
+identity, cooked echo/erase/EOF and literal `\x03` in raw mode. Left, each a
+loud refusal with input kept (live Node: `^Z` stops the job, `^\` SIGQUIT
+core-dumps, `^S` stops output until `^Q`): job control and process groups
+beyond the single active run, SIGQUIT, output flow control, and termios
+changes (`stty`, `tcsetattr`-style modes beyond raw/cooked). Catchable SIGINT:
+`terminal/catchable-sigint-in-terminal`.
 
-Workbench still sends `stdinIsTTY: false` even for terminal commands.
-`childTerminalBootstrap` describes the output terminal. Track [input provenance](../runtime-js/stdin-terminal-source.md)
-separately from raw mode. The installed
-Duplex uses the pipe threshold and suppresses refill on a pause inside
-a data handler, even when the source is a pipe. Preserve the
-[one-answer cases](../runtime-js/reference/child-stream-stdin/pause/README.md#terminal-input)
-without enabling raw mode or watch shortcuts on a pipe.
+Smaller TTY deltas found in the #915 review (none in its parity rows yet):
+
+- `^D` on an empty line ends the child's stdin for good (`runForegroundChild`
+  pump `end()`); Linux gives one zero-length read and keeps reading
+  (`fs.readSync(0)` twice on `^Dz⏎`: Node `0`, `7a0a`).
+- `tty.isatty(0)` stays true after `fs.closeSync(0)`; `fs.fstatSync(0)` is a
+  FIFO, not a character device, when the terminal is set after process start
+  (the in-process parity runner's late bootstrap; a Workbench program sees a
+  character device).
+- A non-TTY stdin keeps an own `isTTY: false` (Node: absent). Pre-existing.
+- A TTY stdin written after `^D` ended input and its write side ended fails
+  `ERR_STREAM_WRITE_AFTER_END`; Node fails `EPIPE` (`net.Socket`
+  `writeAfterFIN`, installed at `'end'` unless `allowHalfOpen`). Pinned in parity
+  `process/tty-stdin-write-after-end`. A pipe stdin (not a TTY):
+  Node's late write fails `EPIPE` and `stdin.write` changes identity at `'end'`;
+  rifty keeps one `write`, as main (`identity` Node false, main and 9f249596d true:
+  `rifty-npm-pnpm-research/terminal-tty/r6-fix/access.txt`; `EPIPE`:
+  `terminal-tty/review/r5-codex/other.txt` pipeWrite).
+- A TTY `process.stdout`/`stderr` lacks `getColorDepth`/`hasColors` (`undefined`;
+  Node functions) and `console.log` never colours. Node 24.16.0 under a PTY: no
+  `TERM` → depth 1, plain; `CI=true GITHUB_ACTIONS=true` → depth 24, `true` printed
+  `\x1b[33mtrue\x1b[39m` (`rifty-npm-pnpm-research/terminal-tty/r6-fix/colors.txt`;
+  surfaced by #915's `tty-stdin-ref` row red in CI). main defines neither method.
+- A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
+  cooked `^C` until `^D`. Pre-existing.
+- Typeahead during a busy run is echoed, then dropped at run end; bash hands
+  it to the next prompt.
+- `tty-keys` parity drives keys through a step frame on the control port and
+  folds `\r\n` on both sides (the in-process program has no ONLCR), so an echo
+  losing its CR passes there: the discipline unit rows pin `\r\n` in every echo
+  (`terminal-line-discipline.test.ts`). The kernel → `runForegroundChild` →
+  pty-server path and mode-frame/key races are covered only by unit and browser
+  tests.
+
+- #915 R2 nits:
+  - the echo decoder drops a leading UTF-8 BOM (`\uFEFFx⏎`: Node echoes the
+    BOM; reads equal);
+  - n_tty overflow drops a byte for a refused key (`^Z`/`^\`/`^S`) on a full
+    4096-byte line;
+  - `tty.ReadStream.prototype.setRawMode` is not enumerable (Node: enumerable);
+  - `mouse-demo` reads without `ctx.signal`, so `ProjectTerminal.stop()` waits
+    for a key or the session close;
+  - the prompt column (`noteOutput`, canon column) has no test of its own.
 
 ## Options or Next
 
-Keep the three ADR-0122 residuals together: (1) `setRawMode`/`isRaw` with one
-raw/cooked state owner, (2) literal ETX in raw mode while cooked mode keeps
-SIGINT, and (3) process-group/foreground ownership beyond the current single
-active-run route. Preserve loud throws until the whole reachable behavior is
-defined and parity-tested.
+Job control needs background jobs with stopped state (`shell/background-job-*`)
+first; SIGQUIT and flow control follow the same signal delivery as
+`terminal/catchable-sigint-in-terminal`.
 
 ## Reversibility
 
-REVERSIBLE backlog wording. Implementing raw mode/ETX or richer ownership changes
-observable behavior and requires the ADR path before merge.
+REVERSIBLE backlog wording; each behavior needs its parity row first.

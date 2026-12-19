@@ -16,6 +16,7 @@ export interface ProjectTerminalExecOptions {
   readonly cols: number;
   readonly rows: number;
   readonly isTTY: boolean;
+  readonly stdinIsTTY?: true;
   readonly onChunk: (chunk: string, stream: 'stdout' | 'stderr') => void;
   readonly onStart?: (rid: string) => void;
 }
@@ -66,7 +67,8 @@ export function projectTerminalAdmission(
 export interface ProjectTerminal {
   snapshot(): ProjectTerminalSnapshot;
   complete(line: string, cursor: number): Promise<ShellCompletionResult | null>;
-  run(line: string): ProjectTerminalRun;
+  /** `stdinIsTTY: true`: fd 0 is this terminal, keys reach the run. Default: a pipe (ADR-0619). */
+  run(line: string, options?: { readonly stdinIsTTY?: true }): ProjectTerminalRun;
   write(data: string | Uint8Array): Promise<void>;
   end(): Promise<void>;
   resize(cols: number, rows: number): Promise<void>;
@@ -450,7 +452,7 @@ export function createProjectTerminal(_options: {
     return closing.promise;
   }
 
-  function createRun(line: string): ProjectTerminalRun {
+  function createRun(line: string, stdinIsTTY: boolean): ProjectTerminalRun {
     const admission = deferred<ProjectTerminalAdmission>();
     const ready = deferred<void>();
     const exitCode = deferred<number>();
@@ -538,6 +540,7 @@ export function createProjectTerminal(_options: {
             cols: dimensions.cols,
             rows: dimensions.rows,
             isTTY: true,
+            ...(stdinIsTTY ? { stdinIsTTY: true as const } : {}),
             onChunk: publishChunk,
             onStart: (rid) => admit(state, rid),
           });
@@ -595,13 +598,13 @@ export function createProjectTerminal(_options: {
       });
     },
 
-    run(line) {
+    run(line, options) {
       assertOpen();
       if (typeof line !== 'string' || line.trim().length === 0) {
         throw new TypeError('Project terminal command must be a non-empty string');
       }
       if (active !== null) throw new ProjectBusyError(`Project terminal ${id}`);
-      const run = createRun(line);
+      const run = createRun(line, options?.stdinIsTTY === true);
       return run;
     },
 

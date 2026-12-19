@@ -1,4 +1,4 @@
-import { type CommandContext, Shell } from '@riftydev/shell';
+import { type CommandContext, Shell, TerminalLineDiscipline } from '@riftydev/shell';
 import { describe, expect, it, vi } from 'vitest';
 import { runForegroundChild } from './run-foreground-child.ts';
 
@@ -27,6 +27,7 @@ function foregroundHarness(
   const stdoutListeners: Array<(chunk: unknown) => void> = [];
   const stderrListeners: Array<(chunk: unknown) => void> = [];
   const stdinListeners = new Map<string, Array<(...args: unknown[]) => void>>();
+  const ttyModeListeners: Array<(raw: boolean) => void> = [];
   const writes: Uint8Array[] = [];
   let ended = 0;
   const emitExit = (code: number | null, signal: string | null = null): void => {
@@ -101,6 +102,9 @@ function foregroundHarness(
       listeners.set(event, current);
     },
     resize,
+    onTtyMode(listener: (raw: boolean) => void) {
+      ttyModeListeners.push(listener);
+    },
     completeWrite(error?: Error) {
       writeCallbacks.shift()?.(error);
     },
@@ -119,6 +123,9 @@ function foregroundHarness(
     },
     emitStderr(chunk: unknown) {
       for (const listener of stderrListeners) listener(chunk);
+    },
+    emitTtyMode(raw: boolean) {
+      for (const listener of ttyModeListeners) listener(raw);
     },
     emitPeerError(error: Error) {
       for (const listener of listeners.get('peererror') ?? []) listener(error);
@@ -553,4 +560,113 @@ describe('foreground child stdin pump', () => {
       expect(onExit).toHaveBeenCalledOnce();
     },
   );
+});
+
+describe('foreground child terminal mode (ADR-0619)', () => {
+  const terminal = () => {
+    const echoed: string[] = [];
+    const tty = new TerminalLineDiscipline({
+      echo: (text) => echoed.push(text),
+      interrupt: () => echoed.push('<SIGINT>'),
+      refuse: (message) => echoed.push(message),
+    });
+    return { tty, echoed };
+  };
+  const ctxFor = (tty: TerminalLineDiscipline) => context(tty, { terminalInput: tty });
+
+  it('applies the raw mode the child asks for and restores cooked at its exit', async () => {
+    const h = foregroundHarness();
+    const { tty, echoed } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    expect(tty.raw).toBe(true);
+    tty.write(encoder.encode('\x03'), () => {});
+    await vi.waitFor(() => expect(h.writes.map((chunk) => [...chunk])).toEqual([[3]]));
+    expect(echoed).toEqual([]);
+    h.emitExit(0);
+    await expect(run).resolves.toEqual({ code: 0, signal: null });
+    expect(tty.raw).toBe(false);
+  });
+
+  it('restores cooked when a raw child dies without an exit (peer failure)', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    h.emitPeerError(new Error('worker peer failed'));
+    await expect(run).rejects.toThrow('worker peer failed');
+    expect(tty.raw).toBe(false);
+  });
+
+  it('restores cooked when a raw child is killed by a signal', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(true);
+    h.emitExit(null, 'SIGTERM');
+    await expect(run).resolves.toEqual({ code: null, signal: 'SIGTERM' });
+    expect(tty.raw).toBe(false);
+  });
+
+  it('restores the raw mode it was spawned in, and ignores a mode frame after exit', async () => {
+    const h = foregroundHarness();
+    const { tty } = terminal();
+    tty.setRaw(true);
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    h.emitTtyMode(false);
+    expect(tty.raw).toBe(false);
+    h.emitExit(0);
+    await run;
+    expect(tty.raw).toBe(true);
+    h.emitTtyMode(false);
+    expect(tty.raw).toBe(true);
+  });
+
+  it('cooked ^C interrupts even while a child stdin write is still pending', async () => {
+    const h = foregroundHarness({ deferWrites: true });
+    const { tty, echoed } = terminal();
+    void runForegroundChild(h.handle, ctxFor(tty)).catch(() => {});
+    tty.write(encoder.encode('line\r'), () => {});
+    await vi.waitFor(() =>
+      expect(h.writes.map((chunk) => decoder.decode(chunk))).toEqual(['line\n']),
+    );
+    tty.write(encoder.encode('more\x03'), () => {});
+    // n_tty's isig drops the write's unflushed echo: Node under a PTY shows only `^C`.
+    expect(echoed.join('')).toBe('line\r\n^C<SIGINT>');
+  });
+
+  it('gives the next child of the run the line its exited sibling never read', async () => {
+    // Fault class: stale-reader. `node a.js; node b.js` share the terminal; a's
+    // pump read must leave with a, or b's first line goes nowhere.
+    const { tty } = terminal();
+    const first = foregroundHarness();
+    const firstRun = runForegroundChild(first.handle, ctxFor(tty));
+    await Promise.resolve();
+    first.emitExit(0);
+    await firstRun;
+    const second = foregroundHarness();
+    void runForegroundChild(second.handle, ctxFor(tty));
+    tty.write(encoder.encode('yes\r'), () => {});
+    await vi.waitFor(() =>
+      expect(second.writes.map((chunk) => decoder.decode(chunk))).toEqual(['yes\n']),
+    );
+    expect(first.writes).toEqual([]);
+  });
+
+  it('restoring raw at exit releases the cooked typing to the next reader, not the exited child', async () => {
+    // Fault class: stale-reader. Spawned raw, the child went cooked; its exit restores raw,
+    // which releases the pending line (n_tty): the read it left must be gone by then.
+    const { tty } = terminal();
+    tty.setRaw(true);
+    const first = foregroundHarness();
+    const firstRun = runForegroundChild(first.handle, ctxFor(tty));
+    first.emitTtyMode(false);
+    tty.write(encoder.encode('abc'), () => {});
+    await Promise.resolve();
+    first.emitExit(0);
+    await firstRun;
+    expect(tty.raw).toBe(true);
+    expect(decoder.decode((await tty.read()) ?? new Uint8Array())).toBe('abc');
+    expect(first.writes).toEqual([]);
+  });
 });

@@ -2,6 +2,7 @@ import { type Page, expect, test } from '@playwright/test';
 import {
   bootShell,
   openShellTerminal,
+  runTerminalLine,
   runTerminalLineSettled,
   terminalBuffer,
   terminalHistoryExitCode,
@@ -216,11 +217,44 @@ test.describe('vitest 4.1.11 on vite 8.4.1 in the browser shell', () => {
       if (line === 'npm test') expect(result.output).toContain('> vitest run');
     }
 
-    // Watch-mode ⚠️ boundary: shell stdin is not a TTY, so bare `vitest` runs once
-    // (Node `vitest < /dev/null`, evidence §Oracle — outside the claim).
-    const once = await run(page, 'vitest', 180_000);
+    // Watch-mode ⚠️ boundary: with a non-TTY stdin bare `vitest` runs once (Node
+    // `vitest < /dev/null`, evidence §Oracle — outside the claim). The terminal is a
+    // TTY (ADR-0619), where vitest watches, so stdin is an empty file (no /dev/null).
+    expect(await exitOf(page, "printf '' > empty-stdin", 30_000)).toBe(0);
+    const once = await run(page, 'vitest < empty-stdin', 180_000);
     expect(once.exitCode, `vitest\n${once.output}`).toBe(0);
     expectPassingRun(once.output, false);
+
+    // Bare `vitest` typed in the tab: its stdin is the terminal, so vitest watches, as Node
+    // 24.16.0 under a PTY with a clean env (no agent variables): `h` prints the help, Enter
+    // reruns all, `q` exits 0 (rifty-npm-pnpm-research/terminal-tty/vitest-measure/node-pty.txt).
+    await runTerminalLine(page, 'vitest');
+    const tail = async (from: string): Promise<string> => {
+      const buffer = await terminalBuffer(page);
+      return buffer.slice(buffer.lastIndexOf(from));
+    };
+    const WAITING =
+      /PASS\s+Waiting for file changes\.\.\.\s+press h to show help, press q to quit/u;
+    await expect.poll(() => tail('> vitest'), { timeout: 180_000 }).toMatch(WAITING);
+    const watching = await tail('> vitest');
+    expect(watching).toMatch(/DEV\s+v4\.1\.11 \/home\/project/u);
+    expect(watching).toMatch(/Tests\s+2 passed \(2\)/u);
+    expect(watching).not.toMatch(CLAIMED_PATH_WALL);
+    const tab = page.locator('.rf-terminal-tab[data-active="true"]');
+    await expect(tab).toHaveAttribute('data-running', 'true');
+    await page.locator('.rf-terminal-slot[data-active="true"] [data-testid="terminal"]').click();
+    await page.keyboard.type('h');
+    await expect
+      .poll(() => tail('Watch Usage'), { timeout: 30_000 })
+      .toMatch(/press a, return to rerun all tests[\s\S]*press q to quit/u);
+    await page.keyboard.press('Enter');
+    await expect
+      .poll(() => tail('RERUN'), { timeout: 120_000 })
+      .toMatch(/RERUN\s+rerun all tests x1[\s\S]*Tests\s+2 passed \(2\)[\s\S]*Waiting for file/u);
+    await page.keyboard.type('q');
+    await expect(tab).toHaveAttribute('data-running', 'false', { timeout: 60_000 });
+    expect(await terminalHistoryExitCode(page, 'vitest')).toBe(0);
+    expect(await tail('RERUN')).not.toMatch(CLAIMED_PATH_WALL);
   });
 
   // Manifest precondition: without the pin, vitest's `vite` edge resolves latest Vite. Its

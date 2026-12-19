@@ -65,7 +65,7 @@ import {
 } from './process-lifecycle-events.ts';
 import { defineNodeProcessIdentity, defineNodeProcessRelease } from './process-own-identity.ts';
 import { defineReallyExit } from './process-really-exit.ts';
-import { type NodeStdin, makeStdinReader, syncStdinRawMode } from './process-stdin-reader.ts';
+import { type NodeStdin, makeStdinReader, markTty, shapeStdinTty } from './process-stdin-reader.ts';
 import {
   type NodeStdioWriter,
   applyTtyShape,
@@ -249,6 +249,7 @@ interface ProcessTerminalBootstrap {
   readonly stderrIsTTY: boolean;
   readonly cols: number;
   readonly rows: number;
+  readonly rawModeRefused?: boolean;
 }
 
 function processTerminalBootstrap(launch: NodeEntryLaunch | undefined): ProcessTerminalBootstrap {
@@ -485,6 +486,7 @@ export class NodeProcess extends EventEmitter {
       this.stderr = makeStdioWriter(spec.stdio.stderr, 2, terminal.stderrIsTTY, size, nextTick);
       const reader = makeStdinReader(spec.stdio.stdin, terminal.stdinIsTTY, spec.stdio.input);
       this.stdin = reader.stdin;
+      markTty(this, terminal, (raw) => this.#postControl({ kind: 'control:tty-mode', raw }));
       this.#stdinPush = reader.push;
       if (
         launch?.kind === 'eval' ||
@@ -536,7 +538,7 @@ export class NodeProcess extends EventEmitter {
         'only process.kill(process.pid, "SIGUSR2") is implemented',
       );
     }
-    return this.#requestSelfSignal(signal);
+    return this.#postControl({ kind: 'control:self-signal', signal });
   };
 
   /** Host bridge: deliver terminal/process stdin into this realm's process. */
@@ -674,16 +676,17 @@ export class NodeProcess extends EventEmitter {
       throw new NotImplementedError('process.signal', `signal ${signal} is not implemented`);
     }
     if (this.listenerCount(signal) === 0) {
-      this.#requestSelfSignal(signal);
+      this.#postControl({ kind: 'control:self-signal', signal });
       return;
     }
     this.emit(signal);
   }
 
-  #requestSelfSignal(signal: string): boolean {
+  /** A closed or failing control channel drops the frame (and closes): `false`. */
+  #postControl(frame: IpcFrame): boolean {
     if (this.#controlClosed || this.#ipcPort === null) return false;
     try {
-      this.#ipcPort.postMessage({ kind: 'control:self-signal', signal } satisfies IpcFrame);
+      this.#ipcPort.postMessage(frame);
       return true;
     } catch {
       this.#closeControl();
@@ -768,8 +771,8 @@ export class NodeProcess extends EventEmitter {
   #applyTerminalBootstrap(terminal: unknown): void {
     const snapshot = snapshotNodeEntryTerminalBootstrap(terminal, 'process terminal bootstrap');
     const size = this.#latestTtyControlSize ?? { cols: snapshot.cols, rows: snapshot.rows };
-    this.stdin.isTTY = snapshot.stdinIsTTY;
-    syncStdinRawMode(this.stdin);
+    shapeStdinTty(this.stdin, snapshot.stdinIsTTY);
+    markTty(this, snapshot);
     if (snapshot.stdoutIsFile && !this.#stdoutIsFile) installLazyFileStdout(this);
     this.#stdoutIsFile = snapshot.stdoutIsFile === true;
     if (!this.#stdoutIsFile) applyTtyShape(this.stdout, snapshot.stdoutIsTTY, size);

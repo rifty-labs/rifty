@@ -4,13 +4,16 @@ import { NotImplementedError } from '@riftydev/vfs';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
-import { STDIN_FD, type StdinFdSource } from './stdio-fd-source.ts';
+import { STDIN_FD, type StdinFdSource, terminalInputWriter } from './stdio-fd-source.ts';
 import { queueIoCompletion } from './timers.ts';
+import { TTY_FDS, TTY_MODE, TTY_REF, setRawMode, ttyClasses } from './tty-classes.ts';
 
 // The Worker bootstrap and the node entry can be different bundle copies.
 const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
 interface InputHandle {
   reading: boolean;
+  /** `ref()`/`unref()`: whether stream reading holds the event loop (an `fs.read(0)` always does). */
+  hold(held: boolean): void;
   sink?: (chunk: string | Uint8Array | null, error?: Error) => void;
   readStart(): void;
   readStop(): void;
@@ -25,6 +28,10 @@ export interface NodeStdin extends EventEmitter {
   pause(): NodeStdin;
   read(size?: number): never;
   pipe(destination: unknown): never;
+  /** Only on a TTY stdin, as Node's `tty.ReadStream` (ADR-0619). */
+  setRawMode?(enabled: boolean): NodeStdin;
+  isRaw?: boolean;
+  [TTY_MODE]?: (raw: boolean) => void;
   [Symbol.asyncIterator](): never;
 }
 
@@ -34,22 +41,6 @@ const fromStore = Buffer.from;
 
 function throwStdinGap(feature: string): never {
   throw new NotImplementedError(feature);
-}
-
-/**
- * `setRawMode` follows `isTTY`: Node's non-TTY stdin has none (readline calls it only if present);
- * a TTY stdin's raw mode is a loud gap.
- */
-export function syncStdinRawMode(stdin: object): void {
-  if (!(stdin as { isTTY?: boolean }).isTTY) Reflect.deleteProperty(stdin, 'setRawMode');
-  else
-    Object.defineProperty(stdin, 'setRawMode', {
-      configurable: true,
-      writable: true,
-      value: function setRawMode(): never {
-        return throwStdinGap('process.stdin.setRawMode');
-      },
-    });
 }
 
 /** Runtime-owned loud boundary shared by every spec-seeded and host process. */
@@ -123,6 +114,10 @@ export function makeStdinReader(
   let cancel: (() => void) | undefined;
   const handle: InputHandle = {
     reading: false,
+    hold(held) {
+      referenced = held;
+      syncKeepalive();
+    },
     readStart() {
       this.reading = true;
       syncKeepalive();
@@ -152,6 +147,8 @@ export function makeStdinReader(
   let eofReceived = false;
   let endEmitted = false;
   let keepaliveHeld = false;
+  let referenced = true;
+  let pulling = false;
   let closed = false;
   const reads: Array<{
     length: number;
@@ -161,8 +158,11 @@ export function makeStdinReader(
   // Worker children reading this stdin as an inherited fd (never holds the realm).
   const inheritors = new Set<StdinInheritor>();
   const syncKeepalive = (): void => {
+    // `ref()`/`unref()` move the stream's hold only; a waiting `fs.read(0)` holds until its callback.
     const shouldHold =
-      port !== undefined && (handle.reading || reads.length > 0) && !eofReceived && !closed;
+      !closed &&
+      (pulling || (port !== undefined && !eofReceived)) &&
+      (reads.length > 0 || (referenced && (pulling || handle.reading)));
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
@@ -240,10 +240,9 @@ export function makeStdinReader(
   }
   // The SDK shell has an async source. Descriptor and stream reads consume
   // the same pending bytes, including the suffix of a short descriptor read.
-  let pulling = false;
   async function pullCommand(source: NonNullable<typeof command>): Promise<void> {
     pulling = true;
-    refEventLoop();
+    syncKeepalive();
     try {
       const bytes = await source.read();
       if (closed) return;
@@ -258,7 +257,7 @@ export function makeStdinReader(
       else if (handle.reading) stdin.emit('error', failure);
     } finally {
       pulling = false;
-      unrefEventLoop();
+      syncKeepalive();
     }
     pump();
   }
@@ -305,8 +304,8 @@ export function makeStdinReader(
   };
 
   Object.defineProperty(stdin, HANDLE, { value: handle });
+  shapeStdinTty(stdin, isTTY);
   Object.assign(stdin, {
-    isTTY,
     fd: 0,
     setEncoding(next: string | null) {
       const requested = next ?? 'utf8';
@@ -391,7 +390,6 @@ export function makeStdinReader(
     };
     port.start();
   }
-  syncStdinRawMode(stdin);
   return { stdin, push, end };
 }
 
@@ -413,9 +411,22 @@ export function installInputStream(
   const handle = (source as { [HANDLE]?: InputHandle } | undefined)?.[HANDLE];
   if (!source || !handle) return;
   const input = new Duplex({
+    // Writable once shaped a TTY (`shapeStdinTty`); Node's net.Socket ends it after EOF.
     writable: false,
+    allowHalfOpen: false,
     read() {
       if (!handle.reading) handle.readStart();
+    },
+    write(chunk: Uint8Array, _encoding: string, done: (error?: Error | null) => void) {
+      try {
+        const terminal = terminalInputWriter(target);
+        if (!terminal) throw new NotImplementedError('process.stdin.write', 'stdin is not a TTY');
+        terminal.write(chunk);
+      } catch (error) {
+        done(error as Error);
+        return;
+      }
+      done();
     },
     destroy(error: Error | null, done: (err: Error | null) => void) {
       handle.close();
@@ -444,15 +455,102 @@ export function installInputStream(
     () => handle.readStop(),
     () => delivering,
   );
-  for (const key of [STDIN_FD, INHERIT_STDIN, 'fd', 'isTTY'] as const) {
+  Object.defineProperty(input, TTY_REF, { value: (held: boolean) => handle.hold(held) });
+  for (const key of [STDIN_FD, INHERIT_STDIN, TTY_MODE, 'fd'] as const) {
     Object.defineProperty(input, key, {
       configurable: true,
       writable: true,
       value: Reflect.get(source, key),
     });
   }
-  syncStdinRawMode(input);
+  Object.defineProperty(input, TTY_STREAMS, { value: ttyClasses(Duplex) });
+  shapeStdinTty(input as unknown as NodeStdin, source.isTTY === true);
   target.stdin = input as unknown as NodeStdin;
+}
+
+interface WritableShape {
+  writable: boolean | undefined;
+  ending: boolean;
+  ended: boolean;
+  finished: boolean;
+  readonly destroyed: boolean;
+  readonly finalCalled: boolean;
+  readonly length: number;
+}
+
+/** Registered: the installing and the shaping runtime copy may differ. */
+const TTY_STREAMS = Symbol.for('rifty.runtime-js.tty-streams.v1');
+
+/**
+ * Node's stdin identity: a TTY is a `tty.ReadStream` (own `isRaw`, zero
+ * high-water mark, `setRawMode`); anything else has no raw mode at all.
+ */
+export function shapeStdinTty(stdin: NodeStdin, isTTY: boolean): void {
+  const installed = stdin as NodeStdin & {
+    [TTY_STREAMS]?: ReturnType<typeof ttyClasses>;
+    _readableState?: { highWaterMark: number };
+    _writableState?: WritableShape;
+  };
+  // Node: a TTY's handle is read-write, a pipe's read-only. Late bootstrap reshapes an unused side.
+  const side = installed._writableState;
+  if (side && !side.destroyed && !side.finalCalled && side.length === 0) {
+    if ((side.writable === false) === isTTY) {
+      side.writable = isTTY ? undefined : false;
+      side.ending = side.ended = side.finished = !isTTY;
+    }
+  }
+  const classes = installed[TTY_STREAMS];
+  const own = (key: string, value: unknown) =>
+    Object.defineProperty(stdin, key, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  own('isTTY', isTTY);
+  Reflect.deleteProperty(stdin, 'setRawMode');
+  if (!isTTY) {
+    Reflect.deleteProperty(stdin, 'isRaw');
+    const proto = classes?.ReadStream.prototype;
+    if (proto && Object.getPrototypeOf(stdin) === proto) {
+      Object.setPrototypeOf(stdin, Object.getPrototypeOf(proto));
+    }
+    return;
+  }
+  if (!Object.prototype.hasOwnProperty.call(stdin, 'isRaw')) own('isRaw', false);
+  if (!classes) {
+    // The bare emitter before stream installation.
+    Object.defineProperty(stdin, 'setRawMode', { value: setRawMode, configurable: true });
+    return;
+  }
+  Object.setPrototypeOf(stdin, classes.ReadStream.prototype);
+  if (installed._readableState) installed._readableState.highWaterMark = 0;
+}
+
+/** Which of fds 0–2 are the terminal (`tty.isatty`); `post` sends a TTY stdin's mode. */
+export function markTty(
+  proc: { readonly stdin: NodeStdin },
+  terminal: {
+    stdinIsTTY: boolean;
+    stdoutIsTTY: boolean;
+    stderrIsTTY: boolean;
+    stdoutIsFile?: boolean;
+    rawModeRefused?: boolean;
+  },
+  post?: (raw: boolean) => void,
+): void {
+  const fds = [
+    terminal.stdinIsTTY,
+    terminal.stdoutIsTTY && !terminal.stdoutIsFile,
+    terminal.stderrIsTTY,
+  ];
+  Object.defineProperty(proc, TTY_FDS, { value: fds, configurable: true });
+  const mode = terminal.rawModeRefused ? refuseRawMode : post;
+  if (mode) Object.defineProperty(proc.stdin, TTY_MODE, { value: mode, configurable: true });
+}
+
+function refuseRawMode(raw: boolean): void {
+  if (raw) throw new NotImplementedError('process.stdin.setRawMode in a spawnSync child');
 }
 
 // Node checks the handle on the next tick. A queued resume or refill

@@ -436,7 +436,12 @@ export interface RiftyTerminalOptions {
    * REPL-only mode with no child process to kill.
    */
   onSignal?(signal: 'SIGINT'): void;
-  /** Raw stdin bytes received while a foreground command is running. */
+  /**
+   * Raw stdin bytes received while a foreground command is running. For a
+   * typed line's run Ctrl+C is one of them: the host's line discipline owns
+   * echo and signals (ADR-0619). An {@link RiftyTerminal.executeLine} run gets
+   * Ctrl+C as `onSignal`.
+   */
   onRawInput?(data: TerminalRawInput): void;
   /** Called after xterm changes its character-cell grid (fit or explicit resize). */
   onResize?(cols: number, rows: number): void;
@@ -545,6 +550,8 @@ export class RiftyTerminal {
   private resizeObserver: ResizeObserver | null = null;
   private promptActive = false;
   private busy = false;
+  /** The busy run is a typed line's: its host reads this terminal (ADR-0619). */
+  private busyReadsTerminal = false;
   private disposed = false;
   /** Tracks whether the cursor is at column 0 (last output ended in a line
    *  break) so {@link writePrompt} re-draws bash-style — no blank row when the
@@ -1030,10 +1037,11 @@ export class RiftyTerminal {
   async handleInput(data: string): Promise<void> {
     const event = classifyKey(data);
 
-    // Ctrl+C runs even when `busy` — SIGINT must interrupt a running
-    // command. Other keys are dropped while awaiting `onInput`, matching
-    // line-mode TTY behaviour (no overlapping commands).
-    if (event.kind === 'ctrl-c') {
+    // At the prompt, or while a run that does not read this terminal is busy,
+    // Ctrl+C is the terminal's SIGINT. A typed line's run reads the terminal:
+    // there it is a key, which the host's line discipline turns into SIGINT
+    // (cooked) or delivers as `\x03` (raw), ADR-0619.
+    if (event.kind === 'ctrl-c' && !(this.busy && this.busyReadsTerminal && this.opts.onRawInput)) {
       this.handleCtrlC();
       return;
     }
@@ -1446,6 +1454,7 @@ export class RiftyTerminal {
       this.historyIdx = this.history.length;
     }
     this.busy = true;
+    this.busyReadsTerminal = interactive;
     try {
       const exitCode = await execute(line);
       this.finishCommandBlock(block, typeof exitCode === 'number' ? exitCode : undefined);

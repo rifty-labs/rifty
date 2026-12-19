@@ -1,5 +1,7 @@
 /** Registered across the pre-entry and node-entry runtime bundle copies. */
+import { NotImplementedError } from '@riftydev/io';
 import type { NodeStdioWriter } from './process-stdio-writer.ts';
+import { TTY_FDS } from './tty-classes.ts';
 
 export const STDIN_FD = Symbol.for('rifty.runtime-js.stdin-fd.v1');
 export interface StdinFdSource {
@@ -53,4 +55,19 @@ export function captureProcessStdio(process: Stdio, streams = process): () => vo
     if (before) Object.defineProperty(process, PROCESS_FDS, before);
     else Reflect.deleteProperty(process, PROCESS_FDS);
   };
+}
+
+/**
+ * fd 0 written. Node's TTY handle is read-write: the bytes reach the terminal, here
+ * through fd 1 or 2 when one is it. A pipe's fd 0 is read-only: null.
+ */
+export function terminalInputWriter(process: object): OutputFdSource | null {
+  const tty = (process as { [TTY_FDS]?: readonly boolean[] })[TTY_FDS];
+  if (tty?.[0] !== true) return null;
+  const fds = (process as { [PROCESS_FDS]?: ProcessFdSources })[PROCESS_FDS];
+  const open = [tty[1] && fds?.stdout, tty[2] && fds?.stderr].find((fd) => fd && !fd.closed);
+  if (!open) {
+    throw new NotImplementedError('tty.ReadStream.write', 'neither fd 1 nor fd 2 is the terminal');
+  }
+  return open;
 }

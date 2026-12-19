@@ -48,6 +48,9 @@ found the same gap for runtime-js programs waiting on `process.stdin`.
 - Defer `tty.setRawMode`, literal ETX raw mode, and richer terminal process-group
   ownership to future backlog.
 
+  > **Superseded in part (2026-12, ADR-0619):** busy Ctrl+C is a byte to the
+  > owner line discipline (SIGINT cooked, `\x03` raw); `setRawMode` is real.
+
 ## Consequences
 
 - DECSET 1000/1006 click path is browser-e2e-testable.

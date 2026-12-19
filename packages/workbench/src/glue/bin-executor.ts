@@ -20,6 +20,7 @@ export interface BinWorkerHandle {
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
+  onTtyMode?: (listener: (raw: boolean) => void) => unknown;
   send?(message: unknown): unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
@@ -33,6 +34,8 @@ export interface BinSpawnRequest {
   readonly env: Record<string, string>;
   readonly cwd: string;
   readonly isTTY: boolean;
+  /** fd 0 is the run's terminal (ADR-0619). */
+  readonly stdinIsTTY?: boolean;
   readonly stdoutIsFile?: boolean;
   readonly cols?: number;
   readonly rows?: number;

@@ -11,8 +11,8 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
 
 /**
  * Node's readline prompts in the Workbench terminal, typed key by key. Oracle: Node v24.16.0 on a
- * PTY (stdin a TTY there; here stdin is no TTY and stdout is, so readline runs terminal mode over
- * the raw key stream; probes in the PR). Screens are xterm's rendered buffer.
+ * PTY; a typed line's stdin is a TTY here too, so readline takes it raw (ADR-0619). Screens are
+ * xterm's rendered buffer.
  */
 const QUESTION = [
   'const rl = require("readline").createInterface({ input: process.stdin, output: process.stdout });',
@@ -65,10 +65,9 @@ test.describe('readline prompts in the Workbench terminal', () => {
     );
   });
 
-  // Not Node's, declared (compat modules.md, process.md): Workbench turns Ctrl+C into SIGINT before
-  // input, so the process dies as on main (`^C`, no `EXIT=`, the shell is back). Node on a PTY: no
-  // `'SIGINT'` listener → the Interface closes, `EXIT=0`. Closes with the TTY-stdin PR.
-  test('Ctrl+C at the prompt ends the command by SIGINT, as on main', async ({
+  // Node on a PTY: raw mode, no echo of ^C; no `'SIGINT'` listener → the Interface closes,
+  // `Name? aEXIT=0`, status 0 (rifty-npm-pnpm-research/terminal-tty/readline-merge/ctrl-c-node.txt).
+  test('Ctrl+C at the prompt closes the Interface, as Node on a PTY', async ({
     page,
     browserName,
   }) => {
@@ -85,10 +84,9 @@ test.describe('readline prompts in the Workbench terminal', () => {
     await page.keyboard.press('Control+c');
     await expect
       .poll(() => since(page, '> node prompt.cjs'), { timeout: 30_000 })
-      .toMatch(/^> node prompt\.cjs\nName\? a\^C\n> ?$/u);
+      .toMatch(/^> node prompt\.cjs\nName\? aEXIT=0\n> ?$/u);
     await runTerminalLine(page, 'echo after');
     await expectTerminalContains(page, /> echo after\r?\nafter/u, 30_000);
-    expect(await since(page, '> node prompt.cjs')).not.toContain('EXIT=');
   });
 
   test("npm's read prompt: edit, default, Enter", async ({ page, browserName }) => {

@@ -7,6 +7,10 @@ import type { KernelStdioOutputWriter } from '@riftydev/kernel';
 import type { Encoding } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { OUTPUT_FD, type OutputFdSource } from './stdio-fd-source.ts';
+import { ttyClasses } from './tty-classes.ts';
+
+/** Registered: the installing and the shaping runtime copy may differ. */
+const TTY_STREAMS = Symbol.for('rifty.runtime-js.tty-streams.v1');
 
 // --- stdio plumbing (shared by spec + no-spec processes) ---
 
@@ -90,6 +94,13 @@ export function applyTtyShape(
   stream.isTTY = isTTY;
   if (isTTY) attachTtyControls(stream, size);
   else detachTtyControls(stream);
+  // An installed stream is Node's `tty.WriteStream` exactly while its fd is the terminal.
+  const proto = (stream as { [TTY_STREAMS]?: ReturnType<typeof ttyClasses> })[TTY_STREAMS]
+    ?.WriteStream.prototype;
+  if (!proto) return;
+  const current = Object.getPrototypeOf(stream);
+  if (isTTY && current !== proto) Object.setPrototypeOf(stream, proto);
+  if (!isTTY && current === proto) Object.setPrototypeOf(stream, Object.getPrototypeOf(proto));
 }
 
 /** Spec stdout/stderr writer: postMessage bytes to the child's stdio port. */
@@ -229,6 +240,7 @@ export function installOutputStreams(
       destroy: stdioDestroy(process),
     } as unknown as ConstructorParameters<typeof DuplexClass>[0]) as unknown as NodeStdioWriter;
     Object.defineProperty(stream, OUTPUT_FD, { value: descriptor });
+    Object.defineProperty(stream, TTY_STREAMS, { value: ttyClasses(DuplexClass) });
     stream.fd = writer.fd;
     applyTtyShape(stream, writer.isTTY === true, {
       cols: writer.columns ?? 80,
