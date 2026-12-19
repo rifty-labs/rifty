@@ -420,6 +420,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   if (AFTER_INSTALL.has(request.op)) {
     opened();
     early(import('./no-coi-toolchain-install.ts'));
+    if (request.op === 'install') early(import('./no-coi-install-claims.ts'));
     await switched;
   }
   if (request.op === 'project-fs') {
