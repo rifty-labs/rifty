@@ -10,17 +10,12 @@ import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts'
 import { ChildProcess, childStart } from './child_process-child.ts';
 import type { SpawnOptions } from './child_process-exec-file-args.ts';
 import { type ChildTerminal, bindChildTerminal } from './child_process-terminal.ts';
-import { forwardWorkerStdio, type resolveWorkerStdio } from './child_process-worker.ts';
+import {
+  childTerminalOf,
+  forwardWorkerStdio,
+  type resolveWorkerStdio,
+} from './child_process-worker.ts';
 import { getConfiguredNodeEntryWorkerUrl } from './node-entry-runtime-config.ts';
-
-const FILE_STDOUT_TERMINAL = {
-  stdinIsTTY: false,
-  stdoutIsTTY: false,
-  stdoutIsFile: true,
-  stderrIsTTY: false,
-  cols: 80,
-  rows: 24,
-} as const;
 
 export function nodeWorkerRouteAvailable(): boolean {
   return (
@@ -63,12 +58,14 @@ export function spawnShFile(
       `sh ${argv.join(' ')}: a sh file runs in a COI Worker only, without an IPC channel`,
     );
   }
+  // On the terminal as a node child is: its `exec`'d program is this process (ADR-0619).
+  const terminal = childTerminalOf(stdio);
   const handle = kernelWorkers().spawnChild('sh', argv, {
     cwd: opts.cwd,
     env: opts.env,
     ipc: 'none',
     sh: true,
-    ...(stdio.stdout?.isFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
+    ...(terminal ? { terminal: terminal.bootstrap } : {}),
   });
-  return wrapWorkerChild(handle, null, stdio);
+  return wrapWorkerChild(handle, null, stdio, terminal);
 }
