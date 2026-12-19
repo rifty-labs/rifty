@@ -19,6 +19,16 @@ export interface AssetFetchOptions extends ByteStreamBounds {
   readonly fetchImpl?: (input: string | URL, init?: RequestInit) => Promise<Response>;
 }
 
+/**
+ * Cleared by the `clearTimeout` current when it was armed: the no-COI owner installs Node's timers
+ * while a snapshot downloads (ADR-0620), whose `clearTimeout` ignores the host's id.
+ */
+function armTimer(run: () => void, ms: number): () => void {
+  const clear = globalThis.clearTimeout;
+  const id = globalThis.setTimeout(run, ms);
+  return () => clear(id);
+}
+
 function positiveBound(value: number, label: string): number {
   if (!Number.isFinite(value) || value <= 0) throw new Error(`${label} must be positive`);
   return value;
@@ -34,21 +44,21 @@ async function waitForHeaders(
     'asset header timeout',
   );
   const fetchImpl = options.fetchImpl ?? fetchHost;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let clear: (() => void) | undefined;
   const attempt = fetchImpl(url, { signal: controller.signal });
   attempt.catch(() => {});
   try {
     return await Promise.race([
       attempt,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
+        clear = armTimer(() => {
           controller.abort();
           reject(new Error(`${options.label}: no response headers for ${timeoutMs}ms`));
         }, timeoutMs);
       }),
     ]);
   } finally {
-    clearTimeout(timer);
+    clear?.();
   }
 }
 
@@ -68,18 +78,18 @@ export async function drainByteStreamBounded(
   let total = 0;
   try {
     for (;;) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let clear: (() => void) | undefined;
       const read = reader.read();
       read.catch(() => {});
       const next = await Promise.race([
         read,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(
+          clear = armTimer(
             () => reject(new Error(`${bounds.label}: no body progress for ${timeoutMs}ms`)),
             timeoutMs,
           );
         }),
-      ]).finally(() => clearTimeout(timer));
+      ]).finally(() => clear?.());
       if (next.done) break;
       if (!(next.value instanceof Uint8Array)) {
         throw new Error(`${bounds.label}: response body produced a non-byte chunk`);

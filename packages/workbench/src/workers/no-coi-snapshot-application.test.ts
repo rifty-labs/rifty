@@ -116,3 +116,51 @@ it('[fault: poisoned-cache] rejects a corrupt replay cache before any cache or p
   expect(fsSync.readdirSync('/project')).toEqual([]);
   expect(flush).not.toHaveBeenCalled();
 }, 60_000);
+
+// ADR-0620: the no-COI owner downloads beside its program runner; writes wait for the switch.
+it('[fault: ordering] downloads and checks before writes may start, and writes nothing until then', async () => {
+  const baked = bakedVite();
+  const bytes = new TextEncoder().encode(serializeDepSnapshot(baked));
+  const snapshotId = serveSnapshot(bytes);
+  const { fsSync } = createMemoryFs();
+  fsSync.mkdirSync('/project', { recursive: true });
+  let release!: () => void;
+  const beforeWrites = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  const digest = vi.spyOn(globalThis.crypto.subtle, 'digest');
+  const input = {
+    cwd: '/project',
+    snapshot: {
+      snapshotId,
+      assetUrl: 'https://sdk.test/snapshots/vite.json',
+      templateId: baked.templateId,
+    },
+  };
+  let settled = false;
+  const applied = applyNoCoiSnapshot(input, {
+    fs: fsSync,
+    flush: async () => undefined,
+    beforeWrites,
+  });
+  void applied.finally(() => {
+    settled = true;
+  });
+
+  await vi.waitFor(() => expect(digest).toHaveBeenCalledWith('SHA-256', expect.anything()));
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(settled).toBe(false);
+  expect(fsSync.readdirSync('/project')).toEqual([]);
+  expect(fsSync.existsSync(TARBALL_CACHE_ROOT)).toBe(false);
+  release();
+  await applied;
+  expect(fsSync.existsSync('/project/node_modules/vite/package.json')).toBe(true);
+
+  // A failed check is the apply's error at once: it does not wait for the writes it never makes.
+  await expect(
+    applyNoCoiSnapshot(
+      { ...input, snapshot: { ...input.snapshot, snapshotId: `sha256:${'0'.repeat(64)}` } },
+      { fs: fsSync, flush: async () => undefined, beforeWrites: new Promise<void>(() => {}) },
+    ),
+  ).rejects.toMatchObject({ name: 'SandboxSnapshotMismatchError' });
+}, 60_000);

@@ -53,8 +53,10 @@ Hazards found on the way:
 - A program op claims the realm (resident transition) once it has the runner, not while it waits:
   an eval or fs is refused as busy if the realm was owned when it arrived.
 - Install, open, apply snapshot and restore wait for the install or its failure before they
-  start, so none runs across the switch. On failure they run without it. Fs (root and project)
-  does not wait: it crosses the switch, as the drain watchdog below.
+  write, so none runs across the switch. On failure they run without it. Their chunk is asked for
+  as they arrive, beside the runner; apply also downloads and checks its snapshot meanwhile
+  (§Across the switch). Fs (root and project) does not wait: it crosses the switch, as the drain
+  watchdog below.
 - `@riftydev/runtime-js` splits its worker boot (`internal/runtime-worker-boot`, program source
   injected) from the program (`runtime-program.ts`). The generic worker installs both at start, as
   before. The owner imports its pre-ready needs from that subpath: the `./internal` barrel's
@@ -63,10 +65,35 @@ Hazards found on the way:
   User-visible: ready no longer waits for it; the first program does. A failed load stays the
   `vm` call's error (ADR-0142); fs works; `sandbox.restart()` loads it again. Loading it before
   ready would split the child's graph one file more.
-- A drain watchdog timer is cleared by the `clearTimeout` current when it was armed.
+- A drain watchdog timer is cleared by the `clearTimeout` current when it was armed; a snapshot
+  download's header and body timers too.
 - Load failure: `SandboxProgramLoadError` per program (`sandboxErrorKind`: `program-load`), naming
   the reason and `sandbox.restart()`.
   Chromium keeps a failed `import()` for the Worker's life; no retry in place.
+
+## Across the switch
+
+What runs while Node's globals install, and why it is safe:
+
+- Apply's download (`fetchVerifiedDepSnapshot`: fetch, Brotli/gzip decode, SHA-256, parse). Fetch
+  is the host's (`fetchHost`: `HOST_FETCH`, or the native one before it exists); body read with
+  the native reader; gzip through the captured host codec. `AbortController` is never replaced
+  (the abort patch wraps only symbol-carrying listeners). Each header/body timer keeps the `clearTimeout` of its own arming
+  (unit fault test). `crypto.subtle` after the switch is the same native digest, wrapped to hold
+  the guest loop while pending. Progress `postMessage` carries plain data. Its promise is always
+  handled: no unhandled-rejection trap. Writes, flush and the result start after the switch.
+- Chunks fetched before it: apply's and the installer's. Their modules outside the start set and
+  the runner have no load-time read of anything the install replaces (timers, fetch classes, web
+  streams, `process`, `Buffer`, `performance`, keepalive-wrapped host APIs, `MessageEvent.data`,
+  `postMessage`): checked on the bundle's chunks, their load-time code only. The installer chunk
+  already evaluated before it when `runBin` asked for it first.
+- Not overlapped: the installer's own network (npm-client fetches, unpacks and writes in one
+  pass, with its own timers and streams), open's and restore's work. They start after it.
+
+Measured (bench consumer, snapshot route, apply called at ready, fast-4g, before → after): the
+snapshot was requested 1.37 s after the call (runner 0.75 s, then the apply chunk 0.58 s), now
+0.74 s (the chunk beside the runner). On localhost the runner has landed by then: nothing to
+overlap.
 
 ## Consequences
 
@@ -74,8 +101,9 @@ Hazards found on the way:
   1219763 → 478504 B. On a slow link the runner shares the wire with opening: `sent by ready`
   is larger than the start set there.
 - Offline or a 503: every program rejects until `sandbox.restart()`; fs, install, snapshot work.
-- An install, open or snapshot asked for right after ready starts once the runner is installed;
-  a stalled fetch holds them until the deadline, as it held opening on main.
+- An install, open or restore asked for right after ready starts once the runner is installed; a
+  snapshot apply downloads meanwhile and writes after it. A stalled fetch holds their writes until
+  the deadline, as it held opening on main.
 - `vmEngine: 'quickjs'`: ready no longer waits for the WASM; the first program does.
 - Child graph 12 → 13 files: the owner needs a 54 KB slice (kernel codecs, fs handlers, console)
   of the child's former shared chunk. Any cut that takes the loader out of the start graph does.

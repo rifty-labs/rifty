@@ -108,6 +108,14 @@ const program = installed.then(async (ready) => {
   await Promise.race([engine, deadline]);
   return ready;
 });
+/**
+ * Settles once Node's globals are installed or failed to. A long op starts after it; only what it
+ * does first (its chunk's fetch, a snapshot's download) runs across it (ADR-0620 §Across the switch).
+ */
+const switched = installed.then(
+  () => {},
+  () => {},
+);
 // Its failure is each program's to report; nothing ran, so it never closes the Worker.
 let programFailure: unknown;
 program.catch((error: unknown) => {
@@ -278,6 +286,7 @@ async function applySnapshot(
   projectContext.assertWritable(input.cwd);
   const { applyNoCoiSnapshot } = await import('./no-coi-snapshot-application.ts');
   const bindings = await applyNoCoiSnapshot(input, {
+    beforeWrites: switched,
     fs: installContext.applicationFs,
     flush: (onProgress) => flushProject({ onProgress }),
     onProgress: (progress) =>
@@ -388,14 +397,10 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
 
 /**
  * Long ops that need no program: they start once it is installed (or failed), never across the
- * switch. Project fs does not wait, as root fs does not.
+ * switch; their chunk is fetched beside the runner. Apply waits inside, after its download. Project
+ * fs does not wait, as root fs does not.
  */
-const AFTER_INSTALL: ReadonlySet<ToolchainRequest['op']> = new Set([
-  'install',
-  'open',
-  'apply-snapshot',
-  'restore',
-]);
+const AFTER_INSTALL: ReadonlySet<ToolchainRequest['op']> = new Set(['install', 'open', 'restore']);
 async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue | undefined> {
   if (
     residentPort !== null &&
@@ -411,12 +416,11 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       'install/open/runBin while a resident bin is active is not supported',
     );
   }
+  if (request.op === 'apply-snapshot') opened();
   if (AFTER_INSTALL.has(request.op)) {
     opened();
-    await installed.then(
-      () => {},
-      () => {},
-    );
+    early(import('./no-coi-toolchain-install.ts'));
+    await switched;
   }
   if (request.op === 'project-fs') {
     const project = validateProjectOptions(request.input.project);
