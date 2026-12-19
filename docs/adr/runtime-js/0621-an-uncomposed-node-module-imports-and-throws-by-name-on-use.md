@@ -23,7 +23,7 @@ speculative export table, names from the runtime object).
 
 1. Each optional group has an absence group in `@riftydev/io` (`absent-builtins.ts`):
    `childProcessAbsent`, `workerThreadsAbsent`, `vmAbsent`, `wasiAbsent`, `netAbsent`,
-   `sqliteAbsent`, each with its group's modules (unit: same keys, same order). An entry lists it in
+   `sqliteAbsent`, `zlibAbsent`, each with its group's modules (unit: same keys, same order). An entry lists it in
    the group's place. It imports none of the group's code.
 2. An absent module is a plain object; each Node export name an enumerable accessor whose get and set
    throw. So `require`/`import`/`import()`/named/namespace/re-export/`export *` succeed;
@@ -48,7 +48,10 @@ speculative export table, names from the runtime object).
    exports beside `default` — written by `tools/publishing/generate-node-builtin-exports.mjs`
    (`pnpm node-builtin-exports:generate`) to `packages/io/src/generated/node-builtin-exports.ts`, one
    export per module; `check:node-builtin-exports-drift` (static stage, Node 24.16.0) fails on drift.
-   Modules: those of the optional groups; a module joins with its group (`zlib`: the next PR).
+   Modules: those of the optional groups; a module joins with its group (`zlib`: 2026-12-19, with
+   `zlibAbsent`, capability `zlib`). An own name Node does not enumerate (zlib's 107 deprecated
+   constants, `zlibHidden`) is generated too and stays a non-enumerable accessor: its read throws,
+   where an unlisted name would read `undefined` against Node's value.
 7. A composed module behaves as before: its names stay its runtime object's keys, a missing member
    stays a link-time `SyntaxError` (ADR-0348 §2, ADR-0443 as written).
 

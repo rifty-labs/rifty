@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import type { createChildProcessBuiltin } from '../builtins/child_process.ts';
 import type { KernelWorkers } from '../builtins/kernel-workers.ts';
 import type { Worker, createWorkerThreadsModule } from '../builtins/worker_threads.ts';
+import type zlibModule from '../builtins/zlib.ts';
 
 /**
  * What a builtin group hands to code that runs in realms without it (`builtins/groups`).
@@ -23,6 +24,8 @@ interface GroupHooks {
   kernelWorkers?: KernelWorkers;
   /** The QuickJS engine, loaded before a program that selected it runs. */
   loadQuickjs?: () => Promise<unknown>;
+  /** Each process's own `node:zlib`: the root one per rebind, a same-realm child's. */
+  zlib?: typeof zlibModule;
 }
 
 export const groupHooks: GroupHooks = {};
