@@ -13,25 +13,30 @@ import { expect, test } from './fixtures/test.ts';
  * byte-equal to real Node's. Then, per capability the set leaves out, which source files of it the
  * owner realm requested from its first module until built.
  *
- * Owner realm's own requests: each realm has its own Resource Timing buffer; the owner Worker's is
+ * Owner realm's requests: each realm has its own Resource Timing buffer; the owner Worker's is
  * read through the native `WorkerGlobalScope` getter (its `globalThis.performance` is Node's). The
- * page's are in the page's buffer, a child's in the child's; the only child request the owner's
- * buffer holds is the child Worker's script, which the owner fetches to spawn it.
+ * page's are in the page's buffer, a child's in the child's. The owner's also holds the child
+ * Worker's script and the child module the owner caches for its children (`fetched` in
+ * `no-coi-toolchain-owner.ts`; today the stock `no-coi-child-entry.ts`) with all it imports: a
+ * capability that module imports stays in its owner row.
  *
  * Rows: a pinned list (`STILL_FETCHED`), not `test.fail`: each row is a plain assertion over one
- * run whose build, `dist` and buffer were asserted first, so it cannot pass or fail for a foreign
- * reason; `test.fail` would count a broken build as the expected failure.
- * Node ran the lock's native esbuild 0.28.2, rifty its no-COI substitute esbuild-wasm 0.28.0.
+ * run whose build, `dist` and buffer were asserted first; `test.fail` would count a broken build as
+ * the expected failure.
+ * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its no-COI substitutes,
+ * esbuild-wasm 0.28.0 and `@rollup/wasm-node` 4.70.1.
  */
 const root = process.cwd().replaceAll('\\', '/');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 
 /**
- * Source files that make each capability, as repo paths (`apps/playground/…` for Vite's
- * prebundled deps). Start: the cut plan's attribution (`caps.mjs`), owner realm only (no SW
- * files); npm installer as #934's packed guard draws it (what snapshot apply reads stays out);
- * QuickJS by its prebundle name. Not net: `io/src/preview-protocol.ts`, re-exported by io's index.
+ * Source files that make each capability, as repo paths. Start: the cut plan's attribution
+ * (`caps.mjs`), owner realm only (no SW files). Not net: `io/src/preview-protocol.ts`, re-exported
+ * by io's index. Not shell: `#!`/PATH lookup (`executable-file.ts`, `program-dirs.ts`), which stays
+ * with child processes (cut plan §3 PR 5). npm installer as #934's packed guard draws it: every
+ * npm-client source but what reads an installed tree, a new file the installer's until listed.
+ * QuickJS's prebundled deps need no pattern: only `builtins/vm/` imports them.
  */
 const CAPABILITIES = {
   net: [
@@ -39,7 +44,7 @@ const CAPABILITIES = {
     /^packages\/workbench\/src\/workers\/resident-node-entry\.ts$/,
   ],
   shell: [
-    /^packages\/shell\/src\/(?!commands\/_?git)/,
+    /^packages\/shell\/src\/(?!commands\/_?git|executable-file\.ts$|program-dirs\.ts$)/,
     /^packages\/workbench\/src\/workers\/no-coi-project-(?:command|shell)\.ts$/,
     /^packages\/workbench\/src\/glue\/run-nested-shell-command\.ts$/,
   ],
@@ -47,17 +52,16 @@ const CAPABILITIES = {
   vm: [
     /^packages\/runtime-js\/src\/builtins\/vm\/(?!callsite-projection\.ts$|engine-name\.ts$)/,
     /^packages\/runtime-js\/src\/builtins\/groups\/vm\.ts$/,
-    /^apps\/playground\/node_modules\/\.vite-no-coi-\d+\/deps\/[^/]*(?:quickjs-emscripten-core|@jitl_)/,
   ],
   WASI: [
     /^packages\/runtime-wasi\/src\//,
     /^packages\/runtime-js\/src\/builtins\/(?:wasi|groups\/wasi)\.ts$/,
   ],
   'npm installer': [
-    /^packages\/npm-client\/src\/(?:installer[^/]*|linker|registry|unpacker|fetch-and-unpack|bounded-fetch|eddy-[^/]*|tarball-cache)\.ts$/,
+    /^packages\/npm-client\/src\/(?!(?:installed|dep-snapshot-envelope|tarball-integrity|semver|semver-loose-range|npm-alias|overrides|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$)/,
     /^packages\/workbench\/src\/(?:glue\/(?:registry-fetch|npm-shell-command)|workers\/no-coi-(?:toolchain-install|install-claims))\.ts$/,
   ],
-} satisfies Record<string, readonly RegExp[]>;
+} satisfies Record<string, readonly [RegExp, ...RegExp[]]>;
 type Capability = keyof typeof CAPABILITIES;
 
 /**
@@ -115,6 +119,13 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   test.setTimeout(180_000);
   // Node's dist is a recorded step (`frontend-build-node-dist.mts`); its inputs are these.
   expect(node.inputs, 'inputs changed: re-run frontend-build-node-dist.mts').toEqual(inputs());
+  // A pattern that names no source file cannot red its row: a move would hide its capability.
+  const tracked = execFileSync('git', ['ls-files', 'packages'], { encoding: 'utf8' }).split('\n');
+  for (const [capability, patterns] of Object.entries(CAPABILITIES))
+    expect(
+      patterns.filter((pattern) => !tracked.some((path) => pattern.test(path))),
+      `${capability}: patterns naming no source file`,
+    ).toEqual([]);
   const wire: string[] = [];
   context.on('request', (request) => wire.push(request.url()));
   // In creation order: the page spawns the owner, the owner each child, all from WORKER.
@@ -201,10 +212,12 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   const owner = (ownerRealm?.requested ?? []).map(repoPath);
   const pagePaths = result.page.map(repoPath);
   const wirePaths = wire.map(repoPath);
-  // Not empty, and recorded until built: its own op modules, the snapshot, the child it spawned.
+  // Not empty, and recorded until built: its own op modules, the snapshot, the child module it
+  // caches, the child it spawned.
   expect(owner).toEqual(
     expect.arrayContaining([
       'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+      'packages/workbench/src/workers/no-coi-child-entry.ts',
       'packages/workbench/src/workers/no-coi-snapshot-application.ts',
       'packages/workbench/src/workers/no-coi-owner-program.ts',
       'apps/playground/frontend-build-snapshot.tar.gz',

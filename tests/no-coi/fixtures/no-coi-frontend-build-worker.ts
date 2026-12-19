@@ -4,9 +4,12 @@
  * child processes + zlib + threads. Today its owner is the stock one; its child module
  * (`no-coi-frontend-build-child.ts`) lists every group. Later PRs of the item 5 cut change here:
  * - owner core takes a composition: the owner branch imports the set's own owner entry, listing
- *   base, child processes, zlib and threads, in place of the stock worker;
- * - vm and WASI, net, shell, OPFS storage, npm installer leave that composition one PR each; each
- *   deletes its row from the spec's `STILL_FETCHED`;
+ *   base, child processes, zlib and threads, in place of the stock worker. The owner caches the
+ *   child module it composes, so from then on this child module's imports count in the owner's
+ *   rows, and the spec's control that the owner never requested it changes with it;
+ * - vm and WASI, net, shell, OPFS storage, npm installer leave that composition one PR each, and
+ *   the child module it caches (a cut in the owner program alone keeps the row red: measured with
+ *   vm and WASI); each deletes its row from the spec's `STILL_FETCHED`;
  * - item 6: the child module becomes the shipped child entry composed with the same set.
  */
 export {};

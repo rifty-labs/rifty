@@ -9,10 +9,12 @@ const REGISTRY = 'https://registry.test';
 type Manifest = { name: string; version: string; dist?: Record<string, unknown> };
 
 /**
- * The scenario's dependency snapshot, as an embedder's CI makes it: rifty's producer, profile
- * frozen, over the vendored lock. The registry is the vendored archives, SRI-checked: packuments
- * from each archive's own manifest; esbuild-wasm 0.28.0 (the no-COI recipe's) with its original
- * registry answer. Anything else answers 404, as an absent package.
+ * The scenario's dependency snapshot: rifty's producer, profile frozen, over the vendored lock. The
+ * registry is the vendored archives, SRI-checked: packuments from each archive's own manifest;
+ * esbuild-wasm 0.28.0 (the no-COI recipe's) with its original registry answer. Anything else
+ * answers 404, as an absent package: the `@napi-rs/lzma-linux-x64-gnu` packument (skipped by its
+ * `cpu` either way) and darwin-only `fsevents`, which a real registry adds to the payload
+ * (+23.5 KB gzip; `dist` unchanged; backlog `npm-client/lockfile-replay-skips-lifecycle-gate`).
  */
 export async function bake(out: string) {
   const tarballs = new Map<string, Buffer>();
