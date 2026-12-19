@@ -215,6 +215,7 @@
     "packages/io/src/events/generated/node-events.d.ts",
     "packages/io/src/events/generated/sources.json",
     "packages/io/src/primordials/generated/primordials.d.ts",
+    "packages/io/src/generated/node-builtin-exports.ts",
     "packages/runtime-js/src/builtins/deep-equal/generated/node-comparisons.d.ts",
     "packages/runtime-js/src/builtins/deep-equal/generated/sources.json",
     "packages/runtime-js/src/builtins/fetch/generated/classes.d.ts",

@@ -1,12 +1,44 @@
+import { NotImplementedError } from '@riftydev/io';
 import type { ModuleRecord } from './registry.ts';
 
 interface PrimedCjsNamespaceState {
   outer: unknown;
   hydrated: boolean;
-  readonly namedValues: Map<string, unknown>;
+  namedValues: Map<string, unknown>;
 }
 
 const primedCjsNamespaces = new WeakMap<Record<string, unknown>, PrimedCjsNamespaceState>();
+
+/**
+ * `namedValues` of a namespace one of whose reads threw a rifty gap (ADR-0621): that name never
+ * yields a value. Only such a namespace has one: every other name's read costs what it did.
+ */
+class ThrewValues extends Map<string, unknown> {
+  constructor(
+    values: Map<string, unknown>,
+    private readonly threw: Map<string, unknown>,
+    private readonly outer: unknown,
+  ) {
+    super(values);
+  }
+
+  override get(name: string): unknown {
+    // Keyed by name: the guest's value is never inspected.
+    if (!this.threw.has(name)) return super.get(name);
+    // Read again so the error names this use site; a read that no longer throws yields no value.
+    void (this.outer as Record<string, unknown>)[name];
+    throw this.threw.get(name);
+  }
+}
+
+/** io's `NotImplementedError`: Node would have given a value. A throwing class check is not one. */
+function isGap(error: unknown): boolean {
+  try {
+    return error instanceof NotImplementedError;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Allocate the namespace identity needed during ESM instantiation without
@@ -53,12 +85,22 @@ export function cjsNamespaceFor(
   addStaticNames(namespace, state, record.kind, staticNames);
   state.outer = outer;
 
+  let threw: Map<string, unknown> | undefined;
   for (const name of state.namedValues.keys()) {
     let value: unknown;
     try {
       value = (outer as Record<string, unknown> | null | undefined)?.[name];
-    } catch {
-      value = undefined;
+    } catch (error) {
+      // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
+      // rifty's (Node would give a value), never yields one.
+      if (record.kind === 'builtin' || isGap(error)) {
+        // Swapped at the first throw: a read later in this loop (a cycle) throws too.
+        if (threw === undefined) {
+          threw = new Map();
+          state.namedValues = new ThrewValues(state.namedValues, threw, outer);
+        }
+        threw.set(name, error);
+      }
     }
     state.namedValues.set(name, value);
   }

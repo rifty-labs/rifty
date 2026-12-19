@@ -64,6 +64,9 @@ console.log(await runCase('sqlite-bare',{kind:'sqlite',setup:{files:{'node_modul
 process.exit(0);
 JS
 ```
+2026-12-19 (PR #936 review, Node v24.16.0: `isBuiltin('sqlite')` false, `builtinModules` has only
+`node:sqlite`): `sqliteAbsent` (ADR-0621, `packages/io/src/absent-builtins.ts`) mirrors the composed
+group's keys, so an entry listing it claims bare `sqlite` too; one fix covers both.
 
 2026-11-17 — consumer evidence for `getBuiltinModule`: pdfjs-dist@6.5.438
 legacy and pdf-parse@2.4.5 (depends on `pdfjs-dist: 5.4.296`, `npm view
