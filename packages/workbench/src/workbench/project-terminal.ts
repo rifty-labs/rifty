@@ -140,6 +140,8 @@ export function createProjectTerminal(_options: {
   let idleResizeTail: Promise<void> = Promise.resolve();
   const idleResizeWaiters = new Set<Deferred<void>>();
   let active: RunState | null = null;
+  // Any run failure while a Stop is still pending is that Stop's result (`stop()`/`exited`), not a close's.
+  const stopFailures = new WeakSet<Error>();
   let terminalClosed = false;
   let terminalClosing = false;
   let terminalCloseCancellation: ClosedHandleError | null = null;
@@ -560,7 +562,11 @@ export function createProjectTerminal(_options: {
             state.exitCode.resolve(terminal.exitCode);
             state.exited.resolve(terminal.exit);
           },
-          (error: unknown) => failRun(state, errorFrom(error)),
+          (error: unknown) => {
+            const failure = errorFrom(error);
+            if (state.stopOutcome?.settled() === false) stopFailures.add(failure);
+            failRun(state, failure);
+          },
         );
       },
       (error: unknown) => {
@@ -725,7 +731,9 @@ export function createProjectTerminal(_options: {
             await runClose;
           } catch (error) {
             const cause = errorFrom(error);
-            if (cause !== closingError && !errors.includes(cause)) errors.push(cause);
+            if (cause !== closingError && !errors.includes(cause) && !stopFailures.has(cause)) {
+              errors.push(cause);
+            }
           }
         }
         terminalClosed = true;

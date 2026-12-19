@@ -415,6 +415,41 @@ describe('Playground semantic terminal UI adapter', () => {
     await ui.dispose();
   });
 
+  it('closing a busy tab hangs its run up through ProjectTerminal.close, as a terminal window', async () => {
+    const primary = terminalHarness();
+    const busy = terminalHarness();
+    const session = {
+      files: {},
+      documents: {},
+      run: vi.fn(() => ({
+        terminal: primary.terminal,
+        ready: new Promise<void>(() => {}),
+        exited: new Promise<ProcessExit>(() => {}),
+        stop: primary.run.stop,
+        close: primary.run.close,
+      })),
+      terminals: { open: vi.fn(() => busy.terminal) },
+      close: vi.fn(),
+    } as unknown as ProjectSession<unknown>;
+    const ui = createPlaygroundTerminalUi(session);
+    const project = ui.startProject('Project');
+    const shell = ui.createSession('Shell');
+    void ui.runLine(shell.id, 'cat').catch(() => {});
+    await vi.waitFor(() => expect(busy.terminal.run).toHaveBeenCalled());
+
+    await ui.closeSession(shell.id);
+    expect(ui.projectTabId()).toBe(project.id);
+    await ui.closeSession(project.id);
+    expect(ui.isOpen(project.id)).toBe(false);
+    expect(busy.terminal.close).toHaveBeenCalledOnce();
+    expect(primary.terminal.close).toHaveBeenCalledOnce();
+    expect(ui.sessions()).toEqual([]);
+    // The project tab's close already stopped it: no second stop of a hung-up run.
+    await expect(ui.stopProject()).resolves.toBeUndefined();
+    expect(primary.run.stop).not.toHaveBeenCalled();
+    await ui.dispose();
+  });
+
   it('disposes only page bindings while ProjectSession retains remote teardown authority', async () => {
     const primary = terminalHarness();
     const sibling = terminalHarness();
