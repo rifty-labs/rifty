@@ -76,19 +76,26 @@ Hazards found on the way:
 
 What runs while Node's globals install, and why it is safe:
 
-- Apply's download (`fetchVerifiedDepSnapshot`: fetch, Brotli/gzip decode, SHA-256, parse). Fetch
-  is the host's (`fetchHost`: `HOST_FETCH`, or the native one before it exists); body read with
-  the native reader; gzip through the native `DecompressionStream` (the host's, captured or not
-  yet). `AbortController` is never replaced (the abort patch wraps only symbol-carrying
-  listeners). Each header/body timer keeps the `clearTimeout` of its own arming (unit fault test). `crypto.subtle` after the switch is the same native digest, wrapped to hold
-  the guest loop while pending. Progress `postMessage` carries plain data. Its promise is always
-  handled: no unhandled-rejection trap. Writes, flush and the result start after the switch.
-- Chunks asked for before it (apply's, the installer's, install's claims, a project command's)
-  evaluate before or after it, by timing. Outside the start set and the runner, their load-time
-  code reads no host global but `TextEncoder`/`TextDecoder`, which the install leaves. The packed
-  consumer checks every chunk the start set imports on demand, the runner's aside
-  (`tools/checks/load-time-reads.mjs`). Each op asks for its own chunks in its handler, the one
-  place that also imports them.
+- Apply's download (`fetchVerifiedDepSnapshot`: fetch, gzip decode, SHA-256, parse; Brotli is the
+  HTTP stack's `Content-Encoding`). Fetch is the host's (`fetchHost`: `HOST_FETCH`, or the native
+  one before it exists); body read with the native reader; gzip through the native
+  `DecompressionStream` (the host's, captured or not yet). `AbortController` is never replaced
+  (the abort patch wraps only symbol-carrying listeners). Each header/body timer keeps the
+  `clearTimeout` of its own arming (unit fault test). `crypto.subtle` after the switch is the same
+  native digest, wrapped to hold the guest loop while pending. Progress `postMessage` carries plain
+  data. Its promise is always handled: no unhandled-rejection trap. Writes, flush and the result
+  start after the switch.
+- Chunks asked for before it (apply's, the installer's, install's claims) evaluate before or after
+  it, by timing. Their load-time code, the start set's and the runner's aside, reads no host global
+  but `TextEncoder`/`TextDecoder`, which the install leaves. The packed consumer checks every chunk
+  the start set imports on demand, scope-resolved, entering functions a load-time call runs or is
+  handed (CommonJS wrappers, IIFEs, local helpers) (`tools/checks/load-time-reads.mjs`; limits in
+  its header). Each op asks for its own chunks in its handler.
+- Limit, older than this ADR: a project command's chunk, asked for before the runner too, carries
+  third-party load-time probes (semver's and `ignore`'s `typeof process`, is-callable's
+  `document`, get-intrinsic's `Proxy`, typed-array helpers' `globalThis`): what they capture
+  depends on timing. The check leaves it out by name, with npm's chunk (asked only by a running
+  command).
 - Not overlapped: the installer's own network (npm-client fetches, unpacks and writes in one
   pass, with its own timers and streams), open's and restore's work. They start after it.
 

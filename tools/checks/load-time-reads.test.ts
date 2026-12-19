@@ -15,18 +15,48 @@ describe('load-time host reads of a chunk evaluated on either side of the switch
     ['a typeof probe', 'var d=typeof process<"u";export{d}', ['process']],
     ['a shorthand key', 'var e={fetch};export{e}', ['fetch']],
     ['a computed member name', 'var f={[Buffer.name]:1};export{f}', ['Buffer']],
+    ['a computed method name', 'var f={[fetch.name](){}};export{f}', ['fetch']],
+    ['the replaced Proxy', 'var P=Proxy;export{P}', ['Proxy']],
+    ['an IIFE', 'var t=(()=>setTimeout)();export{t}', ['setTimeout']],
+    [
+      'a local function called',
+      'function c(){return setTimeout}var t=c();export{t}',
+      ['setTimeout'],
+    ],
+    ['a .call', 'var t=function(){return setInterval}.call(null);export{t}', ['setInterval']],
+    [
+      'a CommonJS module required at load',
+      'var r=(f,m)=>()=>(m||f((m={exports:{}}).exports,m),m.exports);var q=r((e,m)=>{m.exports=typeof process});var t=q();export{t}',
+      ['process'],
+    ],
+    [
+      'an ES module wrapper',
+      'var w=(o,r)=>()=>(o&&(r=(0,o[Object.keys(o)[0]])(o=0)),r);var i=w({"x.js"(){y=performance}});var y;export{i}',
+      ['performance'],
+    ],
+    [
+      'a function handed to a load-time call in an object',
+      'var o={};Object.defineProperty(o,"t",{get:function(){return fetch}});export{o}',
+      ['fetch'],
+    ],
+    [
+      'a global read where a local elsewhere has its name',
+      'var t=fetch;function g(fetch){return fetch}export{t,g}',
+      ['fetch'],
+    ],
   ])('refuses %s', (_, code, reads) => {
     expect(loadTimeHostReads(code)).toEqual(reads);
   });
 
-  it('admits what runs when called, keys, ECMAScript globals and what the install leaves', () => {
+  it('admits what runs when called, keys, locals, ECMAScript globals and what the install leaves', () => {
     const code = [
       'import{x as setTimeout2}from"./chunk.js";var a={};',
       'function f(){return setTimeout(fetch,0)}',
       'var g=()=>new ReadableStream,h={setTimeout:1,get fetch(){return fetch}};',
       'class D extends Error{t=performance.now();m(){return process}}',
       'var i=new TextDecoder("utf-8",{fatal:!0}),j=new TextEncoder,k=Object.freeze(new Map),l=a.Buffer;',
-      'export{f,g,h,D,i,j,k,l,setTimeout2}',
+      'function s(fetch){return fetch}var m=s(1),n=import.meta.url,o=function(){return arguments}();',
+      'export{f,g,h,D,i,j,k,l,m,n,o,setTimeout2}',
     ].join('');
     expect(loadTimeHostReads(code)).toEqual([]);
   });

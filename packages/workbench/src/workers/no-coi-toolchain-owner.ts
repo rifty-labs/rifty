@@ -110,8 +110,8 @@ const program = installed.then(async (ready) => {
 });
 /**
  * Settles once Node's globals are installed or failed to. Install, open, apply and restore start
- * their work after it; only their chunk's fetch and apply's download run across it (ADR-0620
- * §Across the switch).
+ * their work after it; only their chunks' fetch and evaluation and apply's download run across it
+ * (ADR-0620 §Across the switch).
  */
 const switched = installed.then(
   () => {},

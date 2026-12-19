@@ -153,7 +153,8 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     }
     // What the start set imports on demand, but the runner: an op may ask for it before the runner
     // lands, so it evaluates before or after Node's globals install (ADR-0620 §Across the switch).
-    // Start set and runner always evaluate before it.
+    // Start set and runner always evaluate before it. Out: a project command's chunk (third-party
+    // load-time probes, ADR-0620's declared limit) and npm's, asked only by a running command.
     let eitherSide;
     if (name === 'toolchain') {
       const runnerEntries = new Set(
@@ -168,6 +169,10 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       );
       const [apply] = outputsOf(/\/@riftydev\/workbench\/dist\/no-coi-snapshot-application-/u);
       if (!asked.has(apply)) throw new Error('Missing the snapshot apply chunk the owner imports');
+      for (const path of outputsOf(
+        /\/@riftydev\/workbench\/dist\/(?:no-coi-project-command|npm-shell-command)-/u,
+      ))
+        if (!asked.delete(path)) throw new Error(`The owner no longer imports ${path}`);
       const before = new Set([...eager, ...closure(runnerEntries)]);
       eitherSide = [...closure(asked)].filter((path) => !before.has(path)).map(servedPath);
     }

@@ -1,13 +1,16 @@
 /**
- * Load-time host reads (ADR-0620 §Across the switch). A chunk the no-COI owner's start set imports
- * on demand (apply, installer, claims, project command, …), but the runner, can be asked for
- * before the runner lands: it evaluates before or after Node's globals install, by timing, and
- * what its load-time code captures would differ. So that code reads no host global. Allowed:
- * ECMAScript's own globals (a fresh `vm` context's) and the host names the install leaves
- * (`LEFT_BY_INSTALL`); `globalThis` counts as a host read.
- * Load-time = top level, class heritage, computed member names, static fields and blocks; function
- * bodies run when called. Limits: names only — a load-time read of a member the install patches on
- * an intrinsic (`Promise.prototype.then`, `Error.prepareStackTrace`) passes.
+ * Load-time host reads (ADR-0620 §Across the switch). A chunk an op asks for before the no-COI
+ * runner lands evaluates before or after Node's globals install, by timing: what its load-time
+ * code captures would differ. So that code reads no host global. Allowed: ECMAScript's own globals
+ * (a fresh `vm` context's) but `Proxy`, which the install replaces, and the host names the install
+ * leaves (`LEFT_BY_INSTALL`); `globalThis` counts as a host read. Names resolve by scope (the
+ * TypeScript binder).
+ * Load-time = top level, class heritage, computed names, static fields and blocks, and every
+ * function a load-time call runs or is handed: an IIFE, a local function called by name, a
+ * bundler's module wrapper (`__commonJS(fn)`, `__esm({ m() {} })`), `.call`/`.apply`. Other bodies
+ * run when called. Limits: a function reached through a member or a reassigned variable (`o.f()`)
+ * is not entered; names only — a load-time read of a member the install patches on an intrinsic
+ * (`Promise.prototype.then`) passes.
  */
 import vm from 'node:vm';
 import ts from 'typescript';
@@ -17,31 +20,15 @@ export const LEFT_BY_INSTALL = ['TextDecoder', 'TextEncoder'];
 const ALLOWED = new Set([
   ...vm.runInNewContext('Object.getOwnPropertyNames(globalThis)'),
   ...LEFT_BY_INSTALL,
+  'arguments',
 ]);
 ALLOWED.delete('globalThis');
+ALLOWED.delete('Proxy'); // `proxyIdentity` replaces it.
 
-/** A name that binds (a variable, parameter, function, class, import), not one that reads. */
-function isBinding(id) {
-  const parent = id.parent;
-  if (ts.isBindingElement(parent)) return parent.name === id;
-  return (
-    (ts.isVariableDeclaration(parent) ||
-      ts.isParameter(parent) ||
-      ts.isFunctionDeclaration(parent) ||
-      ts.isFunctionExpression(parent) ||
-      ts.isClassDeclaration(parent) ||
-      ts.isClassExpression(parent) ||
-      ts.isImportClause(parent) ||
-      ts.isNamespaceImport(parent) ||
-      ts.isImportSpecifier(parent)) &&
-    parent.name === id
-  );
-}
-
-/** A name that neither binds nor reads: a member, key, label, or the other side of an import/export. */
+/** A name that neither reads nor resolves: a member, key, label, or the other side of an import/export. */
 function isKey(id) {
   const parent = id.parent;
-  if (ts.isPropertyAccessExpression(parent)) return parent.name === id;
+  if (ts.isPropertyAccessExpression(parent) || ts.isMetaProperty(parent)) return parent.name === id;
   if (ts.isBindingElement(parent)) return parent.propertyName === id;
   if (ts.isImportSpecifier(parent) || ts.isExportSpecifier(parent)) return true;
   if (ts.isBreakOrContinueStatement(parent) || ts.isLabeledStatement(parent)) return true;
@@ -55,47 +42,82 @@ function isKey(id) {
   );
 }
 
+const unwrap = (node) => (ts.isParenthesizedExpression(node) ? unwrap(node.expression) : node);
+const isStatic = (member) =>
+  member.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword);
+
 /** Host globals `code` (one emitted ES module) reads at load, each once. */
 export function loadTimeHostReads(code) {
-  const file = ts.createSourceFile(
-    'chunk.js',
-    code,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.JS,
-  );
-  const declared = new Set();
-  (function declarations(node) {
-    if (ts.isIdentifier(node) && isBinding(node)) declared.add(node.text);
-    ts.forEachChild(node, declarations);
-  })(file);
+  const name = '/chunk.js';
+  const file = ts.createSourceFile(name, code, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
+  const options = { allowJs: true, noLib: true, noResolve: true, types: [], noEmit: true };
+  const host = ts.createCompilerHost(options);
+  host.getSourceFile = (path) => (path === name ? file : undefined);
+  host.fileExists = (path) => path === name;
+  const checker = ts.createProgram([name], options, host).getTypeChecker();
   const reads = new Set();
-  (function load(node) {
-    if (ts.isFunctionLike(node)) return;
+  const entered = new Set();
+
+  /** The local function `callee` names, if it names one. */
+  const localFunction = (callee) => {
+    if (!ts.isIdentifier(callee)) return undefined;
+    const declaration = checker.getSymbolAtLocation(callee)?.valueDeclaration;
+    if (declaration && ts.isFunctionDeclaration(declaration)) return declaration;
+    const init = declaration && ts.isVariableDeclaration(declaration) && declaration.initializer;
+    return init && ts.isFunctionLike(unwrap(init)) ? unwrap(init) : undefined;
+  };
+  /** A function a load-time call runs or is handed, or an object of them. */
+  const enter = (handed) => {
+    const node = unwrap(handed);
+    if (ts.isFunctionLike(node)) {
+      if (entered.has(node)) return;
+      entered.add(node);
+      if (node.name && ts.isComputedPropertyName(node.name)) load(node.name);
+      for (const parameter of node.parameters)
+        if (parameter.initializer) load(parameter.initializer);
+      if (node.body) load(node.body);
+    } else if (ts.isObjectLiteralExpression(node)) {
+      for (const property of node.properties) {
+        if (property.name && ts.isComputedPropertyName(property.name)) load(property.name);
+        if (ts.isMethodDeclaration(property)) enter(property);
+        else if (ts.isPropertyAssignment(property)) enter(property.initializer);
+        else load(property);
+      }
+    } else load(node);
+  };
+  function load(node) {
+    if (ts.isFunctionLike(node)) {
+      if (node.name && ts.isComputedPropertyName(node.name)) load(node.name);
+      return;
+    }
+    if (ts.isCallExpression(node) || ts.isNewExpression(node)) {
+      let callee = unwrap(node.expression);
+      if (ts.isPropertyAccessExpression(callee) && ['call', 'apply'].includes(callee.name.text))
+        callee = unwrap(callee.expression);
+      enter(localFunction(callee) ?? callee);
+      for (const argument of node.arguments ?? []) enter(argument);
+      return;
+    }
     if (ts.isClassLike(node)) {
       for (const clause of node.heritageClauses ?? []) load(clause);
       for (const member of node.members) {
         if (member.name && ts.isComputedPropertyName(member.name)) load(member.name);
         if (ts.isClassStaticBlockDeclaration(member)) load(member.body);
-        else if (
-          ts.isPropertyDeclaration(member) &&
-          member.initializer &&
-          member.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.StaticKeyword)
-        )
+        else if (ts.isPropertyDeclaration(member) && member.initializer && isStatic(member))
           load(member.initializer);
       }
       return;
     }
-    if (
-      ts.isIdentifier(node) &&
-      !isBinding(node) &&
-      !isKey(node) &&
-      !declared.has(node.text) &&
-      !ALLOWED.has(node.text)
-    )
-      reads.add(node.text);
+    if (ts.isIdentifier(node) && !isKey(node) && !ALLOWED.has(node.text)) {
+      const symbol = ts.isShorthandPropertyAssignment(node.parent)
+        ? checker.getShorthandAssignmentValueSymbol(node.parent)
+        : checker.getSymbolAtLocation(node);
+      // Unresolved, or the binder's own `globalThis` (no declaration): the host's.
+      if (!symbol?.declarations?.length) reads.add(node.text);
+    }
     ts.forEachChild(node, load);
-  })(file);
+  }
+  load(file);
   return [...reads];
 }
 
