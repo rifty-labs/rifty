@@ -6,6 +6,7 @@ import { createMemoryFs } from '@riftydev/vfs/internal';
 import { afterEach, expect, it, vi } from 'vitest';
 import { projectDependencySnapshotTier } from '../glue/dep-snapshot-runtime-tier.ts';
 import { parseDepSnapshot, serializeDepSnapshot } from '../glue/dep-snapshot.ts';
+import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import { applyNoCoiSnapshot } from './no-coi-snapshot-application.ts';
 
 afterEach(() => {
@@ -43,7 +44,7 @@ it('applies a COI-identity snapshot with one replay-cache verification and the n
   expect(coi.tarballCache.files.length).toBeGreaterThan(0);
   const bytes = new TextEncoder().encode(serializeDepSnapshot(coi));
   const replayLengths = new Set(
-    coi.tarballCache.files.map((file) => Buffer.from(file.content, 'base64').byteLength),
+    coi.tarballCache.files.map((file) => workspaceArchiveFileBytes(file).byteLength),
   );
   vi.stubGlobal(
     'fetch',
@@ -85,7 +86,8 @@ it('[fault: poisoned-cache] rejects a corrupt replay cache before any cache or p
     tarballCache: {
       ...baked.tarballCache,
       files: baked.tarballCache.files.map((file) => ({
-        ...file,
+        path: file.path,
+        encoding: 'base64' as const,
         content: Buffer.from('corrupt replay bytes').toString('base64'),
       })),
     },

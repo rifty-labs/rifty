@@ -101,33 +101,55 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       ([, output]) => output.entryPoint === '<stdin>',
     )?.[0];
     if (entry === undefined) throw new Error(`Missing ${name} entry output`);
+    const outputsOf = (pattern) =>
+      Object.entries(result.metafile.outputs)
+        .filter(([, output]) => pattern.test(output.entryPoint ?? ''))
+        .map(([path]) => path);
+    const closure = (roots) => {
+      const reached = new Set();
+      const pending = [...roots];
+      while (pending.length > 0) {
+        const path = pending.pop();
+        if (reached.has(path)) continue;
+        reached.add(path);
+        const output = result.metafile.outputs[path];
+        if (output === undefined) throw new Error(`Unresolved output edge: ${path}`);
+        pending.push(
+          ...output.imports
+            .filter((edge) => !edge.external && edge.kind !== 'dynamic-import')
+            .map((edge) => edge.path),
+        );
+      }
+      return reached;
+    };
     const roots = [entry];
-    // Both import()s run before toolchain-ready. They are boot, not first-use code.
+    // The owner's import() runs before toolchain-ready: boot, not first-use code.
     if (name === 'toolchain') {
-      roots.push(
-        ...Object.entries(result.metafile.outputs)
-          .filter(([, output]) =>
-            /\/@riftydev\/workbench\/dist\/no-coi-(?:toolchain-owner|child-entry)-/u.test(
-              output.entryPoint ?? '',
-            ),
-          )
-          .map(([path]) => path),
-      );
-      if (roots.length !== 3) throw new Error('Missing toolchain owner or child boot output');
+      roots.push(...outputsOf(/\/@riftydev\/workbench\/dist\/no-coi-toolchain-owner-/u));
+      if (roots.length !== 2) throw new Error('Missing toolchain owner boot output');
     }
-    const eager = new Set();
-    const pending = [...roots];
-    while (pending.length > 0) {
-      const path = pending.pop();
-      if (eager.has(path)) continue;
-      eager.add(path);
-      const output = result.metafile.outputs[path];
-      if (output === undefined) throw new Error(`Unresolved output edge: ${path}`);
-      pending.push(
-        ...output.imports
-          .filter((edge) => !edge.external && edge.kind !== 'dynamic-import')
-          .map((edge) => edge.path),
+    const eager = closure(roots);
+    const sum = (paths) => {
+      let min = 0;
+      let gzip = 0;
+      for (const path of paths) {
+        const bytes = outputs.get(resolve(root, path));
+        if (bytes === undefined) throw new Error(`Missing emitted bytes: ${path}`);
+        min += bytes.length;
+        gzip += gzipSync(bytes).length;
+      }
+      return { min, gzip };
+    };
+    const servedPath = (path) => `/${relative(root, resolve(root, path)).replaceAll('\\', '/')}`;
+    // What the owner fetches beside opening, ready never awaits: the runner and the child's module.
+    let runner = null;
+    if (name === 'toolchain') {
+      const program = outputsOf(
+        /\/@riftydev\/workbench\/dist\/no-coi-(?:owner-program|child-entry)-/u,
       );
+      if (program.length !== 2) throw new Error('Missing toolchain program or child output');
+      const paths = [...closure(program)].filter((path) => !eager.has(path));
+      runner = { ...sum(paths), eager: paths.map((path) => servedPath(path)) };
     }
     let min = 0;
     let gzip = 0;
@@ -141,7 +163,6 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
         inputs[input] = (inputs[input] ?? 0) + info.bytesInOutput;
       }
     }
-    const servedPath = (path) => `/${relative(root, resolve(root, path)).replaceAll('\\', '/')}`;
     const outputsHolding = async (isWanted) => {
       const wanted = new Set();
       for (const input of Object.keys(result.metafile.inputs)) {
@@ -244,6 +265,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       min,
       gzip,
       inputs,
+      runner,
       entry: servedPath(entry),
       eager: [...eager].map(servedPath),
       compiler,

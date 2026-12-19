@@ -15,7 +15,12 @@ import { parseArgs } from 'node:util';
 import { registryUpstream } from '../registry/src/registry-mode.ts';
 import { runScenario } from './src/no-coi-build-browser.mjs';
 import { bundleSandbox } from './src/no-coi-build-bundle.mjs';
-import { accountBytes, distDifferences, renderReport } from './src/no-coi-build-report.mjs';
+import {
+  accountBytes,
+  distDifferences,
+  renderReport,
+  startSetOf,
+} from './src/no-coi-build-report.mjs';
 import { NETWORKS, SNAPSHOT_PATH, startBenchServer } from './src/no-coi-build-server.mjs';
 import { produceSnapshot } from './src/no-coi-build-snapshot.mjs';
 import { publishPerfArtifact } from './src/runner-io.mjs';
@@ -154,18 +159,22 @@ async function measure(out, runs) {
         const traced = tracedRuns[name];
         if (JSON.stringify(run.dist) !== JSON.stringify(traced.dist))
           throw new Error(`${name} ${network}: dist changed between runs`);
-        for (const phase of ['beforeReady', 'untilBuilt']) {
-          if (riftyPaths(run[phase]) !== riftyPaths(traced[phase]))
+        const phases = (one) => ({
+          startSet: startSetOf(one.beforeReady, files),
+          untilBuilt: one.untilBuilt,
+        });
+        for (const [phase, log] of Object.entries(phases(run))) {
+          if (riftyPaths(log) !== riftyPaths(phases(traced)[phase]))
             throw new Error(`${name} ${network}: not the traced run's rifty files ${phase}`);
         }
-        const { time, memory } = run;
-        record.samples[network].push({ time, memory });
+        const { time, memory, sentByReady } = run;
+        record.samples[network].push({ time, memory, sentByReady });
       }
     }
   }
 
   const result = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     generatedAt: new Date().toISOString(),
     ...source,
     scenarioSha256: createHash('sha256').update(JSON.stringify(project)).digest('hex'),

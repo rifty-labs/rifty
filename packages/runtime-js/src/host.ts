@@ -120,6 +120,8 @@ export interface RuntimeCommandCall {
 
 export interface ToolchainRuntimeController extends RuntimeController {
   connectChildProcesses(endpoint: string, port: MessagePort): void;
+  /** After opening: install what runs a program as it lands; the startup deadline still binds it (ADR-0620). */
+  installProgram(): void;
   projectFs(options: ToolchainProjectOptions): RuntimeFs;
   command(input: ToolchainCommandInput, observer: RuntimeCommandObserver): RuntimeCommandCall;
   readonly toolchain: RuntimeToolchain;
@@ -197,6 +199,7 @@ function createRuntimeController(
       })
     : null;
   let toolchainHandshakeTimer: ReturnType<typeof setTimeout> | undefined;
+  let startedAt = 0;
   let activationState: ToolchainActivationState | null = null;
   let residentRequest: ToolchainStartBinRequest | null = null;
 
@@ -329,6 +332,7 @@ function createRuntimeController(
   });
 
   function start(): void {
+    if (toolchainMode) startedAt = performance.now();
     const name = runtimeWorkerName(startup);
     pageHeapSizeLimit = pageHeapSizeLimitForWorker();
     if (toolchainMode) {
@@ -645,6 +649,11 @@ function createRuntimeController(
       worker.postMessage({ type: 'no-coi-child-fs-connect', endpoint, workerUrl: childWorkerUrl }, [
         port,
       ]);
+    },
+    installProgram() {
+      // The deadline counts from the Worker's start, as the handshake's does.
+      const withinMs = Math.max(0, startupTimeoutMs - (performance.now() - startedAt));
+      worker?.postMessage({ type: 'toolchain-program', withinMs } satisfies ToolchainHostMessage);
     },
     async reset() {
       throw new NotImplementedError(

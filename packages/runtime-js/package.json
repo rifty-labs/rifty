@@ -49,6 +49,7 @@
     "./internal/builtins/wasi": "./src/builtins/groups/wasi.ts",
     "./internal/builtins/worker-threads": "./src/builtins/groups/worker-threads.ts",
     "./internal/runtime-worker": "./src/runtime-worker.ts",
+    "./internal/runtime-worker-boot": "./src/runtime-worker-boot.ts",
     "./internal/worker-realm": "./src/worker-realm.ts",
     "./internal/twin-substitution": "./src/module-loader/twin-substitution.ts"
   },
@@ -170,6 +171,10 @@
       "./internal/runtime-worker": {
         "types": "./dist/internal/runtime-worker.d.ts",
         "import": "./dist/internal/runtime-worker.js"
+      },
+      "./internal/runtime-worker-boot": {
+        "types": "./dist/internal/runtime-worker-boot.d.ts",
+        "import": "./dist/internal/runtime-worker-boot.js"
       },
       "./internal/worker-realm": {
         "types": "./dist/internal/worker-realm.d.ts",

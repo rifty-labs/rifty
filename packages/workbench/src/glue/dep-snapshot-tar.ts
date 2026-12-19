@@ -8,12 +8,12 @@ import {
   readDepSnapshotTar,
   validateDepSnapshotEntries as validateEntries,
 } from '@riftydev/npm-client/internal';
-import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import type { DepSnapshot } from './dep-snapshot.ts';
-import type {
-  WorkspaceArchive,
-  WorkspaceArchiveFile,
-  WorkspaceArchiveLink,
+import {
+  type WorkspaceArchive,
+  type WorkspaceArchiveFile,
+  type WorkspaceArchiveLink,
+  workspaceArchiveFileBytes,
 } from './workspace-archive.ts';
 
 const enc = new TextEncoder();
@@ -44,13 +44,17 @@ function archiveFromEntries(
     if (entry.mode !== (entry.directory ? DEFAULT_DIR_MODE : DEFAULT_FILE_MODE))
       modes[path] = entry.mode;
     if (entry.directory) directories.push(path);
-    else files.push({ path, encoding: 'base64', content: bytesToBase64(entry.bytes) });
+    // A copy: a view would keep the whole TAR alive as long as one file (traps bytes-slice-is-not-a-copy).
+    else files.push({ path, encoding: 'bytes', content: new Uint8Array(entry.bytes) });
   }
   const v2 = links.length > 0 || Object.keys(modes).length > 0;
   return { version: v2 ? 2 : 1, root, files, directories, ...(v2 ? { links, modes } : {}) };
 }
 
-/** Container preflight; the snapshot owner then validates metadata and replay trust. */
+/**
+ * Container preflight; the snapshot owner then validates metadata and replay trust. Files are
+ * `bytes`: not a JSON form (`serializeDepSnapshot` writes one).
+ */
 export function decodeDepSnapshotTar(bytes: Uint8Array): unknown {
   const entries = readDepSnapshotTar(bytes);
   const fileText = (path: string): string => {
@@ -115,7 +119,7 @@ export function encodeDepSnapshotTar(snapshot: DepSnapshot): Uint8Array {
   const entries: TarEntry[] = [];
   const add = (
     path: string,
-    bytes = new Uint8Array(),
+    bytes: Uint8Array = new Uint8Array(),
     directory = false,
     mode = directory ? DEFAULT_DIR_MODE : DEFAULT_FILE_MODE,
     link?: string,
@@ -164,8 +168,13 @@ export function encodeDepSnapshotTar(snapshot: DepSnapshot): Uint8Array {
       if (path !== '' && !filePaths.has(path)) directories.add(path);
     for (const path of directories) add(`${prefix}/${path}`, undefined, true, modeOf(path));
     for (const file of archive.files) {
-      if (file.encoding !== 'base64') fail('invalid archive file encoding');
-      add(`${prefix}/${file.path}`, base64ToBytes(file.content), false, modeOf(file.path));
+      if (
+        file.encoding === 'bytes'
+          ? !(file.content instanceof Uint8Array)
+          : file.encoding !== 'base64'
+      )
+        fail('invalid archive file encoding');
+      add(`${prefix}/${file.path}`, workspaceArchiveFileBytes(file), false, modeOf(file.path));
     }
     for (const link of archive.links ?? [])
       add(`${prefix}/${link.path}`, undefined, false, 0o777, link.target);

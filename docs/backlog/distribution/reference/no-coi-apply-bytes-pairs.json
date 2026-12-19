@@ -1,0 +1,658 @@
+{
+  "snapshot": "sha256:f22ea14a352f060d3b003a5d149971413e2aab2d6b64cc950f79894a199665a3 (br, 11905294 B)",
+  "note": "Pairs in turn under /tmp/rifty-heavy.lock; ab = base/head/base2 rotated, route = head snapshot/install alternated. ms.",
+  "author": [
+    {
+      "kind": "ab",
+      "storage": "memory",
+      "network": "localhost",
+      "head": "b7c08ecd1",
+      "base": "0f1419411",
+      "load": { "start": [12.9, 14.7, 18.3], "end": [8, 10.9, 15.6] },
+      "runs": [
+        {
+          "base": { "bootMs": 299, "applyMs": 4192, "buildMs": 5945 },
+          "head": { "bootMs": 303, "applyMs": 1903, "buildMs": 5996 },
+          "base2": { "bootMs": 253, "applyMs": 4452, "buildMs": 6265 }
+        },
+        {
+          "head": { "bootMs": 250, "applyMs": 1879, "buildMs": 6253 },
+          "base2": { "bootMs": 229, "applyMs": 4077, "buildMs": 6288 },
+          "base": { "bootMs": 258, "applyMs": 4169, "buildMs": 6051 }
+        },
+        {
+          "base2": { "bootMs": 276, "applyMs": 4407, "buildMs": 6075 },
+          "base": { "bootMs": 258, "applyMs": 4378, "buildMs": 6263 },
+          "head": { "bootMs": 257, "applyMs": 2002, "buildMs": 6151 }
+        },
+        {
+          "base": { "bootMs": 237, "applyMs": 4212, "buildMs": 5932 },
+          "head": { "bootMs": 265, "applyMs": 1870, "buildMs": 6301 },
+          "base2": { "bootMs": 288, "applyMs": 4477, "buildMs": 6239 }
+        },
+        {
+          "head": { "bootMs": 268, "applyMs": 2006, "buildMs": 6543 },
+          "base2": { "bootMs": 248, "applyMs": 4384, "buildMs": 6093 },
+          "base": { "bootMs": 236, "applyMs": 4987, "buildMs": 7188 }
+        },
+        {
+          "base2": { "bootMs": 415, "applyMs": 4510, "buildMs": 7075 },
+          "base": { "bootMs": 251, "applyMs": 4742, "buildMs": 6117 },
+          "head": { "bootMs": 242, "applyMs": 1909, "buildMs": 5784 }
+        },
+        {
+          "base": { "bootMs": 250, "applyMs": 3995, "buildMs": 5871 },
+          "head": { "bootMs": 258, "applyMs": 1994, "buildMs": 6328 },
+          "base2": { "bootMs": 268, "applyMs": 4224, "buildMs": 6468 }
+        },
+        {
+          "head": { "bootMs": 259, "applyMs": 1955, "buildMs": 6177 },
+          "base2": { "bootMs": 245, "applyMs": 4705, "buildMs": 6419 },
+          "base": { "bootMs": 258, "applyMs": 4157, "buildMs": 5716 }
+        },
+        {
+          "base2": { "bootMs": 207, "applyMs": 4230, "buildMs": 5398 },
+          "base": { "bootMs": 222, "applyMs": 4123, "buildMs": 5766 },
+          "head": { "bootMs": 269, "applyMs": 1873, "buildMs": 5575 }
+        },
+        {
+          "base": { "bootMs": 267, "applyMs": 4005, "buildMs": 5617 },
+          "head": { "bootMs": 266, "applyMs": 1889, "buildMs": 5479 },
+          "base2": { "bootMs": 241, "applyMs": 4218, "buildMs": 5385 }
+        }
+      ]
+    },
+    {
+      "kind": "ab",
+      "storage": "opfs",
+      "network": "localhost",
+      "head": "b7c08ecd1",
+      "base": "0f1419411",
+      "load": { "start": [12.5, 13.4, 13.8], "end": [13.1, 12.6, 13.2] },
+      "runs": [
+        {
+          "base": { "bootMs": 406, "applyMs": 5914, "buildMs": 6302 },
+          "head": { "bootMs": 572, "applyMs": 3491, "buildMs": 6286 },
+          "base2": { "bootMs": 311, "applyMs": 5832, "buildMs": 6220 }
+        },
+        {
+          "head": { "bootMs": 331, "applyMs": 3469, "buildMs": 6249 },
+          "base2": { "bootMs": 342, "applyMs": 6151, "buildMs": 6317 },
+          "base": { "bootMs": 333, "applyMs": 6190, "buildMs": 6212 }
+        },
+        {
+          "base2": { "bootMs": 300, "applyMs": 5844, "buildMs": 6167 },
+          "base": { "bootMs": 717, "applyMs": 5686, "buildMs": 6182 },
+          "head": { "bootMs": 308, "applyMs": 3376, "buildMs": 6218 }
+        },
+        {
+          "base": { "bootMs": 332, "applyMs": 5684, "buildMs": 6226 },
+          "head": { "bootMs": 325, "applyMs": 3418, "buildMs": 6526 },
+          "base2": { "bootMs": 303, "applyMs": 6215, "buildMs": 6119 }
+        },
+        {
+          "head": { "bootMs": 315, "applyMs": 3469, "buildMs": 6234 },
+          "base2": { "bootMs": 283, "applyMs": 5827, "buildMs": 6250 },
+          "base": { "bootMs": 298, "applyMs": 5740, "buildMs": 6227 }
+        },
+        {
+          "base2": { "bootMs": 293, "applyMs": 5778, "buildMs": 6210 },
+          "base": { "bootMs": 315, "applyMs": 6171, "buildMs": 6271 },
+          "head": { "bootMs": 319, "applyMs": 3393, "buildMs": 6333 }
+        },
+        {
+          "base": { "bootMs": 329, "applyMs": 5748, "buildMs": 6348 },
+          "head": { "bootMs": 316, "applyMs": 3444, "buildMs": 5919 },
+          "base2": { "bootMs": 319, "applyMs": 5772, "buildMs": 6368 }
+        },
+        {
+          "head": { "bootMs": 313, "applyMs": 3433, "buildMs": 6292 },
+          "base2": { "bootMs": 694, "applyMs": 5810, "buildMs": 6300 },
+          "base": { "bootMs": 691, "applyMs": 5752, "buildMs": 6210 }
+        },
+        {
+          "base2": { "bootMs": 313, "applyMs": 5795, "buildMs": 6286 },
+          "base": { "bootMs": 313, "applyMs": 6147, "buildMs": 6281 },
+          "head": { "bootMs": 317, "applyMs": 3380, "buildMs": 6277 }
+        },
+        {
+          "base": { "bootMs": 321, "applyMs": 5745, "buildMs": 6249 },
+          "head": { "bootMs": 304, "applyMs": 3390, "buildMs": 6291 },
+          "base2": { "bootMs": 307, "applyMs": 5824, "buildMs": 6244 }
+        }
+      ]
+    },
+    {
+      "kind": "route",
+      "storage": "memory",
+      "network": "localhost",
+      "head": "b7c08ecd1",
+      "base": "0f1419411",
+      "load": { "start": [21, 13.4, 12.3], "end": [14.5, 13, 12.3] },
+      "runs": [
+        {
+          "snapshot": { "bootMs": 444, "applyMs": 2658, "buildMs": 6557 },
+          "install": { "bootMs": 235, "installMs": 3439, "buildMs": 5346 }
+        },
+        {
+          "install": { "bootMs": 238, "installMs": 1705, "buildMs": 5370 },
+          "snapshot": { "bootMs": 222, "applyMs": 1849, "buildMs": 5300 }
+        },
+        {
+          "snapshot": { "bootMs": 236, "applyMs": 1777, "buildMs": 5423 },
+          "install": { "bootMs": 250, "installMs": 1849, "buildMs": 5643 }
+        },
+        {
+          "install": { "bootMs": 241, "installMs": 1797, "buildMs": 5404 },
+          "snapshot": { "bootMs": 310, "applyMs": 1839, "buildMs": 5299 }
+        },
+        {
+          "snapshot": { "bootMs": 259, "applyMs": 1795, "buildMs": 5246 },
+          "install": { "bootMs": 304, "installMs": 1796, "buildMs": 5225 }
+        },
+        {
+          "install": { "bootMs": 281, "installMs": 1710, "buildMs": 5269 },
+          "snapshot": { "bootMs": 225, "applyMs": 1819, "buildMs": 5455 }
+        },
+        {
+          "snapshot": { "bootMs": 229, "applyMs": 1871, "buildMs": 5236 },
+          "install": { "bootMs": 257, "installMs": 1900, "buildMs": 5509 }
+        },
+        {
+          "install": { "bootMs": 240, "installMs": 1812, "buildMs": 5928 },
+          "snapshot": { "bootMs": 297, "applyMs": 2099, "buildMs": 7118 }
+        },
+        {
+          "snapshot": { "bootMs": 316, "applyMs": 2348, "buildMs": 7436 },
+          "install": { "bootMs": 284, "installMs": 2376, "buildMs": 12458 }
+        },
+        {
+          "install": { "bootMs": 308, "installMs": 3964, "buildMs": 6891 },
+          "snapshot": { "bootMs": 269, "applyMs": 1934, "buildMs": 6397 }
+        }
+      ]
+    },
+    {
+      "kind": "route",
+      "storage": "opfs",
+      "network": "localhost",
+      "head": "b7c08ecd1",
+      "base": "0f1419411",
+      "load": { "start": [21.4, 16.5, 13.8], "end": [15.5, 17.4, 14.9] },
+      "runs": [
+        {
+          "snapshot": { "bootMs": 336, "applyMs": 3928, "buildMs": 6465 },
+          "install": { "bootMs": 276, "installMs": 3303, "buildMs": 5459 }
+        },
+        {
+          "install": { "bootMs": 263, "installMs": 3255, "buildMs": 6239 },
+          "snapshot": { "bootMs": 268, "applyMs": 3171, "buildMs": 6002 }
+        },
+        {
+          "snapshot": { "bootMs": 326, "applyMs": 3370, "buildMs": 7262 },
+          "install": { "bootMs": 281, "installMs": 4216, "buildMs": 7395 }
+        },
+        {
+          "install": { "bootMs": 339, "installMs": 4345, "buildMs": 7107 },
+          "snapshot": { "bootMs": 342, "applyMs": 3694, "buildMs": 7444 }
+        },
+        {
+          "snapshot": { "bootMs": 626, "applyMs": 5031, "buildMs": 9161 },
+          "install": { "bootMs": 282, "installMs": 3701, "buildMs": 5916 }
+        },
+        {
+          "install": { "bootMs": 345, "installMs": 8540, "buildMs": 28200 },
+          "snapshot": { "bootMs": 644, "applyMs": 8277, "buildMs": 10292 }
+        },
+        {
+          "snapshot": { "bootMs": 325, "applyMs": 4161, "buildMs": 6592 },
+          "install": { "bootMs": 277, "installMs": 3631, "buildMs": 7587 }
+        },
+        {
+          "install": { "bootMs": 344, "installMs": 5316, "buildMs": 6147 },
+          "snapshot": { "bootMs": 301, "applyMs": 3275, "buildMs": 5788 }
+        },
+        {
+          "snapshot": { "bootMs": 279, "applyMs": 3530, "buildMs": 6331 },
+          "install": { "bootMs": 341, "installMs": 4108, "buildMs": 5713 }
+        },
+        {
+          "install": { "bootMs": 290, "installMs": 3591, "buildMs": 6347 },
+          "snapshot": { "bootMs": 364, "applyMs": 4097, "buildMs": 7258 }
+        }
+      ]
+    },
+    {
+      "kind": "ab",
+      "storage": "memory",
+      "network": "fast-4g",
+      "head": "b7c08ecd1",
+      "base": "0f1419411",
+      "load": { "start": [12.8, 13.3, 13.8], "end": [17.2, 15.7, 14] },
+      "runs": [
+        {
+          "base": { "bootMs": 1783, "applyMs": 16323, "buildMs": 7415 },
+          "head": { "bootMs": 1743, "applyMs": 14237, "buildMs": 7306 },
+          "base2": { "bootMs": 1713, "applyMs": 16398, "buildMs": 7323 }
+        },
+        {
+          "head": { "bootMs": 1730, "applyMs": 14194, "buildMs": 7079 },
+          "base2": { "bootMs": 1726, "applyMs": 16371, "buildMs": 6957 },
+          "base": { "bootMs": 1791, "applyMs": 16522, "buildMs": 7094 }
+        },
+        {
+          "base2": { "bootMs": 1746, "applyMs": 16328, "buildMs": 6867 },
+          "base": { "bootMs": 1733, "applyMs": 17493, "buildMs": 6984 },
+          "head": { "bootMs": 1724, "applyMs": 14152, "buildMs": 6834 }
+        },
+        {
+          "base": { "bootMs": 1720, "applyMs": 17440, "buildMs": 6932 },
+          "head": { "bootMs": 1727, "applyMs": 14094, "buildMs": 6794 },
+          "base2": { "bootMs": 1721, "applyMs": 16281, "buildMs": 7103 }
+        },
+        {
+          "head": { "bootMs": 1716, "applyMs": 14190, "buildMs": 7059 },
+          "base2": { "bootMs": 1734, "applyMs": 16555, "buildMs": 6974 },
+          "base": { "bootMs": 1734, "applyMs": 16489, "buildMs": 6917 }
+        },
+        {
+          "base2": { "bootMs": 1695, "applyMs": 16481, "buildMs": 7339 },
+          "base": { "bootMs": 1728, "applyMs": 16443, "buildMs": 6811 },
+          "head": { "bootMs": 1667, "applyMs": 14200, "buildMs": 7215 }
+        },
+        {
+          "base": { "bootMs": 1756, "applyMs": 17020, "buildMs": 7076 },
+          "head": { "bootMs": 1745, "applyMs": 14185, "buildMs": 7050 },
+          "base2": { "bootMs": 1726, "applyMs": 21436, "buildMs": 13744 }
+        },
+        {
+          "head": { "bootMs": 1892, "applyMs": 14829, "buildMs": 8245 },
+          "base2": { "bootMs": 1707, "applyMs": 20739, "buildMs": 14902 },
+          "base": { "bootMs": 1901, "applyMs": 17114, "buildMs": 7212 }
+        },
+        {
+          "base2": { "bootMs": 1741, "applyMs": 17241, "buildMs": 7717 },
+          "base": { "bootMs": 1784, "applyMs": 17059, "buildMs": 9787 },
+          "head": { "bootMs": 1799, "applyMs": 14373, "buildMs": 8103 }
+        },
+        {
+          "base": { "bootMs": 1749, "applyMs": 23674, "buildMs": 17179 },
+          "head": { "bootMs": 2002, "applyMs": 15160, "buildMs": 9761 },
+          "base2": { "bootMs": 1758, "applyMs": 17336, "buildMs": 7998 }
+        }
+      ]
+    },
+    {
+      "kind": "ab",
+      "storage": "opfs",
+      "network": "fast-4g",
+      "head": "b7c08ecd1",
+      "base": "0f1419411",
+      "load": { "start": [11.3, 12.4, 13.4], "end": [21.6, 28.4, 21.9] },
+      "runs": [
+        {
+          "base": { "bootMs": 1885, "applyMs": 19651, "buildMs": 7504 },
+          "head": { "bootMs": 1759, "applyMs": 15757, "buildMs": 7108 },
+          "base2": { "bootMs": 1769, "applyMs": 18279, "buildMs": 7228 }
+        },
+        {
+          "head": { "bootMs": 1778, "applyMs": 15659, "buildMs": 8370 },
+          "base2": { "bootMs": 1810, "applyMs": 18453, "buildMs": 8111 },
+          "base": { "bootMs": 1846, "applyMs": 18546, "buildMs": 8107 }
+        },
+        {
+          "base2": { "bootMs": 1818, "applyMs": 26781, "buildMs": 7681 },
+          "base": { "bootMs": 1783, "applyMs": 18556, "buildMs": 7305 },
+          "head": { "bootMs": 1748, "applyMs": 15722, "buildMs": 7489 }
+        },
+        {
+          "base": { "bootMs": 1833, "applyMs": 17679, "buildMs": 7699 },
+          "head": { "bootMs": 1888, "applyMs": 15772, "buildMs": 7295 },
+          "base2": { "bootMs": 1768, "applyMs": 30602, "buildMs": 14371 }
+        },
+        {
+          "head": { "bootMs": 1898, "applyMs": 19508, "buildMs": 14954 },
+          "base2": { "bootMs": 1882, "applyMs": 24751, "buildMs": 16243 },
+          "base": { "bootMs": 1955, "applyMs": 19766, "buildMs": 8978 }
+        },
+        {
+          "base2": { "bootMs": 1825, "applyMs": 36456, "buildMs": 28489 },
+          "base": { "bootMs": 2378, "applyMs": 33439, "buildMs": 10233 },
+          "head": { "bootMs": 2101, "applyMs": 17604, "buildMs": 9531 }
+        },
+        {
+          "base": { "bootMs": 1775, "applyMs": 19296, "buildMs": 7642 },
+          "head": { "bootMs": 1924, "applyMs": 16576, "buildMs": 8689 },
+          "base2": { "bootMs": 1773, "applyMs": 19335, "buildMs": 7903 }
+        },
+        {
+          "head": { "bootMs": 1939, "applyMs": 16220, "buildMs": 9116 },
+          "base2": { "bootMs": 1823, "applyMs": 21051, "buildMs": 10325 },
+          "base": { "bootMs": 1816, "applyMs": 18164, "buildMs": 6908 }
+        },
+        {
+          "base2": { "bootMs": 2023, "applyMs": 36865, "buildMs": 45562 },
+          "base": { "bootMs": 2721, "applyMs": 39556, "buildMs": 15122 },
+          "head": { "bootMs": 1945, "applyMs": 19401, "buildMs": 9807 }
+        },
+        {
+          "base": { "bootMs": 1912, "applyMs": 24219, "buildMs": 13878 },
+          "head": { "bootMs": 2075, "applyMs": 17156, "buildMs": 9783 },
+          "base2": { "bootMs": 1791, "applyMs": 20785, "buildMs": 9825 }
+        }
+      ]
+    }
+  ],
+  "review": [
+    {
+      "kind": "ab",
+      "storage": "memory",
+      "network": "localhost",
+      "head": "de08745c8",
+      "base": "0f1419411",
+      "load": { "start": [49.2, 53.3, 56.1], "end": [49.6, 49.3, 50.8] },
+      "runs": [
+        {
+          "base": { "bootMs": 686, "applyMs": 14086, "buildMs": 23048 },
+          "head": { "bootMs": 851, "applyMs": 6641, "buildMs": 22855 },
+          "base2": { "bootMs": 523, "applyMs": 15326, "buildMs": 21294 }
+        },
+        {
+          "head": { "bootMs": 818, "applyMs": 6601, "buildMs": 19142 },
+          "base2": { "bootMs": 652, "applyMs": 11434, "buildMs": 19708 },
+          "base": { "bootMs": 860, "applyMs": 22935, "buildMs": 34964 }
+        },
+        {
+          "base2": { "bootMs": 1349, "applyMs": 27876, "buildMs": 28022 },
+          "base": { "bootMs": 1041, "applyMs": 16937, "buildMs": 22320 },
+          "head": { "bootMs": 843, "applyMs": 9809, "buildMs": 19298 }
+        },
+        {
+          "base": { "bootMs": 660, "applyMs": 12516, "buildMs": 18791 },
+          "head": { "bootMs": 701, "applyMs": 5040, "buildMs": 18341 },
+          "base2": { "bootMs": 660, "applyMs": 14343, "buildMs": 20435 }
+        },
+        {
+          "head": { "bootMs": 693, "applyMs": 5760, "buildMs": 21586 },
+          "base2": { "bootMs": 803, "applyMs": 15166, "buildMs": 19630 },
+          "base": { "bootMs": 979, "applyMs": 14143, "buildMs": 22315 }
+        },
+        {
+          "base2": { "bootMs": 676, "applyMs": 16888, "buildMs": 24723 },
+          "base": { "bootMs": 826, "applyMs": 13136, "buildMs": 20080 },
+          "head": { "bootMs": 481, "applyMs": 5736, "buildMs": 24204 }
+        },
+        {
+          "base": { "bootMs": 1070, "applyMs": 21769, "buildMs": 26166 },
+          "head": { "bootMs": 738, "applyMs": 6362, "buildMs": 23043 },
+          "base2": { "bootMs": 940, "applyMs": 17165, "buildMs": 20385 }
+        },
+        {
+          "head": { "bootMs": 969, "applyMs": 5120, "buildMs": 21376 },
+          "base2": { "bootMs": 876, "applyMs": 15279, "buildMs": 24757 },
+          "base": { "bootMs": 742, "applyMs": 14509, "buildMs": 22050 }
+        },
+        {
+          "base2": { "bootMs": 631, "applyMs": 15538, "buildMs": 21875 },
+          "base": { "bootMs": 463, "applyMs": 13000, "buildMs": 31661 },
+          "head": { "bootMs": 980, "applyMs": 6943, "buildMs": 29203 }
+        },
+        {
+          "base": { "bootMs": 846, "applyMs": 21754, "buildMs": 21097 },
+          "head": { "bootMs": 734, "applyMs": 6156, "buildMs": 19712 },
+          "base2": { "bootMs": 713, "applyMs": 14510, "buildMs": 26880 }
+        }
+      ]
+    },
+    {
+      "kind": "ab",
+      "storage": "opfs",
+      "network": "fast-4g",
+      "head": "de08745c8",
+      "base": "0f1419411",
+      "load": { "start": [13.6, 26, 39.2], "end": [12.1, 13.7, 22.9] },
+      "runs": [
+        {
+          "base": { "bootMs": 1870, "applyMs": 19841, "buildMs": 7957 },
+          "head": { "bootMs": 1763, "applyMs": 15534, "buildMs": 8364 },
+          "base2": { "bootMs": 1808, "applyMs": 18340, "buildMs": 8902 }
+        },
+        {
+          "head": { "bootMs": 1759, "applyMs": 16121, "buildMs": 8017 },
+          "base2": { "bootMs": 2116, "applyMs": 18466, "buildMs": 8118 },
+          "base": { "bootMs": 1831, "applyMs": 19440, "buildMs": 9352 }
+        },
+        {
+          "base2": { "bootMs": 1812, "applyMs": 19202, "buildMs": 9880 },
+          "base": { "bootMs": 1817, "applyMs": 19292, "buildMs": 8880 },
+          "head": { "bootMs": 1915, "applyMs": 16330, "buildMs": 9553 }
+        },
+        {
+          "base": { "bootMs": 1815, "applyMs": 19337, "buildMs": 9275 },
+          "head": { "bootMs": 1857, "applyMs": 17001, "buildMs": 8431 },
+          "base2": { "bootMs": 1826, "applyMs": 18637, "buildMs": 9142 }
+        },
+        {
+          "head": { "bootMs": 2020, "applyMs": 16294, "buildMs": 8231 },
+          "base2": { "bootMs": 1808, "applyMs": 18452, "buildMs": 7666 },
+          "base": { "bootMs": 1806, "applyMs": 19094, "buildMs": 9379 }
+        },
+        {
+          "base2": { "bootMs": 1841, "applyMs": 18884, "buildMs": 8113 },
+          "base": { "bootMs": 1821, "applyMs": 20859, "buildMs": 8529 },
+          "head": { "bootMs": 1775, "applyMs": 16497, "buildMs": 9481 }
+        },
+        {
+          "base": { "bootMs": 1874, "applyMs": 20941, "buildMs": 10092 },
+          "head": { "bootMs": 2072, "applyMs": 16673, "buildMs": 9007 },
+          "base2": { "bootMs": 1879, "applyMs": 19334, "buildMs": 9505 }
+        },
+        {
+          "head": { "bootMs": 1850, "applyMs": 16645, "buildMs": 9334 },
+          "base2": { "bootMs": 1859, "applyMs": 20210, "buildMs": 9494 },
+          "base": { "bootMs": 1842, "applyMs": 18737, "buildMs": 9085 }
+        },
+        {
+          "base2": { "bootMs": 1907, "applyMs": 18084, "buildMs": 8659 },
+          "base": { "bootMs": 2049, "applyMs": 20737, "buildMs": 8456 },
+          "head": { "bootMs": 1796, "applyMs": 17893, "buildMs": 11880 }
+        },
+        {
+          "base": { "bootMs": 1853, "applyMs": 19370, "buildMs": 7868 },
+          "head": { "bootMs": 2290, "applyMs": 16172, "buildMs": 8443 },
+          "base2": { "bootMs": 1814, "applyMs": 19502, "buildMs": 9784 }
+        }
+      ]
+    },
+    {
+      "kind": "route",
+      "storage": "memory",
+      "network": "localhost",
+      "head": "de08745c8",
+      "base": "0f1419411",
+      "load": { "start": [15.7, 16.4, 19.2], "end": [16.3, 16, 18.4] },
+      "runs": [
+        {
+          "snapshot": { "bootMs": 509, "applyMs": 3159, "buildMs": 6757 },
+          "install": { "bootMs": 272, "installMs": 2527, "buildMs": 6505 }
+        },
+        {
+          "install": { "bootMs": 250, "installMs": 2298, "buildMs": 7394 },
+          "snapshot": { "bootMs": 319, "applyMs": 2317, "buildMs": 6764 }
+        },
+        {
+          "snapshot": { "bootMs": 238, "applyMs": 2636, "buildMs": 7183 },
+          "install": { "bootMs": 251, "installMs": 2096, "buildMs": 6879 }
+        },
+        {
+          "install": { "bootMs": 261, "installMs": 2112, "buildMs": 7169 },
+          "snapshot": { "bootMs": 309, "applyMs": 2349, "buildMs": 6116 }
+        },
+        {
+          "snapshot": { "bootMs": 259, "applyMs": 1954, "buildMs": 7159 },
+          "install": { "bootMs": 278, "installMs": 2303, "buildMs": 8205 }
+        },
+        {
+          "install": { "bootMs": 309, "installMs": 2421, "buildMs": 8475 },
+          "snapshot": { "bootMs": 342, "applyMs": 2433, "buildMs": 7901 }
+        },
+        {
+          "snapshot": { "bootMs": 315, "applyMs": 2338, "buildMs": 7726 },
+          "install": { "bootMs": 303, "installMs": 2237, "buildMs": 7112 }
+        },
+        {
+          "install": { "bootMs": 240, "installMs": 2147, "buildMs": 7314 },
+          "snapshot": { "bootMs": 308, "applyMs": 2331, "buildMs": 7805 }
+        },
+        {
+          "snapshot": { "bootMs": 339, "applyMs": 2311, "buildMs": 7938 },
+          "install": { "bootMs": 308, "installMs": 2294, "buildMs": 7426 }
+        },
+        {
+          "install": { "bootMs": 293, "installMs": 2496, "buildMs": 8233 },
+          "snapshot": { "bootMs": 307, "applyMs": 2346, "buildMs": 7927 }
+        }
+      ]
+    },
+    {
+      "kind": "route",
+      "storage": "opfs",
+      "network": "localhost",
+      "head": "de08745c8",
+      "base": "0f1419411",
+      "load": { "start": [15.1, 17.1, 18.3], "end": [11.8, 14.3, 16.9] },
+      "runs": [
+        {
+          "snapshot": { "bootMs": 437, "applyMs": 4257, "buildMs": 7665 },
+          "install": { "bootMs": 409, "installMs": 5815, "buildMs": 8503 }
+        },
+        {
+          "install": { "bootMs": 408, "installMs": 4635, "buildMs": 7281 },
+          "snapshot": { "bootMs": 353, "applyMs": 3875, "buildMs": 8460 }
+        },
+        {
+          "snapshot": { "bootMs": 328, "applyMs": 4966, "buildMs": 6355 },
+          "install": { "bootMs": 326, "installMs": 4407, "buildMs": 6872 }
+        },
+        {
+          "install": { "bootMs": 337, "installMs": 4283, "buildMs": 7231 },
+          "snapshot": { "bootMs": 336, "applyMs": 3768, "buildMs": 6864 }
+        },
+        {
+          "snapshot": { "bootMs": 336, "applyMs": 3777, "buildMs": 7116 },
+          "install": { "bootMs": 327, "installMs": 4108, "buildMs": 7136 }
+        },
+        {
+          "install": { "bootMs": 358, "installMs": 4213, "buildMs": 7078 },
+          "snapshot": { "bootMs": 336, "applyMs": 3820, "buildMs": 7032 }
+        },
+        {
+          "snapshot": { "bootMs": 362, "applyMs": 3754, "buildMs": 6573 },
+          "install": { "bootMs": 295, "installMs": 6475, "buildMs": 6233 }
+        },
+        {
+          "install": { "bootMs": 527, "installMs": 3651, "buildMs": 6925 },
+          "snapshot": { "bootMs": 313, "applyMs": 3549, "buildMs": 6485 }
+        },
+        {
+          "snapshot": { "bootMs": 344, "applyMs": 3635, "buildMs": 6801 },
+          "install": { "bootMs": 388, "installMs": 3702, "buildMs": 6863 }
+        },
+        {
+          "install": { "bootMs": 351, "installMs": 4228, "buildMs": 6950 },
+          "snapshot": { "bootMs": 318, "applyMs": 3697, "buildMs": 7245 }
+        }
+      ]
+    },
+    {
+      "kind": "route",
+      "storage": "memory",
+      "network": "localhost",
+      "head": "de08745c8",
+      "base": "0f1419411",
+      "load": { "start": [15.2, 14.9, 16.6], "end": [21.7, 21.2, 18.5] },
+      "runs": [
+        {
+          "snapshot": { "bootMs": 343, "applyMs": 2656, "buildMs": 7769 },
+          "install": { "bootMs": 686, "installMs": 2627, "buildMs": 6906 }
+        },
+        {
+          "install": { "bootMs": 258, "installMs": 2010, "buildMs": 7176 },
+          "snapshot": { "bootMs": 276, "applyMs": 1983, "buildMs": 7629 }
+        },
+        {
+          "snapshot": { "bootMs": 313, "applyMs": 2350, "buildMs": 6816 },
+          "install": { "bootMs": 237, "installMs": 2146, "buildMs": 6882 }
+        },
+        {
+          "install": { "bootMs": 262, "installMs": 2150, "buildMs": 7293 },
+          "snapshot": { "bootMs": 315, "applyMs": 2182, "buildMs": 7917 }
+        },
+        {
+          "snapshot": { "bootMs": 295, "applyMs": 2565, "buildMs": 7519 },
+          "install": { "bootMs": 271, "installMs": 2281, "buildMs": 6275 }
+        },
+        {
+          "install": { "bootMs": 261, "installMs": 1903, "buildMs": 6650 },
+          "snapshot": { "bootMs": 259, "applyMs": 2135, "buildMs": 6999 }
+        },
+        {
+          "snapshot": { "bootMs": 401, "applyMs": 2592, "buildMs": 7291 },
+          "install": { "bootMs": 287, "installMs": 2123, "buildMs": 7413 }
+        },
+        {
+          "install": { "bootMs": 288, "installMs": 2560, "buildMs": 8110 },
+          "snapshot": { "bootMs": 335, "applyMs": 2715, "buildMs": 10105 }
+        },
+        {
+          "snapshot": { "bootMs": 403, "applyMs": 3045, "buildMs": 10025 },
+          "install": { "bootMs": 401, "installMs": 2950, "buildMs": 8841 }
+        },
+        {
+          "install": { "bootMs": 274, "installMs": 2019, "buildMs": 7321 },
+          "snapshot": { "bootMs": 299, "applyMs": 2967, "buildMs": 8196 }
+        },
+        {
+          "snapshot": { "bootMs": 331, "applyMs": 2080, "buildMs": 7450 },
+          "install": { "bootMs": 380, "installMs": 2396, "buildMs": 8882 }
+        },
+        {
+          "install": { "bootMs": 288, "installMs": 2795, "buildMs": 8853 },
+          "snapshot": { "bootMs": 300, "applyMs": 2554, "buildMs": 7556 }
+        },
+        {
+          "snapshot": { "bootMs": 290, "applyMs": 2407, "buildMs": 9626 },
+          "install": { "bootMs": 476, "installMs": 3168, "buildMs": 9404 }
+        },
+        {
+          "install": { "bootMs": 373, "installMs": 2335, "buildMs": 11270 },
+          "snapshot": { "bootMs": 1692, "applyMs": 8741, "buildMs": 16700 }
+        },
+        {
+          "snapshot": { "bootMs": 452, "applyMs": 3479, "buildMs": 11602 },
+          "install": { "bootMs": 333, "installMs": 3168, "buildMs": 9159 }
+        },
+        {
+          "install": { "bootMs": 320, "installMs": 3241, "buildMs": 9223 },
+          "snapshot": { "bootMs": 311, "applyMs": 2261, "buildMs": 8200 }
+        },
+        {
+          "snapshot": { "bootMs": 802, "applyMs": 5208, "buildMs": 15241 },
+          "install": { "bootMs": 428, "installMs": 4203, "buildMs": 17373 }
+        },
+        {
+          "install": { "bootMs": 329, "installMs": 3634, "buildMs": 14032 },
+          "snapshot": { "bootMs": 491, "applyMs": 2314, "buildMs": 7806 }
+        },
+        {
+          "snapshot": { "bootMs": 325, "applyMs": 2595, "buildMs": 10134 },
+          "install": { "bootMs": 317, "installMs": 2318, "buildMs": 7644 }
+        },
+        {
+          "install": { "bootMs": 261, "installMs": 2187, "buildMs": 7405 },
+          "snapshot": { "bootMs": 251, "applyMs": 2218, "buildMs": 6629 }
+        }
+      ]
+    }
+  ]
+}

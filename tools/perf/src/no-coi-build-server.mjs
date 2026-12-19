@@ -48,27 +48,36 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
   const failures = [];
   let linkFreeAt = 0;
 
-  async function send(response, body) {
-    if (profile === null) return void response.end(body);
+  /** `sent`: `[time, bytes]` as each part leaves, on the `at` clock. */
+  async function send(response, body, sent) {
+    const left = (bytes) => sent?.push([performance.timeOrigin + performance.now(), bytes]);
+    if (profile === null) {
+      response.end(body);
+      return void left(body.length);
+    }
     for (let offset = 0; offset < body.length; offset += CHUNK) {
       const chunk = body.subarray(offset, offset + CHUNK);
       const now = performance.now();
       linkFreeAt = Math.max(now, linkFreeAt) + (chunk.length / profile.bytesPerSecond) * 1000;
       await sleep(linkFreeAt - now);
       response.write(chunk);
+      left(chunk.length);
     }
     response.end();
   }
 
-  async function answer(request) {
+  /** `at`: when the request arrived, on the clock the page's `readyAt` reads; `sent`: rifty's bytes as they left. */
+  async function answer(request, at) {
     const path = decodeURIComponent(new URL(request.url, 'http://bench.invalid').pathname);
     if (path === '/') return { type: 'text/html', body: Buffer.from(PAGE), cache: 'no-store' };
     const file = files.get(path);
     if (file !== undefined) {
       // The browser asks for the service worker script again to see if it changed: a 304.
       if (request.headers['if-none-match'] === file.etag) return { status: 304 };
-      log.push({ kind: 'rifty', path });
+      const entry = { kind: 'rifty', path, at, sent: [] };
+      log.push(entry);
       return {
+        sent: entry.sent,
         type: 'text/javascript',
         encoding: 'gzip',
         etag: file.etag,
@@ -79,22 +88,23 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
     if (path === SNAPSHOT_PATH && snapshot !== undefined) {
       if (!/\bbr\b/u.test(request.headers['accept-encoding'] ?? ''))
         throw new Error(`${SNAPSHOT_PATH}: the browser does not accept br`);
-      log.push({ kind: 'snapshot', path, bytes: snapshot.length });
+      log.push({ kind: 'snapshot', path, bytes: snapshot.length, at });
       return { type: 'application/x-tar', encoding: 'br', body: snapshot, cache: 'no-store' };
     }
     if (path.startsWith('/npm-registry/')) {
       const name = path.slice('/npm-registry/'.length);
       const found = await registry(name, request.headers.accept ?? '*/*');
-      log.push({ kind: 'npm', path: name, bytes: found.body.length });
+      log.push({ kind: 'npm', path: name, bytes: found.body.length, at });
       return found;
     }
     throw new Error(`${request.method} ${path} is nothing the bench serves`);
   }
 
   const server = createServer(async (request, response) => {
+    const at = performance.timeOrigin + performance.now();
     try {
       if (profile !== null) await sleep(profile.latencyMs);
-      const { status = 200, type, encoding, etag, body, cache } = await answer(request);
+      const { status = 200, type, encoding, etag, body, cache, sent } = await answer(request, at);
       if (status === 304) return void response.writeHead(304).end();
       response.writeHead(200, {
         'content-type': type,
@@ -103,7 +113,7 @@ export async function startBenchServer({ files, upstream, cacheDir, network, sna
         ...(etag === undefined ? {} : { etag }),
         ...(cache === undefined ? {} : { 'cache-control': cache }),
       });
-      await send(response, body);
+      await send(response, body, sent);
     } catch (error) {
       failures.push(error instanceof Error ? error.message : String(error));
       response.writeHead(502).end(String(error));

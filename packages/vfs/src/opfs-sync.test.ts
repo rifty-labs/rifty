@@ -2354,6 +2354,33 @@ describe('OpfsFsSync per-lane watchdog (ADR-0358)', () => {
     vi.restoreAllMocks();
   });
 
+  // The no-COI owner installs Node's timers after opening, while a write may be draining. Node's
+  // clearTimeout does not know the host's id: the watchdog armed before must still be cleared.
+  it('a watchdog armed before the realm installs other timers is cleared by its own kind', async () => {
+    vi.useFakeTimers();
+    let land!: () => void;
+    const surface: PairedAsyncSurface = {
+      readFile: () => Promise.resolve(new Uint8Array()),
+      writeFile: () =>
+        new Promise<void>((resolve) => {
+          land = resolve;
+        }),
+      rm: () => Promise.resolve(),
+    };
+    const root = buildFakeRoot({ files: new Map(), dirs: new Set(['/']) });
+    const fs = new OpfsFsSync(root, surface);
+    fs.writeFileSync('/draining', new Uint8Array([1]));
+    // As a guest's clearTimeout does: it knows only its own handles.
+    const guestClear = vi.spyOn(globalThis, 'clearTimeout').mockImplementation(() => {});
+    land();
+    expect(await fs.flush()).toMatchObject({ total: 0, failures: [] });
+
+    await vi.advanceTimersByTimeAsync(30_000);
+
+    expect(await fs.flush()).toMatchObject({ total: 0, failures: [] });
+    expect(guestClear).not.toHaveBeenCalled();
+  });
+
   // RED on main BY DESIGN: FIFO admission parks '/other' behind the wedged
   // head until the head's REAL promise settles (never) — the PRE-timeout
   // assert below is the designed RED diff (completed [] where ['/other'] is

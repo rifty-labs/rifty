@@ -13,8 +13,7 @@ import {
   type ExactFsTree,
   snapshotExactFsTree,
 } from '../workers/test-fixtures/durable-owner-fs.ts';
-import { decodeDepSnapshotTar } from './dep-snapshot-tar.ts';
-import { parseDepSnapshot, restoreDepSnapshot } from './dep-snapshot.ts';
+import { parseDepSnapshotTar, restoreDepSnapshot } from './dep-snapshot.ts';
 
 const encoder = new TextEncoder();
 
@@ -62,9 +61,7 @@ describe('dependency snapshot installed-file preparation', () => {
     expect(outputs[0]?.snapshotId).not.toBe(outputs[1]?.snapshotId);
 
     for (const [index, output] of outputs.entries()) {
-      const payload = parseDepSnapshot(
-        JSON.stringify(decodeDepSnapshotTar(new Uint8Array(gunzipSync(output.archive)))),
-      );
+      const payload = parseDepSnapshotTar(new Uint8Array(gunzipSync(output.archive)));
       const restored = createMemoryFs();
       const root = `/restored-${index}`;
       restored.fsSync.mkdirSync(root, { recursive: true });

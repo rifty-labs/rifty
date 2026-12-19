@@ -5,59 +5,35 @@ import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
 
-import { NotImplementedError, registerBuiltins } from '@riftydev/io';
-import { dispatchToPort, installHttpRegistry, serveCrossRealmPreview } from '@riftydev/net';
-import { netBuiltins } from '@riftydev/net/internal/builtins';
-import {
-  resetNodeProcessExit,
-  riftyProcess,
-  setProcessCwd,
-} from '@riftydev/runtime-js/builtins/process';
+import { NotImplementedError } from '@riftydev/io';
+import type {
+  SerializedRuntimeError,
+  ToolchainActivationState,
+  ToolchainCommandResult,
+  ToolchainRequest,
+  ToolchainResult,
+  ToolchainResultValue,
+} from '@riftydev/runtime-js/internal';
+// Not `./internal`: its barrel would put what runs a program in the start graph (ADR-0620).
 import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
-  type SerializedRuntimeError,
-  type ToolchainActivationState,
-  type ToolchainCommandResult,
-  type ToolchainRequest,
-  type ToolchainResult,
-  type ToolchainResultValue,
-  awaitDrain,
-  captureNodeProcessIdentity,
+  bootRuntimeWorker,
   checkedRuntimeFsFlush,
   claimSandboxToolchainResidentTransition,
-  exitNodeProcessNaturally,
   handleWorkerFsRequest,
   installNoCoiChildFsOwner,
   invalidateRuntimeWorkerModules,
-  markSharedRealm,
   noCoiNpmImageUrl,
-  openCommandStdio,
   releaseSandboxToolchainResidentTransition,
-  runNodeEntry,
   serializeRuntimeError,
   setRuntimeWorkerFsComposition,
-  takeUnhandledRejection,
   validateCommandInput,
   validateProjectOptions,
-} from '@riftydev/runtime-js/internal';
-import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
-import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
-import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
-import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
-import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
-import { startRuntimeWorker } from '@riftydev/runtime-js/internal/runtime-worker';
-import {
-  installEventLoopKeepalive,
-  installFetchKeepalive,
-  installHostAsyncKeepalive,
-} from '@riftydev/runtime-js/internal/worker-realm';
+} from '@riftydev/runtime-js/internal/runtime-worker-boot';
 import { dirname, syncMirror } from '@riftydev/vfs';
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
-import { declaredGapCause } from './declared-gap-cause.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
-import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
-import { installProjectShell } from './no-coi-project-shell.ts';
 import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
@@ -65,24 +41,104 @@ import {
   readRecoveryTree,
 } from './no-coi-recovery-tree.ts';
 import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
-import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
-registerBuiltins([
-  baseBuiltins,
-  childProcessBuiltins,
-  workerThreadsBuiltins,
-  vmBuiltins,
-  wasiBuiltins,
-  netBuiltins,
-]);
-const runtimeWorker = startRuntimeWorker();
+
+type OwnerProgram = ReturnType<typeof import('./no-coi-owner-program.ts')['install']>;
+
+/** A failed fetch is the program's error. Chromium keeps a failed import() for the Worker's life. */
+function programLoadError(cause: unknown): Error {
+  const error = new Error(
+    `What runs a Node program did not load (${cause instanceof Error ? cause.message : String(cause)}). This Worker cannot fetch it again: sandbox.restart() opens one that does.`,
+    { cause },
+  );
+  error.name = 'SandboxProgramLoadError';
+  return error;
+}
+
+// Fetched from the start, beside opening; ready never waits for it (ADR-0620). The child's module
+// too, or the first child waits for the network; if it fails, that child reports it.
+const fetched = Promise.all([
+  import('./no-coi-owner-program.ts'),
+  import('./no-coi-child-entry.ts').catch(() => {}),
+]).then(
+  ([module]) => module,
+  (cause: unknown) => {
+    throw programLoadError(cause);
+  },
+);
+let opened!: () => void;
+const afterOpening = new Promise<void>((resolve) => {
+  opened = resolve;
+});
+let armDeadline!: (withinMs: number) => void;
+// The host's: Node's globals replace this realm's timers when it installs.
+const hostSetTimeout = globalThis.setTimeout;
+/** The startup deadline binds it still, as on main where ready waited for all of it. */
+const deadline = new Promise<number>((resolve) => {
+  armDeadline = resolve;
+}).then(
+  (withinMs) =>
+    new Promise<never>((_, reject) => {
+      hostSetTimeout(
+        () => reject(programLoadError(new Error("not within the sandbox's startupTimeoutMs"))),
+        withinMs,
+      );
+    }),
+);
+deadline.catch(() => {});
+/**
+ * Installed once opening is done and it landed. Every handler that needs it waits on this one
+ * promise, so what arrived first goes first. Every other toolchain operation waits for it to land
+ * or fail: Node's globals never change under a running one.
+ */
+const installed = Promise.race([fetched, deadline]).then(async (module) => {
+  await afterOpening;
+  return module.install();
+});
+const program = installed.then(async (ready) => {
+  // A failed engine fails the `vm` call that needs it, not every program (as boot did).
+  const engine = ready.vmEngine?.catch((error: unknown) => {
+    const reason = error instanceof Error ? error.message : String(error);
+    self.postMessage({
+      type: 'stderr',
+      chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
+    });
+  });
+  await Promise.race([engine, deadline]);
+  return ready;
+});
+// Its failure is each program's to report; nothing ran, so it never closes the Worker.
+let programFailure: unknown;
+program.catch((error: unknown) => {
+  programFailure = error;
+});
+
+/** A chunk a program op needs, asked for now: its fetch runs beside the runner's, not after it. */
+function early<T>(chunk: Promise<T>): Promise<T> {
+  chunk.catch(() => {}); // Awaited after the runner: the runner's failure is the one to report.
+  return chunk;
+}
+
+/** The first program that needs it installs it, if the host has not said opening is done. */
+function ownerProgram(): Promise<OwnerProgram> {
+  opened();
+  return program;
+}
+
+const runtimeWorker = bootRuntimeWorker({
+  load: async () => (await ownerProgram()).runtime,
+});
 let httpRegistry: string | undefined;
 installNoCoiChildFsOwner(
   self,
   (config) => {
-    installHttpRegistry(config);
     httpRegistry = config;
+    void program.then(
+      (ready) => ready.installHttpRegistry(config),
+      // The program that needs it reports the failure.
+      () => {},
+    );
   },
   () => activeCommand?.allowedCommands,
 );
@@ -105,10 +161,6 @@ async function ownerTwins() {
 getKernelHandlers().register('twin.prepare', async (request, caller) =>
   (twins ?? (await ownerTwins())).child(request, caller),
 );
-installEventLoopKeepalive();
-// ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
-markSharedRealm();
-installProjectShell();
 const closeToolchainWorker = installToolchainCloseSignal();
 
 let runtimeBackend: 'opfs' | 'memory' | null = null;
@@ -234,71 +286,24 @@ async function applySnapshot(
   return activationSnapshot(input.cwd, bindings);
 }
 
-interface ProcessExitSignal {
-  readonly code?: unknown;
-  readonly exitCode?: unknown;
-}
-
-function processExitCode(error: unknown): number | null {
-  const signal = error as ProcessExitSignal;
-  return signal?.code === 'RIFTY_PROCESS_EXIT' && typeof signal.exitCode === 'number'
-    ? signal.exitCode
-    : null;
-}
-
 async function runInstalledBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
 ): Promise<ToolchainResultValue> {
-  const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+  const install = early(import('./no-coi-toolchain-install.ts'));
+  const ready = await ownerProgram();
+  const { prepareSavedToolchain } = await install;
   await prepareSavedToolchain(input.cwd);
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
-  const restoreIdentity = captureNodeProcessIdentity(riftyProcess);
-  let invocation: ReturnType<typeof openNoCoiInvocationScope> | undefined;
-  let exitCode = 0;
-  try {
-    // A failed bin can leave slots locked. Keep those values until a bin can flush.
-    const writable = (name: 'stdout' | 'stderr' | 'env' | 'execArgv') =>
-      Object.getOwnPropertyDescriptor(riftyProcess, name)?.writable;
-    openCommandStdio('host', (['stdout', 'stderr'] as const).filter(writable));
-    if (writable('env')) riftyProcess.env = { ...riftyProcess.env };
-    if (writable('execArgv')) riftyProcess.execArgv = [];
-    riftyProcess.argv = ['node', input.binPath, ...input.args];
-    resetNodeProcessExit(riftyProcess);
-    setProcessCwd(input.cwd);
-    invocation = openNoCoiInvocationScope();
-    // ADR-0594 §7: this realm keeps main's sequential drain (the entry's evaluation first).
-    await runNodeEntry({
-      vfs: syncMirror(),
-      entryPath: input.binPath,
-      cwd: input.cwd,
-      bin: true,
-      twinSubstitution,
-    });
-    await awaitDrain({ capMs: 600_000 });
-    // Natural exit (ADR-0445 rule 6): `'exit'` once, then `exitCode ?? 0`; it throws its signal.
-    exitNodeProcessNaturally(riftyProcess);
-  } catch (error) {
-    if (!invocation) throw error;
-    const pendingRejection = takeUnhandledRejection();
-    const failure = pendingRejection === null ? error : pendingRejection.reason;
-    // A runtime fatal exit keeps its error as `cause` (ADR-0445): a declared gap
-    // stays the named throw; a guest-owned exit carries none.
-    const gap = declaredGapCause(failure);
-    if (gap !== null) throw gap;
-    const signalled = processExitCode(failure);
-    if (signalled === null) throw failure;
-    exitCode = signalled;
-  } finally {
-    try {
-      invocation?.end();
-      await twins?.cancel();
-    } finally {
-      const restored = restoreIdentity();
+  const exitCode = await ready.runBin(
+    input,
+    twinSubstitution,
+    () => twins?.cancel(),
+    (restored) => {
       // Only a lost ADR-0601 identity discards a failed run's live mirror.
       mustTerminate = restored.identityLost;
       retirement.afterFlush ||= restored.retire;
-    }
-  }
+    },
+  );
   await flushMirror();
   if (!retirement.afterFlush) return { exitCode };
   mustTerminate = true;
@@ -319,24 +324,22 @@ async function startInstalledBin(
     error.name = 'SandboxResidentToolBusyError';
     throw error;
   }
+  const install = early(import('./no-coi-toolchain-install.ts'));
+  // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
+  const ready = await ownerProgram();
   if (!claimSandboxToolchainResidentTransition()) {
     const error = new Error('resident launch transition is already active');
     error.name = 'SandboxToolchainBusyError';
     throw error;
   }
   try {
-    const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+    const { prepareSavedToolchain } = await install;
     await prepareSavedToolchain(input.cwd);
-    const started = await startResidentNodeEntry({
-      vfs: syncMirror(),
-      entryPath: input.binPath,
-      cwd: input.cwd,
-      args: input.args,
-      requestedPort: input.port,
-      twinSubstitution: await (await ownerTwins()).launch(input.cwd, input.binPath),
-    });
+    const started = await ready.startBin(
+      input,
+      await (await ownerTwins()).launch(input.cwd, input.binPath),
+    );
     residentPort = started.port;
-    serveCrossRealmPreview(started.port, (request) => dispatchToPort(started.port, request));
     void started.completion.catch((error: unknown) => {
       queueMicrotask(() => {
         throw error;
@@ -383,6 +386,16 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   await prepareSavedToolchain(state.cwd);
 }
 
+/**
+ * Long ops that need no program: they start once it is installed (or failed), never across the
+ * switch. Project fs does not wait, as root fs does not.
+ */
+const AFTER_INSTALL: ReadonlySet<ToolchainRequest['op']> = new Set([
+  'install',
+  'open',
+  'apply-snapshot',
+  'restore',
+]);
 async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue | undefined> {
   if (
     residentPort !== null &&
@@ -398,8 +411,16 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
       'install/open/runBin while a resident bin is active is not supported',
     );
   }
+  if (AFTER_INSTALL.has(request.op)) {
+    opened();
+    await installed.then(
+      () => {},
+      () => {},
+    );
+  }
   if (request.op === 'project-fs') {
     const project = validateProjectOptions(request.input.project);
+    await runtimeWorker.evalTurn();
     const release = projectContext.activate(project);
     if (!claimSandboxToolchainResidentTransition()) {
       release();
@@ -419,11 +440,6 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
   }
   if (request.op === 'command') {
     const input = validateCommandInput(request.input);
-    const release = projectContext.activate(input.project);
-    if (!claimSandboxToolchainResidentTransition()) {
-      release();
-      throw new Error('toolchain realm is already owned');
-    }
     const controller = new AbortController();
     const imageUrl = noCoiNpmImageUrl();
     activeCommand = {
@@ -434,14 +450,24 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     self.postMessage({ type: 'toolchain-command-started', id: request.id });
     let command: ToolchainCommandResult;
     let unsettled = false;
+    let release: (() => void) | undefined;
     try {
+      const commandChunk = early(import('./no-coi-project-command.ts'));
+      // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
+      await ownerProgram();
+      release = projectContext.activate(input.project);
+      if (!claimSandboxToolchainResidentTransition()) {
+        release();
+        release = undefined;
+        throw new Error('toolchain realm is already owned');
+      }
       if (imageUrl !== undefined && !projectContext.imageMounted) {
         const { fetchNpmImage, npmMount, assertFreshSandbox } = await import('./npm-image.ts');
         assertFreshSandbox(installContext.fs);
         const image = await fetchNpmImage(imageUrl, controller.signal);
         projectContext.mount(npmMount(installContext.fs, image));
       }
-      const { runNoCoiProjectCommand } = await import('./no-coi-project-command.ts');
+      const { runNoCoiProjectCommand } = await commandChunk;
       command = await runNoCoiProjectCommand(input, controller.signal, {
         fs: projectFs(),
         externalNpm: imageUrl !== undefined,
@@ -492,8 +518,10 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     } finally {
       if (!unsettled) {
         activeCommand = null;
-        release();
-        releaseSandboxToolchainResidentTransition();
+        if (release !== undefined) {
+          release();
+          releaseSandboxToolchainResidentTransition();
+        }
       }
     }
   }
@@ -516,6 +544,11 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
 let busy = false;
 let mustTerminate = false;
 self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?: unknown }>) => {
+  if (event.data?.type === 'toolchain-program') {
+    opened();
+    armDeadline((event.data as { withinMs: number }).withinMs);
+    return;
+  }
   if (event.data?.type === 'toolchain-command-stop') {
     if (activeCommand !== null && activeCommand.id === (event.data as { id?: unknown }).id)
       activeCommand.controller.abort();
@@ -534,7 +567,7 @@ self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?
     .then(
       (value) => post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }),
       (error: unknown) => {
-        if (request.op === 'start-bin' && residentPort === null) {
+        if (request.op === 'start-bin' && residentPort === null && error !== programFailure) {
           closeToolchainWorker(serializeRuntimeError(error));
         } else
           post({
@@ -554,8 +587,6 @@ self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?
 
 void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
   runtimeBackend = vfsBackend;
-  installFetchKeepalive();
-  installHostAsyncKeepalive();
   self.postMessage({
     type: 'toolchain-ready',
     protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
