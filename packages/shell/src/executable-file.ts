@@ -19,7 +19,7 @@ import {
   splitEnvArguments,
 } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
-import { programDirName, reach, spellings } from './program-dirs.ts';
+import { physicalCwd, programDirName, reach, spellings } from './program-dirs.ts';
 import { preflightScript } from './script-commands.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from './types.ts';
 
@@ -99,16 +99,9 @@ function shScript(file: Admitted, bytes: Uint8Array, args: readonly string[]): F
   return { kind: 'sh', argv: [file.spelled, ...args] };
 }
 
-/**
- * Node's `argv[1]` for the pathname as written: an option word as written (node parses it), else
- * `path.resolve` of it, a relative one from the physical cwd (getcwd), as Node computes it.
- */
+/** Node's `argv[1]` for its script as written: `path.resolve` of it from getcwd, as Node. */
 function nodeEntry(fs: FsSync, cwd: string, spelled: string): string {
-  if (spelled.startsWith('-')) return spelled;
-  if (spelled.startsWith('/')) return normalizePath(spelled);
-  const dir = reach(fs, cwd, '.');
-  if (dir.kind !== 'dir') throw new Error(`${cwd}: not a directory, yet ${spelled} was reached`);
-  return normalizePath(joinPath(dir.path, spelled));
+  return normalizePath(spelled.startsWith('/') ? spelled : joinPath(physicalCwd(fs, cwd), spelled));
 }
 
 /** A file sh will read: UTF-8 without NUL, whole-file preflight; a refusal names what stops it. */
@@ -160,7 +153,7 @@ const MAX_INTERPRETERS = 8;
 
 /** What `execve(spelled, [spelled, ...args])` starts on this machine. */
 export type FileStart =
-  /** `node <options> <argv>`: one process, as Node's `execve` of a `#!…node` file. */
+  /** `node <options> <argv>`, the file as written: node's own parse finds its script. */
   | {
       readonly kind: 'node';
       readonly options: readonly string[];
@@ -219,7 +212,7 @@ export function startFile(
   const kind = classifyExecutable(bytes);
   switch (kind.kind) {
     case 'node':
-      return { kind: 'node', options: [], argv: [nodeEntry(fs, at.cwd, spelled), ...args] };
+      return { kind: 'node', options: [], argv: [spelled, ...args] };
     case 'sh-script':
       return shScript(file, bytes, args);
     case 'bad-interpreter':
@@ -229,12 +222,7 @@ export function startFile(
       const argv = [...words, spelled, ...args];
       // This machine's program of that name (no file there).
       const machine = (name: string): FileStart | null => {
-        if (name === 'node') {
-          // The file is node's script unless an `-S` word before it is.
-          const script = words.every((word) => word.startsWith('-'));
-          const entry = script ? nodeEntry(fs, at.cwd, spelled) : spelled;
-          return { kind: 'node', options: words, argv: [entry, ...args] };
-        }
+        if (name === 'node') return { kind: 'node', options: words, argv: [spelled, ...args] };
         if (name === 'sh') {
           if (words.length)
             throw new NotImplementedError(
@@ -256,7 +244,6 @@ export function startFile(
           const next = { path: reached.path, spelled: candidate };
           const started = startFile(fs, next, argv, at, externalNpx, depth + 1);
           if (started.kind !== 'no-interpreter') return started;
-          if (program.includes('/')) break;
         } else if (reached.kind !== 'missing') denied = true;
         else {
           const name = reached.path && programDirName(reached.path);
@@ -344,7 +331,7 @@ export async function runFile(
   switch (started.kind) {
     case 'node':
       if (started.options.length === 0) {
-        return execBin(started.argv[0]!, started.argv.slice(1), ctx);
+        return execBin(nodeEntry(fs, ctx.cwd, started.argv[0]!), started.argv.slice(1), ctx);
       }
       if (node === undefined) {
         throw new NotImplementedError(
@@ -352,7 +339,8 @@ export async function runFile(
           `${path}: node options on its '#!' line need a node command in this shell`,
         );
       }
-      return node([...started.options, ...started.argv], ctx);
+      // node parses its options and finds its script from its cwd, the physical one (getcwd).
+      return node([...started.options, ...started.argv], { ...ctx, cwd: physicalCwd(fs, ctx.cwd) });
     case 'sh': {
       if (execSh === undefined)
         throw new NotImplementedError('shell.script.host', `${path}: this host runs no sh process`);

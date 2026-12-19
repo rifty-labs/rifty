@@ -33,8 +33,12 @@ program or a builtin name found as one → refused; the target is resolved once 
 the physical file or machine program that runs (no lookup again) and the pathname as written. Its
 argv is built once, in `startFile`, as the kernel builds it for a `#!` file:
 interpreter, its words, the pathname as written, the caller's arguments — `$0`/`$1` of a sh
-interpreter, an env chain's file place, node's `argv[1]` = `resolve(realpath(cwd), spelling)` as
-Node (a `-…` spelling stays an option; after a non-option `-S` word, as written). Known differences from dash
+interpreter, an env chain's file place; node gets its argv as written in its physical cwd (getcwd),
+and node's own parse (runtime-js) finds its script and makes `argv[1]` of it, as Node. Each started
+program's name or spelling is searched once (`reach` of it, of each `PATH` candidate, of a
+`/bin/<name>`); what a host program found reaches runtime-js as found (`ChildCommandIo.spawn`'s
+`found`), never searched again; exempt: the `exec` Worker re-walks the admitted physical path to open
+it (Decision 172, row `tests/integration/shell-started-once.test.ts`). Known differences from dash
 inside the tables are a declared ceiling: pinned rows (dash's reading next to rifty's), compat ⚠️,
 `backlog/shell/sh-executor-dash-differences`. Outside the tables (2b):
 echo `\`, sed past a literal single-byte `s`, numeric `test` past short decimals, `exit` past

@@ -42,7 +42,10 @@ export const which =
           ctx.stdout.write(`${name}\n`);
           break;
         case 'file':
-          ctx.stdout.write(`${resolution.spelled}\n`);
+          // An empty `PATH` entry is the cwd: `./name`, as which (debianutils) prints it.
+          ctx.stdout.write(
+            `${resolution.spelled.includes('/') ? '' : './'}${resolution.spelled}\n`,
+          );
           break;
         case 'miss':
           allFound = false; // silent on a miss; exit reflects it.

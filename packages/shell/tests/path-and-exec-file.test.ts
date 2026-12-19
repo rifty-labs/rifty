@@ -421,10 +421,11 @@ describe('child_process lookup (execvp)', () => {
       '/d/bad': NODE_BIN,
     });
     const commands = createShellChildCommands({ fileSystem: () => fs });
-    // A `#!…node` file is `node <file>` itself: one process, as `execve` replaces the image.
+    // A `#!…node` file is `node <file>` itself, in the process's cwd: one process, as `execve`.
     expect(commands.lookup('tool', ['x'], at({ PATH: '/a:/b:/usr/local/bin' }))).toEqual({
       kind: 'node',
       argv: ['/b/tool', 'x'],
+      cwd: '/p',
     });
     // execvp: an interpreter this machine lacks is execve's ENOENT; the search goes on.
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b:/d:/usr/local/bin' })))).toBe('node');
@@ -440,6 +441,7 @@ describe('child_process lookup (execvp)', () => {
     expect(commands.lookup('/e/alias', ['x'], at({ PATH: '/a:/b:/usr/local/bin' }))).toEqual({
       kind: 'node',
       argv: ['/b/tool', '/e/alias', 'x'],
+      cwd: '/p',
     });
   });
 
@@ -541,7 +543,11 @@ describe('external npm tools follow the invocation PATH', () => {
         externalNpx: () => external,
       }).lookup('./script', [], at);
     expect(lookup(false).kind).toBe('refusal');
-    expect(lookup(true)).toEqual({ kind: 'node', argv: ['/usr/local/bin/npx', './script'] });
+    expect(lookup(true)).toEqual({
+      kind: 'node',
+      argv: ['/usr/local/bin/npx', './script'],
+      cwd: '/p',
+    });
   });
 });
 

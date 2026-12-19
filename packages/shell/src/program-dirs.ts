@@ -68,6 +68,12 @@ export function reach(fs: FsSync, cwd: string, spelled: string): Reached {
   return { kind: 'dir', path: `/${dir.join('/')}` };
 }
 
+/** A process's cwd as getcwd reads it: the directory `cwd` reaches (none: as given, its start says so). */
+export function physicalCwd(fs: FsSync, cwd: string): string {
+  const dir = reach(fs, cwd, '.');
+  return dir.kind === 'dir' ? dir.path : cwd;
+}
+
 function lstat(fs: FsSync, path: string): FsStat | undefined {
   try {
     return fs.lstatSync(path);

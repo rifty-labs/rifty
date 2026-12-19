@@ -32,9 +32,13 @@ same on main 8b0711b6f): its `process.cwd()` is `<root>/lnk`. Seen through a sh 
 `review-r5/browser-pwd-red.log`); a node child's `process.cwd()` itself not yet probed in rifty.
 A node entry spawned or typed from such a cwd (`node ../up.cjs`): rifty runs the root's `up.cjs`,
 Node `real/up.cjs` — declared, pinned `runtime-js/src/internal/node-entry-path.test.ts`.
+A `#!` node file started from such a cwd (PR #938): a spawn, and a typed one with node options, run
+in the physical cwd (its `process.cwd()` as Node); typed without node options the host's node gets
+the logical cwd — declared, row «a node file started from a linked cwd»
+(`tests/integration/shell-started-once.test.ts`).
 
 Owner: shell. Trigger: a script/agent working inside a linked dir (pnpm `node_modules/<pkg>`)
-with `..` paths. Compat: none yet.
+with `..` paths. Compat: shell.md «Shell file execution» ⚠️.
 
 Dedup (2026-12-09): «pwd -P», «logical», «physical», «cd» + link in backlog titles/`code:`, traps,
 ADR declined concepts: no item.
