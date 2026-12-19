@@ -15,6 +15,7 @@ export const GATING_LANES = /** @type {const} */ ([
     'browser',
   ],
   [/^CI gate$/, 'gate'],
+  [/^CI probe gate$/, 'gate'], // a browser probe's verdict (`workflow_dispatch`: no gating run)
 ]);
 
 export const GATE_JOB = 'CI gate';

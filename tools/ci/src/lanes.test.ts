@@ -144,6 +144,7 @@ describe('lanes', () => {
     expect(gatingLane('browser-floor-chromium')).toBe('browser');
     expect(gatingLane('lint-and-typecheck')).toBe('static');
     expect(gatingLane('CI gate')).toBe('gate');
+    expect(gatingLane('CI probe gate')).toBe('gate'); // a browser probe's verdict job
     expect(gatingLane('Change scope')).toBe('change-scope');
     expect(gatingLane('unit-and-conformance (run, 2, 2)')).toBe('node');
     expect(reportLane('CI', 'unit-and-conformance (run, 2, 2)', true)).toBe('node:run');

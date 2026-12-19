@@ -5,13 +5,30 @@ and merges on that run's green `CI gate`; one PR per candidate, so a red names i
 
 ## What runs where
 
-- A draft's CI: static + build + node. Read it instead of rebuilding the head. Browser
-  lanes run only in the queue, so before the ready mark the browser specs covering the diff
-  run locally, single spec files.
+- A draft's CI: static + build + node. Read it instead of rebuilding the head.
+- Browser lanes: the queue's candidate, and a probe of a head on demand (§Browser probe).
+  Locally: the spec files being edited.
 - `CI gate` is read by state (`docs/process/traps.md` ci-draft-light-run,
   ci-cancelled-vs-timeout).
 - The branch merges `main` only on a conflict (a red static stage on the merge with current
   `main` counts) or to bring a fix its red waits on.
+
+## Browser probe
+
+A whole browser lane on your head is CI's: 17 parallel jobs, ≈ 15–25 min, no local core.
+
+```sh
+gh workflow run ci.yml --ref <branch>
+gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limit 1
+```
+
+- Runs build + every browser lane on the branch head as pushed (not merged with `main`);
+  static and node are the head's PR run's.
+- Verdict: the job `CI probe gate`. The run has no `CI gate`: it neither admits to the queue
+  nor blocks it, and flake-sentry files nothing from it.
+- One probe per review-round head, before the ready mark. A red job is read like a queue
+  red (§Ejected): from the diff → fix, a review round; not from the diff → no hold.
+- Budget: the org runs 180 jobs at once (measured 2026-12-19, map Route); a probe holds 17.
 
 ## Ready
 

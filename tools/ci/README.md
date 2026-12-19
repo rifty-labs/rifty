@@ -43,8 +43,9 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 - I3 counts the candidate's run only: `merge_group` (ADR-0588); green heavy `pull_request` runs
   (full runs before the queue) are counted apart in a caveat.
 - I1's S: `--slots`, default the goal's recorded 20 (measured 2026-12-05/06, before the repo moved
-  to the org); the org's cap is unmeasured (no saturation probe; its runner limits need
-  `admin:org`). I1 prints the observed peak of jobs at once and, when above S, the bound at it —
+  to the org); the org's cap, measured 2026-12-19: 180 jobs at once (saturation probe, map Route)
+  — pass `--slots 180`; the default and the caveat's wording are not yet moved (map Open
+  questions). I1 prints the observed peak of jobs at once and, when above S, the bound at it —
   information, never the verdict.
 - Rules are code: lanes (`src/lanes.mjs`), failing test ids (`src/log-reader.mjs`), non-PR reds (`src/invariants.mjs`
   `classifyReds`), I5 signals (`src/audit.mjs`, merged diffs `src/diff-audit.mjs`). Each invariant
@@ -63,7 +64,7 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 
 Not yet: I2's clause 1 (in-job re-execution step, a `ci.yml` change) — until it lands every red
 test job counts non-PR (goal fail-closed) and the clause-2-only figure is printed beside it; the
-saturation probe measuring S; I5's flake-sentry exception (a next run bringing the `main` commits
+measured S (180) as I1's default; I5's flake-sentry exception (a next run bringing the `main` commits
 that closed its red's issues); I5's widened-outcome-list rule — I5 reads red or not computed,
 never green, until it lands.
 
