@@ -63,8 +63,8 @@ function world() {
     k6r: ['m0', 'm1', 'p6', 'k6r'],
   };
   // two merges of one PR head behind main have two merge bases (the head, main's tip): GitHub's
-  // compare names one — main's in 9 of 11 candidate pairs of this repo, the head in 2
-  // (2026-12-19, e.g. f91687432f…6628abc626 → eef3413d2f) — a row sets the pair it needs
+  // compare names one — main's in 30 of this repo's 31 such candidate pairs (2026-12-19, e.g.
+  // f91687432f…6628abc626 → eef3413d2f), the head in 1 — a row sets the pair it needs
   const mergeBases = new Map<string, string>();
   const runs: Array<Record<string, unknown>> = [];
   const jobs = new Map<number, Job[] | null>();

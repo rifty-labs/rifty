@@ -22,7 +22,7 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   user 2026-12-06: the 5× criterion stays open until a separate capacity task (goal Decisions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
 - Capacity 2026-12-19, measured: the org runs 180 jobs at once (saturation probe, run
-  50520476057, `gh api --paginate repos/rifty-labs/rifty/actions/runs/50520476057/jobs`: 600
+  50520476057, `gh api --paginate 'repos/rifty-labs/rifty/actions/runs/50520476057/jobs?per_page=50'`: 600
   `sleep 240` jobs on `ubuntu-24.04`, 170 with a runner beside 10 of other runs = 180, 430
   queued until the cancel ≈ 105 s in). I1 at S = 180: ≤ 31.8 h/PR. Busiest day since the
   queue (12-17), workflow CI: 3095 jobs, 391 runner-h, peak 64 at once, start delay p99 5 s
