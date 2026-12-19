@@ -198,6 +198,36 @@ describe('process.stdin read demand on a terminal', () => {
     expect(tty.unread).toBe(3);
   });
 
+  it('a cooked ^D answers one fs.read(0) with 0; the next read takes the next line', async () => {
+    const { stdin, type } = guestOnTerminal();
+    const fd = stdin[STDIN_FD] as FdRead;
+    const read = () =>
+      new Promise<Uint8Array | undefined>((resolve, reject) =>
+        fd.read(100, (error, bytes) => (error ? reject(error) : resolve(bytes))),
+      );
+    const first = read();
+    await turn();
+    type('\x04');
+    expect((await first)?.length).toBe(0); // Node (asynctwice): first 0
+    const second = read();
+    await turn();
+    type('z\r');
+    expect(text(await second)).toBe('z\n'); // Node: second 2 7a0a
+  });
+
+  it('a cooked ^D ends a flowing stream', async () => {
+    const { stdin, type } = guestOnTerminal();
+    let ended = false;
+    stdin.on('data', () => {});
+    stdin.on('end', () => {
+      ended = true;
+    });
+    await turn();
+    type('\x04');
+    await turn();
+    expect(ended).toBe(true); // Node (streamthenfd): end
+  });
+
   it('fs.read(0) takes its length; the rest of the line stays in the terminal', async () => {
     const { stdin, tty, type } = guestOnTerminal();
     const fd = stdin[STDIN_FD] as FdRead;

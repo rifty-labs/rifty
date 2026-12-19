@@ -1,0 +1,1 @@
+- `fs.readSync(0)` and `fs.read(0)` read on after a zero-length read (a terminal's `^D`), as Node; `process.stdin` still ends at it.

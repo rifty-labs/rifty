@@ -1,9 +1,9 @@
 ---
 area: terminal
 status: draft
-title: Terminal stdin on read demand — ^D record, mode ordering, inherited children
+title: Terminal stdin on read demand — mode ordering, inherited children
 created: 2026-12-18
-why: A cooked ^D ends a terminal program's input for good, a read right after setRawMode can be served cooked, and async-inherit/sh children copy the parent's stdin — Node's tty gives a zero-length read, applies the mode synchronously, and shares fd 0
+why: A read right after setRawMode can be served cooked, and async-inherit/sh children copy the parent's stdin — Node's tty applies the mode synchronously and shares fd 0
 sources: [docs/adr/terminal/0619-owner-line-discipline-makes-terminal-stdin-a-node-tty.md, docs/public/compat/process.md]
 code: [packages/kernel/src/worker-stdin.ts, packages/shell/src/terminal-line-discipline.ts, packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/runtime-js/src/builtins/child_process-worker.ts]
 ---
@@ -13,15 +13,11 @@ code: [packages/kernel/src/worker-stdin.ts, packages/shell/src/terminal-line-dis
 Found in the #915 review (R2) and from the shell side in #911. The foreground
 child's kernel `WorkerInput` now reads the terminal discipline only on the
 child's read demand (`attachStdin`, `unwant`; ADR-0619 2026-12): typeahead,
-raw keys while paused, short reads and a spawnSync child that does not read
-match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
+raw keys while paused, short reads, a spawnSync child that does not read and
+a cooked `^D` answering one read match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
 `process-stdin-demand.test.ts`). Left (Node 24.16.0 under a PTY,
 `rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt`):
 
-- two `fs.readSync(0)` around a cooked `^D`: Node `0` then `7a0a`; rifty EOF
-  forever (the discipline's empty `^D` line reads `null`, which ends the input);
-  also `^D` typed ahead for the next command (`ctrlD-typed-ahead`); both pinned
-  at rifty's reading (`run-foreground-child.test.ts`);
 - `x^D`, then `setRawMode(true)` and `readSync(0)`: Node `7800`; rifty `78` or
   `7800` — `control:tty-mode` (control port) and the read demand (sync RPC) are
   unordered at the owner. Pinned both orders (`run-foreground-child.test.ts`).
@@ -49,6 +45,5 @@ match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
 
 ## Next
 
-Cut: `rifty-npm-pnpm-research/terminal-tty/stdin-pull/CUT.md` — PR 2: a `^D`
-record answers one read without ending the input; PR 3 (after #929): children
-read the parent's `WorkerInput`, mode before the next read.
+Cut: `rifty-npm-pnpm-research/terminal-tty/stdin-pull/CUT.md` — PR 3 (after
+#929): children read the parent's `WorkerInput`, mode before the next read.
