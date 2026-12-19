@@ -233,6 +233,48 @@ test('closing a busy tab ends its program (its Worker terminates) and reports no
   expect(await errors(page)).toEqual([]);
 });
 
+// A child on the inherited terminal holds it raw (ADR-0619); its parent only waits.
+const RAW_PARENT = [
+  'globalThis.__rfHold="parent";',
+  'require("child_process").spawn("node",["raw-child.cjs"],{stdio:"inherit"});',
+  'setInterval(()=>{},1e3);',
+].join('');
+const RAW_CHILD = [
+  'globalThis.__rfHold="child";process.stdin.setRawMode(true);process.stdin.on("data",()=>{});',
+  'setInterval(()=>{},1e3);console.log("CHILD_RAW:"+process.stdin.isRaw);',
+].join('');
+
+test('closing a busy tab while a child holds the terminal raw ends both programs as a hang-up', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await recordUi(page);
+  await bootProjectFiles(page);
+  const target = await openShellTerminal(page);
+  await runTerminalLineSettled(page, `echo '${RAW_PARENT}' > raw-parent.cjs`);
+  await runTerminalLineSettled(page, `echo '${RAW_CHILD}' > raw-child.cjs`);
+  await runTerminalLine(page, 'node raw-parent.cjs');
+  await waitFor(page, line('CHILD_RAW:true'));
+  const hosts = new Map<string, boolean>();
+  for (const worker of page.workers().filter((w) => w.url().includes('kernel-worker-host'))) {
+    const role = await worker.evaluate(() => (globalThis as { __rfHold?: string }).__rfHold);
+    if (role === undefined) continue;
+    hosts.set(role, false);
+    worker.on('close', () => hosts.set(role, true));
+  }
+  expect([...hosts.keys()].sort()).toEqual(['child', 'parent']);
+  const tab = page
+    .locator('.rf-terminal-tab')
+    .filter({ has: page.locator(`[data-session-id="${target.sessionId}"]`) });
+  await expect(tab).toHaveAttribute('data-running', 'true');
+  await tab.locator('.rf-terminal-tab__close').click();
+  await expect(tab).toHaveCount(0);
+  await expect.poll(() => [...hosts.values()], { timeout: 30_000 }).toEqual([true, true]);
+  await newTerminalWorks(page);
+  expect(await terminalHistoryExitCode(page, 'node raw-parent.cjs')).toBe(130);
+  expect(await errors(page)).toEqual([]);
+});
+
 test('closing a tab whose builtin blocks on stdin settles its session: the project still switches', async ({
   page,
 }) => {

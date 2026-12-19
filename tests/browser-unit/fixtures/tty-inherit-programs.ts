@@ -1,8 +1,9 @@
 import { execFileSync, spawn } from 'node:child_process';
 import { readFileSync, readlinkSync } from 'node:fs';
-import { mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { TTY_STDIN_NAMES } from '../../../tools/node-parity-runner/cases/process/tty-stdin-surface.case.ts';
 
 /** Parity `tty-keys` step marker: the program is ready for the next step. */
 export const TTY_STEP = '__RIFTY_TTY_STEP__';
@@ -12,7 +13,8 @@ export const TTY_STEP = '__RIFTY_TTY_STEP__';
  * ask for SIGKILL/SIGTERM; `cooked` setRawMode(false) without having set raw (libuv: a no-op), one
  * chunk; `toggle` raw then cooked (libuv: back to the mode before raw), one chunk; `late`
  * leaves the mode alone and exits once its parent went raw; `resize` its size after the
- * next resize.
+ * next resize; `sigint` waits for a cooked Ctrl+C; `ref` raw, `unref()`/`ref()`, one key, then
+ * ends on `unref()` alone (parity `process/tty-stdin-ref`).
  *
  * `!!x.isTTY`: a non-TTY stdio stream has no `isTTY` in Node 24.16.0 (undefined; rifty: own
  * false, `backlog/runtime-js/stdin-istty-false-not-undefined`). Tighten to `x.isTTY` when it
@@ -36,6 +38,19 @@ if (mode === 'late') {
     clearInterval(hold);
   });
   process.stdout.write('${TTY_STEP}\\n');
+} else if (mode === 'ref') {
+  s.setRawMode(true);
+  s.resume();
+  console.log('C unref ' + (s.unref() === s) + ' ref ' + (s.ref() === s));
+  s.once('data', (k) => {
+    console.log('C key ' + k.toString('hex'));
+    s.unref();
+    setTimeout(() => console.log('C done'), 10);
+  });
+  process.stdout.write('${TTY_STEP}\\n');
+} else if (mode === 'sigint') {
+  setInterval(() => {}, 1000);
+  process.stdout.write('${TTY_STEP}\\n');
 } else if (mode !== 'shape') {
   s.setRawMode(mode !== 'cooked');
   if (mode === 'toggle') s.setRawMode(false);
@@ -53,7 +68,8 @@ if (mode === 'late') {
  * sh -c; `sh-pipe`: sh -c with the child's stdout into `cat`; `sh-out-pipe`/`sh-err-pipe`:
  * sh's fd 1/2 piped; `pipe-in`: fd 0 piped; `ipc`: forked, SIGKILL (`term`: SIGTERM) on its
  * message;
- * `raw-parent`: this process raw first). A `late` child: this process goes raw once the
+ * `raw-parent`: this process raw first; `sh-file`/`launcher`/`pnpm`: a sh file, a `#!/bin/sh`
+ * launcher, pnpm's `.bin` launcher, each `exec node` on child.cjs). A `late` child: this process goes raw once the
  * child is up. After an `exit`/`kill`/`term`/`late` child it reads one chunk itself.
  */
 const PARENT = `const fs = require('node:fs');
@@ -65,7 +81,10 @@ fs.rmSync('late.go', { force: true });
 const stdio = via === 'pipe-in' ? ['pipe', 'inherit', 'inherit']
   : via === 'sh-out-pipe' ? ['inherit', 'pipe', 'inherit']
   : via === 'sh-err-pipe' ? ['inherit', 'inherit', 'pipe'] : 'inherit';
-const child = via.startsWith('sh')
+const file = { 'sh-file': ['sh', ['launch.sh', mode]], launcher: ['./launch', [mode]],
+  pnpm: ['node_modules/.bin/child', [mode]] }[via];
+const child = file ? spawn(file[0], file[1], { stdio })
+  : via.startsWith('sh')
   ? spawn('sh', ['-c', 'node child.cjs ' + mode + (via === 'sh-pipe' ? ' | cat' : '')], { stdio })
   : via === 'ipc' ? fork('child.cjs', [mode])
   : spawn('node', ['child.cjs', mode], { stdio });
@@ -92,10 +111,50 @@ child.on('exit', (code, signal) => {
 });
 `;
 
+/**
+ * `node surface.cjs parent`: its TTY stdin's members (parity `process/tty-stdin-surface`), then
+ * a child's on the inherited terminal: one surface, the parent's and the child's.
+ */
+const SURFACE = `const stdin = process.stdin;
+const role = process.argv[2];
+for (const name of ${JSON.stringify(TTY_STDIN_NAMES)}) {
+  let kind;
+  try {
+    kind = name in stdin ? typeof stdin[name] : 'missing';
+  } catch (e) {
+    kind = 'throws ' + (e.feature ?? e.code ?? e.message);
+  }
+  console.log(role + ' ' + name + ' ' + kind);
+}
+if (role === 'parent') require('node:child_process').spawn('node', ['surface.cjs', 'child'], { stdio: 'inherit' });
+`;
+
+// pnpm 11.5.2's .bin launcher: `exec node "$basedir/../pkg/cli.js"`.
+const PNPM_LAUNCHER = readFileSync(
+  new URL('../../fixtures/pnpm-bin-launcher.sh', import.meta.url),
+  'utf8',
+);
+
 export const TTY_INHERIT_FILES: Readonly<Record<string, string>> = {
   'parent.cjs': PARENT,
   'child.cjs': CHILD,
+  'surface.cjs': SURFACE,
+  'launch.sh': 'exec node child.cjs "$@"\n',
+  launch: '#!/bin/sh\nexec node child.cjs "$@"\n',
+  'node_modules/.bin/child': PNPM_LAUNCHER,
+  'node_modules/pkg/cli.js': CHILD,
+  plaunch: '#!/bin/sh\nexec node parent.cjs "$@"\n',
+  'node_modules/.bin/pparent': PNPM_LAUNCHER.replaceAll('pkg/cli.js', 'pparent/cli.js'),
+  'node_modules/pparent/cli.js': PARENT,
 };
+
+/** Launchers: run by path or name, so executable. */
+export const TTY_INHERIT_EXECUTABLES = [
+  'launch',
+  'plaunch',
+  'node_modules/.bin/child',
+  'node_modules/.bin/pparent',
+];
 
 /** A key typed, or the terminal resized, once the output since the last step shows `after`. */
 export type PtyStep =
@@ -105,7 +164,25 @@ export type PtyStep =
 export interface TtyInheritRow {
   /** `node parent.cjs <argv>`. */
   readonly argv: string;
+  /** parent.cjs typed through `sh -c`, a `#!/bin/sh` launcher or pnpm's `.bin` launcher. */
+  readonly typed?: 'sh-c' | 'launcher' | 'pnpm';
   readonly steps: readonly PtyStep[];
+  /** A declared gap: Node's reading and rifty's, both pinned (compat process.md). */
+  readonly declared?: {
+    readonly node: { readonly out: string; readonly status: number };
+    readonly rifty: {
+      readonly out: string;
+      readonly exit: { readonly code: number | null; readonly signal: string | null };
+    };
+  };
+}
+
+/** The line typed for `row`. */
+export function rowLine(row: TtyInheritRow): string {
+  if (row.typed === 'sh-c') return `sh -c 'node parent.cjs ${row.argv}'`;
+  if (row.typed === 'launcher') return `./plaunch ${row.argv}`;
+  if (row.typed === 'pnpm') return `pparent ${row.argv}`;
+  return `node parent.cjs ${row.argv}`;
 }
 
 const keys = (...typed: string[]): PtyStep[] => typed.map((key) => ({ after: TTY_STEP, key }));
@@ -142,6 +219,45 @@ export const TTY_INHERIT_ROWS: readonly TtyInheritRow[] = [
   // A resize reaches the inheriting child (one axis: one SIGWINCH), through sh -c too.
   { argv: 'sh resize', steps: [{ after: TTY_STEP, resize: [100, 24] }] },
   { argv: 'direct resize', steps: [{ after: TTY_STEP, resize: [100, 24] }] },
+];
+
+const resize: PtyStep[] = [{ after: TTY_STEP, resize: [100, 24] }];
+
+const SHAPE_LINE = 'C [true,true,true,80,24,true,"function",[true,true,true]]\n';
+/**
+ * Declared gap (`backlog/terminal/catchable-sigint-in-terminal`): a cooked Ctrl+C ends the
+ * run's tree by SIGTERM, its descendants first, so a waiting parent's `'exit'` listener runs;
+ * Node's group SIGINT ends every process at once (status 130). Same on main a2b967d39.
+ */
+const sigintGap = (parentSees: string) => ({
+  node: { out: `${SHAPE_LINE}^C`, status: 130 },
+  rifty: {
+    out: `${SHAPE_LINE}^CP exit ${parentSees} isRaw=false\n`,
+    exit: { code: null, signal: 'SIGTERM' },
+  },
+});
+
+/** The routes through sh files and launchers (ADR-0618), each way: the parent's child, the typed parent. */
+export const TTY_ROUTE_ROWS: readonly TtyInheritRow[] = [
+  // A child through a sh file, a #!/bin/sh launcher, pnpm's launcher: on the terminal, raw switches it.
+  { argv: 'sh-file shape', steps: [] },
+  { argv: 'sh-file exit', steps: keys('k', 'ab\r') },
+  { argv: 'launcher exit', steps: keys('k', 'ab\r') },
+  { argv: 'pnpm shape', steps: [] },
+  { argv: 'pnpm exit', steps: keys('k', 'ab\r') },
+  { argv: 'pnpm resize', steps: resize },
+  // Cooked Ctrl+C ends the whole foreground tree (Node: the process group's SIGINT).
+  { argv: 'direct sigint', steps: keys('\x03'), declared: sigintGap('null SIGTERM') },
+  // ref/unref on an inherited TTY stdin: Node's hold, as the parent's (parity `process/tty-stdin-ref`).
+  { argv: 'direct ref', steps: keys('x') },
+  { argv: 'sh-file ref', steps: keys('x') },
+  { argv: 'pnpm sigint', steps: keys('\x03'), declared: sigintGap('null SIGTERM') },
+  // The parent typed through sh -c and the launchers passes the terminal on as typed directly.
+  { typed: 'sh-c', argv: 'direct exit', steps: keys('k', 'ab\r') },
+  { typed: 'launcher', argv: 'direct exit', steps: keys('k', 'ab\r') },
+  { typed: 'pnpm', argv: 'direct exit', steps: keys('k', 'ab\r') },
+  { typed: 'pnpm', argv: 'sh resize', steps: resize },
+  { typed: 'launcher', argv: 'sh sigint', steps: keys('\x03'), declared: sigintGap('143 null') },
 ];
 
 /** Both sides: CRLF (ONLCR, echoed Enter) folded, step markers removed (parity `tty-keys`). */
@@ -210,10 +326,17 @@ export async function runTtyInheritOracle(
 ): Promise<{ readonly version: string; readonly status: number | null; readonly out: string }> {
   const dir = await realpath(await mkdtemp(join(tmpdir(), 'rifty-tty-inherit-')));
   try {
-    for (const [name, text] of Object.entries(TTY_INHERIT_FILES))
+    for (const [name, text] of Object.entries(TTY_INHERIT_FILES)) {
+      await mkdir(dirname(join(dir, name)), { recursive: true });
       await writeFile(join(dir, name), text);
-    const env = { PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, NO_COLOR: '1' };
-    const run = await runUnderPty(dir, `node parent.cjs ${row.argv}`, env, row.steps);
+    }
+    for (const name of TTY_INHERIT_EXECUTABLES) await chmod(join(dir, name), 0o755);
+    // The terminal's typed-line lookup reaches node_modules/.bin, as a PATH entry here.
+    const env = {
+      PATH: `${dir}/node_modules/.bin:${dirname(process.execPath)}:/usr/bin:/bin`,
+      NO_COLOR: '1',
+    };
+    const run = await runUnderPty(dir, rowLine(row), env, row.steps);
     return { version: process.version, status: run.status, out: ttyTranscript(run.out) };
   } finally {
     await rm(dir, { recursive: true, force: true });

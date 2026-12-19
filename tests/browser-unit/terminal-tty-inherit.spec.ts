@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { TTY_STDIN_NAMES } from '../../tools/node-parity-runner/cases/process/tty-stdin-surface.case.ts';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
 import {
@@ -16,8 +17,11 @@ import {
   runNpmRunOracle,
 } from './fixtures/tty-inherit-npm-run.ts';
 import {
+  TTY_INHERIT_EXECUTABLES,
   TTY_INHERIT_FILES,
   TTY_INHERIT_ROWS,
+  TTY_ROUTE_ROWS,
+  rowLine,
   runTtyInheritOracle,
   ttyTranscript,
 } from './fixtures/tty-inherit-programs.ts';
@@ -46,6 +50,50 @@ test('a child and a grandchild on inherited stdio share the Workbench terminal a
       // One terminal for every row; the oracle's PTY is fresh, 80x24, each time.
       await resizeTerminal(page, 80, 24);
     }
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+test('sh files and #!/bin/sh or pnpm launchers pass the Workbench terminal on as Node under a PTY', async ({
+  page,
+}) => {
+  test.setTimeout(240_000);
+  await gotoHarness(page);
+  await bootOwner(page, { workspaceId: 'tty-inherit-routes', template: 'hidden-empty' });
+  try {
+    for (const [name, text] of Object.entries(TTY_INHERIT_FILES))
+      await writeOwnerFile(page, `/scratch/${name}`, text);
+    const modes = `for(const f of ${JSON.stringify(TTY_INHERIT_EXECUTABLES)})require('fs').chmodSync(f,0o755)`;
+    expect((await execLineKeys(page, `node -e "${modes.replaceAll('"', "'")}"`, [])).exit).toEqual({
+      code: 0,
+      signal: null,
+    });
+    for (const row of TTY_ROUTE_ROWS) {
+      const line = rowLine(row);
+      const oracle = await runTtyInheritOracle(row);
+      expect(oracle.version).toBe('v24.16.0');
+      const rifty = await execLineKeys(page, line, row.steps);
+      if (row.declared) {
+        expect.soft({ out: oracle.out, status: oracle.status }, line).toEqual(row.declared.node);
+        expect
+          .soft({ out: ttyTranscript(rifty.out), exit: rifty.exit }, line)
+          .toEqual(row.declared.rifty);
+      } else {
+        expect.soft(ttyTranscript(rifty.out), line).toBe(oracle.out);
+        expect.soft(rifty.exit, line).toEqual({ code: oracle.status, signal: null });
+      }
+      await resizeTerminal(page, 80, 24);
+    }
+    // A child's inherited TTY stdin has its parent's members (parity `process/tty-stdin-surface`).
+    const surface = ttyTranscript((await execLineKeys(page, 'node surface.cjs parent', [])).out);
+    const side = (role: string) =>
+      surface
+        .split('\n')
+        .filter((entry) => entry.startsWith(`${role} `))
+        .map((entry) => entry.slice(role.length + 1));
+    expect(side('parent'), surface).toHaveLength(TTY_STDIN_NAMES.length);
+    expect.soft(side('child')).toEqual(side('parent'));
   } finally {
     await closeOwner(page);
   }
