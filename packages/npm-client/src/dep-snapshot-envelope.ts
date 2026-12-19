@@ -39,15 +39,37 @@ function safePath(path: string, directory: boolean): string {
   return canonical;
 }
 
+/** Bytes up to the first NUL; ASCII without a decoder call (20k entries × 4 fields per snapshot). */
 function textField(header: Uint8Array, start: number, length: number): string {
-  const bytes = header.subarray(start, start + length);
-  const end = bytes.indexOf(0);
-  if (end !== -1 && bytes.subarray(end).some((byte) => byte !== 0))
-    failDepSnapshotTar('invalid header text');
-  return dec.decode(end === -1 ? bytes : bytes.subarray(0, end));
+  const limit = start + length;
+  let end = start;
+  let ascii = true;
+  for (; end < limit && header[end] !== 0; end++) if ((header[end] as number) > 0x7f) ascii = false;
+  for (let index = end + 1; index < limit; index++)
+    if (header[index] !== 0) failDepSnapshotTar('invalid header text');
+  const bytes = header.subarray(start, end);
+  return ascii ? String.fromCharCode.apply(null, bytes as unknown as number[]) : dec.decode(bytes);
 }
 
+/** `[ \0]*[0-7]+[ \0]*`, read byte by byte; anything else takes the decoder's path to its error. */
 function octalField(header: Uint8Array, start: number, length: number): number {
+  const limit = start + length;
+  let index = start;
+  while (index < limit && (header[index] === 32 || header[index] === 0)) index++;
+  const digits = index;
+  let value = 0;
+  for (
+    ;
+    index < limit && (header[index] as number) >= 48 && (header[index] as number) <= 55;
+    index++
+  )
+    value = value * 8 + (header[index] as number) - 48;
+  const end = index;
+  while (index < limit && (header[index] === 32 || header[index] === 0)) index++;
+  return end > digits && index === limit ? value : decodedOctalField(header, start, length);
+}
+
+function decodedOctalField(header: Uint8Array, start: number, length: number): number {
   const text = dec.decode(header.subarray(start, start + length));
   if (!/^[ \0]*[0-7]+[ \0]*$/.test(text)) failDepSnapshotTar('invalid octal header field');
   const value = Number.parseInt(text.replace(/^[ \0]+|[ \0]+$/g, ''), 8);
@@ -56,7 +78,15 @@ function octalField(header: Uint8Array, start: number, length: number): number {
 }
 
 export function depSnapshotTarChecksum(header: Uint8Array): number {
-  return header.reduce((sum, byte, index) => sum + (index >= 148 && index < 156 ? 32 : byte), 0);
+  let sum = 0;
+  for (let index = 0; index < header.length; index++)
+    sum += index >= 148 && index < 156 ? 32 : (header[index] as number);
+  return sum;
+}
+
+function zeros(bytes: Uint8Array, start: number, end: number): boolean {
+  for (let index = start; index < end; index++) if (bytes[index] !== 0) return false;
+  return true;
 }
 
 function paxFields(bytes: Uint8Array): Map<string, string> {
@@ -157,12 +187,8 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
   let pax: Map<string, string> | undefined;
   for (let offset = 0; offset + BLOCK <= bytes.length; ) {
     const header = bytes.subarray(offset, offset + BLOCK);
-    if (header.every((byte) => byte === 0)) {
-      if (
-        pax ||
-        offset + BLOCK * 2 > bytes.length ||
-        bytes.subarray(offset).some((byte) => byte !== 0)
-      ) {
+    if (zeros(header, 0, BLOCK)) {
+      if (pax || offset + BLOCK * 2 > bytes.length || !zeros(bytes, offset, bytes.length)) {
         failDepSnapshotTar('invalid end-of-archive blocks');
       }
       validateDepSnapshotEntries(entries);
@@ -173,14 +199,10 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
     if (textField(header, 257, 6) !== 'ustar' || textField(header, 263, 2) !== '00') {
       failDepSnapshotTar('unsupported tar header');
     }
-    for (const [start, length] of [
-      [100, 8],
-      [108, 8],
-      [116, 8],
-      [136, 12],
-    ] as const) {
-      octalField(header, start, length);
-    }
+    const mode = octalField(header, 100, 8);
+    octalField(header, 108, 8);
+    octalField(header, 116, 8);
+    const mtime = octalField(header, 136, 12);
     const type = header[156];
     if (type !== 0 && type !== 48 && type !== 50 && type !== 53 && type !== 120)
       failDepSnapshotTar(`unsupported entry type ${type}`);
@@ -197,8 +219,7 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
     const next = dataStart + Math.ceil(size / BLOCK) * BLOCK;
     if (!Number.isSafeInteger(next) || next > bytes.length)
       failDepSnapshotTar('truncated entry body');
-    if (bytes.subarray(dataStart + size, next).some((byte) => byte !== 0))
-      failDepSnapshotTar('nonzero entry padding');
+    if (!zeros(bytes, dataStart + size, next)) failDepSnapshotTar('nonzero entry padding');
     const content = bytes.subarray(dataStart, dataStart + size);
     if (type === 120) {
       pax = paxFields(content);
@@ -215,9 +236,9 @@ export function readDepSnapshotTar(bytes: Uint8Array): readonly TarEntry[] {
         path: safePath(pax?.get('path') ?? headerPath, directory),
         directory,
         bytes: content,
-        mode: octalField(header, 100, 8) & 0o7777,
+        mode: mode & 0o7777,
         ...(link === undefined ? {} : { link }),
-        mtimeMs: (paxMtime === undefined ? octalField(header, 136, 12) : Number(paxMtime)) * 1000,
+        mtimeMs: (paxMtime === undefined ? mtime : Number(paxMtime)) * 1000,
       });
       pax = undefined;
     }

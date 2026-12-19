@@ -100,6 +100,8 @@ export interface Resolver {
    * invalidate clears them whole (perf #5/#15). See Q-2026-06-06-320/321.
    */
   clearCaches(): void;
+  /** The twin hook's replacement for a resolved CommonJS main, if any. */
+  mainSource?(id: string, dir: string | null): string | undefined;
 }
 
 /** Parsed-`package.json` cache, keyed by ABSOLUTE package.json path (perf #5). */
@@ -244,6 +246,9 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       tsconfigResolutionCache.clear();
       twinHook?.clearCaches?.();
     },
+    ...(twinHook?.mainSource && {
+      mainSource: (id: string, dir: string | null) => twinHook.mainSource?.(id, dir),
+    }),
     resolvePath,
     readResolved: finish,
     resolve(specifier, opts) {

@@ -4,10 +4,9 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { createMemoryFs } from '../../../packages/vfs/src/internal/index.ts';
-import { decodeDepSnapshotTar } from '../../../packages/workbench/src/glue/dep-snapshot-tar.ts';
 import {
   buildDepSnapshot,
-  parseDepSnapshot,
+  parseDepSnapshotTar,
   prepareDepSnapshotRestore,
   serializeDepSnapshotTar,
 } from '../../../packages/workbench/src/glue/dep-snapshot.ts';
@@ -16,9 +15,7 @@ import { bakeApplicationPackage } from './snapshot-application-package.ts';
 const fixtureRoot = dirname(fileURLToPath(import.meta.url));
 async function main(directory: string) {
   const app = await bakeApplicationPackage();
-  const initial = parseDepSnapshot(
-    JSON.stringify(decodeDepSnapshotTar(new Uint8Array(gunzipSync(new Uint8Array(app.archive))))),
-  );
+  const initial = parseDepSnapshotTar(new Uint8Array(gunzipSync(new Uint8Array(app.archive))));
   const manifest = JSON.parse(
     await readFile(join(fixtureRoot, 'tracker-tree-manifest.json'), 'utf8'),
   ) as { files: [string, number][] };

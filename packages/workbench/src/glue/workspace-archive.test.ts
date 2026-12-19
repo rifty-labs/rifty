@@ -126,6 +126,12 @@ describe('workspace archive', () => {
       /file 0 encoding must be base64/i,
     ],
     [
+      // The in-memory `bytes` form is not a JSON input: same refusal as any other encoding.
+      'JSON bytes encoding',
+      { path: 'src/new.ts', encoding: 'bytes', content: 'bmV3' },
+      /file 0 encoding must be base64/i,
+    ],
+    [
       'non-string content',
       { path: 'src/new.ts', encoding: 'base64', content: null },
       /file 0 content must be a string/i,

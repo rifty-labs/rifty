@@ -10,6 +10,7 @@ import type {
 } from '../glue/pty-protocol.ts';
 import { type ForegroundChildHandle, runForegroundChild } from '../glue/run-foreground-child.ts';
 import { inspectOwnerPtyFrame, inspectPagePtyFrame } from '../workbench/owner-protocol-pty.ts';
+import { createProjectTerminal } from '../workbench/project-terminal.ts';
 import type { ReserveOwnerChildAdmission } from './owner-child-admission.ts';
 import { type DevServerChildHandle, createOwnerChildDevServer } from './owner-child-dev-server.ts';
 import { createPtyServer } from './pty-server.ts';
@@ -1177,7 +1178,7 @@ describe('pty-server', () => {
   });
 
   it.each(['cat', 'wc'])(
-    'closing a session hangs up %s reading the terminal: its read ends, the close settles',
+    'closing a session hangs up %s blocked reading the terminal: its read ends, the close settles',
     async (line) => {
       const { server, out } = harness();
       server.handleFrame({ type: 'pty:open', sid: 's1' });
@@ -1191,12 +1192,396 @@ describe('pty-server', () => {
         isTTY: true,
       });
       await new Promise((resolve) => setTimeout(resolve, 10));
+      expect(out.some((frame) => frame.type === 'pty:exit')).toBe(false);
       const close = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
       await Promise.all([run, close]);
       expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r1' }));
       expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
     },
   );
+
+  it('a second close while the hang-up settles shares it: both ACK ok, one exit', async () => {
+    const { server, out } = harness();
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const run = server.handleFrame({
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'cat',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const first = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    const second = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-2' });
+    await Promise.all([run, first, second]);
+    expect(out.filter((frame) => frame.type === 'pty:exit')).toHaveLength(1);
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-2', ok: true });
+  });
+
+  it('a close racing the run’s natural exit settles once, ACK ok', async () => {
+    const { server, out } = harness();
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const run = server.handleFrame({
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'cat',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    // EOF and the hang-up land in the same turn: whichever ends the read, one exit.
+    server.handleFrame({ type: 'pty:stdin-eof', sid: 's1', rid: 'r1', opId: 'eof-1' });
+    const close = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    await Promise.all([run, close]);
+    expect(out.filter((frame) => frame.type === 'pty:exit')).toHaveLength(1);
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+  });
+
+  it('closing during prepareShell settles the run and the close without running the line', async () => {
+    const out: OwnerToPageFrame[] = [];
+    const ran = vi.fn(async () => 0);
+    const shell = new Shell({ cwd: '/', env: {} });
+    shell.registerCommand('probe', ran);
+    const server = createPtyServer({
+      send: (frame) => out.push(frame),
+      makeShell: () => shell,
+      // As the owner's npm prepare: it rejects with the abort reason.
+      prepareShell: async (signal) => {
+        await aborted(signal);
+        signal.throwIfAborted();
+      },
+    });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const run = server.handleFrame({
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'probe',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const close = server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    await Promise.all([run, close]);
+    expect(ran).not.toHaveBeenCalled();
+    const exit = out.find((frame) => frame.type === 'pty:exit');
+    expect(exit).toMatchObject({ code: 130, exit: { code: null, signal: 'SIGINT' } });
+    expect(exit).not.toHaveProperty('error');
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+  });
+
+  it('a Stop during prepareShell keeps preparation’s failed exit; only a hang-up interrupts', async () => {
+    const out: OwnerToPageFrame[] = [];
+    const server = createPtyServer({
+      send: (frame) => out.push(frame),
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      prepareShell: async (signal) => {
+        await aborted(signal);
+        throw new Error('npm image aborted');
+      },
+    });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const run = server.handleFrame({
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'echo unexpected',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    server.handleFrame({ type: 'pty:signal', sid: 's1', rid: 'r1', signal: 'SIGINT' });
+    await run;
+    const exit = out.find((frame) => frame.type === 'pty:exit');
+    expect(exit).toMatchObject({ code: 1, error: 'npm image aborted' });
+    await server.close();
+  });
+
+  // The page API over the real client + actor.
+  function hangupTerminal(
+    deps: Omit<Parameters<typeof createPtyServer>[0], 'send'>,
+    ackTimeoutMs?: number,
+  ) {
+    const client = createPtyClient({
+      ...(ackTimeoutMs === undefined ? {} : { ackTimeoutMs }),
+      send: (frame) => queueMicrotask(() => void server.handleFrame(frame)),
+    });
+    const server = createPtyServer({
+      ...deps,
+      send: (frame) => queueMicrotask(() => client.onFrame(frame)),
+    });
+    const terminal = createProjectTerminal({
+      id: 's1',
+      port: {
+        closed: new Promise(() => {}),
+        isAlive: () => true,
+        openSession: (sid, seed) => client.openSession(sid, seed),
+        snapshot: (sid) => client.snapshot(sid),
+        complete: (sid, line, cursor) => client.complete(sid, line, cursor),
+        execResult: (sid, line, options) => client.execResult(sid, line, options),
+        writeStdin: (sid, rid, data) => client.writeStdin(sid, rid, data),
+        endStdin: (sid, rid) => client.endStdin(sid, rid),
+        resizeSession: (sid, cols, rows) => client.resizeSession(sid, cols, rows),
+        resize: (sid, rid, cols, rows) => client.resize(sid, rid, cols, rows),
+        signal: (sid, rid) => client.signal(sid, rid),
+        closeSession: (sid, cancellation) => client.closeSession(sid, cancellation),
+      },
+    });
+    return { server, terminal };
+  }
+
+  // A user hang-up is a close that succeeds, whenever it lands.
+  it.each([
+    'before pty:ready',
+    'during prepareShell',
+    'with a reader blocked',
+    'while Ctrl-C waits on a blocked reader',
+    'after exit',
+  ] as const)('ProjectTerminal.close() resolves when the hang-up lands %s', async (phase) => {
+    const preparing = deferred();
+    const { server, terminal } = hangupTerminal({
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      prepareShell: async (signal) => {
+        if (phase !== 'during prepareShell') return;
+        preparing.resolve();
+        await aborted(signal);
+        signal.throwIfAborted();
+      },
+    });
+    const run = terminal.run(phase === 'after exit' ? 'echo done' : 'cat');
+    if (phase === 'during prepareShell') await preparing.promise;
+    if (phase.includes('blocked')) {
+      await run.ready;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    // Ctrl-C alone leaves `cat` reading (backlog ctrl-c-builtin-blocked-on-stdin); the hang-up ends it.
+    const stopped = phase.startsWith('while') ? run.stop() : null;
+    if (phase === 'after exit') await run.exited;
+    await expect(terminal.close()).resolves.toBeUndefined();
+    if (stopped !== null) await expect(stopped).resolves.toMatchObject({ signal: 'SIGINT' });
+    await server.close();
+  });
+
+  // Manager decision 166: a hang-up ends the session even over a pending Stop (a window closed after Ctrl-C).
+  it('a close while a Stop waits on prepareShell resolves both: the run ends by SIGINT', async () => {
+    const preparing = deferred();
+    const { server, terminal } = hangupTerminal({
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      prepareShell: async (signal) => {
+        preparing.resolve();
+        await aborted(signal);
+        await new Promise((resolve) => setTimeout(resolve, 10)); // the close lands before it rejects
+        throw new Error('npm image aborted');
+      },
+    });
+    const run = terminal.run('echo unexpected');
+    await run.ready;
+    await preparing.promise;
+    const stopped = run.stop(); // reaches the owner before the close (FIFO)
+    await expect(terminal.close()).resolves.toBeUndefined();
+    await expect(stopped).resolves.toMatchObject({ signal: 'SIGINT' });
+    await server.close();
+  });
+
+  // Frames as postMessage tasks: the Stop's failed exit leaves the owner before it sees the close.
+  // Only a pending Stop takes a run failure off close(): a protocol fault stays the close's.
+  it.each(['no Stop', 'a Stop whose signal send failed'] as const)(
+    'a run failure during a close with %s rejects ProjectTerminal.close()',
+    async (stop) => {
+      const client = createPtyClient({
+        send: (frame) => {
+          if (frame.type === 'pty:signal') throw new Error('signal send failed');
+          queueMicrotask(() => void server.handleFrame(frame));
+        },
+      });
+      const server = createPtyServer({
+        makeShell: () => new Shell({ cwd: '/', env: {} }),
+        // A malformed exit (protocol fault) fails the run page-side.
+        send: (frame) =>
+          queueMicrotask(() =>
+            client.onFrame(frame.type === 'pty:exit' ? { ...frame, code: -5 } : frame),
+          ),
+      });
+      const terminal = createProjectTerminal({
+        id: 's1',
+        port: { ...client, closed: new Promise(() => {}), isAlive: () => true },
+      });
+      const run = terminal.run('cat');
+      void run.exited.catch(() => {});
+      await run.ready;
+      if (stop !== 'no Stop') await expect(run.stop()).rejects.toThrow('signal send failed');
+      await expect(terminal.close()).rejects.toThrow(/non-negative safe integer/);
+      await server.close();
+    },
+  );
+
+  it('a close behind a Stop that already failed preparation resolves; the Stop keeps that failure', async () => {
+    const preparing = deferred();
+    const client = createPtyClient({
+      send: (frame) => setTimeout(() => void server.handleFrame(frame), 0),
+    });
+    const server = createPtyServer({
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+      send: (frame) => setTimeout(() => client.onFrame(frame), 0),
+      prepareShell: async (signal) => {
+        preparing.resolve();
+        await aborted(signal);
+        throw new Error('npm image aborted');
+      },
+    });
+    const terminal = createProjectTerminal({
+      id: 's1',
+      port: { ...client, closed: new Promise(() => {}), isAlive: () => true },
+    });
+    const run = terminal.run('echo unexpected');
+    await run.ready;
+    await preparing.promise;
+    const stopped = run.stop();
+    void stopped.catch(() => {});
+    await expect(terminal.close()).resolves.toBeUndefined();
+    await expect(stopped).rejects.toThrow('npm image aborted');
+    await server.close();
+  });
+
+  it('a transport fault acking queued stdin during the hang-up fails the close, not the actor', async () => {
+    const out: OwnerToPageFrame[] = [];
+    const disposed: string[] = [];
+    const server = createPtyServer({
+      send: (frame) => {
+        if (frame.type === 'pty:stdin-ack') throw new Error('transport closed on stdin-ack');
+        out.push(frame);
+      },
+      makeShell: (_seed, sid) =>
+        Object.assign(new Shell({ cwd: '/', env: {} }), {
+          dispose: async () => void disposed.push(sid),
+        }),
+    });
+    const unreadStdin = async (sid: string) => {
+      server.handleFrame({ type: 'pty:open', sid });
+      const run = server.handleFrame({
+        type: 'pty:exec',
+        sid,
+        rid: 'r1',
+        line: 'sleep 30',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      server.handleFrame({
+        type: 'pty:stdin',
+        sid,
+        rid: 'r1',
+        opId: 'in-1',
+        // Held past the 65 536 bound: the only input a hang-up acks (acked on receive, ADR-0619).
+        data: new Uint8Array(65_537).fill(0x78),
+      });
+      return { run };
+    };
+    const runs = [await unreadStdin('s1'), await unreadStdin('s2'), await unreadStdin('s3')];
+    await server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    expect(out).toContainEqual(
+      expect.objectContaining({
+        type: 'pty:close-ack',
+        opId: 'close-1',
+        ok: false,
+        error: expect.stringContaining('transport closed on stdin-ack'),
+      }),
+    );
+    // s2 and s3 hit the same fault; s1 already failed its own close.
+    await expect(server.close()).rejects.toThrow('PtyServer close failed for 2 session(s)');
+    await Promise.all(runs.map(({ run }) => run));
+    expect(disposed.sort()).toEqual(['s1', 's2', 's3']);
+  });
+
+  it('a transport fault acking stdin at receive fails that frame, not the actor', async () => {
+    // The owner controller reports a throwing pty frame (`performProjectInput` → sendFailure).
+    const out: OwnerToPageFrame[] = [];
+    let failAck = true;
+    const server = createPtyServer({
+      send: (frame) => {
+        if (frame.type === 'pty:stdin-ack' && failAck) {
+          failAck = false;
+          throw new Error('transport closed on stdin-ack');
+        }
+        out.push(frame);
+      },
+      makeShell: () => new Shell({ cwd: '/', env: {} }),
+    });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const exec = (rid: string, line: string) =>
+      server.handleFrame({
+        type: 'pty:exec',
+        sid: 's1',
+        rid,
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+    const run = exec('r1', 'sleep 30');
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    const stdin = { type: 'pty:stdin', sid: 's1', rid: 'r1', opId: 'in-1' } as const;
+    expect(() => server.handleFrame({ ...stdin, data: new TextEncoder().encode('x') })).toThrow(
+      'transport closed on stdin-ack',
+    );
+    server.handleFrame({ type: 'pty:signal', sid: 's1', rid: 'r1', signal: 'SIGINT' });
+    await run;
+    expect(out).toContainEqual(expect.objectContaining({ type: 'pty:exit', rid: 'r1', code: 130 }));
+    await exec('r2', 'echo after');
+    const after = out.filter((frame) => frame.type === 'pty:chunk' && frame.rid === 'r2');
+    const decode = (frame: OwnerToPageFrame) =>
+      frame.type === 'pty:chunk' ? new TextDecoder().decode(frame.data) : '';
+    expect(after.map(decode).join('')).toBe('after\n');
+    await server.handleFrame({ type: 'pty:close', sid: 's1', opId: 'close-1' });
+    expect(out).toContainEqual({ type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true });
+  });
+
+  it('a hang-up whose owner shutdown fails rejects ProjectTerminal.close() with that failure', async () => {
+    const { server, terminal } = hangupTerminal({
+      makeShell: () =>
+        Object.assign(new Shell({ cwd: '/', env: {} }), {
+          dispose: () => Promise.reject(new Error('shell dispose failed')),
+        }),
+    });
+    const run = terminal.run('cat');
+    await run.ready;
+    await expect(terminal.close()).rejects.toThrow('shell dispose failed');
+    await server.close().catch(() => {});
+  });
+
+  // Ceiling (backlog terminal/ctrl-c-builtin-blocked-on-stdin): a builtin that ignores the
+  // abort (git network ops) holds the hang-up; past the owner ack deadline the close fails loud.
+  it('a hang-up of a builtin that ignores the abort rejects ProjectTerminal.close() at the ack deadline', async () => {
+    const release = deferred();
+    const { server, terminal } = hangupTerminal(
+      {
+        makeShell: () => {
+          const shell = new Shell({ cwd: '/', env: {} });
+          shell.registerCommand('deaf', async () => {
+            await release.promise;
+            return 0;
+          });
+          return shell;
+        },
+      },
+      50,
+    );
+    const run = terminal.run('deaf');
+    await run.ready;
+    await expect(terminal.close()).rejects.toThrow(
+      /did not acknowledge pty:close-ack .* within 50ms/,
+    );
+    release.resolve();
+    await expect(server.close()).resolves.toBeUndefined();
+  });
 
   it('does not emit pty:exit or close ACK until the killed foreground child physically exits', async () => {
     const out: OwnerToPageFrame[] = [];

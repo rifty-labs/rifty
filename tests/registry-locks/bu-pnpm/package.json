@@ -1,0 +1,1 @@
+{ "name": "pnpm-terminal", "private": true, "dependencies": { "pnpm": "11.5.2" } }

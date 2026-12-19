@@ -80,6 +80,16 @@ describe('dependency snapshot tar links and modes (ADR-0596)', () => {
     }
   });
 
+  it('gives each file bytes of its own, no view of the archive (bytes-slice-is-not-a-copy)', () => {
+    const tar = encodeDepSnapshotTar(snapshot(nodeModules()));
+    const decoded = decodeDepSnapshotTar(tar) as { readonly nodeModules: WorkspaceArchive };
+    const [file] = decoded.nodeModules.files;
+    if (file?.encoding !== 'bytes') throw new Error('a TAR file decodes to bytes');
+    expect(file.content.buffer).not.toBe(tar.buffer);
+    expect(file.content.buffer.byteLength).toBe(file.content.byteLength);
+    expect(file.content).toEqual(enc.encode('#!/usr/bin/env node'));
+  });
+
   it('keeps a link-free default-mode payload v1', () => {
     const fs = new MemoryFsSync();
     fs.mkdirSync('/w/node_modules/a', { recursive: true });
@@ -91,6 +101,10 @@ describe('dependency snapshot tar links and modes (ADR-0596)', () => {
     const decoded = decodeDepSnapshotTar(encodeDepSnapshotTar(snapshot(archive))) as {
       readonly nodeModules: WorkspaceArchive;
     };
-    expect(decoded.nodeModules).toEqual({ ...archive, root: '/workspace/node_modules' });
+    expect(decoded.nodeModules).toEqual({
+      ...archive,
+      root: '/workspace/node_modules',
+      files: [{ path: 'a/i.js', encoding: 'bytes', content: enc.encode('a') }],
+    });
   });
 });

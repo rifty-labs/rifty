@@ -71,6 +71,19 @@ export type VerifiedDepSnapshot =
   | { readonly status: 'matched'; readonly snapshot: DepSnapshot }
   | { readonly status: 'mismatch' };
 
+/** The JSON form of an archive: files decoded from a TAR go back to base64. */
+function jsonArchive(archive: WorkspaceArchive): WorkspaceArchive {
+  if (archive.files.every((file) => file.encoding === 'base64')) return archive;
+  return {
+    ...archive,
+    files: archive.files.map((file) =>
+      file.encoding === 'base64'
+        ? file
+        : { path: file.path, encoding: 'base64', content: bytesToBase64(file.content) },
+    ),
+  };
+}
+
 /** One byte-stable top-level order for bake and provenance tooling. */
 export function serializeDepSnapshot(snapshot: DepSnapshot): string {
   return JSON.stringify({
@@ -82,8 +95,8 @@ export function serializeDepSnapshot(snapshot: DepSnapshot): string {
     packageJsonText: snapshot.packageJsonText,
     installArtifactIdentity: snapshot.installArtifactIdentity,
     lockfile: snapshot.lockfile,
-    tarballCache: snapshot.tarballCache,
-    nodeModules: snapshot.nodeModules,
+    tarballCache: jsonArchive(snapshot.tarballCache),
+    nodeModules: jsonArchive(snapshot.nodeModules),
   });
 }
 
@@ -154,6 +167,11 @@ export function buildDepSnapshot(
 
 export function parseDepSnapshot(json: string): DepSnapshot {
   return validateDepSnapshot(JSON.parse(json) as unknown);
+}
+
+/** A TAR envelope's snapshot; its files stay bytes. */
+export function parseDepSnapshotTar(bytes: Uint8Array): DepSnapshot {
+  return validateDepSnapshot(decodeDepSnapshotTar(bytes));
 }
 
 function validateDepSnapshot(value: unknown): DepSnapshot {
@@ -333,18 +351,18 @@ export async function verifyDepSnapshotReplayCache(snapshot: DepSnapshot): Promi
     }
     return;
   }
-  const files = new Map<string, string>();
+  const files = new Map<string, string | Uint8Array>();
   for (const file of snapshot.tarballCache.files) {
-    if (
-      !isRecord(file) ||
-      typeof file.path !== 'string' ||
-      file.encoding !== 'base64' ||
-      typeof file.content !== 'string' ||
-      files.has(file.path)
-    ) {
-      throw new Error('Malformed dep snapshot tarball cache entry');
-    }
-    files.set(file.path, file.content);
+    const content =
+      !isRecord(file) || typeof file.path !== 'string' || files.has(file.path)
+        ? undefined
+        : file.encoding === 'bytes' && file.content instanceof Uint8Array
+          ? file.content
+          : file.encoding === 'base64' && typeof file.content === 'string'
+            ? file.content
+            : undefined;
+    if (content === undefined) throw new Error('Malformed dep snapshot tarball cache entry');
+    files.set(file.path, content);
   }
   if (files.size !== requirements.length) {
     throw new Error('Dep snapshot tarball cache does not match its lockfile closure');
@@ -360,7 +378,10 @@ export async function verifyDepSnapshotReplayCache(snapshot: DepSnapshot): Promi
     if (algorithm === null) {
       throw new Error(`Unsupported replay cache integrity for ${requirement.name}`);
     }
-    const actual = await computeIntegrity(base64ToBytes(content), algorithm);
+    const actual = await computeIntegrity(
+      typeof content === 'string' ? base64ToBytes(content) : content,
+      algorithm,
+    );
     if (actual !== requirement.integrity) {
       throw new Error(`Dep snapshot replay cache integrity mismatch for ${requirement.name}`);
     }
@@ -411,7 +432,7 @@ function parseFetchedDepSnapshot(url: string, bytes: Uint8Array): DepSnapshot {
     const first = bytes.find((byte) => ![9, 10, 13, 32].includes(byte));
     return first === 123 || first === 0xef
       ? parseDepSnapshot(new TextDecoder().decode(bytes))
-      : validateDepSnapshot(decodeDepSnapshotTar(bytes));
+      : parseDepSnapshotTar(bytes);
   } catch (error) {
     throw new DepSnapshotFetchError(
       url,

@@ -19,8 +19,7 @@ async function start(): Promise<void> {
     enumerable: false,
     writable: false,
   });
-  // Asked for now, or the first child waits for the network. If it fails, that child reports it.
-  import('./no-coi-child-entry.ts').catch(() => {});
+  // The owner fetches what runs a program itself, beside opening (ADR-0620).
   await import('./no-coi-toolchain-owner.ts');
 }
 

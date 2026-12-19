@@ -4,8 +4,12 @@ import { gunzipSync } from 'node:zlib';
 import { serializePackageJson } from '@riftydev/npm-client';
 import { expect, vi } from 'vitest';
 import { produceDependencySnapshot } from '../../glue/dep-snapshot-producer.ts';
-import { decodeDepSnapshotTar } from '../../glue/dep-snapshot-tar.ts';
-import { parseDepSnapshot } from '../../glue/dep-snapshot.ts';
+import {
+  parseDepSnapshot,
+  parseDepSnapshotTar,
+  serializeDepSnapshot,
+} from '../../glue/dep-snapshot.ts';
+import { workspaceArchiveFileBytes } from '../../glue/workspace-archive.ts';
 import type { SavedSnapshotFixture } from './snapshot-saved-state.ts';
 
 /** Published producer algorithm and native lock; only upstream HTTP delivery is controlled. */
@@ -72,18 +76,15 @@ export async function bakeSnapshotOnlyShadowFixture(): Promise<SavedSnapshotFixt
     }),
   });
   expect(requests).toEqual([`${registryUrl}/lightningcss-wasm`, tarballUrl]);
+  // The JSON form: callers edit and re-serialize it as JSON.
   const payload = parseDepSnapshot(
-    JSON.stringify(decodeDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),
+    serializeDepSnapshot(parseDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),
   );
   expect(payload.tarballCache.files).toHaveLength(1);
-  expect(
-    Buffer.compare(
-      Uint8Array.from(atob(payload.tarballCache.files[0]?.content ?? ''), (byte) =>
-        byte.charCodeAt(0),
-      ),
-      tarball,
-    ),
-  ).toBe(0);
+  const [cached] = payload.tarballCache.files;
+  expect(cached).toBeDefined();
+  if (cached !== undefined)
+    expect(Buffer.compare(workspaceArchiveFileBytes(cached), tarball)).toBe(0);
   return {
     ...produced,
     payload,

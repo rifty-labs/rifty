@@ -78,8 +78,9 @@ describe('BottomPanel', () => {
     // pills; stopping goes through Ctrl-C / the ⌘K palette.
     expect(html).not.toContain('rf-terminal-stop');
     expect(html).toContain('aria-label="Close Terminal 1"');
-    // Closing a busy tab hangs its program up, as closing a terminal window (ADR-0619).
+    // A busy tab closes too: closing hangs its command up, as closing a terminal window.
     expect(html).toContain('aria-label="Close Server and stop its running command"');
+    expect(html).toContain('title="Close and stop the running command"');
   });
 
   it('keeps the new-terminal button attached to the terminal tab strip', () => {

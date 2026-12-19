@@ -136,7 +136,7 @@ export function BottomPanel(props: {
                           <span class="rf-terminal-tab__dot" aria-hidden="true" />
                           <span class="rf-terminal-tab__label">{current().title}</span>
                         </button>
-                        {/* A busy tab closes too: its program is hung up (ADR-0619). */}
+                        {/* A busy tab closes too: closing hangs its command up, as a terminal window. */}
                         <button
                           type="button"
                           class="rf-terminal-tab__close"

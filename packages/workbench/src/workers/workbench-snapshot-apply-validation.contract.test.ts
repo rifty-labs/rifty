@@ -6,16 +6,16 @@ import { RegistryClient, serializePackageJson } from '@riftydev/npm-client';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { produceDependencySnapshot } from '../glue/dep-snapshot-producer.ts';
-import { decodeDepSnapshotTar } from '../glue/dep-snapshot-tar.ts';
 import {
   type DepSnapshot,
-  parseDepSnapshot,
+  parseDepSnapshotTar,
   prepareDepSnapshotForRuntimeTier,
   serializeDepSnapshot,
   serializeDepSnapshotTar,
 } from '../glue/dep-snapshot.ts';
 import { readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
 import { createOwnerVfsAuthorityComposition } from './owner-vfs-authority.ts';
 import {
@@ -136,9 +136,7 @@ async function produceLightningSnapshot(
     profile,
   });
   expect(requests).toEqual([`${registryUrl}/lightningcss-wasm`, tarballUrl]);
-  const payload = parseDepSnapshot(
-    JSON.stringify(decodeDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),
-  );
+  const payload = parseDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)));
   const descriptor = {
     snapshotId: produced.snapshotId,
     templateId: payload.templateId,
@@ -152,12 +150,7 @@ async function produceLightningSnapshot(
   const cached = payload.tarballCache.files[0];
   expect(cached).toBeDefined();
   if (cached === undefined) throw new Error('real producer omitted LightningCSS replay bytes');
-  expect(
-    Buffer.compare(
-      Uint8Array.from(atob(cached.content), (character) => character.charCodeAt(0)),
-      tarball,
-    ),
-  ).toBe(0);
+  expect(Buffer.compare(workspaceArchiveFileBytes(cached), tarball)).toBe(0);
   return { ...produced, payload, descriptor };
 }
 
@@ -173,7 +166,8 @@ function invalidArtifact(fault: Fault): SavedSnapshotFixture {
               fault === 'missing-replay-cache'
                 ? []
                 : valid.payload.tarballCache.files.map((file) => ({
-                    ...file,
+                    path: file.path,
+                    encoding: 'base64' as const,
                     content: btoa('corrupted replay bytes'),
                   })),
           },
@@ -181,9 +175,7 @@ function invalidArtifact(fault: Fault): SavedSnapshotFixture {
   const tar = serializeDepSnapshotTar(payload);
   const snapshotId = `sha256:${createHash('sha256').update(tar).digest('hex')}`;
   expect(snapshotId).not.toBe(valid.snapshotId);
-  expect(parseDepSnapshot(JSON.stringify(decodeDepSnapshotTar(tar))).packageJsonText).toBe(
-    valid.payload.packageJsonText,
-  );
+  expect(parseDepSnapshotTar(tar).packageJsonText).toBe(valid.payload.packageJsonText);
   return {
     contentEncoding: 'gzip',
     archive: new Uint8Array(gzipSync(tar)),
@@ -278,7 +270,7 @@ async function seedWarmOwner(
     expect(
       Buffer.compare(
         composition.authority.readFileBytesSync(`${valid.payload.tarballCache.root}/${file.path}`),
-        Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0)),
+        workspaceArchiveFileBytes(file),
       ),
     ).toBe(0);
   }

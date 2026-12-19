@@ -1,0 +1,109 @@
+/// <reference lib="webworker" />
+/**
+ * What a runtime Worker needs to run a program, beside its storage: Node's globals, the module
+ * loader, the REPL. The generic worker takes it at start; the no-COI owner after opening.
+ */
+import { installAbortSignalPatch } from '@riftydev/io';
+import { syncMirror } from '@riftydev/vfs';
+import { Buffer } from './builtins/buffer.ts';
+import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
+import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
+import { installTimerGlobals } from './builtins/timers.ts';
+import { installWebGlobals } from './builtins/web-globals.ts';
+import { installCloneAdmission } from './internal/clone-admission.ts';
+import { installRealmStackHook } from './internal/error-stack-hook.ts';
+import { installMessagePortReference } from './internal/message-port-ref.ts';
+import { installSymbolDisposePolyfill } from './internal/symbol-dispose-polyfill.ts';
+import { setRuntimeWorkerModuleInvalidation } from './internal/worker-fs-composition.ts';
+import { publishRuntimeGlobal } from './internal/worker-globals.ts';
+import { createModuleLoader } from './module-loader/loader.ts';
+import type { EvalRequest, EvalResult, WorkerMessage } from './protocol.ts';
+import { evalInRepl } from './repl/eval.ts';
+import { inspect } from './repl/inspect.ts';
+import { captureNotImplemented, snapshotTelemetry } from './telemetry/divergence-sink.ts';
+
+declare const self: DedicatedWorkerGlobalScope;
+
+/** A program realm: its loader, its REPL, its stdin. */
+export interface RuntimeProgram {
+  invalidate(): void;
+  evaluate(request: EvalRequest, post: (message: WorkerMessage) => void): Promise<EvalResult>;
+  writeStdin(data: string | Uint8Array): void;
+  telemetry(): ReturnType<typeof snapshotTelemetry>;
+}
+
+/**
+ * Node's globals, once per realm. Every module of the realm is evaluated first: some keep the
+ * host's timers and fetch from their load.
+ */
+export function installRuntimeGlobals(): void {
+  installRealmStackHook();
+  installSymbolDisposePolyfill();
+  installProcessGlobals();
+  installTimerGlobals();
+  installWebGlobals();
+  installAbortSignalPatch();
+  // Record closed/moved ports before web stream transfer admission, as in Node workers.
+  installMessagePortReference(sameRealmCallbacks);
+  installCloneAdmission();
+  (globalThis as unknown as { Buffer: typeof Buffer }).Buffer = Buffer;
+}
+
+/** The loader over the realm's composed tree (ADR-0014, ADR-0037, ADR-0072); after storage. */
+export function createRuntimeProgram(): RuntimeProgram {
+  // `node:fs` reads `syncMirror()` live and the loader captures the same instance, so both see
+  // the one OPFS (or memory) tree for this realm.
+  const loader = createModuleLoader(syncMirror(), { cwd: '/' });
+  setRuntimeWorkerModuleInvalidation(() => loader.invalidate());
+
+  // Canonical home is `__rifty.require`/`__rifty.import`; also mirrored onto
+  // `self.require`/`self.__riftyImport` for Node-style REPL ergonomics (M2 e2e).
+  const replRequire = (specifier: string): unknown => loader.require(specifier, '/__repl__.js');
+  const replImport = (specifier: string): Promise<unknown> =>
+    loader.import(specifier, '/__repl__.js');
+  publishRuntimeGlobal('require', replRequire);
+  publishRuntimeGlobal('import', replImport);
+  (self as unknown as { require: typeof replRequire }).require = replRequire;
+  (self as unknown as { __riftyImport: typeof replImport }).__riftyImport = replImport;
+
+  return {
+    invalidate: () => loader.invalidate(),
+    evaluate,
+    writeStdin: writeProcessStdin,
+    telemetry: snapshotTelemetry,
+  };
+}
+
+async function evaluate(
+  req: EvalRequest,
+  post: (message: WorkerMessage) => void,
+): Promise<EvalResult> {
+  // ADR-0019 — seed the per-Worker cwd cell from the host's eval `cwd` snapshot
+  // (kernel's ProcessRecord.cwd) before running user code. `setProcessCwd`
+  // bypasses VFS validation: the host is trusted to pass an already-resolved path.
+  if (req.cwd !== undefined) {
+    setProcessCwd(req.cwd);
+  }
+  try {
+    const value = await evalInRepl(req.code);
+    if (value !== undefined) {
+      post({ type: 'stdout', chunk: `${inspect(value)}\n` });
+    }
+    return { id: req.id, ok: true, value: undefined };
+  } catch (err) {
+    // Boundary telemetry (T15): a NotImplementedError surfacing here is a real
+    // capability gap — record it (matched by name; io + vfs both define the class).
+    captureNotImplemented(err);
+    if (err instanceof Error) {
+      post({ type: 'stderr', chunk: `${err.stack ?? `${err.name}: ${err.message}`}\n` });
+      return {
+        id: req.id,
+        ok: false,
+        error: { name: err.name, message: err.message, stack: err.stack ?? '' },
+      };
+    }
+    const message = String(err);
+    post({ type: 'stderr', chunk: `${message}\n` });
+    return { id: req.id, ok: false, error: { name: 'Error', message } };
+  }
+}

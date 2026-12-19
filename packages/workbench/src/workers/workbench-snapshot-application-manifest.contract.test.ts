@@ -4,6 +4,7 @@ import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { restoreDepSnapshot } from '../glue/dep-snapshot.ts';
 import { readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
+import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import type { OpenedPlaygroundProject } from './playground-project-authority.ts';
 import { DurableOwnerFs, type ExactFsTree } from './test-fixtures/durable-owner-fs.ts';
 import {
@@ -179,7 +180,7 @@ function expectRestored(h: Owner, root: string): void {
   );
   expect(h.authority.statSyncOrNull(`${root}/empty-local`)?.isDirectory).toBe(true);
   for (const file of fixture.payload.nodeModules.files) {
-    const bytes = Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0));
+    const bytes = workspaceArchiveFileBytes(file);
     expect(
       Buffer.compare(h.authority.readFileBytesSync(`${root}/node_modules/${file.path}`), bytes),
     ).toBe(0);

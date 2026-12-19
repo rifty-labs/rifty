@@ -1,0 +1,1 @@
+- Snapshot progress: `entries` arrives at each 1% of the total and once all are written; flush counts arrive once per OPFS commit. Counts stay native, the last one still reaches the listener.

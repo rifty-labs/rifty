@@ -78,9 +78,8 @@ no `setRawMode`.
   end resets to cooked. Bytes a restore releases go to the run's next reader.
   Typeahead already moved into the exited child's pipe is lost (gap, until the
   read-demand stdin PR).
-- Closing a busy terminal tab hangs up its run (`ProjectTerminal.close()`):
-  reads end (EOF), then the run is killed: the way out of a raw program that
-  ignores `^C`. It ends as a rifty kill (SIGTERM), not SIGHUP.
+- Closing a busy terminal tab hangs up its run (#928, compat process.md): the
+  way out of a raw program that ignores `^C`.
 - Named gaps (compat): guest SIGINT handlers, job control (`^Z`), `^\`, flow
   control, `stty`, `new tty.ReadStream(fd)`, `net.Socket` identity, raw mode
   in a `spawnSync` child on the inherited terminal (no owner applies its

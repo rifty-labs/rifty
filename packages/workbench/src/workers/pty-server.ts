@@ -351,12 +351,20 @@ class PtySessionActor {
     let exit: ProcessExit = { code: 0, signal: null };
     let error: string | undefined;
     try {
-      if (run.controller.signal.aborted) {
+      // A hang-up during preparation interrupts the line; a Stop keeps preparation's failure.
+      const interrupted =
+        run.controller.signal.aborted ||
+        (await this.#deps.prepareShell?.(run.controller.signal).then(
+          () => false,
+          (caught: unknown) =>
+            this.#shutdownPromise === undefined ? Promise.reject(caught) : true,
+        ));
+      if (interrupted) {
         code = 130;
         exit = { code: null, signal: 'SIGINT' };
       } else {
         const size = run.terminal.current();
-        const options = {
+        const result = await this.#shell.run(frame.line, {
           onChunk: (chunk: string, stream: PtyStream) => this.#emitChunk(run, chunk, stream),
           signal: run.controller.signal,
           isTTY: frame.isTTY,
@@ -366,9 +374,7 @@ class PtySessionActor {
           ...(frame.isTTY && frame.stdinIsTTY === true ? { terminalInput: run.stdin } : {}),
           terminal: run.terminal,
           awaitAbortSettlement: true,
-        };
-        if (this.#deps.prepareShell) await this.#deps.prepareShell(run.controller.signal);
-        const result = await this.#shell.run(frame.line, options);
+        });
         code = result.exitCode;
         exit = result.exit;
       }
@@ -442,10 +448,14 @@ class PtySessionActor {
     this.#lifetime.abort();
     const run = this.#active;
     run?.controller.abort();
-    // Hangup: the terminal's reads end (EOF), so a builtin waiting on input settles too.
-    run?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} hung up`));
     this.#shutdownPromise = (async () => {
       const failures: unknown[] = [];
+      try {
+        // Hang-up: reads end (EOF) before the wait, so a builtin blocked on input settles.
+        run?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} hung up`));
+      } catch (error) {
+        failures.push(error); // a queued input's ack failed (transport): still wait + dispose
+      }
       try {
         await run?.done;
       } catch (error) {

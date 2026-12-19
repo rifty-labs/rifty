@@ -14,13 +14,15 @@ async function open() {
     startupTimeoutMs: 600_000,
   });
   const bootMs = performance.now(); // since navigation start: the page's own bundle counts
+  // Ready on the server's clock: what the Worker fetches after it (ADR-0620) is not before ready.
+  const readyAt = performance.timeOrigin + bootMs;
   if (sandbox.swError !== undefined) throw new Error(sandbox.swError);
   const backend = persistence === 'required' ? 'opfs' : 'memory';
   if (sandbox.vfs.backend !== backend) throw new Error(`storage is ${sandbox.vfs.backend}`);
   sandbox.runtime.on((event) => {
     if (event.type === 'stdout' || event.type === 'stderr') output.push(event.chunk);
   });
-  return { sandbox, bootMs };
+  return { sandbox, bootMs, readyAt };
 }
 
 const opened = open();
@@ -32,7 +34,10 @@ async function timed(operation: () => Promise<unknown>): Promise<number> {
 }
 
 const bench = {
-  boot: async () => (await opened).bootMs,
+  async boot() {
+    const { bootMs, readyAt } = await opened;
+    return { bootMs, readyAt };
+  },
   async write(files: Record<string, string>) {
     const { sandbox } = await opened;
     for (const [path, base64] of Object.entries(files)) {
