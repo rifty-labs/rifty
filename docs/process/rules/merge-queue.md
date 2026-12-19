@@ -2,6 +2,8 @@
 
 Merge = enqueue (ADR-0588). The queue runs every lane on the PR merged with current `main`
 and merges on that run's green `CI gate`; one PR per candidate, so a red names its PR.
+It builds up to 3 candidates at once, each on the ones ahead of it: a candidate's tree is
+`main` + the PRs ahead + its own (branch `gh-readonly-queue/main/pr-<N>-<the head it is built on>`).
 
 ## What runs where
 
@@ -60,6 +62,10 @@ Find the candidate's run (`gh run list --event merge_group`, branch
 - **Not the diff's**: enqueue again at once, same head.
 - **No verdict** (the 6 h timeout or a cancel, no `CI gate` concluded): a red test job in the
   run → the cases above; none → enqueue again and tell the user, runners are short.
+
+Not an ejection: a PR ahead left the queue, so the queue rebuilt the candidates behind it.
+Their old runs end cancelled or red on the dropped PR's tree; the PR stays queued and its new
+candidate is the verdict (`ci:report`: superseded). Nothing to do, no re-enqueue.
 
 `pnpm ci:report` counts candidates by outcome. More ejections by reds not from the diff, or
 more runs with no verdict, are the manager's to investigate.

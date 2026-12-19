@@ -219,13 +219,16 @@ image is a lane input; drift = a non-PR class).
 
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
   2026-12-06; separate tasks. Moot for the train since the org move (M2 retired).
-- Merge queue (ADR-0588) — owner: agent: build concurrency 1 caps merges at ≈ 1440 / W
-  per day (W ≈ 50 min candidate wall → ≈ 28/day; 5× needs 95) — raise to 2 once ≥ ≈ 50
-  jobs run at once (two candidates ≈ 2 × 22 jobs + review rounds); batching (> 1 PR per
-  candidate) saves a full run per extra PR but a red no longer names its PR — not
-  built; flake-sentry's base for a candidate is `main`'s tip at its creation, right only
-  at concurrency 1 (raise ⇒ use the candidate's first parent); a re-enqueue without a
-  change is no I5 signal (goal Decisions 2026-12-08; the report counts it apart).
+- Merge queue (ADR-0588) — build concurrency 3 since 2026-12-19 (user: «делай»; ADR-0588
+  correction 2026-12-19b: 12-17's serial queue was busy 16.5 h of 18.3, enqueue → merge
+  median 62 min; at the 22% candidate red rate 3 is the least depth that fits 2× that day).
+  flake-sentry's base stays `main`'s tip at the candidate's creation — «use the candidate's
+  first parent» withdrawn there. At 5× (95/day ≈ 122 candidates at that red rate) depth 3
+  gives ≈ 19 h of cycles: the red rate, or the depth against the 180 cap, is next — owner:
+  agent — `ci:report`'s queue line (passed / ejected / superseded) over 14 days. Batching
+  (> 1 PR per candidate) saves a full run per extra PR but a red no longer names its PR —
+  not built. A re-enqueue without a change is no I5 signal (goal Decisions 2026-12-08; the
+  report counts it apart).
 - Merge queue (ADR-0588): a PR a red not from its diff ejected — answered by the user
   2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине».
   The agent that enqueued it reads the log first-hand, enqueues it again at once at the

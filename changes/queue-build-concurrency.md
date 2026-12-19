@@ -1,0 +1,1 @@
+- CI: the merge queue builds 3 candidates at once (was 1). `ci:report` counts a candidate built on one that did not pass as superseded, apart from ejections and no-verdict runs.
