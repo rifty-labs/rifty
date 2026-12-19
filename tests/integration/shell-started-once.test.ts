@@ -287,3 +287,29 @@ describe('spawn options cannot carry a lookup', () => {
       expect(await rifty(name, [...args])).toEqual(node(name, [...args]));
   });
 });
+
+// Node reads only its own option names; a getter that spells each key sees no internal one, on
+// the options or on their prototype.
+it.each(['proxy', 'prototype'] as const)(
+  'spawn options behind a %s getter: as Node',
+  async (at) => {
+    const options = () => {
+      const trap = new Proxy(
+        { cwd: root, env: ENV },
+        {
+          get: (target, key, receiver) =>
+            Reflect.get(target, `options.${key as string}`.slice(8), receiver),
+        },
+      );
+      return at === 'proxy' ? trap : Object.create(trap);
+    };
+    const node = spawnSync('/bin/sh', ['-c', 'echo ok'], { cwd: root, env: ENV, encoding: 'utf8' });
+    const child = spawn('/bin/sh', ['-c', 'echo ok'], options());
+    let out = '';
+    child.stdout?.on('data', (d: Uint8Array) => {
+      out += String(d);
+    });
+    const code = await new Promise((resolve) => child.once('close', resolve));
+    expect([code, out]).toEqual([node.status, node.stdout]);
+  },
+);
