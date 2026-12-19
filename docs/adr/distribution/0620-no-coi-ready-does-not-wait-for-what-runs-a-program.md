@@ -67,7 +67,7 @@ Hazards found on the way:
   ready would split the child's graph one file more.
 - A timer armed before the switch and cleared after it is cleared by the `clearTimeout` current
   when it was armed: the OPFS drain watchdog, a snapshot download's header and body timers. One
-  helper, `armTimer` (`@riftydev/vfs/internal/pure`).
+  helper, `armTimer` (`@riftydev/vfs/internal`).
 - Load failure: `SandboxProgramLoadError` per program (`sandboxErrorKind`: `program-load`), naming
   the reason and `sandbox.restart()`.
   Chromium keeps a failed `import()` for the Worker's life; no retry in place.

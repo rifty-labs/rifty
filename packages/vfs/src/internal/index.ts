@@ -16,6 +16,7 @@
  * because consumers may import the name.
  */
 
+export { armTimer } from '../arm-timer.ts';
 export {
   setSyncMirror,
   setAsyncVfs,
