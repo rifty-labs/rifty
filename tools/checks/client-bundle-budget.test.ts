@@ -122,7 +122,7 @@ describe('CI client bundle budgets against real packed reports', () => {
       );
     }
     const unmeasured = structuredClone(evidence.cleaned);
-    delete (toolchain(unmeasured).row as { runner?: unknown }).runner;
+    (toolchain(unmeasured).row as { runner?: unknown }).runner = undefined;
     expect(() => assertClientBundleBudgets(unmeasured.report, unmeasured.boot)).toThrow(
       'toolchain: missing runner',
     );
