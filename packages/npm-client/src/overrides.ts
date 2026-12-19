@@ -108,3 +108,45 @@ export function hasNpmAliasOverride(
     null
   );
 }
+
+export interface EffectivePackageRequest {
+  readonly override: ResolvedOverrideTarget | null;
+  readonly effectiveName: string;
+  readonly installName?: string;
+  readonly effectiveRange: string | null;
+}
+
+/**
+ * One override/request authority for live resolve and replay.
+ * Baked aliases preserve the caller's semver contract; explicit user overrides
+ * intentionally replace it and therefore own the effective target range.
+ * A user version/range override is the edge's spec, not a substitution
+ * (ADR-0451, npm `edge.spec`): the request continues as a plain `name@spec`
+ * edge, so baked redirects and the ADR-0051 native gate still apply.
+ */
+export function resolveEffectivePackageRequest(
+  name: string,
+  range: string | null,
+  parent: string | undefined,
+  userOverrides: OverrideMap | undefined,
+  runtimeTier?: ShadowRuntimeTier,
+): EffectivePackageRequest {
+  const spec = userOverrideSpec(name, parent, userOverrides);
+  const override = resolveOverride(
+    name,
+    parent,
+    spec === null ? userOverrides : undefined,
+    runtimeTier,
+  );
+  const alias = parseNpmAlias(spec ?? range);
+  const effectiveName = override?.name ?? alias?.name ?? name;
+  const effectiveRange = override?.range ?? (spec === null ? alias?.range : spec) ?? range;
+  const installName =
+    hasNpmAliasOverride(name, parent, userOverrides) || (!override && alias) ? name : effectiveName;
+  return {
+    override,
+    effectiveName,
+    effectiveRange,
+    ...(installName === effectiveName ? {} : { installName }),
+  };
+}
