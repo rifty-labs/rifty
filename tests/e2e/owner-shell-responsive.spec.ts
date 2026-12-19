@@ -40,7 +40,8 @@ import { seedRegistryScenario } from './helpers/registry-lock.ts';
  */
 // Its stdin `end` and `exit` listeners print: Node under a PTY dies of the ^C without running
 // either (terminal-tty/r5-fix/intr-death.txt: transcript `BLOCKED\r\n^C`, killed by SIGINT).
-const BLOCKED_LINE = `node -e 'process.stdin.on("data",()=>{});process.stdin.on("end",()=>console.log("STDIN_END"));process.on("exit",()=>console.log("EXIT_RAN"))'`;
+// Markers are joined at run time, so the echoed command line never spells one.
+const BLOCKED_LINE = `node -e 'process.stdin.on("data",()=>{});process.stdin.on("end",()=>console.log("STDIN"+"_END"));process.on("exit",()=>console.log("EXIT"+"_RAN"));console.log("LISTEN"+"ING")'`;
 
 test.describe('owner supervisor serves concurrent child CLIs + Ctrl-C kills a child (supervised child-CLI model, ADR-0150)', () => {
   test('a sibling shell draws while one child blocks; Ctrl-C recovers the blocked shell', async ({
@@ -72,6 +73,8 @@ test.describe('owner supervisor serves concurrent child CLIs + Ctrl-C kills a ch
     // actually live when the sibling runs.
     await runTerminalLine(page, BLOCKED_LINE);
     await expectTerminalContains(page, /> node -e\b/, 10_000);
+    // Its `end`/`exit` listeners are attached before any key.
+    await expectTerminalContains(page, 'LISTENING', 20_000);
     // The blocked child has drawn nothing — no cow yet.
     expect(await terminalBuffer(page, blocked)).not.toContain('< hi >');
 
@@ -107,8 +110,8 @@ test.describe('owner supervisor serves concurrent child CLIs + Ctrl-C kills a ch
     // Killed, as by SIGINT: exit 130, no `end` or `exit` listener ran (ADR-0619).
     expect(await terminalHistoryExitCode(page, BLOCKED_LINE)).toBe(130);
     const after = await terminalBuffer(page, blocked);
-    // Whole output lines: the echoed command line spells both markers.
-    expect(after).not.toMatch(/(?:^|\n)\s*STDIN_END\s*(?:\n|$)/u);
-    expect(after).not.toMatch(/(?:^|\n)\s*EXIT_RAN\s*(?:\n|$)/u);
+    expect(after).toContain('LISTENING');
+    expect(after).not.toContain('STDIN_END');
+    expect(after).not.toContain('EXIT_RAN');
   });
 });

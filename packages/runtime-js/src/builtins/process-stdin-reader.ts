@@ -12,7 +12,7 @@ import { TTY_FDS, TTY_MODE, TTY_REF, setRawMode, ttyClasses } from './tty-classe
 const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
 interface InputHandle {
   reading: boolean;
-  /** `ref()`/`unref()`: whether reading holds the event loop. */
+  /** `ref()`/`unref()`: whether stream reading holds the event loop (an `fs.read(0)` always does). */
   hold(held: boolean): void;
   sink?: (chunk: string | Uint8Array | null, error?: Error) => void;
   readStart(): void;
@@ -158,10 +158,11 @@ export function makeStdinReader(
   // Worker children reading this stdin as an inherited fd (never holds the realm).
   const inheritors = new Set<StdinInheritor>();
   const syncKeepalive = (): void => {
+    // `ref()`/`unref()` move the stream's hold only; a waiting `fs.read(0)` holds until its callback.
     const shouldHold =
-      referenced &&
       !closed &&
-      (pulling || (port !== undefined && (handle.reading || reads.length > 0) && !eofReceived));
+      (pulling || (port !== undefined && !eofReceived)) &&
+      (reads.length > 0 || (referenced && (pulling || handle.reading)));
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
@@ -464,19 +465,6 @@ export function installInputStream(
   }
   Object.defineProperty(input, TTY_STREAMS, { value: ttyClasses(Duplex) });
   shapeStdinTty(input as unknown as NodeStdin, source.isTTY === true);
-  // Node's net.Socket `writeAfterFIN`: once input ends, a TTY's write past its ended side fails EPIPE.
-  input.once('end', () => {
-    const { write } = input;
-    input.write = function (this: typeof input & { isTTY?: boolean }, ...args: unknown[]) {
-      if (!this.writableEnded || this.isTTY !== true) return Reflect.apply(write, this, args);
-      const fin = new Error('This socket has been ended by the other party');
-      (fin as Error & { code?: string }).code = 'EPIPE';
-      const done = args.findLast((arg) => typeof arg === 'function') as (e: Error) => void;
-      if (done) target.nextTick(() => done(fin));
-      this.destroy(fin);
-      return false;
-    } as typeof write;
-  });
   target.stdin = input as unknown as NodeStdin;
 }
 

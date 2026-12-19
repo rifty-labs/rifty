@@ -3,7 +3,8 @@ import type { ParityCase } from '../../src/types.ts';
 /**
  * A TTY `process.stdin`'s members, Node's own and `tty.ReadStream` / `net.Socket` prototype
  * names (rifty-npm-pnpm-research/terminal-tty/r5-fix/surface-node.txt): each present with
- * Node's kind, or a loud `NotImplementedError` by name (ADR-0619).
+ * Node's kind, or a loud `NotImplementedError` by name (ADR-0619) — bar the two declared in
+ * `ABSENT`.
  */
 const NAMES = [
   '_bytesDispatched',
@@ -68,7 +69,10 @@ const NAMES = [
   'unref',
 ];
 
-/** rifty: no `_final` (a Writable calls one at `end()`), `stream.Duplex`'s `_writev` (null). */
+/**
+ * Declared exceptions, not loud: no `_final`, `stream.Duplex`'s `_writev` (null). A Writable calls
+ * each when present (`end()`, a corked batch): a throwing one would break writes that work.
+ */
 const ABSENT: Readonly<Record<string, string>> = { _final: 'missing', _writev: 'object' };
 /** Node's data members and accessors rifty lacks: loud (`tty-classes.ts`, compat process.md). */
 const LOUD = [

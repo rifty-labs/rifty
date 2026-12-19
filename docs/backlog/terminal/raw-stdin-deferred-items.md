@@ -29,6 +29,10 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   (the in-process parity runner's late bootstrap; a Workbench program sees a
   character device).
 - A non-TTY stdin keeps an own `isTTY: false` (Node: absent). Pre-existing.
+- A TTY stdin written after `^D` ended input and its write side ended fails
+  `ERR_STREAM_WRITE_AFTER_END`; Node fails `EPIPE` and destroys it (`net.Socket`
+  `writeAfterFIN`, installed at `'end'` unless `allowHalfOpen`). Pinned in parity
+  `process/tty-stdin-write-after-end`.
 - A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
   cooked `^C` until `^D`. Pre-existing.
 - Typeahead during a busy run is echoed, then dropped at run end; bash hands

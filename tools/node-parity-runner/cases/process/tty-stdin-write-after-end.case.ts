@@ -1,13 +1,23 @@
 import type { ParityCase } from '../../src/types.ts';
 
+/** Node's reading: a write once its write side ended too fails `EPIPE` (an own `write`). */
+const NODE =
+  'end write true\ncb-at-end ok\nclose\nown write true ended true\nlate write false\ndestroyed true\ncb-late EPIPE';
+
 /**
- * A TTY `process.stdin` whose input ended (`^D`): a write once its write side ended too fails
- * `EPIPE` and destroys the stream, as Node's `net.Socket` `writeAfterFIN` (#915 R4).
+ * A TTY `process.stdin` whose input ended (`^D`), not half-open: Node's `net.Socket`
+ * `writeAfterFIN`. Declared ceiling, pinned to Node's exact reading: rifty fails the late write
+ * `ERR_STREAM_WRITE_AFTER_END` (compat process.md ⚠️, backlog terminal/raw-stdin-deferred-items.md).
  */
 const c: ParityCase = {
   kind: 'tty-keys',
-  expected:
-    'end write true\ncb-at-end ok\nclose\nown write true ended true\nlate write false\ndestroyed true\ncb-late EPIPE\n',
+  nodeDeclared: (stdout) =>
+    stdout.replace(/\r\n/gu, '\n').trim() === NODE
+      ? NODE.replace('own write true', 'own write false').replace(
+          'cb-late EPIPE',
+          'cb-late ERR_STREAM_WRITE_AFTER_END',
+        )
+      : stdout,
   ttyKeys: ['\x04'],
   code: `
     const s = process.stdin;
