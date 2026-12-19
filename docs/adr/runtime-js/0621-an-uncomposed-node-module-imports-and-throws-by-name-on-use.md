@@ -30,17 +30,19 @@ speculative export table, names from the runtime object).
    `Object.keys`, `in`, `module.builtinModules`, `isBuiltin` answer as Node. A call, `new`, a read of
    a member, constant or nested object (`constants.X` reads `constants` first), a write, spread,
    destructuring: `NotImplementedError` at the use site. A name Node does not export reads
-   `undefined`, as Node.
+   `undefined`, as Node. A write through an heir (`Object.create(http).request = f`, follow-redirects
+   < 1.14.9 at load) defines the heir's own property, as over Node's data property.
 3. Error: `NotImplementedError`, `feature` = `<module>.<member>`, message
    `Not implemented: http.createServer (node:http is not in this sandbox: add the 'net' capability)`.
    Capability = the group's id (`child-process`, `worker-threads`, `vm`, `wasi`, `net`, `sqlite`)
    until map item 5 names capabilities; it is the absence group's only rifty-chosen string.
 4. Registry: a group marked `absent` fills only names no group has; a composed group registered
    before or after replaces it. Order of listing never hides a composed module.
-5. Loader: an ES namespace snapshots a builtin's values at materialisation, and a throwing read
-   became `undefined` (`cjsNamespaceFor`, Node's rule for file CJS getters). For a builtin a throwing
-   read now stays live: each namespace read reads the member again and throws there. File CJS keeps
-   Node's `undefined`.
+5. Loader: an ES namespace snapshots a builtin's or file CJS's values at materialisation, and a
+   throwing read became `undefined` (`cjsNamespaceFor`, Node's rule for file CJS getters). A read
+   that throws on a builtin, or throws `NotImplementedError` on file CJS (tsc's re-export getter over
+   an absent member: Node would give a value), now stays live: each namespace read reads the member
+   again and throws there. File CJS's other throws keep Node's `undefined`.
 6. Names: `Object.keys(require('node:<m>'))` of live Node v24.16.0 — what Node's builtin ESM facade
    exports beside `default` — written by `tools/publishing/generate-node-builtin-exports.mjs`
    (`pnpm node-builtin-exports:generate`) to `packages/io/src/generated/node-builtin-exports.ts`, one
@@ -70,9 +72,11 @@ speculative export table, names from the runtime object).
 - An entry without `net` ships `absent-builtins.ts` plus 0.6 KB of names
   (packed proof `tests/integration/builtin-lists-proof.mjs`: each composition lists the absences,
   holds no code of the left-out group, sees Node's list, fails on use by name).
-- Reflection differs: `Object.getOwnPropertyDescriptor(http, 'get')` is an accessor (Node: data),
-  `util.inspect(http)` throws (a read of every member). Prototype is `Object.prototype` (Node's
-  `sqlite` exports have another).
+- Reflection differs: `Object.getOwnPropertyDescriptor(http, 'get')` is an accessor (Node: data);
+  `util.inspect(http)` / `console.log(http)` read no member and print `[Getter/Setter]` for each
+  (Node: the values). Prototype is `Object.prototype` (Node's `sqlite` exports have another).
+- A guest's feature test `try { require('http') } catch {}` now takes the module and fails at its
+  first use, not at the `require` (goal §Decisions).
 - `process.getBuiltinModule` does not exist in rifty (backlog
   `runtime-js/process-get-builtin-module`); when it lands it returns the absent module, as
   `require`.

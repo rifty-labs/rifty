@@ -1,3 +1,4 @@
+import { NotImplementedError } from '@riftydev/io';
 import type { ModuleRecord } from './registry.ts';
 
 interface PrimedCjsNamespaceState {
@@ -7,7 +8,7 @@ interface PrimedCjsNamespaceState {
 }
 
 const primedCjsNamespaces = new WeakMap<Record<string, unknown>, PrimedCjsNamespaceState>();
-/** A builtin's member whose read threw (an absent module, ADR-0621): each namespace read reads it again. */
+/** A member whose read threw a rifty gap (ADR-0621): each namespace read reads it again. */
 const READ_LIVE = Symbol('read live');
 
 /**
@@ -59,9 +60,11 @@ export function cjsNamespaceFor(
     let value: unknown;
     try {
       value = (outer as Record<string, unknown> | null | undefined)?.[name];
-    } catch {
-      // File CJS: Node's snapshot turns a throwing getter into `undefined`. A builtin never yields one.
-      value = record.kind === 'builtin' ? READ_LIVE : undefined;
+    } catch (error) {
+      // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
+      // rifty's (Node would give a value), never yields one.
+      value =
+        record.kind === 'builtin' || error instanceof NotImplementedError ? READ_LIVE : undefined;
     }
     state.namedValues.set(name, value);
   }
@@ -82,16 +85,10 @@ function addStaticNames(
     if (name === 'default' || (kind === 'cjs' && name === 'module.exports')) continue;
     if (state.namedValues.has(name)) continue;
     state.namedValues.set(name, undefined);
-    defineGetter(
-      namespace,
-      name,
-      kind === 'builtin'
-        ? () => {
-            const value = state.namedValues.get(name);
-            return value === READ_LIVE ? (state.outer as Record<string, unknown>)[name] : value;
-          }
-        : () => state.namedValues.get(name),
-    );
+    defineGetter(namespace, name, () => {
+      const value = state.namedValues.get(name);
+      return value === READ_LIVE ? (state.outer as Record<string, unknown>)[name] : value;
+    });
   }
 }
 

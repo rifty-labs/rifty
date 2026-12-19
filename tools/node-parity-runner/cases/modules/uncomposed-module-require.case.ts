@@ -24,6 +24,10 @@ const c: ParityCase = {
         Object.keys(exports),
       ]));
     }
+    // follow-redirects < 1.14.9 at load: wraps the module by prototype and assigns to the wrapper.
+    const wrapped = Object.create(require('https'));
+    wrapped.request = 'own';
+    console.log(JSON.stringify([wrapped.request, Object.keys(wrapped)]));
   `,
 };
 

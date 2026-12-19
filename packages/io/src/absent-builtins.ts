@@ -20,17 +20,26 @@ import {
 // Captured at load: the factory runs at a guest's first require, after it may have replaced them.
 const defineProperty = Object.defineProperty;
 
-/** Node's names, each an accessor whose get and set throw: no read yields a value Node would not give. */
+/**
+ * Node's names, each an accessor whose get and set throw: no read yields a value Node would not give.
+ * A write through an heir defines the heir's own property, as over Node's data property.
+ */
 function absentModule(module: string, names: readonly string[], capability: string): object {
   const outer = {};
-  for (const name of names) {
+  // Indexed: a `for…of` would take the guest's array iterator.
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i] as string;
     const use = (): never => {
       throw new NotImplementedError(
         `${module}.${name}`,
         `node:${module} is not in this sandbox: add the '${capability}' capability`,
       );
     };
-    defineProperty(outer, name, { get: use, set: use, enumerable: true, configurable: true });
+    function set(this: object, value: unknown): void {
+      if (this === outer) use();
+      defineProperty(this, name, { value, writable: true, enumerable: true, configurable: true });
+    }
+    defineProperty(outer, name, { get: use, set, enumerable: true, configurable: true });
   }
   return outer;
 }

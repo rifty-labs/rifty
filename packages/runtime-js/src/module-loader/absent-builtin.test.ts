@@ -154,6 +154,21 @@ export const read = () => constants.SQLITE_CHANGESET_OMIT;`,
     await expect(loader.import('./eager.mjs', FROM)).rejects.toEqual(absentUse('http.get'));
   });
 
+  it('a re-export through a file CJS getter (tsc’s emit) throws on use, never undefined', async () => {
+    // Node with the module composed: \`get\` is a function. A CJS getter that throws for another
+    // reason still snapshots \`undefined\`, as Node (\`cjs-interop.test.ts\`).
+    const loader = loaderWith({
+      '/work/barrel.cjs': `
+Object.defineProperty(exports, '__esModule', { value: true });
+exports.get = void 0;
+var http_1 = require('node:http');
+Object.defineProperty(exports, 'get', { enumerable: true, get: function () { return http_1.get; } });`,
+      '/work/via-barrel.mjs': `import { get } from './barrel.cjs'; export const later = () => get;`,
+    });
+    const via = (await loader.import('./via-barrel.mjs', FROM)) as Record<string, () => unknown>;
+    expect(thrown(() => via.later?.())).toEqual(absentUse('http.get'));
+  });
+
   it('a missing name of a composed module still fails at link (ADR-0443)', async () => {
     const loader = loaderWith({ '/work/miss.mjs': `import { notAPathExport } from 'node:path';` });
     await expect(loader.import('./miss.mjs', FROM)).rejects.toThrow(SyntaxError);

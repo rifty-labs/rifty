@@ -22,3 +22,7 @@ a function"` at load, so it cannot reach `@napi-rs/canvas` for `DOMMatrix`, and 
 DOMMatrix is not defined` (`distribution/isolate-host-pdf-text-extraction`); with the method, the
 native package itself is the next need. RED row: isolate-host `tests/corpus.ts`
 `process-getBuiltinModule-createRequire` (expected failure, red once the method exists).
+
+Contract beside it, 2026-12-19 (ADR-0621): for a module the worker entry leaves out (its absence
+group listed), `getBuiltinModule(id)` returns the same absent module `require(id)` returns, every
+use throwing `NotImplementedError` naming the capability; never `undefined`.
