@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from './bounded-asset-fetch.ts';
 
-afterEach(() => vi.useRealTimers());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
 
 describe('bounded static-asset acquisition — unbounded-read fault tier', () => {
   it('rejects a stalled header phase and aborts the fetch', async () => {
@@ -106,6 +109,65 @@ describe('bounded static-asset acquisition — unbounded-read fault tier', () =>
     await Promise.resolve();
     expect(outcome).toBeInstanceOf(Error);
     await expect(read).rejects.toThrow('cancellation asset: body exceeded 1 bytes');
+  });
+
+  // ADR-0620: the no-COI owner installs Node's timers while a snapshot downloads. Their clearTimeout
+  // knows only its own handles; a timer armed before must still be cleared, and none left behind.
+  it.each([
+    ['while it waits for headers', 'headers'],
+    ['between two body reads', 'body'],
+  ] as const)('a realm that installs other timers %s clears none of ours', async (_, at) => {
+    vi.useFakeTimers();
+    const host = { set: globalThis.setTimeout, clear: globalThis.clearTimeout };
+    const installGuestTimers = () => {
+      vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void, ms?: number) => ({
+        handle: host.set(run, ms),
+      })) as unknown as typeof setTimeout);
+      vi.spyOn(globalThis, 'clearTimeout').mockImplementation(((timer: unknown) => {
+        if (typeof timer === 'object' && timer !== null && 'handle' in timer)
+          host.clear(timer.handle as ReturnType<typeof setTimeout>);
+      }) as typeof clearTimeout);
+    };
+    let respond!: (response: Response) => void;
+    let body!: ReadableStreamDefaultController<Uint8Array>;
+    let signal: AbortSignal | undefined;
+    const read = fetchAssetBytesBounded('/asset', {
+      label: 'snapshot',
+      headerTimeoutMs: 25,
+      stallTimeoutMs: 25,
+      fetchImpl: (_url, init) => {
+        signal = init?.signal ?? undefined;
+        return new Promise<Response>((resolve) => {
+          respond = resolve;
+        });
+      },
+    });
+    read.catch(() => {});
+    if (at === 'headers') installGuestTimers();
+    respond(
+      new Response(
+        new ReadableStream<Uint8Array>({
+          start(controller) {
+            body = controller;
+            // As a real fetch: an abort errors the body.
+            signal?.addEventListener('abort', () => controller.error(signal?.reason));
+          },
+        }),
+      ),
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    if (at === 'body') installGuestTimers();
+    body.enqueue(new Uint8Array([1]));
+    await vi.advanceTimersByTimeAsync(10);
+    body.enqueue(new Uint8Array([2]));
+    await vi.advanceTimersByTimeAsync(10);
+    body.close();
+
+    expect([...(await read)]).toEqual([1, 2]);
+    expect(vi.getTimerCount()).toBe(0);
+    // One left armed would abort the fetch after its body was read.
+    await vi.advanceTimersByTimeAsync(30);
+    expect(signal?.aborted).toBe(false);
   });
 
   it('concatenates a bounded progressing body exactly', async () => {

@@ -40,6 +40,7 @@
  *   snapshot per settle: an op, or a whole replica batch.
  */
 
+import { armTimer } from './arm-timer.ts';
 import { dirnameNormalized } from './path.ts';
 
 export type PersistOperationKind = 'write' | 'mkdir' | 'rm' | 'rename';
@@ -208,16 +209,6 @@ export class DrainDirHandleCache {
     }
     return fresh;
   }
-}
-
-/**
- * A timer cleared by the `clearTimeout` that was current when it was armed: a runtime may install
- * Node's timers between the two (the no-COI owner, after opening), whose `clearTimeout` ignores it.
- */
-function armTimer(run: () => void, ms: number): { clear(): void } {
-  const clear = globalThis.clearTimeout;
-  const id = globalThis.setTimeout(run, ms);
-  return { clear: () => clear(id) };
 }
 
 export class OpfsDrainScheduler {

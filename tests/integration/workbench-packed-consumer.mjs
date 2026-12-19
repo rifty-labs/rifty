@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
 import {
   cp,
   lstat,
@@ -23,6 +24,7 @@ import {
   CLIENT_BUNDLE_BUDGETS,
   assertClientBundleBudgets,
 } from '../../tools/checks/client-bundle-budget.mjs';
+import { assertNoLoadTimeHostReads } from '../../tools/checks/load-time-reads.mjs';
 import { provePackedArchive } from './agent-archive-browser-proof.mjs';
 import { browserRegistryPackages } from './browser-registry-fixture.mjs';
 import { provePackedBuiltinLists } from './builtin-lists-proof.mjs';
@@ -1178,6 +1180,13 @@ async function proveSurface(consumerRoot, firstPartyCount, externalCount) {
   await proveSdkPackaging(consumerRoot, await report());
   await provePackedInstallLoading(consumerRoot, await report());
   await proveNoCoiEsbuildGraph(consumerRoot);
+  const eitherSide = assertNoLoadTimeHostReads(await report(), (path) => {
+    const file = join(consumerRoot, path);
+    return existsSync(file) ? readFileSync(file, 'utf8') : undefined;
+  });
+  console.log(
+    `No-COI chunks evaluated on either side of the switch: ${eitherSide}, no load-time host read`,
+  );
   await provePackedNoCoiChildren(consumerRoot, await report(), repoRoot);
   await provePackedNodeEventsNames(consumerRoot, await report(), repoRoot);
   const agentRegistry = await startBrowserRegistry(await browserRegistryPackages(repoRoot));

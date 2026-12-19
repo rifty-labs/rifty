@@ -17,6 +17,8 @@ import {
 export async function applyNoCoiSnapshot(
   input: ToolchainApplySnapshotRequest,
   options: {
+    /** Settles when writing may start; the download and its checks run before it. */
+    readonly beforeWrites?: Promise<void>;
     readonly fs: FsSync;
     readonly flush: (
       onProgress?: (counts: { persisted: number; total: number }) => void,
@@ -38,6 +40,7 @@ export async function applyNoCoiSnapshot(
     source.installArtifactIdentity !== installArtifactIdentityForTier('coi')
   )
     throw mismatch('runtime compatibility');
+  await options.beforeWrites;
   // Application verifies the source replay cache once, then projects to no-COI.
   const plan = await prepareDepSnapshotApplication(options.fs, input.cwd, source, {
     runtimeTier: 'no-coi',

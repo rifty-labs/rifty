@@ -191,9 +191,9 @@ restart retains it.
 Ready means the Worker can open, write files, install and apply a snapshot. What runs
 a Node program (module loader, Node's globals and builtins, the child's module) the
 Worker fetches from its start, beside opening; ready does not wait for it. The first
-`runBin`, `startBin`, `project.run` or `runtime.eval` does, and so does an `install`,
-`open` or `applySnapshot` that starts before it lands; `fs` (the sandbox's or a project's)
-does not. `startupTimeoutMs` still binds
+`runBin`, `startBin`, `project.run` or `runtime.eval` does, and so does an `install` or
+`open` that starts before it lands; an `applySnapshot` downloads its snapshot meanwhile and
+writes after it; `fs` (the sandbox's or a project's) does not. `startupTimeoutMs` still binds
 it, counted from the Worker's start as on readiness. If it fails (offline, a 503) or
 has not landed by then (nor the QuickJS engine, where selected), each program call fails with
 `SandboxProgramLoadError` (`sandboxErrorKind`: `program-load`) naming the reason: `runBin` and

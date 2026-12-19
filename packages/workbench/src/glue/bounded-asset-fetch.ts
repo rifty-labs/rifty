@@ -1,4 +1,5 @@
 import { fetchHost } from '@riftydev/io';
+import { armTimer } from '@riftydev/vfs/internal';
 /** One static-asset boundary for header/body stalls and runaway bytes. */
 
 export const DEFAULT_ASSET_STALL_MS = 10_000;
@@ -34,21 +35,21 @@ async function waitForHeaders(
     'asset header timeout',
   );
   const fetchImpl = options.fetchImpl ?? fetchHost;
-  let timer: ReturnType<typeof setTimeout> | undefined;
+  let timer: { clear(): void } | undefined;
   const attempt = fetchImpl(url, { signal: controller.signal });
   attempt.catch(() => {});
   try {
     return await Promise.race([
       attempt,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
+        timer = armTimer(() => {
           controller.abort();
           reject(new Error(`${options.label}: no response headers for ${timeoutMs}ms`));
         }, timeoutMs);
       }),
     ]);
   } finally {
-    clearTimeout(timer);
+    timer?.clear();
   }
 }
 
@@ -68,18 +69,18 @@ export async function drainByteStreamBounded(
   let total = 0;
   try {
     for (;;) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
+      let timer: { clear(): void } | undefined;
       const read = reader.read();
       read.catch(() => {});
       const next = await Promise.race([
         read,
         new Promise<never>((_, reject) => {
-          timer = setTimeout(
+          timer = armTimer(
             () => reject(new Error(`${bounds.label}: no body progress for ${timeoutMs}ms`)),
             timeoutMs,
           );
         }),
-      ]).finally(() => clearTimeout(timer));
+      ]).finally(() => timer?.clear());
       if (next.done) break;
       if (!(next.value instanceof Uint8Array)) {
         throw new Error(`${bounds.label}: response body produced a non-byte chunk`);

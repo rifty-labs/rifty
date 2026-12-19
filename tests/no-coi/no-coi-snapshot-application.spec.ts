@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import type { Route } from '@playwright/test';
 import { accessNativeReplica, encoded } from '../browser-unit/fixtures/opfs-storage-namespace.ts';
 import type { bakeApplicationPackage } from '../browser-unit/fixtures/snapshot-application-package.ts';
 import { nativeReplicaTree } from './fixtures/native-replica-page.ts';
@@ -72,6 +73,118 @@ test('snapshot application retains resident operation admission', async ({ page,
   expect(fetches).toBe(0);
   await invoke(page, 'dispose');
 });
+// ADR-0620 §Across the switch: an apply downloads beside the program runner, writes after it.
+const PROGRAM = '**/workers/no-coi-owner-program.ts*';
+const ROUTE_ONLY_CHROMIUM = 'Playwright does not route Worker module requests in Firefox';
+interface Progress {
+  readonly phase: string;
+  readonly bytes?: number;
+}
+async function serveDeclared(context: BrowserContext, snapshot = first) {
+  await context.route('**/snapshot.tar.gz', (route) =>
+    route.fulfill({
+      body: Buffer.from(snapshot.archive),
+      headers: { 'content-length': String(snapshot.archive.length) },
+    }),
+  );
+}
+/** Resolves with the held request: wrapped, or awaiting the setup would wait for the request. */
+async function holdProgramRunner(page: Page): Promise<{ readonly asked: Promise<Route> }> {
+  let ask!: (route: Route) => void;
+  const asked = new Promise<Route>((resolve) => {
+    ask = resolve;
+  });
+  await page.route(PROGRAM, (route) => ask(route));
+  return { asked };
+}
+
+test('an apply asked for while the program runner is held downloads beside it, writes after it', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
+  const { asked } = await holdProgramRunner(page);
+  await serveDeclared(context);
+  await boot(page);
+  try {
+    await invoke(page, 'beginApply', [descriptor()]);
+    const events: Progress[] = [];
+    // The whole snapshot arrives while the runner is still held.
+    await expect
+      .poll(
+        async () => {
+          events.push(...(await invoke<Progress[]>(page, 'takeProgress')));
+          return events.some((e) => e.phase === 'fetch' && e.bytes === first.archive.length);
+        },
+        { timeout: 20_000 },
+      )
+      .toBe(true);
+    // Nothing past the download yet; that writes wait for the switch is pinned in the unit test.
+    events.push(...(await invoke<Progress[]>(page, 'takeProgress')));
+    expect(events.filter((e) => e.phase !== 'fetch')).toEqual([]);
+    expect(await invoke(page, 'state')).toMatchObject({ applicationState: 'pending' });
+    await expect(invoke(page, 'read', ['/project/node_modules/ms/package.json'])).rejects.toThrow(
+      /ENOENT/,
+    );
+    await (await asked).continue();
+    expect(await invoke(page, 'applied')).toBe('succeeded');
+    expect(
+      (await invoke<Progress[]>(page, 'takeProgress')).some((e) => e.phase === 'entries'),
+    ).toBe(true);
+    // The program after it runs on what it wrote.
+    const { output } = await invoke<{ output: string }>(page, 'evaluate', [
+      "console.log(require('/project/node_modules/ms')('2 days'));void 0",
+    ]);
+    expect(output).toBe(nativeMsOutput);
+  } finally {
+    await invoke(page, 'dispose');
+  }
+});
+
+test('a snapshot download that fails beside a held program runner fails as after it', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
+  const { asked } = await holdProgramRunner(page);
+  await context.route('**/snapshot.tar.gz', (route) => route.fulfill({ status: 503, body: '' }));
+  await boot(page);
+  try {
+    // Not held until the runner lands: nothing was written, nothing waits.
+    const beside = await invoke(page, 'applyOutcome', [descriptor()]);
+    await (await asked).continue();
+    expect(await invoke(page, 'evaluate', ['1 + 1'])).toMatchObject({ result: { ok: true } });
+    const after = await invoke(page, 'applyOutcome', [descriptor()]);
+    expect(beside).toEqual(after);
+    expect(after).toMatchObject({ message: expect.stringMatching(/HTTP 503/) });
+  } finally {
+    await invoke(page, 'dispose');
+  }
+});
+
+test('a program runner that fails to load leaves the apply working', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', ROUTE_ONLY_CHROMIUM);
+  await page.route(PROGRAM, (route) => route.abort('internetdisconnected'));
+  await serveDeclared(context);
+  await boot(page);
+  try {
+    await invoke(page, 'apply', [descriptor()]);
+    const manifest = await invoke<string>(page, 'read', ['/project/node_modules/ms/package.json']);
+    expect(JSON.parse(manifest).version).toBe('2.0.0');
+    expect(await invoke(page, 'evaluate', ['1 + 1'])).toMatchObject({
+      result: { ok: false, error: { name: 'SandboxProgramLoadError' } },
+    });
+  } finally {
+    await invoke(page, 'dispose');
+  }
+});
+
 async function invoke<T = unknown>(
   page: Page,
   method: string,

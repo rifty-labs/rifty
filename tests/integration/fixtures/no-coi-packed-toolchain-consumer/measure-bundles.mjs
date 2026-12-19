@@ -151,6 +151,31 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       const paths = [...closure(program)].filter((path) => !eager.has(path));
       runner = { ...sum(paths), eager: paths.map((path) => servedPath(path)) };
     }
+    // What the start set imports on demand, but the runner: an op may ask for it before the runner
+    // lands, so it evaluates before or after Node's globals install (ADR-0620 §Across the switch).
+    // Start set and runner always evaluate before it. Out: a project command's chunk (third-party
+    // load-time probes, ADR-0620's declared limit) and npm's, whose graph lies inside it.
+    let eitherSide;
+    if (name === 'toolchain') {
+      const runnerEntries = new Set(
+        outputsOf(/\/@riftydev\/workbench\/dist\/no-coi-(?:owner-program|child-entry)-/u),
+      );
+      const asked = new Set(
+        [...eager].flatMap((path) =>
+          result.metafile.outputs[path].imports
+            .filter((edge) => edge.kind === 'dynamic-import' && !runnerEntries.has(edge.path))
+            .map((edge) => edge.path),
+        ),
+      );
+      const [apply] = outputsOf(/\/@riftydev\/workbench\/dist\/no-coi-snapshot-application-/u);
+      if (!asked.has(apply)) throw new Error('Missing the snapshot apply chunk the owner imports');
+      for (const path of outputsOf(
+        /\/@riftydev\/workbench\/dist\/(?:no-coi-project-command|npm-shell-command)-/u,
+      ))
+        if (!asked.delete(path)) throw new Error(`The owner no longer imports ${path}`);
+      const before = new Set([...eager, ...closure(runnerEntries)]);
+      eitherSide = [...closure(asked)].filter((path) => !before.has(path)).map(servedPath);
+    }
     let min = 0;
     let gzip = 0;
     const inputs = {};
@@ -266,6 +291,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       gzip,
       inputs,
       runner,
+      eitherSide,
       entry: servedPath(entry),
       eager: [...eager].map(servedPath),
       compiler,
