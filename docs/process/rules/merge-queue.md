@@ -4,7 +4,7 @@ Draft → review rounds → ready → enqueue → `main`. Merge = enqueue (ADR-0
 
 ## What runs where
 
-- PR run, on every push: static + build + node on the head. Its green `CI gate` admits to
+- PR run, on every push: static + build + node. Its green `CI gate` admits to
   the queue.
 - Browser probe, on your command: build + every browser lane on the head (§Browser probe).
   Browser lanes locally: the spec files being edited.
@@ -34,12 +34,12 @@ gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limi
   `Change scope` reads `code=false`.
 - On demand: where you would otherwise replay a whole lane locally — before the review,
   after a fix to what a browser lane reads. Not on every push.
-- One probe per head: a finished probe of the head you mark ready is the required one; a
-  red head is not probed again (a red stays red).
+- One verdict per head: a head with a `CI probe gate` verdict is not probed again, red
+  included (a red stays red). No verdict (a cancel, a timeout) → probe again.
 - A new probe of a branch cancels its unfinished one; a push does not — `gh run cancel` the
   old head's.
 
-A red job is read and routed like a queue red (§Ejected):
+A red job is read like a queue red (§Ejected):
 
 | Red | What you do |
 |---|---|
@@ -49,7 +49,8 @@ A red job is read and routed like a queue red (§Ejected):
 Budget: 180 jobs at once for the org (map Route); a probe holds 17. Past the cap jobs wait
 for a runner, none fails. Est., 200 placements (map Open questions): 3 probes per candidate
 — none past the cap at today's volume; at 2× up to 5.8% of jobs waited > 30 s, the longest
-7 min. 6 per candidate: past the cap today in 36 of 200.
+7 min. 6 per candidate: past the cap today in 36 of 200 (up to 2.1% of jobs waited > 30 s,
+the longest 3 min).
 
 ## Ready
 

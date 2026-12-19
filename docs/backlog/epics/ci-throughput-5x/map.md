@@ -30,7 +30,7 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   bottleneck instead (traps heavy-lock-measurement-only) → the browser probe (unit 11).
   GitHub Support (reply relayed by the user 2026-12-20): 180 is the enterprise's current
   limit, nothing misconfigured; 500 is the documented maximum. A new account ramps over its
-  first 7 days of Actions use (concurrency rises as jobs complete, at most once per 10 min);
+  first 7 days of Actions use (concurrency rises as jobs complete successfully, at most once per 10 min);
   a newer account's limit «is adjusted gradually upwards over time», no date; no manual
   raise «during this window». No rise seen: 180 on 2026-12-06 (quota, above) and on
   2026-12-19 (measured).
@@ -259,13 +259,13 @@ image is a lane input; drift = a non-PR class).
   cap): every push peaks at 174 jobs and 309 at 2× (22% of jobs delayed, p90 6 min, max 18).
   Probes per candidate, 200 random placements each (a model of one day: the first probe
   30–120 min before the candidate, each further one 40–180 min earlier; 2× = the day laid
-  over itself 7 min apart). Peak range today / at 2×; placements past the cap today / at
-  2×; at 2× the largest share of jobs that waited > 30 s and the longest wait:
+  over itself 7 min apart). Peak range today / at 2×; placements past the cap, of 200,
+  today / at 2×; at 2× the largest share of jobs that waited > 30 s and the longest wait:
   1 → 67–112 / 120–192; 0 / 8; 0.1%, 1 min.
   2 → 85–135 / 149–244; 0 / 115; 3.9%, 4 min.
   3 → 99–173 / 180–296; 0 / 199; 5.8%, 7 min.
-  4 → 110–206 / 195–336; 1 / 200; 12.6%, 11 min.
-  6 → 134–224 / 244–420; 36 / 200; 30.0%, 24 min.
+  4 → 110–206 / 195–336; 1 / 200; 12.6%, 11 min (today 0.7%, 2 min).
+  6 → 134–224 / 244–420; 36 / 200; 30.0%, 24 min (today 2.1%, 3 min).
   The 2026-12-19 figures «99 / 169 … 186» were one placement, and the rule read off them
   («One per candidate fits … two do not») is withdrawn (ADR-0588 correction
   2026-12-20). Built: the probe (already the user's, goal Decisions
