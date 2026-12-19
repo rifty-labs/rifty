@@ -5,14 +5,11 @@ interface PrimedCjsNamespaceState {
   outer: unknown;
   hydrated: boolean;
   readonly namedValues: Map<string, unknown>;
+  /** Name → its first read's error, for a read that threw a rifty gap (ADR-0621): never a value. */
+  readonly threw: Map<string, unknown>;
 }
 
 const primedCjsNamespaces = new WeakMap<Record<string, unknown>, PrimedCjsNamespaceState>();
-/** A member whose read threw a rifty gap (ADR-0621): no namespace read of it yields a value. */
-class ReadThrew {
-  constructor(readonly error: unknown) {}
-}
-
 /** io's `NotImplementedError`: Node would have given a value. A throwing class check is not one. */
 function isGap(error: unknown): boolean {
   try {
@@ -35,6 +32,7 @@ export function primeCjsNamespace(
     outer: undefined,
     hydrated: false,
     namedValues: new Map(),
+    threw: new Map(),
   };
   primedCjsNamespaces.set(namespace, state);
   Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' });
@@ -74,7 +72,7 @@ export function cjsNamespaceFor(
     } catch (error) {
       // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
       // rifty's (Node would give a value), never yields one.
-      value = record.kind === 'builtin' || isGap(error) ? new ReadThrew(error) : undefined;
+      if (record.kind === 'builtin' || isGap(error)) state.threw.set(name, error);
     }
     state.namedValues.set(name, value);
   }
@@ -96,11 +94,11 @@ function addStaticNames(
     if (state.namedValues.has(name)) continue;
     state.namedValues.set(name, undefined);
     defineGetter(namespace, name, () => {
-      const value = state.namedValues.get(name);
-      if (!(value instanceof ReadThrew)) return value;
+      // Keyed by name: the guest's value is never inspected.
+      if (!state.threw.has(name)) return state.namedValues.get(name);
       // Read again so the error names this use site; a read that no longer throws yields no value.
       void (state.outer as Record<string, unknown>)[name];
-      throw value.error;
+      throw state.threw.get(name);
     });
   }
 }

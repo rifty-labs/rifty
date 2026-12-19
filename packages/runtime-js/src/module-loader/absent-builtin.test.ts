@@ -199,6 +199,22 @@ Object.defineProperty(exports, 'x', { enumerable: true, get() { throw trap; } })
     expect(via.read?.()).toBeUndefined();
   });
 
+  it('a named import never inspects the value it reads: a revoked or trapped Proxy, as Node', async () => {
+    const loader = loaderWith({
+      '/work/proxies.cjs': `
+const revocable = Proxy.revocable({}, {});
+revocable.revoke();
+exports.revoked = revocable.proxy;
+exports.calls = 0;
+exports.trapped = new Proxy({}, { getPrototypeOf() { exports.calls++; return null; } });`,
+      '/work/via-proxies.mjs': `
+import cjs, { revoked, trapped } from './proxies.cjs';
+export const read = () => [revoked === cjs.revoked, trapped === cjs.trapped, cjs.calls];`,
+    });
+    const via = (await loader.import('./via-proxies.mjs', FROM)) as Record<string, () => unknown>;
+    expect(via.read?.()).toEqual([true, true, 0]);
+  });
+
   it('a missing name of a composed module still fails at link (ADR-0443)', async () => {
     const loader = loaderWith({ '/work/miss.mjs': `import { notAPathExport } from 'node:path';` });
     await expect(loader.import('./miss.mjs', FROM)).rejects.toThrow(SyntaxError);
