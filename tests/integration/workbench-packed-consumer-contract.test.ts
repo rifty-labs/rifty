@@ -37,6 +37,7 @@ const EXPECTED_RUNTIME_JS_PUBLISHED_SUBPATHS = [
   './internal/builtins/wasi',
   './internal/builtins/worker-threads',
   './internal/runtime-worker',
+  './internal/runtime-worker-boot',
   // Workbench loads the hook without splitting another startup chunk via ./loader or importing it in the isolate resolver.
   './internal/twin-substitution',
   './internal/worker-realm',

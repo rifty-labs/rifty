@@ -84,7 +84,39 @@ const BUNDLES = [
   { entry: 'sw.ts', outdir: '', format: 'iife' },
 ];
 
-/** URL path → `{ body, gzip, etag, groups() }` for every emitted file. */
+/**
+ * What runs a program in the no-COI owner and its child's module: fetched beside opening, never
+ * awaited by ready (ADR-0620). The files only these dynamic entries reach, not the owner's start.
+ */
+const RUNNER = /no-coi-owner-program|no-coi-child-entry/u;
+const OWNER = /no-coi-toolchain-owner/u;
+
+export function runnerOutputs({ outputs }) {
+  const statics = (path) =>
+    outputs[path].imports.filter(({ kind }) => kind !== 'dynamic-import').map(({ path }) => path);
+  const closure = (roots) => {
+    const seen = new Set();
+    const todo = [...roots];
+    while (todo.length > 0) {
+      const path = todo.pop();
+      if (seen.has(path)) continue;
+      seen.add(path);
+      todo.push(...statics(path));
+    }
+    return seen;
+  };
+  const entries = (pattern) =>
+    Object.keys(outputs).filter((path) => pattern.test(outputs[path].entryPoint ?? ''));
+  const start = closure([
+    ...Object.keys(outputs).filter((path) =>
+      outputs[path].entryPoint?.endsWith('consumer/worker.ts'),
+    ),
+    ...entries(OWNER),
+  ]);
+  return new Set([...closure(entries(RUNNER))].filter((path) => !start.has(path)));
+}
+
+/** URL path → `{ body, gzip, etag, runner, groups() }` for every emitted file. */
 export async function bundleSandbox(root) {
   const files = new Map();
   for (const { entry, outdir, format } of BUNDLES) {
@@ -103,7 +135,9 @@ export async function bundleSandbox(root) {
       logLevel: 'error', // the packages' own `sideEffects` notices
       plugins: [publishedPackages(root)],
       write: false,
+      metafile: true,
     });
+    const runner = runnerOutputs(result.metafile);
     const emitted = new Map(result.outputFiles.map((file) => [file.path, file]));
     for (const [path, file] of emitted) {
       if (path.endsWith('.map')) continue;
@@ -112,6 +146,7 @@ export async function bundleSandbox(root) {
         body: Buffer.from(file.contents),
         gzip: gzipSync(file.contents),
         etag: `"${createHash('sha256').update(file.contents).digest('hex')}"`,
+        runner: runner.has(relative(root, path)),
         groups: () => {
           const parsed = JSON.parse(map.text);
           const sources = parsed.sources.map((source) =>

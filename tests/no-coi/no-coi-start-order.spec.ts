@@ -78,7 +78,7 @@ test('a blob: wrapper Worker runs child processes on a first visit', async ({ pa
   expect(observed).toEqual({ controlled: false, stdout: 'child ran\n' });
 });
 
-test('the child module is fetched with the owner, before any child starts', async ({
+test('the owner fetches the child module itself, before any child starts', async ({
   page,
   browserName,
 }) => {

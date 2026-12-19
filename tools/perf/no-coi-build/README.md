@@ -51,12 +51,17 @@ know whether two files were taken alternately.
   worker's 5.75 MB emitted).
 - **Bytes**: files the server sent, from its log, in one traced run per scenario. `gzip` is what is
   sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
-  `child loads` is everything the child evaluates, most of it from the HTTP cache. `beforeReady`
-  ends when `createSandbox()` resolves, `untilBuilt` when `vite build` exits. The embedder's data
-  is counted apart: npm tarballs, and the snapshot (`dependency snapshot · KB`, the Brotli bytes
-  sent); package metadata not at all. `beforeReady` is the same code on both routes: the route
-  starts after ready. A file the bundler emits and nobody fetches is not
-  counted: these bytes do not show that a capability is absent from the artifacts.
+  `child loads` is everything the child evaluates, most of it from the HTTP cache. `startSet` is what
+  ready waits for: the requests that arrived before `createSandbox()` resolved, by the clock, less the
+  files only what runs a program reaches (`no-coi-owner-program`, `no-coi-child-entry`; ADR-0620:
+  fetched beside opening, never awaited by ready). `untilBuilt` is all until `vite build` exits. The
+  embedder's data is counted apart: npm tarballs, and the snapshot (`dependency snapshot · KB`, the
+  Brotli bytes sent); package metadata not at all. `startSet` is the same code on both routes: the
+  route starts after ready. A file the bundler emits and nobody fetches is not counted: these bytes
+  do not show that a capability is absent from the artifacts.
+- **Sent by ready**: rifty's gzip bytes the server had sent when ready came, per timed run and
+  network, whatever ready waited for: on a slow link what runs a program shares the wire with
+  opening, so this exceeds `startSet`.
 - **Source groups**: each minified byte goes through the bundle's source map to its source file;
   the group is read off the path (`builtin:<module>`, `<package>/<dir>`, `npm:<package>`).
 - **Time**: `bootMs` runs from navigation to ready; `applyMs` (snapshot), `installMs` (install) and

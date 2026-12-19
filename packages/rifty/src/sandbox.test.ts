@@ -625,6 +625,8 @@ describe('createSandbox', () => {
     await Promise.resolve();
     await Promise.resolve();
     expect(second.sent).toEqual([
+      // After opening, before the restore: install what runs a program, within the startup deadline (ADR-0620).
+      { type: 'toolchain-program', withinMs: expect.any(Number) },
       {
         type: 'toolchain',
         request: {

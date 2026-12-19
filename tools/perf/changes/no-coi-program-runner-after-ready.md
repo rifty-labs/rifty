@@ -1,0 +1,1 @@
+- `bench:no-coi-build`: `beforeReady` becomes `startSet`, what ready waits for: the requests that arrived before `createSandbox()` resolved, by the clock, less the files only what runs a program reaches (ADR-0620). New row per network: `sent by ready · gzip KB`, rifty's bytes on the wire when ready came. Result files from before read `beforeReady` as `startSet`; schema 3.
