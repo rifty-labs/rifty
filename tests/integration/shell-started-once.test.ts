@@ -303,13 +303,13 @@ it.each(['proxy', 'prototype'] as const)(
       );
       return at === 'proxy' ? trap : Object.create(trap);
     };
-    const node = spawnSync('/bin/sh', ['-c', 'echo ok'], { cwd: root, env: ENV, encoding: 'utf8' });
+    const node = spawnSync('/bin/sh', ['-c', 'echo ok'], options());
     const child = spawn('/bin/sh', ['-c', 'echo ok'], options());
     let out = '';
     child.stdout?.on('data', (d: Uint8Array) => {
       out += String(d);
     });
     const code = await new Promise((resolve) => child.once('close', resolve));
-    expect([code, out]).toEqual([node.status, node.stdout]);
+    expect([code, out]).toEqual([node.status, String(node.stdout)]);
   },
 );

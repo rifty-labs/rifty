@@ -112,7 +112,7 @@ function spawnProcess(
   args: string[],
   opts: SpawnOptions,
 ): ChildProcess {
-  // `node` by name is found on `PATH` (spawnCommand); fork and a found child skip the search.
+  // `node` by name is found on `PATH` (spawnCommand); fork skips the search.
   const node =
     executable === NODE_PROCESS_IDENTITY.execPath ||
     (executable === 'node' && opts.__fork === true);
@@ -279,9 +279,9 @@ function spawnHostProgram(
   return child;
 }
 
-/** `file <argv>` started by a host program as its own child (`ppid`), on piped stdio. */
 /** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */
 const handed = new WeakMap<SpawnOptions, ChildCommandFound>();
+/** `file <argv>` started by a host program as its own child (`ppid`), on piped stdio. */
 function spawnUnder(
   launch: Launch,
   ppid: number,
