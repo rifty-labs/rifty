@@ -1,0 +1,247 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import type { Worker } from '@playwright/test';
+import { inputs, manifestText, sources } from './fixtures/frontend-build-project.ts';
+import { expect, test } from './fixtures/test.ts';
+
+/**
+ * The frontend-build set (epic no-coi-composable-sandbox, map item 5): a no-COI sandbox applies the
+ * dependency snapshot of a Vite 7 project, `runBin vite build`, memory storage, no registry: `dist/`
+ * byte-equal to real Node's. Then, per capability the set leaves out, which source files of it the
+ * owner realm requested from its first module until built.
+ *
+ * Owner realm's own requests: each realm has its own Resource Timing buffer; the owner Worker's is
+ * read through the native `WorkerGlobalScope` getter (its `globalThis.performance` is Node's). The
+ * page's are in the page's buffer, a child's in the child's; the only child request the owner's
+ * buffer holds is the child Worker's script, which the owner fetches to spawn it.
+ *
+ * Rows: a pinned list (`STILL_FETCHED`), not `test.fail`: each row is a plain assertion over one
+ * run whose build, `dist` and buffer were asserted first, so it cannot pass or fail for a foreign
+ * reason; `test.fail` would count a broken build as the expected failure.
+ * Node ran the lock's native esbuild 0.28.2, rifty its no-COI substitute esbuild-wasm 0.28.0.
+ */
+const root = process.cwd().replaceAll('\\', '/');
+const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
+const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
+
+/**
+ * Source files that make each capability, as repo paths (`apps/playground/…` for Vite's
+ * prebundled deps). Start: the cut plan's attribution (`caps.mjs`), owner realm only (no SW
+ * files); npm installer as #934's packed guard draws it (what snapshot apply reads stays out);
+ * QuickJS by its prebundle name. Not net: `io/src/preview-protocol.ts`, re-exported by io's index.
+ */
+const CAPABILITIES = {
+  net: [
+    /^packages\/net\/src\/(?!sqlite\/)/,
+    /^packages\/workbench\/src\/workers\/resident-node-entry\.ts$/,
+  ],
+  shell: [
+    /^packages\/shell\/src\/(?!commands\/_?git)/,
+    /^packages\/workbench\/src\/workers\/no-coi-project-(?:command|shell)\.ts$/,
+    /^packages\/workbench\/src\/glue\/run-nested-shell-command\.ts$/,
+  ],
+  'OPFS storage': [/^packages\/vfs\/src\/opfs/],
+  vm: [
+    /^packages\/runtime-js\/src\/builtins\/vm\/(?!callsite-projection\.ts$|engine-name\.ts$)/,
+    /^packages\/runtime-js\/src\/builtins\/groups\/vm\.ts$/,
+    /^apps\/playground\/node_modules\/\.vite-no-coi-\d+\/deps\/[^/]*(?:quickjs-emscripten-core|@jitl_)/,
+  ],
+  WASI: [
+    /^packages\/runtime-wasi\/src\//,
+    /^packages\/runtime-js\/src\/builtins\/(?:wasi|groups\/wasi)\.ts$/,
+  ],
+  'npm installer': [
+    /^packages\/npm-client\/src\/(?:installer[^/]*|linker|registry|unpacker|fetch-and-unpack|bounded-fetch|eddy-[^/]*|tarball-cache)\.ts$/,
+    /^packages\/workbench\/src\/(?:glue\/(?:registry-fetch|npm-shell-command)|workers\/no-coi-(?:toolchain-install|install-claims))\.ts$/,
+  ],
+} satisfies Record<string, readonly RegExp[]>;
+type Capability = keyof typeof CAPABILITIES;
+
+/**
+ * Capabilities the set's owner still requests. The PR that takes one out of the owner deletes it
+ * here: its row reds until then, and again if it comes back. Empty = the owner holds the set.
+ */
+const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>([
+  'net',
+  'shell',
+  'OPFS storage',
+  'vm',
+  'WASI',
+  'npm installer',
+]);
+
+/** A request URL as the repo path Vite serves it from; query dropped. */
+function repoPath(url: string): string {
+  const path = decodeURIComponent(new URL(url).pathname);
+  return path.startsWith(`/@fs${root}/`)
+    ? path.slice(`/@fs${root}/`.length)
+    : `apps/playground${path}`;
+}
+
+let snapshot: { snapshotId: string; archive: Buffer };
+const node = JSON.parse(
+  readFileSync(new URL('./fixtures/frontend-build-node-dist.json', import.meta.url), 'utf8'),
+) as {
+  recorded: Record<string, string>;
+  inputs: Record<string, string>;
+  dist: Record<string, string>;
+};
+
+test.beforeAll(() => {
+  const dir = mkdtempSync(join(tmpdir(), 'rifty-frontend-build-'));
+  try {
+    const out = join(dir, 'snapshot.tar.gz');
+    const baker = fileURLToPath(new URL('./fixtures/frontend-build-snapshot.ts', import.meta.url));
+    const printed = execFileSync(process.execPath, ['--import', 'tsx', baker, out], {
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    const { snapshotId } = JSON.parse(printed.trim().split('\n').at(-1) ?? '');
+    snapshot = { snapshotId, archive: readFileSync(out) };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the frontend-build set builds a Vite project from its snapshot as Node does; its owner requests no left-out capability', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'chromium lane: worker realms read through CDP');
+  test.setTimeout(180_000);
+  // Node's dist is a recorded step (`frontend-build-node-dist.mts`); its inputs are these.
+  expect(node.inputs, 'inputs changed: re-run frontend-build-node-dist.mts').toEqual(inputs());
+  const wire: string[] = [];
+  context.on('request', (request) => wire.push(request.url()));
+  // In creation order: the page spawns the owner, the owner each child, all from WORKER.
+  const workers: Worker[] = [];
+  page.on('worker', (worker) => {
+    if (repoPath(worker.url()) === WORKER) workers.push(worker);
+  });
+  await context.route('**/frontend-build-snapshot.tar.gz', (route) =>
+    route.fulfill({ contentType: 'application/gzip', body: snapshot.archive }),
+  );
+  await page.goto('/no-coi-harness.html');
+  const sandbox = await page.evaluateHandle(
+    async ({ root, worker }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      return createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl: `/@fs${root}/${worker}` },
+      });
+    },
+    { root, worker: WORKER },
+  );
+  const run = async () => {
+    const result = await sandbox.evaluate(
+      async (sandbox, { snapshotId, manifestText, sources }) => {
+        const cwd = '/app';
+        await sandbox.toolchain.applySnapshot({
+          cwd,
+          snapshot: {
+            assetUrl: '/frontend-build-snapshot.tar.gz',
+            snapshotId,
+            templateId: 'frontend-build',
+          },
+        });
+        // The payload's manifest is the producer's spelling; the project's is the one Node had.
+        for (const [path, text] of Object.entries({ 'package.json': manifestText, ...sources }))
+          await sandbox.fs.writeFile(`${cwd}/${path}`, text);
+        const build = await sandbox.toolchain.runBin({
+          cwd,
+          binPath: `${cwd}/node_modules/.bin/vite`,
+          args: ['build'],
+        });
+        const dist: Record<string, string> = {};
+        const walk = async (dir: string, prefix: string): Promise<void> => {
+          const entries = await sandbox.fs.readdir(dir);
+          for (const entry of [...entries].sort((a, b) => (a.name < b.name ? -1 : 1))) {
+            if (entry.isDirectory) await walk(`${dir}/${entry.name}`, `${prefix}${entry.name}/`);
+            else {
+              const bytes: Uint8Array = await sandbox.fs.readFile(`${dir}/${entry.name}`);
+              dist[`${prefix}${entry.name}`] = btoa(
+                Array.from(bytes, (byte) => String.fromCharCode(byte)).join(''),
+              );
+            }
+          }
+        };
+        if (build.exitCode === 0) await walk(`${cwd}/dist`, '');
+        const page = performance.getEntriesByType('resource').map((entry) => entry.name);
+        return { coi: crossOriginIsolated, vfs: sandbox.vfs, build, dist, page };
+      },
+      { snapshotId: snapshot.snapshotId, manifestText, sources },
+    );
+    // The owner's buffer after built, before dispose ends the owner.
+    const ownerRealm = await workers[0]?.evaluate(() => {
+      const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
+      const timeline = native?.get?.call(self) as Performance;
+      return {
+        name: self.name,
+        requested: timeline.getEntriesByType('resource').map((entry) => entry.name),
+      };
+    });
+    return { result, ownerRealm };
+  };
+  const { result, ownerRealm } = await run().finally(() =>
+    sandbox.evaluate((sandbox) => sandbox.dispose()),
+  );
+  expect(result.coi).toBe(false);
+  expect(result.vfs).toMatchObject({ backend: 'memory' });
+  expect(result.build, JSON.stringify(result.build)).toMatchObject({ exitCode: 0 });
+  expect(result.dist).toEqual(node.dist);
+  expect(wire.filter((url) => /npm-registry|registry\.npmjs/.test(url))).toEqual([]);
+
+  expect(ownerRealm?.name).toMatch(/^(?!rifty-no-coi-node-child\/v1$)/);
+  const owner = (ownerRealm?.requested ?? []).map(repoPath);
+  const pagePaths = result.page.map(repoPath);
+  const wirePaths = wire.map(repoPath);
+  // Not empty, and recorded until built: its own op modules, the snapshot, the child it spawned.
+  expect(owner).toEqual(
+    expect.arrayContaining([
+      'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+      'packages/workbench/src/workers/no-coi-snapshot-application.ts',
+      'packages/workbench/src/workers/no-coi-owner-program.ts',
+      'apps/playground/frontend-build-snapshot.tar.gz',
+      WORKER,
+    ]),
+  );
+  // Realms apart: a child ran (spawned from WORKER), its module crossed the wire and is in
+  // neither the owner's buffer nor the page's; the page's SDK entry is in the page's only.
+  expect(workers.length).toBeGreaterThan(1);
+  expect(wirePaths).toContain(CHILD_MODULE);
+  expect(owner).not.toContain(CHILD_MODULE);
+  expect(pagePaths).not.toContain(CHILD_MODULE);
+  expect(pagePaths).toContain('packages/rifty/src/index.ts');
+  expect(owner).not.toContain('packages/rifty/src/index.ts');
+
+  const byCapability = Object.fromEntries(
+    Object.entries(CAPABILITIES).map(([capability, patterns]) => [
+      capability,
+      owner.filter((path) => patterns.some((pattern) => pattern.test(path))),
+    ]),
+  ) as Record<Capability, string[]>;
+  await test.info().attach('owner-requests.json', {
+    body: JSON.stringify({ byCapability, owner }, null, 1),
+    contentType: 'application/json',
+  });
+  for (const capability of Object.keys(CAPABILITIES) as Capability[]) {
+    await test.step(capability, () => {
+      const files = byCapability[capability];
+      const fetched = STILL_FETCHED.has(capability);
+      expect
+        .soft(
+          files.length > 0,
+          fetched
+            ? `${capability} left the owner: delete it from STILL_FETCHED`
+            : `${capability} is back in the owner: ${files.join(', ')}`,
+        )
+        .toBe(fetched);
+    });
+  }
+});
