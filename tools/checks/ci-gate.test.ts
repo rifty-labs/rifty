@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-expect-error plain .mjs module without type declarations
 import {
+  BROWSER_TEST_ID_LANES,
   NODE_TEST_ID_LANES,
   TEST_ID_LANES,
   checkTestIds,
@@ -220,6 +221,62 @@ describe('CI gate reducer', () => {
     ).toBe(true);
   });
 
+  // A browser probe (`gh workflow run ci.yml --ref <branch>`, ADR-0588 correction 2026-12-19):
+  // build + the browser lanes on a head; static and node are that head's PR run's.
+  const probeIds = complete().filter((r) => (BROWSER_TEST_ID_LANES as string[]).includes(r.lane));
+  const probe = {
+    event: 'workflow_dispatch',
+    lint: 'skipped',
+    staticQueue: 'skipped',
+    unit: 'skipped',
+    testIds: probeIds,
+  };
+
+  it('passes a probe: build + browser lanes green, static and node skipped', () => {
+    expect(gate(probe)).toEqual([]);
+    expect(BROWSER_TEST_ID_LANES).toEqual(
+      (TEST_ID_LANES as string[]).filter((l) => !(NODE_TEST_ID_LANES as string[]).includes(l)),
+    );
+    expect((BROWSER_TEST_ID_LANES as string[]).length).toBe(8);
+  });
+
+  it('fails a probe with a browser lane skipped, failed, cancelled or missing ids, or a static or node job that ran', () => {
+    for (const lane of ['e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
+      for (const result of ['skipped', 'failure', 'cancelled', ''])
+        expect(gate({ ...probe, [lane]: result }).length, `${lane} ${result}`).toBeGreaterThan(0);
+    for (const lane of BROWSER_TEST_ID_LANES as string[])
+      expect(gate({ ...probe, testIds: probeIds.filter((r) => r.lane !== lane) }), lane).toEqual([
+        `${lane}: no test-ids report — a shard never ran or did not upload`,
+      ]);
+    expect(gate({ ...probe, unit: 'success' })).toEqual([
+      "unit-and-conformance concluded 'success'; expected 'skipped'",
+    ]);
+    expect(gate({ ...probe, lint: 'success' })).toEqual([
+      "lint-and-typecheck concluded 'success'; expected 'skipped'",
+    ]);
+    expect(gate({ ...probe, staticQueue: 'success' })).toEqual([
+      "static-queue concluded 'success'; expected 'skipped'",
+    ]);
+    expect(gate({ ...probe, build: 'failure' }).length).toBeGreaterThan(0);
+    // change-scope reads a dispatch as code: a probe classified docs-only ran no browser lane
+    expect(
+      gate({
+        ...probe,
+        code: 'false',
+        e2e: 'skipped',
+        deploy: 'skipped',
+        browserUnit: 'skipped',
+        noCoi: 'skipped',
+        browserFloor: 'skipped',
+        testIds: [],
+      }),
+    ).toEqual(["change-scope emitted code='false' on a probe: it has no diff to read"]);
+    // a queue proof is a push's: a probe resting on one is red
+    expect(
+      gate({ ...probe, proof: '123' }).some((e: string) => e.startsWith("queue proof '123'")),
+    ).toBe(true);
+  });
+
   // Every lane the candidate skipped, failed or lost is red: the queue never merges it.
   it('fails a candidate (merge_group) with any lane skipped, failed, cancelled or missing ids', () => {
     for (const lane of ['unit', 'e2e', 'deploy', 'browserUnit', 'noCoi', 'browserFloor'])
@@ -295,6 +352,12 @@ describe('CI gate reducer', () => {
 
   it('says on every event which lanes it expects', () => {
     expect(expectation('pull_request', '')).toContain('browser lanes run in the merge queue');
+    expect(expectation('pull_request', '')).toContain('gh workflow run ci.yml --ref <branch>');
+    expect(expectation('workflow_dispatch', '')).toContain('browser probe');
+    expect(expectation('workflow_dispatch', '')).toContain(
+      'neither admits to the queue nor blocks',
+    );
+    expect(expectation('workflow_dispatch', '')).not.toContain('every lane');
     expect(expectation('merge_group', '')).toContain('every lane');
     expect(expectation('push', '')).toContain('every lane');
     expect(expectation('push', '123')).toContain('merge_group run 123');
@@ -384,11 +447,13 @@ describe('CI gate reducer', () => {
     ['pull_request', 2],
     ['merge_group', 2],
     ['push', 3],
+    ['workflow_dispatch', 1],
     ['', 2],
   ] as const)
     for (const lint of results)
       it(`is green only for its event's full lane set, a docs-only scope or a proven push: '${event}', lint '${lint}'`, async () => {
-        const want = lint === (event === 'merge_group' ? 'skipped' : 'success') ? greensOn : 0;
+        const staticSkipped = event === 'merge_group' || event === 'workflow_dispatch';
+        const want = lint === (staticSkipped ? 'skipped' : 'success') ? greensOn : 0;
         // The reducer reads a lane, and static-queue, by equality with 'success'/'skipped':
         // 'failure' and '' are 'cancelled''s class there (3^5 lane rows, not 5^5).
         const laneResults = ['success', 'cancelled', 'skipped'];
@@ -442,26 +507,33 @@ describe('CI gate reducer', () => {
                                 browserUnit === 'skipped' &&
                                 noCoi === 'skipped' &&
                                 browserFloor === 'skipped';
-                              const allSuccess =
-                                unit === 'success' &&
+                              const browserSuccess =
                                 e2e === 'success' &&
                                 deploy === 'success' &&
                                 browserUnit === 'success' &&
                                 noCoi === 'success' &&
                                 browserFloor === 'success';
+                              const allSuccess = unit === 'success' && browserSuccess;
                               const lanesOk =
                                 code === 'true'
                                   ? proof
                                     ? event === 'push' && allSkipped
                                     : event === 'pull_request'
                                       ? unit === 'success' && browserSkipped
-                                      : allSuccess
-                                  : code === 'false' && !proof && allSkipped;
+                                      : event === 'workflow_dispatch'
+                                        ? unit === 'skipped' && browserSuccess
+                                        : allSuccess
+                                  : code === 'false' &&
+                                    event !== 'workflow_dispatch' &&
+                                    !proof &&
+                                    allSkipped;
                               const allowed =
                                 changeScope === 'success' &&
                                 (event === 'merge_group'
                                   ? lint === 'skipped' && staticQueue === 'success'
-                                  : lint === 'success' && staticQueue === 'skipped') &&
+                                  : event === 'workflow_dispatch'
+                                    ? lint === 'skipped' && staticQueue === 'skipped'
+                                    : lint === 'success' && staticQueue === 'skipped') &&
                                 build === 'success' &&
                                 lanesOk;
                               if (green !== allowed) {

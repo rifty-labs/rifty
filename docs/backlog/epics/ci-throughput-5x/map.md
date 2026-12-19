@@ -21,6 +21,13 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   at once observed. This route cannot close I1 by S alone; capacity is out of scope by the
   user 2026-12-06: the 5× criterion stays open until a separate capacity task (goal Decisions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
+- Capacity 2026-12-19, measured: the org runs 180 jobs at once (saturation probe, run
+  50520476057, `gh api --paginate repos/rifty-labs/rifty/actions/runs/50520476057/jobs`: 600
+  `sleep 240` jobs on `ubuntu-24.04`, 170 with a runner beside 10 of other runs = 180, 430
+  queued until the cancel ≈ 105 s in). I1 at S = 180: ≤ 31.8 h/PR. Busiest day since the
+  queue (12-17), workflow CI: 3095 jobs, 391 runner-h, peak 64 at once, start delay p99 5 s
+  (every workflow: 403 runner-h, peak 66, p99 6 s). The local machine was the
+  bottleneck instead (traps heavy-lock-measurement-only) → the browser probe (unit 11).
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
 
@@ -141,7 +148,9 @@ Next, in order (each its own item when started):
     exposed to `toolchain-build/ci-scope-doc-inputs-skip-tests`, now for candidates too;
     the first queued PR is the observable proof. → I1, I3, I4
 11. Draft rounds / candidate (goal Decisions): rounds = static + node, browser once
-    on ready, a push to a ready PR returns it to draft, opt-in `probe.yml`; no
+    on ready, a push to a ready PR returns it to draft, opt-in `probe.yml` (built 2026-12-19
+    as `workflow_dispatch` on `ci.yml`, `t3/ci-browser-probe`, ADR-0588 correction: build +
+    browser lanes on a head, verdict `CI probe gate`); no
     main→branch catch-up merge without a conflict, except M4; ADR-0323 amendment;
     skills. → I1, I3
 12. flake-sentry (issue per non-PR red signature) + revert rule (a PR
@@ -231,13 +240,26 @@ image is a lane input; drift = a non-PR class).
   так и посмотрим как оно. Опыт конечно подсказывает что надо будет строить более сложную
   систему слежения за здоровьем теста.» Evidence of where the hand route fails: issue #674.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
+- Browser lanes on every PR push, or the probe only? User 2026-12-19 «делай» on «Вернуть
+  браузерные дорожки в PR-прогоны» was asked against a cap of 500 (GitHub's documented
+  Enterprise figure); the probe then measured 180. At 180, replayed over 12-17's job
+  timeline (est.; `gh api …/runs/<id>/jobs` start/end times + the added jobs, greedy at the
+  cap): every push peaks at 174 jobs and 309 at 2× (22% of jobs delayed, p90 6 min, max 18);
+  one probe per candidate peaks at 99 / 169, no delay; two per candidate at 2×: 186.
+  Built: the probe (already the user's, goal Decisions
+  2026-12-06 (4)). Every push also asks: does a browser red on a PR head block its enqueue
+  (goal Decisions 2026-12-08 covers queue reds only)? — owner: user — the user's answer; and
+  whether GitHub raises the org's cap to its documented 500.
+- `ci:report` I1 still defaults S to 20 and prints the cap as unmeasured
+  (`tools/ci/src/invariants.mjs` `GOAL_SLOTS`) — owner: agent — S = 180 from the probe above,
+  its caveat and verdict rows reworded; until then `--slots 180`.
 - A non-PR red with no removable input and no failing test id (runner lost, OOM, GitHub
   outage: `unclassified`, e.g. #569–#571) — `ci:rerun` refuses it (M7), a hand re-run or an
   empty push is an I5 signal, and no fix reaches `main` to end the hold: the PR waits. The
   user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
   A queue red of this kind: answered 2026-12-08 (above, enqueue again). A PR run's: what may
   such a PR do? — owner: user — the user's answer.
-- Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
+- Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Since 2026-12-19 a browser probe's reds are such evidence too (browser ids, on heads no review has read). Narrow the clause? — owner: user — the user's answer.
   Evidence (sentry-housekeeping triage, 2026-12-07; filing is per failing id, each on its own
   red elsewhere): narrowed to "another PR branch's red is no evidence", the sentry would not
   have filed #593, #606–#609 (#588 and #605 each broke the same `pr-check.test.ts` rows by their

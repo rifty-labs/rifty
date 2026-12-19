@@ -294,7 +294,9 @@ describe('CI change scope', () => {
     // One of the pair runs the static stage on every event, docs-only too (PR #443's lock leak
     // still meets the lockfile guard): the PR/push job, or on a merge_group candidate its sibling
     // with the same steps by anchor (ADR-0323 correction 2026-12-07).
-    expect(lint).toContain("    if: github.event_name != 'merge_group'\n");
+    expect(lint).toContain(
+      "    if: github.event_name != 'merge_group' && github.event_name != 'workflow_dispatch'\n",
+    );
     expect(lint).toContain('    steps: &static-steps\n');
     // A process-only diff runs `pr:check --process`, classified in the job itself (no wait on
     // change-scope); its class is an output the gate compares with change-scope's.
@@ -352,6 +354,8 @@ describe('CI change scope', () => {
     expect(workflow).toContain('pull_request:\n    types: [opened, synchronize, reopened]\n');
     expect(workflow).toContain('merge_group:\n    types: [checks_requested]');
     expect(workflow).toContain('push:\n    branches: [main]');
+    // the browser probe: no inputs, the ref is the head it runs on
+    expect(workflow).toMatch(/\n {2}workflow_dispatch:\n\npermissions:/u);
     expect(scope).toContain('permissions:\n      contents: read\n      actions: read');
     expect(scope).toContain('proof: ${{ steps.classify.outputs.proof }}');
     expect(scope).toContain(
@@ -367,9 +371,14 @@ describe('CI change scope', () => {
     // Lanes by event (ADR-0588): node on every PR run and candidate; browser never on a PR;
     // both skip on a push the queue proved.
     // merge_group: the static stage runs beside them, the skipped PR job is a go (2026-12-07).
+    // A probe (`workflow_dispatch`, correction 2026-12-19) runs no static stage: its skipped
+    // job is a go for the browser lanes only, so the node lane stays off there.
     const waited =
       "(needs.lint-and-typecheck.result == 'success' || github.event_name == 'merge_group' && needs.lint-and-typecheck.result == 'skipped')";
+    const waitedOrProbe =
+      "(needs.lint-and-typecheck.result == 'success' || (github.event_name == 'merge_group' || github.event_name == 'workflow_dispatch') && needs.lint-and-typecheck.result == 'skipped')";
     const common = `if: \${{ !cancelled() && ${waited} && needs.change-scope.outputs.code != 'false'`;
+    const commonBrowser = `if: \${{ !cancelled() && ${waitedOrProbe} && needs.change-scope.outputs.code != 'false'`;
     const browser =
       "github.event_name != 'pull_request' && needs.change-scope.outputs.proof == '' }}";
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
@@ -383,7 +392,7 @@ describe('CI change scope', () => {
     ]) {
       const block = jobBlock(workflow, job);
       expect(block, job).toContain('needs: [change-scope, lint-and-typecheck]');
-      expect(block, job).toContain(`${common} && ${browser}`);
+      expect(block, job).toContain(`${commonBrowser} && ${browser}`);
     }
     expect(jobBlock(workflow, 'unit-and-conformance')).toContain(
       'needs: [change-scope, lint-and-typecheck]',
@@ -402,18 +411,21 @@ describe('CI change scope', () => {
     const deploy = jobBlock(workflow, 'e2e-deploy');
     expect(deploy).toContain('needs: [change-scope, lint-and-typecheck, build]');
     expect(deploy).toContain(
-      `if: \${{ !cancelled() && ${waited} && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && ${browser}`,
+      `if: \${{ !cancelled() && ${waitedOrProbe} && needs.build.result == 'success' && needs.change-scope.outputs.code != 'false' && ${browser}`,
     );
     expect(jobBlock(workflow, 'build')).toContain(
       "- if: ${{ github.event_name != 'pull_request' }}\n        uses: actions/upload-artifact@v4",
     );
 
     const gate = jobBlock(workflow, 'ci-gate');
-    expect(gate).toContain('name: CI gate');
+    // a probe's verdict is another check: no second `CI gate` on a PR's head
+    expect(gate).toContain(
+      "name: ${{ github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate' }}",
+    );
     expect(gate).toContain('if: ${{ !cancelled() }}');
     // Cancel group only for PRs; push/merge_group runs get their own group.
     expect(workflow).toContain(
-      "group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}\n  cancel-in-progress: true",
+      "group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('probe-{0}', github.ref) || format('run-{0}', github.run_id) }}\n  cancel-in-progress: true",
     );
     expect(gate).toContain('node tools/checks/ci-gate.mjs');
     expect(gate).toContain('EVENT: ${{ github.event_name }}');

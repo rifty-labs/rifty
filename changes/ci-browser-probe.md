@@ -1,0 +1,1 @@
+- CI: a browser probe — `gh workflow run ci.yml --ref <branch>` runs build + the browser lanes on a branch head (verdict `CI probe gate`, no `CI gate`); a whole lane on a head is the probe's, not a local replay. The org's job cap is measured: 180 at once.
