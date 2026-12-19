@@ -176,7 +176,6 @@
     ],
     "packages/workbench/src/glue/run-foreground-child.test.ts": [
       "foreground child stdin pump › abort-time kill that %s rejects terminally without waiting for an exit event ⟫ await settledOr(outcome, 'pending') ⟨50 ms⟩",
-      "foreground child stdin pump › rejects and runs kill/exit cleanup once when stdin %s fails ⟫ await settledOr(outcome, 'pending') ⟨50 ms⟩",
       "foreground child stdin pump › rejects and runs kill/exit cleanup once when the stdin source fails ⟫ await settledOr(outcome, 'pending') ⟨50 ms⟩",
       "foreground child stdin pump › stdin failure plus kill throw rejects both faults without waiting for exit ⟫ await settledOr<unknown>(outcome, 'pending') ⟨50 ms⟩"
     ],

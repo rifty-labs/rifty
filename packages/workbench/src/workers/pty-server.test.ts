@@ -1,4 +1,5 @@
 import { EventEmitter } from 'node:events';
+import { WorkerInput } from '@riftydev/kernel/internal';
 import { type CommandContext, Shell } from '@riftydev/shell';
 import { MemoryFsSync, resetSyncMirror } from '@riftydev/vfs/internal';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -1025,13 +1026,7 @@ describe('pty-server', () => {
     const child: ForegroundChildHandle = {
       stdout: () => ({ on: () => undefined }),
       stderr: () => ({ on: () => undefined }),
-      stdin: () => ({
-        writable: true,
-        write: (_chunk, callback) => callback?.(),
-        end: () => undefined,
-        once: () => undefined,
-        removeListener: () => undefined,
-      }),
+      attachStdin: (source, fail) => new WorkerInput(() => {}).attach(source, fail),
       on(event, listener) {
         if (event === 'exit') {
           const exitListener = listener as (code?: unknown, signal?: unknown) => void;
@@ -1598,13 +1593,7 @@ describe('pty-server', () => {
           const child: ForegroundChildHandle = {
             stdout: () => ({ on: () => undefined }),
             stderr: () => ({ on: () => undefined }),
-            stdin: () => ({
-              writable: true,
-              write: (_chunk, callback) => callback?.(),
-              end: () => undefined,
-              once: () => undefined,
-              removeListener: () => undefined,
-            }),
+            attachStdin: (source, fail) => new WorkerInput(() => {}).attach(source, fail),
             on(event, listener) {
               if (event === 'exit') {
                 const exitListener = listener as (code?: unknown, signal?: unknown) => void;

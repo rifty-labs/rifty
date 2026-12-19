@@ -23,8 +23,11 @@ export interface Writer {
  * (ADR-0089).
  */
 export interface StdinReader {
-  /** `signal` aborted: the reader left; a source that honors it keeps the bytes. */
-  read(signal?: AbortSignal): Promise<Uint8Array | null>;
+  /**
+   * `signal` aborted: the reader left; a source that honors it keeps the bytes.
+   * `length`: the reader's buffer; a source that honors it keeps the rest.
+   */
+  read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
 }
 
 /** The terminal behind a stage's stdin (ADR-0619): its termios raw/cooked flag. */

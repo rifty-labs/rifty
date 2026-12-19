@@ -19,8 +19,8 @@ import type { InstallRuntimeJsExecSyncOptions } from '@riftydev/runtime-js/ipc/e
 import type { CommandContext, ProcessExit } from '@riftydev/shell';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
 import {
+  type ForegroundChildHandle,
   type ForegroundListeningControl,
-  type ForegroundWritable,
   runForegroundChild,
 } from '../glue/run-foreground-child.ts';
 import { type GuestRoots, guestRootsLayout, resolveGuestPath } from './guest-layout.ts';
@@ -272,7 +272,7 @@ export interface NodeChildHandle {
   readonly kind: string;
   stdout(): NodeReadable;
   stderr(): NodeReadable;
-  stdin(): ForegroundWritable;
+  attachStdin: ForegroundChildHandle['attachStdin'];
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;

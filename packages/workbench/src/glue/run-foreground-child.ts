@@ -2,7 +2,7 @@
  * Shared foreground child-process driver (ADR-0225/0230).
  *
  * The single place that owns the foreground machinery the owner's `node <file>`
- * executor and the `.bin` executor both need: bounded ordered stdin + EOF,
+ * executor and the `.bin` executor both need: stdin read on the child's demand,
  * stdout/stderr, SIGTERM, live resize, and settle-on-exit. The exit listener is
  * registered before pre-abort kill because kill may emit exit synchronously.
  *
@@ -11,7 +11,6 @@
  * dev-server child (it resolves on a `rifty:dev-ready` MESSAGE, not exit, and
  * returns a handle, not a number) — that keeps its own driver.
  */
-import { ownForwardedStdin } from '@riftydev/runtime-js/internal';
 import {
   type CommandContext,
   type ProcessExit,
@@ -26,9 +25,6 @@ export interface ForegroundReadable {
   on(event: 'data', listener: (chunk: unknown) => void): unknown;
 }
 
-/** Write-side subset of the kernel Worker's real stdin stream. */
-export type ForegroundWritable = Parameters<typeof ownForwardedStdin>[0];
-
 /**
  * The foreground child surface the driver needs — a subset of
  * `WorkerProcessHandle`. `on('message')` is consulted only when `onMessage` is
@@ -37,7 +33,8 @@ export type ForegroundWritable = Parameters<typeof ownForwardedStdin>[0];
 export interface ForegroundChildHandle {
   stdout(): ForegroundReadable;
   stderr(): ForegroundReadable;
-  stdin(): ForegroundWritable;
+  /** fd 0 reads `source` as the child reads, nothing ahead (kernel `attachStdin`); returns the detach. */
+  attachStdin(source: StdinReader, fail: (error: unknown) => void): () => void;
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
@@ -76,38 +73,6 @@ function outputChunk(chunk: unknown): string | Uint8Array | null {
   return null;
 }
 
-type PumpStep<T> = { readonly kind: 'value'; readonly value: T } | { readonly kind: 'stopped' };
-
-function untilStopped<T>(operation: Promise<T>, stopped: Promise<void>): Promise<PumpStep<T>> {
-  return Promise.race([
-    operation.then((value): PumpStep<T> => ({ kind: 'value', value })),
-    stopped.then((): PumpStep<T> => ({ kind: 'stopped' })),
-  ]);
-}
-
-async function pumpForegroundStdin(
-  source: StdinReader,
-  destination: ReturnType<typeof ownForwardedStdin>,
-  stopped: Promise<void>,
-  isStopped: () => boolean,
-  leave: AbortSignal,
-): Promise<void> {
-  while (!isStopped()) {
-    const read = await untilStopped(
-      Promise.resolve().then(() => source.read(leave)),
-      stopped,
-    );
-    if (read.kind === 'stopped' || isStopped()) return;
-    const chunk = read.value;
-    if (chunk === null) {
-      destination.end();
-      return;
-    }
-    const write = new Promise<void>((resolve) => destination.write(chunk, resolve));
-    if ((await untilStopped(write, stopped)).kind === 'stopped') return;
-  }
-}
-
 /**
  * Drive a foreground child to completion: stream its stdout/stderr to `ctx`,
  * kill it on `ctx.signal` abort, and resolve with its exact exit. The worker's
@@ -137,18 +102,14 @@ export function runForegroundChild(
       handle.onListeningControl(opts.onListening);
     }
 
-    let stopInputResolve = (): void => {};
+    // Detached, the child's read in flight is withdrawn: the run's next reader gets those bytes.
+    let detachInput: (() => void) | undefined;
     let inputStopped = false;
-    // A stopped pump withdraws its pending read at once: the run's next reader gets those bytes.
-    const leave = new AbortController();
-    const inputStop = new Promise<void>((resolveStop) => {
-      stopInputResolve = resolveStop;
-    });
     const stopInput = (): void => {
-      if (inputStopped) return;
       inputStopped = true;
-      leave.abort();
-      stopInputResolve();
+      const detach = detachInput;
+      detachInput = undefined;
+      detach?.();
     };
 
     // The child's terminal mode, and on its end Node's restore at exit plus the
@@ -295,16 +256,9 @@ export function runForegroundChild(
       inputFailed,
     );
 
-    if (!exited && !aborted && !controlFailed && ctx.stdin) {
+    if (!exited && !aborted && !controlFailed && !inputStopped && ctx.stdin) {
       try {
-        const input = ownForwardedStdin(handle.stdin(), stopInput, inputFailed);
-        void pumpForegroundStdin(
-          ctx.stdin,
-          input,
-          inputStop,
-          () => inputStopped,
-          leave.signal,
-        ).catch(inputFailed);
+        detachInput = handle.attachStdin(ctx.stdin, inputFailed);
       } catch (error) {
         inputFailed(error);
       }

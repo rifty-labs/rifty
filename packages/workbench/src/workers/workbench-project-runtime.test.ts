@@ -4,6 +4,7 @@ import {
   globalProcessManager,
   setKernelWorkerUrl,
 } from '@riftydev/kernel';
+import { WorkerInput } from '@riftydev/kernel/internal';
 import { finalizeWorkerEntry } from '@riftydev/kernel/worker-entry';
 import {
   type InstallOptions,
@@ -525,37 +526,7 @@ function boundaryWorker(): BoundaryWorker {
   let capturedSpec: Parameters<typeof globalProcessManager.spawnWorker>[1] | null = null;
   let killedWith: string | null = null;
   const listeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  const stdinListeners = new Map<string, Array<(...args: unknown[]) => void>>();
-  const writer = {
-    write(_chunk: unknown, callback?: (error?: Error | null) => void) {
-      callback?.();
-      return true;
-    },
-    end() {
-      queueMicrotask(() => {
-        for (const listener of stdinListeners.get('finish') ?? []) listener();
-      });
-      return writer;
-    },
-    once(event: string, listener: (...args: unknown[]) => void) {
-      const wrapped = (...args: unknown[]): void => {
-        writer.removeListener(event, wrapped);
-        listener(...args);
-      };
-      const current = stdinListeners.get(event) ?? [];
-      current.push(wrapped);
-      stdinListeners.set(event, current);
-      return writer;
-    },
-    removeListener(event: string, listener: (...args: unknown[]) => void) {
-      const current = stdinListeners.get(event) ?? [];
-      stdinListeners.set(
-        event,
-        current.filter((candidate) => candidate !== listener),
-      );
-      return writer;
-    },
-  };
+  const input = new WorkerInput(() => {});
   const control = new MessageChannel();
   const rawHandle = {
     kind: 'worker' as const,
@@ -568,7 +539,7 @@ function boundaryWorker(): BoundaryWorker {
     ports: { ipc: control.port1 },
     stdout: () => ({ on: () => undefined }),
     stderr: () => ({ on: () => undefined }),
-    stdin: () => writer,
+    attachStdin: (...args: Parameters<WorkerInput['attach']>) => input.attach(...args),
     on(event: string, listener: (...args: unknown[]) => void) {
       const current = listeners.get(event) ?? [];
       current.push(listener);

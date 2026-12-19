@@ -136,7 +136,6 @@ export const UNCLASSIFIED = {
   'packages/kernel/src/worker-process.ts': 3,
   'packages/kernel/src/worker-entry.ts': 1,
   'packages/workbench/src/glue/npm-shell-command.ts': 2,
-  'packages/workbench/src/glue/run-foreground-child.ts': 1,
   'packages/workbench/src/glue/vfs-snapshot-port.ts': 2,
   'packages/workbench/src/workbench/internal/workbench-health-authority.ts': 1,
   'packages/workbench/src/workbench/open-workbench.ts': 3,
