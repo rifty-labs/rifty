@@ -125,7 +125,25 @@ it('[fault: observable-order] downloads and checks before writes may start, and 
   const { fsSync } = createMemoryFs();
   fsSync.mkdirSync('/project', { recursive: true });
   let release!: () => void;
-  const beforeWrites = new Promise<void>((resolve) => {
+  let awaited!: () => void;
+  const reached = new Promise<void>((resolve) => {
+    awaited = resolve;
+  });
+  // A promise that sees its own await: the apply is parked on it, past every check.
+  class Gate extends Promise<void> {
+    static override get [Symbol.species]() {
+      return Promise;
+    }
+    override then<A = void, B = never>(
+      // biome-ignore lint/suspicious/noConfusingVoidType: the signature of Promise<void>.then
+      onFulfilled?: ((value: void) => A | PromiseLike<A>) | null,
+      onRejected?: ((reason: unknown) => B | PromiseLike<B>) | null,
+    ): Promise<A | B> {
+      awaited();
+      return super.then(onFulfilled, onRejected);
+    }
+  }
+  const beforeWrites = new Gate((resolve) => {
     release = resolve;
   });
   const digest = vi.spyOn(globalThis.crypto.subtle, 'digest');
@@ -147,8 +165,13 @@ it('[fault: observable-order] downloads and checks before writes may start, and 
     settled = true;
   });
 
-  await vi.waitFor(() => expect(digest).toHaveBeenCalledWith('SHA-256', expect.anything()));
-  await new Promise((resolve) => setTimeout(resolve, 50));
+  await Promise.race([
+    reached,
+    applied.then(() => {
+      throw new Error('settled without waiting for beforeWrites');
+    }),
+  ]);
+  expect(digest).toHaveBeenCalledWith('SHA-256', expect.anything());
   expect(settled).toBe(false);
   expect(fsSync.readdirSync('/project')).toEqual([]);
   expect(fsSync.existsSync(TARBALL_CACHE_ROOT)).toBe(false);

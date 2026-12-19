@@ -120,8 +120,7 @@ test('an apply asked for while the program runner is held downloads beside it, w
         { timeout: 20_000 },
       )
       .toBe(true);
-    // Its first write waits for the switch of globals; this snapshot writes in milliseconds.
-    await page.waitForTimeout(1_000);
+    // Nothing past the download yet; that writes wait for the switch is pinned in the unit test.
     events.push(...(await invoke<Progress[]>(page, 'takeProgress')));
     expect(events.filter((e) => e.phase !== 'fetch')).toEqual([]);
     expect(await invoke(page, 'state')).toMatchObject({ applicationState: 'pending' });
