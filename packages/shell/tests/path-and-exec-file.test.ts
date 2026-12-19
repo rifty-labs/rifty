@@ -6,6 +6,7 @@ import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { type ChildCommandLookup, createShellChildCommands } from '../src/child-commands.ts';
 import { type BinExecutor, Shell } from '../src/index.ts';
+import { handedOff } from './_sh-handoff.ts';
 
 // env finds node on PATH (Linux): a PATH that runs one holds node's dir, `/usr/local/bin` here.
 const NODE_BIN = '#!/usr/bin/env node\nconsole.log(1);\n';
@@ -542,10 +543,9 @@ describe('external npm tools follow the invocation PATH', () => {
   });
 });
 
-// Declared (backlog shell/sh-executor-dash-differences): a typed line's, `env`'s and
-// `#!/usr/bin/env`'s lookup is still the lexical resolver (command-resolver.ts); the script
-// executor, its `exec` and spawn walk physically. dash 0.5.12's reading next to rifty's.
-describe.runIf(process.platform === 'linux')('declared: the typed line looks up lexically', () => {
+// A typed line's, `env`'s and `#!/usr/bin/env`'s lookup walks as execve walks (`reach`), and the
+// program sees the pathname as written: dash 0.5.12's reading, live.
+describe.runIf(process.platform === 'linux')('the typed line looks up physically, as dash', () => {
   const FILES: Record<string, string> = {
     'node_modules/.bin/a': '#!/bin/sh\necho "a:$0"\n',
     'sub/t2': '#!/bin/sh\necho "t2:$0"\n',
@@ -554,20 +554,17 @@ describe.runIf(process.platform === 'linux')('declared: the typed line looks up 
   };
   const LINKS: Record<string, string> = { bin: 'node_modules/.bin', deep: 'sub/inner' };
   it.each([
-    ['a', 'bin:/usr/bin:/bin', [0, 'a:bin/a\n'], [0, ['<cwd>/bin/a']]],
-    [
-      'a',
-      'bin/../.bin:/usr/bin:/bin',
-      [0, 'a:bin/../.bin/a\n'],
-      [0, ['<cwd>/node_modules/.bin/a']],
-    ],
-    ['./node_modules/.bin/a/', '/usr/bin:/bin', [127, ''], [0, ['./node_modules/.bin/a/']]],
-    ['./e', '/usr/bin:/bin', [0, 't2:./deep/../t2\n'], [127, []]],
+    ['a', 'bin:/usr/bin:/bin', [0, 'a:bin/a\n']],
+    ['a', 'bin/../.bin:/usr/bin:/bin', [0, 'a:bin/../.bin/a\n']],
+    ['./node_modules/.bin/a/', '/usr/bin:/bin', [127, '']],
+    ['./e', '/usr/bin:/bin', [0, 't2:./deep/../t2\n']],
+    ['env PATH=bin:/usr/bin:/bin a', '/usr/bin:/bin', [0, 'a:bin/a\n']],
     // child_process's `sh -c` line: PATH only, no upward `.bin`.
-    ['a', 'bin/../.bin:/usr/bin:/bin', [0, 'a:bin/../.bin/a\n'], [127, []], true],
-  ])('%s with PATH %s', async (line, path, theirs, ours, binSh = false) => {
+    ['a', 'bin/../.bin:/usr/bin:/bin', [0, 'a:bin/../.bin/a\n'], true],
+  ])('%s with PATH %s', async (line, path, theirs, binSh = false) => {
     const cwd = mkdtempSync(join(tmpdir(), 'rifty-typed-'));
-    const fs = linkView(new MemoryFsSync());
+    const memory = new MemoryFsSync();
+    const fs = linkView(memory);
     try {
       for (const [file, text] of Object.entries(FILES)) {
         mkdirSync(dirname(join(cwd, file)), { recursive: true });
@@ -585,17 +582,31 @@ describe.runIf(process.platform === 'linux')('declared: the typed line looks up 
         encoding: 'utf8',
       });
       expect([r.status, r.stdout]).toEqual(theirs);
-      const sh = recording();
+      let stdout = '';
       const shell = new Shell({
         cwd,
         env: { PATH: path },
         fileSystem: fs,
         execBin: recording().execBin,
-        execSh: sh.execBin,
+        // The sh process: rifty's executor on the file, as the Worker runs it.
+        execSh: async (zero, args, ctx) => {
+          const out = {
+            text: () => stdout,
+            write: (d: string | Uint8Array) => {
+              stdout += d;
+            },
+          };
+          const [code] = await handedOff(
+            memory,
+            { file: zero, args, cwd: ctx.cwd, env: ctx.env, stdout: out, stderr: out },
+            () => [null, '', ''],
+          );
+          return code ?? 1;
+        },
         binSh,
       });
       const { exitCode } = await shell.run(line);
-      expect([exitCode, sh.calls.map((call) => call.replace(cwd, '<cwd>'))]).toEqual(ours);
+      expect([exitCode, stdout]).toEqual([r.status, r.stdout]);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

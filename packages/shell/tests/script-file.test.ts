@@ -225,9 +225,12 @@ describe.runIf(process.platform === 'linux')('declared differences from Node', (
     expect([node.status, node.stderr]).toEqual([2, '/usr/bin/sh: 0: -c requires an argument\n']);
     expect([exit, stderr]).toEqual([{ code: 2, signal: null }, 'sh: 0: -c requires an argument\n']);
   });
+});
 
-  // The kernel hands an interpreter the file as spelled; rifty hands an env chain's the reached one.
-  it('spawn of a link to an env chain: the file the interpreter gets', () => {
+// The kernel hands an interpreter the file as spelled (Decision 167).
+it.runIf(process.platform === 'linux')(
+  'spawn of a link to an env chain: the file the interpreter gets',
+  () => {
     const cwd = mkdtempSync(join(tmpdir(), 'rifty-spawn-'));
     const fs = linkView(new MemoryFsSync());
     try {
@@ -241,21 +244,24 @@ describe.runIf(process.platform === 'linux')('declared differences from Node', (
       }
       symlinkSync('original', `${cwd}/linked`);
       fs.symlinkSync('original', `${cwd}/linked`);
-      expect(
-        spawnSync('./linked', [], { cwd, env: { PATH: '/bin' }, encoding: 'utf8' }).stdout,
-      ).toBe('./linked\n');
+      const { stdout } = spawnSync('./linked', [], {
+        cwd,
+        env: { PATH: '/bin' },
+        encoding: 'utf8',
+      });
+      expect(stdout).toBe('./linked\n');
       expect(
         createShellChildCommands({ fileSystem: () => fs }).lookup('./linked', [], {
           cwd,
           env: { PATH: '/bin' },
           programs: ['node'],
         }),
-      ).toEqual({ kind: 'sh', argv: [`${cwd}/interp`, `${cwd}/original`] });
+      ).toEqual({ kind: 'sh', argv: [`${cwd}/interp`, stdout.trim()] });
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }
-  });
-});
+  },
+);
 
 // From a cwd reached through a link, node's `argv[1]` is the spelling resolved against the
 // physical cwd (getcwd), as Node 24 computes it, live.
