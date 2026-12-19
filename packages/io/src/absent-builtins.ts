@@ -53,18 +53,18 @@ function absentModule(
 }
 
 /**
- * `modules`: per module, its space-separated export names, then, after a `|`, the own names Node
- * does not enumerate (zlib's deprecated constants): accessors too, not enumerable, as in Node.
+ * `modules`: per module, its space-separated export names; `hidden`: the own names Node does not
+ * enumerate (zlib's deprecated constants), accessors too, not enumerable, as in Node.
  */
 function absentBuiltins(
   capability: string,
   modules: Readonly<Record<string, string>>,
+  hidden: Readonly<Record<string, string>> = {},
 ): BuiltinGroup {
   const builtins: Record<string, () => object> = {};
   for (const module of Object.keys(modules)) {
-    const [shown, hidden = ''] = (modules[module] as string).split('|');
-    const last = hidden === '' ? [] : hidden.split(' ');
-    const names = [...(shown as string).split(' '), ...last];
+    const last = hidden[module]?.split(' ') ?? [];
+    const names = [...(modules[module] as string).split(' '), ...last];
     builtins[module] = () => absentModule(module, names, last.length, capability);
   }
   return { builtins, absent: true };
@@ -85,6 +85,9 @@ export const netAbsent = /* @__PURE__ */ absentBuiltins('net', {
   https: httpsExports,
 });
 export const sqliteAbsent = /* @__PURE__ */ absentBuiltins('sqlite', { sqlite: sqliteExports });
-export const zlibAbsent = /* @__PURE__ */ absentBuiltins('zlib', {
-  zlib: `${zlibExports}|${zlibHidden}`,
-});
+// No template literal: a bundler keeps one's substitutions (ToString may run code), unused or not.
+export const zlibAbsent = /* @__PURE__ */ absentBuiltins(
+  'zlib',
+  { zlib: zlibExports },
+  { zlib: zlibHidden },
+);
