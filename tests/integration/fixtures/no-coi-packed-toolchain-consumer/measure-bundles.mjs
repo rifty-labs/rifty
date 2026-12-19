@@ -169,6 +169,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       runner = { ...sum(paths), eager: paths.map((path) => servedPath(path)) };
     }
     // The snapshot route after ready: apply, a saved open, runBin with its twin preparation.
+    // Static imports only: what twin preparation loads on a twin trigger is not here.
     let snapshotRoute = null;
     if (name === 'toolchain') {
       const route = outputsOf(
