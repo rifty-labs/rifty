@@ -268,6 +268,8 @@ export function evaluateGate({
   } else if (code === 'false') {
     require('change-scope', changeScope, 'success');
     heavyExpected = 'skipped';
+    // change-scope reads a dispatch as code: a probe with no browser lane proved nothing
+    if (probe) errors.push("change-scope emitted code='false' on a probe: it has no diff to read");
   } else if (changeScope === 'success') {
     errors.push(`change-scope emitted invalid code='${code}'`);
   } else {

@@ -258,6 +258,19 @@ describe('CI gate reducer', () => {
       "static-queue concluded 'success'; expected 'skipped'",
     ]);
     expect(gate({ ...probe, build: 'failure' }).length).toBeGreaterThan(0);
+    // change-scope reads a dispatch as code: a probe classified docs-only ran no browser lane
+    expect(
+      gate({
+        ...probe,
+        code: 'false',
+        e2e: 'skipped',
+        deploy: 'skipped',
+        browserUnit: 'skipped',
+        noCoi: 'skipped',
+        browserFloor: 'skipped',
+        testIds: [],
+      }),
+    ).toEqual(["change-scope emitted code='false' on a probe: it has no diff to read"]);
     // a queue proof is a push's: a probe resting on one is red
     expect(
       gate({ ...probe, proof: '123' }).some((e: string) => e.startsWith("queue proof '123'")),
@@ -434,7 +447,7 @@ describe('CI gate reducer', () => {
     ['pull_request', 2],
     ['merge_group', 2],
     ['push', 3],
-    ['workflow_dispatch', 2],
+    ['workflow_dispatch', 1],
     ['', 2],
   ] as const)
     for (const lint of results)
@@ -510,7 +523,10 @@ describe('CI gate reducer', () => {
                                       : event === 'workflow_dispatch'
                                         ? unit === 'skipped' && browserSuccess
                                         : allSuccess
-                                  : code === 'false' && !proof && allSkipped;
+                                  : code === 'false' &&
+                                    event !== 'workflow_dispatch' &&
+                                    !proof &&
+                                    allSkipped;
                               const allowed =
                                 changeScope === 'success' &&
                                 (event === 'merge_group'

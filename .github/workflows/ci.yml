@@ -19,10 +19,11 @@ on:
 permissions:
   contents: read
 
-# A new push to a PR cancels that PR's unfinished run. push/merge_group get a
+# A new push to a PR cancels that PR's unfinished run; a new probe of a branch cancels that
+# branch's unfinished probe (17 runners for a head no one reads). push/merge_group get a
 # per-run group: never cancelled, never queued behind another run.
 concurrency:
-  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || format('run-{0}', github.run_id) }}
+  group: ci-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.event_name == 'workflow_dispatch' && format('probe-{0}', github.ref) || format('run-{0}', github.run_id) }}
   cancel-in-progress: true
 
 jobs:
@@ -593,7 +594,8 @@ jobs:
 
   ci-gate:
     # A probe's verdict carries another name: a second `CI gate` check on the PR's head would
-    # stand in for the PR run's (the ruleset's required check, ci:report I4).
+    # stand in for the PR run's (the ruleset's required check, ci:report I4). A gate that never
+    # starts (cancelled run) is listed under this expression's raw text: `tools/ci/src/lanes.mjs`.
     name: ${{ github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate' }}
     # !cancelled() is false only for a cancelled run (superseded push): the gate
     # then never starts, no runner (conclusion `cancelled`, not `skipped` —

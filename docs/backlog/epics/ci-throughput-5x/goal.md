@@ -171,3 +171,22 @@ objections; each resolved into the corrected figures above)
 - concentration: isolate-* branches 38.6% of runner-hours → separate node-isolate job.
 Direction objections adopted: 20 slots reach 5× in no variant (map Open questions);
 main unprotected (ruleset enabled 2026-12-06); e2e `retries: 2` hides flakes (I5).
+
+challenge: 2026-12-19 — 7 problems (independent critic of "browser lanes on every
+PR push + queue builds 3", at the measured cap S = 180, not the documented 500)
+- every push does not fit S = 180 at 2× (peak 174 at 12-17's volume, 309 at 2×), and
+  the user's go rested on 500 → built as an on-demand probe; every push = the user's
+  choice (map Open questions).
+- the local-CPU saving is not measured (keyword-classified wall time, 119 h of it lock
+  wait; timing series stay local) → open, reported to the user as rough.
+- queue depth 3 competes for the same slots; at a 22% red rate depth 2 settles 1.78
+  entries a cycle, depth 3 2.39 → 3 is the minimum, ~20% of candidate runs discarded
+  (ADR-0588 correction 2026-12-19b).
+- advisory vs gating browser lanes on a PR run is the user's → dissolved: a probe is
+  `workflow_dispatch`, its `CI probe gate` neither admits nor blocks.
+- advisory not mechanically advisory (`CI gate` needs all five browser jobs) → the
+  probe's gate carries its own name.
+- I2's population would change with heavy PR runs → n/a for a dispatch run.
+- one-candidate assumptions beyond the flake-sentry base (`history.mjs`,
+  `invariants.mjs` queue outcomes, merge-queue.md §Ejected) → `superseded` outcome,
+  sentry rows for stacked candidates, rule text (the queue-depth PR).
