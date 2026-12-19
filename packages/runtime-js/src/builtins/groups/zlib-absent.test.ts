@@ -68,9 +68,10 @@ describe('node:zlib without the zlib group', () => {
   });
 
   it('every use throws NotImplementedError naming the member and the capability', () => {
-    const zlib = loadBuiltin('zlib') as Record<string, () => unknown> & {
-      constants: Record<string, number>;
-    };
+    const zlib = loadBuiltin('zlib') as Record<
+      'gzip' | 'gunzipSync' | 'createGzip' | 'crc32',
+      () => unknown
+    > & { constants: Record<string, number>; Z_NO_FLUSH: number };
     const uses: [string, () => unknown][] = [
       ['zlib.gzip', () => zlib.gzip()],
       ['zlib.gunzipSync', () => zlib.gunzipSync()],
@@ -105,9 +106,11 @@ export const linked = [typeof zlib, typeof gzip, typeof constants];`,
   });
 });
 
+type NodeStream = typeof import('node:stream');
+
 describe('what rifty runs without the guest asking for zlib', () => {
   it('root stdio and node:stream need no zlib', async () => {
-    const { Readable, Writable, pipeline } = loadBuiltin('stream') as typeof import('node:stream');
+    const { Readable, Writable, pipeline } = loadBuiltin('stream') as unknown as NodeStream;
     const seen: string[] = [];
     await new Promise<void>((resolve, reject) =>
       pipeline(

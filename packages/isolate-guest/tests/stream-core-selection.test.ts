@@ -240,7 +240,9 @@ describe('a replacement that is not met fails the build', () => {
       /found 0 times/,
     );
     expect(() =>
-      coreExpression(GENERATED.replace('export function evaluateNodeZlib', 'function evaluateNodeZlib')),
+      coreExpression(
+        GENERATED.replace('export function evaluateNodeZlib', 'function evaluateNodeZlib'),
+      ),
     ).toThrow(/found 0 times/);
     expect(() => coreExpression(GENERATED + GENERATED)).toThrow(/found 2 times/);
     expect(() => withStreamCore('no mark')).toThrow(/found 0 times/);
