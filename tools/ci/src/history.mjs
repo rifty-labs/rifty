@@ -79,6 +79,9 @@ export function ancestry(source, main) {
    * True when `other`'s tree holds none of `run`'s own commits (those reachable from its head and
    * not from main's tip when the run was created): merge-base(other, head) is an ancestor of
    * that tip. null = the API no longer has a commit (force-pushed away): undecidable.
+   * A queue candidate built on the one ahead of it (build concurrency > 1) carries that PR's
+   * commits too: they count as its own, so the pair is no evidence for each other — a break
+   * the one ahead brought is not filed as a flake off the one behind (sentry.test.ts).
    * @param {{ head_sha: string, created_at: string, event: string }} run
    * @param {string} other head sha of the other run
    */

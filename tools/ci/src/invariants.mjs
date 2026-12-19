@@ -61,6 +61,11 @@ export async function loadReds(model, source) {
 const queuedPr = (/** @type {string} */ branch) =>
   Number(/^gh-readonly-queue\/[^/]+\/pr-(\d+)-/.exec(branch)?.[1] ?? Number.NaN);
 
+/** `gh-readonly-queue/main/pr-<N>-<base sha>` → the commit the candidate is built on: main's tip,
+ * or — queue build concurrency > 1 — the head of the candidate ahead of it. */
+const queuedBase = (/** @type {string} */ branch) =>
+  /^gh-readonly-queue\/[^/]+\/pr-\d+-(.+)$/.exec(branch)?.[1] ?? null;
+
 /**
  * The branch a run's change lives on: a queue candidate's is its PR's head branch (each candidate
  * has a branch of its own, `gh-readonly-queue/main/pr-<N>-<base sha>`), any other run's its own.
@@ -392,31 +397,44 @@ const sum = (xs) => xs.reduce((a, b) => a + b, 0);
  * passed; ejected by a red the candidate's diff explains (every failing id red only on trees
  * carrying it, or a red with no test job: static, build, scope); ejected by a non-PR red (an id
  * also red on a tree without the diff, or unclassified: no log, no id, ancestry); no verdict (no
- * gate concluded: queue timeout, dequeue, cancel). Re-enqueued = a PR's candidate after its
- * ejected one. Each run's latest attempt in the window.
+ * gate concluded: queue timeout, dequeue, cancel); superseded (build concurrency > 1: built on a
+ * candidate ahead of it that did not pass — the queue drops the one ahead and rebuilds this PR's
+ * candidate, the PR stays queued: no verdict on it, whatever its run concluded). Re-enqueued = a
+ * PR's candidate after its ejected one. Each run's latest attempt in the window; a candidate
+ * ahead that the window does not hold is taken as main's tip.
  * @param {Model} model
  * @param {Map<JobX, Verdict>} verdicts
  */
 export function queueOutcomes(model, verdicts) {
-  /** @type {Record<'passed' | 'pr' | 'nonPr' | 'none', number[]>} */
-  const by = { passed: [], pr: [], nonPr: [], none: [] };
+  /** @type {Record<'passed' | 'pr' | 'nonPr' | 'none' | 'superseded', number[]>} */
+  const by = { passed: [], pr: [], nonPr: [], none: [], superseded: [] };
+  const candidates = model.runs.filter((r) => r.gating && r.event === 'merge_group');
+  /** @type {Map<string, boolean>} a candidate's head → one of its runs passed */
+  const passedHead = new Map();
+  for (const r of candidates)
+    passedHead.set(
+      r.head_sha,
+      (passedHead.get(r.head_sha) ?? false) || r.attempts.at(-1)?.gate === 'success',
+    );
   /** @type {number[]} candidates whose static stage went red (ADR-0323 correction 2026-12-07:
    * revisit lanes-beside-static at 2 in a week) */
   const staticRed = [];
   /** @type {Map<number, string[]>} PR → its candidates' outcomes, oldest first */
   const prs = new Map();
-  for (const r of model.runs) {
-    if (!r.gating || r.event !== 'merge_group') continue;
+  for (const r of candidates) {
     const last = r.attempts.at(-1);
     const reds = (last?.jobs ?? []).filter((j) => j.red && !j.duplicate);
+    const ahead = queuedBase(r.head_branch);
     const outcome =
       last?.gate === 'success'
         ? 'passed'
-        : last?.gate !== 'failure'
-          ? 'none'
-          : reds.some((j) => verdicts.get(j)?.kind !== 'no-reexec' && verdicts.has(j))
-            ? 'nonPr'
-            : 'pr';
+        : ahead !== null && passedHead.get(ahead) === false
+          ? 'superseded'
+          : last?.gate !== 'failure'
+            ? 'none'
+            : reds.some((j) => verdicts.get(j)?.kind !== 'no-reexec' && verdicts.has(j))
+              ? 'nonPr'
+              : 'pr';
     by[/** @type {keyof typeof by} */ (outcome)].push(r.id);
     // `red` marks test jobs only; `failed` is the same reading for the static job
     if ((last?.jobs ?? []).some((j) => j.failed && gatingLane(j.name) === 'static'))
@@ -425,7 +443,7 @@ export function queueOutcomes(model, verdicts) {
     prs.set(n, [...(prs.get(n) ?? []), outcome]);
   }
   const reEnqueued = [...prs]
-    .filter(([, o]) => o.slice(0, -1).some((x) => x !== 'passed'))
+    .filter(([, o]) => o.slice(0, -1).some((x) => x !== 'passed' && x !== 'superseded'))
     .map(([n]) => (Number.isNaN(n) ? 'branch without a PR number' : `#${n}`));
   return { ...by, staticRed, reEnqueued };
 }

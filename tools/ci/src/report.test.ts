@@ -712,17 +712,44 @@ describe('merge queue (ADR-0588)', () => {
       job('browser-unit-chromium (suite)', 602, 3, 'cancelled'),
       job('CI gate', 605, 0, 'cancelled', 1, false),
     ]);
+    // Build concurrency > 1: a candidate is built on the one ahead of it (its branch names that
+    // head). #8 ejected; #9's candidate on it — cancelled, or run to a red of #8's making — is
+    // rebuilt by the queue, the PR never left it: superseded, and its next candidate is no
+    // re-enqueue. #10 on a candidate that passed (p3: #1's second) keeps its own verdict.
+    const on = (pr: number, ahead: string) => ({
+      event: 'merge_group',
+      head_branch: `gh-readonly-queue/main/pr-${pr}-${ahead}`,
+    });
+    const ahead = w.add(
+      { ...Q(8), head_sha: 'q8', conclusion: 'failure' },
+      ciJobs(700, { 'lint-and-typecheck': 'failure', 'CI gate': 'failure' }),
+    );
+    const dropped = w.add({ ...on(9, 'q8'), head_sha: 'q9', conclusion: 'cancelled' }, [
+      job('Change scope', 700, 1, 'success'),
+      job('browser-unit-chromium (suite)', 701, 3, 'cancelled'),
+      job('CI gate', 704, 0, 'cancelled', 1, false),
+    ]);
+    const droppedRed = w.add(
+      { ...on(11, 'q8'), head_sha: 'q11', conclusion: 'failure' },
+      ciJobs(700, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
+    );
+    const rebuilt = w.add({ ...Q(9), head_sha: 'q9b' }, ciJobs(800));
+    const onPassed = w.add(
+      { ...on(10, 'p3'), head_sha: 'q10', conclusion: 'failure' },
+      ciJobs(900, { 'browser-unit-chromium (suite)': 'failure', 'CI gate': 'failure' }),
+    );
     const r = await report(w);
     expect(r.queue).toEqual({
-      passed: [passed.id],
-      pr: [pr.id, lint.id, queued.id],
-      nonPr: [nonPr.id],
+      passed: [passed.id, rebuilt.id],
+      pr: [pr.id, lint.id, queued.id, ahead.id],
+      nonPr: [nonPr.id, onPassed.id],
       none: [none.id, cut.id],
-      staticRed: [lint.id, queued.id, cut.id],
+      superseded: [dropped.id, droppedRed.id],
+      staticRed: [lint.id, queued.id, cut.id, ahead.id],
       reEnqueued: ['#1'],
     });
     expect(render(r, { fingerprint: 'f' })).toContain(
-      `Merge queue: 7 candidates (merge_group runs); passed 1; ejected — PR-caused 3 (runs ${pr.id} ${lint.id} ${queued.id}), non-PR 1 (runs ${nonPr.id}), no verdict (timeout, dequeue, cancel) 2 (runs ${none.id} ${cut.id}); static stage red 3 (runs ${lint.id} ${queued.id} ${cut.id}) (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: #1`,
+      `Merge queue: 12 candidates (merge_group runs); passed 2; ejected — PR-caused 4 (runs ${pr.id} ${lint.id} ${queued.id} ${ahead.id}), non-PR 2 (runs ${nonPr.id} ${onPassed.id}), no verdict (timeout, dequeue, cancel) 2 (runs ${none.id} ${cut.id}); superseded (the candidate ahead did not pass, rebuilt by the queue) 2 (runs ${dropped.id} ${droppedRed.id}); static stage red 4 (runs ${lint.id} ${queued.id} ${cut.id} ${ahead.id}) (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: #1`,
     );
   });
 });

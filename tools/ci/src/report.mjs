@@ -185,13 +185,13 @@ export function render(report, { fingerprint, maxDetails = 12 }) {
     lines.push('');
   }
   const q = report.queue;
-  const n = q.passed.length + q.pr.length + q.nonPr.length + q.none.length;
+  const n = q.passed.length + q.pr.length + q.nonPr.length + q.none.length + q.superseded.length;
   const ids = (/** @type {number[]} */ xs) =>
     xs.length
       ? ` (runs ${xs.slice(0, maxDetails).join(' ')}${xs.length > maxDetails ? ' …' : ''})`
       : '';
   lines.push(
-    `Merge queue: ${n} candidates (merge_group runs); passed ${q.passed.length}; ejected — PR-caused ${q.pr.length}${ids(q.pr)}, non-PR ${q.nonPr.length}${ids(q.nonPr)}, no verdict (timeout, dequeue, cancel) ${q.none.length}${ids(q.none)}; static stage red ${q.staticRed.length}${ids(q.staticRed)} (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: ${q.reEnqueued.length ? q.reEnqueued.join(' ') : 'none'}`,
+    `Merge queue: ${n} candidates (merge_group runs); passed ${q.passed.length}; ejected — PR-caused ${q.pr.length}${ids(q.pr)}, non-PR ${q.nonPr.length}${ids(q.nonPr)}, no verdict (timeout, dequeue, cancel) ${q.none.length}${ids(q.none)}; superseded (the candidate ahead did not pass, rebuilt by the queue) ${q.superseded.length}${ids(q.superseded)}; static stage red ${q.staticRed.length}${ids(q.staticRed)} (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: ${q.reEnqueued.length ? q.reEnqueued.join(' ') : 'none'}`,
     '',
   );
   const { total, lane, cause } = report.hours;

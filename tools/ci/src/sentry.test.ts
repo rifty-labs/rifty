@@ -45,6 +45,9 @@ function world() {
     m1: ['m0', 'm1'],
     p1c: ['m0', 'm1', 'p1c'],
     q2: ['m0', 'm1', 'p1c', 'q2'],
+    // queue build concurrency > 1: PR 6's candidate built on PR 5's (q1) before q1 lands
+    p6: ['m0', 'p6'],
+    q6: ['m0', 'p1', 'q1', 'p6', 'q6'],
   };
   const runs: Array<Record<string, unknown>> = [];
   const jobs = new Map<number, Job[] | null>();
@@ -323,6 +326,53 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     expect(c.occurrences).toEqual([]);
     for (const run of [pr, r])
       expect(c.rows.find((x: { run: number }) => x.run === run).outcome).toMatch(/^not filed/);
+  });
+
+  // Build concurrency > 1 (ADR-0588 correction 2026-12-19): q6 = main + PR 5 + PR 6.
+  const BEHIND = 'gh-readonly-queue/main/pr-6-q1';
+  it('never files a red of a candidate and of the one built on it: the break may be the one ahead', async () => {
+    const w = world();
+    const ahead = w.run(
+      'q1',
+      QUEUE,
+      5,
+      { 'browser-unit-chromium (3)': vitest(X) },
+      { event: 'merge_group' },
+    );
+    const behind = w.run(
+      'q6',
+      BEHIND,
+      5,
+      { 'browser-unit-chromium (3)': vitest(X) },
+      { event: 'merge_group' },
+    );
+    const c = await go(w, behind, true);
+    expect(c.occurrences).toEqual([]);
+    for (const run of [ahead, behind])
+      expect(c.rows.find((x: { run: number }) => x.run === run).outcome, String(run)).toMatch(
+        /^not filed/,
+      );
+  });
+
+  it('files a red of a candidate built on another once a tree without either diff shows it', async () => {
+    const w = world();
+    w.run('p2', 'b2', 1, { 'unit-and-conformance (run)': vitest(X) });
+    const behind = w.run(
+      'q6',
+      BEHIND,
+      5,
+      { 'browser-unit-chromium (3)': vitest(X) },
+      { event: 'merge_group' },
+    );
+    const c = await go(w, behind);
+    expect(c.occurrences).toEqual([
+      expect.objectContaining({
+        sig: `test:${X}`,
+        run: behind,
+        event: 'merge_group',
+        branch: BEHIND,
+      }),
+    ]);
   });
 
   it("never files a PR's own red across a rebase and a re-queue, its PR closed since", async () => {
