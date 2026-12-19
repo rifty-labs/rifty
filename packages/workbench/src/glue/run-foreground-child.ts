@@ -104,9 +104,7 @@ export function runForegroundChild(
 
     // Detached, the child's read in flight is withdrawn: the run's next reader gets those bytes.
     let detachInput: (() => void) | undefined;
-    let inputStopped = false;
     const stopInput = (): void => {
-      inputStopped = true;
       const detach = detachInput;
       detachInput = undefined;
       detach?.();
@@ -256,7 +254,7 @@ export function runForegroundChild(
       inputFailed,
     );
 
-    if (!exited && !aborted && !controlFailed && !inputStopped && ctx.stdin) {
+    if (!exited && !aborted && !controlFailed && ctx.stdin) {
       try {
         detachInput = handle.attachStdin(ctx.stdin, inputFailed);
       } catch (error) {

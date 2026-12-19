@@ -719,6 +719,17 @@ describe('foreground child stdin read demand', () => {
     expect(text(h.guest.poll())).toBe('c\n');
   });
 
+  it('a hang-up answers an empty pending read with EOF at once (EOF racing a read)', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    const pending = h.guest.readSync();
+    await flush(); // the terminal read is in flight
+    tty.end(() => {});
+    expect(await pending).toEqual(new Uint8Array());
+    expect(tty.unread).toBe(0);
+  });
+
   it('a hang-up answers a pending read with EOF, and every later read (EOF racing a read)', async () => {
     const tty = terminal();
     const h = foregroundHarness();
@@ -843,6 +854,25 @@ describe('foreground child stdin read demand', () => {
     tty.write(encoder.encode('z\r'), () => {});
     expect(await second).toEqual(new Uint8Array()); // Node: second 2 7a0a
     expect(tty.unread).toBe(2); // `z\n` stays in the terminal
+  });
+
+  it('a spawnSync child that leaves with its poll standing takes nothing more', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    const run = runForegroundChild(h.handle, ctxFor(tty));
+    const release = h.input.lend(() => {});
+    expect(h.guest.poll()).toBe(null); // the child's flowing stream
+    await flush();
+    release(); // the child exits; its parent does not read
+    await flush();
+    tty.write(encoder.encode('yes\r'), () => {});
+    await flush();
+    expect(tty.unread).toBe(4);
+    h.emitExit(0);
+    await run;
+    const ask = foregroundHarness();
+    void runForegroundChild(ask.handle, ctxFor(tty));
+    expect(text(await ask.guest.readSync(100))).toBe('yes\n'); // Node (spawnSync-child-noread)
   });
 
   it('a blocked spawnSync parent asks for nothing; its child reads, then the parent asks again', async () => {

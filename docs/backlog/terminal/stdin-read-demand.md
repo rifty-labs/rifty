@@ -15,7 +15,7 @@ child's kernel `WorkerInput` now reads the terminal discipline only on the
 child's read demand (`attachStdin`, `unwant`; ADR-0619 2026-12): typeahead,
 raw keys while paused, short reads and a spawnSync child that does not read
 match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
-`run-foreground-child.test.ts`). Left (Node 24.16.0 under a PTY,
+`process-stdin-demand.test.ts`). Left (Node 24.16.0 under a PTY,
 `rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt`):
 
 - two `fs.readSync(0)` around a cooked `^D`: Node `0` then `7a0a`; rifty EOF
@@ -34,8 +34,18 @@ match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
 - a flowing stream's demand stands while its JavaScript runs: a line arriving
   then moves into its pipe, and a `pause()` or `process.exit()` before it yields
   keeps or loses it there
-  (Node `busy-then-pause`: the tty keeps it, the next command reads it). Needs
+  (Node `busy-then-pause`: the tty keeps it, the next command reads it; pinned
+  `process-stdin-demand.test.ts`). Needs
   demand tied to the guest's event-loop turn, not its stream state.
+- a terminal write held past the discipline's 65 536-slot bound (a paste into a
+  program not reading) meets the client's 60 s owner-ack deadline
+  (`pty-client.ts` `DEFAULT_ACK_TIMEOUT_MS`): the run's stdin ends for good,
+  though the bytes stay readable (Linux: the master write just blocks). Reachable
+  on main past ~192 KiB (pump chunk + pipe), now past 64 KiB. Needs a held ack
+  that proves the owner alive (no deadline while it holds);
+- `TerminalLineDiscipline.#serve` takes before it shifts the reader: an ack that
+  writes synchronously re-serves the same reader (one read, two takes). On main
+  too; unreachable while acks leave by `postMessage`.
 
 ## Next
 

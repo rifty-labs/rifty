@@ -21,8 +21,9 @@ const FILES: Record<string, string> = {
   'build.cjs': `${WAIT}console.log("BUILD_READY");process.stdout.on("resize",()=>{console.log("BUILT");process.exit(0)});`,
   'flow.cjs': `${WAIT}const s=process.stdin;s.once("data",c=>{console.log("FLOW:"+JSON.stringify(c.toString()));s.pause();console.log("FLOW_PAUSED")});process.stdout.on("resize",()=>{console.log("FLOW_DONE");process.exit(0)});console.log("FLOW_READY");`,
   'rawflow.cjs': `${WAIT}const s=process.stdin;s.setRawMode(true);s.once("data",c=>{console.log("RAW1:"+c.toString("hex"));s.pause();console.log("RAW1_PAUSED")});process.stdout.on("resize",()=>{s.setRawMode(false);console.log("RAW1_DONE");process.exit(0)});console.log("RAW1_READY");`,
-  // Pauses a turn after its first chunk: the stream has asked again, so pause() withdraws that ask.
-  'later.cjs': `${WAIT}const s=process.stdin;s.once("data",c=>{console.log("LATER:"+JSON.stringify(c.toString()));setTimeout(()=>{s.pause();console.log("LATER_PAUSED")},100)});process.stdout.on("resize",()=>{console.log("LATER_DONE");process.exit(0)});console.log("LATER_READY");`,
+  // Pauses a turn after its first chunk: the stream has asked again, so pause() withdraws that ask
+  // (on the tick pause() queues: the marker follows it).
+  'later.cjs': `${WAIT}const s=process.stdin;s.once("data",c=>{console.log("LATER:"+JSON.stringify(c.toString()));setTimeout(()=>{s.pause();process.nextTick(()=>console.log("LATER_PAUSED"))},100)});process.stdout.on("resize",()=>{console.log("LATER_DONE");process.exit(0)});console.log("LATER_READY");`,
   'asinherit.cjs':
     'const c=require("child_process").spawn(process.execPath,["noread.cjs"],{stdio:"inherit"});' +
     'process.stdout.on("resize",()=>{c.kill();console.log("PARENT_DONE");process.exit(0)});',
