@@ -11,8 +11,7 @@ export const manifest = '{"name":"app","private":true}\n';
 export const archive = new URL('./express.br', import.meta.url);
 export const cli = '../package/bin/npm-cli.js';
 
-/** Node 24.16.0's npm 11.21.3 (the image's) at `<dir>/package`. */
-export function unpackNpm(dir: string): void {
+export function extractNpm(dir: string) {
   assert.equal(process.version, 'v24.16.0');
   const npm = 'tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz';
   assert.equal(
@@ -35,7 +34,7 @@ export async function withRegistry(
   const server = createServer(handler);
   const mask = process.umask(0o022);
   try {
-    unpackNpm(dir);
+    extractNpm(dir);
     const cwd = join(dir, 'app');
     mkdirSync(cwd);
     writeFileSync(join(cwd, 'package.json'), manifest);

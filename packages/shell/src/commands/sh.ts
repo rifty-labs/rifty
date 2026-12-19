@@ -1,0 +1,31 @@
+/**
+ * The shell's `sh` (ADR-0618), as Linux `/bin/sh` (dash): options parsed once
+ * (`parseShInvocation`); a file starts this machine's sh process (`execSh`),
+ * `-c <line>` runs the line in a fresh shell with this command's cwd, env and stdio.
+ */
+import type { FsSync } from '@riftydev/vfs';
+import { openShFile } from '../executable-file.ts';
+import { parseShInvocation } from '../sh-invocation.ts';
+import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
+
+type Run = (path: string, args: string[], ctx: CommandContext) => Promise<ShellCommandResult>;
+
+export function shCmd(
+  execSh: Run,
+  fileSystem: () => FsSync,
+  runLine: (line: string, ctx: CommandContext) => Promise<ShellCommandResult>,
+): ShellCommand {
+  return async (args, ctx) => {
+    const invocation = parseShInvocation(args);
+    if (invocation.kind === 'line') {
+      if (invocation.line !== undefined) return runLine(invocation.line, ctx);
+      ctx.stderr.write('sh: 0: -c requires an argument\n');
+      return 2;
+    }
+    const { file, args: rest } = invocation;
+    const failed = openShFile(ctx.fileSystem ?? fileSystem(), 'sh', file, ctx.cwd);
+    if (failed === undefined) return execSh(file, [...rest], ctx);
+    ctx.stderr.write(failed.message);
+    return failed.code;
+  };
+}

@@ -6,7 +6,8 @@ export type SandboxErrorKind =
   | 'snapshot-mismatch'
   | 'restart-busy'
   | 'persistence'
-  | 'registry-missing';
+  | 'registry-missing'
+  | 'program-load';
 
 /** Structural receipts survive Worker serialization and duplicate SDK packages. */
 export function sandboxErrorKind(error: unknown): SandboxErrorKind | undefined {
@@ -28,6 +29,8 @@ export function sandboxErrorKind(error: unknown): SandboxErrorKind | undefined {
       return 'restart-busy';
     case 'SandboxPersistenceError':
       return 'persistence';
+    case 'SandboxProgramLoadError':
+      return 'program-load';
     case 'NotImplementedError':
       if (value.feature === 'sandbox.toolchain.resident-concurrency') return 'resident-busy';
   }

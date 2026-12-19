@@ -1,3 +1,1 @@
-- A terminal tab can be closed while its command runs: closing hangs the program up (a raw-mode program that ignores Ctrl+C included), ADR-0619.
-- Closing the project tab while it starts is a stop, not a "Project start failed" error.
-- A line typed in a terminal tab is the one run whose stdin is the terminal (`runLine(..., { stdinIsTTY: true })`); agent lines and the project's own run read a pipe.
+- A line typed in a terminal tab is the one run whose stdin is the terminal (`runLine(..., { stdinIsTTY: true })`); agent lines and the project's own run read a pipe, and Ctrl+C in a tab busy with an agent line still stops it.

@@ -119,8 +119,7 @@ export async function runScenario({ server, project, route, snapshot, persistenc
     for (const header of ['cross-origin-opener-policy', 'cross-origin-embedder-policy']) {
       if (response.headers()[header] !== undefined) throw new Error(`the page was sent ${header}`);
     }
-    const bootMs = await call('boot');
-    const requestsAtReady = server.log.length;
+    const { bootMs, readyAt } = await call('boot');
     const afterBoot = await memory();
     const steps = {};
     if (route === 'snapshot') {
@@ -141,7 +140,12 @@ export async function runScenario({ server, project, route, snapshot, persistenc
     return {
       time: { bootMs, ...steps, buildMs },
       memory: { afterBoot, afterBuild },
-      beforeReady: server.log.slice(0, requestsAtReady),
+      // By arrival: what the Worker fetches beside opening can be asked for before ready.
+      beforeReady: server.log.filter(({ at }) => at <= readyAt),
+      // rifty's bytes on the wire when ready came, whatever ready waited for.
+      sentByReady: server.log
+        .flatMap(({ sent = [] }) => sent)
+        .reduce((sum, [time, bytes]) => (time <= readyAt ? sum + bytes : sum), 0),
       untilBuilt: server.log.slice(0, requestsAtBuilt),
       loaded: cdp.loaded,
       dist,

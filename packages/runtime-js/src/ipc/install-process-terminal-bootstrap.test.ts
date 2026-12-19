@@ -2,7 +2,9 @@ import type { KernelProcessSpec } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { NodeEntryTerminalBootstrap } from '../builtins/node-entry-runtime-config.ts';
+import { installRootStreams } from '../builtins/process-streams.ts';
 import { applyNodeProcessTerminalBootstrap } from '../builtins/process.ts';
+import { SOCKET_METHODS, SOCKET_PROPERTIES } from '../builtins/tty-classes.ts';
 import { installNodeProcessShim } from './install-process.ts';
 
 const originalProcess = (globalThis as { process?: unknown }).process;
@@ -301,6 +303,39 @@ describe('late Node process terminal bootstrap', () => {
     expect(process.stdout).toBeInstanceOf(tty.WriteStream);
     expect(process.stderr).toBeInstanceOf(tty.WriteStream);
     expect(Object.hasOwn(process.stdin, 'setRawMode')).toBe(false);
+  });
+
+  it('throws NotImplementedError by name for each net.Socket member a TTY stdin lacks', () => {
+    const ipc = new MessageChannel();
+    const process = installNodeProcessShim(spec(ipc.port1));
+    installRootStreams(process);
+    applyNodeProcessTerminalBootstrap(process, {
+      stdinIsTTY: true,
+      stdoutIsTTY: true,
+      stderrIsTTY: true,
+      cols: 80,
+      rows: 24,
+    });
+    const stdin = process.stdin as unknown as Record<string, unknown>;
+    const thrown = (run: () => unknown) => {
+      try {
+        run();
+        return 'returned';
+      } catch (error) {
+        const { name, feature } = error as { name?: string; feature?: string };
+        return name === 'NotImplementedError' ? feature : String(error);
+      }
+    };
+    const loud = [...SOCKET_METHODS, ...SOCKET_PROPERTIES];
+    expect(
+      loud.map((name) =>
+        thrown(() =>
+          SOCKET_METHODS.includes(name as (typeof SOCKET_METHODS)[number])
+            ? (stdin[name] as () => unknown)()
+            : stdin[name],
+        ),
+      ),
+    ).toEqual(loud.map((name) => `tty.ReadStream.${name}`));
   });
 
   it('refuses raw mode loudly on a terminal no owner applies a mode to', () => {

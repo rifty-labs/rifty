@@ -9,6 +9,7 @@ import { queueIoCompletion } from './timers.ts';
 import {
   TTY_FDS,
   TTY_MODE,
+  TTY_REF,
   type TtyModePost,
   setRawMode,
   setTtyScreen,
@@ -19,6 +20,8 @@ import {
 const HANDLE = Symbol.for('rifty.runtime-js.stdin-handle.v1');
 interface InputHandle {
   reading: boolean;
+  /** `ref()`/`unref()`: whether stream reading holds the event loop (an `fs.read(0)` always does). */
+  hold(held: boolean): void;
   sink?: (chunk: string | Uint8Array | null, error?: Error) => void;
   readStart(): void;
   readStop(): void;
@@ -119,6 +122,10 @@ export function makeStdinReader(
   let cancel: (() => void) | undefined;
   const handle: InputHandle = {
     reading: false,
+    hold(held) {
+      referenced = held;
+      syncKeepalive();
+    },
     readStart() {
       this.reading = true;
       syncKeepalive();
@@ -148,6 +155,8 @@ export function makeStdinReader(
   let eofReceived = false;
   let endEmitted = false;
   let keepaliveHeld = false;
+  let referenced = true;
+  let pulling = false;
   let closed = false;
   const reads: Array<{
     length: number;
@@ -157,8 +166,11 @@ export function makeStdinReader(
   // Worker children reading this stdin as an inherited fd (never holds the realm).
   const inheritors = new Set<StdinInheritor>();
   const syncKeepalive = (): void => {
+    // `ref()`/`unref()` move the stream's hold only; a waiting `fs.read(0)` holds until its callback.
     const shouldHold =
-      port !== undefined && (handle.reading || reads.length > 0) && !eofReceived && !closed;
+      !closed &&
+      (pulling || (port !== undefined && !eofReceived)) &&
+      (reads.length > 0 || (referenced && (pulling || handle.reading)));
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
@@ -236,10 +248,9 @@ export function makeStdinReader(
   }
   // The SDK shell has an async source. Descriptor and stream reads consume
   // the same pending bytes, including the suffix of a short descriptor read.
-  let pulling = false;
   async function pullCommand(source: NonNullable<typeof command>): Promise<void> {
     pulling = true;
-    refEventLoop();
+    syncKeepalive();
     try {
       const bytes = await source.read();
       if (closed) return;
@@ -254,7 +265,7 @@ export function makeStdinReader(
       else if (handle.reading) stdin.emit('error', failure);
     } finally {
       pulling = false;
-      unrefEventLoop();
+      syncKeepalive();
     }
     pump();
   }
@@ -452,6 +463,7 @@ export function installInputStream(
     () => handle.readStop(),
     () => delivering,
   );
+  Object.defineProperty(input, TTY_REF, { value: (held: boolean) => handle.hold(held) });
   for (const key of [STDIN_FD, INHERIT_STDIN, TTY_MODE, 'fd'] as const) {
     Object.defineProperty(input, key, {
       configurable: true,

@@ -134,6 +134,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0601 | Report guest architecture as wasm32 |
 | 0613 | Browser guests use Node web streams |
 | 0616 | A worker entry lists its builtin groups |
+| 0621 | An uncomposed Node module imports and throws by name on use |
 
 ### runtime-wasi
 
@@ -472,6 +473,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0599 | Owner reactions run only for revisions whose reach they read |
 | 0611 | Publish one contiguous guest file change over the existing project revision chain |
 | 0612 | Mount original npm for opted-in no-COI project commands |
+| 0620 | No-COI ready does not wait for what runs a program |
 
 ## Superseded (removed)
 
@@ -535,6 +537,9 @@ superseded.
 
 | ADR | corrected by | note |
 |---|---|---|
+| 0443 §2 "no loader-synthesized exports", rejected row "throwing export for any missing builtin name"; §1 "cannot supply" | 0621 / note 2026-12-19 | a whole module the entry leaves out (its absence group listed) links Node 24.16's generated names, every use a named `NotImplementedError`; members of a composed module unchanged |
+| 0348 §2 builtin names from the runtime object, no Node export table | 0621 / note 2026-12-19 | an absent module has no runtime object: its names are Node's, generated with a drift check; composed modules unchanged |
+| 0616 Consequences "an unlisted module is 'not found'" | 0621 / note 2026-12-19 | only for an entry that lists neither the group nor its absence |
 | 0065 D2 | 0615 / note 2026-12-17 (§Corrections) | SQLite file backing through the guest filesystem |
 | 0154 D1, D3 response write | 0575 / note 2026-12-16 (§Corrections) | `ServerResponse.write` returns a boolean and drains on consumption |
 | 0275 full snapshot representation | 0611 / note 2026-12-13 (§Corrections) | A contiguous single file update can encode the full resulting state |

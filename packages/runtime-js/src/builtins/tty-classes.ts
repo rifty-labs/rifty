@@ -44,6 +44,55 @@ export function setTtyScreen(proc: object, cols: number, rows: number): void {
   Object.defineProperty(proc, TTY_SCREEN, { value: screen, configurable: true });
 }
 const CLASSES = Symbol.for('rifty.runtime-js.tty-classes.v1');
+/** A TTY stdin's event-loop hold: `ref()` passes true, `unref()` false. */
+export const TTY_REF = Symbol.for('rifty.runtime-js.tty-ref.v1');
+
+// Node's TTY stdin members (own and `net.Socket.prototype`'s) rifty's `stream.Duplex` lacks,
+// loud by name: parity `process/tty-stdin-surface`. `_final` stays absent (a Writable calls a
+// present one at `end()`).
+export const SOCKET_METHODS = [
+  '_getpeername',
+  '_getsockname',
+  '_onTimeout',
+  '_reset',
+  '_unrefTimer',
+  '_writeGeneric',
+  'address',
+  'connect',
+  'destroySoon',
+  'getTypeOfService',
+  'resetAndDestroy',
+  'setKeepAlive',
+  'setNoDelay',
+  'setTimeout',
+  'setTypeOfService',
+] as const;
+export const SOCKET_PROPERTIES = [
+  '_bytesDispatched',
+  '_closeAfterHandlingError',
+  '_connecting',
+  '_hadError',
+  '_handle',
+  '_host',
+  '_parent',
+  '_pendingData',
+  '_pendingEncoding',
+  '_server',
+  '_sockname',
+  'bufferSize',
+  'bytesRead',
+  'bytesWritten',
+  'connecting',
+  'localAddress',
+  'localFamily',
+  'localPort',
+  'pending',
+  'readyState',
+  'remoteAddress',
+  'remoteFamily',
+  'remotePort',
+  'server',
+] as const;
 
 export interface TtyClasses {
   readonly ReadStream: { readonly prototype: object };
@@ -53,6 +102,14 @@ export interface TtyClasses {
 interface TtyReadable {
   isRaw: boolean;
   [TTY_MODE]?: TtyModePost;
+  [TTY_REF]?: (held: boolean) => void;
+}
+
+/** `net.Socket#ref`/`unref` on the stdin's read: returns the stream. */
+function holdLoop(stream: TtyReadable, held: boolean, name: string): void {
+  const hold = stream[TTY_REF];
+  if (!hold) throw new NotImplementedError(`tty.ReadStream.${name}`, 'not the process stdin');
+  hold(held);
 }
 
 /** Node's: the terminal mode changes, then `isRaw`; returns the stream. */
@@ -92,6 +149,36 @@ export function ttyClasses(DuplexClass: typeof Duplex): TtyClasses {
     writable: true,
     configurable: true,
   });
+  const methods: Record<string, (this: TtyReadable, ...args: unknown[]) => unknown> = {
+    ref(this: TtyReadable) {
+      holdLoop(this, true, 'ref');
+      return this;
+    },
+    unref(this: TtyReadable) {
+      holdLoop(this, false, 'unref');
+      return this;
+    },
+  };
+  for (const name of SOCKET_METHODS) {
+    methods[name] = () => {
+      throw new NotImplementedError(`tty.ReadStream.${name}`);
+    };
+  }
+  for (const [name, value] of Object.entries(methods)) {
+    Object.defineProperty(ReadStream.prototype, name, {
+      value,
+      writable: true,
+      configurable: true,
+    });
+  }
+  for (const name of SOCKET_PROPERTIES) {
+    Object.defineProperty(ReadStream.prototype, name, {
+      get() {
+        throw new NotImplementedError(`tty.ReadStream.${name}`);
+      },
+      configurable: true,
+    });
+  }
   Object.defineProperty(WriteStream.prototype, 'isTTY', {
     value: true,
     writable: true,

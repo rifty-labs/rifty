@@ -1428,6 +1428,33 @@ describe('RiftyTerminal — Ctrl+C', () => {
     expect(writes.join('').slice(before.length)).not.toContain('^C');
   });
 
+  it('an executeLine run gets busy Ctrl+C as onSignal, echoed: it does not read the terminal', async () => {
+    const raw: TerminalRawInput[] = [];
+    const signals: string[] = [];
+    const slot: { resolve: (() => void) | null } = { resolve: null };
+    const term = new RiftyTerminal({
+      onInput: () => {},
+      onRawInput: (data) => raw.push(data),
+      onSignal: (signal) => signals.push(signal),
+    });
+    const writes = tapWrites(term);
+    const running = term.executeLine(
+      'sleep 9',
+      () =>
+        new Promise<void>((resolve) => {
+          slot.resolve = resolve;
+        }),
+    );
+    await Promise.resolve();
+    await term.handleInput('\x03');
+    slot.resolve?.();
+    await running;
+
+    expect(raw).toEqual([]);
+    expect(signals).toEqual(['SIGINT']);
+    expect(writes.join('')).toContain('^C\r\n');
+  });
+
   it('forwards non-Ctrl+C bytes to raw input while a command is running', async () => {
     const raw: TerminalRawInput[] = [];
     const slot: { resolve: (() => void) | null } = { resolve: null };

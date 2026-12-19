@@ -9,18 +9,25 @@ import { withClientServer } from './client-bundle-browser-proof.mjs';
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
-/** Each group, the builtins it gives and the sources nothing else in a worker may hold. */
+/**
+ * Each group, the builtins it gives, the sources nothing else in a worker may hold, and the absence
+ * group an entry lists without it (ADR-0621), with the capability its errors name.
+ */
 const GROUPS = {
   childProcessBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/child-process',
     names: ['child_process'],
     sources: /\/runtime-js\/src\/builtins\/child_process/u,
+    absent: 'childProcessAbsent',
+    capability: 'child-process',
   },
   workerThreadsBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/worker-threads',
     names: ['worker_threads'],
     // Every realm's clone admission (`structuredClone`, `postMessage`) checks transfer lists with it.
     sources: /\/runtime-js\/src\/builtins\/worker_threads(?!-transfer-list\.ts)/u,
+    absent: 'workerThreadsAbsent',
+    capability: 'worker-threads',
   },
   vmBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/vm',
@@ -28,25 +35,38 @@ const GROUPS = {
     // Every realm's error stacks read callsite-projection, every boot the engine's name.
     sources:
       /\/runtime-js\/src\/builtins\/vm\/(?!callsite-projection\.ts|engine-name\.ts)|\/(?:quickjs-emscripten-core|@jitl\/quickjs-[^/]+)\//u,
+    absent: 'vmAbsent',
+    capability: 'vm',
   },
   wasiBuiltins: {
     from: '@riftydev/runtime-js/internal/builtins/wasi',
     names: ['wasi'],
     sources: /\/runtime-wasi\/src\/|\/runtime-js\/src\/builtins\/wasi\.ts/u,
+    absent: 'wasiAbsent',
+    capability: 'wasi',
   },
   netBuiltins: {
     from: '@riftydev/net/internal/builtins',
     names: ['net', 'http', 'https'],
     sources: /\/net\/src\//u,
+    absent: 'netAbsent',
+    capability: 'net',
   },
 };
 
-const entrySource = (groups) => `import { registerBuiltins } from '@riftydev/io';
+/** A group left out is listed as its absence, in the group's place. */
+const entrySource = (groups) => {
+  const list = Object.keys(GROUPS).map((name) =>
+    groups.includes(name) ? name : GROUPS[name].absent,
+  );
+  const absent = list.filter((name) => !groups.includes(name));
+  return `import { registerBuiltins${absent.map((name) => `, ${name}`).join('')} } from '@riftydev/io';
 import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
 ${groups.map((name) => `import { ${name} } from '${GROUPS[name].from}';\n`).join('')}import { startRuntimeWorker } from '@riftydev/runtime-js/internal/runtime-worker';
-registerBuiltins([${['baseBuiltins', ...groups].join(', ')}]);
+registerBuiltins([${['baseBuiltins', ...list].join(', ')}]);
 startRuntimeWorker();
 `;
+};
 
 /** Hosts that name no list: each has all runtime-js has, whatever its bundler drops. */
 const HOSTS = {
@@ -170,8 +190,9 @@ async function heldSources(inputs, pattern) {
 }
 
 /**
- * Over the packed packages, with esbuild and Rollup: an entry that leaves a group out holds none of
- * its code and still runs programs; a host that lists none still has every builtin.
+ * Over the packed packages, with esbuild and Rollup: an entry that leaves a group out, listing its
+ * absence, holds none of its code and still runs programs, which see its modules and fail on their
+ * use by name; a host that lists none still has every builtin.
  */
 export async function provePackedBuiltinLists(root) {
   const directory = resolve(root, 'builtin-lists');
@@ -237,8 +258,11 @@ async function proveHost(root, directory, bundler, host) {
   );
 }
 
+// Per group module: \`composed\`, or what reading its first export throws.
 const PROGRAM = `const { builtinModules } = require('module');
-console.log(JSON.stringify([builtinModules, require('os').EOL, typeof require('fs').readFileSync]));`;
+const use = (id) => { const m = require(id); try { m[Object.keys(m)[0]]; return 'composed'; } catch (e) { return e.message; } };
+const uses = Object.fromEntries(${JSON.stringify(Object.values(GROUPS).flatMap((group) => group.names))}.map((id) => [id, use(id)]));
+console.log(JSON.stringify([builtinModules, require('os').EOL, typeof require('fs').readFileSync, uses]));`;
 
 async function proveComposedWorkersRun(root, rows) {
   await writeFile(
@@ -274,17 +298,28 @@ async function proveComposedWorkersRun(root, rows) {
         },
         { url: row.url, program: PROGRAM },
       );
-      const [names, eol, readFileSync] = JSON.parse(output.trim().split('\n')[0]);
+      const [names, eol, readFileSync, uses] = JSON.parse(output.trim().split('\n')[0]);
       assert.deepEqual([eol, readFileSync], ['\n', 'function'], `${row.bundler} ${row.name}`);
       lists.set(`${row.bundler} ${row.name}`, names);
-      const out = Object.entries(GROUPS).flatMap(([group, { names }]) =>
-        row.groups.includes(group) ? [] : names,
-      );
+      // An absent module keeps its place in Node's list (ADR-0621).
       assert.deepEqual(
         names,
-        lists.get(`${row.bundler} full`).filter((name) => !out.includes(name)),
+        lists.get(`${row.bundler} full`),
         `${row.bundler} ${row.name}: module.builtinModules`,
       );
+      for (const [group, { names: ids, capability }] of Object.entries(GROUPS)) {
+        for (const id of ids) {
+          const message = row.groups.includes(group)
+            ? 'composed'
+            : new RegExp(
+                `^Not implemented: ${id}\\.\\S+ \\(node:${id} is not in this sandbox: add the '${capability}' capability\\)$`,
+                'u',
+              );
+          if (message === 'composed')
+            assert.equal(uses[id], message, `${row.bundler} ${row.name} ${id}`);
+          else assert.match(uses[id], message, `${row.bundler} ${row.name} ${id}`);
+        }
+      }
     }
     await context.close();
   });

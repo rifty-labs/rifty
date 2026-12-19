@@ -4,10 +4,13 @@ import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { isInstallStampPath } from './install-stamp.ts';
 import { SNAPSHOT_EXCLUDE_DIRS } from './vfs-snapshot-port.ts';
 
-export interface WorkspaceArchiveFile {
-  readonly path: string;
-  readonly encoding: 'base64';
-  readonly content: string;
+/** `base64`: the JSON form. `bytes`: decoded in memory (a TAR snapshot), never serialized as is. */
+export type WorkspaceArchiveFile =
+  | { readonly path: string; readonly encoding: 'base64'; readonly content: string }
+  | { readonly path: string; readonly encoding: 'bytes'; readonly content: Uint8Array };
+
+export function workspaceArchiveFileBytes(file: WorkspaceArchiveFile): Uint8Array {
+  return file.encoding === 'bytes' ? file.content : base64ToBytes(file.content);
 }
 
 export interface WorkspaceArchiveLink {
@@ -131,6 +134,8 @@ function assertArchive(value: unknown): asserts value is WorkspaceArchive {
     if (typeof file.path !== 'string') {
       throw new Error(`Workspace archive file ${index} path must be a string`);
     }
+    // In-memory form only (a TAR's files); JSON cannot carry it, and gets base's refusal.
+    if (file.encoding === 'bytes' && file.content instanceof Uint8Array) continue;
     if (file.encoding !== 'base64') {
       throw new Error(`Workspace archive file ${index} encoding must be base64`);
     }
@@ -287,7 +292,7 @@ export function decodeWorkspaceArchive(
   const decoded = archive.files.map((file) => ({
     path: file.path,
     target: targetFor(file.path),
-    content: base64ToBytes(file.content),
+    content: workspaceArchiveFileBytes(file),
     ...modeOf(file.path, DEFAULT_FILE_MODE),
   }));
   const directoryPaths = new Set(archive.directories ?? []);

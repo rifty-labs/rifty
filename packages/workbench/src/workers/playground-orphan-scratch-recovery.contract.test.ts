@@ -4,6 +4,7 @@ import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/inte
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
+import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import { createPlaygroundProjectCatalog } from '../workbench/internal/playground-project-catalog.ts';
 import type { PlaygroundProjectCatalog } from '../workbench/playground.ts';
 import { createOwnerPackageState } from './owner-package-state.ts';
@@ -98,7 +99,7 @@ beforeAll(async () => {
     ...Object.fromEntries(
       snapshot.payload.nodeModules.files.map((file) => [
         `node_modules/${file.path}`,
-        Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0)),
+        workspaceArchiveFileBytes(file),
       ]),
     ),
   });

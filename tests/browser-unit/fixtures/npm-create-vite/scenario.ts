@@ -4,7 +4,7 @@ import { type RequestListener, createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { unpackNpm } from '../npm-express/oracle.ts';
+import { extractNpm } from '../npm-express/oracle.ts';
 import { type PtyStep, runUnderPty } from '../tty-inherit-programs.ts';
 
 /** `GET /create-vite` (npm's corgi packument) and its tarball, recorded by `record.ts`. */
@@ -48,7 +48,7 @@ export async function createViteOracle(serve: RequestListener): Promise<{
   const dir = mkdtempSync(join(tmpdir(), 'npm-create-vite-'));
   const server = createServer(serve);
   try {
-    unpackNpm(dir);
+    extractNpm(dir);
     const cwd = join(dir, 'work');
     mkdirSync(cwd);
     writeFileSync(join(dir, 'dump.cjs'), DUMP);

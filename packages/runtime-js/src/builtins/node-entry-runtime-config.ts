@@ -26,6 +26,8 @@ export interface NodeEntryRuntimeBinding {
 
 export interface NodeEntryProgramLaunch {
   readonly kind: 'program';
+  /** A sh file's `$0` (ADR-0618): the Worker runs it first; its `exec` names the program. */
+  readonly sh?: string;
   readonly bin: boolean;
   readonly remoteFs: boolean;
   /** Public Node fork lane and its `serialization` (ADR-0448). Omitted and
@@ -338,6 +340,7 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
       record,
       [
         'kind',
+        'sh',
         'bin',
         'remoteFs',
         'remoteFsRoot',
@@ -364,8 +367,13 @@ function snapshotLaunch(value: unknown): NodeEntryLaunch {
     const terminal = optionalOwnField(record, 'terminal');
     const runtimeBindings = optionalOwnField(record, 'runtimeBindings');
     const execArgv = startupExecArgvValue(optionalOwnField(record, 'execArgv'));
+    const sh = optionalOwnField(record, 'sh');
+    if (sh !== undefined && (typeof sh !== 'string' || sh === '')) {
+      throw new TypeError('node-entry bootstrap launch.sh must be a non-empty string');
+    }
     return Object.freeze({
       kind: 'program',
+      ...(sh === undefined ? {} : { sh }),
       bin,
       remoteFs,
       ...(remoteFsRoot === undefined ? {} : { remoteFsRoot }),

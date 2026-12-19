@@ -31,6 +31,7 @@ import { registerNetBuiltins } from '../../../packages/net/src/register-builtins
 import { readNodeEntryBootstrap } from '../../../packages/runtime-js/src/builtins/node-entry-runtime-config.ts';
 import { configureNodeEntryWorker } from '../../../packages/runtime-js/src/builtins/node-entry-url.ts';
 import { runNodeEntry } from '../../../packages/runtime-js/src/builtins/node-entry.ts';
+import { exitNodeProcessNaturally } from '../../../packages/runtime-js/src/builtins/process-lifecycle-events.ts';
 import { installTimerGlobals } from '../../../packages/runtime-js/src/builtins/timers.ts';
 import {
   SyncRpcFsSync,
@@ -41,6 +42,7 @@ import {
 import { installNodeRuntime } from '../../../packages/runtime-js/src/ipc/install-process.ts';
 import { createTwinSubstitutionHook } from '../../../packages/runtime-js/src/module-loader/index.ts';
 import { setSyncMirror } from '../../../packages/vfs/src/internal/index.ts';
+import { browserTwinHooks } from '../../../tools/shadow-registry/src/runtime/index.ts';
 import { TWIN_CATALOGUE } from '../../../tools/shadow-registry/src/twins/index.ts';
 import { nodeWorker } from './twin-worker-adapter.ts';
 
@@ -108,6 +110,7 @@ hostPort.once('message', async (msg: WorkerInitMessage) => {
   });
 
   const twinSubstitution = {
+    ...browserTwinHooks,
     catalogue: TWIN_CATALOGUE,
     onRedirect: (event: { packageName: string; version: string }) =>
       stderr.write(new TextEncoder().encode(`[redirect] ${event.packageName}@${event.version}\n`)),
@@ -141,7 +144,10 @@ hostPort.once('message', async (msg: WorkerInitMessage) => {
         ...(launch.kind === 'program' && launch.bin ? { bin: true } : {}),
       });
       if (thread) await entry;
-      else await drainProgramEntry(entry, { capMs: 30000 });
+      else {
+        await drainProgramEntry(entry, { capMs: 30000 });
+        exitNodeProcessNaturally(globalThis.process);
+      }
     },
     writeStderr(bytes) {
       stderr.write(bytes);

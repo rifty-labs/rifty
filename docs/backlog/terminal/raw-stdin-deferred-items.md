@@ -25,24 +25,37 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   pump `end()`); Linux gives one zero-length read and keeps reading
   (`fs.readSync(0)` twice on `^Dz⏎`: Node `0`, `7a0a`).
 - `tty.isatty(0)` stays true after `fs.closeSync(0)`; `fs.fstatSync(0)` is a
-  FIFO, not a character device, on terminal stdin.
+  FIFO, not a character device, when the terminal is set after process start
+  (the in-process parity runner's late bootstrap; a Workbench program sees a
+  character device).
 - A non-TTY stdin keeps an own `isTTY: false` (Node: absent). Pre-existing.
-- `node x > f` / `node x | cat` drop stderr's TTY identity too (Node keeps
-  stderr a `tty.WriteStream`). Pre-existing.
+- A TTY stdin written after `^D` ended input and its write side ended fails
+  `ERR_STREAM_WRITE_AFTER_END`; Node fails `EPIPE` (`net.Socket`
+  `writeAfterFIN`, installed at `'end'` unless `allowHalfOpen`). Pinned in parity
+  `process/tty-stdin-write-after-end`. A pipe stdin (not a TTY):
+  Node's late write fails `EPIPE` and `stdin.write` changes identity at `'end'`;
+  rifty keeps one `write`, as main (`identity` Node false, main and 9f249596d true:
+  `rifty-npm-pnpm-research/terminal-tty/r6-fix/access.txt`; `EPIPE`:
+  `terminal-tty/review/r5-codex/other.txt` pipeWrite).
+- A TTY `process.stdout`/`stderr` lacks `getColorDepth`/`hasColors` (`undefined`;
+  Node functions) and `console.log` never colours. Node 24.16.0 under a PTY: no
+  `TERM` → depth 1, plain; `CI=true GITHUB_ACTIONS=true` → depth 24, `true` printed
+  `\x1b[33mtrue\x1b[39m` (`rifty-npm-pnpm-research/terminal-tty/r6-fix/colors.txt`;
+  surfaced by #915's `tty-stdin-ref` row red in CI). main defines neither method.
 - A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
   cooked `^C` until `^D`. Pre-existing.
 - Typeahead during a busy run is echoed, then dropped at run end; bash hands
   it to the next prompt.
-- Raw→cooked with unread raw bytes: Linux makes them one readable line; rifty
-  serves them chunk by chunk.
 - `tty-keys` parity drives keys through a step frame on the control port and
-  folds `\r\n`; the kernel → `runForegroundChild` → pty-server path and
-  mode-frame/key races are covered only by unit and browser tests.
+  folds `\r\n` on both sides (the in-process program has no ONLCR), so an echo
+  losing its CR passes there: the discipline unit rows pin `\r\n` in every echo
+  (`terminal-line-discipline.test.ts`). The kernel → `runForegroundChild` →
+  pty-server path and mode-frame/key races are covered only by unit and browser
+  tests.
 
 - #915 R2 nits:
   - the echo decoder drops a leading UTF-8 BOM (`\uFEFFx⏎`: Node echoes the
     BOM; reads equal);
-  - a `^S` refusal is printed before the echo of the same write's earlier keys;
   - n_tty overflow drops a byte for a refused key (`^Z`/`^\`/`^S`) on a full
     4096-byte line;
   - `tty.ReadStream.prototype.setRawMode` is not enumerable (Node: enumerable);

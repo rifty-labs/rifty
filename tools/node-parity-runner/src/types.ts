@@ -41,6 +41,12 @@ export interface ParityCase {
    */
   readonly patchesSharedRealm?: true;
   /**
+   * The rifty side is composed without `@riftydev/net`: its absence group stands in for `net`,
+   * `http`, `https` (ADR-0621). Runs in a disposable Worker realm, whose registry no `http` case
+   * has filled. Not with `kind: 'http'`.
+   */
+  readonly composedWithoutNet?: true;
+  /**
    * Rifty-side keepalive drain cap (default 1 s): how long the program may keep
    * work pending after its entry ran. A long generated matrix raises it; a hang
    * still fails at the cap.

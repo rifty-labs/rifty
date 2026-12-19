@@ -18,6 +18,7 @@ import { readPath, resolve, strerror } from './commands/_shared.ts';
 import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
+import { shCmd } from './commands/sh.ts';
 import { runFile } from './executable-file.ts';
 import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
@@ -52,6 +53,8 @@ export interface ShellOptions {
   fileSystem?: FsSync;
   /** Host Node executor (ADR-0137/0362). Without it a resolved file exits 126. */
   execBin?: BinExecutor;
+  /** Starts this machine's `sh` on a file (`$0`, args) as a process (ADR-0618). */
+  execSh?: BinExecutor;
   /** Host policy boundary for every authoritative VFS mutation. */
   mutationGuard?: VfsMutationGuard;
   /** Synchronous namespace policy; never acquires the mutation FIFO. */
@@ -206,6 +209,7 @@ export class Shell {
   private readonly backgroundJobs: BackgroundJob[] = [];
   private backgroundSeq = 0;
   private readonly execBin?: BinExecutor;
+  private readonly execSh?: BinExecutor;
   private readonly fileSystem?: FsSync;
   private readonly mutationGuard?: VfsMutationGuard;
   private readonly assertPortablePaths?: (absolutePaths: readonly string[]) => void;
@@ -217,6 +221,7 @@ export class Shell {
     this._cwd = normalizePath(options.cwd ?? '/');
     this.env = { ...(options.env ?? {}) };
     this.execBin = options.execBin;
+    this.execSh = options.execSh;
     // A namespace follows links (ADR-0596); an injected raw store would answer `ELINK`.
     this.fileSystem = options.fileSystem && linkView(options.fileSystem);
     this.mutationGuard = options.mutationGuard;
@@ -247,9 +252,21 @@ export class Shell {
         shell: (name) => this.commands.get(name),
         fileSystem: () => this.activeFileSystem(),
         execBin: this.execBin,
+        execSh: this.execSh,
         assertCommand: this.assertCommand,
       }),
     );
+    if (this.execSh) {
+      const execSh = this.execSh;
+      this.commands.set(
+        'sh',
+        shCmd(
+          execSh,
+          () => this.activeFileSystem(),
+          (line, ctx) => this.runShLine(line, ctx),
+        ),
+      );
+    }
     if (!options.externalNpx)
       this.commands.set(
         'npx',
@@ -560,11 +577,34 @@ export class Shell {
     }
   }
 
-  private cloneForBackground(): Shell {
+  /** `sh -c <line>`: a fresh shell with the command's cwd, env and stdio. */
+  private async runShLine(line: string, ctx: CommandContext): Promise<ProcessExit> {
+    const shell = this.cloneForBackground(ctx.cwd, { ...ctx.env });
+    try {
+      // The line runs on this command's terminal: its cancel, TTY and size.
+      const result = await shell.run(line, {
+        onOutput: (bytes, stream) => (stream === 'stdout' ? ctx.stdout : ctx.stderr).write(bytes),
+        signal: ctx.signal,
+        isTTY: ctx.isTTY,
+        cols: ctx.cols,
+        rows: ctx.rows,
+        stdin: ctx.stdin,
+        ...(ctx.terminalInput ? { terminalInput: ctx.terminalInput } : {}),
+        terminal: ctx.terminal,
+        awaitAbortSettlement: true,
+      });
+      return result.exit;
+    } finally {
+      await shell.dispose();
+    }
+  }
+
+  private cloneForBackground(cwd = this._cwd, env = this.env): Shell {
     const shell = new Shell({
-      cwd: this._cwd,
-      env: this.env,
+      cwd,
+      env,
       execBin: this.execBin,
+      execSh: this.execSh,
       fileSystem: this.fileSystem,
       mutationGuard: this.mutationGuard,
       assertPortablePaths: this.assertPortablePaths,
@@ -846,6 +886,7 @@ export class Shell {
             runFile(
               this.activeFileSystem(),
               this.execBin!,
+              this.execSh,
               this.commands.get('node'),
               cmd,
               resolution.path,

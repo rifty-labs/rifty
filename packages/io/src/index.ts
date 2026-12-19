@@ -131,6 +131,15 @@ export {
   type BuiltinFactory,
   type BuiltinGroup,
 } from './builtin-registry.ts';
+// ADR-0621: the group an entry lists for a capability it leaves out.
+export {
+  childProcessAbsent,
+  netAbsent,
+  sqliteAbsent,
+  vmAbsent,
+  wasiAbsent,
+  workerThreadsAbsent,
+} from './absent-builtins.ts';
 export {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_PREFIX_RE,

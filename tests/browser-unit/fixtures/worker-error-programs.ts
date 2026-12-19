@@ -126,7 +126,7 @@ run(0);
 // Rows where Node v24.16.0 races (`node main.js`, one process at a time; idle, beside 13 busy loops,
 // and on a stalled core: `taskset -c 0` beside a spinner there): its stdout keeps `text` in every
 // measured run, asserted of live Node and of rifty (`nodeInvariant`); rifty's outcome is pinned
-// (node-file-pins.json).
+// (node-file-pins.json), or only its invariant where rifty races too (pin "invariant").
 
 // The thread's message (its port) and its fatal error (the Worker's internal port) cross on two
 // ports, or the termination drops the error. Idle 160: 134 no 'error', 24 message first, 2
@@ -343,7 +343,10 @@ run(0);
   },
   {
     // terminate() at the thread's first message, the thread throwing after it: Node's 'error'
-    // races the termination (`TERMINATE_RACE`).
+    // races the termination (`TERMINATE_RACE`). COI races inside it too (pin "invariant", not a
+    // new exact outcome). Owner on a starved core (`taskset -c 0` beside a spinner), 100 runs each,
+    // no 'error' / message first: main 99ea1ba5d 100/0; PR #888 91/9; #888 with main's
+    // `node-entry.ts` (re-resolves the thrown entry, a sync read the owner serves) 100/0.
     name: 'worker-error-terminate-race',
     files: {
       'main.js': `const { Worker } = require('node:worker_threads');

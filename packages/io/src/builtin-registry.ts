@@ -20,6 +20,8 @@ export interface BuiltinGroup {
   readonly builtins: Readonly<Record<string, BuiltinFactory | undefined>>;
   /** What the group hands to code that runs without it too. Once, after its builtins. */
   readonly install?: () => void;
+  /** Stands for an uncomposed capability (`absentBuiltins`): never replaces a module a realm has. */
+  readonly absent?: true;
 }
 
 // Its lookups run on the paths Node's generated `events` reaches (`events/bindings.ts`), after a
@@ -75,6 +77,7 @@ export function registerBuiltins(groups: readonly BuiltinGroup[]): void {
     for (let j = 0; j < names.length; j++) {
       const name = names[j] as string;
       const factory = group.builtins[name];
+      if (group.absent && factories[name] !== undefined) continue;
       if (factory !== undefined) registerBuiltin(name, factory);
       else if (!(name in factories)) factories[name] = undefined;
     }

@@ -2636,6 +2636,7 @@ async function beginStalledRun(page: Page, root: string): Promise<void> {
       __riftyNoCoiSandbox: {
         fs: { writeFile(path: string, value: string): Promise<void> };
         runtime: {
+          eval(source: string): Promise<unknown>;
           on(fn: (event: { type: string; chunk?: string }) => void): () => void;
         };
         toolchain: { runBin(input: Record<string, unknown>): Promise<unknown> };
@@ -2655,6 +2656,8 @@ async function beginStalledRun(page: Page, root: string): Promise<void> {
       `${projectRoot}/node_modules/stall-package/cli.js`,
       "console.log('__RIFTY_STALLED_RUN__'); setInterval(() => {}, 60000); module.exports = {};\n",
     );
+    // What runs a program installs after opening (ADR-0620): the deadline is the stalled run's.
+    await holder.__riftyNoCoiSandbox.runtime.eval('void 0');
     let rejectStarted: (error: Error) => void = () => {};
     const started = new Promise<void>((resolve, reject) => {
       rejectStarted = reject;

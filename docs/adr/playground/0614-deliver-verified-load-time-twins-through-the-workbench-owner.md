@@ -70,3 +70,27 @@ The installer semaphore bounds parallel downloads across distinct versions.
 Each cached version gets a top-level directory with the reserved `/.rifty-twins+` prefix.
 Guest writes pass through the permanent project policy, including links.
 Recovery images include the cache. Reopening rechecks the digests.
+
+## Original npm’s esbuild lifecycle
+
+npm runs the package’s postinstall before publishing its hidden lock. The
+upstream script has no `rifty wasm32 LE` platform. Keep that identity and
+npm’s dependency selection. Both hosts adapt only a CommonJS installer main.
+Imports and an explicit `ESBUILD_BINARY_PATH` bypass the adaptation.
+
+Through 0.28.2, check SHA-256 of the installer, launcher and API at their
+entry points. Normalize the embedded version in the latter two. A new
+in-range patch can change all three before fingerprints exist. Assume
+upstream bytes there to keep Vite's range installable. This misses edits
+except the override upstream persists at the start of `lib/main.js`.
+
+The program starts `node <package>/bin/esbuild --version` in a child, the
+same launcher npm links. Resolution delivers
+`esbuild-wasm` of the exact package version. Require exit zero and exact
+trimmed output. The SDK can read the manifest above this launcher as a
+discovery hint before the hidden lock exists. Delivery shares concurrent
+requests. A manifest hint keeps no failed attempt across launches. A
+matching hidden lock takes precedence once published.
+A missing version, integrity failure or wrong CLI output fails installation.
+No hardlink, platform binary, wrapper edit or lock entry for the twin.
+Remove the adaptation when the upstream installer supports this platform.

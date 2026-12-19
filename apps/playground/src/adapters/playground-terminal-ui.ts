@@ -59,6 +59,10 @@ export interface PlaygroundTerminalUi {
   sessions(): readonly TerminalSessionSnapshot[];
   subscribe(listener: (sessions: readonly TerminalSessionSnapshot[]) => void): () => void;
   activeSessionId(): string;
+  /** False once the user closed the tab (a hang-up) or the UI is disposed. */
+  isOpen(id: string): boolean;
+  /** The tab `startProject` opened; `''` before. */
+  projectTabId(): string;
   select(id: string): void;
   startProject(
     title?: string,
@@ -106,6 +110,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
   let disposed = false;
   let disposePromise: Promise<void> | null = null;
   let primaryRun: ProjectRun<unknown> | null = null;
+  let primaryId = '';
 
   const snapshot = (terminal: UiTerminal): TerminalSessionSnapshot => {
     const ownerState = terminal.terminal.snapshot();
@@ -237,6 +242,10 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     activeSessionId: () => activeId,
 
+    isOpen: (id) => terminals.get(id)?.closed === false,
+
+    projectTabId: () => primaryId,
+
     select(id) {
       get(id);
       activeId = id;
@@ -250,6 +259,7 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       const initialOutput =
         lifecycle?.kind === 'node-cli' ? `cli: running ${lifecycle.displayName}\n` : '';
       const state = add(run.terminal, title ?? 'Project', initialOutput);
+      primaryId = state.id;
       state.status = 'running';
       state.activeRun = run;
       activeId = state.id;
@@ -333,10 +343,11 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       return run === null ? Promise.resolve(undefined) : run.stop();
     },
 
+    // Closing a busy tab hangs its run up (`ProjectTerminal.close`), as closing a terminal window.
+    // A hang-up closes cleanly in every phase: a rejection is a real owner close failure.
     async closeSession(id) {
-      // A running program is hung up with its terminal (`ProjectTerminal.close`), as a
-      // closed terminal window does: the way out of a raw program ignoring ^C (ADR-0619).
       const state = get(id);
+      if (id === primaryId) primaryRun = null;
       const visualOrder = [...terminals.values()]
         .filter(({ closed }) => !closed)
         .map((terminal) => terminal.id);

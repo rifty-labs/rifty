@@ -56,6 +56,8 @@ export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
   /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
   | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** `sh <file> <args>` (ADR-0618): a sh process runs the preflighted file; `argv[0]` is `$0`. */
+  | { readonly kind: 'sh'; readonly argv: readonly string[] }
   /** One of `at.programs` (runtime-js's own), found in a program dir: runtime-js runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
@@ -69,6 +71,8 @@ export interface ChildCommandExecutor {
       readonly cwd: string;
       readonly env: Readonly<Record<string, string>>;
       readonly programs: readonly string[];
+      /** What the program sees as its name (`$0`, a node file's `argv[1]`) when not `file` itself. */
+      readonly argv0?: string;
     },
   ): ChildCommandLookup;
 }
@@ -138,7 +142,11 @@ export function commandErrno(code: keyof typeof ERRNO): number {
 export function lookupChildCommand(
   file: string,
   args: readonly string[],
-  at: { readonly cwd: string; readonly env: Readonly<Record<string, string>> },
+  at: {
+    readonly cwd: string;
+    readonly env: Readonly<Record<string, string>>;
+    readonly argv0?: string;
+  },
 ): Exclude<ChildCommandLookup, { readonly kind: 'refusal' }> {
   const executor = childCommandExecutor();
   if (executor === null) {

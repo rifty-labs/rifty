@@ -121,6 +121,8 @@ const SPEC = {
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
       './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
       './internal/runtime-worker': './src/runtime-worker.ts',
+      // The boot without what runs a program: an owner that loads that later (no-COI, ADR-0620).
+      './internal/runtime-worker-boot': './src/runtime-worker-boot.ts',
       // Workbench loads the hook without importing the rest of the loader or changing isolate boot.
       './internal/twin-substitution': './src/module-loader/twin-substitution.ts',
       // What a kernel worker sets up before its program, apart from the module loader `./internal` has.

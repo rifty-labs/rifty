@@ -491,6 +491,8 @@ export function forkExecArgv(value: unknown): readonly string[] {
 export interface SpawnWorkerChildOptions {
   /** The fds it shares with this process's terminal (`childTerminalOf`). */
   readonly terminal?: NodeEntryTerminalBootstrap;
+  /** `args[0]` is a sh file (`$0` as spelled): the Worker runs it before any Node program. */
+  readonly sh?: boolean;
   readonly cwd?: string;
   readonly env?: Record<string, string>;
   /** The fork's public IPC lane (`serialization`); `none` for a plain spawn. */

@@ -11,6 +11,12 @@ code: [packages/net/src/sqlite/register-builtins.ts:19]
 ## Context
 `node:sqlite` registers via the side-effect module `@riftydev/net/sqlite/register-builtins`, opt-in and harness-local (imported by the opencode harness / parity-runner `kind: 'sqlite'` mode), mirroring the `net`/`https` precedent. Lives in net (not runtime-js) so top-down layering holds and the heavy sql.js WASM engine is NOT pulled into every load. TODO(backlog: net/sqlite-registration-path) marker at register-builtins.ts:19.
 
+Chromium no-COI SDK (2026-12-17, original npm image). After
+`npm install -g pnpm@11.5.2`, both `pnpm --version` and `npx pnpm@11.5.2 --version`
+exit 1 in the child at pnpm's store import, before store I/O.
+`ModuleLoadError: Built-in 'node:sqlite' is not implemented`. Node 24.16.0
+prints 11.5.2. Registration alone cannot provide [file sharing](sqlite-opfs-persistence.md).
+
 ## Options / Next
 Option A (chosen): harness-local side-effect registration — keeps `node:sqlite` out of unrelated default loads, correct layer; con: each consumer must import. Option B (rejected): always-on global registration — leaks the WASM-SQLite engine into ALL loads, wrong scope. Next: confirm at M12 DoD → promote this item to ADR via `pnpm adr:new net` (manual), re-anchor the `TODO(backlog: net/sqlite-registration-path)` marker.
 

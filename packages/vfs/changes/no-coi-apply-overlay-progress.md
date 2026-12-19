@@ -1,0 +1,1 @@
+- OPFS flush progress over a replica batch is one count per committed batch, not one per operation; a failed or watchdog-released batch still advances nothing.

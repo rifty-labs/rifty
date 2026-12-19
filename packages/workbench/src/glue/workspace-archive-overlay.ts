@@ -25,6 +25,11 @@ function entryAt(fs: WorkspaceOverlayFs, path: string): FsStat | null {
 const isDir = (stat: FsStat | null): boolean =>
   stat?.isDirectory === true && stat.isSymbolicLink !== true;
 
+/** Counts reach the listener at each 1% of `total` and once all are written: O(100), not O(entries). */
+function progressStep(total: number): number {
+  return Math.max(1, Math.ceil(total / 100));
+}
+
 /** Verified entries overlay one target; preflight may inspect a still-unmigrated source. */
 export function prepareWorkspaceArchiveOverlay(
   fs: WorkspaceOverlayFs,
@@ -55,12 +60,17 @@ export function prepareWorkspaceArchiveOverlay(
   const inspectionPath = (path: string) => `${preflightRoot}${path.slice(root.length)}`;
   const blocked = (path: string) =>
     blockedDirectories.some((parent) => path.startsWith(`${parent}/`));
+  // Nothing is below an absent directory: no lstat there (each miss throws, a stack captured).
+  const absent = new Set<string>();
+  const inspect = (path: string) =>
+    absent.has(dirname(path)) ? null : entryAt(fs, inspectionPath(path));
   for (const path of orderedDirectories) {
     if (blocked(path)) {
       total++;
       continue;
     }
-    const current = entryAt(fs, inspectionPath(path));
+    const current = inspect(path);
+    if (current === null) absent.add(path);
     if (!isDir(current)) total++;
     if (current !== null && !isDir(current)) {
       conflicts.add(path.slice(root.length));
@@ -78,7 +88,7 @@ export function prepareWorkspaceArchiveOverlay(
       continue;
     }
     const path = inspectionPath(entry.target);
-    const current = entryAt(fs, path);
+    const current = inspect(entry.target);
     if (isFile(current) && sameBytes(fs.readFileBytesSync(path), entry.content)) continue;
     total++;
     if (current !== null) conflicts.add(entry.target.slice(root.length));
@@ -93,7 +103,7 @@ export function prepareWorkspaceArchiveOverlay(
       continue;
     }
     const path = inspectionPath(entry.target);
-    const current = entryAt(fs, path);
+    const current = inspect(entry.target);
     if (current?.isSymbolicLink === true && fs.readlinkSync(path) === entry.link) continue;
     total++;
     if (current !== null) conflicts.add(entry.target.slice(root.length));
@@ -102,7 +112,7 @@ export function prepareWorkspaceArchiveOverlay(
   // A kept entry whose mode differs is changed in place.
   for (const entry of [...decoded.files, ...decoded.directories]) {
     if (entry.mode === undefined || blocked(entry.target)) continue;
-    const current = entryAt(fs, inspectionPath(entry.target));
+    const current = inspect(entry.target);
     if (current !== null && current.isSymbolicLink !== true && current.mode !== entry.mode)
       intents.push({ kind: 'chmod', path: entry.target });
   }
@@ -113,32 +123,46 @@ export function prepareWorkspaceArchiveOverlay(
     intents: Object.freeze(intents),
     apply() {
       let written = 0;
-      options.onProgress?.(written, total);
+      let reported = 0;
+      const report = () => {
+        reported = written;
+        options.onProgress?.(written, total);
+      };
+      const step = progressStep(total);
+      const wrote = () => {
+        if (++written % step === 0) report();
+      };
+      report();
+      // A directory made here is empty: nothing below it to lstat.
+      const made = new Set<string>();
+      const current = (path: string) => (made.has(dirname(path)) ? null : entryAt(fs, path));
       for (const path of orderedDirectories) {
-        const current = entryAt(fs, path);
-        if (current !== null && !isDir(current)) fs.rmSync(path, { force: true });
-        if (!isDir(current)) {
+        const existing = current(path);
+        if (existing !== null && !isDir(existing)) fs.rmSync(path, { force: true });
+        if (!isDir(existing)) {
           fs.mkdirSync(path, { recursive: true });
-          options.onProgress?.(++written, total);
+          made.add(path);
+          wrote();
         }
       }
       for (const entry of decoded.files) {
-        const current = entryAt(fs, entry.target);
-        if (isFile(current) && sameBytes(fs.readFileBytesSync(entry.target), entry.content))
+        const existing = current(entry.target);
+        if (isFile(existing) && sameBytes(fs.readFileBytesSync(entry.target), entry.content))
           continue;
-        if (current !== null && !isFile(current))
+        if (existing !== null && !isFile(existing))
           fs.rmSync(entry.target, { recursive: true, force: true });
         fs.writeFileSync(entry.target, entry.content);
-        options.onProgress?.(++written, total);
+        wrote();
       }
       for (const entry of decoded.links) {
-        const current = entryAt(fs, entry.target);
-        if (current?.isSymbolicLink === true && fs.readlinkSync(entry.target) === entry.link)
+        const existing = current(entry.target);
+        if (existing?.isSymbolicLink === true && fs.readlinkSync(entry.target) === entry.link)
           continue;
-        if (current !== null) fs.rmSync(entry.target, { recursive: true, force: true });
+        if (existing !== null) fs.rmSync(entry.target, { recursive: true, force: true });
         fs.symlinkSync(entry.link, entry.target);
-        options.onProgress?.(++written, total);
+        wrote();
       }
+      if (written !== reported) report();
       // A v2 archive states each mode; a write keeps an existing file's own (open(2)).
       for (const entry of [...decoded.files, ...decoded.directories]) {
         if (entry.mode !== undefined && entryAt(fs, entry.target)?.mode !== entry.mode)

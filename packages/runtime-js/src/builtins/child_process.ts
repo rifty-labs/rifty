@@ -12,9 +12,7 @@ import {
   type ProcessHandle,
   type ProcessIO,
   formatProcessSnapshot,
-  getKernelWorkerUrl,
   globalProcessManager,
-  isSabIpcSupported,
   readRootProcessSnapshot,
 } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
@@ -58,8 +56,12 @@ import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
 import { execSync } from './child_process-sync.ts';
-import { type ChildTerminal, bindChildTerminal } from './child_process-terminal.ts';
 import { spawnUnder } from './child_process-under.ts';
+import {
+  nodeWorkerRouteAvailable,
+  spawnShFile,
+  wrapWorkerChild,
+} from './child_process-worker-route.ts';
 import {
   activeChildProcessContext,
   activeGuestCwd,
@@ -70,10 +72,7 @@ import {
   resolveWorkerStdio,
   snapshotChildEnvironment,
 } from './child_process-worker.ts';
-import {
-  getConfiguredNodeEntryWorkerUrl,
-  nodeChildSpawnOptions,
-} from './node-entry-runtime-config.ts';
+import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { processStreams } from './process-streams.ts';
 
@@ -230,6 +229,7 @@ function spawnCommand(
   if (found.kind === 'node') {
     return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, [...found.argv], taken);
   }
+  if (found.kind === 'sh') return spawnShFile(found.argv, taken, stdio, ipc);
   return spawnHostProgram(launch, file, taken, stdio, ipc, found.run);
 }
 
@@ -337,14 +337,6 @@ function spawnNodeEval(
   return wrapWorkerChild(handle, null, stdio, terminal);
 }
 
-function nodeWorkerRouteAvailable(): boolean {
-  return (
-    isSabIpcSupported() &&
-    getKernelWorkerUrl() !== null &&
-    getConfiguredNodeEntryWorkerUrl() !== null
-  );
-}
-
 function wrapNoCoiChild(
   remote: ReturnType<typeof spawnNoCoiChild>,
   ipc: NodeIpcSerialization | null,
@@ -372,26 +364,6 @@ function wrapNoCoiChild(
     },
     stdio,
   );
-  return child;
-}
-
-function wrapWorkerChild(
-  handle: ProcessHandle,
-  ipc: NodeIpcSerialization | null,
-  stdio: ReturnType<typeof resolveWorkerStdio>,
-  terminal: ChildTerminal | undefined,
-): ChildProcess {
-  if (handle.kind !== 'worker') throw new Error('child_process.spawn: expected Worker handle');
-  // First on the handle: Node's child resets the tty before its parent sees it exit.
-  if (terminal) bindChildTerminal(handle, terminal);
-  const child = new ChildProcess(childStart, handle, ipc, {
-    stdin: handle.stdin(),
-    stdout: handle.stdout(),
-    stderr: handle.stderr(),
-    expose: stdio.expose,
-    slots: stdio.slots,
-  });
-  forwardWorkerStdio(handle, stdio);
   return child;
 }
 

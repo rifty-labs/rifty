@@ -1281,7 +1281,8 @@ export type NodeFileHost = 'no-COI' | 'COI' | 'isolate';
 
 /**
  * Each row's verdict per host (`node-file-pins.json`): `"node"` — equal to
- * Node; otherwise rifty's exact normalized outcome, which must also still
+ * Node; `"invariant"` — a racing row (`nodeInvariant`) where rifty races too:
+ * its stdout keeps the invariant, stderr and status equal Node's; otherwise rifty's exact normalized outcome, which must also still
  * differ from Node, so any change (a fix or a new defect) fails until the pin
  * moves. Every pinned row is a named compat row (process.md "Fatal error
  * stderr bytes" and `events.addAbortListener`, modules.md, isolate-host.md). Regenerate from
@@ -1291,7 +1292,12 @@ export const nodeFilePins = JSON.parse(
   readFileSync(new URL('./node-file-pins.json', import.meta.url), 'utf8'),
 ) as Readonly<Record<NodeFileHost, Readonly<Record<string, NodeFilePin>>>>;
 
-type NodeFilePin = NodeFileOutcome | 'node' | 'host-delay-order' | 'worker-post-order';
+type NodeFilePin =
+  | NodeFileOutcome
+  | 'node'
+  | 'invariant'
+  | 'host-delay-order'
+  | 'worker-post-order';
 
 interface Expectation {
   toEqual(expected: unknown): void;
@@ -1379,6 +1385,12 @@ export function nodeFileVerdict(
       return { ...rest, stdout: lines.slice(0, -4) };
     };
     assert(beforePair(row.actual), `${label} vs Node`).toEqual(beforePair(row.expected));
+    return;
+  }
+  if (pin === 'invariant') {
+    if (invariant === undefined) throw new Error(`${label}: pinned "invariant" without one`);
+    assert(row.actual.stderr, `${label} stderr vs Node`).toEqual(row.expected.stderr);
+    assert(row.actual.exitCode, `${label} status vs Node`).toEqual(row.expected.exitCode);
     return;
   }
   if (pin === 'node') {

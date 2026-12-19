@@ -91,6 +91,7 @@ export function spawnWorkerChild(
   const entryPath = plan.entryPath;
   const entry = buildConfiguredNodeEntryWorkerEntry({
     kind: 'program',
+    ...(options.sh ? { sh: args[0] } : {}),
     bin: false,
     remoteFs: true,
     ipc: options.ipc,

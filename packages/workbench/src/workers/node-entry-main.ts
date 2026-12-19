@@ -63,6 +63,7 @@ import { installSqliteRelay, sqliteCall } from '../glue/sqlite-owner.ts';
 import { installSqliteWasmSyncProvider } from '../glue/sqlite-wasm-provider.ts';
 import { installNodeEntryRemoteFs, nodeEntryTwins } from './node-entry-remote-fs.ts';
 import { prepareNodeEntryRuntime } from './node-entry-runtime-preparation.ts';
+import { runShProcess } from './node-entry-sh.ts';
 import { runNodeProgramLifecycle } from './node-program-lifecycle.ts';
 import {
   installNodeWorkerRuntimeConfig,
@@ -91,7 +92,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   const bin = launch.kind === 'program' && launch.bin;
   const nodeServe = launch.kind === 'eval' || (launch.kind === 'program' && launch.nodeServe);
   const previewScope = launch.kind === 'worker-thread' ? undefined : launch.previewScope;
-  const entryPath = launch.kind === 'eval' ? undefined : proc.argv[1];
+  let entryPath = launch.kind === 'eval' ? undefined : proc.argv[1];
   function requiredEntryPath(value: unknown): string {
     if (typeof value !== 'string' || value === '') {
       throw new Error('node-entry-bootstrap: missing entry path (process.argv[1])');
@@ -128,7 +129,7 @@ export async function runNodeEntryBootstrap(): Promise<void> {
     // the upstream-authoritative mirror so a nested Worker can load its entry/fs
     // without double-applying remoteFsRoot. execSync's local ENOENT preflight
     // receives project-logical paths, so only its resolver uses the scoped mirror.
-    const options = nodeEntryTwins(syncApi.call);
+    const options = nodeEntryTwins(syncApi.call, entryPath);
     if (options) twins = { twinSubstitution: (vfs) => createTwinSubstitutionHook(vfs, options) };
     for (const method of ['twin.catalogue', 'twin.ensure'])
       getKernelDispatcher().register(method, (request) => syncApi.call(method, request));
@@ -150,6 +151,14 @@ export async function runNodeEntryBootstrap(): Promise<void> {
   installChildCommandExecutor(
     createShellChildCommands({ externalNpx: () => !!nodeWorkerRuntimeConfig.npmImageUrl }),
   );
+
+  // ADR-0618: a sh file runs first; its `exec node <file>` continues as this same process.
+  if (launch.kind === 'program' && launch.sh !== undefined) {
+    const next = await runShProcess(proc, launch.sh);
+    if (next.kind === 'exit') return nodeExit(next.code);
+    entryPath = next.entry;
+    proc.argv = [proc.execPath, next.entry, ...next.args];
+  }
 
   // Every recursive Node entry gets the same host-provided sqlite engine source.
   // Install before Vite prep and both run/serve branches: user code may require

@@ -4,6 +4,7 @@ import type { PersistFailureReport } from '@riftydev/vfs';
 import { resetSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { readInstallStampSync, stampTrusted } from '../glue/install-stamp.ts';
+import { workspaceArchiveFileBytes } from '../glue/workspace-archive.ts';
 import type { OpenedPlaygroundProject } from './playground-project-authority.ts';
 import {
   DurableOwnerFs,
@@ -116,7 +117,7 @@ function expectApplied(h: Owner, artifact: SavedSnapshotFixture): void {
     ['/package-lock.json', encoder.encode(artifact.payload.lockfile)],
     ...artifact.payload.nodeModules.files.map((file): [string, Uint8Array] => [
       `/node_modules/${file.path}`,
-      Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0)),
+      workspaceArchiveFileBytes(file),
     ]),
   ];
   for (const [path, bytes] of payloadFiles) {
@@ -173,11 +174,7 @@ function expectRollback(
   );
   for (const file of artifact.payload.tarballCache.files) {
     const path = `${artifact.payload.tarballCache.root}/${file.path}`;
-    if (!allowedFiles.has(path))
-      allowedFiles.set(
-        path,
-        Uint8Array.from(atob(file.content), (character) => character.charCodeAt(0)),
-      );
+    if (!allowedFiles.has(path)) allowedFiles.set(path, workspaceArchiveFileBytes(file));
     let parent = path.slice(0, path.lastIndexOf('/'));
     while (isSharedCache(parent)) {
       allowedDirectories.add(parent);

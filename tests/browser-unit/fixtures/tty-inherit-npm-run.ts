@@ -1,7 +1,7 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { unpackNpm } from './npm-express/oracle.ts';
+import { extractNpm } from './npm-express/oracle.ts';
 import {
   type PtyStep,
   TTY_INHERIT_FILES,
@@ -42,7 +42,7 @@ export async function runNpmRunOracle(): Promise<{
 }> {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-tty-npm-run-'));
   try {
-    unpackNpm(dir);
+    extractNpm(dir);
     const cwd = join(dir, 'work');
     mkdirSync(cwd);
     for (const [name, text] of Object.entries(NPM_RUN_FILES)) writeFileSync(join(cwd, name), text);

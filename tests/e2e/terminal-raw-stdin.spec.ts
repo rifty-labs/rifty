@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { type Page, expect, test } from '@playwright/test';
 import {
   bootProjectFiles,
@@ -92,92 +93,59 @@ test('raw-mode keys reach a Node program byte for byte, unechoed; cooked input e
   expect(await terminalBuffer(page)).toMatch(/COOKED_READY\s*\n\s*ac\s*\n\s*COOKED:"ac\\n":false/u);
 });
 
-// A timer keeps it alive past stdin EOF: only a kill (Linux: SIGHUP's default) ends it.
-const STUCK_PROGRAM = [
-  'const s=process.stdin;s.setRawMode(true);setInterval(()=>{},1e3);',
-  's.on("data",c=>console.log("IGNORED:"+c.toString("hex")));',
-  'console.log("STUCK_READY");',
+// Node 24.16.0 under a PTY (dash): each route reads the terminal as the program typed directly — TTY,
+// a raw key, cooked ^C kills it (rifty-npm-pnpm-research/terminal-tty/r6-fix/routes/routes-node.txt).
+const ROUTE_PROGRAM = [
+  'const t=process.argv[2];const s=process.stdin;',
+  'console.log(t+"_SHAPE:"+JSON.stringify([s.isTTY===true,typeof s.setRawMode]));',
+  's.setRawMode(true);s.once("data",k=>{console.log(t+"_RAW:"+k.toString("hex"));',
+  's.setRawMode(false);s.on("data",()=>{});console.log(t+"_COOKED")});console.log(t+"_READY");',
 ].join('');
+const ROUTE_FILES: Record<string, string> = {
+  'prog.cjs': ROUTE_PROGRAM,
+  'node_modules/pkg/cli.js': ROUTE_PROGRAM,
+  'launch.sh': 'exec node prog.cjs "$@"\n',
+  launch: '#!/bin/sh\nexec node prog.cjs "$@"\n',
+  // pnpm 11.5.2's .bin launcher, exec'ing node on ../pkg/cli.js.
+  'node_modules/.bin/prog': readFileSync(
+    new URL('../fixtures/pnpm-bin-launcher.sh', import.meta.url),
+    'utf8',
+  ),
+};
+const ROUTES = [
+  ['DIRECT', 'node prog.cjs DIRECT'],
+  ['SHC', "sh -c 'node prog.cjs SHC'"],
+  ['SHFILE', 'sh launch.sh SHFILE'],
+  ['LAUNCH', './launch LAUNCH'],
+  ['PNPM', 'prog PNPM'],
+] as const;
 
-test('closing a busy tab hangs up a raw program that ignores ^C; a new terminal works', async ({
+test('a typed line through sh -c, sh file, a #!/bin/sh or pnpm launcher reads the terminal as typed directly', async ({
   page,
   browserName,
 }) => {
   test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
-  test.setTimeout(240_000);
+  test.setTimeout(300_000);
   await bootProjectFiles(page);
-  const stuck = await openShellTerminal(page);
-  await runTerminalLineSettled(page, `echo '${STUCK_PROGRAM}' > stuck.cjs`);
-  await runTerminalLine(page, 'node stuck.cjs');
-  await waitFor(page, line('STUCK_READY'));
-  await focusTerminal(page);
-  await page.keyboard.press('Control+c');
-  await waitFor(page, line('IGNORED:03'));
-  const tab = page
-    .locator('.rf-terminal-tab')
-    .filter({ has: page.locator(`[data-session-id="${stuck.sessionId}"]`) });
-  await expect(tab).toHaveAttribute('data-running', 'true');
-
-  const close = tab.locator('.rf-terminal-tab__close');
-  await expect(close).toHaveAttribute('aria-label', /and stop its running command$/u);
-  // The program runs in a kernel Worker alive now; the hang-up terminates it. Counting
-  // page workers is no oracle: editor workers load and the warm pool refills meanwhile.
-  let terminated = 0;
-  for (const worker of page.workers().filter((w) => w.url().includes('kernel-worker-host')))
-    worker.on('close', () => terminated++);
-  await close.click();
-  await expect(tab).toHaveCount(0);
-  await expect.poll(() => terminated, { timeout: 30_000 }).toBe(1);
-
   await openShellTerminal(page);
-  await runTerminalLineSettled(page, 'echo AFTER_HANGUP');
-  await waitFor(page, line('AFTER_HANGUP'));
+  await runTerminalLineSettled(page, 'mkdir -p node_modules/.bin node_modules/pkg');
+  for (const [path, text] of Object.entries(ROUTE_FILES)) {
+    const b64 = Buffer.from(text).toString('base64');
+    await runTerminalLineSettled(
+      page,
+      `node -e "require('fs').writeFileSync('${path}',Buffer.from('${b64}','base64'),{mode:0o755})"`,
+    );
+  }
+  for (const [tag, typed] of ROUTES) {
+    await runTerminalLine(page, typed);
+    await waitFor(page, line(`${tag}_READY`));
+    expect(await terminalBuffer(page)).toMatch(line(`${tag}_SHAPE:[true,"function"]`));
+    await focusTerminal(page);
+    await page.keyboard.press('x');
+    await waitFor(page, line(`${tag}_RAW:78`));
+    await waitFor(page, line(`${tag}_COOKED`));
+    await page.keyboard.press('Control+c');
+    await expect(activeTab(page)).toHaveAttribute('data-running', 'false', { timeout: 30_000 });
+    expect(await terminalHistoryExitCode(page, typed)).toBe(130);
+  }
 });
-
-/** Error toasts and pill states from now on: a toast lives 4.2 s, a late assert misses it. */
-async function recordProjectUi(page: Page): Promise<() => Promise<readonly string[]>> {
-  await page.evaluate(() => {
-    const seen: string[] = [];
-    (globalThis as { __rfSeen?: string[] }).__rfSeen = seen;
-    const note = (entry: string) => {
-      if (seen.at(-1) !== entry) seen.push(entry);
-    };
-    new MutationObserver(() => {
-      note(`pill:${document.querySelector('.rf-livepill')?.getAttribute('data-state')}`);
-      for (const toast of document.querySelectorAll('.rf-toast[data-tone="error"]'))
-        note(`error:${toast.textContent}`);
-    }).observe(document.body, { subtree: true, childList: true, attributes: true });
-  });
-  return () => page.evaluate(() => (globalThis as { __rfSeen?: string[] }).__rfSeen ?? []);
-}
-
-for (const phase of ['starting', 'running'] as const) {
-  test(`closing the project tab while ${phase} stops the project without an error toast`, async ({
-    page,
-    browserName,
-  }) => {
-    test.skip(browserName !== 'chromium', 'workspace owner is COI/SAB-gated — chromium only');
-    test.setTimeout(240_000);
-    await bootProjectFiles(page);
-    const seen = await recordProjectUi(page);
-    const pill = page.locator('.rf-livepill');
-    if (phase === 'running')
-      await expect(pill).toHaveAttribute('data-state', 'running', { timeout: 120_000 });
-    // Opening a shell waits until the project's own tab (first session tab) is up.
-    await openShellTerminal(page);
-    const sessions = page.locator('.rf-terminal-tabs .rf-terminal-tab');
-    const project = sessions.first();
-    await expect(project).toHaveAttribute('data-running', 'true', { timeout: 60_000 });
-    const tabs = await sessions.count();
-    await project.locator('.rf-terminal-tab__close').click();
-    await expect(sessions).toHaveCount(tabs - 1);
-    await expect(pill).toHaveAttribute('data-state', 'stopped', { timeout: 60_000 });
-    const states = (await seen()).filter((entry) => entry.startsWith('pill:'));
-    // The close landed in the phase this row names (a vite start never ready by then = starting).
-    expect(states.includes('pill:running')).toBe(phase === 'running');
-    // A user hang-up is a stop, not a failure: no "Project start/process failed".
-    expect((await seen()).filter((entry) => entry.startsWith('error:'))).toEqual([]);
-    await runTerminalLineSettled(page, 'echo AFTER_PROJECT_CLOSE');
-    await waitFor(page, line('AFTER_PROJECT_CLOSE'));
-  });
-}
