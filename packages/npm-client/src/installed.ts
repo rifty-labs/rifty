@@ -1,6 +1,6 @@
 // Reading an installed tree — tarball cache layout, lockfile shadow plan and its tier projection,
 // dependency-snapshot envelope — without the installer: snapshot apply and a saved open load
-// only this (backlog distribution/no-coi-snapshot-route-fetches-installer).
+// only this.
 export {
   DEP_SNAPSHOT_TAR_BLOCK,
   type DepSnapshotTarEntry,
