@@ -3,7 +3,7 @@
 // carries runtime-js's groups, not `net` or `sqlite`: their absence groups stand in.
 import { NotImplementedError, netAbsent, registerBuiltins, sqliteAbsent } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ensureRuntimeJsBuiltinsRegistered } from '../builtins/index.ts';
 import moduleModule, { builtinModules, isBuiltin } from '../builtins/module.ts';
 import { createModuleLoader } from './loader.ts';
@@ -213,6 +213,20 @@ export const read = () => [revoked === cjs.revoked, trapped === cjs.trapped, cjs
     });
     const via = (await loader.import('./via-proxies.mjs', FROM)) as Record<string, () => unknown>;
     expect(via.read?.()).toEqual([true, true, 0]);
+  });
+
+  it('a binding no read of which threw reads with one map lookup, as before ADR-0621', async () => {
+    const loader = loaderWith({ '/work/plain.cjs': 'exports.x = 1;' });
+    const ns = (await loader.import('./plain.cjs', FROM)) as Record<string, unknown>;
+    const has = vi.spyOn(Map.prototype, 'has');
+    const get = vi.spyOn(Map.prototype, 'get');
+    try {
+      expect(ns.x).toBe(1);
+      expect([has.mock.calls.length, get.mock.calls.length]).toEqual([0, 1]);
+    } finally {
+      has.mockRestore();
+      get.mockRestore();
+    }
   });
 
   it('a missing name of a composed module still fails at link (ADR-0443)', async () => {

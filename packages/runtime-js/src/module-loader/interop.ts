@@ -4,12 +4,33 @@ import type { ModuleRecord } from './registry.ts';
 interface PrimedCjsNamespaceState {
   outer: unknown;
   hydrated: boolean;
-  readonly namedValues: Map<string, unknown>;
-  /** Name → its first read's error, for a read that threw a rifty gap (ADR-0621): never a value. */
-  readonly threw: Map<string, unknown>;
+  namedValues: Map<string, unknown>;
 }
 
 const primedCjsNamespaces = new WeakMap<Record<string, unknown>, PrimedCjsNamespaceState>();
+
+/**
+ * `namedValues` of a namespace one of whose reads threw a rifty gap (ADR-0621): that name never
+ * yields a value. Only such a namespace has one: every other name's read costs what it did.
+ */
+class ThrewValues extends Map<string, unknown> {
+  constructor(
+    values: Map<string, unknown>,
+    private readonly threw: Map<string, unknown>,
+    private readonly outer: unknown,
+  ) {
+    super(values);
+  }
+
+  override get(name: string): unknown {
+    // Keyed by name: the guest's value is never inspected.
+    if (!this.threw.has(name)) return super.get(name);
+    // Read again so the error names this use site; a read that no longer throws yields no value.
+    void (this.outer as Record<string, unknown>)[name];
+    throw this.threw.get(name);
+  }
+}
+
 /** io's `NotImplementedError`: Node would have given a value. A throwing class check is not one. */
 function isGap(error: unknown): boolean {
   try {
@@ -32,7 +53,6 @@ export function primeCjsNamespace(
     outer: undefined,
     hydrated: false,
     namedValues: new Map(),
-    threw: new Map(),
   };
   primedCjsNamespaces.set(namespace, state);
   Object.defineProperty(namespace, Symbol.toStringTag, { value: 'Module' });
@@ -65,6 +85,7 @@ export function cjsNamespaceFor(
   addStaticNames(namespace, state, record.kind, staticNames);
   state.outer = outer;
 
+  let threw: Map<string, unknown> | undefined;
   for (const name of state.namedValues.keys()) {
     let value: unknown;
     try {
@@ -72,10 +93,14 @@ export function cjsNamespaceFor(
     } catch (error) {
       // Node's snapshot turns a throwing file CJS getter into `undefined`. A builtin, or a gap of
       // rifty's (Node would give a value), never yields one.
-      if (record.kind === 'builtin' || isGap(error)) state.threw.set(name, error);
+      if (record.kind === 'builtin' || isGap(error)) {
+        threw ??= new Map();
+        threw.set(name, error);
+      }
     }
     state.namedValues.set(name, value);
   }
+  if (threw) state.namedValues = new ThrewValues(state.namedValues, threw, outer);
 
   Object.preventExtensions(namespace);
   state.hydrated = true;
@@ -93,13 +118,7 @@ function addStaticNames(
     if (name === 'default' || (kind === 'cjs' && name === 'module.exports')) continue;
     if (state.namedValues.has(name)) continue;
     state.namedValues.set(name, undefined);
-    defineGetter(namespace, name, () => {
-      // Keyed by name: the guest's value is never inspected.
-      if (!state.threw.has(name)) return state.namedValues.get(name);
-      // Read again so the error names this use site; a read that no longer throws yields no value.
-      void (state.outer as Record<string, unknown>)[name];
-      throw state.threw.get(name);
-    });
+    defineGetter(namespace, name, () => state.namedValues.get(name));
   }
 }
 
