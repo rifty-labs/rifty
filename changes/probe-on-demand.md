@@ -1,0 +1,1 @@
+- CI rules: the browser probe is required on the head marked ready and allowed on demand before that (was: exactly one per candidate — a figure from one placement of the load estimate). The org's 180-job cap is GitHub's limit for a newer account and rises over time (GitHub Support).

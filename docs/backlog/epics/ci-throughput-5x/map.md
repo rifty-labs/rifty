@@ -28,6 +28,10 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   queue (12-17), workflow CI: 3095 jobs, 391 runner-h, peak 64 at once, start delay p99 5 s
   (every workflow: 403 runner-h, peak 66, p99 6 s). The local machine was the
   bottleneck instead (traps heavy-lock-measurement-only) → the browser probe (unit 11).
+  GitHub Support (reply relayed by the user 2026-12-20): 180 is the enterprise's current
+  limit, nothing misconfigured; 500 is the documented maximum; a newer account's limit
+  rises on its own over time, no schedule given, no manual raise. 180 is a reading of
+  2026-12-19, not a constant.
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
 
@@ -250,12 +254,19 @@ image is a lane input; drift = a non-PR class).
   браузерные дорожки в PR-прогоны» was asked against a cap of 500 (GitHub's documented
   Enterprise figure); the probe then measured 180. At 180, replayed over 12-17's job
   timeline (est.; `gh api …/runs/<id>/jobs` start/end times + the added jobs, greedy at the
-  cap): every push peaks at 174 jobs and 309 at 2× (22% of jobs delayed, p90 6 min, max 18);
-  one probe per candidate peaks at 99 / 169, no delay; two per candidate at 2×: 186.
-  Built: the probe (already the user's, goal Decisions
+  cap): every push peaks at 174 jobs and 309 at 2× (22% of jobs delayed, p90 6 min, max 18).
+  Probes per candidate, 20 random placements each (30–120 min before the candidate, the
+  next 40–180 min earlier; peak range today / at 2×, then at 2× the worst share of jobs
+  delayed > 30 s and the worst delay): 1 → 76–112 / 125–190 (0.1%, 1 min); 2 → 91–129 /
+  153–222 (2.1%, 2 min); 3 → 114–131 / 190–244 (4.0%, 4 min); 4 → 119–206 / 224–336
+  (8.2%, 11 min; today 1 placement of 20 past the cap, 0.7%, 2 min). The
+  2026-12-19 figures «99 / 169, two at 2×: 186» were one placement, and the rule read off
+  them («one per candidate fits, two do not») is withdrawn (ADR-0588 correction
+  2026-12-20). Built: the probe (already the user's, goal Decisions
   2026-12-06 (4)). Every push also asks: does a browser red on a PR head block its enqueue
-  (goal Decisions 2026-12-08 covers queue reds only)? — owner: user — the user's answer; and
-  whether GitHub raises the org's cap to its documented 500.
+  (goal Decisions 2026-12-08 covers queue reds only)? — owner: user — the user's answer.
+  The cap's rise is GitHub's (Route, Support 2026-12-20): re-measure before every push is
+  weighed again.
 - `ci:report` I1 still defaults S to 20 and prints the cap as unmeasured
   (`tools/ci/src/invariants.mjs` `GOAL_SLOTS`) — owner: agent — S = 180 from the probe above,
   its caveat and verdict rows reworded; until then `--slots 180`.
