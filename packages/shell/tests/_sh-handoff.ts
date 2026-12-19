@@ -11,12 +11,13 @@ interface Writer {
 type At = { readonly cwd: string; readonly env: Readonly<Record<string, string>> };
 
 /**
- * rifty's run of `./test.sh`, each `exec` taken as the Worker takes it (node-entry-sh.ts,
+ * rifty's run of `./test.sh` (or `start.file`), each `exec` taken as the Worker takes it (node-entry-sh.ts,
  * `execTarget`, no second search): a sh file stays rifty's shell, `node` runs as `node` runs it.
  */
 export async function handedOff(
   fs: MemoryFsSync,
   start: At & {
+    readonly file?: string;
     readonly args: readonly string[];
     readonly stdout: Writer;
     readonly stderr: Writer;
@@ -25,7 +26,11 @@ export async function handedOff(
 ): Promise<Reading> {
   const { stdout, stderr } = start;
   const commands = createShellChildCommands({ fileSystem: () => linkView(fs) });
-  let [file, argv, at]: [string, readonly string[], At] = ['./test.sh', start.args, start];
+  let [file, argv, at]: [string, readonly string[], At] = [
+    start.file ?? './test.sh',
+    start.args,
+    start,
+  ];
   for (;;) {
     const end = await runScriptFile(file, argv, { ...at, fileSystem: fs, stdout, stderr });
     if (end.kind === 'exit') return [end.code, stdout.text(), stderr.text()];

@@ -8,7 +8,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, joinPath, normalizePath, syncMirror } from '@riftydev/vfs';
+import { type FsSync, syncMirror } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,
@@ -17,7 +17,7 @@ import {
   programDirName,
   startFile,
 } from './executable-file.ts';
-import { reach } from './program-dirs.ts';
+import { physicalCwd, reach, spellings } from './program-dirs.ts';
 import type { runScriptFile as RunScriptFile, ScriptEnd } from './script-execution.ts';
 import { ScriptSyntaxError } from './script-syntax.ts';
 import { parseShInvocation } from './sh-invocation.ts';
@@ -42,8 +42,13 @@ export type ChildCommandExit =
   | { readonly code: null; readonly signal: string };
 
 export interface ChildCommandIo extends ChildCommandStdio {
-  /** Start `file <argv>` (`node`, or one of `programs`) as a child of this process; resolves its exit. */
-  spawn(file: string, argv: readonly string[], stdio: ChildCommandStdio): Promise<ChildCommandExit>;
+  /** Start `file <argv>` as a child of this process, as it found it (`found`: no search again); resolves its exit. */
+  spawn(
+    file: string,
+    argv: readonly string[],
+    found: ChildCommandFound,
+    stdio: ChildCommandStdio,
+  ): Promise<ChildCommandExit>;
   /** This machine's programs the runtime itself provides (`ps`, `kill`, node's path): a shell runs them by name. */
   readonly programs: readonly string[];
 }
@@ -52,14 +57,17 @@ export type ChildCommandProgram = (io: ChildCommandIo) => Promise<ChildCommandEx
 
 export type ChildCommandLookup =
   | { readonly kind: 'program'; readonly run: ChildCommandProgram }
-  /** A `#!…node` file: `node <argv>` replaces the lookup, one process as Node's `execve`. */
-  | { readonly kind: 'node'; readonly argv: readonly string[] }
+  /** A `#!…node` file: `node <argv>` (the file as written) in `cwd`, the physical dir (getcwd). */
+  | { readonly kind: 'node'; readonly argv: readonly string[]; readonly cwd: string }
   /** `sh <file> <args>` (ADR-0618): the host's sh process runs the preflighted file; `argv[0]` is `$0`. */
   | { readonly kind: 'sh'; readonly argv: readonly string[] }
   /** One of `at.programs` (the runtime's own), found in a program dir: the runtime runs it. */
   | { readonly kind: 'machine'; readonly name: string }
   | { readonly kind: 'error'; readonly code: 'ENOENT' | 'EACCES' }
   | { readonly kind: 'refusal'; readonly error: Error };
+
+/** A child its parent program already found: it starts as is. */
+export type ChildCommandFound = Exclude<ChildCommandLookup, { readonly kind: 'refusal' }>;
 
 export interface ChildCommandExecutor {
   lookup(
@@ -120,10 +128,8 @@ const message = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
 /** `sh -c <line>`: the line runs in a fresh Shell with this process's cwd, env and stdio. */
-function shellProgram(
-  line: string | undefined,
-  { fileSystem, externalNpx, assertCommand }: ShellChildCommandOptions,
-) {
+function shellProgram(line: string | undefined, options: ShellChildCommandOptions) {
+  const { fileSystem, externalNpx, assertCommand } = options;
   return async (io: ChildCommandIo): Promise<ChildCommandExit> => {
     if (line === undefined) {
       io.stderr.write('sh: 0: -c requires an argument\n');
@@ -139,16 +145,29 @@ function shellProgram(
       binSh: true,
       externalNpx: externalNpx?.(),
       assertCommand,
-      execBin: async (path, argv, ctx) =>
-        shellExit(await io.spawn('node', [path, ...argv], stdioOf(ctx))),
-      execSh: async (path, argv, ctx) =>
-        shellExit(await io.spawn('sh', [path, ...argv], stdioOf(ctx))),
+      execBin: async (path, argv, ctx) => {
+        const args = [path, ...argv];
+        const cwd = physicalCwd(fileSystem?.() ?? syncMirror(), ctx.cwd); // getcwd's
+        const found = { kind: 'node', argv: args, cwd } as const;
+        return shellExit(await io.spawn('node', args, found, stdioOf({ ...ctx, cwd })));
+      },
+      execSh: async (path, argv, ctx) => {
+        const args = [path, ...argv];
+        return shellExit(await io.spawn('sh', args, { kind: 'sh', argv: args }, stdioOf(ctx)));
+      },
     });
-    // `sh` in the line is this machine's sh again (any form the executor runs or refuses by name).
+    // What this sh found starts as found: `sh` is this machine's sh again, `$0` its argv[0].
     for (const name of ['node', 'sh', ...io.programs]) {
-      shell.registerCommand(name, async (argv, ctx) =>
-        shellExit(await io.spawn(name, argv, stdioOf(ctx))),
-      );
+      shell.registerCommand(name, async (argv, ctx) => {
+        const at = { cwd: ctx.cwd, env: ctx.env, programs: io.programs };
+        const fs = fileSystem?.() ?? syncMirror();
+        const found: ChildCommandLookup =
+          name === 'sh'
+            ? shellLookup(ctx.argv0 ?? name, fs, argv, at, options)
+            : { kind: 'machine', name };
+        if (found.kind === 'refusal') throw found.error;
+        return shellExit(await io.spawn(name, argv, found, stdioOf(ctx)));
+      });
     }
     try {
       const result = await shell.run(line, {
@@ -203,14 +222,7 @@ function checked<T>(lookup: () => T): T | Extract<ChildCommandLookup, { kind: 'r
   }
 }
 
-/** Node's `argv[1]`: `path.resolve(spelling)`, a relative one from the physical cwd (getcwd). */
-function resolved(fs: FsSync, cwd: string, spelling: string): string | undefined {
-  if (spelling.startsWith('/')) return normalizePath(spelling);
-  const dir = reach(fs, cwd, '.');
-  return dir.kind === 'dir' ? normalizePath(joinPath(dir.path, spelling)) : undefined;
-}
-
-/** `spelling`: the name the program sees (sh's `$0`; a node file's `argv[1]` from it). */
+/** `spelling`: the pathname as written; `startFile` builds the argv from it (Decision 167). */
 function fileLookup(
   fs: FsSync,
   path: string,
@@ -219,21 +231,18 @@ function fileLookup(
   at: Parameters<ChildCommandExecutor['lookup']>[2],
   externalNpx: boolean,
 ): ChildCommandLookup {
-  const started = checked(() => startFile(fs, path, args, at, externalNpx));
+  const started = checked(() => startFile(fs, { path, spelled: spelling }, args, at, externalNpx));
   switch (started.kind) {
     case 'refusal':
       return started;
-    case 'sh': {
-      // The file itself (not an interpreter file an env chain found) is `$0`/`argv[1]` as spelled.
-      const [zero, ...rest] = started.argv;
-      return { kind: 'sh', argv: [zero === path ? spelling : zero!, ...rest] };
-    }
-    case 'node': {
-      const [entry, ...rest] = started.argv;
-      const named = entry === path ? resolved(fs, at.cwd, spelling) : entry!;
-      if (named === undefined) return { kind: 'error', code: 'ENOENT' };
-      return { kind: 'node', argv: [...started.options, named, ...rest] };
-    }
+    case 'sh':
+      return { kind: 'sh', argv: started.argv };
+    case 'node':
+      return {
+        kind: 'node',
+        argv: [...started.options, ...started.argv],
+        cwd: physicalCwd(fs, at.cwd),
+      };
     case 'env-miss':
       return {
         kind: 'program',
@@ -317,11 +326,10 @@ export function createShellChildCommands(
           ? { kind: 'error', code: found ?? 'ENOENT' }
           : found;
       }
-      if (file === '') return { kind: 'error', code: 'ENOENT' };
       let denied = false;
       // execvp, in PATH order, each candidate spelled `entry/file` (sh's `$0`, as Node passes it).
-      for (const entry of (at.env.PATH ?? DEFAULT_PATH).split(':')) {
-        const found = start(entry === '' ? file : `${entry}/${file}`);
+      for (const spelled of spellings(file, at.env.PATH ?? DEFAULT_PATH)) {
+        const found = start(spelled);
         // A non-file is remembered (EACCES); an `execve` ENOENT (an interpreter this machine lacks) goes on.
         if (found === 'EACCES') denied = true;
         else if (found !== null && found.kind !== 'error') return found;

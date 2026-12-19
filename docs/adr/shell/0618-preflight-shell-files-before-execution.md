@@ -26,12 +26,19 @@ first, as sh does; then a program other than the `exec` operand, or words outsid
 table, → named refusal, the command unstarted, non-zero status, earlier effects stand (launchers
 name `cygpath` in a dead branch, so not preflight); (c) an `exec` target is judged at the `exec`
 through one physical resolver on the VFS (`program-dirs.ts` `reach`, what `execve`/`open` do: links
-followed, `..` after a link physical, no lexical fallback), shared by `sh file`, `command -v`, `test`
-and the child lookup: dash's 127/126, node or a sh file takes the process, another program or a
-builtin name found as one → refused; the target is resolved once and travels as a pair: the
-physical file or machine program that runs (no lookup again) and what it sees (`$0` as spelled,
-node's `argv[1]` = `resolve(realpath(cwd), spelling)` as Node, the words). A typed line's, `env`'s
-and `#!/usr/bin/env`'s lookup stays lexical (declared; first in 2b). Known differences from dash
+followed, `..` after a link physical, no lexical fallback), shared by `sh file`, `command -v`, `test`,
+the child lookup, the typed line, `env` and `#!/usr/bin/env` (candidates `spellings`: the name with
+`/`, else `entry/name` per `PATH` entry): dash's 127/126, node or a sh file takes the process, another
+program or a builtin name found as one → refused; the target is resolved once and travels as a pair:
+the physical file or machine program that runs (no lookup again) and the pathname as written. Its
+argv is built once, in `startFile`, as the kernel builds it for a `#!` file:
+interpreter, its words, the pathname as written, the caller's arguments — `$0`/`$1` of a sh
+interpreter, an env chain's file place; node gets its argv as written in its physical cwd (getcwd),
+and node's own parse (runtime-js) finds its script and makes `argv[1]` of it, as Node. Each started
+program's name or spelling is searched once (`reach` of it, of each `PATH` candidate, of a
+`/bin/<name>`); what a host program found reaches runtime-js as found (`ChildCommandIo.spawn`'s
+`found`), never searched again; exempt: the `exec` Worker re-walks the admitted physical path to open
+it (Decision 172, row `tests/integration/shell-started-once.test.ts`). Known differences from dash
 inside the tables are a declared ceiling: pinned rows (dash's reading next to rifty's), compat ⚠️,
 `backlog/shell/sh-executor-dash-differences`. Outside the tables (2b):
 echo `\`, sed past a literal single-byte `s`, numeric `test` past short decimals, `exit` past
