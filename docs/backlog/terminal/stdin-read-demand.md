@@ -25,12 +25,17 @@ match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
 - `x^D`, then `setRawMode(true)` and `readSync(0)`: Node `7800`; rifty `78` or
   `7800` — `control:tty-mode` (control port) and the read demand (sync RPC) are
   unordered at the owner. Pinned both orders (`run-foreground-child.test.ts`).
-  Needs the mode on the ordered channel (after #929's tty-mode rewrite);
+  Needs the mode on the ordered channel (#929's tty-mode frames);
 - async `stdio: 'inherit'` children and sh's `node` children copy the parent's
   input (`INHERIT_STDIN` push, `spawnUnder` loop): bytes a child leaves are lost
   (`async-child-noread`, `sh-c-children`; parity `child_process/sh-shared-stdin-matrix`
   8 declared cells, `backlog/runtime-js/sh-children-share-stdin`); async pinned
-  e2e `terminal-stdin-read-demand` (`async-inherit-kill`);
+  e2e `terminal-stdin-read-demand` (`async-inherit-kill`). With #929 merged
+  (its TTY flags route no bytes), Chromium, both 6f15b4a3f and the merge: a line
+  typed while `node → sh -c → node` does not read is lost (Node: the next command
+  reads it, `sh-noread`); a reading grandchild reads Node's (`sh-read`). `sh -c`
+  typed at the terminal reads Node's on the merge only (6f15b4a3f: lost;
+  `sh-c-typed`);
 - a flowing stream's demand stands while its JavaScript runs: a line arriving
   then moves into its pipe, and a `pause()` or `process.exit()` before it yields
   keeps or loses it there
