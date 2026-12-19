@@ -1,0 +1,1 @@
+- New subpath `@riftydev/npm-client/installed`: tarball cache layout and integrity, the lockfile's shadow plan and its tier projection, the dependency-snapshot envelope — what reading an installed tree needs, without the installer. Existing exports of the root and `./internal` unchanged.

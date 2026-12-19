@@ -1,0 +1,1 @@
+- Packed consumer: the no-COI snapshot route (apply, a saved open, runBin) must reach no installer file.
