@@ -299,6 +299,37 @@ assign to read only property 'name'` instead of being built. Fixed for
 vfs `errors.ts` (`VfsError`, its `NotImplementedError`), runtime-wasi
 `syscalls/shared.ts` (`WasiExit`), kernel `ipc/sab-ring.ts`, `ipc/sync-rpc.ts`.
 
+**Descriptor literals with a prototype** (PR #940 review rounds 2–3, 2026-12-19, Node v24.16.0; the
+keepalive row above is the same class). A descriptor or options literal built after guest code
+inherits the guest's `Object.prototype`: an own `value` beside an inherited `get`/`set` (or the
+reverse) makes `defineProperty` throw `TypeError: Invalid property descriptor`, an inherited
+`writable`/`enumerable`/`configurable` changes the attributes. Node's lib conventionally passes
+`{ __proto__: null, … }`, not everywhere: streams' `makeBitMapDescriptor` does not, so `node -e` with
+`Object.prototype.value` set fails in Node itself at `internal/streams/readable` (a file run with
+streams not yet loaded does not). Three sites, each reproduced against live Node (file runs) and
+fixed in #940 with a null prototype (io `absent-builtins.test.ts`):
+- io `absent-builtins.ts` outer accessor, made at a guest's first `require`: `Object.prototype.value`
+  set (tested; `.writable` the same by reading) → the `require` of any absent module threw
+  `TypeError` (Node loads the module);
+- the same file, an heir's write (`Object.create(https).request = 1`): `Object.prototype.get` set →
+  `TypeError` (Node defines the heir's property);
+- io `errors.ts` `NotImplementedError`'s `name`: `Object.prototype.get` or `.set` set → every throw
+  of io's `NotImplementedError` became that `TypeError`, its `feature` and hint lost (vfs's own class
+  assigns `name`, unaffected by this pollution).
+
+Candidates (rough, multi-line; load-time sites are safe and included):
+`rg -U --pcre2 -g '!*.test.ts' -g '!**/generated/**' 'define(?:Own)?Propert(?:y|ies)\w*\s*\([^;]*?,\s*\{(?![^}]*__proto__)' packages/io/src packages/runtime-js/src packages/isolate-guest/src`
+→ 180 matches in 84 files at `4c6de1d47` (22 already `__proto__: null`); largest clusters (72) in `module-loader/esm-*`,
+`builtins/process*.ts`, `vm/membrane.ts`, `fs-members.ts`, isolate `entry.ts`/`web-shim.ts`.
+Design option, not decided (class-kill rather than another point fix: the class came back on a new
+path in #940's third round): a static check beside `check:primordials-only` that, over guest-reachable
+io/runtime-js/isolate-guest source, refuses a descriptor object literal without `__proto__: null`:
+the third argument of `defineProperty`/`Reflect.defineProperty`, each value of the property map of
+`defineProperties`/`Object.create` (the map's own prototype does not matter), with an allowlist for
+load-time captures. Open: what "guest-reachable" is
+for a lint (a file list, as `primordials-only`, or every prod file), and whether a sweep of the
+existing sites rides the check's PR.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)
