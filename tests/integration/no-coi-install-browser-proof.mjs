@@ -9,6 +9,12 @@ export async function provePackedInstallLoading(root, report) {
     [],
     'install machinery remains in the eager toolchain graph',
   );
+  assert(worker.installer.length > 0, 'toolchain has no installer provenance');
+  assert.deepEqual(
+    worker.snapshotRoute.filter((path) => worker.installer.includes(path)),
+    [],
+    'the snapshot route (apply, a saved open, runBin) reaches the installer',
+  );
   await withClientServer(root, async (browser, base) => {
     const host = report.rows.find((row) => row.name === 'toolchainHost').entry;
     await provePendingImport(browser, base, host, worker);
