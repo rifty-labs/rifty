@@ -90,6 +90,12 @@ interface Probe {
   readonly args: readonly string[];
 }
 const ALL: readonly Route[] = ['exec', 'spawn', 'typed'];
+/**
+ * A node file without `-S` words, typed: the Workbench's execBin answers, which this test does not
+ * run (no emulated host) — the real-host table measures it (PR #938), K1 pinned on the real PTY
+ * host (workbench-project-runtime.test.ts «typed node file named -v»).
+ */
+const NO_EXEC_BIN: readonly Route[] = ['exec', 'spawn'];
 const PROBES: readonly Probe[] = [
   { id: 'A1', routes: ALL, file: '/bin/sh', args: ['./tool', '/bin/sh'] },
   { id: 'A2', routes: ALL, file: './shlink', args: ['./tool', '/bin/sh'] },
@@ -100,11 +106,18 @@ const PROBES: readonly Probe[] = [
   { id: 'C1', routes: ALL, path: `lbin:${P}`, file: 'a', args: ['x'] },
   { id: 'C2', routes: ALL, path: `lbin/../.bin:${P}`, file: 'a', args: ['x'] },
   { id: 'C3', routes: ALL, file: './node_modules/.bin/a/', args: ['x'] },
-  { id: 'D1', routes: ALL, path: `node_modules/.bin:${P}`, file: 'pkg', args: ['x'] },
-  { id: 'D2', routes: ALL, file: './node_modules/.bin/pkg', args: ['x'] },
-  { id: 'E1', routes: ALL, dir: 'lnk', file: '../up.cjs', args: [] },
-  { id: 'E2', routes: ALL, dir: 'lnk', file: './pkg.cjs', args: [] },
-  { id: 'E3', routes: ALL, dir: 'lnk', path: `../node_modules/.bin:${P}`, file: 'pk', args: [] },
+  { id: 'D1', routes: NO_EXEC_BIN, path: `node_modules/.bin:${P}`, file: 'pkg', args: ['x'] },
+  { id: 'D2', routes: NO_EXEC_BIN, file: './node_modules/.bin/pkg', args: ['x'] },
+  { id: 'E1', routes: NO_EXEC_BIN, dir: 'lnk', file: '../up.cjs', args: [] },
+  { id: 'E2', routes: NO_EXEC_BIN, dir: 'lnk', file: './pkg.cjs', args: [] },
+  {
+    id: 'E3',
+    routes: NO_EXEC_BIN,
+    dir: 'lnk',
+    path: `../node_modules/.bin:${P}`,
+    file: 'pk',
+    args: [],
+  },
   { id: 'E4', routes: ['exec'], dir: 'lnk', path: P, file: 'node', args: ['../up.cjs'] },
   {
     id: 'F1',
@@ -135,10 +148,10 @@ const PROBES: readonly Probe[] = [
   { id: 'G2', routes: ALL, path: `.:${P}`, file: 'script', args: ['arg'] },
   { id: 'G3', routes: ALL, file: './linked', args: ['arg'] },
   { id: 'H1', routes: ALL, path: P, file: './main', args: ['arg'] },
-  { id: 'K1', routes: ['spawn', 'typed'], path: `:${P}`, file: '-v', args: [] },
-  { id: 'M1', routes: ALL, file: './lnk/../up.cjs', args: [] },
-  { id: 'M2', routes: ALL, file: `${root}/real//dir///pkg.cjs`, args: [] },
-  { id: 'M3', routes: ALL, dir: 'lnk', path: `:${P}`, file: 'pkg.cjs', args: [] },
+  { id: 'K1', routes: ['spawn'], path: `:${P}`, file: '-v', args: [] },
+  { id: 'M1', routes: NO_EXEC_BIN, file: './lnk/../up.cjs', args: [] },
+  { id: 'M2', routes: NO_EXEC_BIN, file: `${root}/real//dir///pkg.cjs`, args: [] },
+  { id: 'M3', routes: NO_EXEC_BIN, dir: 'lnk', path: `:${P}`, file: 'pkg.cjs', args: [] },
   {
     id: 'M4',
     routes: ['exec'],
@@ -168,7 +181,6 @@ const DECLARED: Readonly<Record<string, Cell>> = {
   'C3/spawn': { status: 'ENOENT', out: '', err: '' },
   'C3/typed': { status: 126, out: '', err: './node_modules/.bin/a/: Not a directory' },
   'K1/spawn': { status: 0, out: 'v24.0.0\n', err: '' },
-  'K1/typed': { status: 0, out: 'v24.0.0\n', err: '' },
   'M5/spawn': { status: 'refused: badOption', out: '', err: '' },
   'M5/typed': { status: 9, out: '', err: 'node: bad option: --no-warnings' },
   'N1/typed': {
@@ -295,11 +307,9 @@ async function rifty(p: Probe, route: Route): Promise<Cell> {
     cwd: at(p),
     env: spawnEnv(p),
     fileSystem: view,
-    execBin: async (path, argv, ctx) => {
-      const r = hosted([path, ...argv], ctx.cwd);
-      out.write(r.out);
-      err.write(r.err);
-      return r.status as number;
+    // The Workbench's execBin is not emulated (NO_EXEC_BIN): a cell reaching it fails here.
+    execBin: async (path) => {
+      throw new Error(`execBin ${path}: answered by the Workbench, not this test`);
     },
     execSh: async (zero, argv, ctx) => {
       const r = await shProcess(zero, argv, ctx.cwd, ctx.env);
