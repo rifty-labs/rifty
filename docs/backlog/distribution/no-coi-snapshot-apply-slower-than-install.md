@@ -53,8 +53,8 @@ install, load 12–22: OPFS 3772 vs 4255 ms, 0.893 [0.846–0.959], not slower; 
 ## Question
 
 Left open: (1) in memory, is apply slower than install (median 1.04, all readings loaded, 11–56), and
-can it be no slower; (2) where apply's seconds go — loading its own code (installer chunks,
-`no-coi-snapshot-route-fetches-installer.md`), the whole fetch and Brotli decode, `sha256Identity`
+can it be no slower; (2) where apply's seconds go — loading its own code (no installer since
+the snapshot route's `@riftydev/npm-client/installed`), the whole fetch and Brotli decode, `sha256Identity`
 of the TAR, parsing, the overlay's per-file work and progress IPC (`workspace-archive-overlay.ts`,
 `opfs-drain-scheduler.ts`: the parallel no-COI apply PR), the OPFS flush, the host copy
 (`activationSnapshot`, `no-coi-command-snapshot-transfer.md`); none is timed per step; (3) build

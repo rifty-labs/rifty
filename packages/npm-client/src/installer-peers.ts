@@ -5,8 +5,7 @@
 
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import type { PinnedPackage } from './installer-walk.ts';
-import type { OverrideMap } from './overrides.ts';
-import { resolveEffectivePackageRequest } from './shadow-shims.ts';
+import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts';
 
 /**
  * Warn once per missing peer dependency. Intentionally checks presence only,
