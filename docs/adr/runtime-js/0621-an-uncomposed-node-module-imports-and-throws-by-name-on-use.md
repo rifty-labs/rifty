@@ -34,7 +34,8 @@ speculative export table, names from the runtime object).
    follow-redirects < 1.14.9 at load) defines the heir's own property, as over Node's data property;
    over a name Node makes read-only (zlib's `create*`, `constants`, `codes`, deprecated constants:
    `zlibReadOnly`) it throws, and Node's non-configurable ones stay non-configurable (`delete` fails). Descriptors
-   have a null prototype: a guest's `Object.prototype.get`/`value` changes neither.
+   have a null prototype, `NotImplementedError`'s too: a guest's `Object.prototype.get`/`set`/`value`
+   changes neither the module, an heir's write nor the named throw.
 3. Error: `NotImplementedError`, `feature` = `<module>.<member>`, message
    `Not implemented: http.createServer (node:http is not in this sandbox: add the 'net' capability)`.
    Capability = the group's id (`child-process`, `worker-threads`, `vm`, `wasi`, `net`, `sqlite`, `zlib`)
