@@ -83,3 +83,21 @@ it('builds its accessors with a guest-installed `Object.prototype.value` before 
   }
   expect(() => (wasi as Record<string, unknown>).WASI).toThrow(NotImplementedError);
 });
+
+it('throws by name on use while a guest-installed `Object.prototype.get` / `set` holds', () => {
+  const https = loadBuiltin('https') as Record<string, unknown>;
+  const proto = Object.prototype as { get?: () => unknown; set?: (v: unknown) => void };
+  for (const key of ['get', 'set'] as const) {
+    proto[key] = () => 42;
+    let thrown: unknown;
+    try {
+      https.request;
+    } catch (error) {
+      thrown = error;
+    } finally {
+      Reflect.deleteProperty(proto, key);
+    }
+    expect(thrown, key).toBeInstanceOf(NotImplementedError);
+    expect((thrown as NotImplementedError).feature, key).toBe('https.request');
+  }
+});
