@@ -180,13 +180,13 @@ PR push + queue builds 3", at the measured cap S = 180, not the documented 500)
 - the local-CPU saving is not measured (keyword-classified wall time, 119 h of it lock
   wait; timing series stay local) → open, reported to the user as rough.
 - queue depth 3 competes for the same slots; at a 22% red rate depth 2 settles 1.78
-  entries a cycle, depth 3 2.39 → 3 is the minimum, ~20% of candidate runs discarded
-  (ADR-0588 correction 2026-12-19b).
+  entries a cycle, depth 3 2.39 (critic's arithmetic) → 3, ~20% of candidate runs
+  rebuilt (the queue-depth change, PR #949).
 - advisory vs gating browser lanes on a PR run is the user's → dissolved: a probe is
   `workflow_dispatch`, its `CI probe gate` neither admits nor blocks.
 - advisory not mechanically advisory (`CI gate` needs all five browser jobs) → the
   probe's gate carries its own name.
 - I2's population would change with heavy PR runs → n/a for a dispatch run.
 - one-candidate assumptions beyond the flake-sentry base (`history.mjs`,
-  `invariants.mjs` queue outcomes, merge-queue.md §Ejected) → `superseded` outcome,
-  sentry rows for stacked candidates, rule text (the queue-depth PR).
+  `invariants.mjs` queue outcomes, merge-queue.md §Ejected) → a candidate's stack read
+  off its branch name, rule text (PR #949).

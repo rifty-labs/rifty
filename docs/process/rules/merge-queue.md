@@ -29,10 +29,11 @@ gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limi
   static and node are the head's PR run's.
 - Verdict: the job `CI probe gate`. The run has no `CI gate`: it neither admits to the queue
   nor blocks it, and flake-sentry files nothing from it.
-- One probe per candidate: after the clean review, on the head you are about to mark ready;
-  none for a diff the PR run's `Change scope` reads `code=false`. A red job is read like a
-  queue red (§Ejected): from the diff → fix, a review round, a probe of the new head; not
-  from the diff → no hold. A new probe of a branch cancels its unfinished one.
+- One probe per candidate: after the clean review, on the head you are about to mark ready,
+  and ready only after its verdict; none for a diff the PR run's `Change scope` reads
+  `code=false`. A red job is read like a queue red (§Ejected): from the diff → fix, a review
+  round, a probe of the new head; not from the diff → no hold. A new probe of a branch
+  cancels its unfinished one; a push does not — `gh run cancel` the old head's.
 - Budget: 180 jobs at once for the org (map Route); a probe holds 17. One per candidate fits
   at 2× today's volume (est. peak 169), two do not (186).
 
