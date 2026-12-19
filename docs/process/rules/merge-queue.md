@@ -1,16 +1,7 @@
 # Merge queue: from a draft to `main`
 
-Merge = enqueue (ADR-0588). CI judges every step at the head. Locally: the test and spec
-files you are editing.
-
-## The path
-
-| Step | Done when |
-|---|---|
-| Draft | the PR is open as draft; its PR run's `CI gate` is green |
-| Review | the review left the head clean, no open red; rounds push to the draft |
-| Ready | the deletion is pushed, the probe's verdict is read, the PR is marked ready once (§Ready) |
-| Enqueue | the PR is on `main` (§Enqueue); out of the queue instead → §Ejected |
+Draft → review rounds → ready → enqueue → `main`. Merge = enqueue (ADR-0588). CI judges every
+step at the head. Locally: the test and spec files you are editing.
 
 ## What runs where
 
