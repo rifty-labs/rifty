@@ -2,7 +2,7 @@
 import { median } from './aggregate.mjs';
 
 export const ARTIFACTS = ['page', 'worker', 'child', 'sw'];
-const PHASES = ['beforeReady', 'untilBuilt'];
+const PHASES = ['startSet', 'untilBuilt'];
 
 function sumBytes(paths, files) {
   const sizes = paths.map((path) => files.get(path));
@@ -13,12 +13,18 @@ function sumBytes(paths, files) {
   };
 }
 
+/** What ready waited for: asked for before it, less what runs a program, which it never awaits. */
+export function startSetOf(beforeReady, files) {
+  return beforeReady.filter(({ kind, path }) => kind !== 'rifty' || !files.get(path).runner);
+}
+
 /**
  * Bytes of one traced run. A file belongs to the realm that runs it. The page comes last: its CDP
  * session also reports the scripts of workers. What the child shares with the worker comes from the
  * HTTP cache: `childLoads`.
  */
 export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
+  const startSet = startSetOf(beforeReady, files);
   const ownerOf = (path) => {
     const owner = ['sw', 'worker', 'child', 'page'].find((realm) => loaded[realm].has(path));
     if (owner === undefined) throw new Error(`no realm asked for ${path}`);
@@ -26,7 +32,7 @@ export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
   };
   const bytes = {};
   const groups = {};
-  for (const [phase, log] of Object.entries({ beforeReady, untilBuilt })) {
+  for (const [phase, log] of Object.entries({ startSet, untilBuilt })) {
     const paths = log.filter(({ kind }) => kind === 'rifty').map(({ path }) => path);
     bytes[phase] = { total: sumBytes(paths, files) };
     groups[phase] = {};
@@ -64,9 +70,19 @@ export function accountBytes({ beforeReady, untilBuilt, loaded }, files) {
 
 /** Scenario name → record; a schema 1 file (install route only) reads as `install · <storage>`. */
 export function scenariosOf(result) {
-  if (result.scenarios !== undefined) return result.scenarios;
+  const scenarios =
+    result.scenarios ??
+    Object.fromEntries(
+      Object.entries(result.storages).map(([storage, record]) => [`install · ${storage}`, record]),
+    );
+  // A file from before ADR-0620 holds `beforeReady`: there ready awaited all it asked for.
+  const startSet = ({ beforeReady, ...rest }) =>
+    beforeReady === undefined ? rest : { startSet: beforeReady, ...rest };
   return Object.fromEntries(
-    Object.entries(result.storages).map(([storage, record]) => [`install · ${storage}`, record]),
+    Object.entries(scenarios).map(([name, record]) => [
+      name,
+      { ...record, bytes: startSet(record.bytes), groups: startSet(record.groups) },
+    ]),
   );
 }
 
@@ -112,6 +128,14 @@ function rowsOf(result) {
         const { median: middle, min, max } = summary(samples.map(({ time }) => time[step]));
         const text = `${middle.toFixed(0)} (${min.toFixed(0)}–${max.toFixed(0)})`;
         add(`${scenario} · ${network} · ${step}`, middle, text, [min, max]);
+      }
+      if (samples.length > 0 && samples[0].sentByReady !== undefined) {
+        const sent = summary(samples.map(({ sentByReady }) => sentByReady));
+        const text = `${KB(sent.median)} (${KB(sent.min)}–${KB(sent.max)})`;
+        add(`${scenario} · ${network} · sent by ready · gzip KB`, sent.median, text, [
+          sent.min,
+          sent.max,
+        ]);
       }
     }
     for (const moment of ['afterBoot', 'afterBuild']) {

@@ -2,9 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { attributeBytes, sourceGroup } from './no-coi-build-bundle.mjs';
 import { accountBytes, distDifferences, renderReport } from './no-coi-build-report.mjs';
 
-const file = (min: number, gzip: number, group: string) => ({
+const file = (min: number, gzip: number, group: string, runner = false) => ({
   body: Buffer.alloc(min),
   gzip: Buffer.alloc(gzip),
+  runner,
   groups: () => ({ [group]: min }),
 });
 
@@ -48,9 +49,15 @@ describe('no-COI build bench accounting', () => {
       ['/worker/worker.js', file(1000, 100, 'kernel')],
       ['/worker/late.js', file(50, 5, 'npm-client')],
       ['/child/child.js', file(30, 3, 'child')],
+      ['/worker/runner.js', file(400, 40, 'module-loader', true)],
     ]);
     const rifty = (path: string) => ({ kind: 'rifty', path });
-    const beforeReady = [rifty('/page/page.js'), rifty('/worker/worker.js')];
+    // What runs a program is asked for beside opening: ready never awaits it (ADR-0620).
+    const beforeReady = [
+      rifty('/page/page.js'),
+      rifty('/worker/worker.js'),
+      rifty('/worker/runner.js'),
+    ];
     const counted = accountBytes(
       {
         beforeReady,
@@ -64,22 +71,23 @@ describe('no-COI build bench accounting', () => {
         ],
         loaded: {
           page: new Set(['/page/page.js', '/worker/worker.js', '/child/child.js']), // Chromium
-          worker: new Set(['/worker/worker.js', '/worker/late.js']),
+          worker: new Set(['/worker/worker.js', '/worker/late.js', '/worker/runner.js']),
           child: new Set(['/worker/worker.js', '/child/child.js', '/__rifty_sync_fs/1']),
           sw: new Set(),
         },
       },
       files,
     );
-    expect(counted.bytes.beforeReady.total).toMatchObject({ min: 1100, gzip: 110 });
-    expect(counted.bytes.beforeReady.page).toMatchObject({ min: 100, gzip: 10 });
-    expect(counted.bytes.untilBuilt.worker).toMatchObject({ min: 1050, gzip: 105 });
+    expect(counted.bytes.startSet.total).toMatchObject({ min: 1100, gzip: 110 });
+    expect(counted.bytes.startSet.page).toMatchObject({ min: 100, gzip: 10 });
+    expect(counted.bytes.untilBuilt.worker).toMatchObject({ min: 1450, gzip: 145 });
     expect(counted.bytes.untilBuilt.child).toMatchObject({ min: 30, gzip: 3 });
     expect(counted.childLoads).toMatchObject({ min: 1030, gzip: 103 });
     expect(counted.groups.untilBuilt).toEqual({
       'page sdk': 100,
       'worker kernel': 1000,
       'worker npm-client': 50,
+      'worker module-loader': 400,
       'child child': 30,
     });
     expect(counted.npm).toEqual({ requests: 2, tarballBytes: 7 });
@@ -152,7 +160,7 @@ describe('no-COI build bench accounting', () => {
   it('compares two results, and refuses two scenarios', () => {
     const report = renderReport(result(200_000, [100, 102, 104]), result(150_000, [110, 112, 114]));
     expect(report).toContain(
-      '| install · memory · beforeReady · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
+      '| install · memory · startSet · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
     );
     expect(report).toContain(
       '| install · memory · localhost · buildMs | 102 (100–104) | 112 (110–114) | +10 | +9.8 |',
@@ -195,6 +203,22 @@ describe('no-COI build bench accounting', () => {
     expect(report).not.toContain('installMs');
   });
 
+  it('gives the bytes on the wire by ready per network, beside the start set', () => {
+    const base = result(1, [1]);
+    const opfs = base.scenarios['install · opfs'];
+    const samples = {
+      localhost: opfs.samples.localhost.map((sample) => ({ ...sample, sentByReady: 548_000 })),
+    };
+    const report = renderReport({
+      ...base,
+      scenarios: { ...base.scenarios, 'install · opfs': { ...opfs, samples } },
+    });
+    expect(report).toContain(
+      '| install · opfs · localhost · sent by ready · gzip KB | 548.0 (548.0–548.0) |',
+    );
+    expect(report).not.toContain('install · memory · localhost · sent by ready');
+  });
+
   it('reads a schema 1 file as the install route', () => {
     const { scenarios, snapshot: _snapshot, ...rest } = result(200_000, [100]);
     const v1 = {
@@ -203,7 +227,7 @@ describe('no-COI build bench accounting', () => {
     };
     const report = renderReport(v1, result(150_000, [100]));
     expect(report).toContain(
-      '| install · memory · beforeReady · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
+      '| install · memory · startSet · worker · min KB | 200.0 | 150.0 | -50.0 | -25.0 |',
     );
     // The first schema 1 files (pre-epic, 72ca5423a) record no esbuild.
     const { esbuild: _esbuild, ...noEsbuild } = scenarios['install · memory'];

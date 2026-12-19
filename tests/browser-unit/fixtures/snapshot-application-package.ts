@@ -4,9 +4,10 @@ import { fileURLToPath } from 'node:url';
 import { gunzipSync, gzipSync } from 'node:zlib';
 import { serializePackageJson } from '@riftydev/npm-client';
 import { produceDependencySnapshot } from '../../../packages/workbench/src/glue/dep-snapshot-producer.ts';
-import { decodeDepSnapshotTar } from '../../../packages/workbench/src/glue/dep-snapshot-tar.ts';
 import {
   parseDepSnapshot,
+  parseDepSnapshotTar,
+  serializeDepSnapshot,
   serializeDepSnapshotTar,
 } from '../../../packages/workbench/src/glue/dep-snapshot.ts';
 
@@ -55,8 +56,9 @@ export async function bakeApplicationPackage(version = '1.0.0', msVersion = '2.0
       }),
       registryUrl: 'https://registry.test',
     });
+    // The JSON form: callers edit and re-serialize it as JSON.
     const parsed = parseDepSnapshot(
-      JSON.stringify(decodeDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),
+      serializeDepSnapshot(parseDepSnapshotTar(new Uint8Array(gunzipSync(produced.archive)))),
     );
     const incompatibleBytes = serializeDepSnapshotTar({
       ...parsed,
