@@ -19,7 +19,7 @@ function stripTrailingSlashes(s: string): string {
 }
 
 /** GNU `dirname`: trailing-slash-tolerant, root and bare names handled. */
-function dirOf(name: string): string {
+export function dirOf(name: string): string {
   const trimmed = stripTrailingSlashes(name);
   const idx = trimmed.lastIndexOf('/');
   if (idx === -1) return '.';

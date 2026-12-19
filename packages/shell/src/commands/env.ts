@@ -10,6 +10,7 @@ import { type FsSync, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs'
 import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
 import {
   DEFAULT_PATH,
+  type FileExecutor,
   envMissMessage,
   isProgramDir,
   lacksInterpreter,
@@ -26,11 +27,9 @@ export interface EnvPrograms {
   /** This shell's program commands (`echo`, `ls` …): found in a program directory on `PATH`. */
   readonly shell: (name: string) => ShellCommand | undefined;
   readonly fileSystem: () => FsSync;
-  readonly execBin?: (
-    path: string,
-    args: string[],
-    ctx: CommandContext,
-  ) => Promise<ShellCommandResult>;
+  readonly execBin?: FileExecutor;
+  /** Starts this machine's `sh` on a file (`$0`, args). */
+  readonly execSh?: FileExecutor;
   readonly assertCommand?: (name: string, args: readonly string[]) => void;
 }
 
@@ -49,13 +48,16 @@ async function execvp(
   const run = (path: string): Promise<ShellCommandResult> => {
     if (programs.execBin) {
       const node = programs.host('node') ?? programs.shell('node');
-      return runFile(fs, programs.execBin, node, name, path, args, ctx, !programs.shell('npx'));
+      const { execBin, execSh } = programs;
+      return runFile(fs, execBin, execSh, node, name, path, args, ctx, !programs.shell('npx'));
     }
     ctx.stderr.write(`env: '${name}': no Node executor configured\n`);
     return Promise.resolve(126);
   };
+  // `sh` is this machine's sh where the shell has one (`execSh`).
   const program = (file: string): ShellCommand | undefined =>
-    programs.host(file) ?? (SHELL_RUN_PROGRAM_NAMES.has(file) ? programs.shell(file) : undefined);
+    programs.host(file) ??
+    (SHELL_RUN_PROGRAM_NAMES.has(file) || file === 'sh' ? programs.shell(file) : undefined);
   let denied = false;
   if (name.includes('/')) {
     const path = normalizePath(isAbsolute(name) ? name : joinPath(ctx.cwd, name));

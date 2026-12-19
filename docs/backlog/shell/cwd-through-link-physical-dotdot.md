@@ -5,7 +5,7 @@ title: After `cd` through a link, file paths resolve `..` physically and `pwd -P
 created: 2026-12-09
 why: `cd ln; cat ../top` reads the link's sibling in rifty, the target's sibling in bash — a silent wrong file
 sources: [docs/adr/vfs/0596-symbolic-links-and-permission-bits-in-the-vfs.md]
-code: [packages/shell/src/shell.ts, packages/shell/src/commands/cd.ts, packages/shell/src/commands/pwd.ts]
+code: [packages/shell/src/shell.ts, packages/shell/src/commands/cd.ts, packages/shell/src/commands/pwd.ts, packages/runtime-js/src/internal/node-entry-path.ts]
 ---
 
 ## Context
@@ -22,8 +22,14 @@ vs rifty `Shell.run` over `MemoryFsSync` (branch `t3/vfs-modes-links`), 2026-12-
 | `cd ..; pwd` | `/w` (logical) | `/w` |
 
 The shell joins `cwd + rel` lexically (`joinPath`), so the link view never sees the `..`.
-Open: a Node child spawned from that cwd — real Node's `process.cwd()` is getcwd(3), the
-physical path; rifty's not probed.
+A child spawned with `cwd` through a link (PR #911 review R6, 2026-12-18): Node v24.16.0
+`spawnSync(node, ['-e', 'console.log(process.cwd())'], {cwd: 'lnk'})` (`lnk → real/dir`) prints
+`<root>/real/dir` (getcwd), `PWD` untouched
+(`/home/user/rifty-npm-pnpm-research/shell-scripts/review-r6/probe-cwd.nk9u/probe.log`). rifty
+gives the child the lexical join (`buildChildExecutionPlan`, `runtime-js/src/internal/node-entry-path.ts`,
+same on main 8b0711b6f): its `process.cwd()` is `<root>/lnk`. Seen through a sh child: its relative
+`exec node ../up.cjs` ran the root's `up.cjs` until the sh Worker chdirs (PR #911,
+`review-r5/browser-pwd-red.log`); a node child's `process.cwd()` itself not yet probed in rifty.
 
 Owner: shell. Trigger: a script/agent working inside a linked dir (pnpm `node_modules/<pkg>`)
 with `..` paths. Compat: none yet.

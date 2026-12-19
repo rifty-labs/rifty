@@ -1,18 +1,18 @@
 /** Non-interactive sh. Parse the entire input, including substitutions, without consulting shell state. */
 import { NotImplementedError } from '@riftydev/io';
-import { MISSING_BUILTIN_NAMES } from './command-names.ts';
+import { DASH_SH_BUILTINS, MISSING_BUILTIN_NAMES } from './command-names.ts';
 
-type Part = { quoted: boolean } & (
+export type Part = { quoted: boolean } & (
   | { kind: 'literal'; text: string }
   | { kind: 'parameter'; name: string }
   | { kind: 'substitution'; body: Program }
 );
-interface Word {
+export interface Word {
   at: number;
   raw: string;
   parts: Part[];
 }
-interface Redirect {
+export interface Redirect {
   fd: number;
   op: '>' | '>>' | '<' | '>&';
   target: Word;
@@ -25,14 +25,14 @@ interface Branch {
   condition: Program;
   body: Program;
 }
-type Command = { redirects: Redirect[] } & (
+export type Command = { redirects: Redirect[] } & (
   | { kind: 'simple'; assignments: Word[]; words: Word[] }
   | { kind: 'if'; branches: Branch[]; otherwise: Program }
   | { kind: 'case'; subject: Word; arms: Arm[] }
   | { kind: 'subshell'; body: Program }
 );
 type Join = ';' | '&&' | '||';
-type Program = { join: Join; stages: Command[] }[];
+export type Program = { join: Join; stages: Command[] }[];
 type Token = Word | { at: number; raw: string; fd?: number };
 
 const endings = new Set(['in', 'then', 'elif', 'else', 'fi', 'do', 'done', 'esac', '}']);
@@ -183,7 +183,7 @@ class Parser {
       if (end < 0) this.syntax('missing }', start);
       name = this.source.slice(this.i, end).replaceAll('\\\n', '');
       this.i = end + 1;
-      if (!/^(?:[a-zA-Z_]\w*|\d+|[@?#])$/u.test(name))
+      if (!/^(?:[a-zA-Z_]\w*|0|[1-9]\d{0,8}|[@?#])$/u.test(name))
         this.gap('parameter', this.source.slice(start, this.i), start);
     } else {
       const token = parameter.exec(this.source.slice(this.i))?.[0];
@@ -382,7 +382,13 @@ class Parser {
       if (literal(words[index]) === '--') index++;
     }
     const name = literal(words[index]);
-    if (name && MISSING_BUILTIN_NAMES.has(name) && !builtins.has(name))
+    // dash's own only: `source` is a program to it.
+    if (
+      name &&
+      MISSING_BUILTIN_NAMES.has(name) &&
+      DASH_SH_BUILTINS.has(name) &&
+      !builtins.has(name)
+    )
       this.gap('builtin', name, words[index]!.at);
   }
 

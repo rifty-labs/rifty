@@ -12,9 +12,7 @@ import {
   type ProcessHandle,
   type ProcessIO,
   formatProcessSnapshot,
-  getKernelWorkerUrl,
   globalProcessManager,
-  isSabIpcSupported,
   readRootProcessSnapshot,
 } from '@riftydev/kernel';
 import { kernelWorkers } from '../internal/group-hooks.ts';
@@ -61,6 +59,11 @@ import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
 import { execSync } from './child_process-sync.ts';
 import {
+  nodeWorkerRouteAvailable,
+  spawnShFile,
+  wrapWorkerChild,
+} from './child_process-worker-route.ts';
+import {
   activeChildProcessContext,
   activeGuestCwd,
   activeProcessStdio,
@@ -70,10 +73,7 @@ import {
   snapshotChildEnvironment,
   withChildParent,
 } from './child_process-worker.ts';
-import {
-  getConfiguredNodeEntryWorkerUrl,
-  nodeChildSpawnOptions,
-} from './node-entry-runtime-config.ts';
+import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
 import { ownForwardedStdin } from './process-stdin-inherit.ts';
 import { processStreams } from './process-streams.ts';
@@ -231,6 +231,7 @@ function spawnCommand(
   if (found.kind === 'node') {
     return spawnProcess(launch, NODE_PROCESS_IDENTITY.execPath, [...found.argv], taken);
   }
+  if (found.kind === 'sh') return spawnShFile(found.argv, taken, stdio, ipc);
   return spawnHostProgram(launch, file, taken, stdio, ipc, found.run);
 }
 
@@ -392,14 +393,6 @@ function spawnNodeEval(
   return wrapWorkerChild(handle, null, stdio);
 }
 
-function nodeWorkerRouteAvailable(): boolean {
-  return (
-    isSabIpcSupported() &&
-    getKernelWorkerUrl() !== null &&
-    getConfiguredNodeEntryWorkerUrl() !== null
-  );
-}
-
 function wrapNoCoiChild(
   remote: ReturnType<typeof spawnNoCoiChild>,
   ipc: NodeIpcSerialization | null,
@@ -427,23 +420,6 @@ function wrapNoCoiChild(
     },
     stdio,
   );
-  return child;
-}
-
-function wrapWorkerChild(
-  handle: ProcessHandle,
-  ipc: NodeIpcSerialization | null,
-  stdio: ReturnType<typeof resolveWorkerStdio>,
-): ChildProcess {
-  if (handle.kind !== 'worker') throw new Error('child_process.spawn: expected Worker handle');
-  const child = new ChildProcess(childStart, handle, ipc, {
-    stdin: handle.stdin(),
-    stdout: handle.stdout(),
-    stderr: handle.stderr(),
-    expose: stdio.expose,
-    slots: stdio.slots,
-  });
-  forwardWorkerStdio(handle, stdio);
   return child;
 }
 

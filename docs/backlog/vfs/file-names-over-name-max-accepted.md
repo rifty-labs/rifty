@@ -1,12 +1,12 @@
 ---
 area: vfs
 status: draft
-title: rifty's FS accepts file names Node refuses with ENAMETOOLONG
+title: rifty's FS accepts file names and link targets Node refuses with ENAMETOOLONG
 created: 2026-11-22
 why: a Node program that hits NAME_MAX gets ENAMETOOLONG; in rifty the same call succeeds, and a name over 16 383 code units also cannot be snapshotted (ADR-0567)
 user_story: As a developer running Node code in rifty, I want a too-long file name to fail with ENAMETOOLONG as in Node, but today rifty creates it
 sources: [ADR-0567, docs/public/compat/isolate-host.md]
-code: [packages/vfs/src/memory-backend.ts, packages/runtime-js/src/builtins/fs.ts]
+code: [packages/vfs/src/memory-backend.ts, packages/vfs/src/links.ts, packages/runtime-js/src/builtins/fs.ts]
 ---
 
 ## Context
@@ -38,6 +38,16 @@ Link: ADR-0567 caps snapshot names at 16 383 code units (V8 hashes longer
 strings by length alone); a guest run that creates a longer name cannot save
 its state. Once rifty refuses names over NAME_MAX, that cap is unreachable for
 an honest tree and I1 (ADR-0567 «Goal invariants») holds for every name again.
+
+### Link targets over PATH_MAX (PR #911 review R6, 2026-12-18)
+
+`symlinkSync(target, 'l')`, target `a/a/…`: Node v24.16.0 (Linux, WSL2) creates 4094 bytes and
+refuses 4096 and 200 000 with `ENAMETOOLONG`; rifty (`linkView(MemoryFsSync)` @ e281c3b17) creates
+all. A 2 000 000-byte target then breaks the link walk: `realpathSync('/w/l/..')` throws `RangeError:
+Maximum call stack size exceeded` (`links.ts` `pending.push(...names.reverse())`), not a `VfsError`
+— reached from the shell through an inherited `PWD` (`safeRealpath`). Probes:
+`/home/user/rifty-npm-pnpm-research/shell-scripts/review-r6/probe-longlink.mvQt/{node,rifty}.log`.
+Dedup: `ENAMETOOLONG`/`PATH_MAX` in backlog, traps, ADR §Declined: this item only.
 
 Owner: vfs; trigger: a Node program that relies on `ENAMETOOLONG`, or the snapshot name cap biting a real guest.
 

@@ -10,8 +10,33 @@ Linux dash. Parse a whole input, including substitutions and inactive branches,
 before its first effect. Check a dynamically selected script when selected.
 Name the first refusal encountered in source order. Precedence among multiple refusals is unspecified.
 Keep quote provenance, defer expansion and preserve redirect order. No launcher
-text matching. Preflight at `startFile` when the interpreter resolves to sh, then stop at
-`shell.script.execute`. Explicit `sh file` and local `npx` keep their existing routes.
+text matching. Preflight at `startFile` when the interpreter resolves to sh. One sh entry
+(`sh` argv, options parsed once) serves `startFile`, `sh file` and `sh -c`. In the COI Workbench
+a node-entry Worker runs the file; a top-level `exec node file` continues that Worker as the
+program (same pid, ppid, stdio), as `execve`. No kernel protocol change. Local `npx` keeps its
+route for now.
+
+The script starts no child, so its stdin stays the process's (2026-12). Admitted = generated: one
+table per command (`script-commands.ts` `COMMANDS`: forms × operand alphabets) and per construct
+(preflight); the check runs on a command's exact words — in preflight when all are literal, else when
+reached — and the generator (`script-exec-dash.test.ts`) sorts its draws through the same checks.
+Property: (a) syntax outside the cut, a dash builtin not carried, a construct outside its table and a
+literal form outside a command's table → preflight, nothing runs; (b) a command's words are expanded
+first, as sh does; then a program other than the `exec` operand, or words outside the command's
+table, → named refusal, the command unstarted, non-zero status, earlier effects stand (launchers
+name `cygpath` in a dead branch, so not preflight); (c) an `exec` target is judged at the `exec`
+through one physical resolver on the VFS (`program-dirs.ts` `reach`, what `execve`/`open` do: links
+followed, `..` after a link physical, no lexical fallback), shared by `sh file`, `command -v`, `test`
+and the child lookup: dash's 127/126, node or a sh file takes the process, another program or a
+builtin name found as one → refused; the target is resolved once and travels as a pair: the
+physical file or machine program that runs (no lookup again) and what it sees (`$0` as spelled,
+node's `argv[1]` = `resolve(realpath(cwd), spelling)` as Node, the words). A typed line's, `env`'s
+and `#!/usr/bin/env`'s lookup stays lexical (declared; first in 2b). Known differences from dash
+inside the tables are a declared ceiling: pinned rows (dash's reading next to rifty's), compat ⚠️,
+`backlog/shell/sh-executor-dash-differences`. Outside the tables (2b):
+echo `\`, sed past a literal single-byte `s`, numeric `test` past short decimals, `exit` past
+0–255, `command -v` past a plain name, case patterns past literal ASCII `*`/`?`, `${00}`-style
+names, assignments with redirects, globs across word parts; programs before `exec`, a shared fd 0.
 
 ## Evidence
 
@@ -26,7 +51,9 @@ The Apache-2.0 browser entry alone measured 1,314,287 bytes (371,596 gzip).
 Its command API passes whole stdin and returns output plus numeric status.
 In a separate Node pipeline, the writer waited for a file the reader created on
 first data. Only dash and the prototype delivered data before the writer exited.
-Browser process replacement remains unproven. BusyBox excluded by ADR-0088.
+BusyBox excluded by ADR-0088. Process replacement in a Worker matched Linux: pid, ppid,
+argv (space, empty), stdin bytes, split stdio, handled SIGUSR2 code 23; a handled SIGTERM ends
+`(null, SIGTERM)` on both the node and sh routes (existing PID/PPID-tree ceiling).
 
 ## Migration
 

@@ -407,6 +407,8 @@ export function forkExecArgv(value: unknown): readonly string[] {
 
 /** A `node` child in its own Worker, whichever tier starts it. */
 export interface SpawnWorkerChildOptions {
+  /** `args[0]` is a sh file (`$0` as spelled): the Worker runs it before any Node program. */
+  readonly sh?: boolean;
   readonly stdoutIsFile?: boolean;
   readonly cwd?: string;
   readonly env?: Record<string, string>;
