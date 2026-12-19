@@ -716,7 +716,9 @@ describe.runIf(linux)('generated sh files: what an exec target sees, by spelling
     // An empty environment has no `PATH` to append (dash's default differs: declared).
     const rest = empty ? `${NODE_DIR}:/usr/bin:/bin` : '$PATH';
     const set = empty || g.chance(0.7) ? `PATH=${[...entries, rest].join(':')}; ` : '';
-    const spelled = g.pick(SPELLINGS);
+    // With no environment, env's own default `PATH` finds the host's node (a runner may have none):
+    // `env -S node` drawn with an environment only.
+    const spelled = g.pick(empty ? SPELLINGS.filter((x) => !x.includes('main')) : SPELLINGS);
     const [target, ...words] = spelled.split(' ');
     const form = g.chance(0.4)
       ? `${set}t=${target}; exec "$t" ${words.join(' ')}`
