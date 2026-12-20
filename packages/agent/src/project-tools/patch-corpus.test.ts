@@ -68,25 +68,13 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
       ],
     },
   },
-  'prose between file diffs': {
-    why: 'P1 over P2 (#683): a line ending a recounted body that is no header could be a body line that lost its prefix',
-    now: { error: 'patch-malformed' },
-  },
-  'Index:/=== lines between file diffs': {
-    why: 'P1 over P2 (#683): a line ending a recounted body that is no header could be a body line that lost its prefix',
-    now: { error: 'patch-malformed' },
-  },
-  'trailing fence only': {
-    why: 'P1 over P2 (#683): a bare fence that closes no fence could be a body line that lost its prefix',
-    now: { error: 'patch-malformed' },
-  },
   'indented note after the patch': {
     why: 'P1 over P2 (#683): a line that reads as context is context in a recounted body; it must match',
     now: { error: 'patch-hunk-mismatch' },
   },
   'blank line between hunks': {
-    why: 'main dropped the hunk after the blank line; nothing says which file it belongs to',
-    now: { error: 'patch-malformed' },
+    why: 'main dropped the hunk after the blank line; recounted (#683), the blank is empty context or a separator, the next hunk this file’s (its old lines must match here)',
+    now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'A\nb\nc\nd\ne\nf\nG\nh\n' }] },
   },
   'prose line between hunks': {
     why: 'main dropped the hunk after the prose line; nothing says which file it belongs to',

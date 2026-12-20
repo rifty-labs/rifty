@@ -54,11 +54,15 @@ Slices:
    read as that file's header (the change lost with `ok`, as on main; review round 4, S-B).
 8. **Edits after prose** — an edit-like line after a line that ended a hunk's tail, with no `@@`
    before it (review round 1, S1: `...` then `-h`/`+H`): rejected since #683 when that line comes
-   right after a body; after a closing fence, a signature or a non-git `diff -…` line still prose,
-   lost with `ok` as on main;
+   right after a body (an edit before the next `@@`, file header, `diff` line or fence); after a
+   fenced patch's closing fence with no fence after it, or after a signature, still prose, lost
+   with `ok` as on main;
    telling it from `git log -p` messages, mail series and notes after a fence needs its own
-   evidence. Also a second file's header dropped with nothing in its place (round 3, N-f): its
-   hunk reads as the previous file's next hunk, as on main — undecidable from the text alone.
+   evidence. Also a second file's header dropped with nothing (or, since #683, empty lines) in its
+   place (round 3, N-f): its hunk reads as the previous file's next hunk, as on main — undecidable
+   from the text alone. Also (#683): `+` prose lines after a body are additions unless the counts
+   end the body before them; an empty old line after a file's final newline matches it, as on main
+   (git rejects; fixing it moves main's results for counted patches: its own slice).
 
 ## Challenge
 
@@ -117,5 +121,12 @@ applies as on main.
   close an open fence, space-led lines are context, empty separators must not move a hunk, a
   header and body disagreeing on old lines reject, three-part git versions) — ADR-0582 §3
   correction. PR 2: `@@` without numbers.
+- #683 PR 1, cross-review round 1 (2026-12-20): a closed terminator set lost edits behind a
+  stripped fence pair, `diff -u` line or `-- `/version pair and rejected real tool output (`git log
+  -p`, `Index:`, empty lines between hunks, `````/`~~~` fences); now a line after a body is prose
+  unless an edit follows it before the next `@@`/header/`diff`/fence (past a closing fence: only
+  before another fence). Counts that end a body at an empty line with an edit after reject; a
+  `-- x`/`++ y` pair whose `-- x` is a line of the file rejects; empty-line readings skip counts
+  that move nothing (was quadratic).
 - Slice 1: only `diff --git` opens a git header; another `diff -…` line ends the file's hunks and is prose (between a git header and its pair it is skipped).
 - Slice 1: any `copy` header anywhere in a git header zone throws; outside, the gate also compares the path as written (`--no-prefix` under `a/`).

@@ -264,18 +264,26 @@ const outcome = await applyPatch(project, diff);
 - The patch engine loses or misapplies no hunk (ADR-0582 §3). Hunk bodies are
   recounted (#683): the counts in `@@ -a,b +c,d @@` never decide where a body
   ends, so a miscounted hunk applies. A body is every line after its `@@` that
-  reads as body (space, `-`, `+`, `\`, empty) up to a terminator — the next
-  `@@` (directly), a `---`/`+++` pair, a `diff -…` line, a bare fence closing
-  an open one, a `git format-patch` signature, the end; empty or tab-only lines
-  before it are separators (a line starting with a space is context, as in
-  git). Rejected (`patch-malformed`), nothing written: any other line right
-  after a body (prose, a commit header: it could be a body line that lost its
-  prefix — fence the patch to add notes), a `+++` with no `---`, an `@@` line
-  that is no valid hunk header, or has no `---`/`+++` before it, or has anything
-  between it and the previous hunk of its file (a separator too), a header that
-  counts old lines over a body with none or none over a body with some, a fence
-  ending a body that leaves a later fence open; `patch-hunk-ambiguous` when a
-  hunk's trailing empty lines, read as context, would land it elsewhere. A git header is one zone from `diff --git` to the next
+  reads as body (space, `-`, `+`, `\`, empty) up to the next `@@`, a
+  `---`/`+++` pair, a `git format-patch` signature (`-- `, a git version, an
+  empty line) or the end; empty or tab-only lines before that are separators (a
+  line starting with a space is context, as in git). The next `@@` continues
+  the file directly or after empty lines only (then it must have context or
+  deleted lines). Any other line after a body (prose, a fence, a `diff -…` or
+  `commit`/`Index:` line) is prose only if no `-`/`+` line follows it before the
+  next `@@`, `---`/`+++` pair, `diff -…` line or fence — past the fence that
+  closes a fenced patch, only if no fence follows; else it could be a body line
+  that lost its prefix, edits behind it. Rejected (`patch-malformed`), nothing
+  written: such a line (`unexpected line "…" inside hunk …`), a `+++` with no
+  `---`, an `@@` line that is no valid hunk header or has no `---`/`+++` before
+  it or prose between it and the previous hunk of its file, a header that counts
+  old lines over a body with none or none over a body with some, a header whose
+  counts end its body exactly at an empty line with a `-`/`+` line after it
+  (the rest may be prose: fix the counts or remove it); `patch-hunk-ambiguous`
+  when a hunk's trailing empty lines, read as context, would land it elsewhere,
+  or when the `---`/`+++` pair after a hunk, read as a deleted `-- x` and an
+  added `++ y`, deletes a line of its file. Fences: three or more backticks or
+  tildes; a bare one as long closes. A git header is one zone from `diff --git` to the next
   `---`/`+++` pair, git diff header (`diff --git`/`--cc`/`--combined`), `@@`
   line or end: header lines anywhere in it are the header's (a `copy` throws
   `NotImplementedError`), prose, blank lines and a signature are skipped. A pair
@@ -283,15 +291,20 @@ const outcome = await applyPatch(project, diff);
   edit-like line in the zone then rejects; anything else ends a header-only
   diff — pure rename, empty file, mode change throw `NotImplementedError`.
   Everything else is prose, as on main: text before the patch, after a closing
-  fence, after a `git format-patch` signature (`-- ` + git's version line),
-  after a non-git `diff -…` line.
+  fence, after a `git format-patch` signature, after a non-git `diff -…` line.
 - Known limitations of the patch engine (main's; each an edit misplaced or not
   done, with `ok: true`; ADR-0582 §3, follow-up
-  `distribution/agent-apply-patch-grammar-hardening`): an edit after a closing
-  fence, a signature or a non-git `diff -…` line, with no `@@` before it, is
-  prose; `+` lines (prose bullets) right after a body are additions; a body that
-  deletes `-- x` then adds `++ y` reads them as a file header; a second file's header
-  dropped with nothing in its place reads as the previous file's next hunk; a
+  `distribution/agent-apply-patch-grammar-hardening`): an edit after the
+  closing fence of a fenced patch with no fence after it, or after a signature,
+  with no `@@` before it, is prose (so is one after a code fence of the edited
+  file that lost its space when the patch's own closing fence is missing); `+`
+  lines (prose bullets) right after a body, or after an empty line where the
+  file has one, are additions unless the counts end the body before them; a
+  body that deletes `-- x` then adds `++ y` reads them as a file header unless
+  `-- x` is a line of its file; a second file's header dropped with nothing or
+  empty lines in its place reads as the previous file's next hunk; an empty
+  context line that falls after the file's final newline matches it, as on main
+  (git rejects); a
   header-only change (pure rename, empty file, mode) followed by prose and
   another file's `---`/`+++` is read as that file's header and lost; an executable new file
   loses its bit and a mode change beside hunks is dropped; git header lines

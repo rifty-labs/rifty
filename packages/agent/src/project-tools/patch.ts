@@ -1,5 +1,15 @@
 import { NotImplementedError } from '@riftydev/io';
 import { ProjectToolError } from './files.ts';
+import {
+  EMPTY,
+  type FilePatch,
+  type ReadFile,
+  type ReadHunk,
+  applyHunks,
+  oneReading,
+} from './patch-place.ts';
+
+export type { FilePatch, PatchHunk } from './patch-place.ts';
 
 /**
  * Unified-diff engine behind `apply_patch` — main's (ADR-0424) with four gates (ADR-0582 §3):
@@ -13,26 +23,6 @@ import { ProjectToolError } from './files.ts';
  * line numbers are stale still applies when its exact old text matches at
  * exactly one position. Pure module. Failures: `ProjectToolError` (`patch-*`).
  */
-
-export interface PatchHunk {
-  /** The `@@ -a,b +c,d @@` header, verbatim — named in every rejection. */
-  readonly header: string;
-  readonly oldStart: number;
-  /** Context + deleted lines — must match the file exactly. */
-  readonly oldLines: readonly string[];
-  /** Context + added lines — what the matched span becomes. */
-  readonly newLines: readonly string[];
-}
-
-export interface FilePatch {
-  /** null = file creation (`--- /dev/null`). */
-  readonly oldPath: string | null;
-  /** null = file deletion (`+++ /dev/null`). */
-  readonly newPath: string | null;
-  readonly hunks: readonly PatchHunk[];
-  /** `\ No newline at end of file` on the NEW side — output drops the final newline. */
-  readonly newNoTrailingNewline: boolean;
-}
 
 export interface PlannedChange {
   readonly path: string;
@@ -143,9 +133,10 @@ const HEADER_EDIT = /^(?:[-+\\]| [ \t]*\S)/;
 const BODY = /^(?:[ \\+-]|$)/;
 /** Ends a hunk's run as a separator: empty or blank, not starting with a space (context, as in git). */
 const SEPARATOR = /^(?! )[ \t]*\r?$/;
-/** A Markdown fence line; only a bare one (no info string) closes a fence. */
-const FENCE = /^```/;
-const BARE_FENCE = /^```[ \t]*\r?$/;
+/** A Markdown fence line: three or more backticks or tildes. */
+const FENCE = /^(`{3,}|~{3,})/;
+/** An edit line: `-`/`+` first; a bare `---` (a Markdown rule, `git format-patch`'s stat cut) is none. */
+const EDIT = /^(?!---\r?$)[-+]/;
 const GIT_VERSION = /^\d+\.\d+\.\d+(?:\.[\w-]+)*(?: \([^)]*\))?\r?$/;
 
 /** What each input line of a patch is (`patchLineRoles`); every line gets exactly one. */
@@ -192,9 +183,19 @@ function fileHeaderAt(lines: readonly string[], at: number): boolean {
   return (lines[at] ?? '').startsWith('--- ') && (lines[at + 1] ?? '').startsWith('+++ ');
 }
 
-/** `-- ` (or `--`) then git's version: `git format-patch`'s signature. */
+/** `-- ` (or `--`) then git's version, then an empty line or the end: `git format-patch`'s signature. */
 function signatureAt(lines: readonly string[], at: number): boolean {
-  return SIGNATURE.test(lines[at] ?? '') && GIT_VERSION.test(lines[at + 1] ?? '');
+  return (
+    SIGNATURE.test(lines[at] ?? '') &&
+    GIT_VERSION.test(lines[at + 1] ?? '') &&
+    (at + 2 >= lines.length || EMPTY.test(lines[at + 2] ?? ''))
+  );
+}
+
+/** A fence line that closes the fence `open` (CommonMark: its character, as long or longer, bare). */
+function closesFence(line: string, open: string): boolean {
+  const mark = /^(`{3,}|~{3,})[ \t]*\r?$/.exec(line)?.[1];
+  return mark !== undefined && mark[0] === open[0] && mark.length >= open.length;
 }
 
 /** A git header no `---`/`+++` pair followed: the change it names would be lost. */
@@ -226,11 +227,6 @@ function contradiction(
     });
 }
 
-/** A hunk as read: `blank` — its separators that are empty lines (each could be empty context). */
-interface ReadHunk extends PatchHunk {
-  readonly blank: number;
-}
-
 interface FileBuilder {
   readonly oldPath: string | null;
   readonly newPath: string | null;
@@ -238,15 +234,14 @@ interface FileBuilder {
   newNoTrailingNewline: boolean;
 }
 
-type ReadFile = Omit<FilePatch, 'hunks'> & { readonly hunks: readonly ReadHunk[] };
-
 /**
  * The one reader (ADR-0582 §3): gives every line a role and rejects the whole patch rather than
  * lose or misapply a hunk. (1) Every `@@` line is a hunk of a file whose header was read; the hunks
  * of one file follow one another directly. (2) A body is recounted, never taken from the header's
- * counts (`readHunk`); the line that ends it is a terminator — the next `@@` (directly), a file
- * header, a `diff -…` line, a bare fence closing an open one (and no fence left open after it), a
- * signature, the end — or the patch rejects. (3) A git header is one zone from `diff --git` to the
+ * counts (`readHunk`); the next `@@` (directly or after empty lines), a file header, a signature or
+ * the end ends it; any other line is prose only if no edit follows before the next `@@`, file
+ * header, `diff -…` line or fence — else it could be a body line that lost its prefix and the patch
+ * rejects. (3) A git header is one zone from `diff --git` to the
  * next `---`/`+++` pair, git diff header, `@@` line or end: header lines in it are the header's,
  * prose is skipped, an edit-like line rejects; a pair keeps the header (checked against it),
  * anything else makes it header-only and what it names throws. (4) Everything else is prose.
@@ -268,18 +263,19 @@ function readPatch(
   let copyFrom = new Set<string>();
   let copyTo = new Set<string>();
   let zone: 'prose' | 'header' | 'hunks' = 'prose';
-  // Markdown fences outside hunk bodies; `fenceEnd`: the first fence that ended a body — a fence
-  // still open at the end means it was a body line that lost its prefix (#683).
-  let fenceOpen = false;
-  let fenceEnd: { line: string; hunk: string; path?: string } | undefined;
+  // The Markdown fence open outside hunk bodies (its opening mark).
+  let open: string | undefined;
   const fence = (line: string) => {
-    if (FENCE.test(line)) fenceOpen = !fenceOpen || !BARE_FENCE.test(line);
+    const mark = FENCE.exec(line)?.[1];
+    if (open === undefined) open = mark;
+    else if (closesFence(line, open)) open = undefined;
   };
   // In 'header': the first line that reads as an edit, judged where the zone ends.
   let editInHeader: string | undefined;
-  // 'hunks': right after a hunk's run; `clean` — no separator since the body: the next `@@`
-  // continues the file only then.
-  let clean = false;
+  // 'hunks': right after a hunk's run; `clean` — nothing ('direct') or only empty lines ('blank')
+  // since the body: the next `@@` continues the file only then, after a blank only with old lines
+  // (they must match this file; a pure insertion's file only a dropped header could name).
+  let clean: 'direct' | 'blank' | undefined;
   let header: GitHeader = {};
   let i = 0;
   while (i < lines.length) {
@@ -330,7 +326,7 @@ function readPatch(
       roles[i + 1] = 'file-header';
       files.push({ oldPath, newPath, hunks: [], newNoTrailingNewline: false });
       zone = 'hunks';
-      clean = true;
+      clean = 'direct';
       header = {};
       i += 2;
       continue;
@@ -355,10 +351,12 @@ function readPatch(
       if (!HUNK_RE.test(line))
         throw malformed(`malformed patch — invalid hunk header "${line}"`, { path, hunk: line });
       if (zone === 'hunks' && clean && file) {
-        const read = readHunk(lines, i, file, roles, fenceOpen);
-        i = read.next;
-        clean = !read.separated;
-        continue;
+        const read = readHunk(lines, i, file, roles, open);
+        if (clean === 'direct' || file.hunks.at(-1)?.oldLines.length) {
+          i = read.next;
+          clean = read.clean;
+          continue;
+        }
       }
       if (zone === 'header') headerOnly(header);
       throw malformed(
@@ -385,16 +383,8 @@ function readPatch(
       i += 1;
       continue;
     }
-    // A fence or a signature ended the hunk's run (`readHunk`): the file's hunks end.
-    if (zone === 'hunks') {
-      if (FENCE.test(line))
-        fenceEnd ??= {
-          line,
-          hunk: file?.hunks.at(-1)?.header ?? '',
-          path: file?.newPath ?? file?.oldPath ?? undefined,
-        };
-      zone = 'prose';
-    }
+    // A signature or prose (`readHunk`) ended the hunk's run: the file's hunks end.
+    if (zone === 'hunks') zone = 'prose';
     if (signature) {
       roles[i] = 'signature';
       roles[i + 1] = 'signature';
@@ -414,14 +404,6 @@ function readPatch(
     fence(line);
     i += 1;
   }
-  if (fenceOpen && fenceEnd)
-    throw malformed(
-      `malformed patch — unexpected line "${fenceEnd.line}" inside hunk ${fenceEnd.hunk}`,
-      {
-        path: fenceEnd.path,
-        hunk: fenceEnd.hunk,
-      },
-    );
   if (zone === 'header') headerOnly(header);
   if (files.length === 0) {
     throw malformed('no file diffs found — expected a standard unified diff');
@@ -440,25 +422,29 @@ function readPatch(
 /**
  * One hunk at `lines[start]`, its counts ignored (#683): its run is every line after it that reads
  * as body or is a separator, up to a file header or a signature; the run's trailing separators
- * part it from what follows, the rest is the body; the line after the run must be a terminator
- * (`@@`, a file header, `diff -…`, a bare fence closing an open one, a signature) or the end. A
- * `+++` line in it is half a file header. The header's number means the line after which the hunk
+ * part it from what follows, the rest is the body. The line after the run (`stop`) is the next
+ * `@@`, a file header, a signature or the end; any other line is prose only if no edit follows it
+ * before the next `@@`, file header, `diff -…` line or fence (past the patch's closing fence: only
+ * if a fence follows) — else it could be a body line that lost its prefix, edits behind it. A `+++`
+ * line in the body is half a file header. The header's number means the line after which the hunk
  * goes when it counts no old line, else its first old line: a header and body that disagree on
- * having old lines leave it unknown.
+ * having old lines leave it unknown. Counts never end a body, but counts that end it exactly at an
+ * empty line with edits after it say the rest may be prose: rejected.
  */
 function readHunk(
   lines: readonly string[],
   start: number,
   file: FileBuilder,
   roles: PatchLineRole[],
-  fenceOpen: boolean,
-): { next: number; separated: boolean } {
+  open: string | undefined,
+): { next: number; clean: 'direct' | 'blank' | undefined } {
   const header = lines[start] ?? '';
   const match = HUNK_RE.exec(header);
   if (!match) throw new Error('unreachable: readHunk without a hunk header');
   const path = file.newPath ?? file.oldPath ?? undefined;
   const oldStart = Number(match[1]);
   const oldCount = match[2] === undefined ? 1 : Number(match[2]);
+  const newCount = match[4] === undefined ? 1 : Number(match[4]);
   roles[start] = 'hunk-header';
   let next = start + 1;
   while (
@@ -471,8 +457,19 @@ function readHunk(
   let end = next;
   while (end > start + 1 && SEPARATOR.test(lines[end - 1] ?? '')) end -= 1;
   // The patch text's final newline ends the last line; it is no empty line.
-  let blank = 0;
-  while (end + blank < Math.min(next, lines.length - 1) && lines[end + blank] === '') blank += 1;
+  const blanks: string[] = [];
+  while (
+    end + blanks.length < Math.min(next, lines.length - 1) &&
+    EMPTY.test(lines[end + blanks.length] ?? '')
+  )
+    blanks.push(lines[end + blanks.length] ?? '');
+  const unexpected = (line: string) =>
+    malformed(`malformed patch — unexpected line "${line}" inside hunk ${header}`, {
+      path,
+      hunk: header,
+    });
+  let lastEdit = start;
+  for (let i = start + 1; i < end; i += 1) if (EDIT.test(lines[i] ?? '')) lastEdit = i;
   const oldLines: string[] = [];
   const newLines: string[] = [];
   let lastSide: 'old' | 'new' | 'both' = 'both';
@@ -494,32 +491,40 @@ function readHunk(
       if (lastSide !== 'old') file.newNoTrailingNewline = true;
       roles[i] = 'marker';
     } else if (body === '') {
-      // Tolerate a blank line models emit for an empty context line.
-      oldLines.push('');
-      newLines.push('');
+      // An empty context line whose space was stripped — unless the counts end the hunk here.
+      if (i < lastEdit && oldLines.length === oldCount && newLines.length === newCount) {
+        let after = i;
+        while (lines[after] === '') after += 1;
+        throw malformed(
+          `malformed patch — hunk ${header} counts its lines up to the blank line before "${lines[after]}": the lines after it may be no part of it`,
+          { path, hunk: header },
+        );
+      }
+      oldLines.push(body);
+      newLines.push(body);
       lastSide = 'both';
-    } else {
-      throw malformed(`malformed patch — unexpected line "${body}" inside hunk ${header}`, {
-        path,
-        hunk: header,
-      });
-    }
+    } else throw unexpected(body);
   }
-  // The line that ends the run: any but a terminator could be a body line that lost its prefix,
-  // the rest of the hunk behind it.
   const stop = lines[next] ?? '';
   if (
     next < lines.length &&
     !stop.startsWith('@@') &&
     !fileHeaderAt(lines, next) &&
-    !DIFF_COMMAND.test(stop) &&
-    !(fenceOpen && BARE_FENCE.test(stop)) &&
     !signatureAt(lines, next)
-  )
-    throw malformed(`malformed patch — unexpected line "${stop}" inside hunk ${header}`, {
-      path,
-      hunk: header,
-    });
+  ) {
+    let after = next + 1;
+    let edit = false;
+    for (; after < lines.length; after += 1) {
+      const line = lines[after] ?? '';
+      if (line.startsWith('@@') || fileHeaderAt(lines, after) || DIFF_COMMAND.test(line)) break;
+      if (FENCE.test(line)) break;
+      edit ||= EDIT.test(line) && !signatureAt(lines, after);
+    }
+    const closing = open !== undefined && closesFence(stop, open);
+    // An empty body: the line after the header is its body, mangled.
+    if (end === start + 1 || (edit && (!closing || FENCE.test(lines[after] ?? ''))))
+      throw unexpected(stop);
+  }
   if (oldLines.length === 0 && oldCount > 0 && file.oldPath !== null)
     throw malformed(
       `malformed patch — hunk ${header} has no context or deleted lines, but its header counts ${oldCount}: without them its place is unknown`,
@@ -530,8 +535,13 @@ function readHunk(
       `malformed patch — hunk ${header} has context or deleted lines, but its header counts none: its line number reads two ways`,
       { path, hunk: header },
     );
-  file.hunks.push({ header, oldStart, oldLines, newLines, blank });
-  return { next, separated: end < next };
+  const pair = fileHeaderAt(lines, next)
+    ? ([lines[next] ?? '', lines[next + 1] ?? ''] as const)
+    : undefined;
+  file.hunks.push({ header, oldStart, oldLines, newLines, blanks, ...(pair && { pair }) });
+  const separators = lines.slice(end, next);
+  if (separators.length === 0) return { next, clean: 'direct' };
+  return { next, clean: separators.every((line) => EMPTY.test(line)) ? 'blank' : undefined };
 }
 
 /**
@@ -557,72 +567,6 @@ export function parseUnifiedPatch(
 /** Every line's role in a patch the reader accepts; throws as `parseUnifiedPatch` does. */
 export function patchLineRoles(patch: string): PatchLineRole[] {
   return readPatch(patch, canonicalPatchPath).roles;
-}
-
-function sliceMatches(lines: readonly string[], at: number, expected: readonly string[]): boolean {
-  if (at < 0 || at + expected.length > lines.length) return false;
-  for (let k = 0; k < expected.length; k += 1) {
-    if (lines[at + k] !== expected[k]) return false;
-  }
-  return true;
-}
-
-function locateHunk(
-  lines: readonly string[],
-  hunk: PatchHunk,
-  minIndex: number,
-  path: string,
-  offset = 0,
-): number {
-  // Exact position first (header line numbers), then a UNIQUE exact-text match
-  // anywhere at/after the previous hunk — offset drift ok, fuzz never.
-  const headerAt = hunk.oldStart - 1 + offset;
-  if (headerAt >= minIndex && sliceMatches(lines, headerAt, hunk.oldLines)) return headerAt;
-  const matches: number[] = [];
-  for (let at = minIndex; at + hunk.oldLines.length <= lines.length; at += 1) {
-    if (sliceMatches(lines, at, hunk.oldLines)) matches.push(at);
-  }
-  if (matches.length === 1) return matches[0] ?? 0;
-  if (matches.length === 0) {
-    throw new ProjectToolError(
-      'patch-hunk-mismatch',
-      `hunk ${hunk.header} does not match the current content of ${path}`,
-      { path, hunk: hunk.header },
-    );
-  }
-  throw new ProjectToolError(
-    'patch-hunk-ambiguous',
-    `hunk ${hunk.header} matches ${matches.length} positions in ${path} — ambiguous`,
-    { path, hunk: hunk.header },
-  );
-}
-
-function applyHunks(content: string, filePatch: FilePatch, path: string): string {
-  let lines = content.split('\n');
-  let searchFrom = 0;
-  let offset = 0;
-  let touchesEnd = false;
-  for (const hunk of filePatch.hunks) {
-    const lineCount = lines.length - (lines.at(-1) === '' ? 1 : 0);
-    if (hunk.oldLines.length === 0) {
-      // Pure insertion into an empty region: anchor by header position.
-      const at = Math.min(Math.max(hunk.oldStart + offset, searchFrom), lineCount);
-      touchesEnd ||= at === lineCount;
-      lines = [...lines.slice(0, at), ...hunk.newLines, ...lines.slice(at)];
-      searchFrom = at + hunk.newLines.length;
-      offset = at - hunk.oldStart + hunk.newLines.length;
-      continue;
-    }
-    const at = locateHunk(lines, hunk, searchFrom, path, offset);
-    touchesEnd ||= at + hunk.oldLines.length === lineCount;
-    lines = [...lines.slice(0, at), ...hunk.newLines, ...lines.slice(at + hunk.oldLines.length)];
-    searchFrom = at + hunk.newLines.length;
-    offset = at - (hunk.oldStart - 1) + hunk.newLines.length - hunk.oldLines.length;
-  }
-  let next = lines.join('\n');
-  if (filePatch.newNoTrailingNewline) next = next.replace(/\n$/, '');
-  else if (touchesEnd && next && !next.endsWith('\n')) next += '\n';
-  return next;
 }
 
 /**
@@ -673,7 +617,9 @@ export function planUnifiedPatch(
         { path: filePatch.oldPath },
       );
     }
-    const content = applyHunks(current, filePatch, filePatch.oldPath);
+    const placed: number[] = [];
+    const content = applyHunks(current, filePatch, filePatch.oldPath, placed);
+    oneReading(current, filePatch, filePatch.oldPath, content, placed);
     if (filePatch.newPath === null) {
       if (content !== '') {
         throw new ProjectToolError(
@@ -685,7 +631,6 @@ export function planUnifiedPatch(
       changes.push({ path: filePatch.oldPath, action: 'delete' });
       continue;
     }
-    blankLinesAgree(current, filePatch, filePatch.oldPath, content);
     // One file spelled two ways is an edit: main renamed it onto itself and deleted it.
     const rename = canonical(filePatch.newPath) !== canonical(filePatch.oldPath);
     // main overwrote the target.
@@ -699,37 +644,4 @@ export function planUnifiedPatch(
     if (rename) changes.push({ path: filePatch.oldPath, action: 'delete' });
   }
   return changes;
-}
-
-/**
- * A hunk's empty separators could be empty context lines whose space was stripped (#683): read as
- * context, the patch must give the same file or fail to apply — else it says two things.
- */
-function blankLinesAgree(current: string, file: ReadFile, path: string, content: string): void {
-  const counted = file.hunks.filter((hunk) => hunk.blank > 0 && hunk.oldLines.length > 0);
-  const most = Math.max(0, ...counted.map((hunk) => hunk.blank));
-  for (let k = 1; k <= most; k += 1) {
-    const hunks = file.hunks.map((hunk) => {
-      const blanks = Array<string>(hunk.oldLines.length ? Math.min(k, hunk.blank) : 0).fill('');
-      return {
-        ...hunk,
-        oldLines: [...hunk.oldLines, ...blanks],
-        newLines: [...hunk.newLines, ...blanks],
-      };
-    });
-    let other: string;
-    try {
-      other = applyHunks(current, { ...file, hunks }, path);
-    } catch (error) {
-      if (error instanceof ProjectToolError) continue;
-      throw error;
-    }
-    const hunk = counted[0]?.header;
-    if (other !== content)
-      throw new ProjectToolError(
-        'patch-hunk-ambiguous',
-        `hunk ${hunk} lands elsewhere in ${path} if the blank line after it is context — ambiguous`,
-        { path, hunk },
-      );
-  }
 }

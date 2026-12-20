@@ -120,14 +120,19 @@ const equal: readonly (readonly [string, string])[] = [
     `Subject: change\n\ndiff -u a/x.txt b/x.txt\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}diff -u a/y.txt b/y.txt\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
   ],
   ['a single-component path without a/', '--- y.txt\n+++ y.txt\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n'],
+  // #683: prose after a body is prose when no edit follows it before the next file.
+  [
+    'text between file diffs',
+    `${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}note\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
+  ],
+  [
+    'Index: lines between file diffs',
+    `Index: x.txt\n===\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}Index: y.txt\n===\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
+  ],
 ];
 
 // git rejects; so does rifty.
 const bothReject: readonly (readonly [string, string])[] = [
-  [
-    'a blank line between hunks',
-    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
-  ],
   ['a rename onto an existing file', renamed('x.txt', 'y.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')],
   ['creating an existing file', '--- /dev/null\n+++ b/y.txt\n@@ -0,0 +1 @@\n+y\n'],
   ['a deletion leaving content', '--- a/y.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-p\n'],
@@ -182,15 +187,6 @@ const gitOnly: readonly (readonly [string, string])[] = [
     edit('dup.txt', '@@ -2,2 +2,2 @@\n m\n-z\n+Z\n'),
   ],
   ['an ambiguous match with a wrong header', edit('dup.txt', '@@ -9,2 +9,2 @@\n-m\n+M\n z\n')],
-  // #683: a line ending a recounted body that is no header could be a body line that lost its prefix.
-  [
-    'text between file diffs',
-    `${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}note\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
-  ],
-  [
-    'Index: lines between file diffs',
-    `Index: x.txt\n===\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}Index: y.txt\n===\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
-  ],
 ];
 
 // rifty applies (as main did); git rejects or reads it differently.
@@ -212,6 +208,12 @@ const riftyOnly: readonly (readonly [string, string])[] = [
   ['a path without a/ and with a directory', '--- dir/y.txt\n+++ dir/y.txt\n@@ -1 +1 @@\n-d\n+D\n'],
   // #683: counts ignored; git without --recount reads the counts.
   ['a truncated hunk (recounted)', edit('x.txt', '@@ -1,3 +1,3 @@\n-a\n+A\n b\n')],
+  // #683: git reads the blank line as a context line its counts do not take; rifty as empty context
+  // or a separator, the next hunk this file's.
+  [
+    'a blank line between hunks',
+    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
+  ],
 ];
 
 // `git apply --recount` (#683): rifty recounts too; where both read a body the same, the same tree.
@@ -233,12 +235,15 @@ const recountEqual: readonly (readonly [string, string])[] = [
     'a no-newline marker, miscounted',
     edit('y.txt', '@@ -1 +1 @@\n p\n-q\n+Q\n\\ No newline at end of file\n'),
   ],
+  // The blank line is empty context (git) or a separator (rifty): the same file here.
+  [
+    'a blank line between hunks',
+    edit('g.txt', '@@ -1,1 +1,1 @@\n a\n-b\n+B\n\n@@ -5 +5 @@\n-d\n+D\n'),
+  ],
 ];
 
 // Where the two read a recounted patch differently: each a named class (ADR-0582 §3, #683).
 const recountBothReject: readonly (readonly [string, string])[] = [
-  // git: a warning, the counts kept, then a corrupt patch; rifty: no terminator after the body.
-  ['prose right after a body, counts right', edit('x.txt', '@@ -2,3 +2,3 @@\n b\n-c\n+C\nDone.\n')],
   // git: an addition, then a mismatch; rifty: half a file header.
   [
     'a +++ line with no --- before it',
@@ -246,16 +251,6 @@ const recountBothReject: readonly (readonly [string, string])[] = [
   ],
 ];
 const recountGitOnly: readonly (readonly [string, string])[] = [
-  // git keeps the header counts at an unexpected line and applies the cut hunk (here a no-op).
-  [
-    'prose right after a body, counts wrong',
-    edit('x.txt', '@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\nDone.\n'),
-  ],
-  // git: the blank line is context; rifty: nothing may stand between hunks of one file.
-  [
-    'a blank line between hunks',
-    edit('g.txt', '@@ -1,1 +1,1 @@\n a\n-b\n+B\n\n@@ -5 +5 @@\n-d\n+D\n'),
-  ],
   // git appends it at the end; rifty: placed by a number whose meaning depends on the count.
   [
     'an insertion with no context whose header counts old lines',
@@ -263,6 +258,13 @@ const recountGitOnly: readonly (readonly [string, string])[] = [
   ],
 ];
 const recountRiftyOnly: readonly (readonly [string, string])[] = [
+  // git: a warning, the counts kept, then a corrupt patch; rifty: prose, no edit after it.
+  ['prose right after a body, counts right', edit('x.txt', '@@ -2,3 +2,3 @@\n b\n-c\n+C\nDone.\n')],
+  // git keeps the header counts at an unexpected line and applies the cut hunk (here a no-op).
+  [
+    'prose right after a body, counts wrong',
+    edit('x.txt', '@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\nDone.\n'),
+  ],
   // git reads the next file's --- / +++ as a deletion and an addition of this hunk.
   [
     'two files with no diff --git',

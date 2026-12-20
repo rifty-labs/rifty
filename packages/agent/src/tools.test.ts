@@ -361,21 +361,19 @@ describe('project file tool text', () => {
         `${yP}${two('@@ invalid @@\n')}`,
         error('invalid hunk header "@@ invalid @@"'),
       ],
-      [
-        'a prose line between hunks',
-        `${yP}${two('and then\n')}`,
-        unexpected('and then', '@@ -1,2 +1,2 @@'),
-      ],
-      ['a blank line between hunks', `${yP}${two('\n')}`, orphan('@@ -5,2 +5,2 @@')],
+      ['a prose line between hunks', `${yP}${two('and then\n')}`, orphan('@@ -5,2 +5,2 @@')],
+      ['a tab-only line between hunks', `${yP}${two('\t\n')}`, orphan('@@ -5,2 +5,2 @@')],
       [
         'a dropped header of the next file, a blank line in its place',
         `${yP}\n@@ -0,0 +1 @@\n+y\n`,
         orphan('@@ -0,0 +1 @@'),
       ],
       [
-        'an edit behind a blank and a context line: in the body, which must match',
+        'an edit behind a blank and a context line, counts up to the blank: two readings',
         `${yP}\n q\n-r\n`,
-        mismatch('@@ -1 +1 @@', 'y.txt'),
+        error(
+          'hunk @@ -1 +1 @@ counts its lines up to the blank line before " q": the lines after it may be no part of it',
+        ),
       ],
       [
         'half a file header: never the next file into this one',
@@ -400,7 +398,7 @@ describe('project file tool text', () => {
       [
         'line in a git header that is no header',
         `${yP}diff --git a/x.txt b/x.txt\n+LOST\n--- a/x.txt\n+++ b/x.txt\n@@ -2 +2 @@\n-b\n+B\n`,
-        error('"+LOST" is not a git header line'),
+        unexpected('diff --git a/x.txt b/x.txt', '@@ -1 +1 @@'),
       ],
       [
         'git header contradicting ---/+++',

@@ -53,6 +53,10 @@ const mismatch = (hunk: string, path: string) => ({
   error: `patch-hunk-mismatch: hunk ${hunk} does not match the current content of ${path}`,
 });
 const sHunk = '@@ -1,3 +1,3 @@';
+const countedTo = (line: string) =>
+  malformed(
+    `hunk @@ -1 +1 @@ counts its lines up to the blank line before "${line}": the lines after it may be no part of it`,
+  );
 const orphan = (hunk: string) =>
   malformed(
     `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
@@ -144,14 +148,11 @@ describe('P2: what main applied as asked still applies, the same', () => {
 describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
   it.each<[string, string, Result, Result]>([
     // Rule 1: every @@ line is a hunk of a file whose header was read, or the patch rejects.
-    // A blank line between hunks: main dropped the next hunk, and nothing says whose it is (A).
-    ['L1 blank line between hunks', two('\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
-    [
-      'L2 prose line between hunks',
-      two('and then\n'),
-      xFirst,
-      unexpected('and then', '@@ -1,2 +1,2 @@'),
-    ],
+    // A blank line between hunks: main dropped the next hunk unless its counts took the blank; the
+    // blank is empty context or a separator (#683), the hunk after it this file's — its old lines
+    // must match here (a pure insertion after it rejects: review round 2, A).
+    ['L1 blank line between hunks', two('\n'), xFirst, write('x.txt', 'A\nb\nc\nd\nE\nf\n')],
+    ['L2 prose line between hunks', two('and then\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     [
       'context over the count, then the next hunk',
       two(' c\n'),
@@ -202,20 +203,21 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       write('m.txt', 'A\nb\n'),
     ],
     [
-      'a bare `-- ` then a line that is no git version (N2)',
+      'a bare `-- ` then a line that is no git version (N2): a deletion, prose after it',
       '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n-- \n1 more thing\n',
       write('m.txt', 'A\n- \nb\n'),
-      unexpected('1 more thing', '@@ -1 +1 @@'),
+      write('m.txt', 'A\nb\n'),
     ],
     // Lines that read as body are body: a deletion or context must match the file.
     ['a bullet right after the hunk', `${yP}- done\n`, yPWritten, mismatch('@@ -1 +1 @@', 'y.txt')],
-    ['a bullet after a blank line', `${yP}\n- done\n`, yPWritten, mismatch('@@ -1 +1 @@', 'y.txt')],
+    // Counts that end a body at an empty line, an edit after it: the rest may be prose (#683).
+    ['a bullet after a blank line', `${yP}\n- done\n`, yPWritten, countedTo('- done')],
     ['a rule after a blank line', `${yP}\n---\n`, yPWritten, mismatch('@@ -1 +1 @@', 'y.txt')],
     [
       'an indented note after a blank line, then a bullet',
       `${yP}\n    note\n- done\n`,
       yPWritten,
-      mismatch('@@ -1 +1 @@', 'y.txt'),
+      countedTo('    note'),
     ],
     [
       'C an edit after uncounted context and a blank line',
@@ -258,19 +260,19 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       'prose starting with diff after the patch (F3c)',
       `${edit}diff applies cleanly.\nDone.\n`,
       sB,
-      unexpected('diff applies cleanly.', sHunk),
+      sB,
     ],
     [
       'an unsigned format-patch series',
       `${edit}From 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n\n${yP}`,
       both,
-      unexpected('From 2 Mon Sep 17 00:00:00 2001', sHunk),
+      both,
     ],
     [
       'git log -p of two commits',
       `commit 1111\nAuthor: A <a@b>\n\n    first\n\ndiff --git a/s.txt b/s.txt\n${edit}\ncommit 2222\nAuthor: A <a@b>\n\n    second\n    - bullet\n\ndiff --git a/y.txt b/y.txt\n${yP}`,
       both,
-      unexpected('commit 2222', sHunk),
+      both,
     ],
     // Rule 3: a git header admits what the engine implements.
     [
@@ -393,7 +395,9 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       'signature',
       'prose',
     ]);
-    expect(() => patchLineRoles(`${edit}Done.\n`)).toThrow(ProjectToolError);
+    // Prose right after a body: prose if no edit follows it, else it could be a mangled body line.
+    expect(patchLineRoles(`${edit}Done.\n`).at(-2)).toBe('prose');
+    expect(() => patchLineRoles(`${edit}Done.\n-a\n`)).toThrow(ProjectToolError);
     // The run's trailing separators part it from what follows: prose.
     expect(patchLineRoles(`\`\`\`diff\n${edit}\n\t\n\`\`\`\n`).slice(-5)).toEqual([
       'body',
@@ -452,7 +456,7 @@ describe('review round 2', () => {
     [
       'C undercount, a blank line, an edit',
       '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n\n-d\n+D\n',
-      { error: 'patch-hunk-mismatch' },
+      { error: 'patch-malformed' },
     ],
     [
       'C uncounted context, a blank line, an addition',
@@ -469,7 +473,7 @@ describe('review round 2', () => {
     [
       'R2k a rule then a version-looking line is no signature',
       `${xA}---\n2.50.0\n`,
-      { error: 'patch-malformed' },
+      { error: 'patch-hunk-mismatch' },
     ],
   ])('%s', (_name, patch, expected) => {
     expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
@@ -493,27 +497,37 @@ describe('review round 3', () => {
   const head = '--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n';
   const mismatched = { error: 'patch-hunk-mismatch' };
   // #683: an edit behind blank and context lines is in the recounted body: applied where the whole
-  // body matches the file, rejected where it does not — never dropped.
+  // body matches the file, rejected where it does not — never dropped. Counts that end the body at
+  // the blank line say the rest may be prose: rejected (review round 1).
+  const counted = { error: 'patch-malformed' };
+  const recounted = '--- a/x\n+++ b/x\n@@ -1,4 +1,4 @@\n a\n-b\n+B\n';
   it.each<[string, string, unknown]>([
+    ['D blank, context, edit', `${head}\n c\n-d\n+D\n`, counted],
     [
-      'D blank, context, edit',
-      `${head}\n c\n-d\n+D\n`,
+      'D blank, context, edit, counts past the blank',
+      `${recounted}\n c\n-d\n+D\n`,
       {
         changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nD\ne\n' }],
       },
     ],
     ['D context, blank, context, edit', `${head} \n\n c\n-d\n+D\n`, mismatched],
-    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, mismatched],
+    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, counted],
+    ['D blank, context, context, addition', `${head}\n c\n d\n+X\n`, counted],
     [
-      'D blank, context, context, addition',
-      `${head}\n c\n d\n+X\n`,
+      'D blank, context, context, addition, counts past the blank',
+      `${recounted}\n c\n d\n+X\n`,
       {
         changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nd\nX\ne\n' }],
       },
     ],
-    ['D blank, marker, edit', `${head}\n\\ No newline at end of file\n-d\n`, mismatched],
-    ['N-a blank, blank, edit', `${head}\n\n-d\n`, mismatched],
-    ['N-a blank, blank, hunk', `${head}\n\n@@ -5 +5 @@\n-d\n+D\n`, { error: 'patch-malformed' }],
+    ['D blank, marker, edit', `${head}\n\\ No newline at end of file\n-d\n`, counted],
+    ['N-a blank, blank, edit', `${head}\n\n-d\n`, counted],
+    [
+      'N-a blank, blank, hunk',
+      `${head}\n\n@@ -5 +5 @@\n-d\n+D\n`,
+      { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nD\ne\n' }] },
+    ],
+    ['N-a blank, pure insertion', `${head}\n@@ -5,0 +6 @@\n+D\n`, { error: 'patch-malformed' }],
     [
       'S-2 git log -p: a pure-rename commit, then another commit',
       'commit 1111\nAuthor: A <a@b>\nDate:   Mon\n\n    rename\n\ndiff --git a/o.txt b/r.txt\nsimilarity index 100%\nrename from o.txt\nrename to r.txt\n\ncommit 2222\nAuthor: A <a@b>\nDate:   Mon\n\n    edit x\n\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n',

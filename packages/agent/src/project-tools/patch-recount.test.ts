@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { memoryProject } from '../fixtures/memory-project.ts';
 import { ProjectToolError, applyPatch } from './index.ts';
+import { planUnifiedPatch } from './patch.ts';
 
 // Issue #683 (ADR-0582 §3 correction 2026-12-20): hunk sizes are recounted from the body; the
 // header's counts never decide where a body ends. Model-shaped patches through `applyPatch` on a
@@ -81,6 +82,16 @@ describe('applyPatch recounts hunk bodies (#683)', () => {
       { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
     ],
     [
+      'prose right after an unfenced body, no edit after it',
+      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThat is all.\n`,
+      { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
+    ],
+    [
+      'a blank line between two hunks of one file',
+      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
+      { files: { 'x.ts': bothEdited, 'y.md': start['/work/y.md'] } },
+    ],
+    [
       'a trailing blank line that is also the empty line after the hunk',
       `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n }\n\n`,
       { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
@@ -93,8 +104,8 @@ describe('applyPatch recounts hunk bodies (#683)', () => {
     `patch-malformed: malformed patch — unexpected line "${line}" inside hunk ${hunk}`;
   it.each<[string, string, string]>([
     [
-      'prose right after an unfenced body: could be a mangled body line',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThat is all.\n`,
+      'prose right after an unfenced body, an edit after it: could be a mangled body line',
+      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThat is all.\n- done\n`,
       unexpected('That is all.', '@@ -4 +4 @@'),
     ],
     [
@@ -103,8 +114,8 @@ describe('applyPatch recounts hunk bodies (#683)', () => {
       unexpected('}', '@@ -3,4 +3,4 @@'),
     ],
     [
-      'a blank line between two hunks of one file',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
+      'prose between two hunks of one file',
+      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThen:\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
       'patch-malformed: malformed patch — hunk "@@ -8 +8 @@" has no file header (--- / +++) right before it; the hunks of one file follow one another directly',
     ],
     [
@@ -143,7 +154,7 @@ describe("applyPatch recount: the critic's cases (#683)", () => {
       },
     ],
     [
-      '1 a bare fence that lost its space, edits after it: the closing fence is left open',
+      '1 a bare fence that lost its space, edits after it, then the closing fence',
       readme,
       `\`\`\`diff\n${rHead}@@ -2,3 +2,3 @@\n \`\`\`sh\n-npm i\n+pnpm i\n\`\`\`\n-x\n+y\n\`\`\`\n`,
       {
@@ -152,13 +163,19 @@ describe("applyPatch recount: the critic's cases (#683)", () => {
       },
     ],
     [
-      '1 a bare fence after an unfenced body: no fence to close',
+      '1 a bare fence after an unfenced body, an edit after it: no fence to close',
       readme,
-      `${rHead}@@ -3,1 +3,1 @@\n-npm i\n+pnpm i\n\`\`\`\n`,
+      `${rHead}@@ -3,1 +3,1 @@\n-npm i\n+pnpm i\n\`\`\`\n-x\n`,
       {
         error:
           'patch-malformed: malformed patch — unexpected line "```" inside hunk @@ -3,1 +3,1 @@',
       },
+    ],
+    [
+      '1 a bare fence after an unfenced body, nothing after it: prose',
+      readme,
+      `${rHead}@@ -3,1 +3,1 @@\n-npm i\n+pnpm i\n\`\`\`\n`,
+      { files: { 'R.md': 'Install:\n```sh\npnpm i\n```\n' } },
     ],
     [
       '2 a trailing empty line that, read as context, places the hunk elsewhere',
@@ -197,12 +214,110 @@ describe("applyPatch recount: the critic's cases (#683)", () => {
       '7 a two-part number after `-- ` is no git version: the deletion is not dropped',
       { '/work/n.md': 'x\n- \n' },
       '--- a/n.md\n+++ b/n.md\n@@ -1,2 +1,1 @@\n x\n-- \n1.5\n',
+      { files: { 'n.md': 'x\n' } },
+    ],
+  ])('%s', async (_name, tree, patch, expected) => {
+    expect(await apply(patch, tree)).toEqual(expected);
+  });
+});
+
+// Review round 1 (2026-12-20): a line that ends a run but could itself be a body line (a file
+// header pair, a fence or a `diff` line that lost its space, a signature-like pair), prose `+` after
+// a blank line, fences other than three backticks, CRLF separators, a blank line between hunks.
+describe('applyPatch recount: review round 1 (#683)', () => {
+  const tick = '```';
+  it.each<[string, Record<string, string>, string, unknown]>([
+    [
+      'a deleted `-- x` then an added `++ y` before the next hunk: never read as another file',
+      { '/work/main.sql': 'head\n-- helper\nold\n', '/work/helper': 'old\n' },
+      '--- a/main.sql\n+++ b/main.sql\n@@ -1,3 +1,3 @@\n-head\n+HEAD\n--- helper\n+++ dest\n@@ -3 +3 @@\n-old\n+NEW\n',
       {
         error:
-          'patch-malformed: malformed patch — unexpected line "1.5" inside hunk @@ -1,2 +1,1 @@',
+          'patch-hunk-ambiguous: hunk @@ -1,3 +1,3 @@ is followed by "--- helper" / "+++ dest", which may be a deleted and an added line of main.sql — ambiguous',
+      },
+    ],
+    [
+      'a `+` line after a blank line the header counts end the hunk before',
+      { '/work/x': 'old\n\nfoo\n' },
+      '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n\n+ done\n',
+      {
+        error:
+          'patch-malformed: malformed patch — hunk @@ -1 +1 @@ counts its lines up to the blank line before "+ done": the lines after it may be no part of it',
+      },
+    ],
+    [
+      'two bare code fences of the edited file, both stripped of their space, edits between',
+      { '/work/x': `old\n${tick}\nlost\n${tick}\n` },
+      `${tick}diff\n--- a/x\n+++ b/x\n@@ -1,4 +1,4 @@\n-old\n+new\n${tick}\n-lost\n+LOST\n${tick}\n${tick}\n`,
+      {
+        error: `patch-malformed: malformed patch — unexpected line "${tick}" inside hunk @@ -1,4 +1,4 @@`,
+      },
+    ],
+    [
+      'a `diff -u` context line that lost its space, edits after it',
+      { '/work/run.sh': 'set -e\ndiff -u a b\necho old\n' },
+      '--- a/run.sh\n+++ b/run.sh\n@@ -1,3 +1,3 @@\n set -e\ndiff -u a b\n-echo old\n+echo new\n',
+      {
+        error:
+          'patch-malformed: malformed patch — unexpected line "diff -u a b" inside hunk @@ -1,3 +1,3 @@',
+      },
+    ],
+    [
+      'a deleted `- ` then a version-like context line that lost its space, edits after it',
+      { '/work/n.md': 'x\n- \n1.2.3\ny\n' },
+      '--- a/n.md\n+++ b/n.md\n@@ -1,4 +1,4 @@\n x\n-- \n1.2.3\n-y\n+Y\n',
+      {
+        error:
+          'patch-malformed: malformed patch — unexpected line "1.2.3" inside hunk @@ -1,4 +1,4 @@',
+      },
+    ],
+    [
+      'a patch fenced with four backticks',
+      { '/work/x': 'a\nb\n' },
+      '````diff\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n````\n',
+      { files: { x: 'a\nc\n' } },
+    ],
+    [
+      'a patch fenced with tildes',
+      { '/work/x': 'a\nb\n' },
+      '~~~diff\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n~~~\n',
+      { files: { x: 'a\nc\n' } },
+    ],
+    [
+      'CRLF: a trailing empty line that, read as context, places the hunk elsewhere',
+      { '/work/g.py': 'if x:\r\n    y = 1\r\nz()\r\nif x:\r\n    y = 1\r\n\r\nw()\r\n' },
+      '--- a/g.py\r\n+++ b/g.py\r\n@@ -1,3 +1,3 @@\r\n if x:\r\n-    y = 1\r\n+    y = 2\r\n\r\n',
+      {
+        error:
+          'patch-hunk-ambiguous: hunk @@ -1,3 +1,3 @@\r lands elsewhere in g.py if the blank line after it is context — ambiguous',
+      },
+    ],
+    [
+      'a blank line between two hunks of one file (an empty context line that lost its space)',
+      { '/work/f.js': 'function a() {\n  x\n}\n\nfunction b() {\n  p\n  q\n  r\n}\n' },
+      '--- a/f.js\n+++ b/f.js\n@@ -1,3 +1,3 @@\n function a() {\n-  x\n+  X\n }\n\n@@ -6,3 +6,3 @@\n   p\n-  q\n+  Q\n   r\n',
+      {
+        files: { 'f.js': 'function a() {\n  X\n}\n\nfunction b() {\n  p\n  Q\n  r\n}\n' },
       },
     ],
   ])('%s', async (_name, tree, patch, expected) => {
     expect(await apply(patch, tree)).toEqual(expected);
+  });
+
+  // Each empty separator may be context: a hunk placed by its text is re-placed per count only
+  // where the count could move it (Codex/Claude review round 1: quadratic in the blank lines).
+  it.each([
+    ['a file without empty lines', 'a\nb\n'],
+    ['a file of empty lines', `a\n${'\n'.repeat(50_000)}`],
+    ['empty lines away from the hunk', `a\nb\n${'\n'.repeat(50_000)}c\n`],
+  ])('50 000 trailing blank lines on %s: well under a second', (_name, file) => {
+    const patch = `--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n${'\n'.repeat(50_000)}`;
+    const started = performance.now();
+    expect(planUnifiedPatch(patch, () => file)).toEqual([
+      { path: 'x', action: 'write', content: `A${file.slice(1)}` },
+    ]);
+    // physical: observed 10 ms, margin 100× (M-series local 2026-12-20, worst row; before the
+    // fix 10–50 s a row, main's engine ≤ 3 ms)
+    expect(performance.now() - started).toBeLessThan(1000);
   });
 });
