@@ -18,14 +18,28 @@ export const sources: Readonly<Record<string, string>> = {
   'src/main.ts':
     'import "./style.css";\nimport { greet } from "./greet";\nconst app = document.getElementById("app")!;\napp.className = "greeting";\napp.textContent = greet("vite " + (20 + 22)).text;\n',
 };
+/** The project's config in the zlib-less set's scenario: Vite never calls `zlib.gzip` with it. */
+export const noCompressedSizeConfig: Readonly<Record<string, string>> = {
+  'vite.config.mjs': 'export default { build: { reportCompressedSize: false } };\n',
+};
+/** A failed build's stderr up to its stack, whose frames name the machine; the duration masked. */
+export function stderrHead(stderr: string): string[] {
+  const lines = stderr.split('\n');
+  const stack = lines.findIndex((line) => /^\s+at /u.test(line));
+  return lines
+    .slice(0, stack < 0 ? lines.length : stack)
+    .map((line) => line.replace(/ in (?:\d+ms|[\d.]+s)$/u, ' in <time>'));
+}
 
 /** What Node's recorded build is pinned to. */
 export function inputs(): Record<string, string> {
   const sha = (text: string) => createHash('sha256').update(text).digest('hex');
   return Object.fromEntries(
-    Object.entries({ manifest: manifestText, lock: lockText, ...sources }).map(([path, text]) => [
-      path,
-      sha(text),
-    ]),
+    Object.entries({
+      manifest: manifestText,
+      lock: lockText,
+      ...sources,
+      ...noCompressedSizeConfig,
+    }).map(([path, text]) => [path, sha(text)]),
   );
 }

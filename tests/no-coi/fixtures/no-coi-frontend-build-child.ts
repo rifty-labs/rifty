@@ -2,15 +2,19 @@
  * The child of `no-coi-frontend-build-worker.ts`: `no-coi-child-entry.ts` from sources, less what
  * the cut took out. The set's owner caches it as its composition's child entry, so every group it lists
  * is in the owner's requests; each item 5 cut deletes its line, or puts its absence group there, here
- * too.
+ * too. zlib's group, or `zlibAbsent`, comes from the worker's URL.
  */
-import { registerBuiltins, vmAbsent, wasiAbsent } from '../../../packages/io/src/index.ts';
+import {
+  type BuiltinGroup,
+  registerBuiltins,
+  vmAbsent,
+  wasiAbsent,
+} from '../../../packages/io/src/index.ts';
 import { netBuiltins } from '../../../packages/net/src/builtins.ts';
 import { installHttpRegistry } from '../../../packages/net/src/index.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
-import { zlibBuiltins } from '../../../packages/runtime-js/src/builtins/groups/zlib.ts';
 import {
   installChildCommandExecutor,
   installNoCoiChildWorker,
@@ -19,14 +23,14 @@ import {
 import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
 import type { PreparedTwins } from '../../../packages/workbench/src/workers/no-coi-twin-rules.ts';
 
-export function startFrontendBuildChild(): void {
+export function startFrontendBuildChild(zlib: BuiltinGroup): void {
   registerBuiltins([
     baseBuiltins,
     childProcessBuiltins,
     workerThreadsBuiltins,
     vmAbsent,
     wasiAbsent,
-    zlibBuiltins,
+    zlib,
     netBuiltins,
   ]);
   // No shell (row 5), as the owner's; `npx` is the npm image's when there is one, as stock's.
