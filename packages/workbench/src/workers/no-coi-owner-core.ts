@@ -301,6 +301,9 @@ async function runInstalledBin(
 }
 
 let residentPort: number | null = null;
+// Refused before its claim: nothing started, so the Worker stays (as after a failed program load).
+// One writer in flight: `onToolchainMessage`'s `busy` refuses a second op until this one settles.
+let startBinRefusal: unknown;
 
 async function startInstalledBin(
   input: Extract<ToolchainRequest, { op: 'start-bin' }>['input'],
@@ -313,6 +316,11 @@ async function startInstalledBin(
   const saved = early(import('./no-coi-saved-toolchain.ts'));
   // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
   const ready = await ownerProgram();
+  const net = ready.net;
+  if (net === undefined) {
+    startBinRefusal = refusal('start-bin');
+    throw startBinRefusal;
+  }
   if (!claimSandboxToolchainResidentTransition()) {
     const error = new Error('resident launch transition is already active');
     error.name = 'SandboxToolchainBusyError';
@@ -321,7 +329,7 @@ async function startInstalledBin(
   try {
     const { prepareSavedToolchain } = await saved;
     await prepareSavedToolchain(input.cwd);
-    const started = await ready.startBin(
+    const started = await net.startBin(
       input,
       await (await ownerTwins()).launch(input.cwd, input.binPath),
     );
@@ -444,7 +452,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     try {
       const commandChunk = early(loadCommand());
       // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
-      await ownerProgram();
+      const { net } = await ownerProgram();
       release = projectContext.activate(input.project);
       if (!claimSandboxToolchainResidentTransition()) {
         release();
@@ -472,6 +480,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         },
         flush: () => checkedRuntimeFsFlush(flushProject),
         effects: projectContext.effects,
+        listPorts: net?.listPorts,
         async install(args, context) {
           if (composition.install === undefined) throw refusal('install');
           const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
@@ -559,7 +568,12 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
     .then(
       (value) => post({ id: request.id, ok: true, ...(value === undefined ? {} : { value }) }),
       (error: unknown) => {
-        if (request.op === 'start-bin' && residentPort === null && error !== programFailure) {
+        if (
+          request.op === 'start-bin' &&
+          residentPort === null &&
+          error !== programFailure &&
+          error !== startBinRefusal
+        ) {
           closeToolchainWorker(serializeRuntimeError(error));
         } else
           post({
@@ -590,7 +604,8 @@ export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
     (config) => {
       httpRegistry = config;
       void program.then(
-        (ready) => ready.installHttpRegistry(config),
+        // Without net nothing in this realm routes to it.
+        (ready) => ready.net?.installHttpRegistry(config),
         // The program that needs it reports the failure.
         () => {},
       );

@@ -1,5 +1,4 @@
 import { NotImplementedError } from '@riftydev/io';
-import { listPorts } from '@riftydev/net';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -44,6 +43,8 @@ interface CommandHooks {
   flush(): Promise<'memory' | 'flushed'>;
   effects(): 'no' | 'yes' | 'unknown';
   install?(args: readonly string[], context: CommandContext): Promise<number>;
+  /** The realm's listening ports; absent without net, where none can listen. */
+  readonly listPorts?: () => readonly number[];
 }
 
 function processExitCode(error: unknown): number | null {
@@ -59,11 +60,15 @@ function processExitCode(error: unknown): number | null {
  * timers die with it; any other live handle (port, pending import/fetch)
  * outlives it in this reused realm, so the realm is replaced instead.
  */
-function terminalExitCode(settlement: unknown, invocation: NoCoiInvocationScope): number | null {
+function terminalExitCode(
+  settlement: unknown,
+  invocation: NoCoiInvocationScope,
+  portOpen: () => boolean,
+): number | null {
   const exitCode = processExitCode(settlement);
   if (exitCode === null || declaredGapCause(settlement) !== null) return null;
   invocation.clearTimers();
-  if (activeRefs() > 0 || listPorts().length > 0) return null;
+  if (activeRefs() > 0 || portOpen()) return null;
   takeUnhandledRejection();
   return exitCode;
 }
@@ -96,6 +101,7 @@ export async function runNoCoiProjectCommand(
   let failure: unknown;
   let registryFailure: unknown;
   const install = hooks.install;
+  const portOpen = () => (hooks.listPorts?.().length ?? 0) > 0;
   const runInPlace = async (
     entry: RunNodeEntryOptions,
     argv: readonly string[],
@@ -154,10 +160,10 @@ export async function runNoCoiProjectCommand(
       // The drain settles with the terminal, else runs the entry's scheduled work.
       let terminal: number | null = null;
       try {
-        await awaitDrain({ capMs: 600_000, hasRef: () => listPorts().length > 0 });
+        await awaitDrain({ capMs: 600_000, hasRef: portOpen });
       } catch (error) {
         endHttp?.();
-        terminal = terminalExitCode(error, invocation);
+        terminal = terminalExitCode(error, invocation, portOpen);
         if (terminal === null) {
           requiresTermination = true;
           failure = error;
