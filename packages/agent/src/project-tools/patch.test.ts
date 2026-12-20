@@ -76,8 +76,8 @@ describe('patch error shapes', () => {
       { code: 'patch-malformed', path: 'a.txt', hunk: '@@ -1 +1 @@' },
     ],
     [
-      '--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,4 @@\n+x\n',
-      { code: 'patch-malformed', path: 'a.txt', hunk: '@@ -1,3 +1,4 @@' },
+      '--- a/a.txt\n+++ b/a.txt\n@@ -1,3 +1,3 @@\n x\n',
+      { code: 'patch-malformed', path: 'a.txt', hunk: '@@ -1,3 +1,3 @@' },
     ],
     [
       '--- a/a.txt\n+++ b/a.txt\n@@ -9 +9 @@\n-q\n+z\n',

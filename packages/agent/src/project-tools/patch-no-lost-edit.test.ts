@@ -4,9 +4,9 @@ import * as main from '../fixtures/main-apply-patch-004c01d4a.ts';
 import { ProjectToolError } from './files.ts';
 import { patchLineRoles, planUnifiedPatch } from './patch.ts';
 
-// No hunk lost or misapplied (ADR-0582 §3, bodies recounted since #683): readable rows next to the
-// generated differential. P2 rows: patches main applied as they plainly ask — still applied,
-// byte-identical. Class rows: main's result, then this engine's.
+// No hunk lost or misapplied, no miscounted body drops an edit (ADR-0582 §3): readable rows next
+// to the generated differential. P2 rows: patches main applied as they plainly ask — still
+// applied, byte-identical. Class rows: main's result, then this engine's.
 const tree: Record<string, string> = {
   'x.txt': 'a\nb\nc\nd\ne\nf\n',
   'y.txt': 'p\n',
@@ -47,15 +47,9 @@ const notImplemented = (feature: string) => ({
 const noFileDiffs = {
   error: 'Error: apply_patch: no file diffs found — expected a standard unified diff',
 };
-const unexpected = (line: string, hunk: string) =>
-  malformed(`unexpected line "${line}" inside hunk ${hunk}`);
-const mismatch = (hunk: string, path: string) => ({
-  error: `patch-hunk-mismatch: hunk ${hunk} does not match the current content of ${path}`,
-});
-const sHunk = '@@ -1,3 +1,3 @@';
-const countedTo = (line: string) =>
+const counts = (line: string, hunk: string) =>
   malformed(
-    `hunk @@ -1 +1 @@ counts its lines up to the blank line before "${line}": the lines after it may be no part of it`,
+    `line "${line}" after hunk ${hunk} is outside its declared counts: fix the counts if it belongs to the hunk, or remove it`,
   );
 const orphan = (hunk: string) =>
   malformed(
@@ -76,11 +70,18 @@ describe('P2: what main applied as asked still applies, the same', () => {
       '--- a/x.txt\n+++ b/x.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n c\n',
       write('x.txt', 'a\nB\nc\nd\ne\nf\n'),
     ],
+    ['an indented note right after the hunk', `${edit}    note\n`, sB],
+    ['a whitespace-only line right after the hunk', `${edit}  \n`, sB],
     [
       'a duplicate no-newline marker (N3)',
       `${yP}\\ No newline at end of file\n\\ No newline at end of file\n`,
       write('y.txt', 'P'),
     ],
+    ['a sentence after a blank line', `${edit}\nThat fixes it.\n- done\n`, sB],
+    // A tab-only line does not read as body: it ends the tail, what follows is prose.
+    ['a tab-only line after the hunk, then a bullet', `${edit}\t\n- done\n`, sB],
+    ['an indented note after a blank line', `${edit}\n    note\n`, sB],
+    ['a markdown heading and bullets after the hunk', `${edit}## Notes\n- done\n`, sB],
     ['a markdown heading before the patch', `## Fix\n\n${edit}`, sB],
     [
       'notes after the closing fence, bullets and rules included',
@@ -92,6 +93,7 @@ describe('P2: what main applied as asked still applies, the same', () => {
       `diff for the fix:\n\`\`\`diff\n${edit}\`\`\`\n`,
       sB,
     ],
+    ['prose starting with diff after the patch (F3c)', `${edit}diff applies cleanly.\nDone.\n`, sB],
     [
       'prose starting with diff -… that is no diff command',
       `diff -u is what I used\nHere:\n${edit}`,
@@ -124,6 +126,16 @@ describe('P2: what main applied as asked still applies, the same', () => {
       both,
     ],
     [
+      'an unsigned format-patch series',
+      `${edit}From 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n\n${yP}`,
+      both,
+    ],
+    [
+      'git log -p of two commits',
+      `commit 1111\nAuthor: A <a@b>\n\n    first\n\ndiff --git a/s.txt b/s.txt\n${edit}\ncommit 2222\nAuthor: A <a@b>\n\n    second\n    - bullet\n\ndiff --git a/y.txt b/y.txt\n${yP}`,
+      both,
+    ],
+    [
       'hg export: a diff -r line, then the file diff',
       `# HG changeset patch\n# User A\n\nmsg\n\ndiff -r 111 -r 222 s.txt\n${edit}`,
       sB,
@@ -148,16 +160,10 @@ describe('P2: what main applied as asked still applies, the same', () => {
 describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
   it.each<[string, string, Result, Result]>([
     // Rule 1: every @@ line is a hunk of a file whose header was read, or the patch rejects.
-    // A blank line between hunks: main dropped the next hunk, and nothing says whose it is (A) —
-    // unless the counts take it as empty context (#683, review round 2).
+    // A blank line between hunks: main dropped the next hunk, and nothing says whose it is (A).
     ['L1 blank line between hunks', two('\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     ['L2 prose line between hunks', two('and then\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
-    [
-      'context over the count, then the next hunk',
-      two(' c\n'),
-      xFirst,
-      write('x.txt', 'A\nb\nc\nd\nE\nf\n'),
-    ],
+    ['context over the count, then the next hunk', two(' c\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     [
       'L4 invalid @@ line',
       two('@@ invalid @@\n'),
@@ -180,7 +186,7 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       'B1 prose and a mangled header between files: never into the previous file',
       `${yP}Now x.txt:\n---a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n`,
       yPWritten,
-      unexpected('Now x.txt:', '@@ -1 +1 @@'),
+      orphan('@@ -1 +1 @@'),
     ],
     [
       'B1 a header-less second fence',
@@ -188,90 +194,49 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       yPWritten,
       orphan('@@ -1,0 +1,1 @@'),
     ],
-    // Rule 2 (#683): a body is recounted up to a terminator; a line ending it that is none rejects.
+    // Rule 2: an edit right after a hunk's counted body.
     [
       'L3 header counts smaller than the body',
       '--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n',
       write('x.txt', 'a\nb\nc\nd\ne\nf\n'),
-      write('x.txt', 'a\nb\nC\nd\ne\nf\n'),
+      counts('-c', '@@ -2,1 +2,1 @@'),
     ],
     [
       'F5 a bare `-- ` right after a hunk: a deletion of `- `',
       '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n-- \n',
       write('m.txt', 'A\n- \nb\n'),
-      write('m.txt', 'A\nb\n'),
+      counts('-- ', '@@ -1 +1 @@'),
     ],
     [
-      'a bare `-- ` then a line that is no git version (N2): a deletion, prose after it',
+      'a bare `-- ` then a line that is no git version (N2)',
       '--- a/m.txt\n+++ b/m.txt\n@@ -1 +1 @@\n-a\n+A\n-- \n1 more thing\n',
       write('m.txt', 'A\n- \nb\n'),
-      write('m.txt', 'A\nb\n'),
+      counts('-- ', '@@ -1 +1 @@'),
     ],
-    // Lines that read as body are body: a deletion or context must match the file.
-    ['a bullet right after the hunk', `${yP}- done\n`, yPWritten, mismatch('@@ -1 +1 @@', 'y.txt')],
-    // Counts that end a body at an empty line, an edit after it: the rest may be prose (#683).
-    ['a bullet after a blank line', `${yP}\n- done\n`, yPWritten, countedTo('- done')],
-    ['a rule after a blank line', `${yP}\n---\n`, yPWritten, mismatch('@@ -1 +1 @@', 'y.txt')],
+    ['a bullet right after the hunk', `${yP}- done\n`, yPWritten, counts('- done', '@@ -1 +1 @@')],
+    // Known cost (manager, round 2): an edit-like line after blank lines alone rejects too.
+    ['a bullet after a blank line', `${yP}\n- done\n`, yPWritten, counts('- done', '@@ -1 +1 @@')],
+    ['a rule after a blank line', `${yP}\n---\n`, yPWritten, counts('---', '@@ -1 +1 @@')],
+    // Manager, round 3: the tail after a body is every line that reads as body; a bullet behind
+    // an indented note and a blank line cannot be told from an uncounted deletion.
     [
       'an indented note after a blank line, then a bullet',
       `${yP}\n    note\n- done\n`,
       yPWritten,
-      mismatch('@@ -1 +1 @@', 'y.txt'),
+      counts('- done', '@@ -1 +1 @@'),
     ],
     [
       'C an edit after uncounted context and a blank line',
       `${yP} q\n\n+Q\n`,
       yPWritten,
-      mismatch('@@ -1 +1 @@', 'y.txt'),
+      counts('+Q', '@@ -1 +1 @@'),
     ],
-    ['a rule right after the hunk', `${yP}---\n`, yPWritten, mismatch('@@ -1 +1 @@', 'y.txt')],
+    ['a rule right after the hunk', `${yP}---\n`, yPWritten, counts('---', '@@ -1 +1 @@')],
     [
       'an addition after uncounted context',
       `${yP} q\n+Q\n`,
       yPWritten,
-      mismatch('@@ -1 +1 @@', 'y.txt'),
-    ],
-    // Main applied these as asked; a line ending a body that is no terminator could be a body line
-    // that lost its prefix, the rest of the hunk behind it (P1 over P2).
-    ['an indented note right after the hunk', `${edit}    note\n`, sB, mismatch(sHunk, 's.txt')],
-    ['an indented note after a blank line', `${edit}\n    note\n`, sB, mismatch(sHunk, 's.txt')],
-    // A line starting with a space is context, as in git: never a separator (critic, #683).
-    ['a whitespace-only line right after the hunk', `${edit}  \n`, sB, mismatch(sHunk, 's.txt')],
-    [
-      'a sentence after a blank line',
-      `${edit}\nThat fixes it.\n- done\n`,
-      sB,
-      unexpected('That fixes it.', sHunk),
-    ],
-    [
-      'a tab-only line after the hunk, then a bullet',
-      `${edit}\t\n- done\n`,
-      sB,
-      unexpected('\t', sHunk),
-    ],
-    [
-      'a markdown heading and bullets after the hunk',
-      `${edit}## Notes\n- done\n`,
-      sB,
-      unexpected('## Notes', sHunk),
-    ],
-    [
-      'prose starting with diff after the patch (F3c)',
-      `${edit}diff applies cleanly.\nDone.\n`,
-      sB,
-      sB,
-    ],
-    [
-      'an unsigned format-patch series',
-      `${edit}From 2 Mon Sep 17 00:00:00 2001\nSubject: [PATCH 2/2] y\n---\n y.txt | 2 +-\n\n${yP}`,
-      both,
-      both,
-    ],
-    [
-      'git log -p of two commits',
-      `commit 1111\nAuthor: A <a@b>\n\n    first\n\ndiff --git a/s.txt b/s.txt\n${edit}\ncommit 2222\nAuthor: A <a@b>\n\n    second\n    - bullet\n\ndiff --git a/y.txt b/y.txt\n${yP}`,
-      both,
-      both,
+      counts('+Q', '@@ -1 +1 @@'),
     ],
     // Rule 3: a git header admits what the engine implements.
     [
@@ -366,15 +331,11 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
     expect(result(planUnifiedPatch, patch)).toEqual(now);
   });
 
-  // Known limitation (rule 4): after a closing fence, edit-like text is prose. Right after a body
-  // a prose line rejects (#683).
-  it('an edit after a closing fence, with no @@ before it, is prose — as on main', () => {
-    const fenced = `\`\`\`diff\n${edit}\`\`\`\n-a\n+A\n`;
-    expect(result(planUnifiedPatch, fenced)).toEqual(sB);
-    expect(result(main.planUnifiedPatch, fenced)).toEqual(sB);
-    const unfenced = `${edit}...\n-a\n+A\n`;
-    expect(result(main.planUnifiedPatch, unfenced)).toEqual(sB);
-    expect(result(planUnifiedPatch, unfenced)).toEqual(unexpected('...', sHunk));
+  // Known limitation (rule 4): after a line that ends a hunk's run, edit-like text is prose.
+  it('an edit after a prose line, with no @@ before it, is prose — as on main', () => {
+    const patch = `${edit}...\n-a\n+A\n`;
+    expect(result(planUnifiedPatch, patch)).toEqual(sB);
+    expect(result(main.planUnifiedPatch, patch)).toEqual(sB);
   });
 
   it('gives every line one role', () => {
@@ -389,22 +350,12 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       'body',
       'body',
       'body',
-      'body',
+      'prose',
       'signature',
       'signature',
       'prose',
     ]);
-    // Prose right after a body: prose if no edit follows it, else it could be a mangled body line.
-    expect(patchLineRoles(`${edit}Done.\n`).at(-2)).toBe('prose');
-    expect(() => patchLineRoles(`${edit}Done.\n-a\n`)).toThrow(ProjectToolError);
-    // The run's trailing separators part it from what follows: prose.
-    expect(patchLineRoles(`\`\`\`diff\n${edit}\n\t\n\`\`\`\n`).slice(-5)).toEqual([
-      'body',
-      'prose',
-      'prose',
-      'prose',
-      'prose',
-    ]);
+    expect(() => patchLineRoles(`${edit}-- \n`)).toThrow(ProjectToolError);
     expect(patchLineRoles(`diff --git a/s.txt b/s.txt\nindex 1..2 100644\n${edit}`)[1]).toBe(
       'header',
     );
@@ -451,7 +402,6 @@ describe('review round 2', () => {
       'diff --git a/n.txt b/n.txt\nnew file mode 100644\nThe new file:\n--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+n\n',
       { changes: [{ path: 'n.txt', action: 'write', content: 'n\n' }] },
     ],
-    // #683: the recounted body (its blank line empty context) must match the file.
     [
       'C undercount, a blank line, an edit',
       '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n\n-d\n+D\n',
@@ -460,19 +410,17 @@ describe('review round 2', () => {
     [
       'C uncounted context, a blank line, an addition',
       '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n c\n\n+X\n',
-      { error: 'patch-hunk-mismatch' },
+      { error: 'patch-malformed' },
     ],
-    // #683: both markers are body; a new-side marker on a hunk that does not end the file strips
-    // its final newline — known limitation L12 (slice 4), as one marker did on main.
     [
       'R1e a second marker between hunks',
       '--- a/w.txt\n+++ b/w.txt\n@@ -1 +1 @@\n-a\n+A\n\\ No newline at end of file\n\\ No newline at end of file\n@@ -4 +4 @@\n-d\n+D\n',
-      { changes: [{ path: 'w.txt', action: 'write', content: 'A\nb\nc\nD' }] },
+      { error: 'patch-malformed' },
     ],
     [
       'R2k a rule then a version-looking line is no signature',
       `${xA}---\n2.50.0\n`,
-      { error: 'patch-hunk-mismatch' },
+      { error: 'patch-malformed' },
     ],
   ])('%s', (_name, patch, expected) => {
     expect(outcome(planUnifiedPatch, patch)).toEqual(expected);
@@ -494,49 +442,18 @@ describe('review round 3', () => {
     }
   }
   const head = '--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n';
-  const mismatched = { error: 'patch-hunk-mismatch' };
-  // #683: an edit behind blank and context lines is in the recounted body: applied where the whole
-  // body matches the file, rejected where it does not — never dropped. Counts that end the body at
-  // the blank line, an edit right after it, say the rest may be prose: rejected (review round 1;
-  // a context line after it continues the hunk: round 3).
-  const counted = { error: 'patch-malformed' };
-  const recounted = '--- a/x\n+++ b/x\n@@ -1,4 +1,4 @@\n a\n-b\n+B\n';
   it.each<[string, string, unknown]>([
+    ['D blank, context, edit', `${head}\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
+    ['D context, blank, context, edit', `${head} \n\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
+    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, { error: 'patch-malformed' }],
+    ['D blank, context, context, addition', `${head}\n c\n d\n+X\n`, { error: 'patch-malformed' }],
     [
-      'D blank, context, edit',
-      `${head}\n c\n-d\n+D\n`,
-      { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nD\ne\n' }] },
+      'D blank, marker, edit',
+      `${head}\n\\ No newline at end of file\n-d\n`,
+      { error: 'patch-malformed' },
     ],
-    [
-      'D blank, context, edit, counts past the blank',
-      `${recounted}\n c\n-d\n+D\n`,
-      {
-        changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nD\ne\n' }],
-      },
-    ],
-    ['D context, blank, context, edit', `${head} \n\n c\n-d\n+D\n`, mismatched],
-    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, mismatched],
-    [
-      'D blank, context, context, addition',
-      `${head}\n c\n d\n+X\n`,
-      { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nd\nX\ne\n' }] },
-    ],
-    [
-      'D blank, context, context, addition, counts past the blank',
-      `${recounted}\n c\n d\n+X\n`,
-      {
-        changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nd\nX\ne\n' }],
-      },
-    ],
-    ['D blank, marker, edit', `${head}\n\\ No newline at end of file\n-d\n`, mismatched],
-    ['N-a blank, blank, edit', `${head}\n\n-d\n`, counted],
+    ['N-a blank, blank, edit', `${head}\n\n-d\n`, { error: 'patch-malformed' }],
     ['N-a blank, blank, hunk', `${head}\n\n@@ -5 +5 @@\n-d\n+D\n`, { error: 'patch-malformed' }],
-    [
-      'N-a a blank the counts take, hunk',
-      '--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n\n@@ -5 +5 @@\n-d\n+D\n',
-      { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nD\ne\n' }] },
-    ],
-    ['N-a blank, pure insertion', `${head}\n@@ -5,0 +6 @@\n+D\n`, { error: 'patch-malformed' }],
     [
       'S-2 git log -p: a pure-rename commit, then another commit',
       'commit 1111\nAuthor: A <a@b>\nDate:   Mon\n\n    rename\n\ndiff --git a/o.txt b/r.txt\nsimilarity index 100%\nrename from o.txt\nrename to r.txt\n\ncommit 2222\nAuthor: A <a@b>\nDate:   Mon\n\n    edit x\n\ndiff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n',

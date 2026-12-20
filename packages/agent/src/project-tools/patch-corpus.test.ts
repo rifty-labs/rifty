@@ -5,9 +5,8 @@ import { canonicalPatchPath, planUnifiedPatch } from './patch.ts';
 // Readable examples next to the generated differential (`patch-differential.test.ts`):
 // model-style patches with the result main's engine (`generatedFrom`, the frozen copy in
 // `fixtures/`) produced. Every row equals main — changes and rejection text — except the rows of
-// the four gate classes, of the no-lost-edit classes and of recounted bodies (ADR-0582 §3, #683),
-// which state the result now and why main's was wrong — or, where P1 wins over P2, why it can no
-// longer be told apart.
+// the four gate classes and of the no-lost-edit classes (ADR-0582 §3), which state the result now
+// and why main's was wrong.
 type Result = { changes: unknown[] } | { error: string };
 
 const P3: Record<string, { readonly why: string; readonly now: Result }> = {
@@ -33,44 +32,8 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
   },
   // No hunk lost or misapplied, no miscounted edit dropped (ADR-0582 §3).
   'wrong counts in header, too small (body continues)': {
-    why: 'main dropped `-c +C d` after the counted body: a no-op with ok; recounted (#683)',
-    now: {
-      changes: [
-        {
-          path: 'src/x.ts',
-          action: 'write',
-          content: 'a\nb\nC\nd\ne\nf\ng\nh\n',
-        },
-      ],
-    },
-  },
-  'wrong counts in header, too large': {
-    why: 'main rejected a body whose old and new text are right (#683): recounted',
-    now: {
-      changes: [
-        {
-          path: 'src/x.ts',
-          action: 'write',
-          content: 'a\nb\nC\nd\ne\nf\ng\nh\n',
-        },
-      ],
-    },
-  },
-  'truncated hunk at end of patch': {
-    why: 'main read the patch text’s final newline as a third context line; recounted (#683): two',
-    now: {
-      changes: [
-        {
-          path: 'src/x.ts',
-          action: 'write',
-          content: 'a\nb\nC\nd\ne\nf\ng\nh\n',
-        },
-      ],
-    },
-  },
-  'indented note after the patch': {
-    why: 'P1 over P2 (#683): a line that reads as context is context in a recounted body; it must match',
-    now: { error: 'patch-hunk-mismatch' },
+    why: 'main dropped `-c +C d` after the counted body: a no-op with ok',
+    now: { error: 'patch-malformed' },
   },
   'blank line between hunks': {
     why: 'main dropped the hunk after the blank line; nothing says which file it belongs to',
@@ -89,12 +52,12 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
     now: { error: 'patch-malformed' },
   },
   'markdown bullet after the patch': {
-    why: '`- done` right after the hunk reads as a deletion; main skipped it. Recounted (#683), it must match',
-    now: { error: 'patch-hunk-mismatch' },
+    why: '`- done` right after the hunk reads as a deletion its counts did not take; main skipped it',
+    now: { error: 'patch-malformed' },
   },
   'horizontal rule after the patch': {
-    why: '`---` right after the hunk reads as a deletion of `--`; main skipped it. Recounted (#683), it must match',
-    now: { error: 'patch-hunk-mismatch' },
+    why: '`---` right after the hunk reads as a deletion of `--` its counts did not take; main skipped it',
+    now: { error: 'patch-malformed' },
   },
   'edit-like line in a git header': {
     why: 'main skipped `+LOST` in the git header',

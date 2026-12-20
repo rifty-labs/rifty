@@ -300,11 +300,11 @@ describe('project file tool text', () => {
     expect(await patch('--- a/a.txt\nnope')).toMatchInlineSnapshot(
       `"{"name":"Error","message":"apply_patch: malformed patch — \\"--- a/a.txt\\" is not followed by a +++ line"}"`,
     );
-    // #683: the body is recounted — one context line, not the patch's final newline as a second.
-    expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n alpha\n')).toBe(
-      'patched a.txt\ndiagnostics: unavailable',
+    expect(
+      await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n alpha\n'),
+    ).toMatchInlineSnapshot(
+      `"{"name":"Error","message":"apply_patch: hunk @@ -1,2 +1,2 @@ does not match the current content of a.txt"}"`,
     );
-    expect(await vfs.readFileText('/work/a.txt')).toBe('alpha\nBETA\ngamma\n');
     expect(await patch('--- a/a.txt\n+++ b/a.txt\n@@ -1 +1 @@\n?x\n')).toMatchInlineSnapshot(
       `"{"name":"Error","message":"apply_patch: malformed patch — unexpected line \\"?x\\" inside hunk @@ -1 +1 @@"}"`,
     );
@@ -330,7 +330,7 @@ describe('project file tool text', () => {
     );
   });
 
-  // No hunk lost or misapplied (ADR-0582 §3, bodies recounted since #683): each class through the
+  // No hunk lost or misapplied, no miscounted edit dropped (ADR-0582 §3): each class through the
   // agent tool on a Memory VFS — the tool text names the rejection and nothing is written.
   describe('apply_patch loses or misapplies no hunk, drops no miscounted edit', () => {
     const start = { '/work/x.txt': 'a\nb\nc\nd\ne\nf\n', '/work/y.txt': 'p\n' };
@@ -341,8 +341,6 @@ describe('project file tool text', () => {
       `{"name":"Error","message":${JSON.stringify(`apply_patch: malformed patch — ${message}`)}}`;
     const missing = (feature: string) =>
       `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
-    const unexpected = (line: string, hunk: string) =>
-      error(`unexpected line "${line}" inside hunk ${hunk}`);
     const orphan = (hunk: string) =>
       error(
         `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
@@ -350,9 +348,11 @@ describe('project file tool text', () => {
 
     it.each([
       [
-        'prose right after a body (could be a body line that lost its prefix)',
-        `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\nd\n-e\n`,
-        unexpected('d', '@@ -2,1 +2,1 @@'),
+        'an edit right after a hunk (counts smaller than the body)',
+        `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
+        error(
+          'line "-c" after hunk @@ -2,1 +2,1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
       ],
       [
         'invalid hunk header',
@@ -360,21 +360,25 @@ describe('project file tool text', () => {
         error('invalid hunk header "@@ invalid @@"'),
       ],
       ['a prose line between hunks', `${yP}${two('and then\n')}`, orphan('@@ -5,2 +5,2 @@')],
-      ['a tab-only line between hunks', `${yP}${two('\t\n')}`, orphan('@@ -5,2 +5,2 @@')],
+      ['a blank line between hunks', `${yP}${two('\n')}`, orphan('@@ -5,2 +5,2 @@')],
       [
         'a dropped header of the next file, a blank line in its place',
         `${yP}\n@@ -0,0 +1 @@\n+y\n`,
         orphan('@@ -0,0 +1 @@'),
       ],
       [
-        'an edit behind a blank and a context line: in the body, which must match',
+        'an edit behind a blank and a context line (undercount)',
         `${yP}\n q\n-r\n`,
-        `{"name":"Error","message":"apply_patch: hunk @@ -1 +1 @@ does not match the current content of y.txt"}`,
+        error(
+          'line "-r" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
       ],
       [
-        'half a file header: never the next file into this one',
-        `${yP}+++ b/x.txt\n@@ -0,0 +1 @@\n+top\n`,
-        unexpected('+++ b/x.txt', '@@ -1 +1 @@'),
+        'an edit after a blank line (undercount)',
+        `${yP}\n-q\n`,
+        error(
+          'line "-q" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
       ],
       [
         'hunk with no file header (after a diff line)',
@@ -384,17 +388,12 @@ describe('project file tool text', () => {
       [
         'a mangled header of the next file (never into the previous one)',
         `${yP}Now x.txt:\n---a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n`,
-        unexpected('Now x.txt:', '@@ -1 +1 @@'),
-      ],
-      [
-        'a mangled header of the next file behind a fence (never into the previous one)',
-        `\`\`\`diff\n${yP}\`\`\`\nNow x.txt:\n---a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n`,
-        unexpected('```', '@@ -1 +1 @@'),
+        orphan('@@ -1 +1 @@'),
       ],
       [
         'line in a git header that is no header',
         `${yP}diff --git a/x.txt b/x.txt\n+LOST\n--- a/x.txt\n+++ b/x.txt\n@@ -2 +2 @@\n-b\n+B\n`,
-        unexpected('diff --git a/x.txt b/x.txt', '@@ -1 +1 @@'),
+        error('"+LOST" is not a git header line'),
       ],
       [
         'git header contradicting ---/+++',
@@ -442,18 +441,16 @@ describe('project file tool text', () => {
   });
 
   // Review round 5 (F2): a path rifty cannot resolve does not fail the parse; main's parse error
-  // comes first, with main's text (a miscount was main's broken hunk; recounted since #683).
+  // comes first, with main's text.
   it('apply_patch reports a broken hunk before an unresolvable path, as main did', async () => {
     const { run } = await project({ '/work/a.txt': 'a\n' });
     const broken = (path: string) =>
-      run('apply_patch', {
-        patch: `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n?a\n`,
-      });
-    const text =
-      '{"name":"Error","message":"apply_patch: malformed patch — unexpected line \\"?a\\" inside hunk @@ -1 +1 @@"}';
-    expect(await broken('../x.txt')).toBe(text);
-    expect(await broken('x\0y.txt')).toBe(text);
-    expect(await broken('/etc/x.txt')).toBe(text);
+      run('apply_patch', { patch: `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n` });
+    const counts =
+      '{"name":"Error","message":"apply_patch: malformed patch — hunk @@ -1 +1 @@ body does not match its declared counts"}';
+    expect(await broken('../x.txt')).toBe(counts);
+    expect(await broken('x\0y.txt')).toBe(counts);
+    expect(await broken('/etc/x.txt')).toBe(counts);
   });
 
   it('apply_patch keys two spellings of an unresolvable path as written, as main did', async () => {
