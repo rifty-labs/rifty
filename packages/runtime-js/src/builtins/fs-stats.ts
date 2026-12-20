@@ -6,7 +6,8 @@
  * `isSymbolicLink` — review 2026-07-06); the class boundary makes the next
  * field evolve everywhere at once.
  */
-import { type FsStat, NotImplementedError } from '@riftydev/vfs';
+import type { FsStat } from '@riftydev/vfs';
+import { NotImplementedError } from '@riftydev/vfs/internal';
 import { RIFTY_ACCOUNT } from './machine-identity.ts';
 
 export class Stats {

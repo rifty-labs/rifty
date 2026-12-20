@@ -1,0 +1,1 @@
+- No-COI frontend-build set leaves OPFS storage out: its owner requests no `packages/vfs/src/opfs*` source until built; a composition without it runs in memory and refuses `required` storage by name (`no-coi-owner-composition.spec.ts`). `sync-publish-config` emits `@riftydev/vfs/internal/opfs`.

@@ -1,12 +1,5 @@
-import {
-  type FsSync,
-  VfsError,
-  type VfsMutationIntent,
-  type VfsPathPreflight,
-  isAbsolute,
-  joinPath,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
+import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { isInstallStampPath } from '../glue/install-stamp.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import { contains } from './guest-layout.ts';

@@ -3,8 +3,8 @@
  * The boot of a runtime Worker: storage, then `ready`. What runs a program comes from its entry
  * (`RuntimeProgramSource`): the generic worker takes it at start, the no-COI owner after opening.
  *
- * Boot is async (ADR-0072): a `boot` promise awaits `initBackend()` (OPFS when
- * cross-origin-isolated, else in-memory), then posts `ready`. The message listener is attached
+ * Boot is async (ADR-0072): a `boot` promise awaits `initializeBackend()` (OPFS when the starter
+ * hands it in and the realm supports it, else in-memory), then posts `ready`. The message listener is attached
  * synchronously and each `eval`/`load-fixture` awaits `boot`, so a request posted before
  * readiness is handled once the backend is wired, never dropped. Accepts:
  *   - `eval` (code -> stdout/stderr/result events)
@@ -13,9 +13,9 @@
  */
 
 import { inheritPageHeapSizeLimit } from '@riftydev/io';
-import { OpfsPreloadError, syncMirror, syncStore } from '@riftydev/vfs';
 import type { PersistFailureReport } from '@riftydev/vfs';
-import { initializeBackend, installMemoryFs } from '@riftydev/vfs/internal';
+import { initializeBackend, installMemoryFs, syncMirror, syncStore } from '@riftydev/vfs/internal';
+import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 import { loadSelectedVmEngine, setVmEngineOverride } from './builtins/vm/engine-name.ts';
 import {
   isSandboxToolchainRealm,
@@ -67,8 +67,14 @@ export type RuntimeProgramSource =
    */
   | { readonly load: () => Promise<RuntimeProgram> };
 
-/** Boots the runtime in this realm, once; the entry has registered its builtins. */
-export function bootRuntimeWorker(source: RuntimeProgramSource): {
+/**
+ * Boots the runtime in this realm, once; the entry has registered its builtins. `opfs`: the realm's
+ * OPFS storage, from whoever starts it; `undefined` when left out (`initializeBackend`).
+ */
+export function bootRuntimeWorker(
+  source: RuntimeProgramSource,
+  opfs: OpfsStorage | undefined,
+): {
   /** Selected backend after the runtime Worker has one authoritative VFS. */
   readonly backend: Promise<'opfs' | 'memory'>;
   readonly storage: Promise<{ backend: 'opfs' | 'memory'; reason: string | undefined }>;
@@ -172,6 +178,7 @@ export function bootRuntimeWorker(source: RuntimeProgramSource): {
     let reason: string | undefined;
     try {
       const initialized = await initializeBackend(
+        opfs,
         startup.storage ?? (isSandboxToolchainRealm() ? { persistence: 'preferred' } : undefined),
         (event) => post({ type: 'progress', operation: 'boot', ...event }),
       );
@@ -184,7 +191,11 @@ export function bootRuntimeWorker(source: RuntimeProgramSource): {
         post({ type: 'stderr', chunk: `[rifty] ${message}\n` });
       }
     } catch (err) {
-      if (err instanceof OpfsPreloadError || startup.storage?.persistence === 'required') throw err;
+      if (
+        (opfs !== undefined && err instanceof opfs.PreloadError) ||
+        startup.storage?.persistence === 'required'
+      )
+        throw err;
       // OPFS init failed for this realm — degrade to in-memory so the runtime still
       // boots (mirrors the playground bootstrap fallback). Persistence is lost but
       // eval keeps working.

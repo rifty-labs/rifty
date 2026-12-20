@@ -8,7 +8,7 @@ function equal(left: Uint8Array, right: Uint8Array): boolean {
 /** Installer-only skip; the native surface and drain owner jointly prove durability. */
 export class InstallMirrorVfs extends SyncMirrorVfs {
   constructor(
-    private readonly raw: OpfsFsSync | undefined,
+    private readonly raw: Pick<OpfsFsSync, 'isPersistenceClean'> | undefined,
     private readonly native: Vfs,
   ) {
     super();

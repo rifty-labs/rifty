@@ -1,5 +1,5 @@
 /** The realm's fd table. An fd is a path, an offset and its open mode: no open-file handle (ADR-0576). */
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import { invalidArgType, outOfRange } from '../internal/node-received.ts';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { joinPath, syncMirror } from './fs-sync-mirror.ts';

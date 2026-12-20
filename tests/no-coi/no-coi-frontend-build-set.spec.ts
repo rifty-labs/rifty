@@ -74,7 +74,6 @@ type Capability = keyof typeof CAPABILITIES;
 const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>([
   'net',
   'shell',
-  'OPFS storage',
   'vm',
   'WASI',
 ]);

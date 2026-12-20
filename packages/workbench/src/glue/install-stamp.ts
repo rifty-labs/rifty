@@ -16,13 +16,8 @@
  */
 
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
-import {
-  type PersistFailureReport,
-  type Vfs,
-  isAbsolute,
-  joinPath,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { PersistFailureReport, Vfs } from '@riftydev/vfs';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { installArtifactIdentityForTier } from './install-artifact-identity.ts';
 
 export interface InstallStamp {

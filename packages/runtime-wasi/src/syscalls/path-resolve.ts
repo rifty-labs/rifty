@@ -8,7 +8,7 @@
  * walked by the realm's VFS as the kernel walks it under uvwasi: physically, unchecked. Not a
  * sandbox, as Node documents for `node:wasi`: a guest reaches only its realm's namespace.
  */
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import {
   E_LOOP,
   E_NOENT,

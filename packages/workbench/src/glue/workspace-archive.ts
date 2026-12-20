@@ -1,5 +1,5 @@
 import type { FsSync } from '@riftydev/vfs';
-import { dirname, joinPath, normalizePath } from '@riftydev/vfs';
+import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { isInstallStampPath } from './install-stamp.ts';
 import { SNAPSHOT_EXCLUDE_DIRS } from './vfs-snapshot-port.ts';

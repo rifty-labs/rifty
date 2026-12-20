@@ -26,7 +26,7 @@ import { registerNetBuiltins } from '@riftydev/net/register-builtins';
 import { registerSqliteBuiltin } from '@riftydev/net/sqlite/register-builtins';
 import { Buffer } from '@riftydev/runtime-js/builtins/buffer';
 import { setProcessCwd } from '@riftydev/runtime-js/builtins/process';
-import { installOpfsFs } from '@riftydev/vfs/internal';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import {
   defineNodeCliProject,
   inspectProjectDefinition,

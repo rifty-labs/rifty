@@ -1,10 +1,5 @@
-import {
-  type FlushOptions,
-  type FsSync,
-  type PersistFailureReport,
-  VfsError,
-  dirname,
-} from '@riftydev/vfs';
+import type { FlushOptions, FsSync, PersistFailureReport } from '@riftydev/vfs';
+import { VfsError, dirname } from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { installStampPath, installTreeDir } from '../glue/install-stamp.ts';
 import {

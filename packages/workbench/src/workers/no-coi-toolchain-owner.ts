@@ -3,6 +3,7 @@
  * The stock no-COI owner: the core with every part (ADR-0622). It starts while this module's graph
  * evaluates, inside the entry's `import()`, as the owner did before it took a composition.
  */
+import { opfsStorage } from '@riftydev/vfs/internal/opfs';
 import { startNoCoiOwner } from './no-coi-owner-core.ts';
 
 startNoCoiOwner({
@@ -13,4 +14,5 @@ startNoCoiOwner({
     claims: () => import('./no-coi-install-claims.ts'),
   },
   projectCommand: () => import('./no-coi-project-command.ts'),
+  opfs: opfsStorage,
 });

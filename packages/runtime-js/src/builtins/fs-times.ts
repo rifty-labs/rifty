@@ -3,7 +3,7 @@
  * `toUnixTimestamp` in JS, then libuv's `uv__fs_to_timespec` (ADR-0029). The
  * VFS stores ms and never a non-finite time.
  */
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 
 /** The largest time a 64-bit nanosecond clock holds (libuv/macOS saturate there). */
 const MAX_TIME_MS = 9223372036854.775;

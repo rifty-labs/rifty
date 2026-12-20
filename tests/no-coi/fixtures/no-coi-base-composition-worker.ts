@@ -1,7 +1,7 @@
 /// <reference lib="webworker" />
 /**
  * A no-COI toolchain whose owner composition lists no optional part (ADR-0622): no npm installer,
- * no project command. The stock program (every builtin group and `sh` for child processes) and child entry; children run the stock child.
+ * no project command, no OPFS storage. The stock program (every builtin group and `sh` for child processes) and child entry; children run the stock child.
  * `?command` in the Worker URL composes the project command, still without the installer.
  */
 export {};

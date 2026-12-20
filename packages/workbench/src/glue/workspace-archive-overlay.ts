@@ -1,11 +1,5 @@
-import {
-  type FsStat,
-  type FsSync,
-  VfsError,
-  type VfsMutationIntent,
-  dirname,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FsStat, FsSync, VfsMutationIntent } from '@riftydev/vfs';
+import { VfsError, dirname, normalizePath } from '@riftydev/vfs/internal';
 import { SnapshotApplicationConflictError } from '../workbench/errors.ts';
 import type { DecodedWorkspaceArchive, WorkspaceArchiveFs } from './workspace-archive.ts';
 

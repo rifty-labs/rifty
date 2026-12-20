@@ -21,7 +21,7 @@ import {
   hasSpawnedWorker,
   markRealmExiting,
 } from '@riftydev/kernel';
-import { NotImplementedError } from '@riftydev/vfs';
+import { NotImplementedError } from '@riftydev/vfs/internal';
 import {
   beginNodeEvalExplicitExit,
   ref as refEventLoop,

@@ -29,7 +29,7 @@ export {
   splitEnvArguments,
 } from './interpreter-line.ts';
 export type { FsSync } from './sync-mirror.ts';
-export { detectVfsBackend, initBackend } from './boot.ts';
+export { detectVfsBackend, initBackend } from './opfs-storage.ts';
 export {
   type VfsStorageOptions,
   captureVfsStorageOptions,

@@ -1,6 +1,6 @@
 import { isBuiltinSpecifier, isNodeBuiltinSpecifier } from '@riftydev/io';
 import type { FsSync } from '@riftydev/vfs';
-import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { basename, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import {
   URLConstructor,

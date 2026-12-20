@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { OpfsFsSync, type PersistFailureReport, initBackend, syncStore } from '@riftydev/vfs';
-import { installOpfsFs } from '@riftydev/vfs/internal';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { installWorkbenchOwnerStorageAuthority } from '../../../packages/workbench/src/workers/workbench-owner-storage.ts';
 import { settleOpfsSetup } from './opfs-setup.ts';
 import manifest from './tracker-tree-manifest.json';

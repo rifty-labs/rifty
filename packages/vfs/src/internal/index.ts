@@ -10,6 +10,10 @@
  * stable while still letting other packages (runtime-js, shell, etc.)
  * reach the swap-in registry helpers.
  *
+ * No OPFS code: `.` re-exports the OPFS backend, so a realm whose starter leaves OPFS out
+ * (`./internal/opfs`) takes `.`'s other values from here; a dev server serves every re-export as a
+ * request. Types may still come from `.`.
+ *
  * Promoting something from `internal` to the public surface is an
  * IRREVERSIBLE decision per CLAUDE.md (touches the public API between
  * packages). Demoting from public to `internal` is also IRREVERSIBLE
@@ -21,11 +25,12 @@ export {
   setAsyncVfs,
   resetSyncMirror,
   installMemoryFs,
-  installOpfsFs,
   createMemoryFs,
   MemoryFsSync,
   type MemoryNode,
+  syncMirror,
   syncStore,
+  asyncVfs,
 } from '../sync-mirror.ts';
 export {
   type LinkMount,
@@ -48,8 +53,19 @@ export {
   type TemplateIndex,
 } from '../layered-fs-sync.ts';
 export { assertReadRange, assertWriteRange } from '../fs-sync.ts';
-export { type AskedPath, askedPath, walkPath } from '../path.ts';
-export { assertReadWindow } from '../errors.ts';
+export {
+  type AskedPath,
+  askedPath,
+  walkPath,
+  basename,
+  dirname,
+  isAbsolute,
+  joinPath,
+  normalizePath,
+} from '../path.ts';
+export { assertReadWindow, NotImplementedError, VfsError } from '../errors.ts';
+export { isNodeInterpreter, parseInterpreterLine, splitEnvArguments } from '../interpreter-line.ts';
+export { guardVfsMutations } from '../mutation-intent.ts';
 
 export { initializeBackend } from '../boot.ts';
 export type { OpfsLayoutIssue } from '../opfs-replica-types.ts';

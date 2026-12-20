@@ -33,7 +33,7 @@ import {
   installFetchKeepalive,
   installHostAsyncKeepalive,
 } from '@riftydev/runtime-js/internal/worker-realm';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';

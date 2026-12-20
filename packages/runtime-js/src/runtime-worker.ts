@@ -1,4 +1,5 @@
 /// <reference lib="webworker" />
+import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 /**
  * `@riftydev/runtime-js/internal/runtime-worker`: the runtime Worker's boot. `startRuntimeWorker`
  * takes what runs a program at start (Node's globals before storage, as an entry with its own
@@ -17,11 +18,16 @@ export {
   type RuntimeProgram,
 } from './runtime-program.ts';
 
-/** Boots the runtime in this realm, once; the entry has registered its builtins. */
-export function startRuntimeWorker(): ReturnType<typeof bootRuntimeWorker> {
-  return bootRuntimeWorker({
-    installGlobals: installRuntimeGlobals,
-    writeStdin: writeProcessStdin,
-    create: createRuntimeProgram,
-  });
+/** Boots the runtime in this realm, once; the entry has registered its builtins and hands its OPFS storage. */
+export function startRuntimeWorker(
+  opfs: OpfsStorage | undefined,
+): ReturnType<typeof bootRuntimeWorker> {
+  return bootRuntimeWorker(
+    {
+      installGlobals: installRuntimeGlobals,
+      writeStdin: writeProcessStdin,
+      create: createRuntimeProgram,
+    },
+    opfs,
+  );
 }

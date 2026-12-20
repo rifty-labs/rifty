@@ -1,5 +1,5 @@
 import { bindHostFetch } from '@riftydev/io';
-import { asyncVfs } from '@riftydev/vfs';
+import { asyncVfs } from '@riftydev/vfs/internal';
 import { setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { createInstallClaimFs } from './install-claim-fs.ts';
