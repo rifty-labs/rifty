@@ -97,7 +97,9 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   stops the caller's wait only: an aborted signal rejects before anything is
   sent; a call sends before it returns (a project call waiting for toolchain
   ready reads the signal again at the send), so a later abort finds the
-  Worker holding the op and rejects at once. Rejection is
+  Worker holding the op and rejects at once. A ready project fs call thus goes
+  out ahead of a `sandbox.toolchain` call made earlier in the same tick (that
+  one awaits ready first) and the toolchain call gets the busy reject. Rejection is
   Node's `AbortError` (`code` `ABORT_ERR`, `cause` the signal's reason; Node
   v24.16.0 `fs.promises.readFile`). The op sent runs to its end in the Worker
   (a started host op completes, as ADR-0568 §5): a mutation may be applied and

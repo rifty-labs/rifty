@@ -15,11 +15,17 @@ export function delegateSandboxFs(
   ): Promise<string>;
   function readFile(
     path: string,
-    options?: { readonly encoding?: undefined; readonly signal?: AbortSignal | undefined },
+    options?: {
+      readonly encoding?: null | undefined;
+      readonly signal?: AbortSignal | undefined;
+    } | null,
   ): Promise<Uint8Array>;
   function readFile(
     path: string,
-    options?: 'utf8' | { readonly encoding?: 'utf8'; readonly signal?: AbortSignal | undefined },
+    options?:
+      | 'utf8'
+      | { readonly encoding?: 'utf8' | null; readonly signal?: AbortSignal | undefined }
+      | null,
   ): Promise<Uint8Array | string> {
     const [encoding, signal] = splitSignal(options);
     return untilAborted(signal, async () =>

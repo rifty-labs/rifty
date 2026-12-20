@@ -26,10 +26,10 @@ export interface RuntimeFs {
     path: string,
     encoding: 'utf8' | ({ readonly encoding: 'utf8' } & RuntimeFsOptions),
   ): Promise<string>;
-  // No `encoding`: options in a variable that may carry one must not type as bytes.
+  // No `encoding` (or Node's `null`): options in a variable that may carry one must not type as bytes.
   readFile(
     path: string,
-    options?: RuntimeFsOptions & { readonly encoding?: undefined },
+    options?: (RuntimeFsOptions & { readonly encoding?: null | undefined }) | null,
   ): Promise<Uint8Array>;
   writeFile(path: string, data: string | Uint8Array, options?: RuntimeFsOptions): Promise<void>;
   readdir(path: string, options?: RuntimeFsOptions): Promise<readonly RuntimeFsDirent[]>;
@@ -78,7 +78,9 @@ export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promi
     // A plain listener (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469): one an earlier
     // listener's `stopImmediatePropagation()` hides, or a signal-shaped value without events,
     // leaves the settle-time read below, Node's polled `aborted`.
-    const subscribed = typeof abortable.addEventListener === 'function';
+    const subscribed =
+      typeof abortable.addEventListener === 'function' &&
+      typeof abortable.removeEventListener === 'function';
     if (subscribed) abortable.addEventListener('abort', abort, { once: true });
     const settled =
       <V>(then: (value: V) => void) =>
@@ -130,11 +132,11 @@ export function createRuntimeFs(
   function readFile(path: string, encoding: FsReadEncoding): Promise<string>;
   function readFile(
     path: string,
-    options?: RuntimeFsOptions & { readonly encoding?: undefined },
+    options?: (RuntimeFsOptions & { readonly encoding?: null | undefined }) | null,
   ): Promise<Uint8Array>;
   async function readFile(
     path: string,
-    options?: FsReadEncoding | RuntimeFsOptions,
+    options?: FsReadEncoding | RuntimeFsOptions | null,
   ): Promise<string | Uint8Array> {
     const [rest, signal] = splitSignal(options);
     // No encoding (`{ signal }`, `null`, `{ encoding: null }`) reads bytes, as Node.

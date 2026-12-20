@@ -154,6 +154,19 @@ describe('fs abort: the caller stops waiting', () => {
       result: { id: peer.lastId(), ok: true, value: { applied: 'yes', persistence: 'flushed' } },
     });
     expect(await rejection(removing)).toMatchObject({ name: 'AbortError', cause: 'x' });
+    // Events half-shaped: never subscribed, so nothing to remove, no unhandled rejection.
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      const half = { aborted: false, addEventListener() {} } as unknown as AbortSignal;
+      const listing = runtime.fs.readdir('/', { signal: half });
+      peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, value: [] } });
+      await expect(listing).resolves.toEqual([]);
+      await flushed();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
     runtime.dispose();
   });
 
@@ -188,8 +201,8 @@ describe('fs abort: the caller stops waiting', () => {
     });
     await expect(bytes).resolves.toEqual(new Uint8Array([7]));
     // No encoding, as Node: `null` and `{ encoding: null }` read bytes.
-    for (const none of [null, { encoding: null, signal }]) {
-      const read = runtime.fs.readFile('/a', none as unknown as undefined);
+    for (const none of [null, { encoding: null, signal } as const]) {
+      const read: Promise<Uint8Array> = runtime.fs.readFile('/a', none);
       expect(peer.sent.at(-1)).toEqual({
         type: 'fs',
         request: { id: peer.lastId(), op: 'readFile', path: '/a' },

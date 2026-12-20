@@ -15,3 +15,8 @@ export function forward(fs: RuntimeFs, turn: { readonly signal?: AbortSignal | u
     fs.flush({ signal }),
   ];
 }
+
+// Node's no-encoding forms type as bytes, as they read.
+export function noEncoding(fs: RuntimeFs, signal?: AbortSignal): Promise<Uint8Array>[] {
+  return [fs.readFile('/a', null), fs.readFile('/a', { encoding: null, signal })];
+}
