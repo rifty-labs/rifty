@@ -330,6 +330,19 @@ load-time captures. Open: what "guest-reachable" is
 for a lint (a file list, as `primordials-only`, or every prod file), and whether a sweep of the
 existing sites rides the check's PR.
 
+**Module format classification and the import path** (PR #971, 2026-12-20, Node v24.16.0; rifty
+`createModuleLoader`). #971's own new reads take captured primordials (`hasEsmJob`,
+`isRefusedRequire`, `nodeExtname`, `refuseImportFormat`; isolate row `import of loaded CommonJS and
+JSON after guest code deletes WeakMap.prototype.has / .get`). Still live, all on main `7e50610dc`:
+- re-import of a loaded ES module with `WeakMap.prototype.get` deleted: `esmJobs.get is not a
+  function` (`esm-job-state.ts` `currentJob`); Node re-imports (`true`). Main the same;
+- `ModuleRegistry.get`/`set` (a `Map` behind every import and require), `defaultRequiredEsm.add`,
+  and `vfs/src/path.ts` / `layered-fs-sync.ts` string methods: with `String.prototype.slice` deleted
+  every import fails `p.slice is not a function` on main and head;
+- `resolved-module-read.ts` `kept.charCodeAt`, `text.replace` (BOM, shebang) at every read.
+Node itself is not immune: with `Set.prototype.has` deleted its own `import()` of a CommonJS file
+fails (`exportNames.has is not a function`).
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

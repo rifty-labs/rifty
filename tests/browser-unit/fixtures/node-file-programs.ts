@@ -264,6 +264,16 @@ module.exports = { main };
     argv: ['main.js'],
   },
   {
+    // A bin without an extension in a "type": "module" package (TypeScript 7's `bin/tsc` shape).
+    name: 'entry-extensionless-module-scope',
+    files: {
+      'tool/package.json': '{"type":"module"}',
+      'tool/cli':
+        '#!/usr/bin/env node\nimport { basename } from "node:path";\nconsole.log(basename(import.meta.filename), typeof require, import.meta.main);\n',
+    },
+    argv: ['tool/cli'],
+  },
+  {
     name: 'require-cache-reload',
     files: {
       'main.js': `let first = require('./counter');

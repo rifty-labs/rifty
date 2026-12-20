@@ -671,7 +671,9 @@ describe('CJS require cache hit skips re-reading bytes and first-load double rea
     const fs = new MemoryFsSync();
     fs.loadFixture({
       '/app/driver.cjs': 'module.exports = require;',
-      '/app/main.mjs': "import './remove.hook'; import './dep.cjs';",
+      // Node imports no `.hook` (ERR_UNKNOWN_FILE_EXTENSION): a CommonJS edge runs the hook.
+      '/app/main.mjs': "import './remove.cjs'; import './dep.cjs';",
+      '/app/remove.cjs': "require('./remove.hook');",
       '/app/remove.hook': '',
       '/app/dep.cjs': 'module.exports = 42;',
     });

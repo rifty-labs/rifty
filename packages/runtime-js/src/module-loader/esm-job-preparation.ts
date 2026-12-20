@@ -9,8 +9,8 @@ import type {
   PreparedDependency,
   PreparedEsm,
 } from './esm-job-types.ts';
+import { refuseImportFormat } from './import-format-gap.ts';
 import type { ResolvedModule } from './resolver.ts';
-import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export function transformedLoaderForId(id: string): 'ts' | 'tsx' | 'jsx' | null {
   if (id.endsWith('.tsx')) return 'tsx';
@@ -60,7 +60,7 @@ export function finishPreparation(
   for (const specifier of transformed.staticImports) {
     try {
       const dependency = deps.resolve(specifier, resolved.id, true);
-      refuseWasmImport(dependency);
+      refuseImportFormat(dependency);
       dependencies.push({ specifier, resolved: dependency });
     } catch (error) {
       return { resolved, source, transformed, dependencies, unresolved: { error } };
