@@ -1,12 +1,12 @@
 ---
 area: terminal
 status: draft
-title: Console auto-colour on a terminal TTY (getColorDepth, hasColors, inspect colors)
+title: Console auto-colour on a terminal TTY (console colorMode, inspect colors)
 created: 2026-12-20
 why: a terminal session now carries TERM=xterm-256color (ADR-0624), so Node colours console.log of non-strings on it; rifty's console never colours, the one visible difference left in 6 everyday sweep rows.
-user_story: As a developer running `node server.js` or `npm start` in the Workbench terminal, I want `console.log(res.statusCode, body)` coloured as under Node, but today the TTY streams lack getColorDepth/hasColors and the console never colours.
+user_story: As a developer running `node server.js` or `npm start` in the Workbench terminal, I want `console.log(res.statusCode, body)` coloured as under Node, but today the console never colours.
 sources: [ADR-0624, rifty-npm-pnpm-research/sweep-2026-12-20/sweep.md, rifty-npm-pnpm-research/terminal-tty/r6-fix/colors.txt]
-code: [packages/runtime-js/src/builtins/tty-classes.ts, packages/runtime-js/src/repl/console.ts, packages/runtime-js/src/builtins/console.ts, packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/builtins/util.ts, packages/io/src/repl/inspect.ts]
+code: [packages/runtime-js/src/builtins/tty-colors.ts, packages/runtime-js/src/repl/console.ts, packages/runtime-js/src/builtins/console.ts, packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/builtins/util.ts, packages/io/src/repl/inspect.ts]
 ---
 
 ## Context
@@ -20,9 +20,6 @@ GITHUB_ACTIONS=true` depth 24, `true` yellow (`terminal-tty/r6-fix/colors.txt`).
 
 rifty today:
 
-- a TTY `process.stdout`/`stderr` has no `getColorDepth`/`hasColors`
-  (`undefined`; Node: functions reading `FORCE_COLOR`, `NO_COLOR`,
-  `NODE_DISABLE_COLORS`, `TERM`, `COLORTERM`, `CI`, `TMUX`…);
 - the Workbench `node` console (`repl/console.ts` `installConsole` →
   `formatArgs`) and `node:console`'s `Console` never colour (Node's
   `shouldColorize`: `FORCE_COLOR` set → depth > 2, else `isTTY` and depth > 2);
@@ -33,25 +30,28 @@ rifty today:
   ignored (`builtins/console.ts`): a silent divergence, not only a missing colour;
 - `inspect` has no `colors` option (this item owns it;
   `runtime-js/util-surface-completions` points here).
+- two more `shouldColorize(process.stderr)` callers: the uncaught-exception report (Node greys
+  core `node:*` stack frames and colours the error's properties through inspect `colors`;
+  rifty prints plain) and `AssertionError`'s diff (`assert.deepStrictEqual({a:1},{a:2})` under
+  `script -qc`, `TERM=xterm-256color`: `\x1b[32m+ actual\x1b[39m \x1b[31m- expected\x1b[39m`);
+  rifty builds no diff yet (`runtime-js/assert-message-whole-value`), so its colour waits on it.
 
 Pinned as a declared divergence: `tests/browser-unit/pnpm-terminal.spec.ts`
 `NODE_CONSOLE_200` (Node's screen beside rifty's plain one); compat
 process.md «Terminal stdin is a TTY».
 
-Libraries that probe the methods take their fallbacks today, independent of
-`TERM` (pnpm's yoctocolors `hasColors?.() ?? false`, clipanion's
-`'getColorDepth' in`, vite's `debug`); adding the methods changes their output
-too: each such reading belongs in this item's parity.
+Closed (`tty-colors.ts`, parity `tty/color-depth-*`): `getColorDepth`/`hasColors`
+on `tty.WriteStream.prototype`, and `util.styleText`'s rule as Node's
+`shouldColorize` (FORCE_COLOR first, then a TTY with depth > 2); styleText's own gaps:
+`runtime-js/style-text-node-24-gaps`. The library probes
+(pnpm's yoctocolors and clipanion, vite's `debug`) read what they read under Node.
 
 ## Options or Next
 
-Three mechanisms, each a parity-backed port of Node: `getColorDepth`/`hasColors`
-on `tty.WriteStream`; console `colorMode` (`'auto'`, `true`) in every console a
-terminal program writes through, `node -p` included; `inspect` `colors` (stylize
-per type, Node's `inspect.styles`). `util.styleText` already asks `hasColors`
-then `getColorDepth() > 1` then `isTTY` (`builtins/util.ts` `shouldApplyStyle`):
-it changes with the methods; Node's `shouldColorize` takes `FORCE_COLOR` first and
-depth > 2 — in this item's parity.
+Two mechanisms left, each a parity-backed port of Node: console `colorMode`
+(`'auto'`, `true`) in every console a terminal program writes through, `node -p`
+included, deciding through `tty-colors.ts` `shouldColorize` (the one env → depth
+owner); `inspect` `colors` (stylize per type, Node's `inspect.styles`).
 
 ## Challenge
 

@@ -18,6 +18,9 @@ import { inspect as inspectImpl } from '../repl/inspect.ts';
 import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
+// Binds `tty-colors.ts`'s `process` before `styleText` reads it.
+import './process-public.ts';
+import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
@@ -97,15 +100,9 @@ const STYLE_CODES = {
 
 type StyleName = keyof typeof STYLE_CODES;
 
-interface StyleTextStream {
-  readonly isTTY?: boolean;
-  getColorDepth?: () => number;
-  hasColors?: () => boolean;
-}
-
 interface StyleTextOptions {
-  readonly validateStream?: boolean | 0 | null;
-  readonly stream?: StyleTextStream;
+  readonly validateStream?: unknown;
+  readonly stream?: unknown;
 }
 
 function invalidStyle(format: unknown): TypeError {
@@ -137,71 +134,18 @@ function normalizeStyles(format: unknown): StyleName[] {
   return styles;
 }
 
-function normalizeStyleTextOptions(options: unknown): StyleTextOptions {
-  if (options === undefined) return {};
-  if (options === null || typeof options !== 'object') {
-    throw invalidArgType('options', 'object', options);
+/** Node's `options?.stream ?? process.stdout` (read once), a Node or web stream. */
+function styleTextStream(options: unknown): unknown {
+  const stream = (options as StyleTextOptions | undefined)?.stream ?? activeProcess().stdout;
+  if (!isReadableStream(stream) && !isWritableStream(stream) && !isNodeStream(stream)) {
+    const expected = ['ReadableStream', 'WritableStream', 'Stream'];
+    const message = invalidArgTypeMessage('stream', expected, stream);
+    throw Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_TYPE' });
   }
-  const candidate = options as { validateStream?: unknown; stream?: unknown };
-  if (
-    candidate.validateStream !== undefined &&
-    candidate.validateStream !== null &&
-    typeof candidate.validateStream !== 'boolean' &&
-    candidate.validateStream !== 0 &&
-    !(typeof candidate.validateStream === 'number' && Number.isNaN(candidate.validateStream))
-  ) {
-    const received =
-      typeof candidate.validateStream === 'number'
-        ? `number (${candidate.validateStream})`
-        : `type ${typeof candidate.validateStream}`;
-    const err = new TypeError(
-      `The "options.validateStream" property must be of type boolean. Received ${received}`,
-    );
-    throw Object.assign(err, { code: 'ERR_INVALID_ARG_TYPE' });
-  }
-  if (
-    candidate.stream !== undefined &&
-    !styleTextStreamValidationDisabled(candidate.validateStream) &&
-    !isValidStyleTextStream(candidate.stream)
-  ) {
-    throw invalidArgType(
-      'stream',
-      'an instance of ReadableStream, WritableStream, or Stream',
-      candidate.stream,
-    );
-  }
-  return candidate as StyleTextOptions;
+  return stream;
 }
 
-function styleTextStreamValidationDisabled(validateStream: unknown): boolean {
-  return (
-    validateStream === false ||
-    validateStream === 0 ||
-    (typeof validateStream === 'number' && Number.isNaN(validateStream))
-  );
-}
-
-function isValidStyleTextStream(stream: unknown): boolean {
-  const proc = activeProcess();
-  return stream === proc.stdout || stream === proc.stderr;
-}
-
-function shouldApplyStyle(options: StyleTextOptions): boolean {
-  if (styleTextStreamValidationDisabled(options.validateStream)) {
-    return true;
-  }
-  const stream: StyleTextStream = options.stream ?? activeProcess().stdout;
-  if (typeof stream.hasColors === 'function') return stream.hasColors();
-  if (typeof stream.getColorDepth === 'function') return stream.getColorDepth() > 1;
-  return stream.isTTY === true;
-}
-
-export function styleText(format: unknown, text: unknown, options?: StyleTextOptions): string {
-  if (typeof text !== 'string') throw invalidArgType('text', 'string', text);
-  const styles = normalizeStyles(format);
-  const opts = normalizeStyleTextOptions(options);
-  if (styles.length === 0 || !shouldApplyStyle(opts)) return text;
-
+function wrapStyles(styles: readonly StyleName[], text: string): string {
   let open = '';
   let close = '';
   for (const style of styles) {
@@ -212,6 +156,66 @@ export function styleText(format: unknown, text: unknown, options?: StyleTextOpt
     close = `\x1B[${end}m${close}`;
   }
   return `${open}${text}${close}`;
+}
+
+type StreamLike = Record<string, unknown> | null | undefined;
+
+// Node's `internal/streams/utils` predicates, read for read.
+function isNodeStream(stream: unknown): unknown {
+  const s = stream as StreamLike;
+  return (
+    s &&
+    (s._readableState ||
+      s._writableState ||
+      (typeof s.write === 'function' && typeof s.on === 'function') ||
+      (typeof s.pipe === 'function' && typeof s.on === 'function'))
+  );
+}
+
+function isReadableStream(stream: unknown): boolean {
+  const s = stream as StreamLike;
+  return !!(
+    s &&
+    !isNodeStream(s) &&
+    typeof s.pipeThrough === 'function' &&
+    typeof s.getReader === 'function' &&
+    typeof s.cancel === 'function'
+  );
+}
+
+function isWritableStream(stream: unknown): boolean {
+  const s = stream as StreamLike;
+  return !!(
+    s &&
+    !isNodeStream(s) &&
+    typeof s.getWriter === 'function' &&
+    typeof s.abort === 'function'
+  );
+}
+
+export function styleText(format: unknown, text: unknown, options?: StyleTextOptions): string {
+  const validateStream = (options as StyleTextOptions | null | undefined)?.validateStream ?? true;
+  // Node's fast path: no stream, one known format, before any other check.
+  if (!validateStream && typeof format === 'string' && typeof text === 'string') {
+    if (format === 'none') return text;
+    if (Object.hasOwn(STYLE_CODES, format)) return wrapStyles([format as StyleName], text);
+  }
+  if (typeof text !== 'string') throw invalidArgType('text', 'string', text);
+  if (
+    options !== undefined &&
+    (options === null || Array.isArray(options) || typeof options !== 'object')
+  ) {
+    throw invalidArgType('options', 'object', options);
+  }
+  if (typeof validateStream !== 'boolean') {
+    const message = invalidArgTypeMessage('options.validateStream', 'boolean', validateStream);
+    throw Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_TYPE' });
+  }
+  // Node's order: the stream, `shouldColorize` (its warning), then the format.
+  const apply = !validateStream || shouldColorize(styleTextStream(options));
+  const styles = normalizeStyles(format);
+  if (styles.length === 0 || !apply) return text;
+  return wrapStyles(styles, text);
 }
 
 const VT_CONTROL_PATTERN = [

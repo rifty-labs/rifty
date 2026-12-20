@@ -23,7 +23,7 @@ traps found by its review round 3:
   `rA { … }`. An explicit `name: ''` is needed, and a check on a minified build;
 - `Object.assign(…, { __proto__: 'test' })` and `process.env.__proto__ = 'test'` lose the key once
   `Object.prototype` is on the chain (Node and main's null prototype make an own key);
-- `process.env.N = 1` stores a number (Node: the string `'1'`).
+- `process.env.N = 1` stores a number (Node: the string `'1'`). The TTY colour depth adapts (`tty-colors.ts` `envReader`, decision 220 on PR #982): it reads the process's own env as Node's strings (`String(v)`, cut at a NUL), `undefined` as unset, any other env raw; it does not tell its own env from a plain object put in its place. Pin group (parity `tty/color-depth-terminal`, `color-depth-pipe`; Node / rifty main / head): a `{ ...process.env }` copy — string / no method / kept value raw; `FORCE_COLOR`/`NO_COLOR = undefined` with TERM — plain / colour / colour; `COLORTERM`/`TMUX = undefined` without TERM — colour / colour / plain; `process.env = { FORCE_COLOR: 1 }` — plain / colour (pipe: plain) / colour; a Proxy env with a throwing `getOwnPropertyDescriptor` — colour / colour / throws. Kill: when `process.env` coerces at assignment, `envReader` is deleted and every pin of this group must turn equal.
 Coupled: inspect's null-prototype prefix (`runtime-js/inspect-null-prototype-prefix`) may land only
 after this.
 
