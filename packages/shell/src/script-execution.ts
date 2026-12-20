@@ -9,6 +9,7 @@ import { linkView } from '@riftydev/vfs/internal';
 import { escapeRegExp } from './commands/_shared.ts';
 import { dirOf } from './commands/dirname.ts';
 import { DEFAULT_PATH, classifyExecutable } from './executable-file.ts';
+import { exitStatus } from './exit-status.ts';
 import { programDirName, reach } from './program-dirs.ts';
 import {
   ASSIGNMENT,
@@ -306,8 +307,12 @@ class Runner {
       case 'test':
       case '[':
         return runTest(name, args, this.fs, state.cwd);
-      case 'exit':
-        throw new Exit(Number(args[0] ?? state.status));
+      case 'exit': {
+        const status = exitStatus(args, state.status);
+        if (typeof status === 'number') throw new Exit(status);
+        this.report(fds, at, `exit: Illegal number: ${status.illegal}`);
+        throw new Exit(2);
+      }
       case 'export':
         for (const arg of args) {
           const equals = arg.indexOf('=');

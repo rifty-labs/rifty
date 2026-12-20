@@ -235,7 +235,8 @@ class Generator {
     true: () => this.words(2),
     false: () => this.words(2),
     echo: () => this.words(3),
-    exit: () => this.pick(['', '0', '3', '"$?"', '255', '007']),
+    exit: () =>
+      this.pick(['', '0', '3', '"$?"', '255', '007', '300', '+7', '" 1"', '1 2', '-1', 'x', '""']),
     export: () =>
       `${this.pick(['v', 'w'])}${this.chance(0.6) ? `=${this.pick(this.from(VALUES))}` : ''}`,
     command: () => `-v ${this.pick(NAMES)}`,
