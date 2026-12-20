@@ -213,12 +213,19 @@ function shellAbsent(feature: string, detail: string): ChildCommandLookup {
 /**
  * With the shell added, what stock still refuses stays refused: sh invocations it lacks
  * (sh-invocation.ts), a sh file outside a COI Worker (runtime-js `spawnShFile`), a command of sh by
- * name. Each text says so, deferring to stock's refusal rather than listing its cases.
+ * name. Each text says so, deferring to stock's refusal rather than listing its cases. Texts built
+ * inside functions: a top-level template is kept by the bundler where this is unused (stock).
  */
-const SH_ABSENT = `${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker)`;
+function shAbsent(): ChildCommandLookup {
+  return shellAbsent(
+    'sh',
+    `${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker)`,
+  );
+}
+
 const NO_SHELL: ShellPart = {
-  sh: () => shellAbsent('sh', SH_ABSENT),
-  shFile: () => shellAbsent('sh', SH_ABSENT),
+  sh: shAbsent,
+  shFile: shAbsent,
   command: (name) =>
     shellAbsent(
       'child_process.spawn.shell-command',
