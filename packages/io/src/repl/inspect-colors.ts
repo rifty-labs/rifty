@@ -4,7 +4,7 @@
  * intrinsic does not reach it, its replaced `inspect.colors`/`inspect.styles` entries do (read live
  * by `inspect.ts` `stylizeWithColor`, as Node).
  */
-import { isNodeBuiltinSpecifier, loadBuiltin, readBuiltinUncached } from '../builtin-registry.ts';
+import { isNodeBuiltinSpecifier, readBuiltinUncached } from '../builtin-registry.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 
 export type Stylize = (text: string, styleType: string) => string;
@@ -172,9 +172,16 @@ function workingDirectory(): string | undefined {
   }
 }
 
-function fileHref(path: string): string {
-  const url = loadBuiltin('url') as { pathToFileURL(path: string): { href: string } };
-  return url.pathToFileURL(path).href;
+let fileHref: (path: string) => string = () => {
+  throw new P.Error('util.inspect colors: no file-URL conversion installed');
+};
+
+/**
+ * Node's internal `pathToFileUrlHref`, installed by the realm before guest code: a guest's
+ * replaced `url.pathToFileURL` export does not reach the stack-frame marks.
+ */
+export function setInspectFileHref(convert: (path: string) => string): void {
+  fileHref = convert;
 }
 
 /**
@@ -196,7 +203,7 @@ function markNodeModules(line: string, stylize: Stylize): string {
     }
     const moduleStart = at + 13;
     let moduleEnd = P.StringPrototypeIndexOf(line, separator, moduleStart);
-    if (line[moduleStart] === '@')
+    if (moduleEnd !== -1 && line[moduleStart] === '@')
       moduleEnd = P.StringPrototypeIndexOf(line, separator, moduleEnd + 1);
     if (moduleEnd === -1) break;
     marked += P.StringPrototypeSlice(line, lastPos, moduleStart);

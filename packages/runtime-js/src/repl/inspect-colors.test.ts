@@ -10,3 +10,9 @@ it('a node_modules/<pkg> with no separator after it ends the stack-frame marks',
     'Error: x\n    at f (x/node_modules/\u001b[4m@s/p\u001b[24m/node_modules/pkg',
   );
 });
+
+it('a scoped node_modules/@scope with no separator after it ends the marks too', () => {
+  const error = new Error('x');
+  error.stack = 'Error: x\n    at f (x/node_modules/@scope';
+  expect(inspect(error, { colors: true })).toBe('Error: x\n    at f (x/node_modules/@scope');
+});

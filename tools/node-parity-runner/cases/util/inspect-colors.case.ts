@@ -27,6 +27,10 @@ const c: ParityCase = {
     show('legacy-colors-null', util.inspect(1, false, undefined, null));
     show('legacy-object-depth-wins', util.inspect(deep, { depth: 1 }, 0));
     show('legacy-object-colors-wins', util.inspect(1, { colors: false }, undefined, true));
+    show('legacy-own-depth-undefined', util.inspect({ a: { b: 1 } }, { depth: undefined }, 0));
+    show('legacy-inherited-depth', util.inspect({ a: { b: 1 } }, Object.create({ depth: 1 }), 0));
+    show('legacy-hidden-depth', util.inspect({ a: { b: 1 } }, Object.defineProperty({}, 'depth', { value: 1 }), 0));
+    console.log('length', util.inspect.length, util.inspect.name);
 
     // colors: truthy, inherited or non-enumerable.
     show('colors-1', util.inspect([1], { colors: 1 }));
@@ -66,6 +70,12 @@ const c: ParityCase = {
     show('stylize-getters', util.inspect({ get v() { return 2; } }, { stylize: tag, getters: true }));
     show('stylize-colors-wins', util.inspect([1], { stylize: tag, colors: true }));
     show('stylize-non-string', util.inspect(1, { stylize: () => 42 }));
+    // Each property's value is styled before its key (the call order a guest stylize sees).
+    const order = [];
+    const record = (text, style) => (order.push(style + ':' + text), text);
+    const ordered = { a: { b: { c: {} } }, keyed, dateKey, buffer: Object.assign(require('node:buffer').Buffer.from([1]), { k: 1 }) };
+    util.inspect(ordered, { depth: 1, stylize: record });
+    console.log('stylize-order', JSON.stringify(order));
 
     // The tables: shape, then live reads of replaced entries and whole tables.
     const { colors, styles } = util.inspect;
@@ -118,6 +128,19 @@ const c: ParityCase = {
     Object.assign(stringProto, savedProto);
     RegExp.prototype.exec = savedExec;
     show('intrinsics', replaced);
+
+    // A guest's replaced url.pathToFileURL export does not reach a coloured file: frame.
+    const url = require('node:url');
+    const savedPathToFileURL = url.pathToFileURL;
+    url.pathToFileURL = () => { throw new Error('replaced pathToFileURL'); };
+    let viaUrl;
+    try {
+      viaUrl = util.inspect(error, { colors: true });
+    } catch (e) {
+      viaUrl = 'threw ' + e.message;
+    }
+    url.pathToFileURL = savedPathToFileURL;
+    show('replaced-pathToFileURL', viaUrl);
 
     // Colours through util.formatWithOptions; %s, %d, %i, %f, %j stay plain, as format's defaults.
     show('format-default', util.format('%o %O', { a: 1 }, { b: 'x' }));
