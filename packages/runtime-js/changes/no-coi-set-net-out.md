@@ -1,0 +1,1 @@
+- `installNoCoiChildWorker` without a registry installer (an entry that leaves net out) starts a child whose host configured a registry; nothing in that realm routes to it. Before, the child threw "no-COI child requires a registry installer".

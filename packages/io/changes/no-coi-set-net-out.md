@@ -1,0 +1,1 @@
+- Add `channelNameFor` (moved from `@riftydev/net`, which re-exports it): the cross-realm channel name for an endpoint URL, for net and workbench alike.

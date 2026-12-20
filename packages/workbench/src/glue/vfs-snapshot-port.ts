@@ -1,4 +1,4 @@
-import { openHostBroadcastChannel } from '@riftydev/io';
+import { channelNameFor, openHostBroadcastChannel } from '@riftydev/io';
 /**
  * Worker → Page VFS snapshot bridge (ADR-0076).
  *
@@ -15,10 +15,9 @@ import { openHostBroadcastChannel } from '@riftydev/io';
  *
  * Playground-local, not `@riftydev/net`: same as the write port — the wire
  * format is a `Vfs`-shaped concern and `@riftydev/net` does not depend on
- * `@riftydev/vfs`. Only `channelNameFor` is borrowed.
+ * `@riftydev/vfs`. Channel names come from `@riftydev/io`, as net's.
  */
 
-import { channelNameFor } from '@riftydev/net';
 import type { FsSync, VfsDirent } from '@riftydev/vfs';
 import { joinPath } from '@riftydev/vfs';
 import {

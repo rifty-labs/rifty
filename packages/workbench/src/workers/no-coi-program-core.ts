@@ -1,12 +1,11 @@
 /// <reference lib="webworker" />
 /**
- * What runs a Node program in the no-COI owner: Node's globals, the module loader, `runBin` and
- * the resident bin, over the builtin groups and shell installer its composition's program module lists (ADR-0622). The
+ * What runs a Node program in the no-COI owner: Node's globals, the module loader, `runBin`, over
+ * the builtin groups, shell installer and net its composition's program module lists (ADR-0622). The
  * owner fetches it from its start, beside opening; ready never waits for it (ADR-0620). Module code
  * does nothing: `install` does, after opening.
  */
 import { type BuiltinGroup, registerBuiltins } from '@riftydev/io';
-import { dispatchToPort, installHttpRegistry, serveCrossRealmPreview } from '@riftydev/net';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -36,7 +35,7 @@ import {
 import { syncMirror } from '@riftydev/vfs';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
-import { startResidentNodeEntry } from './resident-node-entry.ts';
+import type { NoCoiNet } from './no-coi-net.ts';
 
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
 
@@ -45,6 +44,8 @@ export interface NoCoiOwnerProgramList {
   readonly builtins: readonly BuiltinGroup[];
   /** `#!`/PATH exec and `sh` for this realm's child processes. */
   readonly installShell: () => void;
+  /** Registry route, resident bin, ports. Absent: the list names `netAbsent`. */
+  readonly net?: NoCoiNet;
 }
 
 export type NoCoiOwnerProgram = ReturnType<typeof install>;
@@ -62,7 +63,7 @@ export function install(list: NoCoiOwnerProgramList) {
   const runtime = createRuntimeProgram();
   installFetchKeepalive();
   installHostAsyncKeepalive();
-  return { runtime, vmEngine, installHttpRegistry, runBin, startBin };
+  return { runtime, vmEngine, runBin, net: list.net };
 }
 
 interface ProcessExitSignal {
@@ -129,20 +130,4 @@ async function runBin(
     }
   }
   return exitCode;
-}
-
-async function startBin(
-  input: Extract<ToolchainRequest, { op: 'start-bin' }>['input'],
-  twinSubstitution: TwinSubstitution | undefined,
-) {
-  const started = await startResidentNodeEntry({
-    vfs: syncMirror(),
-    entryPath: input.binPath,
-    cwd: input.cwd,
-    args: input.args,
-    requestedPort: input.port,
-    twinSubstitution,
-  });
-  serveCrossRealmPreview(started.port, (request) => dispatchToPort(started.port, request));
-  return started;
 }

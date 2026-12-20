@@ -399,7 +399,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 197 → 198: workers/no-coi-saved-toolchain.ts, a saved open and runBin without the installer.
     // 198 → 201 (ADR-0622): workers/no-coi-owner-core.ts and no-coi-program-core.ts, the no-COI owner
     // and its program without their lists; workers/no-coi-owner-composition.ts, what they run with.
-    expect(packageProductionFiles).toHaveLength(201);
+    // 201 → 202: workers/no-coi-net.ts, net as a value the no-COI program module lists.
+    expect(packageProductionFiles).toHaveLength(202);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 
