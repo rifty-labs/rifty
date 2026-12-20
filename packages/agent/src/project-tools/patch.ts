@@ -491,10 +491,16 @@ function readHunk(
       if (lastSide !== 'old') file.newNoTrailingNewline = true;
       roles[i] = 'marker';
     } else if (body === '') {
-      // An empty context line whose space was stripped — unless the counts end the hunk here.
-      if (i < lastEdit && oldLines.length === oldCount && newLines.length === newCount) {
-        let after = i;
-        while (lines[after] === '') after += 1;
+      // An empty context line whose space was stripped — unless the counts end the hunk here and
+      // an edit follows (a `- bullet` of prose after the patch).
+      let after = i;
+      while (lines[after] === '') after += 1;
+      if (
+        i < lastEdit &&
+        EDIT.test(lines[after] ?? '') &&
+        oldLines.length === oldCount &&
+        newLines.length === newCount
+      ) {
         throw malformed(
           `malformed patch — hunk ${header} counts its lines up to the blank line before "${lines[after]}": the lines after it may be no part of it`,
           { path, hunk: header },
@@ -529,21 +535,32 @@ function readHunk(
     !signatureAt(lines, next) &&
     !MBOX.test(stop)
   ) {
+    // The lines up to the patch's next structure: edits among them would be lost. Past the fence
+    // that closes the patch's they are prose — unless the patch goes on after them (a hunk, a file
+    // header, a `diff` line, a fence that could close it again): then that fence was the file's.
+    const closing = open !== undefined && closesFence(stop, open);
     let after = next + 1;
     let edit = false;
     for (; after < lines.length; after += 1) {
       const line = lines[after] ?? '';
       if (line.startsWith('@@') || fileHeaderAt(lines, after) || DIFF_COMMAND.test(line)) break;
-      if (FENCE.test(line)) break;
-      edit ||= EDIT.test(line) && !signatureAt(lines, after);
+      if (MBOX.test(line) || signatureAt(lines, after) || (closing && FENCE.test(line))) break;
+      edit ||= EDIT.test(line);
     }
-    // Past the patch's closing fence, edits are behind a stripped fence of the file only if a
-    // fence that could close the patch's follows them.
-    const closing = open !== undefined && closesFence(stop, open);
-    const reopened = open !== undefined && closesFence(lines[after] ?? '', open);
+    const last = lines[after] ?? '';
+    const goesOn =
+      after < lines.length &&
+      !MBOX.test(last) &&
+      !signatureAt(lines, after) &&
+      (!FENCE.test(last) || (open !== undefined && closesFence(last, open)));
     // An empty body: the line after the header is its body, mangled.
-    if (end === start + 1 || (edit && (!closing || reopened))) throw unexpected(stop);
+    if (end === start + 1 || (edit && (!closing || goesOn))) throw unexpected(stop);
   }
+  if (end === start + 1 && (oldCount > 0 || newCount > 0))
+    throw malformed(
+      `malformed patch — hunk ${header} has no body, but its header counts lines: they would be lost`,
+      { path, hunk: header },
+    );
   if (oldLines.length === 0 && oldCount > 0 && file.oldPath !== null)
     throw malformed(
       `malformed patch — hunk ${header} has no context or deleted lines, but its header counts ${oldCount}: without them its place is unknown`,
@@ -554,9 +571,11 @@ function readHunk(
       `malformed patch — hunk ${header} has context or deleted lines, but its header counts none: its line number reads two ways`,
       { path, hunk: header },
     );
-  const pair = fileHeaderAt(lines, next)
-    ? ([lines[next] ?? '', lines[next + 1] ?? ''] as const)
-    : undefined;
+  // A pair after empty separators only: a tab-only one could be no body line.
+  const pair =
+    fileHeaderAt(lines, next) && blanks.length === next - end
+      ? ([lines[next] ?? '', lines[next + 1] ?? ''] as const)
+      : undefined;
   file.hunks.push({ header, oldStart, oldLines, newLines, blanks, ...(pair && { pair }) });
   return { next, clean: end === next };
 }

@@ -336,12 +336,93 @@ describe('applyPatch recount: review round 1 (#683)', () => {
       `${tick}diff\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n${tick}\n\n- changed x\n\n${tick}diff\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-b\n+B\n${tick}\n`,
       { files: { x: 'A\n', y: 'B\n' } },
     ],
+    [
+      'r3: mixed LF and CRLF empty lines after a hunk, both read as context',
+      { '/work/x': 'a\n\nx\na\n\n\r\nz\n' },
+      '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n\n\r\n',
+      {
+        error:
+          'patch-hunk-ambiguous: hunk @@ -1 +1 @@ lands elsewhere in x if the blank line after it is context — ambiguous',
+      },
+    ],
+    [
+      'r3: the `-- x` a header could delete stands before the hunk: no other reading',
+      { '/work/x': '-- a/y\nhead\n', '/work/y': 'old\n' },
+      '--- a/x\n+++ b/x\n@@ -2 +2 @@\n-head\n+HEAD\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-old\n+NEW\n',
+      { files: { x: '-- a/y\nHEAD\n', y: 'NEW\n' } },
+    ],
+    [
+      'r3: unfenced, two code fences of the file stripped of their space, an edit after them',
+      { '/work/R.md': `text\n${tick}\ncode\n${tick}\nold\nend\n` },
+      `--- a/R.md\n+++ b/R.md\n@@ -1,6 +1,6 @@\n text\n${tick}\n code\n${tick}\n-old\n+new\n end\n`,
+      {
+        error: `patch-malformed: malformed patch — unexpected line "${tick}" inside hunk @@ -1,6 +1,6 @@`,
+      },
+    ],
+    [
+      'r3: a stripped fence of the file "closes" a fenced patch, edits then the next file',
+      { '/work/R.md': `text\n${tick}\nold\nend\n`, '/work/g': 'x\ny\n' },
+      `${tick}diff\n--- a/R.md\n+++ b/R.md\n@@ -1,4 +1,4 @@\n text\n${tick}\n-old\n+new\n end\n--- a/g\n+++ b/g\n@@ -1,2 +1,2 @@\n x\n-y\n+Y\n${tick}\n`,
+      {
+        error: `patch-malformed: malformed patch — unexpected line "${tick}" inside hunk @@ -1,4 +1,4 @@`,
+      },
+    ],
+    [
+      'r3: a hunk with no body whose header counts additions, then the next hunk',
+      { '/work/f': 'a\nb\nc\nd\ne\n' },
+      '--- a/f\n+++ b/f\n@@ -1,0 +2,2 @@\n@@ -4,1 +6,1 @@\n-d\n+D\n',
+      {
+        error:
+          'patch-malformed: malformed patch — hunk @@ -1,0 +2,2 @@ has no body, but its header counts lines: they would be lost',
+      },
+    ],
+    [
+      'r3: a creation whose hunk was cut off',
+      { '/work/f': 'a\n' },
+      '--- /dev/null\n+++ b/new\n@@ -0,0 +1,3 @@\n',
+      {
+        error:
+          'patch-malformed: malformed patch — hunk @@ -0,0 +1,3 @@ has no body, but its header counts lines: they would be lost',
+      },
+    ],
+    [
+      'r3: counts up to an empty line, a context line after it: the hunk goes on',
+      { '/work/f.py': 'def f():\n    return 1\n\ndef g():\n    pass\n' },
+      '--- a/f.py\n+++ b/f.py\n@@ -1,2 +1,2 @@\n def f():\n-    return 1\n+    return 2\n\n def g():\n-    pass\n+    return 3\n',
+      { files: { 'f.py': 'def f():\n    return 2\n\ndef g():\n    return 3\n' } },
+    ],
   ])('%s', async (_name, tree, patch, expected) => {
     expect(await apply(patch, tree)).toEqual(expected);
   });
 
   // Each empty separator may be context: a hunk placed by its text is re-placed per count only
   // where the count could move it (Codex/Claude review round 1: quadratic in the blank lines).
+  // Claude round 3: a context-only hunk, N blank lines, another place with more after it.
+  it('a context-only hunk with 50 000 trailing blank lines, more elsewhere: well under a second', () => {
+    const n = 50_000;
+    const patch = `--- a/x\n+++ b/x\n@@ -1 +1 @@\n a\n${'\n'.repeat(n)}`;
+    const file = `a\nb\na\n${'\n'.repeat(n + 1)}z\n`;
+    const started = performance.now();
+    expect(planUnifiedPatch(patch, () => file)).toEqual([
+      { path: 'x', action: 'write', content: file },
+    ]);
+    // physical: observed 20 ms, margin 50× (M-series local 2026-12-20; before the fix minutes)
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  // Codex round 3: one trailing blank line after a long body on repeated text.
+  it('a 50 000-line body on repeated text, one trailing blank line: well under a second', () => {
+    const n = 50_000;
+    const patch = `--- a/x\n+++ b/x\n@@ -1,${n} +1,${n} @@\n-a\n+A\n${' a\n'.repeat(n - 1)}\n`;
+    const file = `${'a\n'.repeat(2 * n)}z\n`;
+    const started = performance.now();
+    expect(planUnifiedPatch(patch, () => file)).toEqual([
+      { path: 'x', action: 'write', content: `A${file.slice(1)}` },
+    ]);
+    // physical: observed 50 ms, margin 20× (M-series local 2026-12-20; before the fix ≈ 11 s)
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
   it.each([
     ['a file without empty lines', 'a\nb\n'],
     ['a file of empty lines', `a\n${'\n'.repeat(50_000)}`],

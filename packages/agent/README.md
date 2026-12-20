@@ -271,19 +271,21 @@ const outcome = await applyPatch(project, diff);
   context, as in git). The next `@@` continues the file only directly, or after
   empty lines the header's counts take (empty context, as main read them). Any
   other line after a body (prose, a fence, a `diff -…` or `commit`/`Index:`
-  line) is prose only if no `-`/`+` line follows it before the next `@@`,
-  `---`/`+++` pair, `diff -…` line or fence — past the fence that closes a
-  fenced patch, only if no fence that could close it follows; else it could be
-  a body line that lost its prefix, edits behind it. Rejected (`patch-malformed`), nothing
-  written: such a line (`unexpected line "…" inside hunk …`), a `+++` with no
+  line) is prose only if no `-`/`+` line follows it before the patch's next
+  `@@`, `---`/`+++` pair, `diff -…` line, signature or mail separator — else it
+  could be a body line that lost its prefix (a stripped code fence of the
+  file), edits behind it. Past the fence that closes a fenced patch, edits are
+  prose when the patch ends there (nothing after them, or another fenced block). Rejected (`patch-malformed`), nothing
+  written: such a line (`unexpected line "…" inside hunk …`), a hunk with no
+  body under a header that counts lines (cut off), a `+++` with no
   `---`, an `@@` line that is no valid hunk header or has no `---`/`+++` before
   it or prose between it and the previous hunk of its file, a header that counts
   old lines over a body with none or none over a body with some, a header whose
-  counts end its body exactly at an empty line with a `-`/`+` line after it
+  counts end its body exactly at an empty line with a `-`/`+` line right after it
   (the rest may be prose: fix the counts or remove it); `patch-hunk-ambiguous`
   when a hunk's trailing empty lines, read as context, would land it elsewhere,
   or when the `---`/`+++` pair after a hunk, read as a deleted `-- x` and an
-  added `++ y`, deletes a line of its file. Fences: three or more backticks or
+  added `++ y`, would delete the line that follows the hunk's old text. Fences: three or more backticks or
   tildes; a bare one as long closes. A git header is one zone from `diff --git` to the next
   `---`/`+++` pair, git diff header (`diff --git`/`--cc`/`--combined`), `@@`
   line or end: header lines anywhere in it are the header's (a `copy` throws
@@ -303,7 +305,7 @@ const outcome = await applyPatch(project, diff);
   file has one, are additions (after an empty line: unless the counts end the
   body there); a
   body that deletes `-- x` then adds `++ y` reads them as a file header unless
-  `-- x` is a line of its file; a second file's header dropped with nothing in
+  `-- x` follows the hunk's old text in its file; a second file's header dropped with nothing in
   its place reads as the previous file's next hunk; an empty
   context line that falls after the file's final newline matches it, as on main
   (git rejects); a

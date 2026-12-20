@@ -143,9 +143,9 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
      the source;
    - CRLF mixes: a CRLF patch adds `\r` lines to an LF file; on a CRLF file, a patch without its
      final newline leaves the last added line with `\n`;
-   - an edit after a closing fence with no fence after it, or after a signature, with no `@@`
-     before it, is prose: lost with `ok`, as on main (rule 4; after a `diff -…` line or prose right
-     after a body it rejects since the 2026-12-20 correction);
+   - an edit after a fenced patch's closing fence with nothing after but prose, or after a
+     signature, with no `@@` before it, is prose: lost with `ok`, as on main (rule 4; after other
+     lines right after a body it rejects since the 2026-12-20 correction);
    - a second file's header dropped with nothing in its place: its hunk reads as the next hunk
      of the previous file (main the same) — two adjacent hunks of one file look identical;
    - git header lines with no `diff --git` line before them (a dropped diff line, or after a
@@ -174,87 +174,92 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    counts wrong with old and new text right; the patch was rejected, the agent retried or rewrote
    the file. Rule 2 above is replaced; the contract behind it stays (P1: no edit lost, none written
    that the patch does not plainly ask for, the whole patch rejected before any write). Counts
-   never end a body; they only reject (below). The grammar:
-   - body line: ` `, `-`, `+`, `\ ` (git's marker) first, or the empty line (empty context); separator: empty or
-     blank, not starting with a space (a space-led line is context, as in git); fence: three or
-     more backticks or tildes, a bare one as long closes (CommonMark); signature: `-- `/`--`, a git
-     version of three numeric parts or more, then an empty line or the end; mail separator:
-     `From <40 hex> Mon Sep 17 00:00:00 2001` (`git format-patch`).
+   never end a body; they only reject or confirm (below). The grammar:
+   - body line: ` `, `-`, `+`, `\ ` (git's marker) first, or the empty line (empty context);
+     separator: empty or blank, not starting with a space (a space-led line is context, as in
+     git); fence: three or more backticks or tildes, a bare one as long closes (CommonMark);
+     signature: `-- `/`--`, a git version of three numeric parts or more, then an empty line or the
+     end; mail separator: `From <40 hex> Mon Sep 17 00:00:00 2001` (`git format-patch`).
    - A hunk's run: the lines after its `@@` that are body lines or separators, up to a `---`/`+++`
      pair or a signature. Its trailing separators part it from what follows; the rest is the body
      (a separator inside it that is no body line — tab-only, `\r` — and a `+++` line, half a file
      header, reject).
    - After the run: the next `@@` continues the file directly, or after empty lines the header's
-     counts take (then they are empty context, as main read them; any other gap could hide a
-     dropped file header — rule 1); a pair starts the next file; a signature, a mail separator or
-     the end ends the file's hunks. Any
-     other line — prose, a fence, a `diff -…` line — is prose if no `-`/`+` line (a bare `---`
-     aside) follows it before the next `@@`, pair, `diff -…` line or fence; past the fence that
-     closes the patch's fence, only if no fence that could close it follows. Else it could be a body line that lost
-     its prefix (a stripped code fence of the edited file, a stripped `diff -u` line), edits behind
-     it → `unexpected line "…" inside hunk …`. A line right after an empty body is that body,
-     mangled: rejects.
-   - Counts reject only: a header counting old lines over a body with none, or none over a body
-     with some (its number means the line after which the hunk goes when it counts no old line,
-     else its first old line: `git apply --recount` appends such an insertion at the end); a header
-     whose counts end the body exactly at an empty line with an edit after it — the rest may be
-     prose (a `+ done` bullet after a blank line): two readings.
+     counts take (then empty context, as main read them; any other gap could hide a dropped file
+     header — rule 1); a pair starts the next file; a signature, a mail separator or the end ends
+     the file's hunks. Any other line — prose, a fence, a `diff -…` line — could be a body line that
+     lost its prefix (a stripped code fence or `diff -u` line of the file): it is prose only if no
+     `-`/`+` line (a bare `---` aside) stands between it and the patch's next structure (`@@`,
+     pair, `diff -…` line, mail separator, signature, end) — else `unexpected line "…" inside hunk
+     …`. One exception: past the fence that closes the patch's fence, edits are prose when the
+     patch ends there — the end, or a fence that cannot close the patch's (another fenced block);
+     if the patch goes on after them (a hunk, a pair, a `diff` line, a fence that could close it),
+     that fence was the file's. A line right after an empty body is that body, mangled: rejects.
+   - Counts reject or confirm only: a header counting lines over an empty body (a cut-off hunk);
+     a header counting old lines over a body with none, or none over a body with some (its number
+     means the line after which the hunk goes when it counts no old line, else its first old line:
+     `git apply --recount` appends such an insertion at the end); a header whose counts end the
+     body exactly at an empty line with an edit right after it — the rest may be prose (a `- done`
+     bullet after a blank line): two readings; empty lines before the next `@@` the counts take
+     (above).
    - Lines that end a run but could belong to it must not change the file: a hunk's empty
-     separators read as context (one hunk at a time, each count up to all of them) must give the
-     same file or fail to apply, else `patch-hunk-ambiguous` (an empty line was the only mark of
-     the author's place); a
-     pair ending a run whose `--- x` line, read as the deletion `-- x`, is a line of the hunk's
-     file → `patch-hunk-ambiguous` (else a deleted `-- x` and added `++ y` would send the next hunk
-     to, or rename, another file). Cost: per hunk one scan for its old text and the empty lines
-     after each match; a whole reading only for a count that reaches the next hunk's lines or
-     moves the hunk to the one place left, stopped at the first that finds no match; left: one
-     reading per count while a later hunk stays ambiguous (a file's own long empty runs).
+     separators read as context (each count up to all of them) must give the same file or fail to
+     apply, else `patch-hunk-ambiguous` (an empty line was the only mark of the author's place); a
+     pair after empty separators only whose `--- x` line, read as the deletion `-- x` after them,
+     extends the hunk's old text to text that matches where the hunk may go →
+     `patch-hunk-ambiguous` (else a deleted `-- x` and added `++ y` would send the next hunk to, or
+     rename, another file). Such a hunk is its file's last; cost: one linear pass (KMP for its old
+     text, a Z-function for the lines after each match) and at most one whole reading.
    Each line keeps one role (`patchLineRoles`): `hunk-header`, `body`/`marker`, separators and
    prose after a run `prose`. Placement, the no-fuzz match, all-hunks-before-writes, ambiguity,
    stale numbers, error codes: as before.
    Against slice 1 (main): applied now, rejected before — every miscount whose body matches (L3);
-   F5's `-- ` (a deletion of `- `, must match). Empty lines between hunks: as main (applied where
-   the counts take them, else the `@@` is an orphan). Rejected now, applied before (P1 over P2): prose, a fence or a
-   `diff -…` line right after a body with an edit after it (a stripped body line); counts that end
-   a body at an empty line with an edit after it; a bullet, rule or indented note right after a
-   body is body (must match; was `patch-malformed`). As main: `git log -p` of several commits,
-   unsigned `format-patch` series, `Index:`/prose between file diffs, F3c, a bare fence with no
-   fence open, `diff -ru`, four-backtick and tilde fences.
+   F5's `-- ` (a deletion of `- `, must match). Rejected now, applied before (P1 over P2): prose, a
+   fence or a `diff -…` line after a body with an edit after it before the patch's next structure
+   (a stripped body line) — so `git log -p` in a format whose message lines carry no indent and
+   start with `-`/`+`, an unfenced patch followed by a sentence and `- bullets`, a fenced patch
+   followed by bullets and then a fence that could close it, and `svn diff` with property changes
+   (`Property changes on:`, `## -0,0 +1 ##`, `+value`: main dropped the property edit); counts
+   that end a body at an empty line with an edit right after it; a bullet or rule right after a
+   body is body (must match; was `patch-malformed`), and so is an indented note (was applied).
+   As main: `git log -p` (default format) of several commits, signed and unsigned
+   `format-patch` series, `Index:`/prose between file diffs, F3c, a bare fence with no fence open,
+   `diff -ru`, four-backtick and tilde fences, empty lines between hunks.
    Residual (named, `ok: true`): `+` lines (prose bullets) right after a body — whatever the
    counts: an undercount of additions is the commonest miscount — or after an empty line where the
-   file has one at that place and the counts do not end the body there, are additions — the text alone reads them so, and so does `git apply --recount`; a deleted `-- x`
-   then added `++ y` whose `-- x` is no line of the file reads as a file header (the patch then
-   names another file: almost always a missing-file rejection); an edit after a closing fence with
-   no fence after it that could close the patch's, or after a signature, is prose — also after a
-   stripped bare code fence when the patch's own closing fence is missing, or between stripped
-   fences when the next one carries a language; a second file's header dropped with nothing in its
-   place reads as the previous file's next hunk (its old text must match there); an
-   empty old line after the file's final newline matches it, as on main (git rejects) — so a
-   miscounted `+` line after a blank line at the end of the file is added.
+   file has one at that place and the counts do not end the body there, are additions; the text
+   alone reads them so, and so does `git apply --recount`. A deleted `-- x` then added `++ y` whose
+   `-- x` does not follow the hunk's old text in the file reads as a file header (the patch then
+   names another file: almost always a missing-file rejection). Past a fenced patch's closing fence
+   with nothing after but prose, or past a signature, edits are prose — also when that fence was a
+   stripped fence of the file and the patch's own closing fence is missing, or the stripped fences
+   of the file carry a language. A second file's header dropped with nothing in its place reads as
+   the previous file's next hunk (its old text must match there). An empty old line after the
+   file's final newline matches it, as on main (git rejects) — so a miscounted `+` line after a
+   blank line at the end of the file is added.
    Against `git apply --recount` 2.50.1 (`patch-git.test.ts`): equal for miscounted bodies, two
-   hunks, git headers, empty context, creation, deletion, markers. Differs also: git reads an
-   empty line between hunks as context its counts need not take (we: orphan).
-   Differs: git ends a run only at `@@ `, `diff ` or the end, so it reads the next file's
-   `---`/`+++` without `diff --git` as body, a trailing blank line as context (and rejects), keeps
-   the header counts with a warning at any other line (prose after a body, a fence, a version
-   line: a cut hunk, exit 0, or a reject); appends an insertion whose header counts old lines at
-   the end of the file (we reject).
-   Challenge: an independent critic (2026-12-20) on the first draft, then a cross-review (Claude +
-   Codex, round 1): two stripped bare fences, a stripped `diff -u` line and a `-- `/`1.2.3` pair
-   losing the edits after them with `ok`; a `-- x`/`++ y` pair renaming another file; a `+ done`
-   bullet after a blank line written into the file; trailing blank lines quadratic; CRLF
-   separators unchecked; four-backtick and tilde fences, `git log -p` and `Index:` rejected. Round
-   2: empty lines between hunks (accepted in round 1) sending a dropped-header hunk into the
-   previous file; any `\` line read as a marker (final newline dropped); a bulleted unsigned
-   series rejected; the empty-line readings checked for all hunks at once (one hunk alone could
-   move) and quadratic on repeated text; bullets between two fenced patches rejected. Each fixed
-   above, each a row in `patch-recount.test.ts`. Proof: `patch-differential.test.ts` — classes
-   `recount`, `unexpected-line`, `counted-blank`, `old-count-contradiction`, `blank-context` (one
-   hunk at a time); the property: every `@@` line of an accepted patch
-   is a hunk whose body is its whole run, past it separators, then the next `@@`, a pair, a
-   signature, the end, or prose with no edit after it. Mutants (a body's last line dropped, any
-   line ending a run, no empty-line readings, no pair check, no count check, a fence as body, a
-   closing fence ending always, no moving reading) each red there or in `patch-recount.test.ts`.
+   hunks, git headers, empty context, creation, deletion, markers. Differs: git ends a run only at
+   `@@ `, `diff ` or the end, so it reads the next file's `---`/`+++` without `diff --git` as body,
+   a trailing blank line as context (and rejects), an empty line between hunks as context its
+   counts need not take (we: orphan), keeps the header counts with a warning at any other line
+   (prose after a body, a fence, a version line: a cut hunk, exit 0, or a reject); appends an
+   insertion whose header counts old lines at the end of the file (we reject).
+   Challenge: an independent critic on the first draft, then a cross-review (Claude + Codex), three
+   rounds: lines that end a run but are the file's (stripped fences, a `diff -u` line, a
+   signature-like pair, a `-- x`/`++ y` pair) losing edits or renaming another file with `ok`;
+   prose `+ done` written; empty-line readings unchecked per hunk, for mixed LF/CRLF, and
+   quadratic; real tool output rejected (`git log -p`, `Index:`, series, fences of four backticks
+   or tildes); any `\` line a marker; empty bodies under counted headers dropped. Each fixed above
+   and a row in `patch-recount.test.ts`. Proof: `patch-differential.test.ts` — classes `recount`,
+   `unexpected-line`, `counted-blank`, `empty-body`, `old-count-contradiction`, `blank-context`;
+   apart from the grammar, a generated patch one of whose context lines (a fence or `diff` line of
+   the file first) lost its space rejects or asks what it asked before; the property: every `@@`
+   line of an accepted patch is a hunk whose body is its whole run, past it separators, then the
+   next `@@`, a pair, a signature, the end, or prose with no edit after it. Mutants (a body's last
+   line dropped, any line ending a run, no empty-line readings, no pair check, no count checks, a
+   fence as body, a closing fence ending always, any `\` a marker, no mail separator, counted
+   empty lines never or always context, no moving reading) each red there or in
+   `patch-recount.test.ts`.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation
@@ -304,7 +309,8 @@ bug throwing `TypeError` silently dropped files. A new package — the user chos
   diffs found`), `agent.apply_patch.copy` for any copy header. The `apply_patch` description is
   unchanged. Since the 2026-12-20 correction (#683): `… is outside its declared counts …` and `…
   body does not match its declared counts` are gone; `unexpected line "<line>" inside hunk
-  <header>` also names a line after a body with an edit behind it; new: `hunk <header> has no
+  <header>` also names a line after a body with an edit behind it; new: `hunk <header> has no body,
+  but its header counts lines: they would be lost`, `hunk <header> has no
   context or deleted lines, but its header counts <n>: without them its place is unknown`, `hunk
   <header> has context or deleted lines, but its header counts none: its line number reads two
   ways`, `hunk <header> counts its lines up to the blank line before "<line>": the lines after it

@@ -48,9 +48,24 @@ function random(seed: number) {
 interface Input {
   readonly patch: string;
   readonly files: Record<string, string>;
+  /** The patch before one context line lost its space (`stripped-context`): what it asks. */
+  readonly truth?: string;
 }
 
-const WORDS = ['a', 'b', 'c', 'x', 'y', '', 'if (x) {', '}', 'return 1;', '  z'];
+const WORDS = [
+  'a',
+  'b',
+  'c',
+  'x',
+  'y',
+  '',
+  'if (x) {',
+  '}',
+  'return 1;',
+  '  z',
+  '```',
+  'diff -u a b',
+];
 // Prose a model writes around a patch, `diff`- and copy-looking lines included.
 const PROSE = [
   '',
@@ -200,6 +215,8 @@ function generate(rand: ReturnType<typeof random>): Input {
     'contradiction',
     'mangled-header',
     'blank-context',
+    'empty-body',
+    'stripped-context',
   ] as const);
   if (kind === 'stale-numbers' || kind === 'garbage-numbers') {
     const shift = rand.pick([-3, -1, 2, 7, 40]);
@@ -407,6 +424,17 @@ function generate(rand: ReturnType<typeof random>): Input {
       last.new = 'b/m.ts';
     } else last.old = `./${last.name}`;
   }
+  if (kind === 'empty-body') lastHunk.splice(1);
+  // One context line loses its space (marked, resolved below): it must reject or ask the same.
+  const context = first.hunks.flatMap((hunk) =>
+    hunk.flatMap((line, k) => (k > 0 && line.startsWith(' ') ? [{ hunk, k }] : [])),
+  );
+  // A fence or a `diff` line of the file first: such a line, stripped, may end the hunk's run.
+  const stoppers = context.filter(({ hunk, k }) => /^ (```|diff )/.test(hunk[k] ?? ''));
+  if (kind === 'stripped-context' && context.length) {
+    const { hunk, k } = rand.pick(stoppers.length ? stoppers : context);
+    hunk[k] = `\u0001${(hunk[k] ?? '').slice(1)}`;
+  }
   // Text, then prose inserted into zones.
   const lines: string[] = [];
   const slots: {
@@ -502,7 +530,8 @@ function generate(rand: ReturnType<typeof random>): Input {
   let patch = `${withInserts.join('\n')}\n`;
   if (rand.chance(0.1)) patch = patch.replace(/\n+$/, '');
   if (rand.chance(0.05)) patch = patch.replaceAll('\n', '\r\n');
-  return { patch, files };
+  if (!patch.includes('\u0001')) return { patch, files };
+  return { patch: patch.replace('\u0001', ''), files, truth: patch.replace('\u0001', ' ') };
 }
 
 type Outcome = { changes: readonly unknown[] } | { text: string };
@@ -644,6 +673,8 @@ const malformedText = (message: string) => `Error: apply_patch: malformed patch 
 const REASONS = {
   'unexpected-line':
     'a line in a recounted body that is no body line (a `+++` with no `---`, a tab-only line), or a line right after a body that is no terminator with an edit after it before the next `@@`, file header, `diff` line or fence (past the closing fence: only before another fence), or right after an empty body: main skipped it or read it by counts; it could be a body line that lost its prefix, the edits behind it (P1 over P2), or half a file header',
+  'empty-body':
+    'a hunk with no body under a header that counts lines (a truncated hunk): main rejected the miscount; read empty, the counted lines would be lost',
   'counted-blank':
     'a header whose counts end its body exactly at an empty line with an edit after it: the lines after it may be prose (main read the counts and rejected the edit outside them) — two readings',
   'old-count-contradiction':
@@ -734,7 +765,10 @@ function bodyAt(
   const result = { end, next, blank, clean: end === next };
   for (let k = at + 1; k < end; k++) {
     const line = lines[k] ?? '';
-    if (line === '' && k < lastEdit && old === oldCount && fresh === newCount)
+    let after = k;
+    while (lines[after] === '') after += 1;
+    const edits = EDIT.test(lines[after] ?? '');
+    if (line === '' && k < lastEdit && edits && old === oldCount && fresh === newCount)
       return { ...result, old, fresh, counted: k };
     if (line === '' || line[0] === ' ') {
       old += 1;
@@ -761,17 +795,22 @@ function bodyAt(
     !signatureAt(lines, next) &&
     !MBOX.test(stop)
   ) {
+    const closing = open !== undefined && closesFence(stop, open);
     let after = next + 1;
     let edit = false;
     for (; after < lines.length; after++) {
       const line = lines[after] ?? '';
       if (line.startsWith('@@') || pairAt(lines, after) || /^diff -\S/.test(line)) break;
-      if (FENCE.test(line)) break;
-      if (EDIT.test(line) && !signatureAt(lines, after)) edit = true;
+      if (MBOX.test(line) || signatureAt(lines, after) || (closing && FENCE.test(line))) break;
+      if (EDIT.test(line)) edit = true;
     }
-    const closing = open !== undefined && closesFence(stop, open);
-    const reopened = open !== undefined && closesFence(lines[after] ?? '', open);
-    if (end === at + 1 || (edit && (!closing || reopened)))
+    const last = lines[after] ?? '';
+    const goesOn =
+      after < lines.length &&
+      !MBOX.test(last) &&
+      !signatureAt(lines, after) &&
+      (!FENCE.test(last) || (open !== undefined && closesFence(last, open)));
+    if (end === at + 1 || (edit && (!closing || goesOn)))
       return { ...result, old, fresh, bad: next };
   }
   return { ...result, old, fresh };
@@ -943,6 +982,15 @@ function scan(patch: string): Scan {
           text: malformedText(`unexpected line "${lines[body.bad]}" inside hunk ${line}`),
         });
       const counted = Number(HUNK.exec(line)?.[1] ?? 1);
+      if (body.end === k + 1 && (counted > 0 || Number(HUNK.exec(line)?.[2] ?? 1) > 0))
+        return result({
+          name: 'empty-body',
+          cut,
+          hunk: true,
+          text: malformedText(
+            `hunk ${line} has no body, but its header counts lines: they would be lost`,
+          ),
+        });
       if (body.old === 0 && counted > 0 && !hunks.creation)
         return result({
           name: 'old-count-contradiction',
@@ -1213,6 +1261,14 @@ const sample = (label: string, input: Input, head: Outcome, extra = '') =>
 /** One input against the contract; a class may check a derived input the same way. */
 function check(input: Input, label: string): void {
   const head = run(planUnifiedPatch, input);
+  // Apart from the grammar: a patch one of whose context lines lost its space rejects, or asks
+  // what it asked before (this engine's result for it, itself held to main).
+  if (input.truth !== undefined && 'changes' in head) {
+    const truth = run(planUnifiedPatch, { ...input, patch: input.truth });
+    if ('changes' in truth && JSON.stringify(changed(head)) !== JSON.stringify(changed(truth)))
+      failures.push(sample(label, input, head, ' stripped-context: not what it asked'));
+    else claim('stripped-context (applied as asked)');
+  }
   const differs =
     JSON.stringify(changed(head)) !== JSON.stringify(changed(run(main.planUnifiedPatch, input)));
   const { violation } = scan(input.patch);
@@ -1284,7 +1340,12 @@ describe('patch engine against main (differential)', () => {
       check(input, `seed ${Math.floor(k / COUNT) + 1} #${k % COUNT}`);
     }
     expect(failures.slice(0, 6)).toEqual([]);
-    const names = [...Object.keys(REASONS), ...CLASSES.map((entry) => entry.name), 'blank-context'];
+    const names = [
+      ...Object.keys(REASONS),
+      ...CLASSES.map((entry) => entry.name),
+      'blank-context',
+      'stripped-context (applied as asked)',
+    ];
     expect(names.filter((name) => !claims.has(name))).toEqual([]);
     console.log('differential claims per class:', Object.fromEntries(claims));
   }, 26_000);

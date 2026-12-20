@@ -128,5 +128,11 @@ applies as on main.
   before another fence). Counts that end a body at an empty line with an edit after reject; a
   `-- x`/`++ y` pair whose `-- x` is a line of the file rejects; empty-line readings skip counts
   that move nothing (was quadratic).
+- #683 PR 1, rounds 2–3 (2026-12-20): empty lines between hunks only as the counts take them
+  (else orphan, as main — a dropped header); `\ ` markers only; mail separators end a file's
+  hunks; the stretch after a stopper runs to the patch's next structure (fences no longer end it,
+  but past a fenced patch's closing fence edits are prose when the patch ends there); empty bodies
+  under counted headers reject; empty-line readings per hunk, linear. Oracle: a generated context
+  line stripped of its space must reject or ask the same (ground truth, apart from the grammar).
 - Slice 1: only `diff --git` opens a git header; another `diff -…` line ends the file's hunks and is prose (between a git header and its pair it is skipped).
 - Slice 1: any `copy` header anywhere in a git header zone throws; outside, the gate also compares the path as written (`--no-prefix` under `a/`).

@@ -216,7 +216,7 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       'an indented note after a blank line, then a bullet',
       `${yP}\n    note\n- done\n`,
       yPWritten,
-      countedTo('    note'),
+      mismatch('@@ -1 +1 @@', 'y.txt'),
     ],
     [
       'C an edit after uncounted context and a blank line',
@@ -497,11 +497,16 @@ describe('review round 3', () => {
   const mismatched = { error: 'patch-hunk-mismatch' };
   // #683: an edit behind blank and context lines is in the recounted body: applied where the whole
   // body matches the file, rejected where it does not — never dropped. Counts that end the body at
-  // the blank line say the rest may be prose: rejected (review round 1).
+  // the blank line, an edit right after it, say the rest may be prose: rejected (review round 1;
+  // a context line after it continues the hunk: round 3).
   const counted = { error: 'patch-malformed' };
   const recounted = '--- a/x\n+++ b/x\n@@ -1,4 +1,4 @@\n a\n-b\n+B\n';
   it.each<[string, string, unknown]>([
-    ['D blank, context, edit', `${head}\n c\n-d\n+D\n`, counted],
+    [
+      'D blank, context, edit',
+      `${head}\n c\n-d\n+D\n`,
+      { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nD\ne\n' }] },
+    ],
     [
       'D blank, context, edit, counts past the blank',
       `${recounted}\n c\n-d\n+D\n`,
@@ -510,8 +515,12 @@ describe('review round 3', () => {
       },
     ],
     ['D context, blank, context, edit', `${head} \n\n c\n-d\n+D\n`, mismatched],
-    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, counted],
-    ['D blank, context, context, addition', `${head}\n c\n d\n+X\n`, counted],
+    ['D blank, blank, context, edit', `${head}\n\n c\n-d\n+D\n`, mismatched],
+    [
+      'D blank, context, context, addition',
+      `${head}\n c\n d\n+X\n`,
+      { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nd\nX\ne\n' }] },
+    ],
     [
       'D blank, context, context, addition, counts past the blank',
       `${recounted}\n c\n d\n+X\n`,
@@ -519,7 +528,7 @@ describe('review round 3', () => {
         changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nd\nX\ne\n' }],
       },
     ],
-    ['D blank, marker, edit', `${head}\n\\ No newline at end of file\n-d\n`, counted],
+    ['D blank, marker, edit', `${head}\n\\ No newline at end of file\n-d\n`, mismatched],
     ['N-a blank, blank, edit', `${head}\n\n-d\n`, counted],
     ['N-a blank, blank, hunk', `${head}\n\n@@ -5 +5 @@\n-d\n+D\n`, { error: 'patch-malformed' }],
     [

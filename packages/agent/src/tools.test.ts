@@ -367,11 +367,9 @@ describe('project file tool text', () => {
         orphan('@@ -0,0 +1 @@'),
       ],
       [
-        'an edit behind a blank and a context line, counts up to the blank: two readings',
+        'an edit behind a blank and a context line: in the body, which must match',
         `${yP}\n q\n-r\n`,
-        error(
-          'hunk @@ -1 +1 @@ counts its lines up to the blank line before " q": the lines after it may be no part of it',
-        ),
+        `{"name":"Error","message":"apply_patch: hunk @@ -1 +1 @@ does not match the current content of y.txt"}`,
       ],
       [
         'half a file header: never the next file into this one',
@@ -391,7 +389,7 @@ describe('project file tool text', () => {
       [
         'a mangled header of the next file behind a fence (never into the previous one)',
         `\`\`\`diff\n${yP}\`\`\`\nNow x.txt:\n---a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\n`,
-        orphan('@@ -1 +1 @@'),
+        unexpected('```', '@@ -1 +1 @@'),
       ],
       [
         'line in a git header that is no header',
