@@ -56,8 +56,8 @@ export function refreshRuntimeJsProcessBuiltin(): void {
  * `module.builtinModules` order. A module no list names, and nothing listed imports, is not in that
  * entry's files. `net`, `http`, `https`, `sqlite`: `@riftydev/net` (ADR-0035).
  *
- * This one: what every realm that runs Node programs carries. `zlib`, `stream`, `stream/promises`:
- * `installRootStreams`.
+ * This one: what every realm that runs Node programs carries. `stream`, `stream/promises`:
+ * `installRootStreams`; it rebinds `zlib` too, where `groups/zlib.ts` is listed.
  */
 export const baseBuiltins: BuiltinGroup = {
   builtins: {
@@ -116,6 +116,7 @@ export const baseBuiltins: BuiltinGroup = {
     punycode: () => punycode,
     sys: () => sys,
     cluster: () => cluster,
+    zlib: undefined,
   },
   install() {
     // Node's internal inspect, captured before guest code: a guest's `util.inspect = …` reaches no

@@ -120,6 +120,7 @@ const SPEC = {
       './internal/builtins/vm': './src/builtins/groups/vm.ts',
       './internal/builtins/wasi': './src/builtins/groups/wasi.ts',
       './internal/builtins/worker-threads': './src/builtins/groups/worker-threads.ts',
+      './internal/builtins/zlib': './src/builtins/groups/zlib.ts',
       './internal/runtime-worker': './src/runtime-worker.ts',
       // The boot without what runs a program: an owner that loads that later (no-COI, ADR-0620).
       './internal/runtime-worker-boot': './src/runtime-worker-boot.ts',
@@ -157,7 +158,8 @@ const SPEC = {
   '@riftydev/npm-client': {
     dir: 'packages/npm-client',
     sideEffects: false,
-    addExports: { './internal': './src/internal/index.ts' },
+    // `./installed`: snapshot apply and a saved open without the installer.
+    addExports: { './internal': './src/internal/index.ts', './installed': './src/installed.ts' },
     keywords: ['npm', 'semver', 'install'],
   },
   '@riftydev/shell': { dir: 'packages/shell', sideEffects: false, keywords: ['shell', 'bash'] },

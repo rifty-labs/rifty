@@ -1,7 +1,7 @@
 /**
- * Node v24.16.0 `internalBinding('constants').zlib` (Node's own key order), the data
- * `internal/webstreams/adapters` reads at load (adapters.js:94) — here, so the web adapters load no
- * `zlib` module (ADR-0575 §2), and `zlib.constants` itself. Node's object: null prototype, each key
+ * Node v24.16.0 `internalBinding('constants').zlib` (Node's own key order): what lib/zlib.js reads and
+ * `zlib.constants` itself, bound only by `zlib.ts` (`createNodeZlib`); the core alone binds its
+ * failure codes (`bindings.ts` `ZLIB_FAILURE_CODES`). Node's object: null prototype, each key
  * read-only and non-configurable (`NODE_DEFINE_CONSTANT`). Equal to live Node's binding:
  * `node-stream-bindings.test.ts`.
  */

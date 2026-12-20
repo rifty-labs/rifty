@@ -5,9 +5,12 @@ import {
   builtinRecipeForTier,
   specializeShadowRecipe,
 } from '@riftydev/shadow-registry/internal';
-import { type OverrideMap, userOverrideSpec } from '../../overrides.ts';
+import {
+  type OverrideMap,
+  resolveEffectivePackageRequest,
+  userOverrideSpec,
+} from '../../overrides.ts';
 import { matchesRange } from '../../semver.ts';
-import { resolveEffectivePackageRequest } from '../../shadow-shims.ts';
 
 /**
  * Recipe lookup for one (name, range, parent) request. Live resolution passes

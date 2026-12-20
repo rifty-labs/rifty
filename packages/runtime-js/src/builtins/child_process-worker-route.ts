@@ -9,7 +9,12 @@ import type { NodeIpcSerialization } from '../internal/node-ipc-serialization.ts
 import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts';
 import { ChildProcess, childStart } from './child_process-child.ts';
 import type { SpawnOptions } from './child_process-exec-file-args.ts';
-import { forwardWorkerStdio, type resolveWorkerStdio } from './child_process-worker.ts';
+import { type ChildTerminal, bindChildTerminal } from './child_process-terminal.ts';
+import {
+  childTerminalOf,
+  forwardWorkerStdio,
+  type resolveWorkerStdio,
+} from './child_process-worker.ts';
 import { getConfiguredNodeEntryWorkerUrl } from './node-entry-runtime-config.ts';
 
 export function nodeWorkerRouteAvailable(): boolean {
@@ -24,8 +29,11 @@ export function wrapWorkerChild(
   handle: ProcessHandle,
   ipc: NodeIpcSerialization | null,
   stdio: ReturnType<typeof resolveWorkerStdio>,
+  terminal: ChildTerminal | undefined,
 ): ChildProcess {
   if (handle.kind !== 'worker') throw new Error('child_process.spawn: expected Worker handle');
+  // First on the handle: Node's child resets the tty before its parent sees it exit.
+  if (terminal) bindChildTerminal(handle, terminal);
   const child = new ChildProcess(childStart, handle, ipc, {
     stdin: handle.stdin(),
     stdout: handle.stdout(),
@@ -50,12 +58,14 @@ export function spawnShFile(
       `sh ${argv.join(' ')}: a sh file runs in a COI Worker only, without an IPC channel`,
     );
   }
+  // On the terminal as a node child is: its `exec`'d program is this process (ADR-0619).
+  const terminal = childTerminalOf(stdio);
   const handle = kernelWorkers().spawnChild('sh', argv, {
     cwd: opts.cwd,
     env: opts.env,
     ipc: 'none',
     sh: true,
-    stdoutIsFile: stdio.stdout?.isFile,
+    ...(terminal ? { terminal: { ...terminal.bootstrap, startAtExec: true } } : {}),
   });
-  return wrapWorkerChild(handle, null, stdio);
+  return wrapWorkerChild(handle, null, stdio, terminal);
 }

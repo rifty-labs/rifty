@@ -23,7 +23,9 @@ export function shCmd(
       return 2;
     }
     const { file, args: rest } = invocation;
-    const failed = openShFile(ctx.fileSystem ?? fileSystem(), 'sh', file, ctx.cwd);
+    // dash names its diagnostics by its argv[0].
+    const name = ctx.argv0 ?? 'sh';
+    const failed = openShFile(ctx.fileSystem ?? fileSystem(), name, file, ctx.cwd);
     if (failed === undefined) return execSh(file, [...rest], ctx);
     ctx.stderr.write(failed.message);
     return failed.code;

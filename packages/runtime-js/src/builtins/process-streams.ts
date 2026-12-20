@@ -1,11 +1,10 @@
 import { bindRootStreams, createHostStreams, primordials, registerBuiltin } from '@riftydev/io';
+import { groupHooks } from '../internal/group-hooks.ts';
 import { fileURLToPathPosix } from '../internal/posix-file-url.ts';
 import { openForStreams } from './fs-filehandle.ts';
 import fsModule, { FileHandle, kRef, kUnref, promises } from './fs.ts';
 import { installInputStream } from './process-stdin-reader.ts';
 import { installOutputStreams } from './process-stdio-writer.ts';
-
-import zlibModule from './zlib.ts';
 
 type Namespace = Record<string, unknown>;
 type ProcessStreams = ReturnType<typeof createHostStreams>['stream'];
@@ -13,7 +12,7 @@ type Class = new (path: unknown, options?: unknown) => object;
 interface ProcessCore {
   child: boolean;
   childWebStreams: ReturnType<typeof createHostStreams>['childWebStreams'];
-  loadZlib: ReturnType<typeof createHostStreams>['loadZlib'];
+  zlibCore: ReturnType<typeof createHostStreams>['zlibCore'];
   stream: ProcessStreams;
   fs: Namespace;
   descriptors: PropertyDescriptorMap;
@@ -48,7 +47,7 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
   const files = { fs: streamsFs(fs), filePromises, fileURLToPath: fileURLToPathPosix };
   const root = invoke ? undefined : bindRootStreams(process, files);
   if (previous) return previous;
-  const { stream, classes, loadZlib, childWebStreams } =
+  const { stream, classes, zlibCore, childWebStreams } =
     root ?? createHostStreams(process, () => files, invoke);
   let ReadStream = classes.ReadStream as Class;
   let WriteStream = classes.WriteStream as Class;
@@ -105,7 +104,7 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
   }
   const core = {
     child: !!invoke,
-    loadZlib,
+    zlibCore,
     childWebStreams,
     stream,
     fs,
@@ -123,7 +122,9 @@ export function processStreams(process: object, invoke?: (run: () => void) => vo
 let selected: object | undefined;
 export function installRootStreams(process: object) {
   const core = processStreams(process);
-  registerBuiltin('zlib', () => zlibModule(core.loadZlib));
+  // A new process, a new `zlib`: only where the realm carries the group (`groups/zlib.ts`).
+  const zlib = groupHooks.zlib;
+  if (zlib !== undefined) registerBuiltin('zlib', () => zlib(core.zlibCore));
   if (selected === process) return;
   const { stream, fs, descriptors } = core;
   Object.defineProperties(fs, descriptors);

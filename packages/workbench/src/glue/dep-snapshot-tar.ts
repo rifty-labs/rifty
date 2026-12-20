@@ -1,13 +1,13 @@
-import { TARBALL_CACHE_ROOT } from '@riftydev/npm-client';
 import {
   DEP_SNAPSHOT_TAR_BLOCK as BLOCK,
   type DepSnapshotTarEntry,
+  TARBALL_CACHE_ROOT,
   depSnapshotTarChecksum as checksum,
   failDepSnapshotTar as fail,
   readDepSnapshotManifest,
   readDepSnapshotTar,
   validateDepSnapshotEntries as validateEntries,
-} from '@riftydev/npm-client/internal';
+} from '@riftydev/npm-client/installed';
 import type { DepSnapshot } from './dep-snapshot.ts';
 import {
   type WorkspaceArchive,

@@ -7,6 +7,7 @@ export default defineConfig({
   entry: {
     index: 'src/index.ts',
     internal: 'src/internal/index.ts',
+    installed: 'src/installed.ts',
   },
   format: ['esm'],
   dts: true,

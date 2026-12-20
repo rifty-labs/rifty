@@ -6,6 +6,7 @@ import { MemoryFsSync, linkView } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { type ChildCommandLookup, createShellChildCommands } from '../src/child-commands.ts';
 import { type BinExecutor, Shell } from '../src/index.ts';
+import { handedOff } from './_sh-handoff.ts';
 
 // env finds node on PATH (Linux): a PATH that runs one holds node's dir, `/usr/local/bin` here.
 const NODE_BIN = '#!/usr/bin/env node\nconsole.log(1);\n';
@@ -133,7 +134,8 @@ describe('Shell runs a file by its #! line', () => {
     const shell = new Shell({ cwd: '/p', fileSystem, execBin, execSh: sh.execBin });
     for (const line of ['sh s.sh a', 'sh -- ./s.sh b', 'env sh s.sh c', './a d'])
       expect(await shell.run(line)).toMatchObject({ exitCode: 0, stderr: '' });
-    expect(sh.calls).toEqual(['s.sh a', './s.sh b', 's.sh c', '/p/interp.sh /p/a d']);
+    // The kernel hands the interpreter the file as written (Linux, live: `<dir>/interp.sh ./a d`).
+    expect(sh.calls).toEqual(['s.sh a', './s.sh b', 's.sh c', '/p/interp.sh ./a d']);
     expect(await shell.run('sh absent')).toMatchObject({
       exitCode: 2,
       stderr: 'sh: 0: cannot open absent: No such file\n',
@@ -231,7 +233,8 @@ describe('Shell runs a file by its #! line', () => {
     const env = { PATH: '/first:/second:/usr/local/bin' };
     const shell = new Shell({ cwd: '/p', env, fileSystem, execBin });
     expect(await shell.run('./alias a')).toMatchObject({ exitCode: 0 });
-    expect(calls).toEqual(['/second/tool /p/alias a']);
+    // node's script is the program env found; the file stays as written (Linux, live: `./alias`).
+    expect(calls).toEqual(['/second/tool ./alias a']);
   });
 
   it('as /bin/sh a PATH search goes past a file whose interpreter is absent; the terminal reports it', async () => {
@@ -418,10 +421,11 @@ describe('child_process lookup (execvp)', () => {
       '/d/bad': NODE_BIN,
     });
     const commands = createShellChildCommands({ fileSystem: () => fs });
-    // A `#!…node` file is `node <file>` itself: one process, as `execve` replaces the image.
+    // A `#!…node` file is `node <file>` itself, in the process's cwd: one process, as `execve`.
     expect(commands.lookup('tool', ['x'], at({ PATH: '/a:/b:/usr/local/bin' }))).toEqual({
       kind: 'node',
       argv: ['/b/tool', 'x'],
+      cwd: '/p',
     });
     // execvp: an interpreter this machine lacks is execve's ENOENT; the search goes on.
     expect(kind(commands.lookup('bad', [], at({ PATH: '/b:/d:/usr/local/bin' })))).toBe('node');
@@ -437,6 +441,7 @@ describe('child_process lookup (execvp)', () => {
     expect(commands.lookup('/e/alias', ['x'], at({ PATH: '/a:/b:/usr/local/bin' }))).toEqual({
       kind: 'node',
       argv: ['/b/tool', '/e/alias', 'x'],
+      cwd: '/p',
     });
   });
 
@@ -526,7 +531,7 @@ describe('external npm tools follow the invocation PATH', () => {
       const { calls, execBin } = recording();
       const shell = new Shell({ cwd: '/p', env, fileSystem, externalNpx: true, execBin });
       expect((await shell.run(line)).exitCode).toBe(0);
-      expect(calls).toEqual(['/usr/local/bin/npx /p/script']);
+      expect(calls).toEqual(['/usr/local/bin/npx ./script']);
     },
   );
 
@@ -538,14 +543,17 @@ describe('external npm tools follow the invocation PATH', () => {
         externalNpx: () => external,
       }).lookup('./script', [], at);
     expect(lookup(false).kind).toBe('refusal');
-    expect(lookup(true)).toEqual({ kind: 'node', argv: ['/usr/local/bin/npx', '/p/script'] });
+    expect(lookup(true)).toEqual({
+      kind: 'node',
+      argv: ['/usr/local/bin/npx', './script'],
+      cwd: '/p',
+    });
   });
 });
 
-// Declared (backlog shell/sh-executor-dash-differences): a typed line's, `env`'s and
-// `#!/usr/bin/env`'s lookup is still the lexical resolver (command-resolver.ts); the script
-// executor, its `exec` and spawn walk physically. dash 0.5.12's reading next to rifty's.
-describe.runIf(process.platform === 'linux')('declared: the typed line looks up lexically', () => {
+// A typed line's, `env`'s and `#!/usr/bin/env`'s lookup walks as execve walks (`reach`), and the
+// program sees the pathname as written: dash 0.5.12's reading, live.
+describe.runIf(process.platform === 'linux')('the typed line looks up physically, as dash', () => {
   const FILES: Record<string, string> = {
     'node_modules/.bin/a': '#!/bin/sh\necho "a:$0"\n',
     'sub/t2': '#!/bin/sh\necho "t2:$0"\n',
@@ -554,20 +562,18 @@ describe.runIf(process.platform === 'linux')('declared: the typed line looks up 
   };
   const LINKS: Record<string, string> = { bin: 'node_modules/.bin', deep: 'sub/inner' };
   it.each([
-    ['a', 'bin:/usr/bin:/bin', [0, 'a:bin/a\n'], [0, ['<cwd>/bin/a']]],
-    [
-      'a',
-      'bin/../.bin:/usr/bin:/bin',
-      [0, 'a:bin/../.bin/a\n'],
-      [0, ['<cwd>/node_modules/.bin/a']],
-    ],
-    ['./node_modules/.bin/a/', '/usr/bin:/bin', [127, ''], [0, ['./node_modules/.bin/a/']]],
-    ['./e', '/usr/bin:/bin', [0, 't2:./deep/../t2\n'], [127, []]],
+    ['a', 'bin:/usr/bin:/bin', [0, 'a:bin/a\n']],
+    ['a', 'bin/../.bin:/usr/bin:/bin', [0, 'a:bin/../.bin/a\n']],
+    // Declared: the terminal reports a file as a directory as bash does (126 `Not a directory`).
+    ['./node_modules/.bin/a/', '/usr/bin:/bin', [127, ''], false, [126, '']],
+    ['./e', '/usr/bin:/bin', [0, 't2:./deep/../t2\n']],
+    ['env PATH=bin:/usr/bin:/bin a', '/usr/bin:/bin', [0, 'a:bin/a\n']],
     // child_process's `sh -c` line: PATH only, no upward `.bin`.
-    ['a', 'bin/../.bin:/usr/bin:/bin', [0, 'a:bin/../.bin/a\n'], [127, []], true],
-  ])('%s with PATH %s', async (line, path, theirs, ours, binSh = false) => {
+    ['a', 'bin/../.bin:/usr/bin:/bin', [0, 'a:bin/../.bin/a\n'], true],
+  ])('%s with PATH %s', async (line, path, theirs, binSh = false, declared = undefined) => {
     const cwd = mkdtempSync(join(tmpdir(), 'rifty-typed-'));
-    const fs = linkView(new MemoryFsSync());
+    const memory = new MemoryFsSync();
+    const fs = linkView(memory);
     try {
       for (const [file, text] of Object.entries(FILES)) {
         mkdirSync(dirname(join(cwd, file)), { recursive: true });
@@ -585,17 +591,60 @@ describe.runIf(process.platform === 'linux')('declared: the typed line looks up 
         encoding: 'utf8',
       });
       expect([r.status, r.stdout]).toEqual(theirs);
-      const sh = recording();
+      let stdout = '';
       const shell = new Shell({
         cwd,
         env: { PATH: path },
         fileSystem: fs,
         execBin: recording().execBin,
-        execSh: sh.execBin,
+        // The sh process: rifty's executor on the file, as the Worker runs it.
+        execSh: async (zero, args, ctx) => {
+          const out = {
+            text: () => stdout,
+            write: (d: string | Uint8Array) => {
+              stdout += d;
+            },
+          };
+          const [code] = await handedOff(
+            memory,
+            { file: zero, args, cwd: ctx.cwd, env: ctx.env, stdout: out, stderr: out },
+            () => [null, '', ''],
+          );
+          return code ?? 1;
+        },
         binSh,
       });
       const { exitCode } = await shell.run(line);
-      expect([exitCode, sh.calls.map((call) => call.replace(cwd, '<cwd>'))]).toEqual(ours);
+      expect([exitCode, stdout]).toEqual(declared ?? [r.status, r.stdout]);
+    } finally {
+      rmSync(cwd, { recursive: true, force: true });
+    }
+  });
+});
+
+// `which` prints a `PATH` hit as found, `./name` for an empty entry: which (debianutils), live.
+describe.runIf(process.platform === 'linux')('which prints the PATH hit as which does', () => {
+  it.each([
+    ['a', 'bin:/usr/bin:/bin'],
+    ['a', 'bin/:/usr/bin:/bin'],
+    ['e', ':/usr/bin:/bin'],
+    ['e', '.:/usr/bin:/bin'],
+  ])('which %s with PATH %s', async (name, path) => {
+    const cwd = mkdtempSync(join(tmpdir(), 'rifty-which-'));
+    const fs = linkView(new MemoryFsSync());
+    try {
+      for (const file of ['node_modules/.bin/a', 'e']) {
+        mkdirSync(dirname(join(cwd, file)), { recursive: true });
+        fs.mkdirSync(dirname(join(cwd, file)), { recursive: true });
+        writeFileSync(join(cwd, file), '#!/bin/sh\n', { mode: 0o755 });
+        fs.writeFileSync(join(cwd, file), new TextEncoder().encode('#!/bin/sh\n'), 0o755);
+      }
+      symlinkSync('node_modules/.bin', join(cwd, 'bin'));
+      fs.symlinkSync('node_modules/.bin', join(cwd, 'bin'));
+      const r = spawnSync('/usr/bin/which', [name], { cwd, env: { PATH: path }, encoding: 'utf8' });
+      const shell = new Shell({ cwd, env: { PATH: path }, fileSystem: fs });
+      const { exitCode, stdout } = await shell.run(`which ${name}`);
+      expect([exitCode, stdout]).toEqual([r.status, r.stdout]);
     } finally {
       rmSync(cwd, { recursive: true, force: true });
     }

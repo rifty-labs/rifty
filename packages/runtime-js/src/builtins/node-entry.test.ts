@@ -107,6 +107,31 @@ describe('runNodeEntry', () => {
     ).rejects.toThrow(/runtime-js\.bin-launcher.*non-node program.*#!\/bin\/sh/);
   });
 
+  // Declared (compat shell.md ⚠️, backlog shell/sh-executor-dash-differences «a regular node file in
+  // `.bin`»): Linux runs a regular `#!…node` file in `.bin` as node (live Node 24 below); the
+  // Workbench hands it here as a launcher and it is refused by name.
+  it('declared: refuses a regular node file in .bin that Node runs', async () => {
+    const { spawnSync } = await import('node:child_process');
+    const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import('node:fs');
+    const { tmpdir } = await import('node:os');
+    const text = '#!/usr/bin/env node\nconsole.log("pk ran")\n';
+    const dir = mkdtempSync(`${tmpdir()}/rifty-bin-`);
+    try {
+      mkdirSync(`${dir}/node_modules/.bin`, { recursive: true });
+      writeFileSync(`${dir}/node_modules/.bin/pk`, text, { mode: 0o755 });
+      const path = `${process.execPath.replace(/\/node$/, '')}:/usr/bin:/bin`;
+      const live = spawnSync('pk', [], { cwd: dir, env: { PATH: `node_modules/.bin:${path}` } });
+      expect(String(live.stdout)).toBe('pk ran\n');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({ '/proj/node_modules/.bin/pk': text });
+    await expect(
+      runNodeEntry({ vfs, entryPath: '/proj/node_modules/.bin/pk', cwd: '/proj', bin: true }),
+    ).rejects.toThrow(/runtime-js\.bin-launcher.*unrecognized node_modules\/\.bin launcher shim/);
+  });
+
   it('runs a .bin launcher whose target is ESM', async () => {
     const vfs = new MemoryFsSync();
     vfs.loadFixture({

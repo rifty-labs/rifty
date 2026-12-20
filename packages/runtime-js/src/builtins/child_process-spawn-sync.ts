@@ -111,13 +111,11 @@ function resolveCommand(file: string, args: string[], opts: SpawnSyncOptions) {
   }
   const env = snapshotChildEnvironment(opts.env, parent.env);
   let argv: readonly string[] | undefined;
-  if (file === NODE_PROCESS_IDENTITY.execPath) argv = args;
-  else {
-    const found = lookupChildCommand(file, args, { cwd, env });
-    if (found.kind === 'error') return startFailure(file, args, found.code);
-    if (found.kind === 'node') argv = found.argv;
-    if (found.kind === 'machine' && found.name === 'node') argv = args;
-  }
+  if (file === NODE_PROCESS_IDENTITY.execPath) return { cwd, env, argv: args };
+  const found = lookupChildCommand(file, args, { cwd, env });
+  if (found.kind === 'error') return startFailure(file, args, found.code);
+  if (found.kind === 'node') return { cwd: found.cwd, env, argv: found.argv };
+  if (found.kind === 'machine' && found.name === 'node') argv = args;
   return { cwd, env, argv };
 }
 

@@ -21,7 +21,8 @@
   "types": "./src/index.ts",
   "exports": {
     ".": "./src/index.ts",
-    "./internal": "./src/internal/index.ts"
+    "./internal": "./src/internal/index.ts",
+    "./installed": "./src/installed.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -37,6 +38,10 @@
       "./internal": {
         "types": "./dist/internal.d.ts",
         "import": "./dist/internal.js"
+      },
+      "./installed": {
+        "types": "./dist/installed.d.ts",
+        "import": "./dist/installed.js"
       }
     }
   },

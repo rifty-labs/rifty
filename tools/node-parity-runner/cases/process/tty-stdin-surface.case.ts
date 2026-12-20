@@ -6,7 +6,7 @@ import type { ParityCase } from '../../src/types.ts';
  * Node's kind, or a loud `NotImplementedError` by name (ADR-0619) — bar the two declared in
  * `ABSENT`.
  */
-const NAMES = [
+export const TTY_STDIN_NAMES = [
   '_bytesDispatched',
   '_closeAfterHandlingError',
   '_connecting',
@@ -115,7 +115,7 @@ const c: ParityCase = {
     ),
   code: `
     const stdin = process.stdin;
-    for (const name of ${JSON.stringify(NAMES)}) {
+    for (const name of ${JSON.stringify(TTY_STDIN_NAMES)}) {
       let kind;
       try {
         kind = name in stdin ? typeof stdin[name] : 'missing';

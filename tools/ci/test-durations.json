@@ -176,7 +176,6 @@
     "[chromium-light] › terminal-command-blocks.spec.ts": 10.6,
     "[chromium-light] › terminal-history-exit-code.spec.ts": 0.1,
     "[chromium-light] › terminal-live-resize.spec.ts": 10.5,
-    "[chromium-light] › terminal-mouse-reporting.spec.ts": 0,
     "[chromium-light] › terminal-persistence.spec.ts": 11.5,
     "[chromium-light] › terminal-visual-regression.spec.ts": 12.5,
     "[chromium-light] › vite-command-honesty.spec.ts": 29.3,

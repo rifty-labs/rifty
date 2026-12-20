@@ -54,8 +54,8 @@ observable-behavior change. Tick the box when shipped.
   rifty coreutils and never auto-run (ADR-0120)
 - [x] Background jobs: trailing `cmd &` starts transitional shell job with
   `jobs` table and async-output-safe prompt repaint (ADR-0121)
-- [x] Mouse reporting: foreground raw stdin route plus `mouse-demo` verifies
-  DECSET 1000/1006 click reports in Chromium (ADR-0122)
+- [ ] Mouse reporting: foreground raw stdin route (ADR-0122, ADR-0619); no end-to-end
+  proof, `mouse-demo` unregistered (`terminal/mouse-reporting-unproven`)
 
 ## Foundation (do first — unblocks several below)
 - [x] **Wrapped-line cursor model.** Cell-width math for CJK/emoji/combining
@@ -118,10 +118,10 @@ observable-behavior change. Tick the box when shipped.
 - [x] **Configurable cursor style (DECSCUSR)** — `cursorStyle` pass-through (ADR-0098). **I:low E:low–med**.
 - [x] **fish abbreviations** / **snippets**. **I:low E:low–med**.
 - [x] **OSC 52 clipboard write** (drop read for security). **I:low E:low–med**.
-- [x] **Mouse reporting (DECSET 1000/1002/1006)** — foreground raw stdin
-  route plus a `mouse-demo` TUI consumer; browser e2e covers DECSET 1000/1006,
-  `onBinary` unit coverage keeps default byte reports intact. **I:low E:high**
-  · terminal+shell.
+- [ ] **Mouse reporting (DECSET 1000/1002/1006)** — foreground raw stdin
+  route; `onBinary` unit coverage keeps default byte reports intact; no browser
+  proof a click reaches a program (`terminal/mouse-reporting-unproven`).
+  **I:low E:high** · terminal+shell.
 
 ## Out of scope — NOT feasible in a browser (don't build)
 Middle-click X11 PRIMARY paste · Warp/Wave atomic block *widgets* (ship the VS Code

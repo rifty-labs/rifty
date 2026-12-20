@@ -75,6 +75,7 @@ import {
 import { wrappedUmask } from './process-umask.ts';
 import { type EmitWarning, installProcessWarnings } from './process-warnings.ts';
 import { captureProcessStdio } from './stdio-fd-source.ts';
+import { setTtyScreen } from './tty-classes.ts';
 import { serializeWorkerFatal } from './worker-error-serdes.ts';
 
 const NODE_PROCESS_TERMINAL_BOOTSTRAP = Symbol.for(
@@ -486,7 +487,6 @@ export class NodeProcess extends EventEmitter {
       this.stderr = makeStdioWriter(spec.stdio.stderr, 2, terminal.stderrIsTTY, size, nextTick);
       const reader = makeStdinReader(spec.stdio.stdin, terminal.stdinIsTTY, spec.stdio.input);
       this.stdin = reader.stdin;
-      markTty(this, terminal, (raw) => this.#postControl({ kind: 'control:tty-mode', raw }));
       this.#stdinPush = reader.push;
       if (
         launch?.kind === 'eval' ||
@@ -508,6 +508,7 @@ export class NodeProcess extends EventEmitter {
         });
         this.on('removeListener', this.#ipcReleaseHook);
       }
+      markTty(this, terminal, (frame) => this.#postControl(frame));
     } else {
       this.pid = 1;
       this.ppid = 0;
@@ -757,6 +758,7 @@ export class NodeProcess extends EventEmitter {
       throw new RangeError(`TTY resize must use positive integer cells; received ${cols}x${rows}`);
     }
     this.#latestTtyControlSize = { cols, rows };
+    setTtyScreen(this, cols, rows);
     let changed = false;
     for (const stream of this.#stdoutIsFile ? [this.stderr] : [this.stdout, this.stderr]) {
       if (!stream.isTTY || (stream.columns === cols && stream.rows === rows)) continue;
@@ -772,7 +774,7 @@ export class NodeProcess extends EventEmitter {
     const snapshot = snapshotNodeEntryTerminalBootstrap(terminal, 'process terminal bootstrap');
     const size = this.#latestTtyControlSize ?? { cols: snapshot.cols, rows: snapshot.rows };
     shapeStdinTty(this.stdin, snapshot.stdinIsTTY);
-    markTty(this, snapshot);
+    markTty(this, { ...snapshot, ...size });
     if (snapshot.stdoutIsFile && !this.#stdoutIsFile) installLazyFileStdout(this);
     this.#stdoutIsFile = snapshot.stdoutIsFile === true;
     if (!this.#stdoutIsFile) applyTtyShape(this.stdout, snapshot.stdoutIsTTY, size);

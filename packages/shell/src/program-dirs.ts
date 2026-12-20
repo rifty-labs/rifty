@@ -17,6 +17,16 @@ export function programDirName(path: string): string | undefined {
   return isProgramDir(path.slice(0, slash) || '/', name) ? name : undefined;
 }
 
+/**
+ * execvp's candidates for `name`, each spelled as the program will see it: `name` itself when it
+ * has a `/`, else `entry/name` per `PATH` entry (an empty entry: `name`). Open each with `reach`.
+ */
+export function spellings(name: string, path: string): readonly string[] {
+  if (name.includes('/')) return [name];
+  if (name === '') return [];
+  return path.split(':').map((entry) => (entry === '' ? name : `${entry}/${name}`));
+}
+
 export type Reached =
   | { readonly kind: 'file' | 'dir' | 'other'; readonly path: string; readonly stat?: FsStat }
   /** `path`: an absent last component in a directory (a program dir's program may be it). */
@@ -56,6 +66,12 @@ export function reach(fs: FsSync, cwd: string, spelled: string): Reached {
     else return { kind: stat.isFile ? 'file' : 'other', path, stat };
   }
   return { kind: 'dir', path: `/${dir.join('/')}` };
+}
+
+/** A process's cwd as getcwd reads it: the directory `cwd` reaches (none: as given, its start says so). */
+export function physicalCwd(fs: FsSync, cwd: string): string {
+  const dir = reach(fs, cwd, '.');
+  return dir.kind === 'dir' ? dir.path : cwd;
 }
 
 function lstat(fs: FsSync, path: string): FsStat | undefined {

@@ -37,6 +37,7 @@ import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/chi
 import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
 import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
 import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
+import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import {
   installEventLoopKeepalive,
   installFetchKeepalive,
@@ -53,6 +54,7 @@ registerBuiltins([
   workerThreadsBuiltins,
   vmBuiltins,
   wasiBuiltins,
+  zlibBuiltins,
 ]);
 
 setKernelPreEntryHook((spec) => {

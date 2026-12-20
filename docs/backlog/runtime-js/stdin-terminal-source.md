@@ -11,9 +11,10 @@ code: [packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/workbe
 ## Context
 
 ADR-0619 landed the source through shell stages and redirection
-(`ctx.terminalInput`) and Node's zero high water mark for terminal input only.
-Left: inherited launches (a child of a terminal program) and removing the
-temporary reading mark for pipes, then re-checking the A/B sequences.
+(`ctx.terminalInput`) and Node's zero high water mark for terminal input only;
+its 2026-12 amendment, inherited launches (a child of a terminal program).
+Left: removing the temporary reading mark for pipes, then re-checking the A/B
+sequences.
 
 
 Direct prompts, sh and inherited launches all held
@@ -31,8 +32,7 @@ WorkerInput comparison against Linux Node 24.16.0 eliminated both A
 a new reader). The remaining 2,388 rows had the same events in a different
 order, including close before iterator completion.
 
-Carry the input source through shell stages, redirection and inherited
-launches. Use Node's zero high water mark only for terminal input, retain
+Use Node's zero high water mark only for terminal input, retain
 the pipe default elsewhere and remove the temporary reading mark.
 Keep the five one-answer prompts and 12 inherited handoffs working.
 Check the [pipe sequences](reference/child-stream-stdin/pause/sequence.cjs)

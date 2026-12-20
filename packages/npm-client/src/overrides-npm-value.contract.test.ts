@@ -8,8 +8,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
-import { resolveOverride } from './overrides.ts';
-import { resolveEffectivePackageRequest } from './shadow-shims.ts';
+import { resolveEffectivePackageRequest, resolveOverride } from './overrides.ts';
 
 interface NpaReading {
   readonly type?: 'version' | 'range' | 'tag' | 'alias' | 'directory' | 'file';

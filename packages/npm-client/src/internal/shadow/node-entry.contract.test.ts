@@ -20,7 +20,8 @@ import type { ResolvedPin } from '../../installer-walk.ts';
 import { install } from '../../installer.ts';
 import { RegistryClient } from '../../registry.ts';
 import { extractTarGz } from '../../unpacker.ts';
-import { assertRegistryShadowNodeEntry, assertRegistryShadowProjection } from './substitution.ts';
+import { assertRegistryShadowProjection } from './registry-projection.ts';
+import { assertRegistryShadowNodeEntry } from './substitution.ts';
 
 interface Fixture {
   readonly packageJson: string;

@@ -23,7 +23,7 @@ speculative export table, names from the runtime object).
 
 1. Each optional group has an absence group in `@riftydev/io` (`absent-builtins.ts`):
    `childProcessAbsent`, `workerThreadsAbsent`, `vmAbsent`, `wasiAbsent`, `netAbsent`,
-   `sqliteAbsent`, each with its group's modules (unit: same keys, same order). An entry lists it in
+   `sqliteAbsent`, `zlibAbsent`, each with its group's modules (unit: same keys, same order). An entry lists it in
    the group's place. It imports none of the group's code.
 2. An absent module is a plain object; each Node export name an enumerable accessor whose get and set
    throw. So `require`/`import`/`import()`/named/namespace/re-export/`export *` succeed;
@@ -31,10 +31,14 @@ speculative export table, names from the runtime object).
    a member, constant or nested object (`constants.X` reads `constants` first), a write, spread,
    destructuring: `NotImplementedError` at the use site. A name Node does not export reads
    `undefined`, as Node. An ordinary assignment through an heir (`Object.create(http).request = f`,
-   follow-redirects < 1.14.9 at load) defines the heir's own property, as over Node's data property.
+   follow-redirects < 1.14.9 at load) defines the heir's own property, as over Node's data property;
+   over a name Node makes read-only (zlib's `create*`, `constants`, `codes`, deprecated constants:
+   `zlibReadOnly`) it throws, and Node's non-configurable ones stay non-configurable (`delete` fails). Descriptors
+   have a null prototype, `NotImplementedError`'s too: a guest's `Object.prototype.get`/`set`/`value`
+   changes neither the module, an heir's write nor the named throw.
 3. Error: `NotImplementedError`, `feature` = `<module>.<member>`, message
    `Not implemented: http.createServer (node:http is not in this sandbox: add the 'net' capability)`.
-   Capability = the group's id (`child-process`, `worker-threads`, `vm`, `wasi`, `net`, `sqlite`)
+   Capability = the group's id (`child-process`, `worker-threads`, `vm`, `wasi`, `net`, `sqlite`, `zlib`)
    until map item 5 names capabilities; it is the absence group's only rifty-chosen string.
 4. Registry: a group marked `absent` fills only names no group has; a composed group registered
    before or after replaces it. Order of listing never hides a composed module.
@@ -48,7 +52,10 @@ speculative export table, names from the runtime object).
    exports beside `default` — written by `tools/publishing/generate-node-builtin-exports.mjs`
    (`pnpm node-builtin-exports:generate`) to `packages/io/src/generated/node-builtin-exports.ts`, one
    export per module; `check:node-builtin-exports-drift` (static stage, Node 24.16.0) fails on drift.
-   Modules: those of the optional groups; a module joins with its group (`zlib`: the next PR).
+   Modules: those of the optional groups; a module joins with its group (`zlib`: 2026-12-19, with
+   `zlibAbsent`, capability `zlib`). An own name Node does not enumerate (zlib's 107 deprecated
+   constants, `zlibHidden`) is generated too and stays a non-enumerable accessor: its read throws,
+   where an unlisted name would read `undefined` against Node's value.
 7. A composed module behaves as before: its names stay its runtime object's keys, a missing member
    stays a link-time `SyntaxError` (ADR-0348 §2, ADR-0443 as written).
 

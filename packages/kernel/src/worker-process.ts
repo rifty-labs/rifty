@@ -8,7 +8,11 @@ import { type Readable, type Writable, retireEventEmitterListeners } from '@rift
 import { createChildOutput } from './child-output.ts';
 import { EventEmitter } from './internal/event-emitter.ts';
 import { type IpcFrame, decodeIpcFrame, ttyDimension } from './process-control-frame.ts';
-import type { ProcessListeningControl, WorkerProcessHandle } from './process-handle.ts';
+import type {
+  ProcessListeningControl,
+  TtyModeListener,
+  WorkerProcessHandle,
+} from './process-handle.ts';
 import {
   type ProcessRecord,
   type WorkerProcessLaunch,
@@ -238,7 +242,7 @@ export function startWorkerProcess(
             manager.failRecord(record, 1);
           }
         } else if (frame.kind === 'control:tty-mode') {
-          this.emit('control:tty-mode', frame.raw);
+          this.emit('control:tty-mode', frame.raw, frame.pid);
         } else if (frame.kind === 'control:peer-closing') {
           this._peerClose(new Error(`Worker peer for PID ${String(pid)} closed unexpectedly`));
         } else if (frame.kind === 'control:self-signal' && frame.signal === 'SIGUSR2') {
@@ -334,7 +338,7 @@ export function startWorkerProcess(
       this.on('control:listening', listener as (...args: unknown[]) => void);
       return () => this.off('control:listening', listener as (...args: unknown[]) => void);
     }
-    onTtyMode(listener: (raw: boolean) => void): () => void {
+    onTtyMode(listener: TtyModeListener): () => void {
       this.on('control:tty-mode', listener as (...args: unknown[]) => void);
       return () => this.off('control:tty-mode', listener as (...args: unknown[]) => void);
     }

@@ -21,6 +21,19 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   at once observed. This route cannot close I1 by S alone; capacity is out of scope by the
   user 2026-12-06: the 5× criterion stays open until a separate capacity task (goal Decisions).
 - Non-PR reds: 20% → ≤ 3% target after determinism + product (R5) fixes.
+- Capacity 2026-12-19, measured: the org runs 180 jobs at once (saturation probe, run
+  50520476057, `gh api --paginate 'repos/rifty-labs/rifty/actions/runs/50520476057/jobs?per_page=50'`: 600
+  `sleep 240` jobs on `ubuntu-24.04`, 170 with a runner beside 10 of other runs = 180, 430
+  queued until the cancel ≈ 105 s in). I1 at S = 180: ≤ 31.8 h/PR. Busiest day since the
+  queue (12-17), workflow CI: 3095 jobs, 391 runner-h, peak 64 at once, start delay p99 5 s
+  (every workflow: 403 runner-h, peak 66, p99 6 s). The local machine was the
+  bottleneck instead (traps heavy-lock-measurement-only) → the browser probe (unit 11).
+  GitHub Support (reply relayed by the user 2026-12-20): 180 is the enterprise's current
+  limit, nothing misconfigured; 500 is the documented maximum. A new account ramps over its
+  first 7 days of Actions use (concurrency rises as jobs complete successfully, at most
+  once per 10 min); a newer account's limit «is adjusted gradually upwards over time», no
+  date; no manual raise «during this window». No rise seen: 180 on 2026-12-06 (quota,
+  above) and on 2026-12-19 (measured).
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
 
@@ -135,13 +148,15 @@ Next, in order (each its own item when started):
    → I1, I3
 10. `t3/merge-queue` (ADR-0588) — native merge queue: PR runs static + build + node (their
     gate admits to the queue); browser lanes once per candidate in `merge_group` (one PR per
-    candidate, build concurrency 1); a push to main whose SHA a green `merge_group` run
+    candidate, build concurrency 1 — 3 since ADR-0588 correction 2026-12-19b); a push to main whose SHA a green `merge_group` run
     proved skips node + browser; a docs-only candidate (queue base..head) → static.
     flake-sentry and `ci:report` read `merge_group` (ejections by cause). Docs-only stays
     exposed to `toolchain-build/ci-scope-doc-inputs-skip-tests`, now for candidates too;
     the first queued PR is the observable proof. → I1, I3, I4
 11. Draft rounds / candidate (goal Decisions): rounds = static + node, browser once
-    on ready, a push to a ready PR returns it to draft, opt-in `probe.yml`; no
+    on ready, a push to a ready PR returns it to draft, opt-in `probe.yml` (built 2026-12-19
+    as `workflow_dispatch` on `ci.yml`, `t3/ci-browser-probe`, ADR-0588 correction: build +
+    browser lanes on a head, verdict `CI probe gate`); no
     main→branch catch-up merge without a conflict, except M4; ADR-0323 amendment;
     skills. → I1, I3
 12. flake-sentry (issue per non-PR red signature) + revert rule (a PR
@@ -211,13 +226,19 @@ image is a lane input; drift = a non-PR class).
 
 - Pro + own train (summary §План 3 «≥ 40 slots mandatory»): out of scope by the user
   2026-12-06; separate tasks. Moot for the train since the org move (M2 retired).
-- Merge queue (ADR-0588) — owner: agent: build concurrency 1 caps merges at ≈ 1440 / W
-  per day (W ≈ 50 min candidate wall → ≈ 28/day; 5× needs 95) — raise to 2 once ≥ ≈ 50
-  jobs run at once (two candidates ≈ 2 × 22 jobs + review rounds); batching (> 1 PR per
-  candidate) saves a full run per extra PR but a red no longer names its PR — not
-  built; flake-sentry's base for a candidate is `main`'s tip at its creation, right only
-  at concurrency 1 (raise ⇒ use the candidate's first parent); a re-enqueue without a
-  change is no I5 signal (goal Decisions 2026-12-08; the report counts it apart).
+- Merge queue (ADR-0588) — build concurrency 3, the ruleset set by hand at the merge of
+  ADR-0588 correction 2026-12-19b (user 2026-12-19: «делай»; 12-17's serial queue was busy
+  16.5 h of 18.3, enqueue → merge median 62 min; at the 22% candidate red rate 2× that day
+  takes depth 2 the whole 18.3 h span, depth 3 13.8 h). flake-sentry and `ci:report` read a
+  candidate's stack off its branch name (that correction); on real stacks neither has run
+  yet — owner: agent — the first week's sentry summaries and `ci:report` queue line (passed /
+  ejected / rebuilt), each `rebuilt` and each `flake:` filed off a stacked candidate
+  read first-hand. At 5× (95/day ≈ 122 candidates at that red rate) depth 3 gives ≈ 19 h of
+  cycles: the red rate is next — owner: agent; a depth past 3 against the 180 cap — owner:
+  user — the user's answer. Batching
+  (> 1 PR per candidate) saves a full run per extra PR but a red no longer names its PR —
+  not built. A re-enqueue without a change is no I5 signal (goal Decisions 2026-12-08; the
+  report counts it apart).
 - Merge queue (ADR-0588): a PR a red not from its diff ejected — answered by the user
   2026-12-08: «давай не устраивать бюрократии и сливать ПРы если красное не по их вине».
   The agent that enqueued it reads the log first-hand, enqueues it again at once at the
@@ -231,13 +252,36 @@ image is a lane input; drift = a non-PR class).
   так и посмотрим как оно. Опыт конечно подсказывает что надо будет строить более сложную
   систему слежения за здоровьем теста.» Evidence of where the hand route fails: issue #674.
 - Agent-session RAM at 5×: out of scope by the user 2026-12-06; separate tasks.
+- Browser lanes on every PR push, or the probe only? User 2026-12-19 «делай» on «Вернуть
+  браузерные дорожки в PR-прогоны» was asked against a cap of 500 (GitHub's documented
+  Enterprise figure); the probe then measured 180. At 180, replayed over 12-17's job
+  timeline (est.; `gh api …/runs/<id>/jobs` start/end times + the added jobs, greedy at the
+  cap): every push peaks at 174 jobs and 309 at 2× (22% of jobs delayed, p90 6 min, max 18).
+  Probes per candidate, 200 random placements each (a model of one day: the first probe
+  30–120 min before the candidate, each further one 40–180 min earlier; 2× = the day laid
+  over itself 7 min apart). Peak range today / at 2×; placements past the cap, of 200,
+  today / at 2×; at 2× the largest share of jobs that waited > 30 s and the longest wait:
+  1 → 67–112 / 120–192; 0 / 8; 0.1%, 1 min.
+  2 → 85–135 / 149–244; 0 / 115; 3.9%, 4 min.
+  3 → 99–173 / 180–296; 0 / 199; 5.8%, 7 min.
+  4 → 110–206 / 195–336; 1 / 200; 12.6%, 11 min (today 0.7%, 2 min).
+  6 → 134–224 / 244–420; 36 / 200; 30.0%, 24 min (today 2.1%, 3 min).
+  The 2026-12-19 figures «99 / 169 … 186» were one placement, and the rule read off them
+  («One per candidate fits … two do not») is withdrawn (ADR-0588 correction
+  2026-12-20). Built: the probe (already the user's, goal Decisions
+  2026-12-06 (4)). Every push also asks: does a browser red on a PR head block its enqueue
+  (goal Decisions 2026-12-08 covers queue reds only)? — owner: user — the user's answer.
+  Before every push is weighed again: re-measure the cap (Route, Support 2026-12-20).
+- `ci:report` I1 still defaults S to 20 and prints the cap as unmeasured
+  (`tools/ci/src/invariants.mjs` `GOAL_SLOTS`) — owner: agent — S = 180 from the probe above,
+  its caveat and verdict rows reworded; until then `--slots 180`.
 - A non-PR red with no removable input and no failing test id (runner lost, OOM, GitHub
   outage: `unclassified`, e.g. #569–#571) — `ci:rerun` refuses it (M7), a hand re-run or an
   empty push is an I5 signal, and no fix reaches `main` to end the hold: the PR waits. The
   user's 2026-12-06 answer bounds the re-run to an open incident; it does not name this case.
   A queue red of this kind: answered 2026-12-08 (above, enqueue again). A PR run's: what may
   such a PR do? — owner: user — the user's answer.
-- Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Narrow the clause? — owner: user — the user's answer.
+- Goal I2 clause 2 counts as non-PR evidence a red of another branch carrying the same change (a recreated branch) or a second PR breaking the same test (a freshness check): flake-sentry files such a PR-caused red as `flake:` (rules step 1 still fixes it first). Since 2026-12-19 a browser probe's reds are such evidence too (browser ids, on heads no review has read). Narrow the clause? — owner: user — the user's answer.
   Evidence (sentry-housekeeping triage, 2026-12-07; filing is per failing id, each on its own
   red elsewhere): narrowed to "another PR branch's red is no evidence", the sentry would not
   have filed #593, #606–#609 (#588 and #605 each broke the same `pr-check.test.ts` rows by their

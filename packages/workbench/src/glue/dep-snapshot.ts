@@ -14,9 +14,9 @@ import {
   TARBALL_CACHE_ROOT,
   computeIntegrity,
   parseIntegrityAlgorithm,
+  planShadowSubstitutionsFromLockfile,
   tarballCachePath,
-} from '@riftydev/npm-client';
-import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/internal';
+} from '@riftydev/npm-client/installed';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
 import { joinPath } from '@riftydev/vfs';
 import { base64ToBytes, bytesToBase64 } from './base64.ts';
