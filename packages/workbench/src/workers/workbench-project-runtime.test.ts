@@ -1145,6 +1145,31 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     await h.runtime.close();
   });
 
+  // The direct node-server `npm run dev` is a script line too: npm's env (npmScriptEnv).
+  it('gives the node-server npm dev child the env npm gives a script', async () => {
+    const worker = boundaryWorker();
+    const h = await harness(undefined, nodeServerPackageConfig);
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'dev-env' });
+    const running = Promise.resolve(
+      h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid: 'dev-env',
+        rid: 'dev-env-run',
+        line: 'env -u HOME -u TERM npm run dev',
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      }),
+    );
+    await vi.waitFor(() => expect(worker.spec()).not.toBeNull());
+    expect(worker.command()).toBe('dev-server');
+    expect(worker.spec()?.env).toMatchObject({ HOME: RIFTY_ACCOUNT.homedir });
+    expect(worker.spec()?.env).not.toHaveProperty('TERM');
+    worker.emitExit(0);
+    await running;
+    await h.runtime.close();
+  });
+
   it('runs node-server npm dev in its dedicated entry-scoped child with PTY provenance', async () => {
     const worker = boundaryWorker();
     const h = await harness(undefined, nodeServerPackageConfig);
