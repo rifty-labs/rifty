@@ -15,6 +15,14 @@ process.removeAllListeners('warning');
 process.on('warning', (w) => log('warning', w.name, JSON.stringify(w.message), w.code, w instanceof Error));
 `;
 
+// Each its own process: the warning is once per process. Node's order: options, then
+// \`shouldColorize\` (the warning), then the format.
+const styleText = `${listen}
+const util = require('util');
+process.env.FORCE_COLOR = '1';
+process.env.NO_COLOR = '1';
+const attempt = (fn) => { try { return JSON.stringify(fn()); } catch (e) { return e.code; } };`;
+
 const invocations: readonly NodeCliEvalInvocation[] = [
   {
     label: 'once-per-process',
@@ -41,16 +49,28 @@ log(proto.hasColors({ FORCE_COLOR: 'true', NODE_DISABLE_COLORS: '1' }));
     ],
   },
   {
-    label: 'style-text-order',
+    label: 'style-text-options-first',
     nodeArgv: [
       '-e',
-      `${listen}
-const util = require('util');
-process.env.FORCE_COLOR = '1';
-process.env.NO_COLOR = '1';
-const attempt = (fn) => { try { return JSON.stringify(fn()); } catch (e) { return e.code; } };
+      `${styleText}
 log(attempt(() => util.styleText('bogus', 'x', 5)));
+`,
+    ],
+  },
+  {
+    label: 'style-text-bogus',
+    nodeArgv: [
+      '-e',
+      `${styleText}
 log(attempt(() => util.styleText('bogus', 'x')));
+`,
+    ],
+  },
+  {
+    label: 'style-text-empty',
+    nodeArgv: [
+      '-e',
+      `${styleText}
 log(attempt(() => util.styleText([], 'x')));
 `,
     ],

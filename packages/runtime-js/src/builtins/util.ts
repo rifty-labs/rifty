@@ -162,6 +162,7 @@ function normalizeStyleTextOptions(options: unknown): StyleTextOptions {
   }
   if (
     candidate.stream !== undefined &&
+    candidate.stream !== null &&
     !styleTextStreamValidationDisabled(candidate.validateStream) &&
     !isValidStyleTextStream(candidate.stream)
   ) {
@@ -182,9 +183,18 @@ function styleTextStreamValidationDisabled(validateStream: unknown): boolean {
   );
 }
 
+/** Node's `isReadableStream || isWritableStream || isNodeStream` (`internal/streams/utils`). */
 function isValidStyleTextStream(stream: unknown): boolean {
-  const proc = activeProcess();
-  return stream === proc.stdout || stream === proc.stderr;
+  const s = stream as Record<string, unknown> | null | undefined;
+  if (!s) return false;
+  const on = typeof s.on === 'function';
+  if (s._readableState || s._writableState || (on && typeof s.write === 'function')) return true;
+  if (on && typeof s.pipe === 'function') return true;
+  const readable =
+    typeof s.pipeThrough === 'function' &&
+    typeof s.getReader === 'function' &&
+    typeof s.cancel === 'function';
+  return readable || (typeof s.getWriter === 'function' && typeof s.abort === 'function');
 }
 
 function shouldApplyStyle(options: StyleTextOptions): boolean {

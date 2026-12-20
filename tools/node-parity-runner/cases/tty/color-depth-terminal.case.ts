@@ -24,14 +24,18 @@ const ENVS = [
   { TMUX: '/tmp/tmux-1000/default,1,0' },
 ];
 
-// Declared (`backlog/runtime-js/process-env-node-prototype.md`): rifty's `process.env` keeps an
-// assigned value where Node's stores its string, so the rule (`tty-colors.ts` `envReader`) reads
-// the process's own env as that string. It does not tell its own env from a plain object the
-// program put in its place (several hosts assign `process.env`), and keeps rifty main's output
-// where the two differ:
-// - a copy (`{ ...process.env }`) carries the kept value: read raw, as any foreign env;
-// - `= undefined` stays unset (Node: `'undefined'`, so FORCE_COLOR depth 1, NO_COLOR plain);
-// - `process.env = { FORCE_COLOR: 1 }` reads `'1'` (Node reads it raw: depth 1, plain).
+// Declared: the `tty-colors.ts` `envReader` pin group, owner
+// `backlog/runtime-js/process-env-node-prototype.md` (kill: when `process.env` coerces at
+// assignment, `envReader` goes and every row below must turn equal). rifty's `process.env` keeps an
+// assigned value where Node's stores its string, so the rule reads the process's own env as that
+// string, and does not tell it from a plain object the program put in its place. Node / main / head:
+// - copy `{ ...process.env }`: string / no method / the kept value, read raw (`copy=` cells);
+// - `FORCE_COLOR`/`NO_COLOR = undefined`, TERM set: 'undefined' (plain) / colour / unset (colour);
+// - `COLORTERM`/`TMUX = undefined`, no TERM: 'undefined' (colour) / colour / unset (plain) — differs
+//   from main;
+// - `process.env = { FORCE_COLOR: 1 }`: raw 1 (plain) / colour / '1' (colour); on a pipe
+//   (`color-depth-pipe`) main printed plain — differs from main;
+// - a Proxy env whose `getOwnPropertyDescriptor` throws: depth 4 / colour / throws.
 const COPY: Record<string, number> = {
   'FORCE_COLOR 1': 1,
   'FORCE_COLOR true': 1,
@@ -49,7 +53,12 @@ const declared = (stdout: string): string =>
       /^assigned (FORCE_COLOR|NO_COLOR) undefined "x" 1 1 false copy=1$/gmu,
       (_, key: string) => `assigned ${key} undefined ${RED} 8 8 true copy=8`,
     )
-    .replace(/^replaced "x" 1 false$/mu, `replaced ${RED} 4 true`);
+    .replace(
+      /^unset-noterm (COLORTERM|TMUX) .*$/gmu,
+      (_, key: string) => `unset-noterm ${key} "x" 1`,
+    )
+    .replace(/^replaced 0 "x" 1 false$/mu, `replaced 0 ${RED} 4 true`)
+    .replace(/^replaced 3 .*$/mu, 'replaced 3 throws own throws own throws own');
 
 const c: ParityCase = {
   kind: 'tty-keys',
@@ -123,20 +132,41 @@ const c: ParityCase = {
     process.env.FORCE_COLOR = '1';
     delete process.env.FORCE_COLOR;
     log('deleted', JSON.stringify(util.styleText('red', 'x')), out.getColorDepth());
-    // A variable inherited by the live env reads through it, as Node's.
+    // No TERM: an \`undefined\` assigned to a colour variable (Node stores 'undefined', truthy).
+    for (const key of ['COLORTERM', 'TMUX']) {
+      for (const k of Object.keys(process.env)) delete process.env[k];
+      process.env[key] = undefined;
+      log('unset-noterm', key, JSON.stringify(util.styleText('red', 'x')), out.getColorDepth());
+    }
+    // A variable inherited by the live env reads through it raw, as Node's.
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    process.env.TERM = 'xterm-256color';
     Object.prototype.TMUX = '1';
     log('inherited', out.getColorDepth(), JSON.stringify(util.styleText('red', 'x')));
     delete Object.prototype.TMUX;
+    Object.prototype.FORCE_COLOR = 1;
+    log('inherited-number', out.getColorDepth(), JSON.stringify(util.styleText('red', 'x')));
+    delete Object.prototype.FORCE_COLOR;
     // A plain object the program puts in its place holds what it holds (Node reads it raw); only
     // the variables the rule reads are read.
     const replaced = [
       { TERM: 'xterm-256color', FORCE_COLOR: 1 },
       { TERM: 'xterm-256color', FORCE_COLOR: undefined },
       { TERM: 'xterm', get OTHER() { throw new Error('unread'); } },
+      new Proxy({ TERM: 'xterm-256color', FORCE_COLOR: '1' }, {
+        getOwnPropertyDescriptor() { throw new Error('own'); },
+      }),
     ];
-    for (const env of replaced) {
+    const attempt = (fn) => { try { return JSON.stringify(fn()); } catch (e) { return 'throws ' + e.message; } };
+    for (const [i, env] of replaced.entries()) {
       process.env = env;
-      log('replaced', JSON.stringify(util.styleText('red', 'x')), out.getColorDepth(), out.hasColors());
+      log(
+        'replaced',
+        i,
+        attempt(() => util.styleText('red', 'x')),
+        attempt(() => out.getColorDepth()),
+        attempt(() => out.hasColors()),
+      );
     }
   `,
 };

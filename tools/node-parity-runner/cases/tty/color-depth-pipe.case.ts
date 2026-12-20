@@ -18,7 +18,12 @@ const ENVS = [
   { CI: 'true', GITHUB_ACTIONS: 'true' },
 ];
 
+// Declared (\`backlog/runtime-js/process-env-node-prototype.md\`, the \`tty-colors.ts\` \`envReader\`
+// pin group): a plain object put in \`process.env\`'s place reads as strings — \`FORCE_COLOR: 1\`
+// colours on a pipe where Node (raw 1, depth 1) and rifty main print plain.
 const c: ParityCase = {
+  nodeDeclared: (stdout) =>
+    stdout.replace(/^replaced "x"$/mu, 'replaced "\\u001b[31mx\\u001b[39m"'),
   code: `
     const tty = require('node:tty');
     const util = require('node:util');
@@ -29,7 +34,8 @@ const c: ParityCase = {
       log(name, Boolean(s.isTTY), s instanceof tty.WriteStream, 'getColorDepth' in s, 'hasColors' in s);
     }
     // Put back: the in-process runner's \`process\` outlives the case (a Node case's does not).
-    const saved = { ...process.env };
+    const own = process.env;
+    const saved = { ...own };
     try {
       for (const env of ${JSON.stringify(ENVS)}) {
         for (const key of Object.keys(process.env)) delete process.env[key];
@@ -44,9 +50,31 @@ const c: ParityCase = {
           'pnp=' + Boolean(stderr?.hasColors?.() ?? stdout.isTTY),
         );
       }
+      // Node's stream check (any Node or web stream; \`null\` → stdout) runs before the format's.
+      const { PassThrough } = require('node:stream');
+      const attempt = (fn) => { try { return JSON.stringify(fn()); } catch (e) { return e.code; } };
+      for (const env of [{}, { FORCE_COLOR: '1' }]) {
+        for (const key of Object.keys(process.env)) delete process.env[key];
+        Object.assign(process.env, env);
+        log(
+          'streams', JSON.stringify(env),
+          attempt(() => util.styleText('red', 'x', { stream: null })),
+          attempt(() => util.styleText('red', 'x', { stream: new PassThrough() })),
+          attempt(() => util.styleText('red', 'x', { stream: process.stdin })),
+          attempt(() => util.styleText('red', 'x', { stream: new WritableStream() })),
+          attempt(() => util.styleText('red', 'x', { stream: {} })),
+          attempt(() => util.styleText('red', 'x', { stream: 0 })),
+          attempt(() => util.styleText('bogus', 'x', { stream: null })),
+          attempt(() => util.styleText('bogus', 'x', { stream: new PassThrough() })),
+          attempt(() => util.styleText('bogus', 'x', { stream: {} })),
+        );
+      }
+      process.env = { FORCE_COLOR: 1 };
+      log('replaced', JSON.stringify(util.styleText('red', 'x')));
     } finally {
-      for (const key of Object.keys(process.env)) delete process.env[key];
-      Object.assign(process.env, saved);
+      process.env = own;
+      for (const key of Object.keys(own)) delete own[key];
+      Object.assign(own, saved);
     }
   `,
 };

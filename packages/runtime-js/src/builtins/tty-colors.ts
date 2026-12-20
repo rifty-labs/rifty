@@ -142,6 +142,8 @@ type Read = (key: string) => unknown;
  * process's own env reads that string (`= 1` → `'1'`), any other `env` raw, as Node reads it.
  * `undefined` stays (Node: `'undefined'` when assigned, unset in an object put in `process.env`'s
  * place; several hosts assign `process.env`, and nothing tracks which object is rifty's own).
+ * A declared adaptation; its pins: parity `tty/color-depth-terminal`, `color-depth-pipe`. Kill:
+ * when `process.env` coerces at assignment, `envReader` is deleted and every pin of this group must turn equal.
  */
 function envReader(env: Env): Read {
   if (env !== colorProcess().env) return (key) => env[key];

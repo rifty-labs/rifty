@@ -49,7 +49,7 @@ Legend: ✅ implemented and tested · ⚠️ partial / known caveat / exact-vers
 | ESLint flat config (`eslint.config.mjs`) | ✅ | ESM flat config loads through `file://`/dynamic import and reports real rule failures |
 | ESLint fixer | ✅ | `eslint --fix` mutates the VFS file and a clean rerun exits successfully |
 | Type-aware `typescript-eslint` | ✅ | Real `typescript@6.0.3` + `typescript-eslint@8.61.0` project-service linting reports typed rules |
-| TTY/color formatter surface | ⚠️ | `util.styleText` + `stripVTControlCharacters` support ESLint's `stylish` formatter; `styleText` colours where Node's does (process.md «TTY colour depth»); terminal tests strip ANSI for assertions. Not Node's: a `stream` other than stdout/stderr, hex formats, a nested style's reopen (`backlog/runtime-js/style-text-node-24-gaps`) |
+| TTY/color formatter surface | ⚠️ | `util.styleText` + `stripVTControlCharacters` support ESLint's `stylish` formatter; `styleText` colours where Node's does (process.md «TTY colour depth»); terminal tests strip ANSI for assertions. `stream` takes any Node or web stream (`null` → stdout), checked before the format, as Node's. Not Node's: hex formats, a nested style's reopen (`backlog/runtime-js/style-text-node-24-gaps`) |
 | Helper-spawning ESLint subcommands | ❌ | `eslint --init`, MCP/inspector helpers, and any path that expects host `npm`/`npx` child orchestration are not claimed |
 | Native/binary toolchains | ❌ | Native packages remain unsupported unless shadow-substituted; see `incompatible-packages.md` |
 
