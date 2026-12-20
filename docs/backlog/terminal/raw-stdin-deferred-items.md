@@ -21,9 +21,8 @@ changes (`stty`, `tcsetattr`-style modes beyond raw/cooked). Catchable SIGINT:
 
 Smaller TTY deltas found in the #915 review (none in its parity rows yet):
 
-- `^D` on an empty line ends the child's stdin for good (`runForegroundChild`
-  pump `end()`); Linux gives one zero-length read and keeps reading
-  (`fs.readSync(0)` twice on `^Dz⏎`: Node `0`, `7a0a`).
+- `^D` on an empty line ends the child's stdin for good: owned by
+  `terminal/stdin-read-demand`.
 - `tty.isatty(0)` stays true after `fs.closeSync(0)`; `fs.fstatSync(0)` is a
   FIFO, not a character device, when the terminal is set after process start
   (the in-process parity runner's late bootstrap; a Workbench program sees a

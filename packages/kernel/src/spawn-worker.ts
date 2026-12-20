@@ -112,7 +112,7 @@ type WorkerErrorListener = (
 
 /** Outcome of the spawn. Cleanup runs on `kill` and on natural exit. */
 export interface SpawnWorkerResult {
-  readonly stdinWriter?: Pick<WorkerInput, 'write' | 'end'>;
+  readonly stdinWriter?: Pick<WorkerInput, 'write' | 'end' | 'attach'>;
   readonly pid: number;
   readonly ppid: number;
   readonly worker: WorkerLike;

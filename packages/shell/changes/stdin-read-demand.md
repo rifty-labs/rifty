@@ -1,0 +1,1 @@
+- `StdinReader.read(signal, length)`: the terminal line discipline gives a read at most `length` bytes and keeps the rest of the line for the next read (n_tty).

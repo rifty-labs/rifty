@@ -36,11 +36,10 @@ const N_TTY_BUF_SIZE = 4096;
 /**
  * Input held for the program, in slots (a byte, or the EOF mark a `^D` leaves),
  * released or still on the canonical line: past this a write is not acked until
- * reads bring it back. Holding input until read waits on the read-demand stdin
- * PR; the pump's one chunk ({@link READ_SIZE}) and the child's pipe add to it.
+ * reads bring it back. The one buffer: a child's fd 0 takes bytes only when it reads.
  */
 const INPUT_BOUND = 65_536;
-/** libuv's read size: one non-canonical read returns at most this many bytes. */
+/** libuv's read size: one read returns at most this many bytes. */
 const READ_SIZE = 65_536;
 
 const UNSUPPORTED: Readonly<Record<number, string>> = {
@@ -89,13 +88,18 @@ interface Released {
   readonly eof: boolean;
 }
 
+interface Reader {
+  readonly limit: number;
+  readonly deliver: (chunk: Uint8Array | null) => void;
+}
+
 export class TerminalLineDiscipline implements StdinReader {
   readonly #hooks: TerminalLineDisciplineHooks;
   #raw = false;
   readonly #ready: Released[] = [];
   /** Slots in `#ready`. */
   #readySlots = 0;
-  readonly #readers: Array<(chunk: Uint8Array | null) => void> = [];
+  readonly #readers: Reader[] = [];
   readonly #waitingAcks: Array<(error?: Error) => void> = [];
   /** The canonical line: n_tty's read buffer from `canon_head`. */
   #line: number[] = [];
@@ -211,7 +215,7 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#lnext = false;
     this.#endSlot = 0;
     for (const ack of this.#waitingAcks.splice(0)) ack(error);
-    for (const reader of this.#readers.splice(0)) reader(null);
+    for (const reader of this.#readers.splice(0)) reader.deliver(null);
   }
 
   /** Acks in write order while the account is within the bound (a re-entrant write queues behind). */
@@ -221,13 +225,19 @@ export class TerminalLineDiscipline implements StdinReader {
     }
   }
 
-  /** An aborted `signal` withdraws the read: no input goes to a reader that left. */
-  read(signal?: AbortSignal): Promise<Uint8Array | null> {
+  /**
+   * An aborted `signal` withdraws the read: no input goes to a reader that left.
+   * `length`: the reader's buffer (n_tty copies at most that; the rest stays for the next read).
+   */
+  read(signal?: AbortSignal, length = READ_SIZE): Promise<Uint8Array | null> {
     return new Promise((resolve) => {
       if (signal?.aborted) return resolve(null);
-      const reader = (chunk: Uint8Array | null): void => {
-        signal?.removeEventListener('abort', withdraw);
-        resolve(chunk);
+      const reader = {
+        limit: Math.max(1, Math.min(length, READ_SIZE)),
+        deliver: (chunk: Uint8Array | null): void => {
+          signal?.removeEventListener('abort', withdraw);
+          resolve(chunk);
+        },
       };
       const withdraw = (): void => {
         const at = this.#readers.indexOf(reader);
@@ -242,8 +252,9 @@ export class TerminalLineDiscipline implements StdinReader {
 
   #serve(): void {
     while (this.#readers.length > 0) {
+      const reader = this.#readers[0] as Reader;
       let chunk: Uint8Array | null;
-      if (this.#ready.length > 0) chunk = this.#take();
+      if (this.#ready.length > 0) chunk = this.#take(reader.limit);
       else if (this.#ended) {
         chunk = null;
         if (this.#endSlot > 0) {
@@ -251,21 +262,22 @@ export class TerminalLineDiscipline implements StdinReader {
           this.#settle();
         }
       } else return;
-      this.#readers.shift()?.(chunk);
+      this.#readers.shift();
+      reader.deliver(chunk);
     }
   }
 
   /**
    * A canonical read takes one line (an empty `^D` line reads as EOF); a
-   * non-canonical read takes what is ready. Either takes at most {@link READ_SIZE} bytes.
+   * non-canonical read takes what is ready. Either takes at most `limit` bytes.
    */
-  #take(): Uint8Array | null {
+  #take(limit: number): Uint8Array | null {
     if (!this.#raw) {
       const { bytes, eof } = this.#ready[0] as Released;
-      if (bytes.length > READ_SIZE) {
-        this.#ready[0] = { bytes: bytes.subarray(READ_SIZE), eof };
-        this.#taken(READ_SIZE);
-        return bytes.subarray(0, READ_SIZE);
+      if (bytes.length > limit) {
+        this.#ready[0] = { bytes: bytes.subarray(limit), eof };
+        this.#taken(limit);
+        return bytes.subarray(0, limit);
       }
       this.#ready.shift();
       this.#taken(bytes.length + (eof ? 1 : 0));
@@ -273,9 +285,9 @@ export class TerminalLineDiscipline implements StdinReader {
     }
     const parts: Uint8Array[] = [];
     let length = 0;
-    while (this.#ready.length > 0 && length < READ_SIZE) {
+    while (this.#ready.length > 0 && length < limit) {
       const { bytes } = this.#ready.shift() as Released;
-      const room = READ_SIZE - length;
+      const room = limit - length;
       if (bytes.length > room) this.#ready.unshift({ bytes: bytes.subarray(room), eof: false });
       const part = bytes.subarray(0, room);
       parts.push(part);

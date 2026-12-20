@@ -51,7 +51,10 @@ export interface KernelStdioOutputWriter {
 }
 
 export interface KernelStdioInputReader {
+  /** `wait: false` and nothing there: the reader keeps asking until bytes come or {@link unwant}. */
   read(length: number, wait: boolean): Uint8Array | null;
+  /** The reader stopped reading: no more input moves for it. */
+  unwant(): void;
   close(): void;
 }
 
