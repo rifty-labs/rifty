@@ -64,3 +64,25 @@ without COI: `docs/backlog/runtime-js/reference/no-coi-child-processes-spike.mjs
 - Snapshot mirror rejected (live FS); OPFS mailbox rejected (storage dependency
   and polling); QuickJS rejected (new guest-engine/WASM semantics). Independent
   premise critic checked these alternatives before the user's SW decision.
+
+## Amendment 2026-12-20 — scope narrower than the page (#914)
+
+- SDK `serviceWorkerScope` (toolchain mode only; Workbench unchanged) registers
+  the SW at that scope. Default stays `/` with the controller path above.
+- Set: the bridge talks to `registration.active` (read live, so an SW update is
+  followed), not the page's controller. A SW intercepts a Worker by the Worker's
+  URL, not the page's: `toolchain.workerUrl` must lie inside the scope, else the
+  bridge is not opened and children keep the refusal. No URL rewriting.
+- Preview routes need a controlled page: a page outside the scope gets
+  `NotImplementedError('sandbox.preview.service-worker-scope')` from `startBin`
+  (backlog `service-worker/sdk-preview-narrow-scope`).
+- A child whose request never reached the SW (unregistered, engine not
+  intercepting) refuses with `child_process.spawn.service-worker`, not a
+  transport failure; SW statuses 400/502/503/504 keep "outcome unknown".
+- Supersedes "no new URL configuration" in Consequences for this option.
+- Probe (Chromium 148, WebKit 26.4, Playwright Firefox 150), page outside the
+  scope: in-scope Workers (window-spawned, nested, already running and claimed)
+  are intercepted and `clients.get` reaches the uncontrolled window; out-of-scope
+  Workers are not, even nested under an intercepted one. Firefox intercepted only
+  the claimed Worker in the probe, yet ran the real children in the no-COI lane;
+  no Firefox support claim.

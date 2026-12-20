@@ -1,0 +1,70 @@
+import { NotImplementedError } from '@riftydev/io';
+import {
+  type ServiceWorkerRegistrationResult,
+  type SyncFsBridge,
+  connectSyncFsBridge,
+  registerServiceWorker,
+} from '@riftydev/service-worker';
+
+export interface SandboxServiceWorker {
+  readonly active: boolean;
+  readonly swError?: string;
+  /** Set only with `serviceWorkerScope` (#914): the page need not be controlled. */
+  readonly registration?: ServiceWorkerRegistration;
+}
+
+/** Never rejects: a failed registration leaves the sandbox without preview and child processes. */
+export async function bootServiceWorker(
+  options: {
+    readonly skipServiceWorker?: boolean;
+    readonly serviceWorkerUrl?: string;
+    readonly serviceWorkerScope?: string;
+  },
+  registerSw: ((url: string, scope?: string) => Promise<unknown>) | undefined,
+  logger: Pick<Console, 'warn'>,
+): Promise<SandboxServiceWorker> {
+  if (options.skipServiceWorker) return { active: false };
+  const url = options.serviceWorkerUrl ?? '/sw.js';
+  const scope = options.serviceWorkerScope;
+  try {
+    if (scope === undefined) {
+      await (registerSw ?? registerServiceWorker)(url);
+      return { active: true };
+    }
+    const result = (await (registerSw ?? ((u, s) => registerServiceWorker(u, { scope: s })))(
+      url,
+      scope,
+    )) as ServiceWorkerRegistrationResult;
+    return { active: true, registration: result.registration };
+  } catch (err) {
+    const swError = err instanceof Error ? err.message : String(err);
+    logger.warn(`[rifty] service worker registration failed: ${swError}`);
+    return { active: false, swError };
+  }
+}
+
+/** Default: the page's controller. Narrow scope: a SW intercepts only Workers whose URL is inside it. */
+export async function connectChildBridge(
+  onRequest: Parameters<typeof connectSyncFsBridge>[0],
+  sw: SandboxServiceWorker,
+  workerUrl: string,
+): Promise<SyncFsBridge> {
+  const { registration } = sw;
+  if (registration === undefined) return connectSyncFsBridge(onRequest);
+  const child = new URL(workerUrl, document.baseURI).href;
+  if (!child.startsWith(registration.scope))
+    throw new Error(
+      `child Worker URL ${child} is outside the rifty Service Worker scope ${registration.scope}`,
+    );
+  return connectSyncFsBridge(onRequest, navigator.serviceWorker, registration);
+}
+
+/** Preview routes (`/preview/<port>/`) are served only to a page the SW controls. */
+export function previewRefusal(sw: SandboxServiceWorker): NotImplementedError | null {
+  const { registration } = sw;
+  if (registration === undefined || location.href.startsWith(registration.scope)) return null;
+  return new NotImplementedError(
+    'sandbox.preview.service-worker-scope',
+    `the page is outside the rifty Service Worker scope ${registration.scope}`,
+  );
+}

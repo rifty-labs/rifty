@@ -9,12 +9,21 @@ export interface SyncFsBridge {
   dispose(): void;
 }
 
+/**
+ * Without `registration` the peer is the page's controller. With it (#914: page
+ * outside the scope) the peer is `registration.active`, read live so an SW update is followed.
+ */
 export async function connectSyncFsBridge(
   onRequest: (bytes: Uint8Array, reply: MessagePort, caller: string) => void,
   container: ServiceWorkerContainer = navigator.serviceWorker,
+  registration?: ServiceWorkerRegistration,
 ): Promise<SyncFsBridge> {
+  const peer = (): ServiceWorker | null =>
+    registration === undefined ? container.controller : registration.active;
+  if (registration !== undefined && registration.active === null)
+    throw new Error('rifty Service Worker is not active');
   const controller =
-    container.controller ??
+    peer() ??
     (await new Promise<ServiceWorker>((resolve, reject) => {
       const changed = (): void => {
         if (container.controller === null) return;
@@ -46,11 +55,7 @@ export async function connectSyncFsBridge(
     controller.postMessage({ type: OPEN, token }, [channel.port2]);
   });
   const listener = (event: MessageEvent): void => {
-    if (
-      event.source !== container.controller ||
-      event.data?.type !== REQUEST ||
-      event.data.token !== token
-    )
+    if (event.source !== peer() || event.data?.type !== REQUEST || event.data.token !== token)
       return;
     const reply = event.ports[0];
     if (reply === undefined) return;

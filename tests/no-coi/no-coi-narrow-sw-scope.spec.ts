@@ -101,7 +101,7 @@ test('a Worker URL outside the scope keeps the child refusal', async ({ page }) 
     { root, workerUrl },
   );
   expect(observed.warnings).toEqual([
-    expect.stringContaining('[rifty] no-COI children unavailable: child Worker URL'),
+    expect.stringContaining('[rifty] no-COI children unavailable: Error: child Worker URL'),
   ]);
   expect(observed.child).toMatchObject({
     status: 'exited',

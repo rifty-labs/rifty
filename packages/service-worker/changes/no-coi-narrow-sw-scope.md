@@ -1,0 +1,1 @@
+- `connectSyncFsBridge` takes an optional registration: with it the bridge talks to `registration.active` (followed across SW updates) instead of requiring a controlling SW (#914).

@@ -918,6 +918,17 @@ describe('createSandbox', () => {
     expect(registerSw).toHaveBeenCalledWith('/custom-sw.js');
   });
 
+  it('refuses serviceWorkerScope outside toolchain mode before registering', async () => {
+    const registerSw = vi.fn(() => Promise.resolve());
+    await expect(
+      createSandbox(
+        { workerUrl: 'w', serviceWorkerScope: '/rifty/' } as unknown as CreateSandboxOptions,
+        deps({ registerSw }),
+      ),
+    ).rejects.toThrow('sandbox serviceWorkerScope requires toolchain mode');
+    expect(registerSw).not.toHaveBeenCalled();
+  });
+
   it('skips service-worker registration when skipServiceWorker is set', async () => {
     const registerSw = vi.fn(() => Promise.resolve());
     const sandbox = await createSandbox(

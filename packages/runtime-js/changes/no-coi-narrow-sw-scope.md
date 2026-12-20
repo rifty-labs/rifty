@@ -1,0 +1,1 @@
+- A no-COI child whose filesystem request never reached the rifty Service Worker (unregistered, Worker outside its scope) now fails with `NotImplementedError('child_process.spawn.service-worker')` instead of "child filesystem transport failed (404); mutation outcome unknown".

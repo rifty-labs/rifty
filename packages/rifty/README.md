@@ -345,7 +345,10 @@ including PATH. Normal npm configuration applies. These defaults do not restrict
 
 `/usr/local/bin/npm` and `npx` link to the unmodified CLI. npm's files and links are
 read-only. Global installs share the sandbox's writable prefix. Lifecycle scripts run
-with guest permissions. Use the controlling Service Worker for child processes.
+with guest permissions. Child processes need the rifty Service Worker: by default it
+controls the page at scope `/`. To keep it off the host's pages, pass
+`serviceWorkerScope: '/rifty/'` and serve `toolchain.workerUrl` under `/rifty/`;
+preview (`startBin`) then throws `NotImplementedError` on pages outside that scope.
 The built-in client's native package substitutions do not apply.
 
 Use separate storage for client installations and snapshots. Original npm mode
