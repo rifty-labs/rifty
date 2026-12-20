@@ -25,6 +25,18 @@ export const RIFTY_LOGIN_ENV: Readonly<Record<string, string>> = Object.freeze({
   PATH: '/usr/local/bin:/usr/bin:/bin',
 });
 
+/**
+ * What a terminal session adds to the login env (the Workbench terminal; a run on
+ * pipes has none): the widget is xterm.js, a 256-colour and 24-bit (RGB cell)
+ * emulator, as VS Code's xterm.js + node-pty session declares it. Locale fixed, not
+ * the browser's: parity stays reproducible (ADR-0624).
+ */
+export const RIFTY_TERMINAL_ENV: Readonly<Record<string, string>> = Object.freeze({
+  TERM: 'xterm-256color',
+  COLORTERM: 'truecolor',
+  LANG: 'en_US.UTF-8',
+});
+
 // TODO(backlog: runtime-js/process-versions-node-honesty) — version still impersonates Node.
 const NODE_PROCESS_RELEASE_IDENTITY = Object.freeze({
   name: 'node',

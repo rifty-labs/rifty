@@ -18,6 +18,8 @@ export const SCRIPT_RUNNER_FILES: Readonly<Record<string, string>> = {
   'package.json': '{"name":"app","version":"1.0.0"}',
   'bin/my-bin': cli,
   'runner.cjs': `
+// A run on pipes with no terminal session: no TERM/COLORTERM/LANG (ADR-0624).
+console.log('session', process.env.TERM, process.env.COLORTERM, process.env.LANG);
 const cp = require('node:child_process');
 const path = require('node:path');
 const bin = path.join(process.cwd(), 'bin');
@@ -32,8 +34,11 @@ child.on('close', (code, signal) => {
 `,
 };
 
-/** Real Node's stdout for `node runner.cjs` over the same files (the exec bit set: rifty's VFS has none). */
-export function nodeScriptRunnerOutput(): string {
+/**
+ * Real Node's stdout for `node runner.cjs` over the same files (the exec bit set: rifty's VFS
+ * has none); `session`: a terminal session's additions to the login env.
+ */
+export function nodeScriptRunnerOutput(session: Readonly<Record<string, string>> = {}): string {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-script-runner-'));
   try {
     for (const [path, body] of Object.entries(SCRIPT_RUNNER_FILES)) {
@@ -42,7 +47,7 @@ export function nodeScriptRunnerOutput(): string {
     }
     chmodSync(join(dir, 'bin/my-bin'), 0o755);
     // A plain login env: the runner's own FORCE_COLOR would colour Node's console.
-    const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir };
+    const env = { PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: dir, ...session };
     const run = spawnSync(process.execPath, ['runner.cjs'], { cwd: dir, env, encoding: 'utf8' });
     if (run.status !== 0 || run.stderr !== '') throw new Error(`node oracle failed: ${run.stderr}`);
     return run.stdout;

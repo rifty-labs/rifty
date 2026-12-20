@@ -9,7 +9,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { type Page, expect, test } from '@playwright/test';
@@ -26,6 +26,7 @@ import { extractNpm } from './fixtures/npm-express/oracle.ts';
 import { blockExternalRequests, serve } from './fixtures/npm-express/scenario.ts';
 import { assets } from './fixtures/pnpm-express/assets.ts';
 import { replay } from './fixtures/pnpm-express/registry.ts';
+import { PTY_SESSION_ENV } from './fixtures/pty-session-env.ts';
 
 const files = {
   'package.json': `${JSON.stringify({ name: 'app', private: true, dependencies: { semver: semver.version }, scripts: { probe: 'pnpm --version && node hello.cjs && semver 1.2.3' } })}\n`,
@@ -199,17 +200,28 @@ function nativeTerminal(dir: string, registry: Registry, app: Record<string, str
   copyFileSync(process.execPath, join(bin, 'node'));
   symlinkSync('../package/bin/npm-cli.js', join(bin, 'npm'));
   symlinkSync('/bin/sh', join(bin, 'sh'));
+  // A pipe's reader and `env -u`, as the Workbench shell's.
+  symlinkSync('/bin/cat', join(bin, 'cat'));
+  symlinkSync('/usr/bin/env', join(bin, 'env'));
   const cwd = join(dir, 'app');
   mkdirSync(cwd);
-  for (const [name, text] of Object.entries(app)) writeFileSync(join(cwd, name), text);
+  for (const [name, text] of Object.entries(app)) {
+    mkdirSync(dirname(join(cwd, name)), { recursive: true });
+    writeFileSync(join(cwd, name), text);
+  }
   const pty = fileURLToPath(new URL('./fixtures/pnpm-express/pty.py', import.meta.url));
   return async (line) => {
-    const { stdout } = await promisify(execFile)('/usr/bin/python3', ['-I', pty, line], {
-      cwd,
-      env: { ...registry.env, PATH: bin },
-      timeout: 60_000,
-      maxBuffer: 8 * 1024 * 1024,
-    });
+    const env = { ...registry.env, PATH: bin, ...PTY_SESSION_ENV };
+    const { stdout } = await promisify(execFile)(
+      '/usr/bin/python3',
+      ['-I', pty, line, JSON.stringify(env)],
+      {
+        cwd,
+        env,
+        timeout: 60_000,
+        maxBuffer: 8 * 1024 * 1024,
+      },
+    );
     const result = JSON.parse(stdout);
     expect(result.code, result.stderr + result.stdout).toBe(0);
     return { stdout: result.stdout, stderr: result.stderr };
@@ -299,6 +311,18 @@ async function workbenchTerminal(
 }
 
 const out = (stdout: string) => ({ stdout: `${stdout}\n█`, stderr: '█' });
+/** A screen's text: its ⟦…⟧ style runs dropped (hosts compare them whole). */
+const unstyled = (text: string) => text.replace(/ ⟦[^⟧]*⟧/gu, '');
+const textOf = (screens: Record<string, { stdout: string; stderr: string }>) =>
+  Object.fromEntries(
+    Object.entries(screens).map(([key, { stdout, stderr }]) => [
+      key,
+      { stdout: unstyled(stdout), stderr: unstyled(stderr) },
+    ]),
+  );
+// Declared (`backlog/terminal/console-auto-colour.md`): Node's console colours a number on a
+// colour TTY (`200` yellow); rifty's console never colours.
+const NODE_CONSOLE_200 = '200 hello express ⟦0:16777216.3.0.-1.0.0.0.0.0.0.0.0 3:⟧\n█';
 
 test('global pnpm installs Express, runs a project bin and survives a Workbench reopen', async ({
   page,
@@ -328,7 +352,8 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       'link',
       '../lib/node_modules/pnpm/bin/pnpm.mjs',
     ]);
-    expect(expected).toMatchObject({
+    const { install, add, script, exec, before, npmrc, version, after } = expected;
+    expect(textOf({ install, add, script, exec, before, npmrc, version, after })).toMatchObject({
       install: out('\nadded 1 package in <time>'),
       add: out(
         [
@@ -352,11 +377,111 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       npmrc: out(JSON.stringify('\nupdate-notifier=false\n')),
       version: out('11.5.2'),
       after: out('200 hello express'),
-      globalRequests: ['GET /pnpm', 'GET /pnpm/-/pnpm-11.5.2.tgz'],
     });
+    expect(expected.globalRequests).toEqual(['GET /pnpm', 'GET /pnpm/-/pnpm-11.5.2.tgz']);
+    expect([before.stdout, after.stdout]).toEqual([NODE_CONSOLE_200, NODE_CONSOLE_200]);
     const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-terminal', files);
     try {
       const actual = await sequence(page, workbench.run, registry.takeRequests, workbench.reopen);
+      await workbench.dispose();
+      const plain = out('200 hello express');
+      expect(actual).toEqual({ ...expected, before: plain, after: plain });
+      expect(external).toEqual([]);
+    } finally {
+      await closeOwner(page);
+    }
+  } finally {
+    process.umask(mask);
+    registry.close();
+    rmSync(outdir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// A terminal session's environment (ADR-0624): what a line's program reads (TERM, COLORTERM,
+// LANG; a piped line too), chalk's colour in pnpm and npm's Unicode glyphs, a per-command value
+// winning, the session's after a reopen. Root paths read `<root>` on both hosts.
+const sessionFiles = {
+  'package.json': `${JSON.stringify({ name: 'app', version: '1.0.0', dependencies: { semver: semver.version } })}\n`,
+  'quiet.cjs': `require('node:fs').appendFileSync(require('node:path').join(require('node:os').homedir(), '.npmrc'), '\\nupdate-notifier=false\\naudit=false\\nfund=false\\n');`,
+  'lib/package.json': `${JSON.stringify({ name: 'lib', version: '1.0.0' })}\n`,
+  'lib/index.js': 'module.exports = 1;\n',
+  'pn/package.json': `${JSON.stringify({ name: 'pn', private: true, dependencies: { semver: semver.version } })}\n`,
+  'pn/pnpm-workspace.yaml': files['pnpm-workspace.yaml'],
+};
+const SESSION_ENV_LINE = `node -p "[process.env.TERM, process.env.COLORTERM, process.env.LANG].join(' ')"`;
+
+test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY session does', async ({
+  page,
+}) => {
+  test.setTimeout(360_000);
+  const dir = mkdtempSync(join(tmpdir(), 'pnpm-session-env-'));
+  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
+  const mask = process.umask(0o022);
+  const registry = await replay(dir);
+  const steps = async (run: Run, reopen?: () => Promise<void>) => {
+    const root = (await run('pwd')).stdout.trim();
+    const shown = async (line: string) => {
+      const { stdout, stderr } = await run(line);
+      const at = (text: string) => screen(page, text.replaceAll(root, '<root>'));
+      return { stdout: await at(stdout), stderr: await at(stderr) };
+    };
+    await run('node quiet.cjs');
+    const env = await shown(SESSION_ENV_LINE);
+    const piped = await shown('node -p process.env.TERM | cat');
+    const unicode = await shown('npm config get unicode');
+    const npmInstall = await shown('npm install');
+    const npmRequests = registry.takeRequests();
+    const ls = await shown('npm ls');
+    const lsC = await shown('LANG=C npm ls');
+    const pack = await shown('npm pack ./lib');
+    const dumb = await shown('TERM=dumb node -p process.env.TERM');
+    const unset = await shown('env -u TERM node -p "String(process.env.TERM)"');
+    await run('npm install -g pnpm@11.5.2');
+    registry.takeRequests();
+    const pnpmInstall = await shown('pnpm -C pn install');
+    const pnpmRequests = registry.takeRequests();
+    const list = await shown('pnpm -C pn list');
+    const listDumb = await shown('TERM=dumb pnpm -C pn list');
+    expect(registry.takeRequests()).toEqual([]);
+    await reopen?.();
+    const reopened = await shown(SESSION_ENV_LINE);
+    return {
+      ...{ env, piped, unicode, npmInstall, ls, lsC, pack, dumb, unset },
+      ...{ pnpmInstall, list, listDumb, reopened, npmRequests, pnpmRequests },
+    };
+  };
+  try {
+    await terminalRegistry(registry.entries);
+    const native = nativeTerminal(dir, registry, sessionFiles);
+    const external = await blockExternalRequests(page);
+    await gotoHarness(page);
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+    const expected = await test.step('Node', () => steps(native));
+    const styled = / ⟦[^⟧]+⟧/u;
+    expect(expected).toMatchObject({
+      env: out('xterm-256color truecolor en_US.UTF-8'),
+      piped: out('xterm-256color'),
+      unicode: out('true'),
+      ls: out('app@1.0.0 <root>\n└── semver@7.8.4\n'),
+      lsC: out('app@1.0.0 <root>\n`-- semver@7.8.4\n'),
+      dumb: out('dumb'),
+      unset: out('undefined'),
+      reopened: out('xterm-256color truecolor en_US.UTF-8'),
+    });
+    expect(expected.pack.stderr).toContain('📦  lib@1.0.0');
+    expect(expected.pnpmInstall.stdout).toMatch(styled);
+    expect(expected.list.stdout).toMatch(styled);
+    expect(expected.listDumb.stdout).not.toMatch(styled);
+    const workbench = await workbenchTerminal(
+      page,
+      registry,
+      outdir,
+      'pnpm-session-env',
+      sessionFiles,
+    );
+    try {
+      const actual = await test.step('Workbench', () => steps(workbench.run, workbench.reopen));
       await workbench.dispose();
       expect(actual).toEqual(expected);
       expect(external).toEqual([]);

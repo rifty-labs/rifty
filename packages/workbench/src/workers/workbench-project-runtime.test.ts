@@ -1016,6 +1016,54 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     await h.runtime.close();
   });
 
+  it("gives a terminal session TERM, COLORTERM and LANG; the user's value wins and persists (ADR-0624)", async () => {
+    const h = await harness();
+    const exit = async (sid: string, rid: string, line: string) => {
+      await h.runtime.handlePtyFrame({
+        type: 'pty:exec',
+        sid,
+        rid,
+        line,
+        cols: 80,
+        rows: 24,
+        isTTY: true,
+      });
+      const frame = h.frames.find((f) => f.type === 'pty:exit' && f.rid === rid);
+      const output = h.frames
+        .filter(
+          (f): f is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
+            f.type === 'pty:chunk' && f.rid === rid,
+        )
+        .map((f) => new TextDecoder().decode(f.data))
+        .join('');
+      return { output, env: frame?.type === 'pty:exit' ? frame.env : undefined };
+    };
+    const vars = 'echo "$TERM|$COLORTERM|$LANG"';
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'term', env: {} });
+    // Unchanged defaults stay out of the reported (persisted) state.
+    expect(await exit('term', 't1', vars)).toEqual({
+      output: 'xterm-256color|truecolor|en_US.UTF-8\n',
+      env: {},
+    });
+    // A per-command value and `env -u` leave the session's.
+    expect((await exit('term', 't2', 'LANG=C env')).output).toContain('\nLANG=C\n');
+    expect((await exit('term', 't3', 'env -u TERM env')).output).not.toMatch(/^TERM=/mu);
+    expect(await exit('term', 't4', 'TERM=dumb')).toEqual({ output: '', env: { TERM: 'dumb' } });
+    expect(await exit('term', 't5', vars)).toEqual({
+      output: 'dumb|truecolor|en_US.UTF-8\n',
+      env: { TERM: 'dumb' },
+    });
+    // A reopened session (seeded with what was persisted) keeps the user's value.
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'term-reopened', env: { TERM: 'dumb' } });
+    expect(await exit('term-reopened', 't6', vars)).toEqual({
+      output: 'dumb|truecolor|en_US.UTF-8\n',
+      env: { TERM: 'dumb' },
+    });
+    // An emptied value is the user's too.
+    expect((await exit('term-reopened', 't7', 'LANG=')).env).toEqual({ TERM: 'dumb', LANG: '' });
+    await h.runtime.close();
+  });
+
   it('surfaces an unresolved nodemon launcher without a direct-node or dev-server fallback', async () => {
     const worker = boundaryWorker();
     const h = await harness(undefined, missingNodemonNodeServerPackageConfig);

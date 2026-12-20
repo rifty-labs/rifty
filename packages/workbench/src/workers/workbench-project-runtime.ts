@@ -3,6 +3,7 @@ import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
   NODE_PROCESS_IDENTITY,
   RIFTY_LOGIN_ENV,
+  RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
 } from '@riftydev/runtime-js/internal';
 import { binNameOf, createPreviewScope } from '@riftydev/shadow-registry/runtime/common';
@@ -164,10 +165,12 @@ export function createWorkbenchProjectRuntime(
 ): WorkbenchProjectRuntime {
   const projectRoot = assertProjectRoot(options);
   const layout = createGuestLayout(options.publicRoot, projectRoot, !!options.npm);
+  // Every Shell here is a terminal session's (`project.run` included).
   const login: Readonly<Record<string, string>> = !options.npm
-    ? RIFTY_LOGIN_ENV
+    ? { ...RIFTY_LOGIN_ENV, ...RIFTY_TERMINAL_ENV }
     : {
         ...RIFTY_LOGIN_ENV,
+        ...RIFTY_TERMINAL_ENV,
         ...(options.packageConfig.cfg.runtime === 'node-server'
           ? { PORT: String(options.packageConfig.cfg.port) }
           : {}),

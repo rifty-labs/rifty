@@ -34,11 +34,7 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   rifty keeps one `write`, as main (`identity` Node false, main and 9f249596d true:
   `rifty-npm-pnpm-research/terminal-tty/r6-fix/access.txt`; `EPIPE`:
   `terminal-tty/review/r5-codex/other.txt` pipeWrite).
-- A TTY `process.stdout`/`stderr` lacks `getColorDepth`/`hasColors` (`undefined`;
-  Node functions) and `console.log` never colours. Node 24.16.0 under a PTY: no
-  `TERM` → depth 1, plain; `CI=true GITHUB_ACTIONS=true` → depth 24, `true` printed
-  `\x1b[33mtrue\x1b[39m` (`rifty-npm-pnpm-research/terminal-tty/r6-fix/colors.txt`;
-  surfaced by #915's `tty-stdin-ref` row red in CI). main defines neither method.
+- TTY `getColorDepth`/`hasColors` and console colour: `terminal/console-auto-colour`.
 - A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
   cooked `^C` until `^D`. Pre-existing.
 - Typeahead to the next prompt (PR #965; readings

@@ -1,0 +1,1 @@
+- Workbench terminal: a session's programs see `TERM=xterm-256color`, `COLORTERM=truecolor`, `LANG=en_US.UTF-8`, as a terminal on an xterm.js emulator gives: pnpm (chalk) prints in colour, npm draws Unicode trees and `npm pack`'s 📦. A user's `TERM=…`, `LANG=… cmd`, `env -u` win; a bare `TERM=…` persists across reopen. Runs with no terminal (SDK `run`) are unchanged (ADR-0624).

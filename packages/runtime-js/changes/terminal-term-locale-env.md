@@ -1,0 +1,1 @@
+- `RIFTY_TERMINAL_ENV` (internal export): what a terminal session adds to the login env, `TERM=xterm-256color`, `COLORTERM=truecolor`, `LANG=en_US.UTF-8` (ADR-0624).

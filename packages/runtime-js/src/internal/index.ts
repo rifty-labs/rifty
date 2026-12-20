@@ -142,6 +142,6 @@ export {
   releaseNodeEvalDrainOwnership,
 } from './event-loop-keepalive.ts';
 export { classifyNodeInvocation } from '../node-cli-invocation.ts';
-export { RIFTY_LOGIN_ENV } from '../builtins/account.ts';
+export { RIFTY_LOGIN_ENV, RIFTY_TERMINAL_ENV } from '../builtins/account.ts';
 export type { SerializedRuntimeError } from '../protocol.ts';
 export type { SyncBinaryCall, SyncCall } from '../ipc/sync-rpc-fs.ts';
