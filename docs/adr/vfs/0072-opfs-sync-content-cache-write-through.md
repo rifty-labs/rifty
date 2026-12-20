@@ -105,5 +105,6 @@ memory fallback, sync content cache and async write-through remain.
   `StorageCapabilityError` `ERR_STORAGE_CAPABILITY` of that text, apart from ADR-0476's
   unavailable-realm text; a runtime Worker falls back to memory on it unless `required` (`reason`,
   `vfsReason`). Every host hands it explicitly: public `initBackend()`/`detectVfsBackend()`
-  (unchanged), the generic runtime worker, the stock no-COI owner; `startRuntimeWorker()` with no
+  (unchanged), the generic runtime worker, the stock no-COI owner; COI owner storage calls
+  `installOpfsFs` itself. `startRuntimeWorker()` with no
   argument throws. `check:arch` `vfs-values-from-internal` keeps product values off `.`.
