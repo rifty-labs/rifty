@@ -115,20 +115,49 @@ describe('sandbox fs abort', () => {
     sandbox.dispose();
   });
 
-  for (const surface of ['sandbox.fs', 'project.fs'] as const)
-    it(`${surface} aborted in the same tick as its call: the op was already sent`, async () => {
-      const sandbox = await open();
-      const fs = surface === 'sandbox.fs' ? sandbox.fs : sandbox.project({ root: '/p' }).fs;
-      const before = latest().requests();
-      const controller = new AbortController();
-      const writing = fs.writeFile('a', 'x', { signal: controller.signal });
-      // The call has sent by the time it returns: the abort lands while the Worker holds it.
-      expect(latest().requests()).toBe(before + 1);
-      controller.abort();
-      await aborted(writing, controller.signal.reason);
-      expect(await restart(sandbox)).toEqual({ unflushedWrites: true, resident: null });
-      sandbox.dispose();
-    });
+  it('sandbox.fs aborted in the same tick as its call: the op was already sent', async () => {
+    const sandbox = await open();
+    const before = latest().requests();
+    const controller = new AbortController();
+    const writing = sandbox.fs.writeFile('a', 'x', { signal: controller.signal });
+    // Raw fs sends within the call: the abort lands while the Worker holds it.
+    expect(latest().requests()).toBe(before + 1);
+    controller.abort();
+    await aborted(writing, controller.signal.reason);
+    expect(await restart(sandbox)).toEqual({ unflushedWrites: true, resident: null });
+    sandbox.dispose();
+  });
+
+  it('project.fs aborted in the same tick as its call: nothing is sent', async () => {
+    const sandbox = await open();
+    const project = sandbox.project({ root: '/p' });
+    const before = latest().requests();
+    const controller = new AbortController();
+    const writing = project.fs.writeFile('a', 'x', { signal: controller.signal });
+    controller.abort();
+    await aborted(writing, controller.signal.reason);
+    await idle();
+    expect(latest().requests()).toBe(before);
+    expect(await restart(sandbox)).toEqual({ unflushedWrites: false, resident: null });
+    sandbox.dispose();
+  });
+
+  it('calls made in one tick reach the Worker in call order: toolchain first, then project.fs', async () => {
+    const sandbox = await open();
+    const project = sandbox.project({ root: '/p' });
+    const before = latest().sent.length;
+    // No signal: the Worker's busy slot goes to the first sent, the second gets busy.
+    const opening = sandbox.toolchain.open({ cwd: '/p' });
+    const writing = project.fs.writeFile('a', 'x');
+    await idle();
+    const ops = latest()
+      .sent.slice(before)
+      .flatMap((m) => (m.type === 'toolchain' ? [m.request.op] : []));
+    expect(ops).toEqual(['open', 'project-fs']);
+    opening.catch(() => {});
+    writing.catch(() => {});
+    sandbox.dispose();
+  });
 
   const mutations = {
     writeFile: (fs: RuntimeFs, signal: AbortSignal) => fs.writeFile('a', 'x', { signal }),

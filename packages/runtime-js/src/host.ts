@@ -123,7 +123,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   connectChildProcesses(endpoint: string, port: MessagePort): void;
   /** After opening: install what runs a program as it lands; the startup deadline still binds it (ADR-0620). */
   installProgram(): void;
-  projectFs(options: ToolchainProjectOptions): RuntimeFs;
+  /** `sendGate`: a caller's signal read only at the send (the SDK races the wait itself). */
+  projectFs(options: ToolchainProjectOptions, sendGate?: AbortSignal): RuntimeFs;
   command(input: ToolchainCommandInput, observer: RuntimeCommandObserver): RuntimeCommandCall;
   readonly toolchain: RuntimeToolchain;
   readonly toolchainReady: Promise<'opfs' | 'memory'>;
@@ -191,7 +192,6 @@ function createRuntimeController(
   let toolchainReason: string | undefined;
   let waitingCause: { readonly name: string; readonly message: string } | undefined;
   let toolchainReadySettled = false;
-  let toolchainIsReady = false;
   let resolveToolchainReady: ((backend: 'opfs' | 'memory') => void) | undefined;
   let rejectToolchainReady: ((error: unknown) => void) | undefined;
   const toolchainReady = toolchainMode
@@ -212,7 +212,6 @@ function createRuntimeController(
   function settleToolchainReady(): void {
     if (!toolchainMode || toolchainReadySettled || !ready || toolchainBackend === null) return;
     toolchainReadySettled = true;
-    toolchainIsReady = true;
     if (toolchainHandshakeTimer !== undefined) clearTimeout(toolchainHandshakeTimer);
     emit({ type: 'progress', operation: 'boot', phase: 'toolchain-ready' });
     resolveToolchainReady?.(toolchainBackend);
@@ -666,16 +665,15 @@ function createRuntimeController(
     },
     toolchain,
     toolchainReady,
-    projectFs(options) {
+    projectFs(options, sendGate) {
       const project = validateProjectOptions(options);
       return createRuntimeFs(async (operation, signal) => {
         const scoped = projectFsOperation(operation, project.root);
         const id = nextId++;
-        // Ready: sent within the call, as raw fs. Not yet: an abort while waiting sends nothing.
-        if (!toolchainIsReady) {
-          await toolchainReady;
-          if (signal?.aborted) throw new AbortError(undefined, { cause: signal.reason });
-        }
+        await toolchainReady;
+        // Aborted while waiting: nothing is sent.
+        const gate = signal ?? sendGate;
+        if (gate?.aborted) throw new AbortError(undefined, { cause: gate.reason });
         const result = await requestToolchain({
           id,
           op: 'project-fs',
