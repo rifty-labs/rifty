@@ -97,7 +97,10 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   stops the caller's wait only: an aborted signal rejects before anything is
   sent; a project call reads the signal again at the send, after its toolchain
   wait, so an abort in the same tick sends nothing (send order stays call
-  order); abort while the Worker holds the op rejects at once. Rejection is
+  order); abort while the Worker holds the op rejects at once (a `restart()`
+  in the few microtasks before that unsent op settles still counts it in
+  `unflushedWrites`, as an unaborted call in flight: safe side, exact once
+  settled). Rejection is
   Node's `AbortError` (`code` `ABORT_ERR`, `cause` the signal's reason; Node
   v24.16.0 `fs.promises.readFile`). The op sent runs to its end in the Worker
   (a started host op completes, as ADR-0568 §5): a mutation may be applied and
