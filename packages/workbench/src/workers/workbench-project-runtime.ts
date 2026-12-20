@@ -280,8 +280,10 @@ export function createWorkbenchProjectRuntime(
 
   const activeAdmission = (ptySid: string) => serverRef.current?.activeAdmission(ptySid) ?? null;
 
+  /** `env` as is: the login baseline is the session's (`pty:open`), never a child's. */
   const makeShell = (
-    seed: { readonly cwd?: string; readonly env?: Record<string, string> } | undefined,
+    cwd: string | undefined,
+    env: Record<string, string>,
     ptySid: string,
     shName?: string,
   ): Shell => {
@@ -317,13 +319,9 @@ export function createWorkbenchProjectRuntime(
     };
     const shell = new Shell({
       shName,
-      cwd: reachableCwd(
-        namespace.fileSystem,
-        projectSeedCwd(namespace, seed?.cwd),
-        layout.publicRoot,
-      ),
+      cwd: reachableCwd(namespace.fileSystem, projectSeedCwd(namespace, cwd), layout.publicRoot),
       externalNpx: !!options.npm,
-      env: { ...login, ...(seed?.env ?? {}) },
+      env,
       execBin: executeInstalledBin,
       execSh: async (zero, args, ctx) => {
         await options.packageState.reassertTemplateNodeModules(options.packageConfig);
@@ -350,7 +348,7 @@ export function createWorkbenchProjectRuntime(
           });
         }
         // A script line is npm's `sh -c` line.
-        const nested = makeShell({ cwd: ctx.cwd, env: ctx.env }, ptySid, 'sh');
+        const nested = makeShell(ctx.cwd, { ...ctx.env }, ptySid, 'sh');
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;
@@ -457,7 +455,7 @@ export function createWorkbenchProjectRuntime(
 
   const ptyServer = createPtyServer({
     send,
-    makeShell,
+    makeShell: (seed, sid) => makeShell(seed?.cwd, { ...login, ...(seed?.env ?? {}) }, sid),
     prepareShell: options.npm?.prepare,
     beforeExit: options.publicationBarrier,
     onPreviewReq: () => previews.publish(),

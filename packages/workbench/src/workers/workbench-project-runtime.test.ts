@@ -1061,6 +1061,14 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     });
     // An emptied value is the user's too.
     expect((await exit('term-reopened', 't7', 'LANG=')).env).toEqual({ TERM: 'dumb', LANG: '' });
+    // An npm script's `sh -c` line gets npm's env as is: `env -u` wins there too.
+    h.authority.writeFileSync(
+      `${ROOT}/package.json`,
+      new TextEncoder().encode(`${JSON.stringify({ name: 'env', scripts: { vars } })}\n`),
+    );
+    expect((await exit('term', 't8', 'env -u TERM -u COLORTERM npm run vars')).output).toBe(
+      `> ${vars}\n||en_US.UTF-8\n`,
+    );
     await h.runtime.close();
   });
 
