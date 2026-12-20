@@ -45,7 +45,7 @@ speculative export table, names from the runtime object).
      | identity across reads and ways in; an alias | equal |
      | `util.promisify` (rifty's): `promisify(gzip)` a function; `exec`/`execFile` give their `[util.promisify.custom]` | equal |
      | `({}) instanceof f` | equal (`false`; TypeError where Node's has no `prototype`) |
-     | call | throws, the gap named `<module>.<member>` (Node's class: TypeError) |
+     | call | throws, the gap named `<module>.<member>`, an alias's by Node's first name for it (`net.Stream` → `net.Socket`); Node's class: TypeError |
      | `new`, `Reflect.construct` | throws by name where Node's constructs; TypeError where it does not, as Node |
      | `prototype` (an object in Node), so `extends` and an `Object.create(f.prototype)` | its read throws `<module>.<member>.prototype` |
      | own statics: a function (`[util.promisify.custom]`, `isBlockList`, `withoutStackTrace`) | a stand-in, by this rule |
