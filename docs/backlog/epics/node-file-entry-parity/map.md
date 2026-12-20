@@ -23,7 +23,7 @@
    classified by Node 24.16.0's route rules (`import` / `require` / `node <file>`) in
    `resolved-module-read.ts`; rows: carrier `entry-extensionless-module-scope` (no-COI, COI),
    isolate `esm-files-rows.ts` (14 rows, 6 pinned), parity
-   `modules/extensionless-file-format`, browser `extensionless-esm-bin.spec.ts`. Stays open:
+   `modules/extensionless-file-format`, `modules/extensionless-two-routes`, browser `extensionless-esm-bin.spec.ts`. Stays open:
    the pinned rows' owners — wasm ESM integration (compat modules.md "WebAssembly module
    imports"), the CJS syntax-error shape (`runtime-js/module-compile-error-node-syntax-error`),
    the `"type": "commonjs"` ESM-entry quirk

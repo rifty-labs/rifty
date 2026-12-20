@@ -59,9 +59,11 @@ Loud (throws where Node loads, or Node's error under another text):
   (`cjs/loader.js` `loadESMFromCJS` → `esm/get_format.js`); `import()` of that file in Node is
   `ERR_REQUIRE_CYCLE_MODULE` too.
 
-- an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (both
-  `ERR_REQUIRE_CYCLE_MODULE`), then `require` (PR #971 review r2, 2026-12-20): loads and runs; Node
-  rethrows `ERR_REQUIRE_CYCLE_MODULE` (its failed job stays in the load cache).
+- an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (PR #971 review r2,
+  2026-12-20; parity `modules/extensionless-two-routes` cells `commonjs esm si`/`di`, pinned): rifty
+  runs the ES module once, `import()` fails `ERR_REQUIRE_CYCLE_MODULE` (a static edge:
+  `ERR_LEXER_ESM_SYNTAX`), a later `require` loads it; Node runs nothing, both fail
+  `ERR_REQUIRE_CYCLE_MODULE` (its CommonJS loader detects ESM and require()s the file mid-import).
 - a CommonJS `node cli.foo` whose code (or another CommonJS module) runs `import('./cli.foo')`:
   loads (the main's CommonJS import job answers first, `cjs.ts` `compileCjsSource` → `loadAsync`);
   Node `ERR_UNKNOWN_FILE_EXTENSION`. An ES module's `import()` of it throws as in Node.
