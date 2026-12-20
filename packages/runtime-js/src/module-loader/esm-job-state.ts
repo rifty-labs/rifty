@@ -11,6 +11,9 @@ import type { ModuleRecord } from './registry.ts';
 import type { ResolvedModule } from './resolver.ts';
 
 const esmJobs = new WeakMap<ModuleRecord, EsmJob>();
+// Every import of a file not read as ESM asks `hasEsmJob`: guest code may have replaced WeakMap's.
+const safeReflectApply = Reflect.apply.bind(Reflect);
+const weakMapHas = WeakMap.prototype.has;
 const activeEsmEvaluations: EsmJob[] = [];
 
 export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | undefined {
@@ -20,7 +23,7 @@ export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | 
 
 /** The record is an ES module job's (never trusts the guest-writable `kind`). */
 export function hasEsmJob(record: ModuleRecord): boolean {
-  return esmJobs.has(record);
+  return safeReflectApply(weakMapHas, esmJobs, [record]) as boolean;
 }
 
 export function createEsmJob(

@@ -2,6 +2,10 @@ import { NotImplementedError } from '@riftydev/io';
 import { nodeError } from '../internal/node-validators.ts';
 import type { ResolvedModule } from './resolver.ts';
 
+const safeReflectApply = Reflect.apply.bind(Reflect);
+const stringSlice = String.prototype.slice;
+const stringLastIndexOf = String.prototype.lastIndexOf;
+
 const ERR_UNKNOWN_FILE_EXTENSION = nodeError(
   TypeError,
   'ERR_UNKNOWN_FILE_EXTENSION',
@@ -15,8 +19,12 @@ const ERR_UNKNOWN_FILE_EXTENSION = nodeError(
  */
 export function refuseImportFormat(resolved: ResolvedModule): void {
   if (resolved.kind === 'unknown') {
-    const base = resolved.id.slice(resolved.id.lastIndexOf('/') + 1);
-    throw new ERR_UNKNOWN_FILE_EXTENSION(base.slice(base.lastIndexOf('.')), resolved.id);
+    const after = (text: string, char: string, skip: number): string =>
+      safeReflectApply(stringSlice, text, [
+        (safeReflectApply(stringLastIndexOf, text, [char]) as number) + skip,
+      ]) as string;
+    const base = after(resolved.id, '/', 1);
+    throw new ERR_UNKNOWN_FILE_EXTENSION(after(base, '.', 0), resolved.id);
   }
   if (resolved.kind !== 'wasm') return;
   throw new NotImplementedError(

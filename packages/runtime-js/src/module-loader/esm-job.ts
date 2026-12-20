@@ -349,8 +349,16 @@ function requiredIds(deps: EsmLoaderDeps): Set<string> {
 }
 
 /** `loader.invalidate(id?)`: a new generation of the module has no refused `require()` behind it. */
+const safeReflectApply = Reflect.apply.bind(Reflect);
+const weakMapGet = WeakMap.prototype.get;
+const setHas = Set.prototype.has;
+
+/** Asked on every import of a file not read as ESM: guest code may have replaced the methods. */
 export function isRefusedRequire(registry: EsmLoaderDeps['registry'], id: string): boolean {
-  return requiredIdsByRegistry.get(registry)?.has(id) === true;
+  const ids = safeReflectApply(weakMapGet, requiredIdsByRegistry, [registry]) as
+    | Set<string>
+    | undefined;
+  return ids !== undefined && (safeReflectApply(setHas, ids, [id]) as boolean);
 }
 
 export function forgetRefusedRequires(registry: EsmLoaderDeps['registry'], id?: string): void {

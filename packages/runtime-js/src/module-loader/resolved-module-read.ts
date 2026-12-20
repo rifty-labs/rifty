@@ -5,6 +5,8 @@ import type { TwinSubstitutionHook } from './twin-substitution.ts';
 
 const safeReflectApply = Reflect.apply.bind(Reflect);
 const stringEndsWithPrimordial = String.prototype.endsWith;
+const stringCharCodeAt = String.prototype.charCodeAt;
+const stringSlice = String.prototype.slice;
 const utf8KeepingBom = new TextDecoder('utf-8', { ignoreBOM: true });
 
 function safeEndsWith(value: string, suffix: string): boolean {
@@ -176,10 +178,15 @@ export function hasUnmappedExtension(filePath: string): boolean {
 
 /** Node `esm/get_format.js` `extname`: from the last basename dot; none for a leading one. */
 function nodeExtname(filePath: string): string {
+  const charAt = (index: number) => safeReflectApply(stringCharCodeAt, filePath, [index]) as number;
   for (let index = filePath.length - 1; index > 0; index -= 1) {
-    const code = filePath.charCodeAt(index);
+    const code = charAt(index);
     if (code === 0x2f) return '';
-    if (code === 0x2e) return filePath.charCodeAt(index - 1) === 0x2f ? '' : filePath.slice(index);
+    if (code === 0x2e) {
+      return charAt(index - 1) === 0x2f
+        ? ''
+        : (safeReflectApply(stringSlice, filePath, [index]) as string);
+    }
   }
   return '';
 }

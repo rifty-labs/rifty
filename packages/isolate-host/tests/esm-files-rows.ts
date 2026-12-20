@@ -1294,6 +1294,28 @@ console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
     compare: 'all',
   },
   {
+    name: 'import of loaded CommonJS and JSON after guest code deletes WeakMap.prototype.has / .get',
+    files: {
+      'x.cjs': 'module.exports = 42;\n',
+      'x.json': '{"a":1}\n',
+      'main.mjs': `import * as c from './x.cjs';
+import j from './x.json' with { type: 'json' };
+for (const key of ['has', 'get']) {
+  const original = WeakMap.prototype[key];
+  delete WeakMap.prototype[key];
+  const out = [key];
+  for (const load of [() => import('./x.cjs').then((m) => m === c), () => import('./x.json', { with: { type: 'json' } }).then((m) => m.default === j)]) {
+    try { out.push(String(await load())); } catch (e) { out.push(e.code || e.message); }
+  }
+  WeakMap.prototype[key] = original;
+  console.log(out.join(' '));
+}
+`,
+    },
+    entry: 'main.mjs',
+    compare: 'all',
+  },
+  {
     name: 'extensionless entries in a typeless package: ESM syntax detected, else CommonJS',
     files: {
       'package.json': '{}',
