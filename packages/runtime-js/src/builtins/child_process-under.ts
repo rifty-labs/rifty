@@ -3,9 +3,12 @@ import type { ChildCommandExit, ChildCommandStdio } from './child_process-comman
 import type { SpawnOptions } from './child_process-exec-file-args.ts';
 import type { ChildTerminal } from './child_process-terminal.ts';
 import { withChildParent } from './child_process-worker.ts';
-import { ownForwardedStdin } from './process-stdin-inherit.ts';
 
-/** `file <argv>` started by a host program as its own child (`ppid`), on piped stdio. */
+/**
+ * `file <argv>` started by a host program as its own child (`ppid`): fd 0 the program's own,
+ * inherited (read on the child's demand, the rest stays for the program's next command), fds 1/2
+ * piped into the program's.
+ */
 export function spawnUnder(
   ppid: number,
   file: string,
@@ -17,18 +20,17 @@ export function spawnUnder(
   // Its stdio is the program's: on the terminal when the program's is (ADR-0619).
   const child = withChildParent(
     ppid,
-    () => spawn(file, [...argv], { cwd: stdio.cwd, env: { ...stdio.env }, stdio: 'pipe' }),
+    () =>
+      spawn(file, [...argv], {
+        cwd: stdio.cwd,
+        env: { ...stdio.env },
+        stdio: [stdio.stdin ? 'inherit' : 'ignore', 'pipe', 'pipe'],
+      }),
     terminal,
+    stdio.stdin,
   );
   releaseOwnerLoop(child);
   return new Promise((resolve) => {
-    let inputStopped = false;
-    const stopInput = (): void => {
-      inputStopped = true;
-    };
-    // This pipe belongs to the shell, distinct from the launcher’s public stdin.
-    const input = ownForwardedStdin(child.stdin, stopInput);
-    child.once('exit', stopInput);
     const kill = (): void => {
       child.kill('SIGTERM');
     };
@@ -36,22 +38,12 @@ export function spawnUnder(
     if (stdio.signal?.aborted === true) kill();
     child.stdout.on('data', (chunk) => stdio.stdout.write(chunk as Uint8Array));
     child.stderr.on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
-    void (async () => {
-      const reader = stdio.stdin;
-      while (reader && !inputStopped) {
-        const chunk = await reader.read();
-        if (inputStopped || chunk === null) break;
-        input.write(chunk);
-      }
-      if (!inputStopped) input.end();
-    })();
     let failed = false;
     child.once('error', (error) => {
       failed = true;
       stdio.stderr.write(`${file}: ${(error as Error).message}\n`);
     });
     child.once('close', (...[code, signal]: unknown[]) => {
-      stopInput();
       stdio.signal?.removeEventListener('abort', kill);
       resolve(
         typeof signal === 'string'

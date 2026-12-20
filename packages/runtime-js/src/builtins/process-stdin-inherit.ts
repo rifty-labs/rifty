@@ -1,29 +1,30 @@
 /**
- * How a Worker child inherits the parent's stdin. Node shares fd 0: the child
- * reads it and the parent's `process.stdin` stays untouched (not flowing, not
- * holding the parent). rifty's child gets input through this hook on the
- * parent's stdin reader instead of a `'data'` listener, which would switch the
- * parent's stream to flowing and hold its realm past the child's close.
+ * How a child inherits the parent's stdin. Node shares fd 0: each process reads what it reads,
+ * bytes nobody reads stay for the next reader, and the parent's `process.stdin` stays untouched
+ * (not flowing, not holding the parent). rifty's child reads through this hook on the parent's
+ * stdin reader: one read on the child's demand, queued with the parent's own descriptor reads.
  */
 
 // Registered: the process (pre-entry bundle) and child_process (node-entry
 // bundle) are separate runtime-js copies in a production realm.
-export const INHERIT_STDIN = Symbol.for('rifty.runtime-js.process-stdin-inherit.v1');
+export const INHERIT_STDIN = Symbol.for('rifty.runtime-js.process-stdin-inherit.v2');
 
-export interface StdinInheritor {
-  data(chunk: string | Uint8Array): void;
-  end(): void;
+/**
+ * At most `length` bytes, once the child asks; `signal` aborted: the child left, its read is
+ * withdrawn and the bytes stay. `null`: input ended. Shape of the kernel's `WorkerInputSource`.
+ */
+export interface InheritedStdin {
+  read(signal: AbortSignal, length: number): Promise<Uint8Array | null>;
 }
 
-/** Subscribes an inheriting child; the returned function detaches it. */
-export type InheritStdin = (inheritor: StdinInheritor) => () => void;
-
-export function stdinInheritHook(source: unknown): InheritStdin | undefined {
+export function inheritedStdin(source: unknown): InheritedStdin | undefined {
   if ((typeof source !== 'object' || source === null) && typeof source !== 'function') {
     return undefined;
   }
   const hook = (source as { [INHERIT_STDIN]?: unknown })[INHERIT_STDIN];
-  return typeof hook === 'function' ? (hook.bind(source) as InheritStdin) : undefined;
+  return typeof (hook as InheritedStdin | undefined)?.read === 'function'
+    ? (hook as InheritedStdin)
+    : undefined;
 }
 
 // A private pipe may already be ending before the child's exit reaches its caller.

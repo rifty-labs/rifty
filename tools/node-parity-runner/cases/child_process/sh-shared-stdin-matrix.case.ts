@@ -12,27 +12,27 @@ import type { ParityCase } from '../../src/types.ts';
  * - `after-reader` (reader `node echo.js` only): on the line echo.js prints before it listens —
  *   the reader is running.
  *
- * Declared gap (backlog runtime-js/sh-children-share-stdin, compat process.md row «`sh -c`,
- * `exec()`, `shell: true`»): bytes reaching sh's stdin from a `node` child's start until the
- * next command reads are lost — the live child takes a private copy, an exited child's pump
- * still holds a read. Those cells are pinned both ways: Node's answer and rifty's measured one
- * each print the same `declared` line; any other answer on either side (a fix included)
- * prints itself and reds.
+ * `node leave.js` reads from its start and exits with that read in flight (fault row): `after-first`
+ * only (at once, it may read the bytes itself).
+ *
+ * Node: `[0,"abc"]` in every cell. A `node` child reads sh's stdin on its own demand (backlog
+ * terminal/stdin-read-demand PR 3): one that never reads leaves the bytes for the next command.
  */
-const FIRST = ['node noop.js', 'node -e 0', 'true'] as const;
+const FIRST = ['node noop.js', 'node -e 0', 'true', 'node leave.js'] as const;
 const SECOND = ['cat', 'node echo.js'] as const;
 const WRITES = ['at-once', 'after-first', 'after-reader'] as const;
 
 const cells = FIRST.flatMap((first) =>
   SECOND.flatMap((second) =>
-    WRITES.filter((write) => write !== 'after-reader' || second === 'node echo.js').map(
+    WRITES.filter(
+      (write) =>
+        (write !== 'after-reader' || second === 'node echo.js') &&
+        (first !== 'node leave.js' || write === 'after-first'),
+    ).map(
       (write) => ({ first, second, write }),
     ),
   ),
 );
-/** rifty loses the bytes where a `node` child ran first and the reader had not started. */
-const declared = (cell: (typeof cells)[number]): boolean =>
-  cell.first.startsWith('node') && cell.write !== 'after-reader';
 const nodeChildren = (cell: (typeof cells)[number]): number =>
   [cell.first, cell.second].filter((command) => command.startsWith('node')).length;
 
@@ -40,6 +40,7 @@ export default {
   setup: {
     files: {
       'project/noop.js': '',
+      'project/leave.js': 'process.stdin.resume();\nsetTimeout(() => process.exit(0), 50);\n',
       'project/echo.js':
         "process.stdout.write('reading\\n');\nprocess.stdin.on('data', (c) => process.stdout.write(c));\n",
     },
@@ -68,13 +69,9 @@ const cell = ({ first, second, write }) => new Promise((resolve) => {
     child.stdin.end('abc');
   }
 });
-const NODE = JSON.stringify([0, 'abc']);
-const RIFTY_DECLARED = JSON.stringify([0, '']);
 (async () => {
-  for (const c of ${JSON.stringify(cells.map((cell) => ({ ...cell, declared: declared(cell) })))}) {
-    const got = JSON.stringify(await cell(c));
-    const pinned = c.declared && got === (process.versions.rifty ? RIFTY_DECLARED : NODE);
-    console.log(c.first + ' ; ' + c.second + ' / ' + c.write, pinned ? 'declared: node ' + NODE + ', rifty ' + RIFTY_DECLARED : got);
+  for (const c of ${JSON.stringify(cells)}) {
+    console.log(c.first + ' ; ' + c.second + ' / ' + c.write, JSON.stringify(await cell(c)));
   }
 })();
 `,

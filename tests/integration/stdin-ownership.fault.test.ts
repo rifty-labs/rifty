@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { Duplex } from '../../packages/io/src/index.ts';
 import type { KernelStdioInputReader } from '../../packages/kernel/src/shared-globals.ts';
 import { WorkerInput } from '../../packages/kernel/src/worker-stdin.ts';
-import { stdinInheritHook } from '../../packages/runtime-js/src/builtins/process-stdin-inherit.ts';
+import { inheritedStdin } from '../../packages/runtime-js/src/builtins/process-stdin-inherit.ts';
 import {
   installInputStream,
   makeStdinReader,
@@ -18,6 +18,12 @@ import { activeRefs } from '../../packages/runtime-js/src/internal/event-loop-ke
 
 const turn = () => new Promise<void>((resolve) => queueIoCompletion(resolve));
 const abc = new TextEncoder().encode('abc');
+const text = (bytes: Uint8Array | null) => (bytes === null ? 'end' : new TextDecoder().decode(bytes));
+
+/** One read of an inheriting child on `input`, as its kernel input asks. */
+function childRead(input: unknown, length = 100, signal = new AbortController().signal) {
+  return inheritedStdin(input)!.read(signal, length).then(text);
+}
 
 // Pause in the gap between a real ready notification and the pending I/O turn.
 // WorkerInput.read returns a promise only on a blocking read. These are nonblocking.
@@ -91,39 +97,22 @@ describe('stopping stdin between readiness and the delivery turn', () => {
     }
   });
 
-  it('hands a paused refill to the inheritor without copying the bytes to the parent', async () => {
+  it("hands a paused parent's next bytes to a reading child without copying them to the parent", async () => {
     const { input, pipe, close } = fixture(true);
-    const events: string[] = [];
-    let received!: () => void;
-    const consumed = new Promise<void>((resolve) => {
-      received = resolve;
-    });
-    let detach: (() => void) | undefined;
     try {
-      const paused = new Promise<void>((resolve) => {
+      const child = new Promise<string>((resolve) => {
         input.on('data', () => {
           input.pause();
-          riftyProcess.nextTick(() => {
-            detach = stdinInheritHook(input)!({
-              data: (b) => {
-                events.push(new TextDecoder().decode(b as Uint8Array));
-                received();
-              },
-              end: () => events.push('end'),
-            });
-            resolve();
-          });
+          riftyProcess.nextTick(() => resolve(childRead(input)));
         });
       });
       pipe.write(new Uint8Array([80]), () => {});
-      await paused;
-      pipe.write(abc, () => {});
-      await consumed;
       await turn();
-      expect(events).toEqual(['abc']);
+      pipe.write(abc, () => {});
+      expect(await child).toBe('abc');
+      await turn();
       expect(input.readableLength).toBe(0);
     } finally {
-      detach?.();
       close();
     }
   });
@@ -135,19 +124,15 @@ describe('stopping stdin between readiness and the delivery turn', () => {
     [false, true],
   ])('leaves the async reader live (pull %s, EOF %s)', async (pull, eof) => {
     const { input, notify, close } = fixture(pull);
-    const events: string[] = [];
-    const detach = stdinInheritHook(input)!({
-      data: (b) => events.push(new TextDecoder().decode(b as Uint8Array)),
-      end: () => events.push('end'),
-    });
+    const first = childRead(input);
     try {
       await new Promise<void>((resolve) => input.once('resume', () => resolve()).resume());
       await turn();
       await notify(eof);
       await turn();
-      expect(events).toEqual(eof ? ['abc', 'end'] : ['abc']);
+      expect(await first).toBe('abc');
+      if (eof) expect(await childRead(input)).toBe('end');
     } finally {
-      detach();
       close();
     }
   });
@@ -399,22 +384,17 @@ it('delivers one chunk or EOF per kernel read turn', async () => {
   }
 });
 
-it('serves pending descriptor reads and inheritors on empty EOF', async () => {
+it("serves pending descriptor reads and an inheriting child's read on empty EOF", async () => {
   const { input, fd, end, close } = fixture(true);
-  const events: string[] = [];
-  const detach = stdinInheritHook(input)!({
-    data: () => events.push('data'),
-    end: () => events.push('end'),
-  });
   try {
     const bytes = new Promise<Uint8Array | undefined>((resolve, reject) =>
       fd.read(3, (err, b) => (err ? reject(err) : resolve(b))),
     );
+    const child = childRead(input, 3);
     end();
     expect(await bytes).toEqual(new Uint8Array());
-    expect(events).toEqual(['end']);
+    expect(await child).toBe('end');
   } finally {
-    detach();
     input.destroy();
     close();
   }
@@ -442,17 +422,15 @@ it.each([true, false])(
           ended = true;
         })
         .resume();
-      const detach = stdinInheritHook(input)!({
-        data: () => {
-          throw Error('unexpected data');
-        },
-        end: child.end,
+      // The child's kernel input reads this fd on its demand: the known EOF, then the close.
+      const detach = child.pipe.attach(inheritedStdin(input)!, (error) => {
+        throw error;
       });
+      for (let wait = 0; wait < 20 && !ended; wait++) await new Promise((r) => setTimeout(r, 5));
+      expect(ended).toBe(true);
       fd.close();
       await turn();
-      await turn();
       detach();
-      expect(ended).toBe(true);
     } finally {
       input.destroy();
       child.input.destroy();

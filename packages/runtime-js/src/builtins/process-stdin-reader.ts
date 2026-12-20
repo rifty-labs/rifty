@@ -3,7 +3,7 @@ import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
 import { NotImplementedError } from '@riftydev/vfs';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
-import { INHERIT_STDIN, type InheritStdin, type StdinInheritor } from './process-stdin-inherit.ts';
+import { INHERIT_STDIN, type InheritedStdin } from './process-stdin-inherit.ts';
 import { STDIN_FD, type StdinFdSource, terminalInputWriter } from './stdio-fd-source.ts';
 import { queueIoCompletion } from './timers.ts';
 import {
@@ -137,7 +137,7 @@ export function makeStdinReader(
       cancel = undefined;
       syncKeepalive();
       syncDemand();
-      if (inheritors.size) deferTask(pump);
+      if (reads.length) deferTask(pump);
     },
     close() {
       this.readStop();
@@ -161,26 +161,26 @@ export function makeStdinReader(
   let closed = false;
   /** The kernel input holds this process's read demand: no input moves to a reader that stopped. */
   let wanting = false;
+  /** Descriptor reads in arrival order: this process's `fs.read(0)` (held), an inheriting child's (not). */
   const reads: Array<{
     length: number;
+    held: boolean;
     callback: (error: Error | null, bytes?: Uint8Array) => void;
   }> = [];
   const badFd = () => Object.assign(new Error('bad file descriptor'), { code: 'EBADF' });
-  // Worker children reading this stdin as an inherited fd (never holds the realm).
-  const inheritors = new Set<StdinInheritor>();
   const syncKeepalive = (): void => {
     // `ref()`/`unref()` move the stream's hold only; a waiting `fs.read(0)` holds until its callback.
     const shouldHold =
       !closed &&
       (pulling || (port !== undefined && !eofReceived)) &&
-      (reads.length > 0 || (referenced && (pulling || handle.reading)));
+      (reads.some((read) => read.held) || (referenced && (pulling || handle.reading)));
     if (shouldHold === keepaliveHeld) return;
     keepaliveHeld = shouldHold;
     if (shouldHold) refEventLoop();
     else unrefEventLoop();
   };
   const syncDemand = (): void => {
-    if (!wanting || closed || handle.reading || inheritors.size > 0 || reads.length > 0) return;
+    if (!wanting || closed || handle.reading || reads.length > 0) return;
     wanting = false;
     input?.unwant();
   };
@@ -215,15 +215,13 @@ export function makeStdinReader(
       deferPool(() => request.callback(null, bytes));
     }
     syncKeepalive();
-    while ((handle.reading || inheritors.size > 0) && pending.length > 0) {
+    while (handle.reading && pending.length > 0) {
       if (handle.reading && handle.sink && !turn) {
         schedule();
         return true;
       }
       const data = pending.shift();
       if (data === undefined) continue;
-      for (const inheritor of inheritors) inheritor.data(data);
-      if (!handle.reading) continue;
       const chunk = normalize(data);
       if (handle.sink) {
         handle.sink(chunk);
@@ -231,10 +229,6 @@ export function makeStdinReader(
         return true;
       }
       if (chunk !== null) stdin.emit('data', chunk);
-    }
-    if (eofReceived && pending.length === 0) {
-      for (const inheritor of inheritors) inheritor.end();
-      inheritors.clear();
     }
     if (!handle.reading || pending.length > 0 || !eofReceived || endEmitted) return false;
     if (handle.sink) {
@@ -279,7 +273,7 @@ export function makeStdinReader(
   }
   function pump(turn = false): void {
     if (flush(turn) || closed || eofReceived || pulling) return;
-    while (handle.reading || inheritors.size > 0 || reads.length > 0) {
+    while (handle.reading || reads.length > 0) {
       // A sync child can borrow fd 0. Leave bytes there until the read turn.
       if (!turn && handle.sink && handle.reading && !reads.length) {
         schedule();
@@ -299,7 +293,7 @@ export function makeStdinReader(
         break;
       }
       // decodeReply gives this read a fresh store containing only the payload.
-      if (turn && handle.sink && handle.reading && !reads.length && !inheritors.size) {
+      if (turn && handle.sink && handle.reading && !reads.length) {
         handle.sink(fromStore(bytes.buffer, bytes.byteOffset, bytes.byteLength));
         schedule();
         return;
@@ -349,13 +343,33 @@ export function makeStdinReader(
       return stdin;
     },
   });
-  const inherit: InheritStdin = (inheritor) => {
-    inheritors.add(inheritor);
-    deferTask(pump);
-    return () => {
-      inheritors.delete(inheritor);
-      syncDemand();
-    };
+  const inherit: InheritedStdin = {
+    read: (signal, length) =>
+      new Promise((resolve, reject) => {
+        if (closed) return reject(badFd());
+        if (signal.aborted) return resolve(null);
+        const request = {
+          length: Math.min(length, MAX_PULL),
+          held: false,
+          callback(error: Error | null, bytes?: Uint8Array) {
+            signal.removeEventListener('abort', withdraw);
+            // A zero-length answer is this fd's end (flush answers so only at EOF).
+            if (error) reject(error);
+            else resolve(bytes?.length ? bytes : null);
+          },
+        };
+        // Withdrawn before served: the bytes stay here or in the kernel input for the next reader.
+        const withdraw = (): void => {
+          const index = reads.indexOf(request);
+          if (index < 0) return;
+          reads.splice(index, 1);
+          syncDemand();
+          resolve(null);
+        };
+        signal.addEventListener('abort', withdraw, { once: true });
+        reads.push(request);
+        pump();
+      }),
   };
   Object.defineProperty(stdin, INHERIT_STDIN, { value: inherit });
   const fd: StdinFdSource = {
@@ -387,7 +401,7 @@ export function makeStdinReader(
         deferPool(() => callback(null, new Uint8Array()));
         return;
       }
-      reads.push({ length, callback });
+      reads.push({ length, held: true, callback });
       syncKeepalive();
       pump();
     },

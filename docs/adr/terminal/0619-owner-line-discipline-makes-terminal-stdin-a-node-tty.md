@@ -87,10 +87,25 @@ no `setRawMode`.
   Not Node's, declared: `setRawMode` travels on the control port, a read on the
   sync RPC, unordered at the owner, so a read right after `setRawMode` may be
   served cooked (`x^D` then raw `readSync(0)`: Node `7800`, rifty `78` or
-  `7800`); a cooked `^D` still ends the input for good; async `inherit` and
-  sh's children copy the parent's input; a flowing stream's demand stands while
+  `7800`); a cooked `^D` still ends the input for good; a flowing stream's demand stands while
   its JavaScript runs, so a line then typed moves to it even if it pauses or
   exits before yielding (Node: the tty keeps it).
+- Children share the parent's input (2026-12, PR 3 of the same item): a
+  descendant's fd 0 is its parent's, read on its own demand, as Node's shared
+  fd. A child's kernel `WorkerInput` attaches the parent's stdin reader
+  (`INHERIT_STDIN`: `read(signal, length)`) as its source; that read joins the
+  parent's descriptor-read FIFO (`fs.read(0)`), never holds the parent, and its
+  withdrawal (child exit) unwants upward to the discipline. A host program
+  (`sh -c`) reads that same source, or its own pipe (`StdinQueue`: reads take
+  their length, leave on abort), and its children inherit it the same way. So
+  async `inherit`, sh's `node` children and grandchildren leave unread bytes
+  for the next reader; one line reaches one of two readers. Push inheritors and
+  the `spawnUnder` pump are gone. Not Node's: a child's read runs on its
+  parent's thread (as every child RPC), so a parent busy in synchronous code
+  delays it; the parent closing its fd 0 ends an inheriting child's input
+  (Node: the child's fd stays open); no-COI children (a port, no demand) still
+  copy ahead of their reads; bytes released to a child that dies before taking
+  them are gone with it (Node: read by the child's syscall).
 - Closing a busy terminal tab hangs up its run (#928, compat process.md): the
   way out of a raw program that ignores `^C`.
 - Named gaps (compat): guest SIGINT handlers, job control (`^Z`), `^\`, flow

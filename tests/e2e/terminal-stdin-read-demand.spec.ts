@@ -33,6 +33,7 @@ const FILES: Record<string, string> = {
     'console.log("SHORT:"+n+":"+b.toString("hex"));',
   'ssync.cjs':
     'require("child_process").spawnSync(process.execPath,["build.cjs"],{stdio:"inherit"});',
+  'package.json': JSON.stringify({ name: 'app', version: '1.0.0', scripts: { build: 'node build.cjs' } }),
 };
 
 /** A whole output line — never the echoed command line, which spells every marker. */
@@ -199,10 +200,9 @@ test('a line typed after a reader paused with its next read asked reaches the ne
   await waitFor(page, line('ASK:"two\\n"'), 30_000);
 });
 
-// Declared until "children share the parent's stdin" (PR 3): an async `stdio: 'inherit'` child gets a
-// copy, so a line it never reads is lost. Node (async-inherit-kill): `ask got "yes\n"`. Pinned at
-// rifty's reading: the next command reads the line typed after.
-test('a line typed while an async inherit child does not read is lost to the next command (declared)', async ({
+// An async `stdio: 'inherit'` child reads the parent's stdin on its own demand (Node shares fd 0).
+// Node (async-inherit-kill): `ask got "yes\n"`.
+test('a line typed while an async inherit child does not read reaches the next command', async ({
   page,
   browserName,
 }) => {
@@ -215,7 +215,29 @@ test('a line typed while an async inherit child does not read is lost to the nex
   await waitFor(page, /CHILD_READY\s*\n\s*yes\s*\n/u);
   await resize(page);
   await waitFor(page, line('PARENT_DONE'));
-  await page.keyboard.insertText('z');
+  await waitFor(page, line('ASK:"yes\\n"'), 30_000);
+});
+
+// Declared (backlog terminal/raw-stdin-deferred-items): no descendant takes the line, but the run's
+// discipline ends with the run, so typeahead left at its end is echoed, then dropped. bash under a
+// PTY (npm-run-prompt, rifty-npm-pnpm-research/terminal-tty/stdin-pull): the next prompt runs it,
+// printing `TYPED`. Pinned at rifty's reading: the next prompt starts empty.
+test('a line typed while npm run build runs is dropped at run end, not run by the next prompt (declared)', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await runTerminalLine(page, 'npm run build');
+  await waitFor(page, line('BUILD_READY'));
+  await focusTerminal(page);
+  await page.keyboard.insertText('echo TYPED');
   await page.keyboard.press('Enter');
-  await waitFor(page, line('ASK:"z\\n"'), 30_000);
+  await waitFor(page, /BUILD_READY\s*\n\s*echo TYPED\s*\n/u);
+  await resize(page);
+  await waitFor(page, line('BUILT'));
+  await runTerminalLineSettled(page, 'echo AFTER');
+  const buffer = await terminalBuffer(page);
+  const tail = buffer.slice(buffer.lastIndexOf('BUILT'));
+  expect(tail).toMatch(line('AFTER'));
+  expect(tail).not.toMatch(line('TYPED'));
 });

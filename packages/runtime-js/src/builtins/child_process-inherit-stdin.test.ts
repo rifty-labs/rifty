@@ -6,6 +6,7 @@
  */
 import { EventEmitter, Readable, Writable } from '@riftydev/io';
 import type { KernelProcessSpec } from '@riftydev/kernel';
+import { WorkerInput } from '@riftydev/kernel/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
@@ -16,7 +17,7 @@ import {
   resolveWorkerStdio,
 } from './child_process-worker.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
-import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
+import { inheritedStdin, ownForwardedStdin } from './process-stdin-inherit.ts';
 import { markTty } from './process-stdin-reader.ts';
 
 import { installRootStreams } from './process-streams.ts';
@@ -51,24 +52,19 @@ function spec(stdin: MessagePort): KernelProcessSpec {
   };
 }
 
-/** The Worker child's side of `forwardWorkerStdio`: its stdin and its close. */
+/** The Worker child's side of `forwardWorkerStdio`: its real kernel input, read as it polls. */
 function workerChild(): {
   handle: Parameters<typeof forwardWorkerStdio>[0] & Pick<EventEmitter, 'emit'>;
-  stdin: unknown[];
+  input: WorkerInput;
 } {
-  const stdin: unknown[] = [];
-  const writer = new Writable({
-    write(chunk, _encoding, callback) {
-      stdin.push(String(chunk));
-      callback();
-    },
-  });
+  const input = new WorkerInput(() => {});
   const handle = Object.assign(new EventEmitter(), {
     stdout: () => new Readable({ read() {} }),
     stderr: () => new Readable({ read() {} }),
-    stdin: () => writer,
+    stdin: () => new Writable(),
+    attachStdin: input.attach.bind(input),
   });
-  return { handle, stdin };
+  return { handle, input };
 }
 
 const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10));
@@ -87,13 +83,18 @@ describe('fork child inheriting stdin', () => {
 
       terminal.port2.postMessage('typed');
       await tick();
-      expect(child.stdin).toEqual(['typed']);
+      expect(child.input.read(100, false)).toBeNull(); // its first read: the demand
+      await tick();
+      expect(new TextDecoder().decode(child.input.read(100, false) as Uint8Array)).toBe('typed');
       expect(activeRefs()).toBe(0);
 
+      expect(child.input.read(100, false)).toBeNull(); // a read in flight at its end
+      await tick();
+      expect(activeRefs()).toBe(0); // a child's read never holds the parent
       child.handle.emit(event, 0, null);
       terminal.port2.postMessage('after-close');
       await tick();
-      expect(child.stdin).toEqual(['typed']);
+      expect(child.input.read(100, false)).toBeNull();
       expect(activeRefs()).toBe(0);
 
       // Unread input waits for the parent's own reader, as in the fd.
@@ -107,12 +108,12 @@ describe('fork child inheriting stdin', () => {
   // the registered one, or the fork falls back to a 'data' listener that holds
   // the parent forever (tests/e2e-prod/worker-stdio-exec-argv.spec.ts).
   it("finds the inherit hook another runtime-js copy's process installed", () => {
-    const hook = () => () => {};
+    const hook = { read: async () => null };
     const otherCopyStdin = {};
-    Object.defineProperty(otherCopyStdin, Symbol.for('rifty.runtime-js.process-stdin-inherit.v1'), {
+    Object.defineProperty(otherCopyStdin, Symbol.for('rifty.runtime-js.process-stdin-inherit.v2'), {
       value: hook,
     });
-    expect(stdinInheritHook(otherCopyStdin)).toBeTypeOf('function');
+    expect(inheritedStdin(otherCopyStdin)).toBe(hook);
   });
 });
 

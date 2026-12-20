@@ -13,7 +13,12 @@ import {
   readNodeProcessBootstrapIdentity,
 } from './process-bootstrap-identity.ts';
 import { publicNodeProcess } from './process-public.ts';
-import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
+import {
+  INHERIT_STDIN,
+  type InheritedStdin,
+  inheritedStdin,
+  ownForwardedStdin,
+} from './process-stdin-inherit.ts';
 import { refusesRawMode } from './process-stdin-reader.ts';
 import {
   OUTPUT_FD,
@@ -111,16 +116,36 @@ function stringEnv(value: unknown): Record<string, string> {
 let spawnParentPid: number | null = null;
 /** That host program's terminal for this child: its stdio, not this process's, is the child's. */
 let spawnParentTerminal: ChildTerminal | undefined;
+/** That host program's stdin, as the child's inherited fd 0 (`undefined`: none, EOF). */
+let spawnParentStdin: ReadableSource | undefined;
 
-/** Run `start` with `pid` (on `terminal`, if any) as the parent of the children it spawns. */
-export function withChildParent<T>(pid: number, start: () => T, terminal?: ChildTerminal): T {
-  const previous = [spawnParentPid, spawnParentTerminal] as const;
+/** A host program's stdin reader as an inherited fd 0: its child reads it on its own demand. */
+function inheritable(reader: {
+  read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
+}): ReadableSource {
+  const hook: InheritedStdin = { read: (signal, length) => reader.read(signal, length) };
+  // `on`: a readable source by shape; the hook, never a listener, carries its bytes.
+  return { [INHERIT_STDIN]: hook, on() {} } as ReadableSource;
+}
+
+/**
+ * Run `start` with `pid` (on `terminal`, if any) as the parent of the children it spawns; their
+ * inherited fd 0 is `stdin`.
+ */
+export function withChildParent<T>(
+  pid: number,
+  start: () => T,
+  terminal?: ChildTerminal,
+  stdin?: { read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null> },
+): T {
+  const previous = [spawnParentPid, spawnParentTerminal, spawnParentStdin] as const;
   spawnParentPid = pid;
   spawnParentTerminal = terminal;
+  spawnParentStdin = stdin && inheritable(stdin);
   try {
     return start();
   } finally {
-    [spawnParentPid, spawnParentTerminal] = previous;
+    [spawnParentPid, spawnParentTerminal, spawnParentStdin] = previous;
   }
 }
 
@@ -190,7 +215,7 @@ export function activeProcessStdio(): ParentStdio {
   };
   return {
     get stdin() {
-      return readable(process?.stdin);
+      return spawnParentPid === null ? readable(process?.stdin) : spawnParentStdin;
     },
     get stdout() {
       return sources?.stdout ? rawOutput(sources.stdout, 1) : writable(process?.stdout);
@@ -415,7 +440,10 @@ function detach(source: ReadableSource, event: string, listener: Listener): void
 interface StdioHandle {
   stdout(): Readable;
   stderr(): Readable;
-  stdin(): Writable;
+  /** Its stdin pipe; absent: it reads its inherited fd 0 itself (a host program). */
+  stdin?(): Writable;
+  /** fd 0 reads `source` on the child's demand (kernel `attachStdin`); a pull input only. */
+  attachStdin?(source: InheritedStdin, fail: (error: unknown) => void): () => void;
   once(event: string | symbol, listener: Listener): unknown;
 }
 
@@ -437,25 +465,47 @@ function forward(source: ReadableSource, target: WritableTarget, endTarget: bool
 
 /** Node's inherited fd: the child reads the parent's stdin, which stays unread and unheld. */
 function forwardStdin(source: ReadableSource | undefined, handle: StdioHandle): void {
-  let unsubscribe: (() => void) | undefined;
+  const inherited = inheritedStdin(source);
+  if (!handle.stdin) return;
+  const pipe = handle.stdin();
+  if (inherited && handle.attachStdin) {
+    // Bytes move on the child's reads only; its end withdraws a read in flight. The parent's fd
+    // failing (closed: EBADF) ends the child's input — declared: Node's child keeps its own fd 0.
+    const detach = handle.attachStdin(inherited, () => pipe.end());
+    handle.once('exit', detach);
+    handle.once('close', detach);
+    return;
+  }
   let stopped = false;
+  const stopping = new AbortController();
+  let unsubscribe: (() => void) | undefined;
   const stop = (): void => {
     if (stopped) return;
     stopped = true;
+    stopping.abort();
     unsubscribe?.();
     unsubscribe = undefined;
   };
-  const input = ownForwardedStdin(handle.stdin(), stop);
+  const input = ownForwardedStdin(pipe, stop);
   if (!source) {
     input.end(); // 'ignore' is immediate EOF.
     return;
   }
   handle.once('exit', stop);
   handle.once('close', stop);
-  const inherit = stdinInheritHook(source);
-  unsubscribe = inherit
-    ? inherit({ data: input.write, end: input.end })
-    : forward(source, input, true);
+  if (inherited) {
+    // Declared copy (no-COI: a port, no read demand): the parent's input moves ahead of the child.
+    void (async () => {
+      for (;;) {
+        const chunk = await inherited.read(stopping.signal, 64 * 1024).catch(() => null);
+        if (stopped) return;
+        if (chunk === null) return input.end();
+        input.write(chunk);
+      }
+    })();
+    return;
+  }
+  unsubscribe = forward(source, input, true);
   // A synchronous data listener can kill the child during subscription.
   if (stopped) unsubscribe();
 }

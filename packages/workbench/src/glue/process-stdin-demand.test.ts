@@ -9,9 +9,9 @@ import { afterEach, describe, expect, it } from 'vitest';
 // `process.stdin` Duplex, real `WorkerInput`, real discipline; only the sync RPC between them is a
 // direct call (its `unwant` op: e2e `terminal-stdin-read-demand`).
 
-const INHERIT_STDIN = Symbol.for('rifty.runtime-js.process-stdin-inherit.v1');
+const INHERIT_STDIN = Symbol.for('rifty.runtime-js.process-stdin-inherit.v2');
 const STDIN_FD = Symbol.for('rifty.runtime-js.stdin-fd.v1');
-type Inherit = (inheritor: { data(chunk: unknown): void; end(): void }) => () => void;
+type Inherited = { read(signal: AbortSignal, length: number): Promise<Uint8Array | null> };
 type FdRead = {
   read(length: number, callback: (error: Error | null, bytes?: Uint8Array) => void): void;
 };
@@ -135,53 +135,6 @@ describe('process.stdin read demand on a terminal', () => {
     expect(unwants()).toBe(0); // each withdrawal is a sync RPC to the owner
   });
 
-  it('an inheriting child that leaves while the stream reads keeps the stream asking', async () => {
-    const { stdin, tty, type } = guestOnTerminal();
-    const got: string[] = [];
-    stdin.on('data', (chunk) => got.push(text(chunk)));
-    const leave = (stdin[INHERIT_STDIN] as Inherit)({ data: () => {}, end: () => {} });
-    await turn();
-    leave();
-    await turn();
-    type('two\r');
-    await turn();
-    expect(got).toEqual(['two\n']);
-    expect(tty.unread).toBe(0);
-  });
-
-  it('a parent that pauses its own stream keeps asking for its inheriting child', async () => {
-    const { stdin, type, unwants } = guestOnTerminal();
-    stdin.on('data', () => {});
-    const child: string[] = [];
-    (stdin[INHERIT_STDIN] as Inherit)({ data: (c) => child.push(text(c)), end: () => {} });
-    await turn();
-    stdin.pause();
-    await turn();
-    type('yes\r');
-    await turn();
-    expect(child).toEqual(['yes\n']);
-    expect(unwants()).toBe(0); // no withdrawal while the child still reads
-  });
-
-  it('an inheriting child that leaves stops the parent asking', async () => {
-    const { stdin, tty, type } = guestOnTerminal();
-    const got: string[] = [];
-    const leave = (stdin[INHERIT_STDIN] as Inherit)({
-      data: (c) => got.push(text(c)),
-      end: () => {},
-    });
-    await turn();
-    type('one\r');
-    await turn();
-    expect(got).toEqual(['one\n']);
-    await turn();
-    leave();
-    await turn();
-    type('yes\r');
-    await turn();
-    expect(tty.unread).toBe(4); // Node (async-inherit-kill): the next command reads "yes\n"
-  });
-
   it('pause() with an fs.read(0) outstanding keeps asking for that read only', async () => {
     const { stdin, tty, type } = guestOnTerminal();
     stdin.on('data', () => {});
@@ -209,5 +162,166 @@ describe('process.stdin read demand on a terminal', () => {
     expect(text(await done)).toBe('a'); // Node (short-read): 61, the next command reads "bc\n"
     await turn();
     expect(tty.unread).toBe(3);
+  });
+});
+
+/** A child on the process's stdin as an inherited fd: its real kernel input, attached as the kernel does. */
+function inheritingChild(stdin: Record<symbol, unknown>, length = 100) {
+  const input = new WorkerInput(() => {});
+  input.attach(stdin[INHERIT_STDIN] as Inherited, (error) => {
+    throw error;
+  });
+  closers.push(() => input.close());
+  const got: string[] = [];
+  return {
+    input,
+    got,
+    /** One poll, as the child's stream reads: bytes it finds, or its demand left standing. */
+    read() {
+      const bytes = input.read(length, false);
+      if (bytes instanceof Uint8Array) got.push(bytes.length ? text(bytes) : '<eof>');
+      return bytes;
+    },
+  };
+}
+
+// Backlog terminal/stdin-read-demand PR 3: a child inheriting stdin reads the parent's input on
+// its own demand (Node shares fd 0): bytes it leaves stay for the next reader.
+describe('an inheriting child reads its parent\'s stdin on demand', () => {
+  it('a child that never reads leaves typed input in the terminal', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    inheritingChild(stdin);
+    await turn();
+    type('yes\r');
+    await turn();
+    expect(tty.unread).toBe(4); // Node (async-child-noread): the next command reads "yes\n"
+  });
+
+  it('a child read takes its length; the rest stays in the terminal', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    const child = inheritingChild(stdin, 1);
+    expect(child.read()).toBeNull();
+    await turn();
+    type('abc\r');
+    await turn();
+    child.read();
+    expect(child.got).toEqual(['a']);
+    expect(tty.unread).toBe(3);
+  });
+
+  it('a child that exits with its read in flight leaves the line for the next reader', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    const child = inheritingChild(stdin);
+    expect(child.read()).toBeNull();
+    await turn();
+    child.input.close(); // its Worker ended: the kernel closes its input
+    await turn();
+    type('yes\r');
+    await turn();
+    expect(tty.unread).toBe(4);
+    const fd = stdin[STDIN_FD] as FdRead;
+    const next = new Promise<Uint8Array | undefined>((resolve, reject) =>
+      fd.read(100, (error, bytes) => (error ? reject(error) : resolve(bytes))),
+    );
+    expect(text(await next)).toBe('yes\n');
+  });
+
+  it('raw keys typed after a raw child died stay for the next reader', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    tty.setRaw(true); // its setRawMode; a SIGKILL death resets nothing (Node: ipc kill)
+    const child = inheritingChild(stdin);
+    expect(child.read()).toBeNull();
+    await turn();
+    child.input.close();
+    await turn();
+    type('k');
+    await turn();
+    expect(tty.unread).toBe(1);
+    const fd = stdin[STDIN_FD] as FdRead;
+    const next = new Promise<Uint8Array | undefined>((resolve, reject) =>
+      fd.read(100, (error, bytes) => (error ? reject(error) : resolve(bytes))),
+    );
+    expect(text(await next)).toBe('k');
+  });
+
+  it('a parent and a child both reading: each line reaches one of them, once', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    const parent: string[] = [];
+    stdin.on('data', (chunk) => parent.push(text(chunk)));
+    const child = inheritingChild(stdin);
+    expect(child.read()).toBeNull();
+    await turn();
+    type('one\r');
+    await turn();
+    child.read();
+    type('two\r'); // the child is not reading
+    await turn();
+    expect(child.read()).toBeNull();
+    await turn();
+    type('three\r');
+    await turn();
+    child.read();
+    expect({ parent, child: child.got }).toEqual({
+      parent: ['two\n'],
+      child: ['one\n', 'three\n'],
+    });
+    expect(tty.unread).toBe(0);
+  });
+
+  // Node (inherit-dup, two `stdio: 'inherit'` readers, `abc⏎` once): one child gets it, the other none.
+  it('two reading children: a line reaches one of them', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    const first = inheritingChild(stdin);
+    const second = inheritingChild(stdin);
+    expect(first.read()).toBeNull();
+    expect(second.read()).toBeNull();
+    await turn();
+    type('abc\r');
+    await turn();
+    first.read();
+    second.read();
+    expect([...first.got, ...second.got]).toEqual(['abc\n']);
+    expect(tty.unread).toBe(0);
+  });
+
+  it('a child that leaves while the parent\'s stream reads keeps the stream asking', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    const got: string[] = [];
+    stdin.on('data', (chunk) => got.push(text(chunk)));
+    const child = inheritingChild(stdin);
+    expect(child.read()).toBeNull();
+    await turn();
+    child.input.close();
+    await turn();
+    type('two\r');
+    await turn();
+    expect(got).toEqual(['two\n']);
+    expect(tty.unread).toBe(0);
+  });
+
+  it('a parent that pauses its own stream keeps asking for its reading child', async () => {
+    const { stdin, type, unwants } = guestOnTerminal();
+    stdin.on('data', () => {});
+    const child = inheritingChild(stdin);
+    expect(child.read()).toBeNull();
+    await turn();
+    stdin.pause();
+    await turn();
+    type('yes\r');
+    await turn();
+    child.read();
+    expect(child.got).toEqual(['yes\n']);
+    expect(unwants()).toBe(0); // no withdrawal while the child still reads
+  });
+
+  it('the terminal hanging up mid-read (tab closed) ends the child\'s input', async () => {
+    const { stdin, tty } = guestOnTerminal();
+    const child = inheritingChild(stdin);
+    expect(child.read()).toBeNull();
+    await turn();
+    tty.end(() => {});
+    await turn();
+    child.read();
+    expect(child.got).toEqual(['<eof>']);
   });
 });

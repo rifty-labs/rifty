@@ -37,7 +37,11 @@ export const NPM_RUN_FILES: Readonly<Record<string, string>> = {
  * Node 24.16.0 + npm 11.21.3 under a PTY. Env as the Workbench login's (HOME, PATH; no
  * TERM, no NO_COLOR), so npm's color choice reads the same inputs.
  */
-export async function runNpmRunOracle(): Promise<{
+export async function runNpmRunOracle(
+  files: Readonly<Record<string, string>> = NPM_RUN_FILES,
+  line: string = NPM_RUN_LINE,
+  steps: readonly PtyStep[] = NPM_RUN_STEPS,
+): Promise<{
   readonly status: number | null;
   readonly out: string;
 }> {
@@ -46,7 +50,7 @@ export async function runNpmRunOracle(): Promise<{
     extractNpm(dir);
     const cwd = join(dir, 'work');
     mkdirSync(cwd);
-    for (const [name, text] of Object.entries(NPM_RUN_FILES)) writeFileSync(join(cwd, name), text);
+    for (const [name, text] of Object.entries(files)) writeFileSync(join(cwd, name), text);
     const bin = join(dir, 'bin');
     mkdirSync(bin);
     writeFileSync(
@@ -60,7 +64,7 @@ export async function runNpmRunOracle(): Promise<{
       PATH: `${bin}:${dirname(process.execPath)}:/usr/bin:/bin`,
       npm_config_globalconfig: join(dir, 'global.npmrc'),
     };
-    const run = await runUnderPty(cwd, NPM_RUN_LINE, env, NPM_RUN_STEPS, 60_000);
+    const run = await runUnderPty(cwd, line, env, steps, 60_000);
     return { status: run.status, out: ttyTranscript(run.out) };
   } finally {
     rmSync(dir, { recursive: true, force: true });

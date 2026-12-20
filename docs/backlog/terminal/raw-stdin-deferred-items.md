@@ -44,7 +44,32 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
 - A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
   cooked `^C` until `^D`. Pre-existing.
 - Typeahead during a busy run is echoed, then dropped at run end; bash hands
-  it to the next prompt.
+  it to the next prompt. The everyday face: the next command typed while
+  `npm install`/`npm run build` runs. Next PR after `terminal/stdin-read-demand`
+  PR 3 (no descendant takes a line it does not read; pinned declared e2e
+  `terminal-stdin-read-demand` «dropped at run end»). Measured:
+  - rifty (playground, `node build.cjs` and `npm run build`, `echo TYPED⏎`
+    typed while it runs): echoed, the next prompt starts empty, nothing runs.
+  - bash under a PTY (interactive `bash --norc`, `npm run`; 1 run each,
+    `rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt`
+    «typeahead to bash's next prompt», `npm-run/prompt2.py`): a line → the next
+    prompt runs it (3/3); a partial line (no ⏎) → the next prompt's editor
+    holds it, ⏎ there runs it; two lines → both run, in order, at two prompts;
+    `echo X⏎^C` → `^C` flushes the queue (n_tty ISIG): nothing runs; `^C` then
+    a line → that line runs. Not measured: raw bytes left by a raw program;
+    a line longer than the client editor's buffer; bytes typed while the
+    prompt redraws; typeahead past a background job's start.
+
+  What the mechanism has to decide:
+  - where unread bytes sit when a run ends: the run's discipline
+    (`pty-server.ts`, one per `pty:run`) dies with it today; its cooked
+    canon line (partial) and completed lines both exist there;
+  - who owns them between runs: the discipline outliving the run (one per
+    session, the prompt reads it as a reader) vs handing the rest to the
+    client's line editor at run end (a frame; cooked lines become prompt
+    input, a partial line the editor's buffer);
+  - `^C` while a run is busy flushes what was typed before it, not after;
+  - raw mode at run end (a SIGKILLed raw program): what the prompt gets.
 - `tty-keys` parity drives keys through a step frame on the control port and
   folds `\r\n` on both sides (the in-process program has no ONLCR), so an echo
   losing its CR passes there: the discipline unit rows pin `\r\n` in every echo
