@@ -1,12 +1,12 @@
 /// <reference lib="webworker" />
 /**
- * What runs a Node program in the no-COI owner: the builtins, Node's globals, the module loader,
- * the shell, `runBin` and the resident bin. The owner fetches it from its start, beside opening;
- * ready never waits for it (ADR-0620). Module code does nothing: `install` does, after opening.
+ * What runs a Node program in the no-COI owner: Node's globals, the module loader, `runBin` and
+ * the resident bin, over the builtin groups and shell installer its entry lists (ADR-0622). The
+ * owner fetches it from its start, beside opening; ready never waits for it (ADR-0620). Module code
+ * does nothing: `install` does, after opening.
  */
-import { registerBuiltins } from '@riftydev/io';
+import { type BuiltinGroup, registerBuiltins } from '@riftydev/io';
 import { dispatchToPort, installHttpRegistry, serveCrossRealmPreview } from '@riftydev/net';
-import { netBuiltins } from '@riftydev/net/internal/builtins';
 import {
   resetNodeProcessExit,
   riftyProcess,
@@ -23,12 +23,6 @@ import {
   runNodeEntry,
   takeUnhandledRejection,
 } from '@riftydev/runtime-js/internal';
-import { baseBuiltins } from '@riftydev/runtime-js/internal/builtins/base';
-import { childProcessBuiltins } from '@riftydev/runtime-js/internal/builtins/child-process';
-import { vmBuiltins } from '@riftydev/runtime-js/internal/builtins/vm';
-import { wasiBuiltins } from '@riftydev/runtime-js/internal/builtins/wasi';
-import { workerThreadsBuiltins } from '@riftydev/runtime-js/internal/builtins/worker-threads';
-import { zlibBuiltins } from '@riftydev/runtime-js/internal/builtins/zlib';
 import {
   createRuntimeProgram,
   installRuntimeGlobals,
@@ -42,29 +36,29 @@ import {
 import { syncMirror } from '@riftydev/vfs';
 import { declaredGapCause } from './declared-gap-cause.ts';
 import { openNoCoiInvocationScope } from './no-coi-invocation-scope.ts';
-import { installProjectShell } from './no-coi-project-shell.ts';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 type TwinSubstitution = NonNullable<RunNodeEntryOptions['twinSubstitution']>;
 
+/** What the entry's program module lists (ADR-0616 §3: the entry holds the list). */
+export interface NoCoiOwnerProgramList {
+  readonly builtins: readonly BuiltinGroup[];
+  /** `#!`/PATH exec and `sh` for this realm's child processes. */
+  readonly installShell: () => void;
+}
+
+export type NoCoiOwnerProgram = ReturnType<typeof install>;
+
 /** The owner realm becomes a Node realm: in main's order, every module of it evaluated first. */
-export function install() {
-  registerBuiltins([
-    baseBuiltins,
-    childProcessBuiltins,
-    workerThreadsBuiltins,
-    vmBuiltins,
-    wasiBuiltins,
-    zlibBuiltins,
-    netBuiltins,
-  ]);
+export function install(list: NoCoiOwnerProgramList) {
+  registerBuiltins(list.builtins);
   // QuickJS, where selected (ADR-0142): its WASM before the first program, as boot did on main.
   const vmEngine = loadSelectedVmEngine();
   installRuntimeGlobals();
   installEventLoopKeepalive();
   // ADR-0594 §7: this realm outlives its runs; a pending import holds the loop, as on main.
   markSharedRealm();
-  installProjectShell();
+  list.installShell();
   const runtime = createRuntimeProgram();
   installFetchKeepalive();
   installHostAsyncKeepalive();

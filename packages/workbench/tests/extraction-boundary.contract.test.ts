@@ -397,7 +397,9 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 195 → 196 (ADR-0618): workers/node-entry-sh.ts, a sh file's process before its exec'd node.
     // 196 → 197 (ADR-0620): workers/no-coi-owner-program.ts, what the no-COI owner fetches beside opening.
     // 197 → 198: workers/no-coi-saved-toolchain.ts, a saved open and runBin without the installer.
-    expect(packageProductionFiles).toHaveLength(198);
+    // 198 → 200 (ADR-0622): workers/no-coi-owner-composition.ts, what the no-COI owner's entry hands
+    // it; workers/no-coi-stock-program.ts, the stock entry's builtin groups and shell.
+    expect(packageProductionFiles).toHaveLength(200);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

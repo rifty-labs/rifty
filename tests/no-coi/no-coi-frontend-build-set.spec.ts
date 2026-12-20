@@ -16,9 +16,9 @@ import { expect, test } from './fixtures/test.ts';
  * Owner realm's requests: each realm has its own Resource Timing buffer; the owner Worker's is
  * read through the native `WorkerGlobalScope` getter (its `globalThis.performance` is Node's). The
  * page's are in the page's buffer, a child's in the child's. The owner's also holds the child
- * Worker's script and the child module the owner caches for its children (`fetched` in
- * `no-coi-toolchain-owner.ts`; today the stock `no-coi-child-entry.ts`) with all it imports: a
- * capability that module imports stays in its owner row.
+ * Worker's script and the child module the owner caches for its children (its composition's
+ * `childEntry`: the set's `no-coi-frontend-build-child.ts`) with all it imports: a capability that
+ * module imports stays in its owner row.
  *
  * Rows: a pinned list (`STILL_FETCHED`), not `test.fail`: each row is a plain assertion over one
  * run whose build, `dist` and buffer were asserted first; `test.fail` would count a broken build as
@@ -28,6 +28,7 @@ import { expect, test } from './fixtures/test.ts';
  */
 const root = process.cwd().replaceAll('\\', '/');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
+const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 
 /**
@@ -217,23 +218,26 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   const owner = (ownerRealm?.requested ?? []).map(repoPath);
   const pagePaths = result.page.map(repoPath);
   const wirePaths = wire.map(repoPath);
-  // Not empty, and recorded until built: its own op modules, the snapshot, the child module it
-  // caches, the child it spawned.
+  // Not empty, and recorded until built: its own op modules, the snapshot, the program and child
+  // modules of its composition, the child it spawned.
   expect(owner).toEqual(
     expect.arrayContaining([
       'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
-      'packages/workbench/src/workers/no-coi-child-entry.ts',
       'packages/workbench/src/workers/no-coi-snapshot-application.ts',
       'packages/workbench/src/workers/no-coi-owner-program.ts',
+      PROGRAM_MODULE,
+      CHILD_MODULE,
       'apps/playground/frontend-build-snapshot.tar.gz',
       WORKER,
     ]),
   );
-  // Realms apart: a child ran (spawned from WORKER), its module crossed the wire and is in
-  // neither the owner's buffer nor the page's; the page's SDK entry is in the page's only.
+  // The set's composition, not the stock one: the stock child and program modules never asked.
+  expect(owner).not.toContain('packages/workbench/src/workers/no-coi-child-entry.ts');
+  expect(owner).not.toContain('packages/workbench/src/workers/no-coi-stock-program.ts');
+  // Realms apart: a child ran (spawned from WORKER); the page's SDK entry is in the page's buffer
+  // only, the child module in the owner's, not the page's.
   expect(workers.length).toBeGreaterThan(1);
   expect(wirePaths).toContain(CHILD_MODULE);
-  expect(owner).not.toContain(CHILD_MODULE);
   expect(pagePaths).not.toContain(CHILD_MODULE);
   expect(pagePaths).toContain('packages/rifty/src/index.ts');
   expect(owner).not.toContain('packages/rifty/src/index.ts');

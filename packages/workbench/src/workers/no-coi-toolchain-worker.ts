@@ -19,8 +19,20 @@ async function start(): Promise<void> {
     enumerable: false,
     writable: false,
   });
-  // The owner fetches what runs a program itself, beside opening (ADR-0620).
-  await import('./no-coi-toolchain-owner.ts');
+  // The stock composition: every group and part (ADR-0622). The owner fetches what runs a program
+  // itself, beside opening (ADR-0620).
+  (await import('./no-coi-toolchain-owner.ts')).startNoCoiOwner({
+    program: () => import('./no-coi-stock-program.ts'),
+    childEntry: () => import('./no-coi-child-entry.ts'),
+    savedToolchain: () => import('./no-coi-saved-toolchain.ts'),
+    snapshotApplication: () => import('./no-coi-snapshot-application.ts'),
+    install: {
+      installer: () => import('./no-coi-toolchain-install.ts'),
+      claims: () => import('./no-coi-install-claims.ts'),
+      request: () => import('../glue/npm-shell-command.ts'),
+    },
+    projectCommand: () => import('./no-coi-project-command.ts'),
+  });
 }
 
 // A rejected import alone is silent outside this realm; a reported error reaches the Worker object.

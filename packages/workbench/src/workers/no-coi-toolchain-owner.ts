@@ -35,6 +35,12 @@ import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
 import {
+  type NoCoiOwnerComposition,
+  compositionRefusal,
+  refusal,
+} from './no-coi-owner-composition.ts';
+import type { NoCoiOwnerProgram } from './no-coi-owner-program.ts';
+import {
   type ToolchainRecoveryState,
   type ToolchainRecoveryTree,
   applyRecoveryLinksAndModes,
@@ -44,7 +50,7 @@ import type { createTwinPreparation } from './no-coi-twin-preparation.ts';
 
 declare const self: DedicatedWorkerGlobalScope;
 
-type OwnerProgram = ReturnType<typeof import('./no-coi-owner-program.ts')['install']>;
+let composition: NoCoiOwnerComposition;
 
 /** A failed fetch is the program's error. Chromium keeps a failed import() for the Worker's life. */
 function programLoadError(cause: unknown): Error {
@@ -56,17 +62,6 @@ function programLoadError(cause: unknown): Error {
   return error;
 }
 
-// Fetched from the start, beside opening; ready never waits for it (ADR-0620). The child's module
-// too, or the first child waits for the network; if it fails, that child reports it.
-const fetched = Promise.all([
-  import('./no-coi-owner-program.ts'),
-  import('./no-coi-child-entry.ts').catch(() => {}),
-]).then(
-  ([module]) => module,
-  (cause: unknown) => {
-    throw programLoadError(cause);
-  },
-);
 let opened!: () => void;
 const afterOpening = new Promise<void>((resolve) => {
   opened = resolve;
@@ -92,27 +87,43 @@ deadline.catch(() => {});
  * promise, so what arrived first goes first. Every other toolchain operation waits for it to land
  * or fail: Node's globals never change under a running one.
  */
-const installed = Promise.race([fetched, deadline]).then(async (module) => {
-  await afterOpening;
-  return module.install();
-});
-const program = installed.then(async (ready) => {
-  // A failed engine fails the `vm` call that needs it, not every program (as boot did).
-  const engine = ready.vmEngine?.catch((error: unknown) => {
-    const reason = error instanceof Error ? error.message : String(error);
-    self.postMessage({
-      type: 'stderr',
-      chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
-    });
-  });
-  await Promise.race([engine, deadline]);
-  return ready;
-});
+let installed: Promise<NoCoiOwnerProgram>;
+let program: Promise<NoCoiOwnerProgram>;
 // Its failure is each program's to report; nothing ran, so it never closes the Worker.
 let programFailure: unknown;
-program.catch((error: unknown) => {
-  programFailure = error;
-});
+
+function fetchProgram(): void {
+  // Fetched from the start, beside opening; ready never waits for it (ADR-0620). The child's
+  // module too, or the first child waits for the network; if it fails, that child reports it.
+  const fetched = Promise.all([
+    composition.program(),
+    composition.childEntry().catch(() => {}),
+  ]).then(
+    ([module]) => module,
+    (cause: unknown) => {
+      throw programLoadError(cause);
+    },
+  );
+  installed = Promise.race([fetched, deadline]).then(async (module) => {
+    await afterOpening;
+    return module.install();
+  });
+  program = installed.then(async (ready) => {
+    // A failed engine fails the `vm` call that needs it, not every program (as boot did).
+    const engine = ready.vmEngine?.catch((error: unknown) => {
+      const reason = error instanceof Error ? error.message : String(error);
+      self.postMessage({
+        type: 'stderr',
+        chunk: `[rifty] QuickJS vm engine preload failed: ${reason}\n`,
+      });
+    });
+    await Promise.race([engine, deadline]);
+    return ready;
+  });
+  program.catch((error: unknown) => {
+    programFailure = error;
+  });
+}
 
 /** A chunk a program op needs, asked for now: its fetch runs beside the runner's, not after it. */
 function early<T>(chunk: Promise<T>): Promise<T> {
@@ -121,28 +132,14 @@ function early<T>(chunk: Promise<T>): Promise<T> {
 }
 
 /** The first program that needs it installs it, if the host has not said opening is done. */
-function ownerProgram(): Promise<OwnerProgram> {
+function ownerProgram(): Promise<NoCoiOwnerProgram> {
   opened();
   return program;
 }
 
-const runtimeWorker = bootRuntimeWorker({
-  load: async () => (await ownerProgram()).runtime,
-});
+let runtimeWorker: ReturnType<typeof bootRuntimeWorker>;
 let httpRegistry: string | undefined;
-installNoCoiChildFsOwner(
-  self,
-  (config) => {
-    httpRegistry = config;
-    void program.then(
-      (ready) => ready.installHttpRegistry(config),
-      // The program that needs it reports the failure.
-      () => {},
-    );
-  },
-  () => activeCommand?.allowedCommands,
-);
-const twinHost = captureTwinHost(runtimeWorker.host);
+let twinHost: ReturnType<typeof captureTwinHost>;
 let twins: ReturnType<typeof createTwinPreparation> | undefined;
 async function ownerTwins() {
   if (twins) return twins;
@@ -158,11 +155,6 @@ async function ownerTwins() {
   return twins;
 }
 
-getKernelHandlers().register('twin.prepare', async (request, caller) =>
-  (twins ?? (await ownerTwins())).child(request, caller),
-);
-const closeToolchainWorker = installToolchainCloseSignal();
-
 let runtimeBackend: 'opfs' | 'memory' | null = null;
 let installContext: ReturnType<typeof createNoCoiInstallContext>;
 let projectContext: ReturnType<typeof createNoCoiProjectFs>;
@@ -175,11 +167,6 @@ let activeCommand: {
   controller: AbortController;
   allowedCommands?: readonly string[];
 } | null = null;
-setRuntimeWorkerFsComposition(() => {
-  installContext = createNoCoiInstallContext();
-  projectContext = createNoCoiProjectFs(installContext.fs);
-  setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
-});
 
 // One link view for the lifetime of an opted-in sandbox, including before first mount.
 function projectFs() {
@@ -218,12 +205,14 @@ async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
   npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
 ) {
+  const loaders = composition.install;
+  if (loaders === undefined) throw refusal('install');
   // One wait for all, before the first write: a chunk that fails to load leaves nothing behind.
   // The saved-toolchain module too: runBin after an install must not wait for it.
   const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
-    import('./no-coi-toolchain-install.ts'),
-    installContext.installClaims(),
-    import('./no-coi-saved-toolchain.ts'),
+    loaders.installer(),
+    installContext.installClaims(loaders.claims),
+    composition.savedToolchain(),
   ]);
   const identity = {
     root: input.cwd,
@@ -268,7 +257,7 @@ async function installManifest(
 }
 
 async function openInstallation(input: Extract<ToolchainRequest, { op: 'open' }>['input']) {
-  const { prepareSavedToolchain } = await import('./no-coi-saved-toolchain.ts');
+  const { prepareSavedToolchain } = await composition.savedToolchain();
   const bindings = await prepareSavedToolchain(input.cwd);
   return activationSnapshot(input.cwd, bindings);
 }
@@ -278,7 +267,7 @@ async function applySnapshot(
   id: number,
 ) {
   projectContext.assertWritable(input.cwd);
-  const { applyNoCoiSnapshot } = await import('./no-coi-snapshot-application.ts');
+  const { applyNoCoiSnapshot } = await composition.snapshotApplication();
   const bindings = await applyNoCoiSnapshot(input, {
     fs: installContext.applicationFs,
     flush: (onProgress) => flushProject({ onProgress }),
@@ -291,7 +280,7 @@ async function applySnapshot(
 async function runInstalledBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
 ): Promise<ToolchainResultValue> {
-  const saved = early(import('./no-coi-saved-toolchain.ts'));
+  const saved = early(composition.savedToolchain());
   const ready = await ownerProgram();
   const { prepareSavedToolchain } = await saved;
   await prepareSavedToolchain(input.cwd);
@@ -326,7 +315,7 @@ async function startInstalledBin(
     error.name = 'SandboxResidentToolBusyError';
     throw error;
   }
-  const saved = early(import('./no-coi-saved-toolchain.ts'));
+  const saved = early(composition.savedToolchain());
   // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
   const ready = await ownerProgram();
   if (!claimSandboxToolchainResidentTransition()) {
@@ -357,7 +346,7 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   activationCwd = state.cwd;
   activationBindings = state.bindings;
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
-  const { prepareSavedToolchain } = await import('./no-coi-saved-toolchain.ts');
+  const { prepareSavedToolchain } = await composition.savedToolchain();
   if (runtimeBackend === 'memory' || runtimeBackend !== state.vfsBackend) {
     // The trusted recovery image includes the owner's read-only twin cache.
     const fs = installContext.fs;
@@ -399,6 +388,8 @@ const AFTER_INSTALL: ReadonlySet<ToolchainRequest['op']> = new Set([
   'restore',
 ]);
 async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue | undefined> {
+  const refused = compositionRefusal(composition, request.op);
+  if (refused !== undefined) throw refused;
   if (
     residentPort !== null &&
     (request.op === 'install' ||
@@ -441,6 +432,8 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     }
   }
   if (request.op === 'command') {
+    const loadCommand = composition.projectCommand;
+    if (loadCommand === undefined) throw refusal('command');
     const input = validateCommandInput(request.input);
     const controller = new AbortController();
     const imageUrl = noCoiNpmImageUrl();
@@ -454,7 +447,7 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
     let unsettled = false;
     let release: (() => void) | undefined;
     try {
-      const commandChunk = early(import('./no-coi-project-command.ts'));
+      const commandChunk = early(loadCommand());
       // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
       await ownerProgram();
       release = projectContext.activate(input.project);
@@ -485,7 +478,8 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
         flush: () => checkedRuntimeFsFlush(flushProject),
         effects: projectContext.effects,
         async install(args, context) {
-          const { parseNpmInstallRequest } = await import('../glue/npm-shell-command.ts');
+          if (composition.install === undefined) throw refusal('install');
+          const { parseNpmInstallRequest } = await composition.install.request();
           const parsed = parseNpmInstallRequest(args);
           if (parsed.status === 'rejected') {
             context.stderr.write(parsed.message);
@@ -545,7 +539,8 @@ async function dispatch(request: ToolchainRequest): Promise<ToolchainResultValue
 
 let busy = false;
 let mustTerminate = false;
-self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?: unknown }>) => {
+let closeToolchainWorker: ReturnType<typeof installToolchainCloseSignal>;
+function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unknown }>): void {
   if (event.data?.type === 'toolchain-program') {
     opened();
     armDeadline((event.data as { withinMs: number }).withinMs);
@@ -585,17 +580,48 @@ self.addEventListener('message', (event: MessageEvent<{ type?: unknown; request?
     .finally(() => {
       if (!mustTerminate) busy = false;
     });
-});
+}
 
-void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
-  runtimeBackend = vfsBackend;
-  self.postMessage({
-    type: 'toolchain-ready',
-    protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
-    vfsBackend,
-    ...(reason === undefined ? {} : { vfsReason: reason }),
+/** The entry's composition is the only list of groups and parts this core runs with (ADR-0622). */
+export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
+  composition = entryComposition;
+  fetchProgram();
+  runtimeWorker = bootRuntimeWorker({
+    load: async () => (await ownerProgram()).runtime,
   });
-});
+  installNoCoiChildFsOwner(
+    self,
+    (config) => {
+      httpRegistry = config;
+      void program.then(
+        (ready) => ready.installHttpRegistry(config),
+        // The program that needs it reports the failure.
+        () => {},
+      );
+    },
+    () => activeCommand?.allowedCommands,
+  );
+  twinHost = captureTwinHost(runtimeWorker.host);
+  getKernelHandlers().register('twin.prepare', async (request, caller) =>
+    (twins ?? (await ownerTwins())).child(request, caller),
+  );
+  closeToolchainWorker = installToolchainCloseSignal();
+  setRuntimeWorkerFsComposition(() => {
+    installContext = createNoCoiInstallContext();
+    projectContext = createNoCoiProjectFs(installContext.fs);
+    setSyncMirror(projectContext.fs, { async: new SyncMirrorVfs() });
+  });
+  self.addEventListener('message', onToolchainMessage);
+  void runtimeWorker.storage.then(({ backend: vfsBackend, reason }) => {
+    runtimeBackend = vfsBackend;
+    self.postMessage({
+      type: 'toolchain-ready',
+      protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
+      vfsBackend,
+      ...(reason === undefined ? {} : { vfsReason: reason }),
+    });
+  });
+}
 
 function installToolchainCloseSignal() {
   const nativeClose = self.close.bind(self);

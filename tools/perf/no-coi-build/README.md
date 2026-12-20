@@ -53,7 +53,7 @@ know whether two files were taken alternately.
   sent. A file belongs to the realm that runs it, one the worker and the child share to the worker;
   `child loads` is everything the child evaluates, most of it from the HTTP cache. `startSet` is what
   ready waits for: the requests that arrived before `createSandbox()` resolved, by the clock, less the
-  files only what runs a program reaches (`no-coi-owner-program`, `no-coi-child-entry`; ADR-0620:
+  files only what runs a program reaches (`no-coi-stock-program`, `no-coi-child-entry`; ADR-0620:
   fetched beside opening, never awaited by ready). `untilBuilt` is all until `vite build` exits. The
   embedder's data is counted apart: npm tarballs, and the snapshot (`dependency snapshot · KB`, the
   Brotli bytes sent); package metadata not at all. `startSet` is the same code on both routes: the

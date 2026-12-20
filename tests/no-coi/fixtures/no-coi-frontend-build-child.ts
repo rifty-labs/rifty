@@ -1,7 +1,7 @@
 /**
  * The child of `no-coi-frontend-build-worker.ts`: `no-coi-child-entry.ts` from sources, its lists
- * unchanged. Only a child realm imports this module while the owner is the stock one, which caches
- * the stock child module and so requests every group that module lists.
+ * unchanged. The set's owner caches it as its composition's child entry, so every group it lists
+ * is in the owner's requests; each item 5 cut deletes its line here too.
  */
 import { registerBuiltins } from '../../../packages/io/src/index.ts';
 import { netBuiltins } from '../../../packages/net/src/builtins.ts';
