@@ -42,12 +42,13 @@ function guestOnTerminal({ installed = true } = {}) {
   });
   const proc = { stdin: reader.stdin as unknown, nextTick: (fn: () => void) => queueMicrotask(fn) };
   if (installed) installInputStream(proc, Duplex);
-  closers.push(() => {
-    channel.port1.close();
-    channel.port2.close();
-    input.close();
-  });
   const stdin = proc.stdin as NodeJS.ReadableStream & Record<symbol, unknown>;
+  // Through the reader's fd 0, as the process does: a pump it still has queued then reads nothing.
+  const fd0 = stdin[STDIN_FD] as { readonly closed: boolean; close(): void };
+  closers.push(() => {
+    if (!fd0.closed) fd0.close();
+    channel.port2.close();
+  });
   const type = (keys: string) => tty.write(new TextEncoder().encode(keys), () => {});
   return { stdin, tty, type, unwants: () => unwants };
 }
