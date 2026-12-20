@@ -102,7 +102,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   after the program it waits for on stock too, before its claim; the refusal keeps the Worker (a
   failed launch closes it). Without net: the host's registry is not installed (owner and child:
   `installNoCoiChildWorker` is handed `undefined`), a project command waits on no port, base's
-  `tls.connect` (net's route) throws naming net (`netAbsent` installs it). The page's
+  `tls.connect` (net's route) throws naming net (`netAbsent` installs it). Global `WebSocket` and
+  `EventSource` are the browser's, not net's: base, as Node's `fetch` (cut plan F3). The page's
   preview and `capabilityReport` are item 7's (map), the shipped child entry item 6's.
   `channelNameFor` moved to `@riftydev/io` (net re-exports it): the snapshot port no longer reaches
   net.
