@@ -1,6 +1,7 @@
 /** `tty.ReadStream`/`WriteStream` over one stream core (ADR-0619). */
 import { type Duplex, NotImplementedError } from '@riftydev/io';
 import type { TtyMode } from '@riftydev/kernel';
+import { getColorDepth, hasColors } from './tty-colors.ts';
 
 /** Posts this process's terminal mode events; registered across bundle copies. */
 export const TTY_MODE = Symbol.for('rifty.runtime-js.tty-mode.v1');
@@ -179,12 +180,19 @@ export function ttyClasses(DuplexClass: typeof Duplex): TtyClasses {
       configurable: true,
     });
   }
-  Object.defineProperty(WriteStream.prototype, 'isTTY', {
-    value: true,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  });
+  // Node's plain assignments: `isTTY`, then the colour methods (`tty-colors.ts`).
+  for (const [name, value] of [
+    ['isTTY', true],
+    ['getColorDepth', getColorDepth],
+    ['hasColors', hasColors],
+  ] as const) {
+    Object.defineProperty(WriteStream.prototype, name, {
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
   const classes = { ReadStream, WriteStream } as TtyClasses;
   Object.defineProperty(owner, CLASSES, { value: classes });
   return classes;

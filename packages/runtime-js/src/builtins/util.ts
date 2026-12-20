@@ -18,6 +18,9 @@ import { inspect as inspectImpl } from '../repl/inspect.ts';
 import { isDeepStrictEqual as nodeIsDeepStrictEqual } from './deep-equal/bindings.ts';
 import { runNodeCallback } from './process-lifecycle-events.ts';
 import { NodeProcess, riftyProcess } from './process.ts';
+// Binds `tty-colors.ts`'s `process` before `styleText` reads it.
+import './process-public.ts';
+import { shouldColorize } from './tty-colors.ts';
 import { aborted } from './util-aborted.ts';
 import { types as utilTypes } from './util-types.ts';
 
@@ -99,8 +102,6 @@ type StyleName = keyof typeof STYLE_CODES;
 
 interface StyleTextStream {
   readonly isTTY?: boolean;
-  getColorDepth?: () => number;
-  hasColors?: () => boolean;
 }
 
 interface StyleTextOptions {
@@ -190,10 +191,7 @@ function shouldApplyStyle(options: StyleTextOptions): boolean {
   if (styleTextStreamValidationDisabled(options.validateStream)) {
     return true;
   }
-  const stream: StyleTextStream = options.stream ?? activeProcess().stdout;
-  if (typeof stream.hasColors === 'function') return stream.hasColors();
-  if (typeof stream.getColorDepth === 'function') return stream.getColorDepth() > 1;
-  return stream.isTTY === true;
+  return shouldColorize(options.stream ?? activeProcess().stdout);
 }
 
 export function styleText(format: unknown, text: unknown, options?: StyleTextOptions): string {

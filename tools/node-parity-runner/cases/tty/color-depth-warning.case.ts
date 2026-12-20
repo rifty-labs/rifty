@@ -1,0 +1,51 @@
+import type { NodeCliEvalInvocation, ParityCase } from '../../src/types.ts';
+
+/**
+ * `getColorDepth` with FORCE_COLOR beside NO_COLOR/NODE_DISABLE_COLORS (Node v24.16.0
+ * `internal/tty.js` `warnOnDeactivatedColors`): one `Warning` per process, its text naming both,
+ * emitted only on a FORCE_COLOR depth branch, once more in a new process (stderr text:
+ * `color-depth-warning-child`). `node-cli-eval`: the guest's `process` is rifty's.
+ */
+const listen = `const tty = require('tty');
+const proto = tty.WriteStream.prototype;
+const log = (...a) => console.log(...a);
+process.removeAllListeners('warning');
+process.on('warning', (w) => log('warning', w.name, JSON.stringify(w.message), w.code, w instanceof Error));
+`;
+
+const invocations: readonly NodeCliEvalInvocation[] = [
+  {
+    label: 'once-per-process',
+    nodeArgv: [
+      '-e',
+      `${listen}
+log(proto.getColorDepth({ FORCE_COLOR: '7', NO_COLOR: '1' }));
+log(proto.getColorDepth({ FORCE_COLOR: '1', NO_COLOR: '' }));
+log(proto.getColorDepth({ FORCE_COLOR: '2', NODE_DISABLE_COLORS: '1', NO_COLOR: 'x' }));
+log(proto.getColorDepth({ FORCE_COLOR: '3', NO_COLOR: '1' }));
+log(proto.hasColors(256, { FORCE_COLOR: '', NODE_DISABLE_COLORS: '1' }));
+log('sync end');
+setImmediate(() => log('later', proto.getColorDepth({ FORCE_COLOR: 'true', NO_COLOR: '1' })));
+`,
+    ],
+  },
+  {
+    label: 'each-name',
+    nodeArgv: [
+      '-e',
+      `${listen}
+log(proto.hasColors({ FORCE_COLOR: 'true', NODE_DISABLE_COLORS: '1' }));
+`,
+    ],
+  },
+];
+
+const c: ParityCase = {
+  kind: 'node-cli-eval',
+  code: '',
+  cwd: '/',
+  expectedPhysicalWorkers: invocations.length,
+  nodeCliEval: { sequential: invocations },
+};
+
+export default c;

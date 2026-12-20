@@ -399,8 +399,9 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
 });
 
 // A terminal session's environment (ADR-0624): what a line's program reads (TERM, COLORTERM,
-// LANG; a piped line too), chalk's colour in pnpm and npm's Unicode glyphs, a per-command value
-// winning, the session's after a reopen. Root paths read `<root>` on both hosts.
+// LANG; a piped line too), the colour depth and `util.styleText` it gives (piped, forced, NO_COLOR),
+// chalk's colour in pnpm (piped too) and npm's Unicode glyphs, a per-command value winning, the
+// session's after a reopen. Root paths read `<root>` on both hosts.
 const sessionFiles = {
   'package.json': `${JSON.stringify({ name: 'app', version: '1.0.0', dependencies: { semver: semver.version } })}\n`,
   'quiet.cjs': `require('node:fs').appendFileSync(require('node:path').join(require('node:os').homedir(), '.npmrc'), '\\nupdate-notifier=false\\naudit=false\\nfund=false\\n');`,
@@ -410,6 +411,10 @@ const sessionFiles = {
   'pn/pnpm-workspace.yaml': files['pnpm-workspace.yaml'],
 };
 const SESSION_ENV_LINE = `node -p "[process.env.TERM, process.env.COLORTERM, process.env.LANG].join(' ')"`;
+// The session's colour depth (`tty-colors.ts`): strings only, a console number is the console's
+// colour (`backlog/terminal/console-auto-colour`).
+const DEPTH_LINE = `node -e "process.stdout.write([process.stdout.getColorDepth(), process.stderr.hasColors(256), 'getColorDepth' in process.stdin].join(' '))"`;
+const STYLE_LINE = `node -e "console.log(require('util').styleText(['bold', 'red'], 'styled'), 'plain')"`;
 
 test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY session does', async ({
   page,
@@ -437,18 +442,26 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
     const pack = await shown('npm pack ./lib');
     const dumb = await shown('TERM=dumb node -p process.env.TERM');
     const unset = await shown('env -u TERM node -p "String(process.env.TERM)"');
+    const depth = await shown(DEPTH_LINE);
+    const depthDumb = await shown(`TERM=dumb ${DEPTH_LINE}`);
+    const style = await shown(STYLE_LINE);
+    const stylePiped = await shown(`${STYLE_LINE} | cat`);
+    const styleForced = await shown(`FORCE_COLOR=1 ${STYLE_LINE} | cat`);
+    const styleNoColor = await shown(`NO_COLOR=1 ${STYLE_LINE}`);
     await run('npm install -g pnpm@11.5.2');
     registry.takeRequests();
     const pnpmInstall = await shown('pnpm -C pn install');
     const pnpmRequests = registry.takeRequests();
     const list = await shown('pnpm -C pn list');
     const listDumb = await shown('TERM=dumb pnpm -C pn list');
+    const listPiped = await shown('pnpm -C pn list | cat');
     expect(registry.takeRequests()).toEqual([]);
     await reopen?.();
     const reopened = await shown(SESSION_ENV_LINE);
     return {
       ...{ env, piped, unicode, npmInstall, ls, lsC, pack, dumb, unset },
-      ...{ pnpmInstall, list, listDumb, reopened, npmRequests, pnpmRequests },
+      ...{ depth, depthDumb, style, stylePiped, styleForced, styleNoColor },
+      ...{ pnpmInstall, list, listDumb, listPiped, reopened, npmRequests, pnpmRequests },
     };
   };
   try {
@@ -467,12 +480,20 @@ test('a terminal session gives programs TERM, COLORTERM and LANG as a Node PTY s
       lsC: out('app@1.0.0 <root>\n`-- semver@7.8.4\n'),
       dumb: out('dumb'),
       unset: out('undefined'),
+      depth: { stdout: '24 true false█', stderr: '█' },
+      depthDumb: { stdout: '1 false false█', stderr: '█' },
+      stylePiped: out('styled plain'),
+      styleNoColor: out('styled plain'),
       reopened: out('xterm-256color truecolor en_US.UTF-8'),
     });
     expect(expected.pack.stderr).toContain('📦  lib@1.0.0');
     expect(expected.pnpmInstall.stdout).toMatch(styled);
     expect(expected.list.stdout).toMatch(styled);
     expect(expected.listDumb.stdout).not.toMatch(styled);
+    expect(expected.listPiped.stdout).not.toMatch(styled);
+    expect(unstyled(expected.listPiped.stdout)).toBe(unstyled(expected.list.stdout));
+    expect(expected.style.stdout).toMatch(/^styled plain ⟦0:\S+ 6:⟧\n█$/u);
+    expect(expected.styleForced).toEqual(expected.style);
     const workbench = await workbenchTerminal(
       page,
       registry,
