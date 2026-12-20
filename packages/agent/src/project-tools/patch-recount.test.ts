@@ -7,8 +7,10 @@ import { planUnifiedPatch } from './patch.ts';
 // #683 (ADR-0582 §3, two passes): main's reading first, untouched; a patch it rejects as malformed
 // is read again with its counts ignored, in a closed grammar (an optional fence around the whole
 // patch, file headers, `@@` headers with numbers, bodies, trailing blank lines); any other line
-// rejects the whole patch with main's error. `main` = the frozen engine of origin/main.
-type Result = { files: Record<string, string> } | { error: string };
+// rejects the whole patch with main's error. `main` = the frozen engine of origin/main. A second
+// reading that is read but refused (no fit, ambiguous) also leaves main's error, the refusal its
+// `cause` (`refused`).
+type Result = { files: Record<string, string> } | { error: string; refused?: string };
 
 async function apply(tree: Record<string, string>, patch: string): Promise<Result> {
   const { project, vfs } = await memoryProject(
@@ -31,7 +33,9 @@ async function apply(tree: Record<string, string>, patch: string): Promise<Resul
   } catch (error) {
     if (!(error instanceof ProjectToolError)) throw error;
     expect(await read()).toEqual(before);
-    return { error: `${error.code}: ${error.message}` };
+    const { cause } = error;
+    if (!(cause instanceof ProjectToolError)) return { error: `${error.code}: ${error.message}` };
+    return { error: `${error.code}: ${error.message}`, refused: `${cause.code}: ${cause.message}` };
   }
 }
 
@@ -168,16 +172,18 @@ describe('applyPatch: wrong counts, right text — applied on the first call (#6
     const patch = `${xHead}@@ -4,7 +4 @@\n-  return 1;\n+  return 10;\n }\n\n\t\n\n`;
     expect(mainResult(x, patch)).toBe('malformed');
     expect(await apply(x, patch)).toEqual({
-      error:
+      error: mainError(x, patch),
+      refused:
         'patch-hunk-ambiguous: line "" after hunk @@ -4,7 +4 @@ reads two ways in x.ts (a line of the file, or the patch\'s own) — ambiguous',
     });
   });
 
-  it('a recounted hunk that does not match: named as written', async () => {
+  it("a recounted hunk that does not match: main's error, the hunk named as written in its cause", async () => {
     const patch = `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n- done\n`;
     expect(mainResult(x, patch)).toBe('malformed');
     expect(await apply(x, patch)).toEqual({
-      error: 'patch-hunk-mismatch: hunk @@ -4 +4 @@ does not match the current content of x.ts',
+      error: mainError(x, patch),
+      refused: 'patch-hunk-mismatch: hunk @@ -4 +4 @@ does not match the current content of x.ts',
     });
   });
 });
@@ -185,18 +191,18 @@ describe('applyPatch: wrong counts, right text — applied on the first call (#6
 // Every defect the four review rounds of the first design confirmed, and its critic's cases, as
 // data: each comes out as a reject or as the right file. `main-applies`/`main-rejects`: pass 1
 // decides, main's result kept (asserted against the frozen engine).
-type Expected = Result | 'main-applies' | 'main-rejects';
+type Expected = Result | 'main-applies' | 'main-rejects' | { readonly refused: string };
 const R = { 'R.md': `Install:\n${tick}sh\nnpm i\n${tick}\n` };
 const rHead = '--- a/R.md\n+++ b/R.md\n';
 const x3 = { x: 'a\nb\n\nc\nd\ne\n' };
 const h3 = '--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n';
 const mismatch = (hunk: string, path: string) => ({
-  error: `patch-hunk-mismatch: hunk ${hunk} does not match the current content of ${path}`,
+  refused: `patch-hunk-mismatch: hunk ${hunk} does not match the current content of ${path}`,
 });
 const G_PY =
   'def f(items):\n    for i in items:\n        log(i)\n    done()\n\ndef g(items):\n    for i in items:\n        log(i)\n\nprint(g([]))\n';
 const twoWays = (line: string, hunk: string, path: string) => ({
-  error: `patch-hunk-ambiguous: line "${line}" after hunk ${hunk} reads two ways in ${path} (a line of the file, or the patch's own) — ambiguous`,
+  refused: `patch-hunk-ambiguous: line "${line}" after hunk ${hunk} reads two ways in ${path} (a line of the file, or the patch's own) — ambiguous`,
 });
 const CASES: [string, Record<string, string>, string, Expected][] = [
   // The first design's own rows.
@@ -284,7 +290,7 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { 'g.py': 'if x:\n    y = 1\nz()\nif x:\n    y = 1\n\nw()\n' },
     '--- a/g.py\n+++ b/g.py\n@@ -1,5 +1,5 @@\n if x:\n-    y = 1\n+    y = 2\n\n',
     {
-      error:
+      refused:
         'patch-hunk-ambiguous: line "" after hunk @@ -1,5 +1,5 @@ reads two ways in g.py (a line of the file, or the patch\'s own) — ambiguous',
     },
   ],
@@ -293,7 +299,7 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { 'g.py': 'if x:\r\n    y = 1\r\nz()\r\nif x:\r\n    y = 1\r\n\r\nw()\r\n' },
     '--- a/g.py\r\n+++ b/g.py\r\n@@ -1,3 +1,3 @@\r\n if x:\r\n-    y = 1\r\n+    y = 2\r\n\r\n',
     {
-      error:
+      refused:
         'patch-hunk-ambiguous: line "\r" after hunk @@ -1,3 +1,3 @@\r reads two ways in g.py (a line of the file, or the patch\'s own) — ambiguous',
     },
   ],
@@ -315,7 +321,7 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { 'main.sql': 'head\n-- helper\nold\n', helper: 'old\n' },
     '--- a/main.sql\n+++ b/main.sql\n@@ -1,3 +1,3 @@\n-head\n+HEAD\n--- helper\n+++ dest\n@@ -3 +3 @@\n-old\n+NEW\n',
     {
-      error:
+      refused:
         'patch-hunk-ambiguous: line "--- helper" after hunk @@ -1,3 +1,3 @@ reads two ways in main.sql (a line of the file, or the patch\'s own) — ambiguous',
     },
   ],
@@ -400,10 +406,10 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
   ],
   // Review round 3.
   [
-    'r3 `-- a/y` stands before the hunk: no other reading',
+    'r3 `-- a/y` stands before the hunk: still two readings, one file each — ambiguous',
     { x: '-- a/y\nhead\n', y: 'old\n' },
     '--- a/x\n+++ b/x\n@@ -2 +2 @@\n-head\n+HEAD\n--- a/y\n+++ b/y\n@@ -1,3 +1 @@\n-old\n+NEW\n',
-    { files: { x: '-- a/y\nHEAD\n', y: 'NEW\n' } },
+    twoWays('--- a/y', '@@ -2 +2 @@', 'x'),
   ],
   [
     'r3 unfenced, two code fences stripped, an edit after them',
@@ -481,7 +487,7 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { x: 'top\n-- a/y\np\n', y: 'p\n' },
     '--- a/x\n+++ b/x\n@@ -1,0 +2,9 @@\n+ins\n--- a/y\n+++ b/z\n@@ -1 +1 @@\n-p\n+P\n',
     {
-      error:
+      refused:
         'patch-hunk-ambiguous: line "--- a/y" after hunk @@ -1,0 +2,9 @@ reads two ways in x (a line of the file, or the patch\'s own) — ambiguous',
     },
   ],
@@ -492,10 +498,29 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { files: { x: 'top\nins\np\n', z: 'P\n' } },
   ],
   [
-    'r4 3 the same pair after context, only the deletion reading fits: one file',
+    'r4 3 the same pair after context, only the deletion reading fits: never the hunk into this file',
     { x: 'top\n-- a/y\np\n', y: 'q\n' },
     '--- a/x\n+++ b/x\n@@ -1,1 +1,9 @@\n top\n+ins\n--- a/y\n+++ b/z\n@@ -3 +3 @@\n-p\n+P\n',
-    { files: { x: 'top\nins\n++ b/z\nP\n', y: 'q\n' } },
+    twoWays('--- a/y', '@@ -1,1 +1,9 @@', 'x'),
+  ],
+  // Review of the two passes, round 1: a `+`/`-` line that is also a line of its file.
+  [
+    'x1 a `+` bullet of the file, context that lost its space: an addition, or the line kept',
+    { 'l.md': '# List\n+ one\n+ two\n' },
+    '--- a/l.md\n+++ b/l.md\n@@ -1,2 +1,2 @@\n-# List\n+# Items\n+ one\n',
+    twoWays('+ one', '@@ -1,2 +1,2 @@', 'l.md'),
+  ],
+  [
+    'x1 a `-` line of the file, context that lost its space: a deletion elsewhere, or the line kept',
+    { 'd.md': '-b\nc\nb\nc\n' },
+    '--- a/d.md\n+++ b/d.md\n@@ -1,2 +1,2 @@\n-b\n-c\n+C\n',
+    twoWays('-b', '@@ -1,2 +1,2 @@', 'd.md'),
+  ],
+  [
+    'x1 a `+` line of the file elsewhere, kept by the other reading nowhere: the addition',
+    { 'l.md': '+ one\n# List\nend\n' },
+    '--- a/l.md\n+++ b/l.md\n@@ -2,2 +2,9 @@\n-# List\n+# Items\n+ one\n end\n',
+    { files: { 'l.md': '+ one\n# Items\n one\nend\n' } },
   ],
   // Critic of the two-pass design (2026-12-20).
   [
@@ -546,7 +571,7 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { 'p.diff': 'k\n@@ -1,0 +1 @@\nk\n' },
     '--- a/p.diff\n+++ b/p.diff\n@@ -1,9 +1,9 @@\n k\n@@ -1,0 +1 @@\n+add\n',
     {
-      error:
+      refused:
         'patch-hunk-ambiguous: line "@@ -1,0 +1 @@" after hunk @@ -1,9 +1,9 @@ reads two ways in p.diff (a line of the file, or the patch\'s own) — ambiguous',
     },
   ],
@@ -555,7 +580,7 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { 'n.txt': 'a\n\\ No newline at end of file\nb\n' },
     '--- a/n.txt\n+++ b/n.txt\n@@ -1,9 +1,9 @@\n-a\n+A\n\\ No newline at end of file\n',
     {
-      error:
+      refused:
         'patch-hunk-ambiguous: line "\\ No newline at end of file" after hunk @@ -1,9 +1,9 @@ reads two ways in n.txt (a line of the file, or the patch\'s own) — ambiguous',
     },
   ],
@@ -593,6 +618,12 @@ describe('the cases of the first design (#683): reject, or the right file', () =
       expect(await apply(tree, patch)).toEqual(before);
     } else if (expected === 'main-rejects') {
       expect(await apply(tree, patch)).toEqual({ error: mainError(tree, patch) });
+    } else if ('refused' in expected) {
+      expect(before).toBe('malformed');
+      expect(await apply(tree, patch)).toEqual({
+        error: mainError(tree, patch),
+        refused: expected.refused,
+      });
     } else {
       expect(before).toBe('malformed');
       expect(await apply(tree, patch)).toEqual(expected);
@@ -637,6 +668,8 @@ const WORDS = [
   '@@ -1 +1 @@',
   '\\ No newline at end of file',
   '-- a/g.ts',
+  '+ item',
+  '- item',
 ];
 // Lines outside the second grammar, wherever they stand.
 const FOREIGN = [
@@ -726,9 +759,8 @@ function generate(rand: Rand): Generated {
     'stripped',
   ] as const);
   if (kind === 'stripped') {
-    // One context line loses its space; its content reads as no edit (`-`/`+` would: an accepted
-    // class, as in `git apply --recount`).
-    const at = truthLines.flatMap((line, k) => (/^ [^-+]/.test(line) || line === ' ' ? [k] : []));
+    // One context line loses its space (a `-`/`+` one too: it reads as an edit).
+    const at = truthLines.flatMap((line, k) => (line.startsWith(' ') ? [k] : []));
     if (at.length === 0) return generate(rand);
     const lines = [...truthLines];
     const k = rand.pick(at);
@@ -810,16 +842,27 @@ function adjustLast(lines: readonly string[], drop: number, extra: readonly stri
   return `${out.join('\n')}\n`;
 }
 
-type Plan = { changes: unknown } | { code: string; text?: string };
+type Plan = { changes: unknown } | { code: string; text?: string; refused?: string };
 function plan(engine: typeof planUnifiedPatch, files: Record<string, string>, patch: string): Plan {
   try {
     return { changes: engine(patch, (path) => files[path] ?? null) };
   } catch (error) {
-    if (error instanceof ProjectToolError) return { code: error.code, text: error.message };
-    return { code: (error as Error).name, text: (error as Error).message };
+    if (!(error instanceof ProjectToolError))
+      return { code: (error as Error).name, text: (error as Error).message };
+    const { cause } = error;
+    if (!(cause instanceof ProjectToolError)) return { code: error.code, text: error.message };
+    return { code: error.code, refused: cause.code, text: cause.message };
   }
 }
-const code = (outcome: Plan) => ('code' in outcome ? { code: outcome.code } : outcome);
+const code = (outcome: Plan) =>
+  'code' in outcome
+    ? { code: outcome.code, ...(outcome.refused ? { refused: outcome.refused } : {}) }
+    : outcome;
+/** A second reading refused: main's error stands, the refusal its cause. */
+const refused = (outcome: Plan): Plan =>
+  'code' in outcome && outcome.code !== 'patch-malformed'
+    ? { code: 'patch-malformed', refused: outcome.code }
+    : outcome;
 
 const SEEDS = 20;
 const COUNT = 1000;
@@ -872,7 +915,7 @@ describe('second pass, generated (#683)', () => {
       // An `@@` right after an empty line may be a hunk whose file header was dropped.
       if (input.tail === 'reject' || /\n\n@@ /.test(input.patch))
         expected = { code: 'patch-malformed' };
-      else if (input.tail === 'ambiguous') expected = { code: 'patch-hunk-ambiguous' };
+      else if (input.tail === 'ambiguous') expected = refused({ code: 'patch-hunk-ambiguous' });
       else if (input.tail) {
         const [without, as] = input.tail.map((text) =>
           plan(main.planUnifiedPatch, input.files, text),
@@ -882,7 +925,7 @@ describe('second pass, generated (#683)', () => {
             'changes' in without && 'changes' in as
               ? JSON.stringify(without) === JSON.stringify(as)
                 ? without
-                : { code: 'patch-hunk-ambiguous' }
+                : refused({ code: 'patch-hunk-ambiguous' })
               : 'changes' in as
                 ? as
                 : without;
@@ -902,7 +945,7 @@ describe('second pass, generated (#683)', () => {
           .includes(
             (named[1] ?? '').startsWith('---') ? (named[1] ?? '').slice(1) : (named[1] ?? ''),
           );
-      if (!twoWays && JSON.stringify(code(head)) !== JSON.stringify(code(expected)))
+      if (!twoWays && JSON.stringify(code(head)) !== JSON.stringify(code(refused(expected))))
         fail('clean', expected);
       count(`clean: ${'changes' in head ? 'applied' : twoWays ? 'two ways' : 'rejected'}`);
     }
@@ -945,9 +988,10 @@ describe('second pass cost: linear in the patch (#683)', () => {
   it('N trailing empty lines: ambiguous unplanned', () => {
     const patch = `--- a/x\n+++ b/x\n@@ -1,${3 * N} +1,${3 * N} @@\n-a\n+A\n${'\n'.repeat(N)}`;
     const started = performance.now();
-    expect(() => planUnifiedPatch(patch, () => `a\n${'\n'.repeat(N)}`)).toThrow(
-      'reads two ways in x',
-    );
+    expect(plan(planUnifiedPatch, { x: `a\n${'\n'.repeat(N)}` }, patch)).toMatchObject({
+      refused: 'patch-hunk-ambiguous',
+      text: expect.stringContaining('reads two ways in x'),
+    });
     // physical: observed 31 ms, margin 60× (M-series local 2026-12-20; quadratic: minutes)
     expect(performance.now() - started).toBeLessThan(2000);
   });

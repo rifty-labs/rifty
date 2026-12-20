@@ -57,12 +57,12 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
     now: { error: 'patch-malformed' },
   },
   'markdown bullet after the patch': {
-    why: '`- done` right after the hunk reads as a deletion its counts did not take; main skipped it. Recounted (#683): the deletion must match',
-    now: { error: 'patch-hunk-mismatch' },
+    why: '`- done` right after the hunk reads as a deletion its counts did not take; main skipped it',
+    now: { error: 'patch-malformed' },
   },
   'horizontal rule after the patch': {
-    why: '`---` right after the hunk reads as a deletion of `--` its counts did not take; main skipped it. Recounted (#683): the deletion must match',
-    now: { error: 'patch-hunk-mismatch' },
+    why: '`---` right after the hunk reads as a deletion of `--` its counts did not take; main skipped it',
+    now: { error: 'patch-malformed' },
   },
   'edit-like line in a git header': {
     why: 'main skipped `+LOST` in the git header',

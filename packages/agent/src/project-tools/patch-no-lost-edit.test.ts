@@ -51,10 +51,6 @@ const counts = (line: string, hunk: string) =>
   malformed(
     `line "${line}" after hunk ${hunk} is outside its declared counts: fix the counts if it belongs to the hunk, or remove it`,
   );
-/** #683: a recounted body that does not match y.txt. */
-const yMismatch = {
-  error: 'patch-hunk-mismatch: hunk @@ -1 +1 @@ does not match the current content of y.txt',
-};
 const orphan = (hunk: string) =>
   malformed(
     `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
@@ -205,7 +201,7 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       orphan('@@ -1,0 +1,1 @@'),
     ],
     // Rule 2: an edit right after a hunk's counted body. #683: main rejected these (malformed);
-    // the second pass recounts the body — applied where it matches, rejected where it does not.
+    // the second pass recounts the body — applied where it matches, else main's error.
     [
       'L3 header counts smaller than the body',
       '--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n',
@@ -224,21 +220,31 @@ describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
       write('m.txt', 'A\n- \nb\n'),
       counts('-- ', '@@ -1 +1 @@'),
     ],
-    ['a bullet right after the hunk', `${yP}- done\n`, yPWritten, yMismatch],
+    ['a bullet right after the hunk', `${yP}- done\n`, yPWritten, counts('- done', '@@ -1 +1 @@')],
     // Known cost (manager, round 2): an edit-like line after blank lines alone rejects too.
-    ['a bullet after a blank line', `${yP}\n- done\n`, yPWritten, yMismatch],
-    ['a rule after a blank line', `${yP}\n---\n`, yPWritten, yMismatch],
+    ['a bullet after a blank line', `${yP}\n- done\n`, yPWritten, counts('- done', '@@ -1 +1 @@')],
+    ['a rule after a blank line', `${yP}\n---\n`, yPWritten, counts('---', '@@ -1 +1 @@')],
     // Manager, round 3: the tail after a body is every line that reads as body; a bullet behind
     // an indented note and a blank line cannot be told from an uncounted deletion.
     [
       'an indented note after a blank line, then a bullet',
       `${yP}\n    note\n- done\n`,
       yPWritten,
-      yMismatch,
+      counts('- done', '@@ -1 +1 @@'),
     ],
-    ['C an edit after uncounted context and a blank line', `${yP} q\n\n+Q\n`, yPWritten, yMismatch],
-    ['a rule right after the hunk', `${yP}---\n`, yPWritten, yMismatch],
-    ['an addition after uncounted context', `${yP} q\n+Q\n`, yPWritten, yMismatch],
+    [
+      'C an edit after uncounted context and a blank line',
+      `${yP} q\n\n+Q\n`,
+      yPWritten,
+      counts('+Q', '@@ -1 +1 @@'),
+    ],
+    ['a rule right after the hunk', `${yP}---\n`, yPWritten, counts('---', '@@ -1 +1 @@')],
+    [
+      'an addition after uncounted context',
+      `${yP} q\n+Q\n`,
+      yPWritten,
+      counts('+Q', '@@ -1 +1 @@'),
+    ],
     // Rule 3: a git header admits what the engine implements.
     [
       'L6 edit-like line in a git header',
@@ -404,14 +410,14 @@ describe('review round 2', () => {
       { changes: [{ path: 'n.txt', action: 'write', content: 'n\n' }] },
     ],
     [
-      'C undercount, a blank line, an edit (#683: recounted, no match)',
+      "C undercount, a blank line, an edit (#683: recounted, no match: main's error)",
       '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n\n-d\n+D\n',
-      { error: 'patch-hunk-mismatch' },
+      { error: 'patch-malformed' },
     ],
     [
-      'C uncounted context, a blank line, an addition (#683: recounted, no match)',
+      "C uncounted context, a blank line, an addition (#683: recounted, no match: main's error)",
       '--- a/w.txt\n+++ b/w.txt\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n c\n\n+X\n',
-      { error: 'patch-hunk-mismatch' },
+      { error: 'patch-malformed' },
     ],
     [
       'R1e a second marker between hunks',
@@ -444,8 +450,8 @@ describe('review round 3', () => {
   }
   const head = '--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n';
   // #683: main rejected the D/N-a rows (malformed); the second pass recounts each body — applied
-  // where the whole body matches, rejected where it does not, never an edit dropped.
-  const mismatched = { error: 'patch-hunk-mismatch' };
+  // where the whole body matches, else main's error, never an edit dropped.
+  const mismatched = { error: 'patch-malformed' };
   it.each<[string, string, unknown]>([
     [
       'D blank, context, edit',

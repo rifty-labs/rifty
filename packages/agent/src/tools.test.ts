@@ -341,19 +341,19 @@ describe('project file tool text', () => {
       `{"name":"Error","message":${JSON.stringify(`apply_patch: malformed patch — ${message}`)}}`;
     const missing = (feature: string) =>
       `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
-    const mismatch = (hunk: string, path: string) =>
-      `{"name":"Error","message":"apply_patch: hunk ${hunk} does not match the current content of ${path}"}`;
     const orphan = (hunk: string) =>
       error(
         `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
       );
 
     it.each([
-      // Counts smaller than the body: recounted (#683), the whole body must match.
+      // Counts smaller than the body: recounted (#683); a body that does not match keeps main's error.
       [
         'an edit right after a hunk (counts smaller than the body) that does not match',
         `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n-q\n`,
-        mismatch('@@ -2,1 +2,1 @@', 'x.txt'),
+        error(
+          'line "-c" after hunk @@ -2,1 +2,1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
       ],
       [
         'invalid hunk header',
@@ -368,14 +368,18 @@ describe('project file tool text', () => {
         orphan('@@ -0,0 +1 @@'),
       ],
       [
-        'an edit behind a blank and a context line (undercount): recounted, no match',
+        'an edit behind a blank and a context line (undercount)',
         `${yP}\n q\n-r\n`,
-        mismatch('@@ -1 +1 @@', 'y.txt'),
+        error(
+          'line "-r" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
       ],
       [
-        'an edit after a blank line (undercount): recounted, no match',
+        'an edit after a blank line (undercount)',
         `${yP}\n-q\n`,
-        mismatch('@@ -1 +1 @@', 'y.txt'),
+        error(
+          'line "-q" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
+        ),
       ],
       [
         'hunk with no file header (after a diff line)',
