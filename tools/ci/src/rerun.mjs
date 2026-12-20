@@ -12,7 +12,7 @@
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { GATE_JOB, gatingLane, isTestLane } from './lanes.mjs';
+import { gatingLane, isTestLane } from './lanes.mjs';
 import { readLogBody } from './log-reader.mjs';
 import { LABEL, cleaner, githubIssues, stateOf } from './sentry-issues.mjs';
 
@@ -61,10 +61,11 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
   if (pr.fork) refuse(`PR #${n} is from a fork: flake-sentry never files a fork's run`);
   const job = await gh.job(jobId);
   const run = await gh.run(job.run_id);
-  // the candidate's red ejected the PR from the queue (ADR-0588): a green re-run merges nothing
+  // the queue acted on the candidate's red — ejected the PR, or is rebuilding its candidate
+  // (ADR-0588): a green re-run merges nothing
   if (run.event === 'merge_group')
     refuse(
-      `job ${jobId}: run ${run.id} is a merge-queue candidate: its red already ejected #${n}, a re-run merges nothing (re-enqueue: map Open questions)`,
+      `job ${jobId}: run ${run.id} is a merge-queue candidate: on its red the queue ejected #${n} or is rebuilding its candidate, a re-run merges nothing (re-enqueue: map Open questions)`,
     );
   if (run.event !== 'pull_request' || !run.path.endsWith(`/${workflow}`))
     refuse(`job ${jobId}: run ${run.id} is not a ${workflow} pull_request run`);
@@ -81,7 +82,7 @@ export async function check({ pr: n, jobId, workflow, now }, gh, issues) {
   if (run.run_attempt !== 1)
     refuse(`run ${run.id} is at attempt ${run.run_attempt}: it was re-run already`);
   const reds = (await gh.jobs(run.id, 1)).filter(
-    (j) => j.name !== GATE_JOB && RED.has(String(j.conclusion)),
+    (j) => gatingLane(j.name) !== 'gate' && RED.has(String(j.conclusion)),
   );
   if (!reds.some((j) => j.id === job.id)) refuse(`job ${jobId} is not red (${job.conclusion})`);
   if (!isTestLane(gatingLane(job.name))) refuse(`'${job.name}' is not a test job`);

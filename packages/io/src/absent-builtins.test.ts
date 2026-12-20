@@ -1,6 +1,6 @@
 // ADR-0621: an absence group fills only names no group has; a composed module always wins.
 import { expect, it } from 'vitest';
-import { childProcessAbsent, netAbsent } from './absent-builtins.ts';
+import { childProcessAbsent, netAbsent, wasiAbsent } from './absent-builtins.ts';
 import {
   type BuiltinGroup,
   listBuiltins,
@@ -56,4 +56,48 @@ it('a write through an object that inherits the module defines its own property,
   expect(() => {
     https.request = request;
   }).toThrow(NotImplementedError);
+});
+
+it('a write through an heir ignores a guest-installed `Object.prototype.get`, as Node', () => {
+  const https = loadBuiltin('https') as Record<string, unknown>;
+  const wrapped = Object.create(https) as Record<string, unknown>;
+  const proto = Object.prototype as { get?: () => unknown };
+  proto.get = () => 42;
+  try {
+    wrapped.request = 1;
+  } finally {
+    Reflect.deleteProperty(proto, 'get');
+  }
+  expect(Object.getOwnPropertyDescriptor(wrapped, 'request')?.value).toBe(1);
+});
+
+it('builds its accessors with a guest-installed `Object.prototype.value` before the first load', () => {
+  registerBuiltins([wasiAbsent]);
+  const proto = Object.prototype as { value?: unknown };
+  let wasi: object;
+  proto.value = 1;
+  try {
+    wasi = loadBuiltin('wasi') as object;
+  } finally {
+    Reflect.deleteProperty(proto, 'value');
+  }
+  expect(() => (wasi as Record<string, unknown>).WASI).toThrow(NotImplementedError);
+});
+
+it('throws by name on use while a guest-installed `Object.prototype.get` / `set` holds', () => {
+  const https = loadBuiltin('https') as Record<string, unknown>;
+  const proto = Object.prototype as { get?: () => unknown; set?: (v: unknown) => void };
+  for (const key of ['get', 'set'] as const) {
+    proto[key] = () => 42;
+    let thrown: unknown;
+    try {
+      https.request;
+    } catch (error) {
+      thrown = error;
+    } finally {
+      Reflect.deleteProperty(proto, key);
+    }
+    expect(thrown, key).toBeInstanceOf(NotImplementedError);
+    expect((thrown as NotImplementedError).feature, key).toBe('https.request');
+  }
 });

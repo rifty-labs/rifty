@@ -6,16 +6,18 @@
  */
 import { EventEmitter, Readable, Writable } from '@riftydev/io';
 import type { KernelProcessSpec } from '@riftydev/kernel';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activeRefs, resetKeepalive } from '../internal/event-loop-keepalive.ts';
 import { installNodeProcessShim } from '../ipc/install-process.ts';
 import {
   activeProcessStdio,
+  childTerminalOf,
   forwardWorkerStdio,
   resolveWorkerStdio,
 } from './child_process-worker.ts';
 import { setActiveNodeProcessBootstrap } from './process-bootstrap-identity.ts';
 import { ownForwardedStdin, stdinInheritHook } from './process-stdin-inherit.ts';
+import { markTty } from './process-stdin-reader.ts';
 
 import { installRootStreams } from './process-streams.ts';
 import { riftyProcess } from './process.ts';
@@ -324,3 +326,80 @@ it('keeps an open writer live when a readable listener actually drains stdin', a
     terminal.port2.close();
   }
 });
+
+// Node's spawn with stdin 'pipe' never reads `process.stdin`; a child on the terminal's
+// outputs takes the mode channel from the process, not from a guest-replaceable getter.
+it('a child on the terminal outputs takes the mode channel without reading process.stdin', () => {
+  const terminal = new MessageChannel();
+  try {
+    const proc = installNodeProcessShim(spec(terminal.port1));
+    const post = vi.fn();
+    markTty(
+      proc,
+      { stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: true, cols: 80, rows: 24 },
+      post,
+    );
+    Object.defineProperty(proc, 'stdin', {
+      configurable: true,
+      get() {
+        throw new Error('guest stdin getter');
+      },
+    });
+    const plan = resolveWorkerStdio(
+      ['pipe', 'inherit', 'inherit'],
+      activeProcessStdio(),
+      false,
+      false,
+    );
+    const child = childTerminalOf(plan);
+    expect(child?.bootstrap).toMatchObject({
+      stdinIsTTY: false,
+      stdoutIsTTY: true,
+      stderrIsTTY: true,
+    });
+    child?.post?.(true);
+    expect(post).toHaveBeenLastCalledWith({ kind: 'control:tty-mode', raw: true });
+  } finally {
+    terminal.port1.close();
+    terminal.port2.close();
+  }
+});
+
+// Node decides by fd, never through the process's stream getters (node-stdout-getter-spawn.txt).
+it.each([
+  ['stderr only', ['pipe', 'pipe', 'inherit'], [false, false, true]],
+  ['its own streams passed', ['own', 'own', 'inherit'], [true, true, true]],
+] as const)(
+  'a child on the terminal by %s takes it without reading the stream getters',
+  (_, shape, ttys) => {
+    const terminal = new MessageChannel();
+    try {
+      const proc = installNodeProcessShim(spec(terminal.port1));
+      markTty(
+        proc,
+        { stdinIsTTY: true, stdoutIsTTY: true, stderrIsTTY: true, cols: 80, rows: 24 },
+        vi.fn(),
+      );
+      const own = [proc.stdin, proc.stdout];
+      for (const name of ['stdin', 'stdout', 'stderr'])
+        Object.defineProperty(proc, name, {
+          configurable: true,
+          get() {
+            throw new Error(`guest ${name} getter`);
+          },
+        });
+      const stdio = shape.map((kind, fd) => (kind === 'own' ? own[fd] : kind));
+      const child = childTerminalOf(
+        resolveWorkerStdio(stdio as never, activeProcessStdio(), false, false),
+      );
+      expect(child?.bootstrap).toMatchObject({
+        stdinIsTTY: ttys[0],
+        stdoutIsTTY: ttys[1],
+        stderrIsTTY: ttys[2],
+      });
+    } finally {
+      terminal.port1.close();
+      terminal.port2.close();
+    }
+  },
+);

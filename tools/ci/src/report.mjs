@@ -40,7 +40,8 @@ export async function buildReport(source, { from, to, slots, slotsSource }) {
     p.base_ref === 'main' && p.merge_commit_sha !== null && main.mergeShas.has(p.merge_commit_sha);
   const merged = mergedInWindow.filter(onMain);
   const reds = await loadReds(model, source);
-  const verdicts = await classifyReds(reds, ancestry(source, main), pulls);
+  const anc = ancestry(source, main, model.runs);
+  const verdicts = await classifyReds(reds, anc, pulls);
   const docsOnly = await docsOnlyOf(source, merged);
   const invariants = [
     i1(
@@ -65,7 +66,7 @@ export async function buildReport(source, { from, to, slots, slotsSource }) {
     incomplete: [...new Set(model.incomplete)],
     final: model.final,
     hours: hoursBreakdown(model, verdicts),
-    queue: queueOutcomes(model, verdicts),
+    queue: queueOutcomes(model, verdicts, anc.ahead),
   };
 }
 
@@ -185,13 +186,13 @@ export function render(report, { fingerprint, maxDetails = 12 }) {
     lines.push('');
   }
   const q = report.queue;
-  const n = q.passed.length + q.pr.length + q.nonPr.length + q.none.length;
+  const n = q.passed.length + q.pr.length + q.nonPr.length + q.none.length + q.rebuilt.length;
   const ids = (/** @type {number[]} */ xs) =>
     xs.length
       ? ` (runs ${xs.slice(0, maxDetails).join(' ')}${xs.length > maxDetails ? ' …' : ''})`
       : '';
   lines.push(
-    `Merge queue: ${n} candidates (merge_group runs); passed ${q.passed.length}; ejected — PR-caused ${q.pr.length}${ids(q.pr)}, non-PR ${q.nonPr.length}${ids(q.nonPr)}, no verdict (timeout, dequeue, cancel) ${q.none.length}${ids(q.none)}; static stage red ${q.staticRed.length}${ids(q.staticRed)} (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: ${q.reEnqueued.length ? q.reEnqueued.join(' ') : 'none'}`,
+    `Merge queue: ${n} candidates (merge_group runs); passed ${q.passed.length}; ejected — PR-caused ${q.pr.length}${ids(q.pr)}, non-PR ${q.nonPr.length}${ids(q.nonPr)}, no verdict (timeout, dequeue, cancel) ${q.none.length}${ids(q.none)}; rebuilt (the candidate ahead did not land or is still on its way) ${q.rebuilt.length}${ids(q.rebuilt)}; static stage red ${q.staticRed.length}${ids(q.staticRed)} (revisit lanes beside it at 2 a week: ADR-0323 2026-12-07); re-enqueued after an ejection: ${q.reEnqueued.length ? q.reEnqueued.join(' ') : 'none'}`,
     '',
   );
   const { total, lane, cause } = report.hours;

@@ -11,6 +11,7 @@ export const manifest = '{"name":"app","private":true}\n';
 export const archive = new URL('./express.br', import.meta.url);
 export const cli = '../package/bin/npm-cli.js';
 
+/** Node 24.16.0's npm 11.21.3 (the image's) at `<dir>/package`. */
 export function extractNpm(dir: string) {
   assert.equal(process.version, 'v24.16.0');
   const npm = 'tools/node-parity-runner/fixtures/npm/vendor/npm-11.21.3.tgz';

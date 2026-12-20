@@ -1,0 +1,23 @@
+{
+  "recorded": {
+    "node": "v24.16.0",
+    "npm": "11.21.3",
+    "platform": "linux-x64",
+    "vite": "7.3.8",
+    "rollup": "4.70.1",
+    "esbuild": "0.28.2"
+  },
+  "inputs": {
+    "manifest": "b32903bef306852a2dbb9b8317b5aee25bc22c25b5024db28e1a449b12afbfbd",
+    "lock": "07c9c6d320e3d9d9e06342b521884f2aa12b64df24df015914ab1eb9595a67db",
+    "index.html": "cc5bf74dd3b35dca8d85a43a5a7f08e0dd374304f374271a472ca4146c9a14c9",
+    "src/style.css": "20756b8af37b311aebdcb2d90b9c36b7ab4cb814c0a390bf5776afeab4e85bdc",
+    "src/greet.ts": "0576bb7c9bbb99d1c5bbd507f9a5f73ab6f898cdff4e3c92d1fe137bcd919334",
+    "src/main.ts": "16a238ac5002300f4f5d3f806816224997da685b86651451a8b9fcf8065705f2"
+  },
+  "dist": {
+    "assets/index-Ca7YhruV.css": "LmdyZWV0aW5ne2NvbG9yOnJlZDtwYWRkaW5nOjhweH0K",
+    "assets/index-DZKDuzBs.js": "KGZ1bmN0aW9uKCl7Y29uc3Qgcj1kb2N1bWVudC5jcmVhdGVFbGVtZW50KCJsaW5rIikucmVsTGlzdDtpZihyJiZyLnN1cHBvcnRzJiZyLnN1cHBvcnRzKCJtb2R1bGVwcmVsb2FkIikpcmV0dXJuO2Zvcihjb25zdCBlIG9mIGRvY3VtZW50LnF1ZXJ5U2VsZWN0b3JBbGwoJ2xpbmtbcmVsPSJtb2R1bGVwcmVsb2FkIl0nKSlzKGUpO25ldyBNdXRhdGlvbk9ic2VydmVyKGU9Pntmb3IoY29uc3QgdCBvZiBlKWlmKHQudHlwZT09PSJjaGlsZExpc3QiKWZvcihjb25zdCBvIG9mIHQuYWRkZWROb2RlcylvLnRhZ05hbWU9PT0iTElOSyImJm8ucmVsPT09Im1vZHVsZXByZWxvYWQiJiZzKG8pfSkub2JzZXJ2ZShkb2N1bWVudCx7Y2hpbGRMaXN0OiEwLHN1YnRyZWU6ITB9KTtmdW5jdGlvbiBjKGUpe2NvbnN0IHQ9e307cmV0dXJuIGUuaW50ZWdyaXR5JiYodC5pbnRlZ3JpdHk9ZS5pbnRlZ3JpdHkpLGUucmVmZXJyZXJQb2xpY3kmJih0LnJlZmVycmVyUG9saWN5PWUucmVmZXJyZXJQb2xpY3kpLGUuY3Jvc3NPcmlnaW49PT0idXNlLWNyZWRlbnRpYWxzIj90LmNyZWRlbnRpYWxzPSJpbmNsdWRlIjplLmNyb3NzT3JpZ2luPT09ImFub255bW91cyI/dC5jcmVkZW50aWFscz0ib21pdCI6dC5jcmVkZW50aWFscz0ic2FtZS1vcmlnaW4iLHR9ZnVuY3Rpb24gcyhlKXtpZihlLmVwKXJldHVybjtlLmVwPSEwO2NvbnN0IHQ9YyhlKTtmZXRjaChlLmhyZWYsdCl9fSkoKTtjb25zdCBsPW49Pih7dGV4dDpgaGVsbG8gJHtufWB9KSxpPWRvY3VtZW50LmdldEVsZW1lbnRCeUlkKCJhcHAiKTtpLmNsYXNzTmFtZT0iZ3JlZXRpbmciO2kudGV4dENvbnRlbnQ9bCgidml0ZSA0MiIpLnRleHQ7Cg==",
+    "index.html": "PCFkb2N0eXBlIGh0bWw+PGh0bWw+PGhlYWQ+PHRpdGxlPkFwcDwvdGl0bGU+ICA8c2NyaXB0IHR5cGU9Im1vZHVsZSIgY3Jvc3NvcmlnaW4gc3JjPSIvYXNzZXRzL2luZGV4LURaS0R1ekJzLmpzIj48L3NjcmlwdD4KICA8bGluayByZWw9InN0eWxlc2hlZXQiIGNyb3Nzb3JpZ2luIGhyZWY9Ii9hc3NldHMvaW5kZXgtQ2E3WWhydVYuY3NzIj4KPC9oZWFkPjxib2R5PjxkaXYgaWQ9ImFwcCI+PC9kaXY+PC9ib2R5PjwvaHRtbD4K"
+  }
+}

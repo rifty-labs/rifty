@@ -38,8 +38,8 @@ export interface ForegroundChildHandle {
   on(event: 'exit', listener: (code?: unknown, signal?: unknown) => void): unknown;
   on(event: 'message', listener: (message: unknown) => void): unknown;
   onListeningControl?: (listener: (control: ForegroundListeningControl) => void) => unknown;
-  /** The child's `setRawMode` requests (kernel `control:tty-mode`, ADR-0619). */
-  onTtyMode?: (listener: (raw: boolean) => void) => unknown;
+  /** The child's terminal mode events, a descendant's with its pid (`control:tty-mode`, ADR-0619). */
+  onTtyMode?: (listener: (mode: boolean | 'start' | 'reset', pid?: number) => void) => unknown;
   resize(cols: number, rows: number): unknown;
   kill(signal?: string): unknown;
 }
@@ -120,9 +120,25 @@ export function runForegroundChild(
       ttyRestored = true;
       tty.setRaw(spawnedRaw);
     };
+    // The modes Node keeps per process (the root: no pid; a descendant's events arrive relayed
+    // with its pid): at its start, which its reset restores (ResetStdio; none after a SIGKILL
+    // death), and before its raw, which its setRawMode(false) restores (libuv orig_termios).
+    // The root's start is the spawn-time mode above.
+    const saved = new Map<number | undefined, { start?: boolean; beforeRaw?: boolean }>();
     if (tty)
-      handle.onTtyMode?.((raw) => {
-        if (!ttyRestored) tty.setRaw(raw);
+      handle.onTtyMode?.((mode, pid) => {
+        if (ttyRestored) return;
+        const own = saved.get(pid) ?? {};
+        saved.set(pid, own);
+        if (mode === 'start') {
+          if (pid !== undefined) own.start = tty.raw;
+        } else if (mode === 'reset') {
+          saved.delete(pid);
+          if (own.start !== undefined) tty.setRaw(own.start);
+        } else if (mode) {
+          own.beforeRaw = tty.raw;
+          tty.setRaw(true);
+        } else tty.setRaw(own.beforeRaw ?? false);
       });
 
     let unsubscribeResize: (() => void) | undefined;

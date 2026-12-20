@@ -218,10 +218,12 @@ async function installManifest(
   input: Extract<ToolchainRequest, { op: 'install' }>['input'],
   npm?: { readonly request: ParsedNpmInstallRequest; readonly context: CommandContext },
 ) {
-  // One wait for both, before the first write: a chunk that fails to load leaves nothing behind.
+  // One wait for all, before the first write: a chunk that fails to load leaves nothing behind.
+  // The saved-toolchain module too: runBin after an install must not wait for it.
   const [{ installToolchainPackages }, { installerVfs, stamps }] = await Promise.all([
     import('./no-coi-toolchain-install.ts'),
     installContext.installClaims(),
+    import('./no-coi-saved-toolchain.ts'),
   ]);
   const identity = {
     root: input.cwd,
@@ -266,7 +268,7 @@ async function installManifest(
 }
 
 async function openInstallation(input: Extract<ToolchainRequest, { op: 'open' }>['input']) {
-  const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+  const { prepareSavedToolchain } = await import('./no-coi-saved-toolchain.ts');
   const bindings = await prepareSavedToolchain(input.cwd);
   return activationSnapshot(input.cwd, bindings);
 }
@@ -289,9 +291,9 @@ async function applySnapshot(
 async function runInstalledBin(
   input: Extract<ToolchainRequest, { op: 'run-bin' }>['input'],
 ): Promise<ToolchainResultValue> {
-  const install = early(import('./no-coi-toolchain-install.ts'));
+  const saved = early(import('./no-coi-saved-toolchain.ts'));
   const ready = await ownerProgram();
-  const { prepareSavedToolchain } = await install;
+  const { prepareSavedToolchain } = await saved;
   await prepareSavedToolchain(input.cwd);
   const twinSubstitution = await (await ownerTwins()).launch(input.cwd, input.binPath);
   const exitCode = await ready.runBin(
@@ -324,7 +326,7 @@ async function startInstalledBin(
     error.name = 'SandboxResidentToolBusyError';
     throw error;
   }
-  const install = early(import('./no-coi-toolchain-install.ts'));
+  const saved = early(import('./no-coi-saved-toolchain.ts'));
   // Claimed once it can run: while it waits, an eval or fs that came first is not refused.
   const ready = await ownerProgram();
   if (!claimSandboxToolchainResidentTransition()) {
@@ -333,7 +335,7 @@ async function startInstalledBin(
     throw error;
   }
   try {
-    const { prepareSavedToolchain } = await install;
+    const { prepareSavedToolchain } = await saved;
     await prepareSavedToolchain(input.cwd);
     const started = await ready.startBin(
       input,
@@ -355,7 +357,7 @@ async function restoreActivation(state: ToolchainRecoveryState): Promise<void> {
   activationCwd = state.cwd;
   activationBindings = state.bindings;
   if (runtimeBackend === null) throw new Error('toolchain VFS backend is not ready');
-  const { prepareSavedToolchain } = await import('./no-coi-toolchain-install.ts');
+  const { prepareSavedToolchain } = await import('./no-coi-saved-toolchain.ts');
   if (runtimeBackend === 'memory' || runtimeBackend !== state.vfsBackend) {
     // The trusted recovery image includes the owner's read-only twin cache.
     const fs = installContext.fs;

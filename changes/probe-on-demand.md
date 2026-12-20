@@ -1,0 +1,1 @@
+- CI: a code diff's head needs a browser probe verdict before its ready mark, and more probes are allowed on demand (was: exactly one per candidate, read off a single placement of the probes in the load estimate). `docs/process/rules/merge-queue.md` now reads from a draft to `main`. GitHub Support: 180 concurrent jobs is the enterprise's current limit, 500 the documented maximum.

@@ -31,3 +31,7 @@ build slower (I3), and is the move worth it against the goal's 20 KB bar? Owner:
 ## Decisions
 
 - 2026-12-18 — captured from the bench PR; product code left alone there by its brief.
+- 2026-12-19 — zlib is its own group (`t3/no-coi-zlib-group`): a no-COI set listing `zlibAbsent`
+  runs no `vite build` of `project/`, `build.reportCompressedSize: false` or not: Vite 7.3.6 reads
+  `gzip` as its reporter is created (`promisify(gzip)`, `chunks/config.js:5051`), exit 1, no `dist/`.
+  Fetching the engine on first use stays the route for this project.

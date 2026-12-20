@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -10,8 +10,9 @@ import { withClientServer } from './client-bundle-browser-proof.mjs';
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 /**
- * Each group, the builtins it gives, the sources nothing else in a worker may hold, and the absence
- * group an entry lists without it (ADR-0621), with the capability its errors name.
+ * Each group, the builtins it gives, the sources nothing else in a worker may hold (and `text`, one
+ * pattern or several: code of a shared source file it alone ships), and the absence group an entry
+ * lists without it (ADR-0621), with the capability its errors name.
  */
 const GROUPS = {
   childProcessBuiltins: {
@@ -44,6 +45,17 @@ const GROUPS = {
     sources: /\/runtime-wasi\/src\/|\/runtime-js\/src\/builtins\/wasi\.ts/u,
     absent: 'wasiAbsent',
     capability: 'wasi',
+  },
+  zlibBuiltins: {
+    from: '@riftydev/runtime-js/internal/builtins/zlib',
+    names: ['zlib'],
+    // The engine and its WASM, the group's own file.
+    sources: /\/runtime-js\/src\/(?:zlib-engine\/|builtins\/zlib\.ts)/u,
+    // io's packed files hold the core beside them: their bytes, not their sources. Node's lib/zlib.js
+    // (`evaluateNodeZlib`) and the constants table, each by strings only it has.
+    text: [/have should not go down/u, /BROTLI_MODE_FONT|BROTLI_PARAM_LARGE_WINDOW/u],
+    absent: 'zlibAbsent',
+    capability: 'zlib',
   },
   netBuiltins: {
     from: '@riftydev/net/internal/builtins',
@@ -95,6 +107,15 @@ process.exit(0);
 };
 
 const posix = (path) => path.replaceAll('\\', '/');
+
+/** Every emitted script of a build, as one text. */
+async function emittedText(outdir) {
+  const files = await readdir(outdir, { recursive: true });
+  const texts = [];
+  for (const file of files)
+    if (file.endsWith('.js')) texts.push(await readFile(resolve(outdir, file), 'utf8'));
+  return texts.join('\n');
+}
 
 /** Both bundlers: `{ bytes, inputs }`, the packed files with code in the output; written to `outdir`. */
 const BUNDLERS = {
@@ -210,12 +231,17 @@ export async function provePackedBuiltinLists(root) {
       await writeFile(entry, entrySource(groups));
       const outdir = resolve(directory, bundler, name);
       const { bytes, inputs } = await BUNDLERS[bundler](root, entry, outdir);
-      for (const [group, { sources }] of Object.entries(GROUPS)) {
+      const emitted = await emittedText(outdir);
+      for (const [group, { sources, text }] of Object.entries(GROUPS)) {
         const held = await heldSources(inputs, sources);
         if (groups.includes(group)) {
           assert(held.length > 0, `${bundler} ${name}: no provenance for ${group}`);
+          for (const one of [text ?? []].flat())
+            assert.match(emitted, one, `${bundler} ${name}: no code of ${group}`);
         } else {
           assert.deepEqual(held, [], `${bundler} ${name}: ${group} is not listed and is shipped`);
+          for (const one of [text ?? []].flat())
+            assert.doesNotMatch(emitted, one, `${bundler} ${name}: ${group}'s code is shipped`);
         }
       }
       rows.push({
@@ -249,7 +275,7 @@ async function proveHost(root, directory, bundler, host) {
   const list = (path) =>
     JSON.parse(execFileSync(process.execPath, [path], { encoding: 'utf8', timeout: 30_000 }));
   const unbundled = list(entry);
-  for (const name of ['vm', 'wasi', 'worker_threads', 'child_process', 'fs'])
+  for (const name of ['vm', 'wasi', 'worker_threads', 'child_process', 'zlib', 'fs'])
     assert(unbundled.includes(name), `packed ${host} without ${name}`);
   assert.deepEqual(
     list(resolve(outdir, 'entry.js')),

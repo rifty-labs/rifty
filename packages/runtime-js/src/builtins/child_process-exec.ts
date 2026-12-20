@@ -61,7 +61,6 @@ import timersModule, {
   clearImmediate as runtimeClearImmediate,
   setImmediate as runtimeSetImmediate,
 } from './timers.ts';
-import zlibModule from './zlib.ts';
 
 export interface ExecScriptArgs {
   parent: SameRealmParent;
@@ -474,7 +473,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
     defineNodeProcessIdentity(childProcess);
     defineNodeProcessRelease(childProcess);
     installProcessWarnings(childProcess as unknown as Parameters<typeof installProcessWarnings>[0]);
-    const { stream, fs, loadZlib, childWebStreams } = withChildProcess(() =>
+    const { stream, fs, zlibCore, childWebStreams } = withChildProcess(() =>
       processStreams(childProcess, invokeGuest),
     );
     childProcess.stdin = a.stdinPipe.attach(deferStdio, stream.Duplex);
@@ -533,9 +532,13 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       return bound;
     };
     const perf = createPerfHooks(localSetImmediate, childProcess);
+    // Without the zlib group: the registry's (its absence, ADR-0621), as the loader gives it.
+    const zlibGroup = groupHooks.zlib;
     let zlib: Record<string, unknown> | undefined;
     const getZlib = () => {
-      zlib ??= zlibModule(loadZlib, sameRealmCallbacks(childProcess));
+      zlib ??= zlibGroup
+        ? zlibGroup(zlibCore, sameRealmCallbacks(childProcess))
+        : (loadBuiltin('zlib') as Record<string, unknown>);
       return zlib;
     };
     const childWeb = childWebStreams(getZlib);
@@ -579,7 +582,7 @@ export async function execScript(a: ExecScriptArgs): Promise<void> {
       if (childWeb) overrides.set('node:stream/web', childWeb);
       const builtins = {
         get(id: string) {
-          return id === 'node:zlib' ? getZlib() : overrides.get(id);
+          return id === 'node:zlib' && zlibGroup ? getZlib() : overrides.get(id);
         },
       };
       // Construct before entry, while the child's process and environment are active.

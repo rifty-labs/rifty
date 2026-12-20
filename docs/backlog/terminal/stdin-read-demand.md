@@ -21,12 +21,17 @@ a cooked `^D` answering one read match Node (e2e `terminal-stdin-read-demand`; r
 - `x^D`, then `setRawMode(true)` and `readSync(0)`: Node `7800`; rifty `78` or
   `7800` — `control:tty-mode` (control port) and the read demand (sync RPC) are
   unordered at the owner. Pinned both orders (`run-foreground-child.test.ts`).
-  Needs the mode on the ordered channel (after #929's tty-mode rewrite);
+  Needs the mode on the ordered channel (#929's tty-mode frames);
 - async `stdio: 'inherit'` children and sh's `node` children copy the parent's
   input (`INHERIT_STDIN` push, `spawnUnder` loop): bytes a child leaves are lost
   (`async-child-noread`, `sh-c-children`; parity `child_process/sh-shared-stdin-matrix`
   8 declared cells, `backlog/runtime-js/sh-children-share-stdin`); async pinned
-  e2e `terminal-stdin-read-demand` (`async-inherit-kill`);
+  e2e `terminal-stdin-read-demand` (`async-inherit-kill`). With #929 merged
+  (its TTY flags route no bytes), Chromium, both 6f15b4a3f and the merge: a line
+  typed while `node → sh -c → node` does not read is lost (Node: the next command
+  reads it, `sh-noread`); a reading grandchild reads Node's (`sh-read`). `sh -c`
+  typed at the terminal reads Node's on the merge only (6f15b4a3f: lost;
+  `sh-c-typed`);
 - a flowing stream's demand stands while its JavaScript runs: a line arriving
   then moves into its pipe, and a `pause()` or `process.exit()` before it yields
   keeps or loses it there
@@ -45,5 +50,21 @@ a cooked `^D` answering one read match Node (e2e `terminal-stdin-read-demand`; r
 
 ## Next
 
-Cut: `rifty-npm-pnpm-research/terminal-tty/stdin-pull/CUT.md` — PR 3 (after
-#929): children read the parent's `WorkerInput`, mode before the next read.
+Children share the parent's input (cut: `rifty-npm-pnpm-research/terminal-tty/stdin-pull/CUT.md`,
+PR 3; ~250 lines, net negative expected):
+
+- async `stdio: 'inherit'` children and sh's `node` children read the parent's
+  `WorkerInput` (lend widened to concurrent readers, FIFO of reads); the
+  `INHERIT_STDIN` push and `spawnUnder`'s forwarding loop go;
+- mode before the next read: `setRawMode` on the channel the read takes (the
+  `7800` row flips; pinned both orders in `run-foreground-child.test.ts`);
+- red → green: async child that never reads → the next command reads the line
+  (`async-inherit-kill`, `"yes\n"`; e2e `terminal-stdin-read-demand` declared
+  row), `node → sh -c → node` not reading (`sh-noread`), parity
+  `child_process/sh-shared-stdin-matrix` 8 declared cells;
+- fault rows: parent and child demand at once on one input; child exit with
+  demand pending while the parent reads; parent exit with the child reading;
+- leaves declared: a `#!/bin/sh` script starting a non-`exec` child stays
+  `shell.script.external-command` (lift: `backlog/shell/sh-executor-dash-differences`);
+  the no-COI child route (port, no SAB) is declared or refused by name, decided
+  there.

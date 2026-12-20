@@ -419,15 +419,17 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
     if (typeof ours === 'string') await expect(rifty(fs, cwd, [], '', env)).rejects.toThrow(ours);
     else expect(await rifty(fs, cwd, [], '', env)).toEqual(ours);
   });
+});
 
-  // The file's place after an interpreter (an env chain, `env -S`): dash hands on the pathname as
-  // written, rifty the reached one (backlog: first in 2b).
+// The file's place after an interpreter (an env chain, `env -S`): the pathname as written, as the
+// kernel hands it on (Decision 167).
+describe.runIf(process.platform === 'linux')("the file's place after an interpreter", () => {
   it.each([
-    ['an env chain by path', 'exec ./script arg', './script|arg', '{cwd}/script|arg'],
-    ['an env chain on PATH', 'PATH=.:$PATH; exec script arg', './script|arg', '{cwd}/script|arg'],
-    ['an env chain through a link', 'exec ./linked arg', './linked|arg', '{cwd}/script|arg'],
-    ['env -S node with a script', 'exec ./main arg', '["./main","arg"]', '["{cwd}/main","arg"]'],
-  ])('%s', async (name, source, theirs, ours) => {
+    ['an env chain by path', 'exec ./script arg', './script|arg'],
+    ['an env chain on PATH', 'PATH=.:$PATH; exec script arg', './script|arg'],
+    ['an env chain through a link', 'exec ./linked arg', './linked|arg'],
+    ['env -S node with a script', 'exec ./main arg', '["./main","arg"]'],
+  ])('%s', async (name, source, theirs) => {
     const { cwd, fs } = fixture(`declared ${name}`, {
       'test.sh': [`#!/bin/sh\n${source}\n`, 0o644],
       'runner.cjs': ['console.log(JSON.stringify(process.argv.slice(2)))', 0o644],
@@ -442,8 +444,9 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
     }
     symlinkSync('script', join(cwd, 'linked'));
     linkView(fs).symlinkSync('script', join(cwd, 'linked'));
-    expect(dash(cwd, [], '', ENV)).toEqual([0, `${theirs}\n`, '']);
-    expect(await rifty(fs, cwd, [], '', ENV)).toEqual([0, `${ours.replace('{cwd}', cwd)}\n`, '']);
+    const reading = dash(cwd, [], '', ENV);
+    expect(reading).toEqual([0, `${theirs}\n`, '']);
+    expect(await rifty(fs, cwd, [], '', ENV)).toEqual(reading);
   });
 });
 

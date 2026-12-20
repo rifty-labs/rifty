@@ -57,15 +57,6 @@ function readScript(path: string): Uint8Array | null {
   return mirror.readFileBytesSync(path);
 }
 
-const FILE_STDOUT_TERMINAL = {
-  stdinIsTTY: false,
-  stdoutIsTTY: false,
-  stdoutIsFile: true,
-  stderrIsTTY: false,
-  cols: 80,
-  rows: 24,
-} as const;
-
 /** Translate a validated `node <script>` / `node -e` launch to one real remote-FS Worker. */
 export function spawnWorkerChild(
   command: string,
@@ -79,7 +70,7 @@ export function spawnWorkerChild(
       kind: 'eval',
       ...options.eval,
       remoteFs: true,
-      ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
+      ...(options.terminal ? { terminal: options.terminal } : {}),
     });
     return globalProcessManager.spawnWorker(
       command,
@@ -105,7 +96,7 @@ export function spawnWorkerChild(
     remoteFs: true,
     ipc: options.ipc,
     nodeServe: true,
-    ...(options.stdoutIsFile ? { terminal: FILE_STDOUT_TERMINAL } : {}),
+    ...(options.terminal ? { terminal: options.terminal } : {}),
     ...(options.execArgv === undefined || options.execArgv.length === 0
       ? {}
       : { execArgv: options.execArgv }),
