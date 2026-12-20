@@ -4,7 +4,7 @@
  * filesystem (Node 24.16.0 on ext4, probed): the source and destination opened (their errors first), the clone
  * refused with `ENOTSUP`, the destination removed; a file onto itself succeeds untouched.
  */
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import { fsError, withSyscall } from './fs-errors.ts';
 import { asked, followedPath, linked, resolvePath } from './fs-path.ts';
 import { syncMirror } from './fs-sync-mirror.ts';

@@ -1,10 +1,5 @@
-import {
-  type VfsMutationGuard,
-  type VfsMutationIntent,
-  type VfsPathPreflight,
-  isAbsolute,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { VfsMutationGuard, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { isInstallStampPath } from '../glue/install-stamp.ts';
 import {
   handleOwnerVfsCommitRequest,

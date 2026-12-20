@@ -5,7 +5,7 @@ import type {
   TsResponse,
   TsResponseMessage,
 } from '@riftydev/ts-language-service/protocol';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import {
   ClosedHandleError,
   type SerializedWorkbenchOwnerError,

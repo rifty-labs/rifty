@@ -3,7 +3,7 @@ import {
   shadowSubstitutionPlanForInstallResult,
 } from '@riftydev/npm-client/internal';
 import type { CommandContext } from '@riftydev/shell';
-import { normalizePath } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import {
   type DepSnapshot,
   fetchVerifiedDepSnapshot,

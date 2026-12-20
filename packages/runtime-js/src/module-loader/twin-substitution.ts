@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, joinPath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import satisfies from 'semver/functions/satisfies.js';
 
 export interface TwinRedirectRule {

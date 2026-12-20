@@ -9,7 +9,7 @@ import {
   encodeRequest,
 } from '@riftydev/kernel';
 import { getKernelHandlers } from '@riftydev/kernel/internal';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { serializeRuntimeError } from '../worker-fs-rpc.ts';
 import { installRuntimeJsFsHandlers } from './fs-handlers.ts';
 

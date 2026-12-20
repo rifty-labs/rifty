@@ -3,7 +3,7 @@ import { DatabaseSync } from '@riftydev/net/sqlite/database-sync';
 import { initSqliteEngineSync } from '@riftydev/net/sqlite/engine';
 import { installRemoteSyncFs, installRuntimeJsFsHandlers } from '@riftydev/runtime-js';
 import type { VfsMutationGuard } from '@riftydev/vfs';
-import { installOpfsFs } from '@riftydev/vfs/internal';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import {
   SabRing,
   SyncRpcClient,

@@ -6,7 +6,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type Vfs, joinPath } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import type { InstallOptions } from './installer.ts';
 import type { RootLockfileDependencyMaps } from './linker.ts';
 import { parseNpmAlias } from './npm-alias.ts';

@@ -1,6 +1,6 @@
 /// <reference lib="webworker" />
 import { OpfsFsSync, OpfsVfs } from '@riftydev/vfs';
-import { installOpfsFs } from '@riftydev/vfs/internal';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 
 declare const self: DedicatedWorkerGlobalScope;
 

@@ -11,7 +11,7 @@
  */
 
 import { NotImplementedError, deferTick, retireEventEmitterListeners } from '@riftydev/io';
-import { basename, joinPath } from '@riftydev/vfs';
+import { basename, joinPath } from '@riftydev/vfs/internal';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';
 import { toNodeFsError } from './fs-errors.ts';

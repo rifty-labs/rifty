@@ -1,17 +1,7 @@
 import { type ReadFileHeadSource, readFileHeadReplyOf } from '@riftydev/runtime-js/internal';
 import { type CommandContext, ShellCommandLifecycleError } from '@riftydev/shell';
-import {
-  type FsStat,
-  type FsSync,
-  type VfsDirent,
-  VfsError,
-  type VfsMutationGuard,
-  type VfsMutationIntent,
-  basename,
-  dirname,
-  joinPath,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FsStat, FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
+import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync, linkView, retainOwner } from '@riftydev/vfs/internal';
 import { lstatOrNull, replacedParent } from '../glue/vfs-entries.ts';
 import {

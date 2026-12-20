@@ -16,7 +16,7 @@ import {
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
-import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 import { throwIfStorageFailure } from './_git-errors.ts';
 import { hasGlobMeta } from './_glob.ts';

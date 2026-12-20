@@ -5,9 +5,10 @@
  * (ADR-0622): its program module (`no-coi-frontend-build-program.ts`) and its child module
  * (`no-coi-frontend-build-child.ts`), which the owner caches, so that module's imports count in
  * the owner's rows. Later PRs of the item 5 cut change here:
- * - net, shell, OPFS storage, npm installer leave this composition one PR each, with their lines in
- *   the program and child modules (a cut in the owner program alone keeps the row red: measured with
- *   vm and WASI, which row 3 made absent); each deletes its row from the spec's `STILL_FETCHED`;
+ * - net, shell, npm installer leave this composition one PR each, with their lines in the program
+ *   and child modules (a cut in the owner program alone keeps the row red: measured with vm and
+ *   WASI, which row 3 made absent; OPFS storage left with row 6); each deletes its row from the
+ *   spec's `STILL_FETCHED`;
  * - item 6: the child module becomes the shipped child entry composed with the same set.
  */
 export {};
@@ -40,5 +41,6 @@ else {
     },
     projectCommand: () =>
       import('../../../packages/workbench/src/workers/no-coi-project-command.ts'), // row 5
+    // No `opfs` (row 6): storage runs in memory.
   });
 }

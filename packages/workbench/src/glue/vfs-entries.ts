@@ -1,4 +1,5 @@
-import { type FsStat, type FsSync, VfsError } from '@riftydev/vfs';
+import type { FsStat, FsSync } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 
 /** `lstat` of `path`, `null` when absent. A store never follows a final link (ADR-0596). */
 export function lstatOrNull(fs: FsSync, path: string): FsStat | null {

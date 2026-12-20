@@ -8,7 +8,8 @@
  * fdTable) — this implements only the `FsSync` methods.
  */
 
-import { type FsSync, type VfsDirent, VfsError, type VfsErrorCode } from '@riftydev/vfs';
+import type { FsSync, VfsDirent, VfsErrorCode } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import { assertReadRange, assertWriteRange } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '../builtins/fs-sync-mirror.ts';
 import {

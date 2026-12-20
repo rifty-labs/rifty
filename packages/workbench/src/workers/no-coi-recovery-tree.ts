@@ -8,7 +8,8 @@ import type {
  * (never followed: a `.bin` link is not its target's bytes, a dir link may loop) and each mode
  * that is not 0o644 / 0o755.
  */
-import { type FsSync, dirname } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 
 export type ToolchainRecoveryState = ToolchainActivationState;
 

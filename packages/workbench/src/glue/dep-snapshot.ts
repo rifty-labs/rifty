@@ -18,7 +18,7 @@ import {
   tarballCachePath,
 } from '@riftydev/npm-client/installed';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
-import { joinPath } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { base64ToBytes, bytesToBase64 } from './base64.ts';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from './bounded-asset-fetch.ts';
 import {

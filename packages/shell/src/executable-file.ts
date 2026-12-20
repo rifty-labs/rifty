@@ -9,15 +9,15 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
+import type { FsSync } from '@riftydev/vfs';
 import {
-  type FsSync,
   isAbsolute,
   isNodeInterpreter,
   joinPath,
   normalizePath,
   parseInterpreterLine,
   splitEnvArguments,
-} from '@riftydev/vfs';
+} from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import { physicalCwd, programDirName, reach, spellings } from './program-dirs.ts';
 import { preflightScript } from './script-commands.ts';

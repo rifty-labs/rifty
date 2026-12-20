@@ -10,7 +10,7 @@
  * `resolve(cwd, p)` (commands/_shared.ts) via the public path helpers:
  * `normalizePath(isAbsolute(p) ? p : joinPath(cwd, p))`.
  */
-import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 
 export type ResolveResult = { ok: true; path: string } | { ok: false; message: string };
 

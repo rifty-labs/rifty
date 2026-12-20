@@ -10,7 +10,8 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { builtinRecipeById } from '@riftydev/shadow-registry/internal';
-import { type Vfs, joinPath, normalizePath } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   type RegistryShadowEmbeddedSource,
   type ShadowSubstitutionLockfileTrace,

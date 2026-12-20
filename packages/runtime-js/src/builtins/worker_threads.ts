@@ -16,7 +16,7 @@ import {
   primordials,
   retireEventEmitterListeners,
 } from '@riftydev/io';
-import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   assertCloneable,
   isMarkedAsUncloneable,

@@ -2,7 +2,7 @@
  * Node-compatible `node:path` (POSIX flavour). Built on the same primitives as
  * `@riftydev/vfs/path`, plus the methods specific to the Node API.
  */
-import { normalizePath, isAbsolute as vfsIsAbsolute } from '@riftydev/vfs';
+import { normalizePath, isAbsolute as vfsIsAbsolute } from '@riftydev/vfs/internal';
 import { invalidArgTypeMessage } from '../internal/node-received.ts';
 import { win32 as nodeWin32 } from './path-node/bindings.ts';
 import { getProcessCwd } from './process.ts';

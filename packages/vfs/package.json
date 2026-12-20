@@ -22,7 +22,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./internal": "./src/internal/index.ts",
-    "./internal/pure": "./src/pure.ts"
+    "./internal/pure": "./src/pure.ts",
+    "./internal/opfs": "./src/opfs-storage.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
   "publishConfig": {
@@ -42,6 +43,10 @@
       "./internal/pure": {
         "types": "./dist/internal/pure.d.ts",
         "import": "./dist/internal/pure.js"
+      },
+      "./internal/opfs": {
+        "types": "./dist/internal/opfs.d.ts",
+        "import": "./dist/internal/opfs.js"
       }
     }
   },

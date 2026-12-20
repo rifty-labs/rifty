@@ -8,7 +8,8 @@ import {
   canonicalShadowJson,
   decodeDenseDataArray,
 } from '@riftydev/shadow-registry/internal';
-import { type Vfs, joinPath } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { matchesRange } from '../../semver.ts';
 import { registryMetadataProjection } from './registry-projection.ts';
 import { isSchemaOneBuiltinShadowSubstitutionIdentity } from './schema-one-identity.ts';

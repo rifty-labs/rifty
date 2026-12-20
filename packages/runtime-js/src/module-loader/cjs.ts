@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { basename, dirname, joinPath } from '@riftydev/vfs';
+import { basename, dirname, joinPath } from '@riftydev/vfs/internal';
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';

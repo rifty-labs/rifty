@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, VfsError, type VfsMutationIntent, joinPath } from '@riftydev/vfs';
+import type { FsStat, VfsMutationIntent } from '@riftydev/vfs';
+import { VfsError, joinPath } from '@riftydev/vfs/internal';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 import {

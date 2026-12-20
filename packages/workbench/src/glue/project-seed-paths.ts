@@ -1,4 +1,4 @@
-import { normalizePath } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 
 /** Path equals the container or is its segment-boundary descendant. */
 export function isSegmentContained(path: string, container: string): boolean {

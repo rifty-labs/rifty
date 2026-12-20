@@ -1,4 +1,5 @@
-import { type FsSync, type PersistFailureReport, dirname, normalizePath } from '@riftydev/vfs';
+import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
+import { dirname, normalizePath } from '@riftydev/vfs/internal';
 import type {
   FsReadEncoding,
   FsRequest,

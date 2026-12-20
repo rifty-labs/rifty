@@ -3,7 +3,7 @@ import {
   type InstalledFilesReader,
   planToolchainInstallFiles,
 } from '@riftydev/shadow-registry/runtime/common';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import type { GenericPackageInstallFinalizerOptions } from './package-install-generic-finalizer.ts';
 
 export { finalizerPackagesFromLockfile } from './package-install-generic-finalizer.ts';

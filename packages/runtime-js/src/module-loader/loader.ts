@@ -1,5 +1,6 @@
 import { NotImplementedError, createHttpBuiltins, loadBuiltin } from '@riftydev/io';
-import { type FsSync, joinPath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';

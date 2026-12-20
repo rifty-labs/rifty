@@ -4,7 +4,7 @@
  * it into a native-looking absence diagnostic. Classification is TYPE-first —
  * a `VfsError` is never absence even when its message mimics "could not find".
  */
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 
 /** True when an iso-git error is a "not found" plumbing error (vs a real bug). */
 export function isNotFound(e: unknown): boolean {

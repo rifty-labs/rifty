@@ -17,7 +17,7 @@
  *
  * Re-exports {@link errToWasiErrno} for the test suite.
  */
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { resolveAt } from './path-resolve.ts';
 import {
   E_BADF,

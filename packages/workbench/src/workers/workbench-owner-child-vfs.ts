@@ -1,13 +1,8 @@
 import type { SyncRpcDispatcher } from '@riftydev/kernel';
 import type { Fetcher } from '@riftydev/npm-client';
 import { type TwinDelivery, loadTwinDelivery } from '@riftydev/npm-client/internal';
-import {
-  VfsError,
-  type VfsMutationGuard,
-  type VfsMutationIntent,
-  dirname,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
+import { VfsError, dirname, normalizePath } from '@riftydev/vfs/internal';
 import { reportHasFailure } from '../glue/install-stamp.ts';
 import { twinRegistry } from '../glue/registry-fetch.ts';
 import type { NormalizedWorkbenchPackageAcquisition } from '../workbench/internal/workbench-package-acquisition.ts';

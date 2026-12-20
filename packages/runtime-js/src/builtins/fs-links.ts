@@ -3,7 +3,7 @@
  * JS walk and `.native`), `lutimes`. The VFS view behind `syncMirror()` follows links; these read
  * them. Parity: fs/symlink-*, fs/realpath-links.
  */
-import { VfsError, normalizePath } from '@riftydev/vfs';
+import { VfsError, normalizePath } from '@riftydev/vfs/internal';
 import { invalidArgValue } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { getOptions, validatedPath } from './fs-arguments.ts';

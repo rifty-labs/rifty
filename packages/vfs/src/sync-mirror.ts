@@ -1,4 +1,3 @@
-import type { ReplicaAdmissionEvent } from './opfs-replica-types.ts';
 import type { FsStat } from './stat-metadata.ts';
 /**
  * Synchronous mirror of a VFS — needed by `fs.readFileSync` and friends.
@@ -9,8 +8,8 @@ import type { FsStat } from './stat-metadata.ts';
  * set; {@link installMemoryFs} registers both as the runtime mirror at once.
  *
  * OPFS in a Worker gives true sync semantics via `FileSystemSyncAccessHandle`;
- * that backend is `OpfsFsSync` (ADR-0013). This module is the seam for
- * swapping implementations behind one interface.
+ * that backend is `OpfsFsSync` (ADR-0013), installed by `opfs-storage.ts`. This module is the
+ * seam for swapping implementations behind one interface and imports no OPFS code.
  *
  * Wrapper classes keep their backend private; pairing flows through
  * `createMemoryFs()` or `setSyncMirror(impl, { async })`, never by reaching
@@ -21,10 +20,6 @@ import { type FsSync, assertReadRange, assertWriteRange } from './fs-sync.ts';
 import { LinkResolvingFsSync, LinkResolvingVfs, linkStore } from './links.ts';
 import { MemoryBackend, type Node } from './memory-backend.ts';
 import { MemoryVfs } from './memory.ts';
-import type { OpfsLayoutIssue } from './opfs-replica-types.ts';
-import { createReplicaPair } from './opfs-replica.ts';
-import { OpfsFsSync } from './opfs-sync.ts';
-import { OpfsVfs, acquireOpfsRoot } from './opfs.ts';
 import { joinPath, normalizeAbsolute } from './path.ts';
 import type { Vfs, VfsDirent } from './types.ts';
 
@@ -249,55 +244,6 @@ export function installMemoryFs(): MemoryBackend {
   const { vfs, fsSync, backend } = createMemoryFs();
   setSyncMirror(fsSync, { async: vfs });
   return backend;
-}
-
-/**
- * Install OPFS as both the async {@link Vfs} surface and the sync
- * {@link FsSync} surface (ADR-0013). Must be called from a Worker realm
- * where `FileSystemSyncAccessHandle` is available. After this call,
- * `syncStore()` returns the `OpfsFsSync`; `syncMirror()`/`asyncVfs()` are the link views
- * over it and the paired `OpfsVfs` (ADR-0596).
- */
-export function installOpfsFs(
-  root?: FileSystemDirectoryHandle,
-  options?: { readonly ioReportTimeoutMs?: number; readonly layout?: 'files' },
-): Promise<{ vfs: OpfsVfs; fsSync: OpfsFsSync }>;
-export function installOpfsFs(
-  root: FileSystemDirectoryHandle | undefined,
-  options: {
-    readonly ioReportTimeoutMs?: number;
-    readonly layout: 'replica';
-    readonly onAdmission?: (event: ReplicaAdmissionEvent) => void;
-  },
-): Promise<{ vfs: Vfs; fsSync: OpfsFsSync; layoutIssue?: OpfsLayoutIssue }>;
-export async function installOpfsFs(
-  root?: FileSystemDirectoryHandle,
-  options: {
-    readonly ioReportTimeoutMs?: number;
-    readonly layout?: 'files' | 'replica';
-    readonly onAdmission?: (event: ReplicaAdmissionEvent) => void;
-  } = {},
-): Promise<{ vfs: Vfs; fsSync: OpfsFsSync; layoutIssue?: OpfsLayoutIssue }> {
-  const ioReportTimeoutMs = options.ioReportTimeoutMs;
-  const layout = options.layout ?? 'files';
-  if (layout !== 'files' && layout !== 'replica') throw new TypeError('Unknown OPFS layout');
-  const mount = root ?? (await acquireOpfsRoot());
-  if (layout === 'replica') {
-    const pair = await createReplicaPair(mount, {
-      ioReportTimeoutMs,
-      onAdmission: options.onAdmission,
-    });
-    setSyncMirror(pair.fsSync, { async: pair.vfs });
-    return pair;
-  }
-  const vfs = new OpfsVfs(mount);
-  // Pair the async surface into the sync mirror (ADR-0072) so write-through
-  // and boot preload route through OPFS. Passing the structural
-  // `PairedAsyncSurface` (which `OpfsVfs` satisfies) avoids a reverse import of
-  // `OpfsVfs` into `opfs-sync.ts`.
-  const fsSync = await OpfsFsSync.init(vfs, mount, { ioReportTimeoutMs });
-  setSyncMirror(fsSync, { async: vfs });
-  return { vfs, fsSync };
 }
 
 export function resetSyncMirror(): void {

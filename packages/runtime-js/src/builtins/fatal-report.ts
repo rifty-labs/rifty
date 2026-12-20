@@ -12,7 +12,7 @@
  * location is guest code (`[eval]`, a file in the guest VFS) or a V8 builtin
  * called from guest code.
  */
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import type { Node as AcornNode } from 'acorn';
 import { cjsLineOnePrefix } from '../module-loader/cjs-factory.ts';
 import { ModuleLoadError } from '../module-loader/errors.ts';

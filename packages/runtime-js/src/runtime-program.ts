@@ -4,7 +4,7 @@
  * loader, the REPL. The generic worker takes it at start; the no-COI owner after opening.
  */
 import { installAbortSignalPatch } from '@riftydev/io';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { Buffer } from './builtins/buffer.ts';
 import { sameRealmCallbacks } from './builtins/process-bootstrap-identity.ts';
 import { installProcessGlobals, setProcessCwd, writeProcessStdin } from './builtins/process.ts';
