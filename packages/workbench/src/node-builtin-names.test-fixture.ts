@@ -1,5 +1,5 @@
 // ADR-0623's check as one ES module program, so each host runs it over the builtins it ships
-// (workbench in process, the isolate guest in a sandbox). `main.mjs` prints and exports `differ`:
+// (workbench in process, the isolate guest in a sandbox). `main.mjs` exports `differ`:
 // each Node v24.16.0 name whose named import or namespace read differs from the default export's
 // property, or that the namespace lacks.
 import { nodeBuiltinExports } from '@riftydev/io';
@@ -42,7 +42,6 @@ for (const [module, list, m] of modules) {
     if (!same(read(() => m.ns[name]), property)) differ.push(\`node:\${module} \${name} (ns)\`);
   }
 }
-console.log(JSON.stringify(differ));
 `;
 
 /** The program's files (`main.mjs` + one per module) over `modules`; a module with no generated row throws. */

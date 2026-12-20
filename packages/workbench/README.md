@@ -247,6 +247,9 @@ npm install -g pnpm@11.5.2
 You can now type `pnpm add express`. The global install and project dependencies
 survive closing and reopening the project.
 
+pnpm 11.29.1 (`latest-11`) installs the same way (`npm install -g pnpm@11.29.1`) and
+runs `pnpm add express`.
+
 **Package commands need one setting.** pnpm’s default `.bin` launchers are
 `#!/bin/sh` scripts, and the shell does not run script files yet. Without the
 setting below, `pnpm run <script>` calling a package command,

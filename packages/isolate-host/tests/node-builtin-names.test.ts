@@ -21,10 +21,12 @@ it(
     const modules = (JSON.parse(listed.stdout) as string[])
       .filter((id) => !id.startsWith('rifty:'))
       .map((id) => id.replace(/^node:/u, ''));
-    const files = new Map(
-      Object.entries(nodeBuiltinNamesProgram(modules)).map(([name, text]) => [name, encode(text)]),
-    );
-    const [guest] = await inSandboxRuns(files, 'main.mjs', [[]]);
+    const program = {
+      ...nodeBuiltinNamesProgram(modules),
+      'print.mjs': "import { differ } from './main.mjs';\nconsole.log(JSON.stringify(differ));",
+    };
+    const files = new Map(Object.entries(program).map(([name, text]) => [name, encode(text)]));
+    const [guest] = await inSandboxRuns(files, 'print.mjs', [[]]);
     expect(guest).toEqual({ stdout: '[]\n', stderr: '', exitCode: 0 });
   },
 );

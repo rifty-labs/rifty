@@ -70,6 +70,17 @@ export function unpackOriginal(
   mkdirSync(out);
   // npm drops the archive's top directory, whatever its name (`package/`, `node/` for @types).
   execFileSync('tar', ['-xzf', archive, '-C', out, '--strip-components=1']);
+  for (const path of source.binary ?? []) {
+    // A listed path must be in the archive and not UTF-8, or the list drifted.
+    let text = true;
+    try {
+      utf8.decode(readFileSync(join(out, path)));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error;
+      text = false;
+    }
+    if (text) throw new Error(`${tree}: ${source.name} \`binary\` ${path} is UTF-8`);
+  }
   collect(out, at, files, new Set(source.binary));
 }
 
