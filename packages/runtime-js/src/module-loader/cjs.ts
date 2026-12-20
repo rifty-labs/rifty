@@ -36,6 +36,7 @@ import type { Resolver } from './resolver.ts';
 const objectHasOwn = Object.hasOwn;
 const ownDescriptor = Object.getOwnPropertyDescriptor;
 const getPrototypeOf = Object.getPrototypeOf;
+const setPrototypeOf = Object.setPrototypeOf;
 const jsonStringifyPrimordial = JSON.stringify;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const reflectApplyPrimordial = Reflect.apply;
@@ -104,6 +105,9 @@ export interface CjsLoaderDeps {
   readonly cjsCache?: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
+  /** This generation's `Module.prototype` (CJS records inherit it) and its default `load`. */
+  readonly modulePrototype: object;
+  readonly defaultModuleLoad: unknown;
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -1744,7 +1748,7 @@ function walkDefaultForFunctionReferences(n: AnyNodeShape, ctx: FunctionRewriteC
   }
 }
 
-function compileCjsSource(
+export function compileCjsSource(
   moduleObject: CjsModule,
   sourceText: string,
   filename: string,
@@ -1853,13 +1857,7 @@ function initialiseCjsRecord(
   record.children = [];
   record.loaded = false;
   record.exports = {};
-  objectDefinePropertyPrimordial(record, '_compile', {
-    configurable: true,
-    writable: true,
-    value(source: string, filename: string): void {
-      compileCjsSource(record as CjsModule, source, filename, deps);
-    },
-  });
+  setPrototypeOf(record, deps.modulePrototype);
   return record as CjsModule;
 }
 
@@ -1967,6 +1965,11 @@ export function executeCjs(
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
 
   try {
+    if (moduleObject.load !== deps.defaultModuleLoad) {
+      // Node's `_load` ends in `module.load(filename)`; a replaced one owns the dispatch.
+      reflectApplyPrimordial(moduleObject.load, moduleObject, [resolved.id]);
+      return finishCjsRecord(record, moduleObject);
+    }
     const selection = selectCjsExtension(resolved.id, deps);
 
     if (selection.usesLoaderDefaultJs) assertNotTsCjs(resolved.id);
@@ -1975,9 +1978,7 @@ export function executeCjs(
       // Text-asset import (ADR-0067): the module value IS the raw file contents.
       // A replaced `.js` owns Node's otherwise-unregistered suffix fallback.
       moduleObject.exports = resolved.source as unknown as Record<string, unknown>;
-      record.loaded = true;
-      record.state = 'loaded';
-      return record.exports;
+      return finishCjsRecord(record, moduleObject);
     }
 
     const hook = selection.hook;
@@ -1994,10 +1995,20 @@ export function executeCjs(
     if (cache?.[resolved.id] === record) delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);
   }
+  return finishCjsRecord(record, moduleObject);
+}
 
+function finishCjsRecord(record: ModuleRecord, moduleObject: CjsModule): Record<string, unknown> {
   record.loaded = true;
   record.state = 'loaded';
   return moduleObject.exports;
+}
+
+/** Default `Module.prototype.load` dispatch: the registered extension of `filename`. */
+export function loadCjsInto(moduleObject: CjsModule, filename: string, deps: CjsLoaderDeps): void {
+  const { key, hook } = selectCjsExtension(filename, deps);
+  assertCjsExtensionHook(hook, key);
+  reflectApplyPrimordial(hook, deps.extensions, [moduleObject, filename]);
 }
 
 function failCjsRecord(

@@ -4,11 +4,9 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
-import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
-import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
@@ -47,6 +45,7 @@ import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 import { refuseWasmImport } from './wasm-import-gap.ts';
+import { createLoaderModule } from './module-binding.ts';
 
 export type { TransformSourceHook } from './esm-job.ts';
 export type { PathAliases } from './resolver.ts';
@@ -151,16 +150,6 @@ function loadBuiltinOrThrow(id: string, overrides?: BuiltinOverrides): Record<st
   return builtin;
 }
 
-function createLoaderModuleBuiltin(
-  source: Record<string, unknown>,
-  makeRequire: (from: string) => CjsRequire,
-): Record<string, unknown> {
-  function createRequire(from: string | URL): CjsRequire {
-    return makeRequire(createRequirePath(from));
-  }
-  return bindModuleCreateRequire(source, createRequire);
-}
-
 function installNodeEvalCjsBindings(moduleObject: CjsModule, require: CjsRequire): void {
   const values = {
     require,
@@ -205,7 +194,6 @@ function createModuleLoaderCore(
   let childProcessBuiltin: Record<string, unknown> | undefined;
   const resolver = createResolver(vfs, opts);
   const http = createHttpBuiltins?.(loaderEnvironment());
-  let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:child_process') {
       // Embedders such as the isolate replace the entire child_process surface.
@@ -223,10 +211,7 @@ function createModuleLoaderCore(
       );
       return childProcessBuiltin;
     }
-    if (id === 'node:module') {
-      loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
-      return loaderModuleBuiltin;
-    }
+    if (id === 'node:module') return nodeModule.exported() as unknown as Record<string, unknown>;
     const source = loadBuiltinOrThrow(id, builtinOverrides);
     return http && (id === 'node:http' || id === 'node:https') ? http(id, source) : source;
   };
@@ -241,6 +226,17 @@ function createModuleLoaderCore(
     return value;
   };
   const cjsExtensions = Object.create(null) as CjsExtensions;
+  const nodeModule = createLoaderModule({
+    vfs,
+    resolver,
+    registry,
+    cache: cjsCache,
+    extensions: cjsExtensions,
+    detachedRequire: (from) => detachedRequire(from),
+    loadBuiltin: loadBuiltinForLoader,
+    deps: () => deps,
+    syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
+  });
   let pendingResolved: ResolvedModule | undefined;
   const consumePendingResolved = (filename: string): ResolvedModule => {
     if (pendingResolved?.id === filename) {
@@ -343,6 +339,8 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
+    modulePrototype: nodeModule.Module.prototype,
+    defaultModuleLoad: nodeModule.defaultLoad,
     workspace,
     sourceMaps,
     transformSource: cachedTransform,
@@ -436,6 +434,10 @@ function createModuleLoaderCore(
     // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
     // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
+      // Node's `require` is `module.require`: a patched hook owns the whole load.
+      if (parent !== undefined && nodeModule.hooked(parent)) {
+        return reflectApplyPrimordial(parent.require, parent, [specifier]);
+      }
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
       if (target.kind === 'builtin') return loadBuiltinForLoader(target.id);
       if (target.canonical && pendingMain?.id !== target.path) {
@@ -444,8 +446,14 @@ function createModuleLoaderCore(
       }
       return deps.loadSync(resolver.readResolved(target.path), parent);
     }) as CjsRequire;
-    req.resolve = (specifier: string): string =>
-      resolver.resolve(specifier, { fromFile: from, esm: false }).id;
+    req.resolve = (specifier: string, options?: unknown): string => {
+      const M = nodeModule.Module;
+      if (parent !== undefined && (options !== undefined || nodeModule.hooked(parent))) {
+        const resolveFilename = M._resolveFilename as (...args: unknown[]) => string;
+        return reflectApplyPrimordial(resolveFilename, M, [specifier, parent, false, options]);
+      }
+      return resolver.resolve(specifier, { fromFile: from, esm: false }).id;
+    };
     req.cache = cjsCache;
     req.extensions = cjsExtensions;
     // Node makeRequireFunction: `require.main` is process.mainModule at creation.

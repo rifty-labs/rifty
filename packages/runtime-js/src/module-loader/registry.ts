@@ -8,7 +8,10 @@ export interface CjsModule extends ModuleRecord {
   readonly parent: CjsModule | null | undefined;
   readonly children: CjsModule[];
   readonly loaded: boolean;
+  /** `Module.prototype` members (`builtins/module.ts`). */
   _compile(source: string, filename: string): void;
+  require(id: string): unknown;
+  load(filename: string): void;
 }
 
 /**

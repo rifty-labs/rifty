@@ -111,6 +111,23 @@ export function cjsNamespaceFor(
   return namespace;
 }
 
+/**
+ * Node `syncBuiltinESMExports` for one builtin's namespace: each named export takes its object's
+ * current own value (`undefined` once deleted); names stay those the namespace was linked with.
+ */
+export function syncBuiltinNamespace(namespace: Record<string, unknown>): void {
+  const state = primedCjsNamespaces.get(namespace);
+  if (!state?.hydrated) return;
+  const outer = state.outer as Record<string, unknown>;
+  for (const name of state.namedValues.keys()) {
+    try {
+      state.namedValues.set(name, Object.hasOwn(outer, name) ? outer[name] : undefined);
+    } catch {
+      // A throwing getter keeps the namespace's earlier outcome.
+    }
+  }
+}
+
 function addStaticNames(
   namespace: Record<string, unknown>,
   state: PrimedCjsNamespaceState,

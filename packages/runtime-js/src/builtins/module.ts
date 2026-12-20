@@ -1,20 +1,23 @@
 /**
- * Node-compatible `node:module` (subset).
+ * Node's `node:module`: the `Module` function. One per loader generation, over that
+ * loader's records (`module-loader/loader.ts` supplies the {@link ModuleBinding}); CJS
+ * `module` objects inherit its `prototype`. Its defaults (`prototype.require` → `_load`
+ * → `_resolveFilename`) are what a guest patches; the loader's `require` routes through
+ * them once one differs ({@link NodeModule.hooked}).
  *
- * `createRequire` is what most tooling actually needs: it gives back a
- * require() function bound to a base URL/path. The runtime-js loader hands
- * out the require closure via the typed owner table
- * ({@link publishRuntimeGlobal} / {@link readRuntimeGlobal} under the
- * `__rifty` root); this module reads from that.
- *
- * `builtinModules` reflects whatever has been registered with the loader at
- * the time of the call (so net's `node:http` shows up once @riftydev/net has
- * registered itself).
+ * The registered builtin is the ambient one: `createRequire` delegates to the last
+ * published loader (`__setCreateRequireImpl`), every other loader-bound member throws.
  */
 import { NotImplementedError, isNodeBuiltinSpecifier, listBuiltins } from '@riftydev/io';
 import { createRequirePath } from '../internal/create-require-path.ts';
+import { invalidArgValue } from '../internal/node-received.ts';
+import { validators } from '../internal/node-validators.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
+import pathModule from './path.ts';
+import { NODE_PROCESS_IDENTITY } from './machine-identity.ts';
+import { publicNodeProcess } from './process-public.ts';
+import { getProcessCwd } from './process.ts';
 
 interface RequireFn {
   (id: string): unknown;
@@ -22,31 +25,53 @@ interface RequireFn {
   cache?: Record<string, unknown>;
 }
 
+/** The fields Node's `Module` code reads from a module. */
+export interface ModuleInstance {
+  id: string;
+  filename: string | null;
+  paths?: unknown;
+  children?: unknown;
+  loaded: boolean;
+  exports: unknown;
+  require(id: string): unknown;
+  load(filename: string): void;
+}
+
+/** What one loader generation supplies; Module's defaults reach the loader only through it. */
+export interface ModuleBinding {
+  /** `Module._cache` (`require.cache`). */
+  readonly cache: object;
+  /** `Module._extensions` (`require.extensions`). */
+  readonly extensions: object;
+  createRequire(from: string): RequireFn;
+  /** `_resolveFilename` past the builtin check. */
+  resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
+  /** `_load` past resolution: cached, builtin, or a fresh record of `filename`. */
+  load(filename: string, parent: ModuleInstance | undefined): unknown;
+  /** `prototype._compile`. */
+  compile(module: ModuleInstance, content: string, filename: string): void;
+  /** `prototype.load` past the filename/paths writes: extension dispatch. */
+  loadInto(module: ModuleInstance, filename: string): void;
+  syncBuiltinESMExports(): void;
+}
+
+export interface NodeModule {
+  // biome-ignore lint/complexity/noBannedTypes: Node's Module is a constructor with statics.
+  readonly Module: Function & { prototype: object } & Record<string, unknown>;
+  readonly defaultLoad: unknown;
+  /** `Module` as guest code receives it: its search paths read from the process on first use. */
+  exported(): NodeModule['Module'];
+  /** A patched `require`/`_load`/`_resolveFilename`, or a replaced `_cache`/`_extensions`. */
+  hooked(module: { readonly require?: unknown }): boolean;
+}
+
 /**
- * Wired up by the worker bootstrap (and the playground's `realVite.ts`
- * adapter) so this module can delegate. The implementation lives under
- * `__rifty.createRequireImpl` in the owner table — see
- * `internal/worker-globals.ts` for the owner-table rationale (Tier 2 #10
- * of the 2026-05-26 architecture review).
+ * Wired up by the worker bootstrap (and the playground's dev-server adapter) so the
+ * ambient module can delegate. Lives under `__rifty.createRequireImpl` in the owner
+ * table (`internal/worker-globals.ts`).
  */
 export function __setCreateRequireImpl(impl: (from: string) => RequireFn): void {
   publishRuntimeGlobal('createRequireImpl', impl);
-}
-
-export function createRequire(from: string | URL): RequireFn {
-  const impl = readRuntimeGlobal('createRequireImpl');
-  if (!impl) {
-    throw new NotImplementedError(
-      'module.createRequire',
-      'no loader registered — runtime-js worker bootstrap missing',
-    );
-  }
-  const fromPath = createRequirePath(from);
-  return impl(fromPath) as RequireFn;
-}
-
-export function builtinModules(): string[] {
-  return listBuiltins();
 }
 
 export const constants = {
@@ -64,7 +89,7 @@ export interface EnableCompileCacheResult {
   directory?: string;
 }
 
-export function enableCompileCache(_cacheDir?: string): EnableCompileCacheResult {
+function enableCompileCache(_cacheDir?: string): EnableCompileCacheResult {
   return {
     status: constants.compileCacheStatus.FAILED,
     message:
@@ -72,11 +97,11 @@ export function enableCompileCache(_cacheDir?: string): EnableCompileCacheResult
   };
 }
 
-export function flushCompileCache(): void {
+function flushCompileCache(): void {
   // Node makes compile-cache flush failures quiet; rifty has no enabled cache.
 }
 
-export function getCompileCacheDir(): string | undefined {
+function getCompileCacheDir(): string | undefined {
   return undefined;
 }
 
@@ -85,7 +110,7 @@ export function isBuiltin(specifier: string): boolean {
 }
 
 /** Node's off-thread loader hooks (`--import` + `register`): rifty runs no customization hooks. */
-export function register(_specifier: unknown): never {
+function register(_specifier: unknown): never {
   throw new NotImplementedError(
     'module.register',
     'rifty runs no module customization hooks (Node loader hooks)',
@@ -93,63 +118,273 @@ export function register(_specifier: unknown): never {
 }
 
 /** Node's in-thread loader hooks: as `register`. */
-export function registerHooks(_hooks: unknown): never {
+function registerHooks(_hooks: unknown): never {
   throw new NotImplementedError(
     'module.registerHooks',
     'rifty runs no module customization hooks (Node loader hooks)',
   );
 }
 
-// Some tools read `Module.builtinModules` as a property; provide a frozen view.
-const moduleClass: {
-  builtinModules: string[];
-  createRequire: typeof createRequire;
-  constants: typeof constants;
-  enableCompileCache: typeof enableCompileCache;
-  flushCompileCache: typeof flushCompileCache;
-  getCompileCacheDir: typeof getCompileCacheDir;
-  isBuiltin: typeof isBuiltin;
-  register: typeof register;
-  registerHooks: typeof registerHooks;
-} = {
-  get builtinModules() {
-    return listBuiltins();
-  },
-  createRequire,
-  constants,
-  enableCompileCache,
-  flushCompileCache,
-  getCompileCacheDir,
-  isBuiltin,
-  register,
-  registerHooks,
-};
+/** Rifty never maps stack frames (no `--enable-source-maps`), so Node's reading is all off. */
+function getSourceMapsSupport(): object {
+  return Object.freeze({ __proto__: null, enabled: false, nodeModules: false, generatedCode: false });
+}
 
-const moduleModule = {
-  createRequire,
-  constants,
-  enableCompileCache,
-  flushCompileCache,
-  getCompileCacheDir,
-  isBuiltin,
-  register,
-  registerHooks,
-  builtinModules: runtimeProxy([] as string[], {
-    get(_target, prop) {
-      const arr = listBuiltins();
-      const value = (arr as unknown as Record<string | symbol, unknown>)[prop];
-      return value;
-    },
-    has(_target, prop) {
-      return prop in listBuiltins();
-    },
-  }),
-  Module: moduleClass,
-  default: moduleClass,
-  // syncBuiltinESMExports is a Node hook used by deep-tooling. Best-effort no-op.
-  syncBuiltinESMExports(): void {
-    // no-op
-  },
-};
+/** Node caches maps only while source-map support is enabled: never, in rifty. */
+function findSourceMap(_sourceURL: unknown): undefined {
+  return undefined;
+}
 
-export default moduleModule;
+/** The registry's builtin ids now (`Module.builtinModules` is a live view of it). */
+export function builtinModules(): string[] {
+  return listBuiltins();
+}
+
+const builtinModulesView = runtimeProxy([] as string[], {
+  get(_target, prop) {
+    return (listBuiltins() as unknown as Record<string | symbol, unknown>)[prop];
+  },
+  has(_target, prop) {
+    return prop in listBuiltins();
+  },
+});
+
+const WRAPPER = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
+const wrapper = new Proxy(WRAPPER, {
+  set: () => notHonoured('module.wrapper'),
+  defineProperty: () => notHonoured('module.wrapper'),
+});
+function wrap(script: string): string {
+  return WRAPPER[0] + script + WRAPPER[1];
+}
+
+function notHonoured(name: string): never {
+  throw new NotImplementedError(name, 'rifty compiles CommonJS with its own fixed wrapper');
+}
+
+/** A member whose Node result rifty has no source for: Node's name and arity, every call throws. */
+function loud(name: string, length: number, why?: string) {
+  const fn = function (): never {
+    throw new NotImplementedError(`module.${name}`, why);
+  };
+  Object.defineProperty(fn, 'length', { value: length });
+  return fn;
+}
+
+const NO_LOADER = 'no loader registered — runtime-js worker bootstrap missing';
+
+function loudAccessor(name: string): PropertyDescriptor {
+  const fail = loud(name, 0);
+  return { get: fail, set: fail, enumerable: false, configurable: true };
+}
+
+/** Node `Module._nodeModulePaths` (POSIX). */
+export function nodeModulePaths(from: string): string[] {
+  const dir = pathModule.resolve(from);
+  if (dir === '/') return ['/node_modules'];
+  const paths: string[] = [];
+  for (let end = dir.length; end > 0; end = dir.lastIndexOf('/', end - 1)) {
+    const segment = dir.slice(dir.lastIndexOf('/', end - 1) + 1, end);
+    if (segment !== 'node_modules') paths.push(`${dir.slice(0, end)}/node_modules`);
+  }
+  paths.push('/node_modules');
+  return paths;
+}
+
+export function createNodeModule(binding: ModuleBinding): NodeModule {
+  let isPreloading = false;
+  let modulePaths: string[] = [];
+
+  function Module(this: ModuleInstance, id = '', parent?: ModuleInstance | null) {
+    this.id = id;
+    (this as { path?: string }).path = pathModule.dirname(id);
+    this.exports = {};
+    Object.defineProperty(this, 'parent', { value: parent, writable: true, configurable: true });
+    const siblings = parent?.children;
+    if (Array.isArray(siblings)) siblings.push(this);
+    this.filename = null;
+    this.loaded = false;
+    this.children = [];
+  }
+  const M = Module as unknown as NodeModule['Module'];
+  const proto = M.prototype as ModuleInstance & Record<string, unknown>;
+
+  const requireDefault = function (this: ModuleInstance, id: string): unknown {
+    validators.validateString(id, 'id');
+    if (id === '') throw invalidArgValue('id', id, 'must be a non-empty string');
+    return (M._load as typeof loadDefault)(id, this, false);
+  };
+  const loadDefault = function (
+    request: string,
+    parent: ModuleInstance | undefined,
+    isMain: boolean,
+  ): unknown {
+    if (isMain) {
+      throw new NotImplementedError('module._load', 'rifty starts the main module itself');
+    }
+    if (M._cache !== binding.cache || M._extensions !== binding.extensions) {
+      throw new NotImplementedError(
+        M._cache !== binding.cache ? 'module._cache' : 'module._extensions',
+        'a replaced Module table is not read by the rifty loader',
+      );
+    }
+    const filename = (M._resolveFilename as typeof resolveDefault)(request, parent, isMain);
+    return binding.load(filename, parent);
+  };
+  const resolveDefault = function (
+    request: string,
+    parent?: ModuleInstance,
+    _isMain?: boolean,
+    options?: unknown,
+  ): string {
+    validators.validateString(request, 'request');
+    if (isNodeBuiltinSpecifier(request)) return request;
+    return binding.resolveFilename(request, parent, options);
+  };
+  const protoLoad = function (this: ModuleInstance, filename: string): void {
+    this.filename = filename;
+    this.paths = nodeModulePaths(pathModule.dirname(filename));
+    binding.loadInto(this, filename);
+    this.loaded = true;
+  };
+
+  proto._compile = function (this: ModuleInstance, content: string, filename: string): void {
+    binding.compile(this, content, filename);
+  };
+  Object.defineProperty(proto._compile, 'length', { value: 3 });
+  proto.load = protoLoad;
+  proto.require = requireDefault;
+  Object.defineProperties(proto, {
+    constructor: { get: () => M, configurable: false },
+    isPreloading: { get: () => isPreloading },
+    parent: {
+      get: () => undefined,
+      set(this: object, value: unknown) {
+        Object.defineProperty(this, 'parent', { value, writable: true, configurable: true });
+      },
+    },
+  });
+
+  function initPaths(): void {
+    const proc = publicNodeProcess() as { env: Record<string, string | undefined> };
+    const home = proc.env.HOME;
+    const paths = [pathModule.resolve(NODE_PROCESS_IDENTITY.execPath, '..', '..', 'lib', 'node')];
+    if (home) {
+      paths.unshift(pathModule.resolve(home, '.node_libraries'));
+      paths.unshift(pathModule.resolve(home, '.node_modules'));
+    }
+    const nodePath = proc.env.NODE_PATH;
+    modulePaths = nodePath ? nodePath.split(':').filter(Boolean).concat(paths) : paths;
+    M.globalPaths = modulePaths.slice();
+  }
+
+  // Node 24.16.0's own-key order; `_pathCache` and `setSourceMapsSupport` stay absent
+  // (Angular CLI and vitest detect them by presence, compat modules.md).
+  Object.assign(M, {
+    _cache: binding.cache,
+    _extensions: binding.extensions,
+    globalPaths: [],
+    _debug: loud('_debug', 0),
+    isBuiltin,
+    _findPath: loud('_findPath', 3),
+    _nodeModulePaths: nodeModulePaths,
+    _resolveLookupPaths(request: string, parent?: ModuleInstance): string[] | null {
+      if (isNodeBuiltinSpecifier(request)) return null;
+      // Node: anything but `.`, `..`, `./…`, `../…` searches node_modules (absolute too).
+      if (request[0] !== '.' || (request.length > 1 && request[1] !== '.' && request[1] !== '/')) {
+        const own = parent?.paths;
+        const paths = Array.isArray(own) && own.length > 0 ? [...own, ...modulePaths] : modulePaths;
+        return paths.length > 0 ? paths : null;
+      }
+      return parent?.id && parent.filename ? [pathModule.dirname(parent.filename)] : ['.'];
+    },
+    _load: loadDefault,
+    _resolveFilename: resolveDefault,
+    createRequire(from: string | URL): RequireFn {
+      return binding.createRequire(createRequirePath(from));
+    },
+    _initPaths: initPaths,
+    _preloadModules(requests: unknown): void {
+      if (!Array.isArray(requests)) return;
+      isPreloading = true;
+      try {
+        const parent = new (M as unknown as new (id: string, p: null) => ModuleInstance)(
+          'internal/preload',
+          null,
+        );
+        parent.paths = nodeModulePaths(getProcessCwd());
+        for (const request of requests) Reflect.apply(requireDefault, parent, [request]);
+      } finally {
+        isPreloading = false;
+      }
+    },
+    syncBuiltinESMExports(): void {
+      binding.syncBuiltinESMExports();
+    },
+    Module: M,
+    registerHooks,
+    builtinModules: builtinModulesView,
+    runMain: loud('runMain', 0, 'rifty starts the main module itself'),
+    register,
+    constants,
+    enableCompileCache,
+    findPackageJSON: loud('findPackageJSON', 1),
+    flushCompileCache,
+    getCompileCacheDir,
+    stripTypeScriptTypes: loud('stripTypeScriptTypes', 1),
+    findSourceMap,
+    SourceMap: loud('SourceMap', 1),
+    getSourceMapsSupport,
+  });
+  Object.defineProperties(M, {
+    _readPackage: loudAccessor('_readPackage'),
+    _stat: loudAccessor('_stat'),
+    wrap: { get: () => wrap, set: () => notHonoured('module.wrap') },
+    wrapper: { get: () => wrapper, set: () => notHonoured('module.wrapper') },
+  });
+  let pathsRead = false;
+
+  return {
+    Module: M,
+    defaultLoad: protoLoad,
+    exported() {
+      // Node reads them at startup; a loader exists before its realm's process does.
+      if (!pathsRead) initPaths();
+      pathsRead = true;
+      return M;
+    },
+    hooked: (module) =>
+      module.require !== requireDefault ||
+      M._load !== loadDefault ||
+      M._resolveFilename !== resolveDefault ||
+      M._cache !== binding.cache ||
+      M._extensions !== binding.extensions,
+  };
+}
+
+function noLoader(): never {
+  throw new NotImplementedError('module', NO_LOADER);
+}
+
+/** Outside any loader generation: `createRequire` through the published impl, nothing else. */
+const ambient = createNodeModule({
+  cache: Object.create(null),
+  extensions: Object.create(null),
+  createRequire(from) {
+    const impl = readRuntimeGlobal('createRequireImpl');
+    if (!impl) throw new NotImplementedError('module.createRequire', NO_LOADER);
+    return impl(from) as RequireFn;
+  },
+  resolveFilename: noLoader,
+  load: noLoader,
+  compile: noLoader,
+  loadInto: noLoader,
+  syncBuiltinESMExports: noLoader,
+});
+
+export const createRequire = ambient.Module.createRequire as (from: string | URL) => RequireFn;
+
+/** The registered `node:module` (lazy: `groups/base.ts`). */
+export const ambientModule = (): NodeModule['Module'] => ambient.exported();
+
+export default ambient.Module;

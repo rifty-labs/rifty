@@ -23,7 +23,7 @@ import {
   inspectorPromises,
   v8,
 } from '../misc-stubs.ts';
-import moduleModule from '../module.ts';
+import { ambientModule } from '../module.ts';
 import { dgram, dns, tls, http2 } from '../null-net-stubs.ts';
 import osModule from '../os.ts';
 import pathModule from '../path.ts';
@@ -94,7 +94,7 @@ export const baseBuiltins: BuiltinGroup = {
     crypto: () => cryptoModule,
     console: () => consoleModule,
     diagnostics_channel: () => diagnosticsChannelModule,
-    module: () => moduleModule,
+    module: ambientModule,
     perf_hooks: defaultPerfHooks,
     tty: ttyModule,
     string_decoder: () => stringDecoderModule,

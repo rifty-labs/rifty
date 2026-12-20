@@ -1,0 +1,122 @@
+import { NotImplementedError, isNodeBuiltinSpecifier } from '@riftydev/io';
+import { type FsSync, dirname, joinPath, normalizePath } from '@riftydev/vfs';
+import {
+  type ModuleInstance,
+  type NodeModule,
+  createNodeModule,
+  nodeModulePaths,
+} from '../builtins/module.ts';
+import pathModule from '../builtins/path.ts';
+import { getProcessCwd } from '../builtins/process.ts';
+import { invalidArgValue } from '../internal/node-received.ts';
+import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
+import {
+  type CjsExtensions,
+  type CjsLoaderDeps,
+  type CjsRequire,
+  compileCjsSource,
+  loadCjsInto,
+} from './cjs.ts';
+import { ModuleLoadError } from './errors.ts';
+import type { CjsModule, ModuleRegistry } from './registry.ts';
+import type { Resolver } from './resolver.ts';
+
+/** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
+export interface LoaderModuleSeams {
+  readonly vfs: FsSync;
+  readonly resolver: Resolver;
+  readonly registry: ModuleRegistry;
+  readonly cache: Record<string, CjsModule>;
+  readonly extensions: CjsExtensions;
+  detachedRequire(from: string): CjsRequire;
+  loadBuiltin(id: string): Record<string, unknown>;
+  /** The loader's deps, read at call time (they are built after the Module function). */
+  deps(): CjsLoaderDeps;
+  syncBuiltinESMExports(): void;
+}
+
+/** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
+export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
+  return createNodeModule({
+    cache: seams.cache,
+    extensions: seams.extensions,
+    createRequire: seams.detachedRequire,
+    resolveFilename: (request, parent, options) =>
+      resolveModuleFilename(seams, request, parent, options),
+    load(filename, parent) {
+      if (isNodeBuiltinSpecifier(filename)) {
+        return seams.loadBuiltin(filename.startsWith('node:') ? filename : `node:${filename}`);
+      }
+      const owner = parent as CjsModule | undefined;
+      const cached = tryLoadCachedCjs(filename, seams.registry, seams.cache, owner);
+      if (cached !== CJS_CACHE_MISS) return cached;
+      return seams.deps().loadSync(seams.resolver.readResolved(filename), owner);
+    },
+    compile: (module, content, filename) =>
+      compileCjsSource(module as CjsModule, content, filename, seams.deps()),
+    loadInto: (module, filename) => loadCjsInto(module as CjsModule, filename, seams.deps()),
+    syncBuiltinESMExports: seams.syncBuiltinESMExports,
+  });
+}
+
+/**
+ * Node `_resolveFilename` past builtins, through rifty's resolver from a file: `options.paths`
+ * entries in order, else the parent's file. A bare request from a parent whose `paths` search
+ * other node_modules directories than its file's own chain is a named gap (Node searches `paths`).
+ */
+function resolveModuleFilename(
+  seams: LoaderModuleSeams,
+  request: string,
+  parent: ModuleInstance | undefined,
+  options: unknown,
+): string {
+  if (typeof options === 'object' && options !== null) {
+    const paths = (options as { readonly paths?: unknown }).paths;
+    if (Array.isArray(paths)) {
+      const bases = paths.map((p) => joinPath(pathModule.resolve(p as string), '[module]'));
+      return firstResolved(seams.resolver, request, bases);
+    }
+    if (paths !== undefined) throw invalidArgValue('options.paths', paths, 'is invalid');
+  }
+  const own = parent?.filename;
+  const fromFile = typeof own === 'string' ? own : joinPath(getProcessCwd(), '[module]');
+  const bare =
+    request[0] !== '.' || (request.length > 1 && request[1] !== '.' && request[1] !== '/');
+  if (bare && request[0] !== '/' && request[0] !== '#') {
+    if (!sameLookup(seams.vfs, parent?.paths, fromFile)) {
+      throw new NotImplementedError(
+        'module._resolveFilename.paths',
+        `${request}: the parent's paths are not its own node_modules chain; rifty resolves from the module's file`,
+      );
+    }
+  }
+  return seams.resolver.resolve(request, { fromFile, esm: false }).id;
+}
+
+function firstResolved(resolver: Resolver, request: string, bases: readonly string[]): string {
+  let missing: unknown = new ModuleLoadError(
+    'MODULE_NOT_FOUND',
+    request,
+    `Cannot find module '${request}'`,
+  );
+  for (const fromFile of bases) {
+    try {
+      return resolver.resolve(request, { fromFile, esm: false }).id;
+    } catch (error) {
+      if ((error as { code?: unknown } | null)?.code !== 'MODULE_NOT_FOUND') throw error;
+      missing = error;
+    }
+  }
+  throw missing;
+}
+
+/** Whether `paths` names the same existing node_modules directories, in order, as `fromFile`'s chain. */
+function sameLookup(vfs: FsSync, paths: unknown, fromFile: string): boolean {
+  const existing = (list: readonly unknown[]) =>
+    list
+      .filter((p): p is string => typeof p === 'string' && vfs.statSyncOrNull(p)?.isDirectory === true)
+      .map(normalizePath);
+  const given = existing(Array.isArray(paths) ? paths : []);
+  const chain = existing(nodeModulePaths(dirname(fromFile)));
+  return given.length === chain.length && given.every((p, i) => p === chain[i]);
+}
