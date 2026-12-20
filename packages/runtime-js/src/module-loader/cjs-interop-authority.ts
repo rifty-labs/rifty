@@ -43,10 +43,13 @@ const SCHEME_ONLY = new Set(['node:sea', 'node:sqlite', 'node:test', 'node:test/
 /** Owns the CJS import job, static surface, and primed namespace as one cache generation. */
 export function createCjsInteropAuthority(options: {
   readonly registry: ModuleRegistry;
+  /** The CommonJS record `import` reads for an id (default: the registry's). */
+  readonly cjsRecord?: (id: string) => ModuleRecord | undefined;
   readonly resolver: Resolver;
   readonly loadBuiltin: (id: string) => Record<string, unknown>;
 }): CjsInteropAuthority {
   const { registry, resolver, loadBuiltin } = options;
+  const cjsRecord = options.cjsRecord ?? ((id: string) => registry.get(id));
   const importJobs = new Map<string, CjsImportJob>();
   const primedNamespaces = new Map<string, Record<string, unknown>>();
   const builtinIds = new Set<string>();
@@ -160,7 +163,7 @@ export function createCjsInteropAuthority(options: {
 
   function loadedNamespace(resolved: ResolvedModule, execute: () => void): Record<string, unknown> {
     execute();
-    const record = registry.get(resolved.id);
+    const record = cjsRecord(resolved.id);
     if (!record || record.state !== 'loaded' || record.kind === 'esm') {
       throw new Error(`CJS import did not produce a loaded record: ${resolved.id}`);
     }
@@ -171,7 +174,7 @@ export function createCjsInteropAuthority(options: {
     const cachedJob = importJobs.get(resolved.id);
     if (cachedJob) return cachedJob.promise;
 
-    const captured = registry.get(resolved.id);
+    const captured = cjsRecord(resolved.id);
     const capturedPrimedNamespace = primedNamespaces.get(resolved.id);
     let resolveJob!: (box: NamespaceBox) => void;
     let rejectJob!: (error: unknown) => void;
@@ -244,7 +247,7 @@ export function createCjsInteropAuthority(options: {
     if (resolved.kind === 'esm') {
       throw new Error(`ESM static edge requested a non-ESM namespace: ${resolved.id}`);
     }
-    const record = registry.get(resolved.id);
+    const record = cjsRecord(resolved.id);
     if (record?.state === 'loaded' && record.kind !== 'esm') {
       return cjsNamespaceFor(record, primedNamespaces.get(resolved.id), knownNames(resolved));
     }

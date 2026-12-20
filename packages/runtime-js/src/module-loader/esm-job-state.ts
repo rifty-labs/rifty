@@ -18,6 +18,11 @@ export function currentJob(record: ModuleRecord, deps: EsmLoaderDeps): EsmJob | 
   return esmJobs.get(record);
 }
 
+/** The record is an ES module job's (never trusts the guest-writable `kind`). */
+export function hasEsmJob(record: ModuleRecord): boolean {
+  return esmJobs.has(record);
+}
+
 export function createEsmJob(
   record: ModuleRecord,
   resolved: ResolvedModule,

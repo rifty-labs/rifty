@@ -349,6 +349,10 @@ function requiredIds(deps: EsmLoaderDeps): Set<string> {
 }
 
 /** `loader.invalidate(id?)`: a new generation of the module has no refused `require()` behind it. */
+export function isRefusedRequire(registry: EsmLoaderDeps['registry'], id: string): boolean {
+  return requiredIdsByRegistry.get(registry)?.has(id) === true;
+}
+
 export function forgetRefusedRequires(registry: EsmLoaderDeps['registry'], id?: string): void {
   if (id === undefined) requiredIdsByRegistry.delete(registry);
   else requiredIdsByRegistry.get(registry)?.delete(id);

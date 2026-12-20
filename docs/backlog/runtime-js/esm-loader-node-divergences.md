@@ -67,6 +67,10 @@ Loud (throws where Node loads, or Node's error under another text):
 - a CommonJS `node cli.foo` whose code (or another CommonJS module) runs `import('./cli.foo')`:
   loads (the main's CommonJS import job answers first, `cjs.ts` `compileCjsSource` → `loadAsync`);
   Node `ERR_UNKNOWN_FILE_EXTENSION`. An ES module's `import()` of it throws as in Node.
+- a replaced `.js` hook compiles an extensionless ESM-syntax file under `"type": "commonjs"`
+  (`m._compile(transformed, f)`), then `import()` of it (PR #971 review r3): `ERR_LEXER_ESM_SYNTAX`
+  (the namespace lexes the file's own ESM bytes); Node: `default` = the hook's `module.exports`
+  (`Object.keys` `['default', 'module.exports']`). A lexer-transparent file (`await 0;`) matches Node.
 - a same-realm `worker_threads.Worker` fallback (`worker_threads.ts` `.import(script)`) takes the
   file by `import`'s rule, Node by the entry's: `w.foo` holding CommonJS plus an `import(` line is
   `ERR_UNKNOWN_FILE_EXTENSION` (Node runs it as CommonJS; reviewer's run, not reproduced here).

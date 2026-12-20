@@ -1264,6 +1264,36 @@ console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
     compare: 'all',
   },
   {
+    name: 'import after a refused require(esm), after a .js hook required the file, after module.kind is written',
+    files: {
+      'c/package.json': '{"type":"commonjs"}',
+      'c/t': 'globalThis.t = (globalThis.t || 0) + 1;\nawait 0;\nexport const k = 1;\n',
+      't.foo': 'globalThis.t = (globalThis.t || 0) + 1;\nawait 0;\nexport const k = 2;\n',
+      't.wasm': 'globalThis.t = (globalThis.t || 0) + 1;\nawait 0;\nexport const k = 3;\n',
+      'c/h': 'await 0;\n',
+      'k.cjs': "module.exports = { tag: () => { module.kind = 'esm'; } };\n",
+      'main.cjs': `(async () => {
+  for (const p of ['./c/t', './t.foo', './t.wasm']) {
+    try { require(p); } catch (e) { console.log(e.code); }
+    try { console.log((await import(p)).k, globalThis.t); } catch (e) { console.log('import', e.code || e.name); }
+  }
+  const original = require.extensions['.js'];
+  require.extensions['.js'] = (m) => { m.exports = { hooked: true }; };
+  const r = require('./c/h');
+  const i = await import('./c/h');
+  require.extensions['.js'] = original;
+  console.log(JSON.stringify(r), i.default === r);
+  const a = await import('./k.cjs');
+  a.default.tag();
+  const b = await import('./k.cjs');
+  console.log(a === b, typeof b.default);
+})();
+`,
+    },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
     name: 'extensionless entries in a typeless package: ESM syntax detected, else CommonJS',
     files: {
       'package.json': '{}',

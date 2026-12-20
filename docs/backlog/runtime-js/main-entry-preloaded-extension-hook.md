@@ -28,10 +28,17 @@ HEAD `e70aebe25` vs base `7e50610dc`. `pre.cjs`: `require.extensions['.js'] = (m
 Two mechanisms: the main's format is decided without the hook table (`detectKind` route `main`,
 `nodeMainImports`), and a CommonJS main goes through `loadAsyncResolved` → `importCjs`, which lexes
 the file's source for a namespace after the hook ran (Node's CommonJS main is never lexed). The last
-row is the only one #971 made worse (it worked on base by accident: every unmapped file was CJS).
+two rows are the only ones #971 made worse (it worked on base by accident: every unmapped file was CJS).
 
 Node's rule (`run_main.js` `shouldUseESMLoader`, `cjs/loader.js` `findLongestRegisteredExtension`):
 `.mjs`, `.wasm` or a `"type": "module"` scope → ES module loader, no hook — except `.cjs` (and
 `.cts` under type stripping), which take the CommonJS loader in any scope (`node -r ./pre.cjs cli.cjs`
 under `"type": "module"`: `hook .` in Node and rifty); otherwise the longest
 registered suffix's hook, the default `.js` one detecting syntax and handing ESM on (`loadESMFromCJS`).
+
+A preload that `require()`s the entry as an ES module (PR #971 review r3, Gemini; Node v24.16.0):
+`node -r ./pre.cjs c/cli` (`c/` `"type": "commonjs"`, `c/cli` ESM syntax, `pre.cjs` requiring it) and
+the same with `cli.foo`: Node runs the module once and exits 0 (its load cache answers the entry);
+rifty runs it in the preload, then the entry fails `ERR_REQUIRE_CYCLE_MODULE` / `ERR_UNKNOWN_FILE_EXTENSION`
+(`nodeMainImports` resolves without the loader's load-cache rule, `resolveModule`).
+
