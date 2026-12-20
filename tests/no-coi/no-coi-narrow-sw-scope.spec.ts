@@ -78,67 +78,71 @@ test('a narrow scope restarts with children and refuses preview', async ({ page 
   ]);
 });
 
-test('a page inside the scope refuses preview when the preview routes are outside it', async ({
-  page,
-}) => {
-  await page.goto('/no-coi-harness.html');
-  const observed = await page.evaluate(
-    async ({ root, workerUrl }) => {
-      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      const sandbox = await createSandbox({
-        requireCrossOriginIsolation: false,
-        serviceWorkerUrl: '/sw.js',
-        // Contains this page, not `/preview/<port>/`.
-        serviceWorkerScope: '/no-coi-harness',
-        storage: { persistence: 'ephemeral' },
-        logger: { warn: () => {}, error: () => {} },
-        toolchain: { workerUrl },
-      });
-      try {
-        await sandbox.fs.writeFile(
-          '/inside/node_modules/server/cli.js',
-          "require('node:http').createServer((req, res) => res.end('resident')).listen(4174);",
-        );
-        const binPath = '/inside/node_modules/.bin/server';
-        await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../server/cli.js');\n");
-        const preview = await sandbox.toolchain
-          .startBin({ cwd: '/inside', binPath, args: [], port: 4174 })
-          .then(
-            async (resident: { previewUrl: string }) => {
-              // Preview is a navigation: matched by its own URL, not served by the page's controller.
-              const frame = document.createElement('iframe');
-              const loaded = new Promise((resolve) => frame.addEventListener('load', resolve));
-              frame.src = resident.previewUrl;
-              document.body.append(frame);
-              await loaded;
-              return `resolved: ${frame.contentDocument?.body.textContent?.slice(0, 40)}`;
-            },
-            (error: { name: string; feature?: string }) => `${error.name} ${error.feature}`,
+// Preview needs both inside the scope: the page (READY goes to its controller) and `/preview/`.
+for (const { scope, controlled } of [
+  { scope: '/no-coi-harness', controlled: true },
+  { scope: '/preview/', controlled: false },
+])
+  test(`preview refuses when the scope holds only ${controlled ? 'the page' : '/preview/'}`, async ({
+    page,
+  }) => {
+    await page.goto('/no-coi-harness.html');
+    const observed = await page.evaluate(
+      async ({ root, workerUrl, scope }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          serviceWorkerScope: scope,
+          storage: { persistence: 'ephemeral' },
+          logger: { warn: () => {}, error: () => {} },
+          toolchain: { workerUrl },
+        });
+        try {
+          await sandbox.fs.writeFile(
+            '/inside/node_modules/server/cli.js',
+            "require('node:http').createServer((req, res) => res.end('resident')).listen(4174);",
           );
-        return {
-          controlled: navigator.serviceWorker.controller !== null,
-          preview,
-          hmr: sandbox.capabilityReport.features.find(
-            (row: { feature: string }) => row.feature === 'toolchain.dev-hmr',
-          ),
-        };
-      } finally {
-        sandbox.dispose();
-      }
-    },
-    { root, workerUrl },
-  );
-  expect(observed.controlled).toBe(true);
-  expect(observed.preview).toBe('NotImplementedError sandbox.preview.service-worker-scope');
-  expect(observed.hmr).toEqual({
-    feature: 'toolchain.dev-hmr',
-    status: 'throwing',
-    error: {
-      name: 'NotImplementedError',
-      feature: 'sandbox.preview.service-worker-scope',
-    },
+          const binPath = '/inside/node_modules/.bin/server';
+          await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../server/cli.js');\n");
+          const preview = await sandbox.toolchain
+            .startBin({ cwd: '/inside', binPath, args: [], port: 4174 })
+            .then(
+              async (resident: { previewUrl: string }) => {
+                // Preview is a navigation: matched by its own URL, not served by the page's controller.
+                const frame = document.createElement('iframe');
+                const loaded = new Promise((resolve) => frame.addEventListener('load', resolve));
+                frame.src = resident.previewUrl;
+                document.body.append(frame);
+                await loaded;
+                return `resolved: ${frame.contentDocument?.body.textContent?.slice(0, 40)}`;
+              },
+              (error: { name: string; feature?: string }) => `${error.name} ${error.feature}`,
+            );
+          return {
+            controlled: navigator.serviceWorker.controller !== null,
+            preview,
+            hmr: sandbox.capabilityReport.features.find(
+              (row: { feature: string }) => row.feature === 'toolchain.dev-hmr',
+            ),
+          };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, workerUrl, scope },
+    );
+    expect(observed.controlled).toBe(controlled);
+    expect(observed.preview).toBe('NotImplementedError sandbox.preview.service-worker-scope');
+    expect(observed.hmr).toEqual({
+      feature: 'toolchain.dev-hmr',
+      status: 'throwing',
+      error: {
+        name: 'NotImplementedError',
+        feature: 'sandbox.preview.service-worker-scope',
+      },
+    });
   });
-});
 
 test('a Worker URL outside the scope keeps the child refusal', async ({ page }) => {
   await page.goto('/no-coi-harness.html');
@@ -229,8 +233,12 @@ const hostAnswers: {
 ];
 for (const { name, answer } of hostAnswers)
   test(`a child the SW no longer intercepts refuses by name (${name})`, async ({ page }) => {
+    let answered = 0;
     if (answer !== undefined)
-      await page.route('**/__rifty_sync_fs/**', (route) => route.fulfill(answer));
+      await page.route('**/__rifty_sync_fs/**', (route) => {
+        answered += 1;
+        return route.fulfill(answer);
+      });
     await page.goto('/no-coi-harness.html');
     const observed = await page.evaluate(
       async ({ root, workerUrl, inScope }) => {
@@ -262,6 +270,8 @@ for (const { name, answer } of hostAnswers)
       { root, workerUrl, inScope },
     );
     expect(observed.controlled).toBe(false);
+    // The host's answer, not the dev server's, reached the child.
+    if (answer !== undefined) expect(answered).toBeGreaterThan(0);
     expect(observed.run).toMatchObject({
       status: 'exited',
       exitCode: 0,

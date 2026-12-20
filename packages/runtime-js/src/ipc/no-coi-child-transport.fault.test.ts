@@ -25,9 +25,19 @@ function answering(status: number, headers: Record<string, string>, body: Uint8A
   };
 }
 
-function call(status: number, headers: Record<string, string>, body: Uint8Array): unknown {
+// The endpoint the SW handed out in the handshake; `answers=marked`: it marks its answers.
+const MARKING = 'https://h/rifty/__rifty_sync_fs/c/t?answers=marked&caller=x';
+// From a SW that predates the marks (published `@riftydev/service-worker@0.12.0`).
+const LEGACY = 'https://h/rifty/__rifty_sync_fs/c/t?caller=x';
+
+function call(
+  status: number,
+  headers: Record<string, string>,
+  body: Uint8Array,
+  endpoint = MARKING,
+): unknown {
   vi.stubGlobal('XMLHttpRequest', answering(status, headers, body));
-  return createNoCoiChildSyncApi('https://h/rifty/__rifty_sync_fs/c/t').call('stat', {});
+  return createNoCoiChildSyncApi(endpoint).call('stat', {});
 }
 
 const sw = { 'Rifty-Sync-Fs': 'v1' };
@@ -67,6 +77,18 @@ describe('a child request the rifty SW answered', () => {
 
   it.each([400, 502, 503, 504])('SW %i → outcome unknown, not a refusal', (status) => {
     expect(() => call(status, sw, text)).toThrow(
+      `child filesystem transport failed (${status}); mutation outcome unknown`,
+    );
+  });
+});
+
+describe('an endpoint from a SW that predates the marks (still active after an upgrade)', () => {
+  it('returns its unmarked owner reply', () => {
+    expect(call(200, octets, encodeReply({ ok: true, value: 'owner' }), LEGACY)).toBe('owner');
+  });
+
+  it.each([404, 502, 503, 504])('%i → outcome unknown, as before the marks', (status) => {
+    expect(() => call(status, {}, text, LEGACY)).toThrow(
       `child filesystem transport failed (${status}); mutation outcome unknown`,
     );
   });

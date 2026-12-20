@@ -151,6 +151,24 @@ describe('installSyncFsInterceptor marks every answer as the SW', () => {
   }
   const route = '__rifty_sync_fs/client/token';
 
+  it('says so in the endpoint it hands out', async () => {
+    const target = Object.assign(new EventTarget(), { registration: { scope: scopeUrl } });
+    installSyncFsInterceptor(target as unknown as ServiceWorkerGlobalScope);
+    const channel = new MessageChannel();
+    const endpoint = new Promise<string>((resolve) => {
+      channel.port1.onmessage = (event) => resolve(event.data.endpoint);
+    });
+    target.dispatchEvent(
+      Object.assign(new Event('message'), {
+        data: { type: OPEN, token: 'token' },
+        source: { id: 'client' },
+        ports: [channel.port2],
+      }),
+    );
+    expect(await endpoint).toBe(`${scopeUrl}${route}?answers=marked`);
+    channel.port1.close();
+  });
+
   it.each([
     ['owner bytes', 200, (port: MessagePort) => port.postMessage(new Uint8Array([7]))],
     ['owner error', 502, (port: MessagePort) => port.postMessage({ error: 'boom' })],
