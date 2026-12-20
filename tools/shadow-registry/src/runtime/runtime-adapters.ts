@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { ShadowRuntimeTier } from '../internal/recipe-selection.ts';
 import { shadowSha256 as sha256Hex } from '../internal/sync-sha256.ts';
 import {

@@ -3,7 +3,7 @@ import {
   type WorkerEntryDescriptor,
   readKernelEntryBootstrap,
 } from '@riftydev/kernel';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { compileNodeStartupOptions } from '../internal/node-startup-options.ts';
 
 export const NODE_ENTRY_BOOTSTRAP_PROTOCOL = 'rifty.node-entry/v6' as const;

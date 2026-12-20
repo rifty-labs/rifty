@@ -1,5 +1,5 @@
 import type { FsSync } from '@riftydev/vfs';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { isInstallStampPath } from '../../glue/install-stamp.ts';
 import type { PlaygroundScratchRecoveryArchive } from '../playground.ts';
 

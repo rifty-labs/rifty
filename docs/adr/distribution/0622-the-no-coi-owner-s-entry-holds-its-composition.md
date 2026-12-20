@@ -73,8 +73,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   - `sh` and `#!`/PATH exec for child processes: in the program module's list (`installShell`), cut
     with the shell (row 5); a composition without `projectCommand` but with the stock program still
     runs `child_process.exec`;
-  - the resident bin and net registry (row 4: `startBin` stays in the program core), OPFS storage
-    (row 6: needs a vfs boot seam).
+  - the resident bin and net registry (row 4: `startBin` stays in the program core); OPFS storage
+    is composed since row 6 (Corrections).
 - The core keeps module state; `startNoCoiOwner` runs once per Worker.
 - 2026-12-20, row 3: `vmEngine: 'quickjs'` on a composition without vm refuses nothing at start
   (not a refusal of every program, as the cut plan's row 3 planned). QuickJS loads only through the vm group's hook, so a
@@ -82,7 +82,20 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   name (ADR-0621 §3), owner and child (`no-coi-uncomposed-module.spec.ts`). The page's
   `capabilityReport` still states `node:vm` from the selected engine, not the composition: map
   item 7.
-- 2026-12-20, row 4: net is a value in the program module's list (`net`: registry route, resident
+
+## Corrections (active)
+
+- 2026-12-20 — row 6: `opfs` (capability `opfs`) is a composition field, a value, not a loader: ready
+  awaits storage, so the stock owner module imports `opfsStorage` statically and the core hands it to
+  `bootRuntimeWorker(source, composition.opfs)` (ADR-0072 correction). No new `import()` or await;
+  the OPFS code moved from the runtime-worker boot's graph to the stock owner module's, both before
+  ready. Without it: storage omitted or `preferred` runs in memory, `toolchain-ready` `vfsReason` =
+  `sandbox.vfs.reason` = "OPFS storage is not in this sandbox: add the 'opfs' capability";
+  `required` rejects `createSandbox` with `StorageCapabilityError` of that text; `restore` takes its
+  existing memory path. The owner's graph takes `@riftydev/vfs`'s values from `/internal`: a dev
+  server serves `.`'s OPFS re-exports as requests. The set fixture leaves it out (no `opfs/*`
+  request until built: `no-coi-frontend-build-set.spec.ts`).
+- 2026-12-20 — row 4: net is a value in the program module's list (`net`: registry route, resident
   bin and its preview, listening ports; `no-coi-net.ts`), not a loader: the stock program module
   imports it statically, same chunk as before, so no request, `import()` or await is added. The core
   learns it with the program: `start-bin` refuses (`sandbox.toolchain.startBin`, capability `net`)

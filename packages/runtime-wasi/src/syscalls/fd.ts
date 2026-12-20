@@ -12,7 +12,8 @@
  * stubs (`fd_advise`, `fd_allocate`, `fd_datasync`, `fd_sync`,
  * `fd_filestat_set_times`, `fd_fdstat_set_rights`).
  */
-import { type VfsDirent, syncMirror } from '@riftydev/vfs';
+import type { VfsDirent } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import {
   E_BADF,
   E_FAULT,

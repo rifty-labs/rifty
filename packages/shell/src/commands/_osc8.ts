@@ -1,4 +1,4 @@
-import { normalizePath } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 
 const OSC8_OPEN = '\x1b]8;;';

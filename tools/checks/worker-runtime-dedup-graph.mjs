@@ -28,7 +28,9 @@ const { parse } = createRequire(
 
 /**
  * Shared runtime classes and stateful module singletons whose duplication within one realm
- * breaks identity (`instanceof`, `===`) or splits module-level state.
+ * breaks identity (`instanceof`, `===`) or splits module-level state. A row with `markers: []` is
+ * counted by provenance alone: a second compiled copy whose source path is not the canonical
+ * `source` is not counted.
  */
 export const SHARED_RUNTIME_MODULES = Object.freeze([
   {
@@ -106,7 +108,9 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/vfs/src/sync-mirror.ts',
     kind: 'singleton',
     why: 'activeSync / activeAsync VFS mirror (read by process.chdir & node:fs)',
-    markers: ['Unknown OPFS layout'],
+    // Provenance only: a copy at a non-canonical source path is no longer counted (the string
+    // 'Unknown OPFS layout' counted it until the OPFS installer moved to `opfs-storage.ts`).
+    markers: [],
   },
   {
     id: 'vfs/VfsError',

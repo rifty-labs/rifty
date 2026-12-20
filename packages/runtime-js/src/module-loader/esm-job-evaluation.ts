@@ -1,4 +1,4 @@
-import { dirname } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
 import { fileURLFromResolvedPath } from '../internal/posix-file-url.ts';
 import { hasURLScheme } from '../internal/url-scheme.ts';

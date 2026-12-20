@@ -15,7 +15,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { VfsError, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 import { bareName, commandFileSystem, isWalkErrno, strerror } from './_shared.ts';

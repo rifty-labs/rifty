@@ -1,4 +1,5 @@
-import { type FsSync, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { defineOwnEnumerableProperty } from '../workbench/internal/own-property.ts';
 import type { InspectedProjectDefinition } from '../workbench/project-definition.ts';
 import {

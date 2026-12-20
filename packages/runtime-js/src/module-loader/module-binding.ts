@@ -1,5 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, dirname, joinPath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { dirname, joinPath } from '@riftydev/vfs/internal';
 import {
   type ModuleInstance,
   type NodeModule,

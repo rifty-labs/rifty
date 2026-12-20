@@ -8,7 +8,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, syncMirror } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { SHELL_RUN_PROGRAM_NAMES } from './command-names.ts';
 import {
   DEFAULT_PATH,

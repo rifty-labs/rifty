@@ -19,7 +19,7 @@ import { channelNameFor, openHostBroadcastChannel } from '@riftydev/io';
  */
 
 import type { FsSync, VfsDirent } from '@riftydev/vfs';
-import { joinPath } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import {
   SNAPSHOT_EXCLUDE_DIRS,
   SNAPSHOT_MAX_CONTENT_BYTES,

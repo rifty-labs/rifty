@@ -1,4 +1,4 @@
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { OwnerProjectToken } from '../owner-protocol.ts';
 import type {
   PlaygroundCatalogSnapshot,

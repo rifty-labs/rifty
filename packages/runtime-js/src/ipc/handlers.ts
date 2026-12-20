@@ -20,7 +20,7 @@
 
 import { bytesToString } from '@riftydev/io';
 import type { SyncRpcDispatcher, SyncRpcHandler } from '@riftydev/kernel';
-import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { base64ToBytes } from './fs-rpc-protocol.ts';
 import { type NodeEntryRunner, makeRecursiveRunner } from './recursive-runner.ts';
 

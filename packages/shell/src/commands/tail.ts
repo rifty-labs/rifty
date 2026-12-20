@@ -9,7 +9,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 import { commandFileSystem, dec, readAllStdin, readPath, strerror } from './_shared.ts';
 

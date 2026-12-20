@@ -1,4 +1,4 @@
-import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
+import { dirname, isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 
 /**
  * ADR-0531 guest layout: the active project is mounted at a public root beside

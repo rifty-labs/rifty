@@ -72,7 +72,7 @@ type Capability = keyof typeof CAPABILITIES;
  * Capabilities the set's owner still requests. The PR that takes one out of the owner deletes it
  * here: its row reds until then, and again if it comes back. Empty = the owner holds the set.
  */
-const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>(['shell', 'OPFS storage']);
+const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>(['shell']);
 
 let snapshot: { snapshotId: string; archive: Buffer };
 const node = JSON.parse(

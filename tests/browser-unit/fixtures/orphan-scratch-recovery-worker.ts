@@ -1,5 +1,6 @@
 /// <reference lib="webworker" />
-import { installOpfsFs, setSyncMirror } from '@riftydev/vfs/internal';
+import { setSyncMirror } from '@riftydev/vfs/internal';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { SyncMirrorVfs } from '../../../packages/workbench/src/glue/sync-mirror-vfs.ts';
 import { definePlaygroundProject } from '../../../packages/workbench/src/workbench/internal/playground-project-definition.ts';
 import { createOwnerPackageState } from '../../../packages/workbench/src/workers/owner-package-state.ts';

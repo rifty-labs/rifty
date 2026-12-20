@@ -1,11 +1,5 @@
-import {
-  type FlushOptions,
-  type FsSync,
-  type PersistFailureReport,
-  VfsError,
-  dirname,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FlushOptions, FsSync, PersistFailureReport } from '@riftydev/vfs';
+import { VfsError, dirname, normalizePath } from '@riftydev/vfs/internal';
 import { reportHasFailure } from '../glue/install-stamp.ts';
 import type { npmMount } from './npm-image.ts';
 

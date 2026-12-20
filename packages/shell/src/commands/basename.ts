@@ -9,7 +9,7 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { basename as vfsBasename } from '@riftydev/vfs';
+import { basename as vfsBasename } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 
 const USAGE =

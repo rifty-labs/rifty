@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { basename, joinPath } from '@riftydev/vfs';
+import { basename, joinPath } from '@riftydev/vfs/internal';
 import ignore from 'ignore';
 import git, { type TreeEntry, type WalkerEntry, type WalkerIterate } from 'isomorphic-git';
 import { GitStashManager } from 'isomorphic-git/managers';

@@ -1,5 +1,5 @@
 /// <reference lib="webworker" />
-import { installOpfsFs } from '@riftydev/vfs/internal';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import { settleOpfsSetup } from './opfs-setup.ts';
 
 declare const self: DedicatedWorkerGlobalScope;

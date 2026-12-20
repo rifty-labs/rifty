@@ -1,5 +1,5 @@
 /** Catalog-owned tree copies, claims and durability; no catalog state. */
-import { dirname } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import type { OwnerVfsAuthority } from './owner-vfs-authority.ts';

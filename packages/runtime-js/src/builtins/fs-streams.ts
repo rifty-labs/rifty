@@ -33,7 +33,7 @@ import {
   deferTickThenPool,
   unpooledCopy,
 } from '@riftydev/io';
-import { VfsError, asyncVfs } from '@riftydev/vfs';
+import { VfsError, asyncVfs } from '@riftydev/vfs/internal';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { Buffer } from './buffer.ts';
 import { EventEmitter } from './events.ts';

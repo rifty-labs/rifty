@@ -1,4 +1,5 @@
-import { type VfsMutationIntent, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { OwnerEpoch, TreeRevision } from '../glue/owner-vfs-protocol.ts';
 
 export type OwnerVfsAppliedMutation =

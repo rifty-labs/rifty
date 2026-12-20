@@ -1,6 +1,6 @@
 import { planShadowSubstitutionsFromLockfile } from '@riftydev/npm-client/installed';
 import type { PackageRuntimeBinding as WorkbenchRuntimeBinding } from '@riftydev/shadow-registry/runtime';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 
 /** Saved files remain accessible; invalid lock grants no adapter capability. */
 export async function prepareSavedToolchain(cwd: string) {

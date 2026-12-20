@@ -27,6 +27,7 @@ export {
   type TerminalWebLinksOptions,
 } from './terminal.ts';
 export type { TerminalStream } from './types.ts';
+export type { TerminalTypeahead } from './typeahead.ts';
 export {
   applyAutocompleteItem,
   createAutocompleteState,

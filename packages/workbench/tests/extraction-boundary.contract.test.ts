@@ -399,8 +399,10 @@ describe('@riftydev/workbench extraction boundary', () => {
     // 197 → 198: workers/no-coi-saved-toolchain.ts, a saved open and runBin without the installer.
     // 198 → 201 (ADR-0622): workers/no-coi-owner-core.ts and no-coi-program-core.ts, the no-COI owner
     // and its program without their lists; workers/no-coi-owner-composition.ts, what they run with.
-    // 201 → 202: workers/no-coi-net.ts, net as a value the no-COI program module lists.
-    expect(packageProductionFiles).toHaveLength(202);
+    // 201 → 203: glue/pty-run-result.ts (a run's result and unread bytes, out of the ratcheted
+    // pty-client.ts), workbench/project-terminal-deferred.ts (out of project-terminal.ts, ≤ 800).
+    // 203 → 204: workers/no-coi-net.ts, net as a value the no-COI program module lists.
+    expect(packageProductionFiles).toHaveLength(204);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

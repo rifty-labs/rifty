@@ -10,7 +10,7 @@ import {
   serveCrossRealmPreview,
 } from '@riftydev/net';
 import type { RunNodeEntryOptions, ToolchainRequest } from '@riftydev/runtime-js/internal';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { startResidentNodeEntry } from './resident-node-entry.ts';
 
 export const noCoiNet = { installHttpRegistry, listPorts, startBin };

@@ -37,8 +37,9 @@ own by import side effect. What a worker carried could be read nowhere.
    `./internal` for the same reason: with the module loader beside it, splitting gave every kernel
    worker +219.5 KB min. `./internal/twin-substitution` (the twin hook) likewise: from
    `./internal` it put `semver` into every no-COI owner and child (+17.5 KB min).
-3. The entry holds the list. `startRuntimeWorker()` (`./internal/runtime-worker`) is the generic boot without
-   one; `./worker` is a full list plus that call. A `kind:'url'` child realm has two entries, so two
+3. The entry holds the list. `startRuntimeWorker(opfs)` (`./internal/runtime-worker`; `opfs`: the
+   realm's OPFS storage or `undefined`, ADR-0072 2026-12-20) is the generic boot without one;
+   `./worker` is a full list plus that call. A `kind:'url'` child realm has two entries, so two
    lists: the kernel worker entry's, then the program entry's.
 4. Code in every realm reaches an optional group only through `internal/group-hooks.ts`, which the
    group's `install()` fills (the loader's own `child_process`, the threads of a same-realm child,

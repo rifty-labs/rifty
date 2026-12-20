@@ -9,13 +9,8 @@
  */
 
 import type { SyncRpcDispatcher } from '@riftydev/kernel';
-import {
-  type FsSync,
-  type VfsDirent,
-  type VfsMutationGuard,
-  type VfsMutationIntent,
-  guardVfsMutations,
-} from '@riftydev/vfs';
+import type { FsSync, VfsDirent, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
+import { guardVfsMutations } from '@riftydev/vfs/internal';
 import { linkStore, retainOwner } from '@riftydev/vfs/internal';
 import {
   FS_METHODS,

@@ -1,4 +1,4 @@
-import { normalizePath, syncMirror } from '@riftydev/vfs';
+import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import {
   type PackageBinSpawnRequest,
   binNameOf,

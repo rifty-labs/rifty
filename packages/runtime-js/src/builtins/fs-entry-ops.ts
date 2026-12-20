@@ -3,7 +3,8 @@
  * `rename` (the callback/promise forms run these). Linux's walk is the VFS link view's; these add
  * each call's own demands on the final name (kind, a trailing slash, Node's own steps).
  */
-import { type FsStat, VfsError, type VfsErrorCode } from '@riftydev/vfs';
+import type { FsStat, VfsErrorCode } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { AskedPath } from '@riftydev/vfs/internal';
 import { invalidArgType } from '../internal/node-received.ts';
 import { toNodeFsError, withSyscall } from './fs-errors.ts';

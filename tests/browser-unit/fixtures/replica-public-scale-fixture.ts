@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFile, cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, writeFile } from 'node:fs/promises';
 import http from 'node:http';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -39,9 +39,10 @@ export async function createPublicScaleFixture(directory: string) {
   });
   const assets = join(directory, 'assets');
   await cp(resolve('packages/workbench/dist/assets'), assets, { recursive: true });
-  // The owner's VFS class: the chunk of owner-worker.js's static graph that defines it (the no-COI
-  // worker's graph holds a copy of its own). esbuild exports it only if another chunk imports it, so
-  // the copy here exports the same binding under one more name; no other byte changes.
+  // The owner's VFS class: owner-worker.js's static graph defines it once (the no-COI worker's graph
+  // holds a copy of its own), at the entry's top level: OPFS code is the COI owner's alone. The entry
+  // ends awaiting the owner's lifetime, so the copy's one added line hands the same binding to the
+  // measuring hook just before that boot.
   const ownerGraph = new Map<string, string>();
   const visit = async (name: string): Promise<void> => {
     if (ownerGraph.has(name)) return;
@@ -57,22 +58,30 @@ export async function createPublicScaleFixture(directory: string) {
   const defining = [...ownerGraph].filter(([, source]) => /\bOpfsFsSync = class\b/.test(source));
   if (defining.length !== 1)
     throw new Error(`Published owner VFS binding: ${defining.length} chunks of the owner graph`);
-  const [[chunk, source]] = defining as [[string, string]];
-  if (!/export\s*\{[^}]*\binit_src\b/s.test(source))
-    throw new Error(`Published owner VFS binding: ${chunk} does not export init_src`);
-  await appendFile(join(assets, chunk), '\nexport { OpfsFsSync as measuredOpfsFsSync };\n');
-  // Observe the SAME class imported by the shipped owner; every method calls its original.
+  const [[file, source]] = defining as [[string, string]];
+  const boot = 'await runWorkbenchOwner({ onMessage, send });\n';
+  if (file !== 'owner-worker.js' || !/^var OpfsFsSync = class\b/m.test(source))
+    throw new Error(
+      `Published owner VFS binding: ${file} does not define it at the entry's top level`,
+    );
+  if (source.split(boot).length !== 2)
+    throw new Error('Published owner VFS binding: owner-worker.js boot line not found once');
+  await writeFile(
+    join(assets, file),
+    source.replace(boot, `globalThis.measureOwnerVfs(OpfsFsSync);\n${boot}`),
+  );
+  // Observe the SAME class used by the shipped owner; every method calls its original.
   await writeFile(
     join(assets, 'owner-measured.js'),
     `
-import {measuredOpfsFsSync as OpfsFsSync, init_src} from './${chunk}';
-init_src();
+globalThis.measureOwnerVfs=(OpfsFsSync)=>{
 const nativeFlush=OpfsFsSync.prototype.flush, nativeWrite=OpfsFsSync.prototype.writeFileSync;
 let flushes=[], writes=new Set();
 OpfsFsSync.prototype.flush=async function(...args){const start=performance.now();try{return await nativeFlush.apply(this,args);}finally{flushes.push(performance.now()-start);}};
 OpfsFsSync.prototype.writeFileSync=function(path,...args){const result=nativeWrite.call(this,path,...args);if(path.includes('/projects/scratch/tree/node_modules/')&&!path.includes('/.tracker-scale'))writes.add(path);return result;};
 const channel=new BroadcastChannel('replica-public-scale-measure');
 channel.onmessage=({data})=>{if(data.op==='reset'){flushes=[];writes=new Set();}channel.postMessage({id:data.id,flushes,writes:writes.size});if(data.op==='close')channel.close();};
+};
 await import('./owner-worker.js');
 `,
   );

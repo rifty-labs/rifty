@@ -1,15 +1,6 @@
 import { NotImplementedError } from '@riftydev/io';
-import {
-  type FlushOptions,
-  type FsStat,
-  type FsSync,
-  type PersistFailureReport,
-  VfsError,
-  dirname,
-  isAbsolute,
-  joinPath,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FlushOptions, FsStat, FsSync, PersistFailureReport } from '@riftydev/vfs';
+import { VfsError, dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { InstallStampClaimIo } from '../glue/install-stamp-authority.ts';
 import { installStampPath, installTreeDir } from '../glue/install-stamp.ts';
 import {

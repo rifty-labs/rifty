@@ -163,11 +163,14 @@ class PtySessionActor {
 
     this.#dimensions = { cols: frame.cols, rows: frame.rows };
     // The run's terminal echoes past redirects and turns INTR into this run's abort.
-    const stdin = new TerminalLineDiscipline({
-      echo: (text) => this.#emitChunk(run, text, 'stdout', false),
-      interrupt: () => run.controller.abort(),
-      refuse: (message) => this.#emitChunk(run, message, 'stderr'),
-    });
+    const stdin = new TerminalLineDiscipline(
+      {
+        echo: (text) => this.#emitChunk(run, text, 'stdout', false),
+        interrupt: () => run.controller.abort(),
+        refuse: (message) => this.#emitChunk(run, message, 'stderr'),
+      },
+      frame.typedAhead,
+    );
     // A run whose fd 0 is no terminal reads its input as a pipe: unechoed, unprocessed.
     if (!frame.isTTY || frame.stdinIsTTY !== true) stdin.setRaw(true);
     const run: RunState = {
@@ -350,6 +353,7 @@ class PtySessionActor {
     let code = 0;
     let exit: ProcessExit = { code: 0, signal: null };
     let error: string | undefined;
+    let unread: Uint8Array = new Uint8Array(0);
     try {
       // A hang-up during preparation interrupts the line; a Stop keeps preparation's failure.
       const interrupted =
@@ -387,6 +391,8 @@ class PtySessionActor {
       await this.#deps.beforeExit?.();
     } finally {
       if (this.#active === run) this.#active = null;
+      // The terminal's input outlives the run: the next prompt reads it (a hang-up already dropped it).
+      if (frame.isTTY && frame.stdinIsTTY === true) unread = run.stdin.takeUnread();
       run.stdin.abort(
         new Error(`ClosedHandleError: pty run ${this.#sid}/${frame.rid} settled before delivery`),
       );
@@ -401,6 +407,7 @@ class PtySessionActor {
       cwd: this.#shell.cwd,
       env: { ...this.#shell.envSnapshot() },
       ...(error === undefined ? {} : { error }),
+      ...(unread.length === 0 ? {} : { unread }),
     });
   }
 

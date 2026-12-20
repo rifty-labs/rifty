@@ -5,7 +5,7 @@
  * is Node's JS walk (`dereference` per entry, a directory gets its source's mode). A link copied as
  * a link points at its target resolved against the source (absolute) unless `verbatimSymlinks`.
  */
-import { VfsError, normalizePath } from '@riftydev/vfs';
+import { VfsError, normalizePath } from '@riftydev/vfs/internal';
 import { mkdirSync, rmdirSync } from './fs-entry-ops.ts';
 import { fsError, toNodeFsError, withSyscall } from './fs-errors.ts';
 import { replacingFiles } from './fs-fd.ts';

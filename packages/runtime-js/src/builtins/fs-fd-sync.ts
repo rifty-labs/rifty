@@ -5,7 +5,7 @@
  */
 
 import { NotImplementedError, unpooledFromString } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { Encoding } from './buffer.ts';
 import { validatedInteger } from './fs-arguments.ts';
 import { fsError, withSyscall } from './fs-errors.ts';

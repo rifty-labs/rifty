@@ -4,6 +4,7 @@
  * refuses by name. Each loader is that module's `import()`, called where the core called it before.
  */
 import { NotImplementedError } from '@riftydev/io';
+import type { OpfsStorage } from '@riftydev/vfs/internal/opfs';
 import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
 
 export interface NoCoiOwnerComposition {
@@ -18,6 +19,11 @@ export interface NoCoiOwnerComposition {
   };
   /** `shell`: `project.run`, `npm run`. */
   readonly projectCommand?: () => Promise<typeof import('./no-coi-project-command.ts')>;
+  /**
+   * `opfs`: storage, a value ready awaits, so a static import of its module. Without it storage
+   * omitted or `preferred` runs in memory (`vfsReason`), `required` rejects with `StorageCapabilityError`.
+   */
+  readonly opfs?: OpfsStorage;
 }
 
 /** Op → feature, what is missing, capability (ADR-0621 §3 message). */

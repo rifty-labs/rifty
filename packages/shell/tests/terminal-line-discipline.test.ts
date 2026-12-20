@@ -6,19 +6,22 @@ import { describe, expect, it } from 'vitest';
 import { Shell } from '../src/index.ts';
 import { TerminalLineDiscipline } from '../src/terminal-line-discipline.ts';
 
-function tty() {
+function tty(typedAhead?: string) {
   const log = { echo: '', interrupts: 0, refused: [] as string[] };
-  const discipline = new TerminalLineDiscipline({
-    echo: (text) => {
-      log.echo += text;
+  const discipline = new TerminalLineDiscipline(
+    {
+      echo: (text) => {
+        log.echo += text;
+      },
+      interrupt: () => {
+        log.interrupts++;
+      },
+      refuse: (message) => {
+        log.refused.push(message);
+      },
     },
-    interrupt: () => {
-      log.interrupts++;
-    },
-    refuse: (message) => {
-      log.refused.push(message);
-    },
-  });
+    typedAhead === undefined ? undefined : new TextEncoder().encode(typedAhead),
+  );
   const type = (...keys: string[]) => {
     for (const key of keys) discipline.write(new TextEncoder().encode(key), () => {});
   };
@@ -203,6 +206,62 @@ describe('TerminalLineDiscipline raw', () => {
     expect((await t.discipline.read())?.length).toBe(65_536);
     expect(acked).toBe(1);
     expect((await t.discipline.read())?.length).toBe(4_464);
+  });
+});
+
+// bash 5 under a Linux PTY: rifty-npm-pnpm-research/terminal-tty/typeahead/readings.txt. What no
+// reader took at a run's end is readline's input at its ICANON-off switch: one run of bytes.
+describe('TerminalLineDiscipline run end (typeahead)', () => {
+  const unread = (t: ReturnType<typeof tty>) => Buffer.from(t.discipline.takeUnread()).toString();
+
+  it('hands lines, the pending line and an EOF mark as NUL (prompt-two-lines, x-ctrlD-ahead)', () => {
+    const t = tty();
+    t.type('echo ONE', '\r', 'echo X', '\x04', 'echo TW');
+    expect(unread(t)).toBe('echo ONE\necho X\0echo TW');
+    expect(t.discipline.unread).toBe(0);
+  });
+
+  it('INTR flushes what was typed before it, not after (prompt-line-then-^C, ^C-then-partial)', () => {
+    const t = tty();
+    t.type('echo X', '\r', 'echo P', '\x03', 'echo Q');
+    expect(unread(t)).toBe('echo Q');
+  });
+
+  it('hands raw bytes as typed (raw-exit)', () => {
+    const t = tty();
+    t.discipline.setRaw(true);
+    t.type('echo R\r', '\x03');
+    expect(unread(t)).toBe('echo R\r\x03');
+  });
+
+  it('a line past 4095 bytes hands 4095 plus its newline (long-line)', () => {
+    const t = tty();
+    t.type(`echo ${'a'.repeat(5000)}`, '\r');
+    expect(unread(t)).toBe(`echo ${'a'.repeat(4090)}\n`);
+  });
+
+  it('acks writes held past the bound: their bytes are handed on', () => {
+    const t = tty();
+    t.discipline.setRaw(true);
+    let acked = 0;
+    t.discipline.write(new Uint8Array(70_000).fill(0x61), () => acked++);
+    expect(acked).toBe(0);
+    expect(t.discipline.takeUnread().length).toBe(70_000);
+    expect(acked).toBe(1);
+  });
+
+  it('typed-ahead input is one unechoed line (two-lines-2nd-read, line-then-partial)', async () => {
+    for (const [ahead, bytes] of [
+      ['hello\n', '68656c6c6f0a'],
+      ['hel', '68656c'],
+      ['a\nb\n', '610a620a'],
+      ['x\0', '78'],
+    ] as const) {
+      const t = tty(ahead);
+      expect(await t.reads(1), JSON.stringify(ahead)).toEqual([bytes]);
+      expect(t.log.echo).toBe('');
+      expect(t.discipline.raw).toBe(false);
+    }
   });
 });
 

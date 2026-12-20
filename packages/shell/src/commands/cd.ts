@@ -9,7 +9,7 @@
  * `sh_canonpath` check: `cd dangling/..` fails with the walk's errno).
  */
 
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 import { commandFileSystem, isWalkErrno, strerror } from './_shared.ts';
 

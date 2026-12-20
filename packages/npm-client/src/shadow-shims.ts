@@ -11,7 +11,8 @@
 
 import { NotImplementedError } from '@riftydev/io';
 import { type InternalsShim, internalsShims } from '@riftydev/shadow-registry';
-import { type Vfs, joinPath } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { matchesRange } from './semver.ts';
 
 /** Minimal pinned-package view the applier needs. */

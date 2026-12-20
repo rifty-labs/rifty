@@ -1,7 +1,7 @@
 import { type KernelSyncApi, getKernelDispatcher } from '@riftydev/kernel';
 import { setSqliteFileHost } from '@riftydev/net/sqlite/engine';
 import { FS_METHODS } from '@riftydev/runtime-js/internal';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { createGuestLayout } from '../workers/guest-layout.ts';
 import { sqliteControl } from './sqlite-owner.ts';

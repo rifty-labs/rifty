@@ -1,5 +1,6 @@
 import type { FsSync, PersistFailureReport, Vfs } from '@riftydev/vfs';
-import { type OpfsLayoutIssue, installMemoryFs, installOpfsFs } from '@riftydev/vfs/internal';
+import { type OpfsLayoutIssue, installMemoryFs } from '@riftydev/vfs/internal';
+import { installOpfsFs } from '@riftydev/vfs/internal/opfs';
 import {
   type OwnerStoragePersistence,
   type OwnerStorageSnapshot,

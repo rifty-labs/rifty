@@ -3,7 +3,8 @@ import { shadowSubstitutionPlanForInstallResult } from '@riftydev/npm-client/int
 import type { ToolchainInstallRequest } from '@riftydev/runtime-js/internal';
 import type { PackageRuntimeBinding as WorkbenchRuntimeBinding } from '@riftydev/shadow-registry/runtime';
 import type { CommandContext } from '@riftydev/shell';
-import { type Vfs, normalizePath } from '@riftydev/vfs';
+import type { Vfs } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { createProxiedRegistryClient } from '../glue/registry-fetch.ts';
 import { finalizePackageInstallFiles } from './package-install-finalizer.ts';

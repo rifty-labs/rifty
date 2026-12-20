@@ -7,7 +7,7 @@
  * `err.errno`/`err.syscall`, so a raw `VfsError` leaking to user code is a bug.
  */
 
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import { type PathLike, pathToString } from './fs-path-like.ts';
 
 // Node-shaped errno (negative Linux ABI, matches builtins/os.ts table) + the

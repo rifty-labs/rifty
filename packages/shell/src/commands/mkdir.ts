@@ -1,7 +1,7 @@
 /** `mkdir [-p|--parents] DIR...` — create directories. `-p` ⇒ recursive. */
 
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 import { commandFileSystem, guardOperands, operandPath, strerror } from './_shared.ts';
 

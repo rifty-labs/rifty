@@ -1,4 +1,4 @@
-import { dirname } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 import { InstallStampAuthorityError } from '../glue/install-stamp-authority.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';
 import {
