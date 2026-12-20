@@ -460,8 +460,8 @@ Every `sandbox.fs` and `project.fs` method takes an optional `signal`
 `flush({ signal })`, …). Abort means the caller stops waiting: the call rejects
 Node's `AbortError` (`code: 'ABORT_ERR'`, `cause` = the signal's reason) at once,
 or without sending anything if the signal is aborted before the operation is
-sent (`sandbox.fs` sends within the call; `project.fs` after its pending
-toolchain wait). Abort does not stop a sent operation: the Worker completes it,
+sent (`sandbox.fs` sends within the call; `project.fs` after its toolchain
+wait, so an abort in the same tick sends nothing). Abort does not stop a sent operation: the Worker completes it,
 so an aborted mutation may still be applied and persisted. Read the state back or `flush()` when you need to know.
 The Worker stays busy until that operation really ends, so right after an abort
 any `project.fs` or `project.run` call and any `sandbox.toolchain` call

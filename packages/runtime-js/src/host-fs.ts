@@ -65,27 +65,31 @@ export function splitSignal<T>(options: T): [Omit<T, 'signal'>, unknown] {
  */
 export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promise<T> {
   if (signal === undefined) return start();
-  // Node's `validateAbortSignal`.
-  if (signal === null || typeof signal !== 'object' || !('aborted' in signal))
-    return Promise.reject(
-      invalidArgType('"options.signal" property', 'an instance of AbortSignal', signal),
-    );
-  const abortable = signal as AbortSignal;
-  const aborted = () => new AbortError(undefined, { cause: abortable.reason });
-  if (abortable.aborted) return Promise.reject(aborted());
+  // Every read of `signal` runs here: a throw from a signal-shaped value rejects the caller.
   return new Promise<T>((resolve, reject) => {
-    const abort = () => reject(aborted());
-    // A plain listener (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469): one an earlier
-    // listener's `stopImmediatePropagation()` hides, or a signal-shaped value without events,
-    // leaves the settle-time read below, Node's polled `aborted`.
-    const subscribed =
-      typeof abortable.addEventListener === 'function' &&
-      typeof abortable.removeEventListener === 'function';
+    // Node's `validateAbortSignal`.
+    if (signal === null || typeof signal !== 'object' || !('aborted' in signal))
+      throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', signal);
+    const abortable = signal as AbortSignal;
+    const abort = () => reject(new AbortError(undefined, { cause: abortable.reason }));
+    if (abortable.aborted) return abort();
+    // Only a real `AbortSignal` is subscribed (a plain listener: `AbortSignal.any` is above the
+    // Chrome 108 floor, ADR-0469). One an earlier listener's `stopImmediatePropagation()` hides,
+    // or a signal-shaped value (never called, as Node's fs), leaves the settle-time read below,
+    // Node's polled `aborted`.
+    const subscribed = abortable instanceof AbortSignal;
     if (subscribed) abortable.addEventListener('abort', abort, { once: true });
     const settled =
       <V>(then: (value: V) => void) =>
-      (value: V) =>
-        abortable.aborted ? abort() : then(value);
+      (value: V) => {
+        try {
+          if (subscribed) abortable.removeEventListener('abort', abort);
+          if (abortable.aborted) abort();
+          else then(value);
+        } catch (error) {
+          reject(error);
+        }
+      };
     let operation: Promise<T>;
     try {
       operation = start();
@@ -93,9 +97,7 @@ export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promi
       if (subscribed) abortable.removeEventListener('abort', abort);
       throw error;
     }
-    operation
-      .then(settled(resolve), settled(reject))
-      .finally(() => subscribed && abortable.removeEventListener('abort', abort));
+    operation.then(settled(resolve), settled(reject));
   });
 }
 

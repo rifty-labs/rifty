@@ -111,7 +111,9 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   signal itself (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469) and
   reads `signal.aborted` again when the op settles, as Node polls it: an earlier
   `abort` listener calling `stopImmediatePropagation()`, or a signal-shaped
-  value without events (Node accepts it), only delays the `AbortError` to the
-  op's end; an aborted call never resolves. Options follow Node:
+  value (Node accepts it; only polled, its methods never called; an
+  `AbortSignal` from another realm counts as one), only delays
+  the `AbortError` to the op's end; an aborted call never resolves. A throw
+  from reading a signal-shaped value rejects the call, as Node. Options follow Node:
   `signal: undefined` is no signal; `null`, `{}` or `{ encoding: null }` read
   bytes.

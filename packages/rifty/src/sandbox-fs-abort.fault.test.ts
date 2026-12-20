@@ -134,8 +134,10 @@ describe('sandbox fs abort', () => {
     const before = latest().requests();
     const controller = new AbortController();
     const writing = project.fs.writeFile('a', 'x', { signal: controller.signal });
+    const reading = project.fs.readFile('a', { signal: controller.signal });
     controller.abort();
     await aborted(writing, controller.signal.reason);
+    await aborted(reading, controller.signal.reason);
     await idle();
     expect(latest().requests()).toBe(before);
     expect(await restart(sandbox)).toEqual({ unflushedWrites: false, resident: null });

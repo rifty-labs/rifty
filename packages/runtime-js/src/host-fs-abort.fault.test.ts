@@ -3,7 +3,7 @@
  * Only the unavailable browser Worker boundary is replaced; the host is real.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { RuntimeFs } from './host-fs.ts';
+import { type RuntimeFs, untilAborted } from './host-fs.ts';
 import { spawnToolchainRuntime } from './host.ts';
 import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
@@ -154,14 +154,61 @@ describe('fs abort: the caller stops waiting', () => {
       result: { id: peer.lastId(), ok: true, value: { applied: 'yes', persistence: 'flushed' } },
     });
     expect(await rejection(removing)).toMatchObject({ name: 'AbortError', cause: 'x' });
-    // Events half-shaped: never subscribed, so nothing to remove, no unhandled rejection.
+    // Its own event methods are never called (Node's fs never calls them), however they behave.
     const unhandled = vi.fn();
     process.on('unhandledRejection', unhandled);
     try {
-      const half = { aborted: false, addEventListener() {} } as unknown as AbortSignal;
-      const listing = runtime.fs.readdir('/', { signal: half });
+      const boom = () => {
+        throw new Error('boom');
+      };
+      for (const events of [
+        { addEventListener() {} },
+        { addEventListener() {}, removeEventListener: boom },
+        { addEventListener: boom, removeEventListener: boom },
+      ]) {
+        const duck = { aborted: false, ...events } as unknown as AbortSignal;
+        const listing = runtime.fs.readdir('/', { signal: duck });
+        peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, value: [] } });
+        await expect(listing).resolves.toEqual([]);
+      }
+      await flushed();
+      expect(unhandled).not.toHaveBeenCalled();
+    } finally {
+      process.off('unhandledRejection', unhandled);
+    }
+    runtime.dispose();
+  });
+
+  it("a signal-shaped value whose read throws rejects the call with that error, as Node's", async () => {
+    const { runtime, peer } = await boot();
+    const unhandled = vi.fn();
+    process.on('unhandledRejection', unhandled);
+    try {
+      // Node v24.16.0 `fs.promises.readFile`: rejects with the getter's error.
+      let reads = 0;
+      const late = {
+        get aborted() {
+          reads += 1;
+          if (reads > 1) throw new Error('aborted getter failed');
+          return false;
+        },
+      } as unknown as AbortSignal;
+      const listing = runtime.fs.readdir('/', { signal: late });
       peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, value: [] } });
-      await expect(listing).resolves.toEqual([]);
+      expect(await rejection(listing)).toMatchObject({ message: 'aborted getter failed' });
+      // Throwing on the first read: a rejected promise, never a synchronous throw.
+      const early = {
+        get aborted(): boolean {
+          throw new Error('first read failed');
+        },
+      };
+      let returned: Promise<unknown> | undefined;
+      expect(() => {
+        returned = untilAborted(early, async () => 1);
+      }).not.toThrow();
+      expect(await rejection(returned as Promise<unknown>)).toMatchObject({
+        message: 'first read failed',
+      });
       await flushed();
       expect(unhandled).not.toHaveBeenCalled();
     } finally {
@@ -236,7 +283,13 @@ describe('fs abort: the caller stops waiting', () => {
     controller.abort('stopped');
     peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, value: [] } });
     expect(await rejection(reading)).toMatchObject({ name: 'AbortError', cause: 'stopped' });
+    // The transport's own rejection (here: dispose), too, reaches the caller as the abort.
+    const hidden = new AbortController();
+    hidden.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+    const stating = runtime.fs.stat('/a', { signal: hidden.signal });
+    hidden.abort('stopped');
     runtime.dispose();
+    expect(await rejection(stating)).toMatchObject({ name: 'AbortError', cause: 'stopped' });
   });
 
   it('a project op aborted while it waits for the toolchain is never sent', async () => {
