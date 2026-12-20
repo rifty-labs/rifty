@@ -47,12 +47,8 @@ import {
   registryShadowEmbeddedSourcesFromLockfile,
 } from './internal/shadow/planner.ts';
 import type { Lockfile } from './linker.ts';
-import type { OverrideMap } from './overrides.ts';
-import {
-  assertShimSupported,
-  companionRequestsFor,
-  resolveEffectivePackageRequest,
-} from './shadow-shims.ts';
+import { type OverrideMap, resolveEffectivePackageRequest } from './overrides.ts';
+import { assertShimSupported, companionRequestsFor } from './shadow-shims.ts';
 import { type TarballCache, computeIntegrity, parseIntegrityAlgorithm } from './tarball-cache.ts';
 import { parseTarEntries } from './unpacker.ts';
 import { abortReason, awaitWithSignal } from './utils/abort-signal.ts';

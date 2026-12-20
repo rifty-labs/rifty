@@ -45,7 +45,27 @@ function world() {
     m1: ['m0', 'm1'],
     p1c: ['m0', 'm1', 'p1c'],
     q2: ['m0', 'm1', 'p1c', 'q2'],
+    // queue build concurrency > 1: PR 6's candidate built on PR 5's (q1) before q1 lands, PR 8's
+    // on PR 6's; q7 = PR 7's candidate on q1; p9 = a branch standing on PR 5's head
+    p6: ['m0', 'p6'],
+    q6: ['m0', 'p1', 'q1', 'p6', 'q6'],
+    p8: ['m0', 'p8'],
+    q8: ['m0', 'p1', 'q1', 'p6', 'q6', 'p8', 'q8'],
+    p7: ['m0', 'p7'],
+    q7: ['m0', 'p1', 'q1', 'p7', 'q7'],
+    p9: ['m0', 'p1', 'p9'],
+    // the same stack on main at m1, the PR heads still cut from m0: k1 (PR 5), k6 (PR 6 on k1),
+    // k8 (PR 8 on k6); k1r, k6r = PR 5, PR 6 queued again on m1
+    k1: ['m0', 'm1', 'p1', 'k1'],
+    k6: ['m0', 'm1', 'p1', 'k1', 'p6', 'k6'],
+    k8: ['m0', 'm1', 'p1', 'k1', 'p6', 'k6', 'p8', 'k8'],
+    k1r: ['m0', 'm1', 'p1', 'k1r'],
+    k6r: ['m0', 'm1', 'p6', 'k6r'],
   };
+  // two merges of one PR head behind main have two merge bases (the head, main's tip): GitHub's
+  // compare names one — main's in 30 of this repo's 31 such candidate pairs (2026-12-19, e.g.
+  // f91687432f…6628abc626 → eef3413d2f), the head in 1 — a row sets the pair it needs
+  const mergeBases = new Map<string, string>();
   const runs: Array<Record<string, unknown>> = [];
   const jobs = new Map<number, Job[] | null>();
   const logs = new Map<number, string | null>();
@@ -133,13 +153,17 @@ function world() {
     compare: async (a: string, b: string) => {
       const of = (x: string) => anc[x] ?? [];
       const common = of(a).filter((x) => of(b).includes(x));
-      const mb = common.find((c) => common.every((d) => of(c).includes(d))) as string;
+      const mb =
+        mergeBases.get(`${a}|${b}`) ??
+        mergeBases.get(`${b}|${a}`) ??
+        (common.find((c) => common.every((d) => of(c).includes(d))) as string);
       const st = a === b ? 'identical' : of(b).includes(a) ? 'ahead' : 'diverged';
       return { status: st, merge_base: mb, files: [] };
     },
     mainLog: async () => [{ before: '0', after: 'm0', at: t(-48), type: 'branch_creation' }],
     mainCommits: async () => [],
-    commit: async (sha: string) => (sha === 'm0' ? { sha, date: t(-48), parents: [] } : null),
+    commit: async (sha: string) =>
+      sha === 'm0' ? { sha, date: t(-48), parents: [] as string[] } : null,
     tree: async () => [
       'packages/a/tests/x.test.ts',
       'tests/browser-unit/y.spec.ts',
@@ -164,9 +188,28 @@ function world() {
         merged_at: t(20),
         merge_commit_sha: 'q2',
       },
+      {
+        number: 6,
+        base_ref: 'main',
+        head_ref: 'b6',
+        head_sha: 'p6',
+        created_at: t(-10),
+        closed_at: null,
+        merged_at: null,
+        merge_commit_sha: null,
+      },
     ],
   };
-  return { run, nightly, source, logs };
+  /** main moved onto `sha` (first parent m0) at t(h) */
+  const mainMoved = (sha: string, h: number, parents = ['m0']) => {
+    const commit = source.commit;
+    source.mainLog = async () => [
+      { before: 'm0', after: sha, at: t(h), type: 'push' },
+      { before: '0', after: 'm0', at: t(-48), type: 'branch_creation' },
+    ];
+    source.commit = async (x: string) => (x === sha ? { sha, date: t(h), parents } : commit(x));
+  };
+  return { run, nightly, source, logs, mergeBases, mainMoved };
 }
 
 const vitest = (...ids: string[]) =>
@@ -323,6 +366,126 @@ describe('flake-sentry: a red test job, by the throughput report rules', () => {
     expect(c.occurrences).toEqual([]);
     for (const run of [pr, r])
       expect(c.rows.find((x: { run: number }) => x.run === run).outcome).toMatch(/^not filed/);
+  });
+
+  // Build concurrency > 1 (ADR-0588 correction 2026-12-19b): q6 = main + PR 5 + PR 6.
+  const BEHIND = 'gh-readonly-queue/main/pr-6-q1';
+  it('never files a red of a candidate and of the one built on it: the break may be the one ahead', async () => {
+    const w = world();
+    const ahead = w.run(
+      'q1',
+      QUEUE,
+      5,
+      { 'browser-unit-chromium (3)': vitest(X) },
+      { event: 'merge_group' },
+    );
+    const behind = w.run(
+      'q6',
+      BEHIND,
+      5,
+      { 'browser-unit-chromium (3)': vitest(X) },
+      { event: 'merge_group' },
+    );
+    const c = await go(w, behind, true);
+    expect(c.occurrences).toEqual([]);
+    for (const run of [ahead, behind])
+      expect(c.rows.find((x: { run: number }) => x.run === run).outcome, String(run)).toMatch(
+        /^not filed/,
+      );
+  });
+
+  it('files a red of a candidate built on another once a tree without either diff shows it', async () => {
+    const w = world();
+    w.run('p2', 'b2', 1, { 'unit-and-conformance (run)': vitest(X) });
+    const behind = w.run(
+      'q6',
+      BEHIND,
+      5,
+      { 'browser-unit-chromium (3)': vitest(X) },
+      { event: 'merge_group' },
+    );
+    const c = await go(w, behind);
+    expect(c.occurrences).toEqual([
+      expect.objectContaining({
+        sig: `test:${X}`,
+        run: behind,
+        event: 'merge_group',
+        branch: BEHIND,
+      }),
+    ]);
+  });
+
+  const red = { 'browser-unit-chromium (3)': vitest(X) };
+  const mg = { event: 'merge_group' };
+  const on = (pr: number, base: string) => `gh-readonly-queue/main/pr-${pr}-${base}`;
+  const notFiled = (c: { rows: Array<{ run: number; outcome: string }> }, runs: number[]) => {
+    for (const run of runs)
+      expect(c.rows.find((x) => x.run === run)?.outcome, String(run)).toMatch(/^not filed/);
+  };
+
+  it("never files a break of the PR ahead off the stack built on it: the stack carries that PR's change", async () => {
+    const w = world();
+    w.mainMoved('m1', 0.5);
+    // PR 5 breaks X: its candidate, the two built on it, its re-queue at the same head and its
+    // rebased PR run are all red; no tree without PR 5's change is
+    const ahead = w.run('k1', on(5, 'm1'), 5, red, mg);
+    const behind = w.run('k6', on(6, 'k1'), 5, red, mg);
+    const third = w.run('k8', on(8, 'k6'), 5, red, mg);
+    const again = w.run('k1r', on(5, 'm1'), 7, red, mg);
+    const rebased = w.run('p1c', 'b1', 8, { 'unit-and-conformance (run)': vitest(X) });
+    for (const stacked of ['k6', 'k8']) w.mergeBases.set(`k1r|${stacked}`, 'm1');
+    const c = await go(w, again, true);
+    expect(c.occurrences).toEqual([]);
+    notFiled(c, [ahead, behind, third, again, rebased]);
+  });
+
+  it('never files a break of a PR in the middle of a stack off the candidate behind it', async () => {
+    const w = world();
+    w.mainMoved('m1', 0.5);
+    // PR 5's candidate red on its own; PR 6 (b6) on it breaks X; PR 8's on PR 6's, and PR 6
+    // queued again on main, are red on X
+    const other = 'packages/a/tests/x.test.ts > suite > broken by PR 5';
+    const root = w.run('k1', on(5, 'm1'), 5, { 'browser-unit-chromium (3)': vitest(other) }, mg);
+    const middle = w.run('k6', on(6, 'k1'), 5, red, mg);
+    const behind = w.run('k8', on(8, 'k6'), 5, red, mg);
+    const again = w.run('k6r', on(6, 'm1'), 7, red, mg);
+    w.mergeBases.set('k6r|k8', 'm1');
+    const c = await go(w, again, true);
+    expect(c.occurrences).toEqual([]);
+    notFiled(c, [root, middle, behind, again]);
+  });
+
+  it("never files the PR ahead's break off a branch standing on that PR's head, the candidate ahead out of the window: its commits stay the candidate's own", async () => {
+    const w = world();
+    // q1 (PR 5's candidate) is not among the runs and never landed: q6's base stays main's tip
+    const behind = w.run('q6', BEHIND, 5, red, mg);
+    const onHead = w.run('p9', 'b9', 6, { 'unit-and-conformance (run)': vitest(X) });
+    const c = await go(w, behind, true);
+    expect(c.occurrences).toEqual([]);
+    notFiled(c, [behind, onHead]);
+  });
+
+  it('files a flake on a candidate built on one that landed: that change is main’s by then', async () => {
+    const w = world();
+    // PR 5's candidate q1 passed and is main's tip at t(6); PR 6's on it, then PR 7's, red on X
+    w.mainMoved('q1', 6, ['m0', 'p1']);
+    const behind = w.run('q6', BEHIND, 5, red, mg);
+    const later = w.run('q7', on(7, 'q1'), 8, red, mg);
+    const c = await go(w, later, true);
+    expect(c.occurrences.map((o: { run: number }) => o.run).sort()).toEqual([behind, later]);
+  });
+
+  it('files a flake two candidates behind one that landed: the base is where the stack meets main', async () => {
+    const w = world();
+    w.mainMoved('q1', 6, ['m0', 'p1']);
+    // PR 6's candidate on q1 red on its own break; PR 8's on it red on the flake, as PR 7's later
+    const own = 'packages/a/tests/x.test.ts > suite > broken by PR 6';
+    const middle = w.run('q6', BEHIND, 5, { 'browser-unit-chromium (3)': vitest(own) }, mg);
+    const behind = w.run('q8', on(8, 'q6'), 5, red, mg);
+    const later = w.run('q7', on(7, 'q1'), 8, red, mg);
+    const c = await go(w, later, true);
+    expect(c.occurrences.map((o: { run: number }) => o.run).sort()).toEqual([behind, later]);
+    notFiled(c, [middle]);
   });
 
   it("never files a PR's own red across a rebase and a re-queue, its PR closed since", async () => {

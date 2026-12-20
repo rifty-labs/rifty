@@ -76,7 +76,6 @@ const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>([
   'OPFS storage',
   'vm',
   'WASI',
-  'npm installer',
 ]);
 
 /** A request URL as the repo path Vite serves it from; query dropped. */

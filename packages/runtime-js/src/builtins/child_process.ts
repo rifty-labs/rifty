@@ -26,12 +26,10 @@ import { isSandboxToolchainRealm } from '../internal/sandbox-toolchain-realm.ts'
 import { spawnNoCoiChild } from '../ipc/no-coi-child-process.ts';
 import { type NodeInvocation, classifyNodeInvocation } from '../node-cli-invocation.ts';
 import { inspect } from '../repl/inspect.ts';
-import { ChildProcess, childStart, failedSpawn, releaseOwnerLoop } from './child_process-child.ts';
+import { ChildProcess, childStart, failedSpawn } from './child_process-child.ts';
 import {
-  type ChildCommandExit,
   type ChildCommandFound,
   type ChildCommandProgram,
-  type ChildCommandStdio,
   MACHINE_PROGRAMS,
   commandErrno,
   commandStartError,
@@ -59,6 +57,7 @@ import { normalizeSpawnCall } from './child_process-spawn-arguments.ts';
 import { spawnLifetime } from './child_process-spawn-lifetime.ts';
 import { execFileSync, spawnSync } from './child_process-spawn-sync.ts';
 import { execSync } from './child_process-sync.ts';
+import { spawnUnder } from './child_process-under.ts';
 import {
   nodeWorkerRouteAvailable,
   spawnShFile,
@@ -68,15 +67,14 @@ import {
   activeChildProcessContext,
   activeGuestCwd,
   activeProcessStdio,
+  childTerminalOf,
   forkExecArgv,
   forwardWorkerStdio,
   resolveWorkerStdio,
   snapshotChildEnvironment,
-  withChildParent,
 } from './child_process-worker.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
-import { ownForwardedStdin } from './process-stdin-inherit.ts';
 import { processStreams } from './process-streams.ts';
 
 /**
@@ -259,8 +257,13 @@ function spawnHostProgram(
       ppid: parent.pid,
       federated: parent.federated,
     },
-    spawnUnder.bind(null, launch),
+    (ppid, file, argv, found, stdio, terminal) =>
+      spawnUnder(ppid, file, argv, stdio, terminal, (f, a, o) => {
+        handed.set(o, found);
+        return launch.builtin.spawn(f, a, o);
+      }),
     [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
+    childTerminalOf(stdio),
   );
   const child = new ChildProcess(childStart, proc.handle, null, {
     ...proc,
@@ -281,60 +284,6 @@ function spawnHostProgram(
 
 /** A host program's child as it found it, by the options spawnUnder makes: out of a caller's reach. */
 const handed = new WeakMap<SpawnOptions, ChildCommandFound>();
-/** `file <argv>` started by a host program as its own child (`ppid`), on piped stdio. */
-function spawnUnder(
-  launch: Launch,
-  ppid: number,
-  file: string,
-  argv: readonly string[],
-  found: ChildCommandFound,
-  stdio: ChildCommandStdio,
-): Promise<ChildCommandExit> {
-  const options: SpawnOptions = { cwd: stdio.cwd, env: { ...stdio.env }, stdio: 'pipe' };
-  handed.set(options, found);
-  const child = withChildParent(ppid, () => launch.builtin.spawn(file, [...argv], options));
-  releaseOwnerLoop(child);
-  return new Promise((resolve) => {
-    let inputStopped = false;
-    const stopInput = (): void => {
-      inputStopped = true;
-    };
-    // This pipe belongs to the shell, distinct from the launcher’s public stdin.
-    const input = ownForwardedStdin(child.stdin, stopInput);
-    child.once('exit', stopInput);
-    const kill = (): void => {
-      child.kill('SIGTERM');
-    };
-    stdio.signal?.addEventListener('abort', kill, { once: true });
-    if (stdio.signal?.aborted === true) kill();
-    child.stdout.on('data', (chunk) => stdio.stdout.write(chunk as Uint8Array));
-    child.stderr.on('data', (chunk) => stdio.stderr.write(chunk as Uint8Array));
-    void (async () => {
-      const reader = stdio.stdin;
-      while (reader && !inputStopped) {
-        const chunk = await reader.read();
-        if (inputStopped || chunk === null) break;
-        input.write(chunk);
-      }
-      if (!inputStopped) input.end();
-    })();
-    let failed = false;
-    child.once('error', (error) => {
-      failed = true;
-      stdio.stderr.write(`${file}: ${(error as Error).message}\n`);
-    });
-    child.once('close', (...[code, signal]: unknown[]) => {
-      stopInput();
-      stdio.signal?.removeEventListener('abort', kill);
-      resolve(
-        typeof signal === 'string'
-          ? { code: null, signal }
-          : // A child that never started is the shell's 127.
-            { code: failed ? 127 : typeof code === 'number' ? code : 1, signal: null },
-      );
-    });
-  });
-}
 
 /** `node -e/-p <source>`: an eval launch on the routes that carry one. */
 function spawnNodeEval(
@@ -370,14 +319,15 @@ function spawnNodeEval(
       'a same-realm child runs scripts from files only; node -e/-p needs a Worker route',
     );
   }
+  const terminal = childTerminalOf(stdio);
   const handle = kernelWorkers().spawnChild('node', [...invocation.scriptArgs], {
     cwd: opts.cwd,
     env: opts.env,
     ipc: 'none',
-    stdoutIsFile: stdio.stdout?.isFile,
+    ...(terminal ? { terminal: terminal.bootstrap } : {}),
     eval: evaluation,
   });
-  return wrapWorkerChild(handle, null, stdio);
+  return wrapWorkerChild(handle, null, stdio, terminal);
 }
 
 function wrapNoCoiChild(
@@ -428,14 +378,15 @@ function spawnNodeEntry(
     );
   }
   if (args[0] !== undefined && nodeWorkerRouteAvailable()) {
+    const terminal = childTerminalOf(stdio);
     const handle = kernelWorkers().spawnChild(command, args, {
       cwd: opts.cwd,
       env: opts.env,
       ipc: ipc ?? 'none',
       execArgv,
-      stdoutIsFile: stdio.stdout?.isFile,
+      ...(terminal ? { terminal: terminal.bootstrap } : {}),
     });
-    return wrapWorkerChild(handle, ipc, stdio);
+    return wrapWorkerChild(handle, ipc, stdio, terminal);
   }
   if (execArgv.length > 0) {
     throw new NotImplementedError(

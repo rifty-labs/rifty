@@ -249,6 +249,14 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
     expect(gh.issues).toEqual(before);
   });
 
+  it('a gate cancelled before it started (listed under its name expression) is no second red job', async () => {
+    const { gh, job } = await eligible();
+    const gate = (gh.jobs.get('900/1') as Job[]).find((j) => j.name === 'CI gate') as Job;
+    gate.name = "github.event_name == 'workflow_dispatch' && 'CI probe gate' || 'CI gate'";
+    gate.conclusion = 'cancelled';
+    expect((await run(gh, job.id)).incidents).toHaveLength(1);
+  });
+
   it('no issue: refused, nothing written', async () => {
     const gh = github();
     const [red] = gh.addRun(900);
@@ -395,7 +403,10 @@ describe('ci:rerun: one journaled re-run of a red the PR did not cause', () => {
       event: 'merge_group',
       head_branch: `gh-readonly-queue/main/pr-7-${'c'.repeat(40)}`,
     });
-    await refused(run(gh, job.id), /merge-queue candidate: its red already ejected #7/);
+    await refused(
+      run(gh, job.id),
+      /merge-queue candidate: on its red the queue ejected #7 or is rebuilding its candidate/,
+    );
     expect(gh.writes()).toEqual([]);
   });
 

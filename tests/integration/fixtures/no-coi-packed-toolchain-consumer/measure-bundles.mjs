@@ -37,6 +37,23 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
     return map.sources.some((source) => /\/src\/(?:shell\.ts|commands\/)/u.test(source));
   }
+  /**
+   * The installer: in npm-client every source but what reads an installed tree (`src/installed.ts`'s
+   * closure; a new file is the installer's until listed here); the install op's own glue.
+   */
+  const INSTALLED_TREE =
+    /\/src\/(?:dep-snapshot-envelope|tarball-integrity|semver|semver-loose-range|npm-alias|overrides|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$/u;
+  const INSTALLER = {
+    'npm-client': (source) => !INSTALLED_TREE.test(source),
+    workbench: (source) =>
+      /\/src\/(?:glue\/registry-fetch|workers\/no-coi-toolchain-install)\.ts$/u.test(source),
+  };
+  async function isInstallerInput(input) {
+    const owner = /\/@riftydev\/(npm-client|workbench)\/dist\/.*\.js$/u.exec(input)?.[1];
+    if (owner === undefined) return false;
+    const map = JSON.parse(await readFile(resolve(root, `${input}.map`), 'utf8'));
+    return map.sources.some(INSTALLER[owner]);
+  }
   /** First-use parts of an install, by the source that carries each. */
   const PARTS = {
     claims: /\/src\/glue\/(?:install-stamp-authority|install-mirror-vfs)\.ts$/u,
@@ -151,6 +168,16 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       const paths = [...closure(program)].filter((path) => !eager.has(path));
       runner = { ...sum(paths), eager: paths.map((path) => servedPath(path)) };
     }
+    // The snapshot route after ready: apply, a saved open, runBin with its twin preparation.
+    // Static imports only: what twin preparation loads on a twin trigger is not here.
+    let snapshotRoute = null;
+    if (name === 'toolchain') {
+      const route = outputsOf(
+        /\/@riftydev\/workbench\/dist\/no-coi-(?:snapshot-application|saved-toolchain|twin-preparation)-/u,
+      );
+      if (route.length !== 3) throw new Error('Missing toolchain snapshot route outputs');
+      snapshotRoute = [...closure(route)].map((path) => servedPath(path));
+    }
     let min = 0;
     let gzip = 0;
     const inputs = {};
@@ -177,6 +204,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
         .map(([path]) => servedPath(path));
     };
     const compiler = await outputsHolding(isCompilerInput);
+    const installer = await outputsHolding(isInstallerInput);
     const quickjs = await outputsHolding(isQuickjsInput);
     if (['generic', 'toolchain', 'eval'].includes(name) && compiler.length === 0) {
       throw new Error(`${name}: compiler provenance missing from packed source maps`);
@@ -219,9 +247,12 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
         ),
       )
       .map(([path]) => servedPath(path));
-    const installEntry = Object.entries(result.metafile.outputs).find(([, output]) =>
-      output.entryPoint?.includes('/@riftydev/workbench/dist/no-coi-toolchain-install-'),
-    );
+    const entryOf = (prefix) =>
+      Object.entries(result.metafile.outputs).find(([, output]) =>
+        output.entryPoint?.includes(`/@riftydev/workbench/dist/${prefix}-`),
+      );
+    const installEntry = entryOf('no-coi-toolchain-install');
+    const savedEntry = entryOf('no-coi-saved-toolchain');
     if (name === 'toolchain' && install.length === 0)
       throw new Error('Missing install machinery provenance');
     const shellInputs = new Set();
@@ -257,9 +288,12 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
       throw new Error('Missing provenance of the install parts');
     rows.push({
       install,
+      installer,
+      snapshotRoute,
       twinPreparation,
       parts,
       installLoad: installEntry ? servedPath(installEntry[0]) : null,
+      savedLoad: savedEntry ? servedPath(savedEntry[0]) : null,
       shell,
       name,
       min,

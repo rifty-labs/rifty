@@ -11,6 +11,11 @@ import { createChildOutput } from '@riftydev/kernel/internal';
 
 import type { Readable, Writable } from '@riftydev/io';
 import { type ProcessHandle, globalProcessManager } from '@riftydev/kernel';
+import {
+  type ChildTerminal,
+  type HostTerminalStdio,
+  hostTerminalStdio,
+} from './child_process-terminal.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { publicNodeProcess } from './process-public.ts';
@@ -24,8 +29,8 @@ export interface ChildCommandStdinReader {
   read(): Promise<Uint8Array | null>;
 }
 
-/** One process's stdio, cwd, env and kill signal. */
-export interface ChildCommandStdio {
+/** One process's stdio, cwd, env and kill signal; on the terminal, its terminal fds (ADR-0619). */
+export interface ChildCommandStdio extends HostTerminalStdio {
   readonly cwd: string;
   readonly env: Readonly<Record<string, string>>;
   readonly stdin?: ChildCommandStdinReader;
@@ -246,8 +251,10 @@ export function startHostCommand(
     argv: readonly string[],
     found: ChildCommandFound,
     stdio: ChildCommandStdio,
+    terminal: ChildTerminal | undefined,
   ) => Promise<ChildCommandExit>,
   programs: readonly string[],
+  terminal?: ChildTerminal,
 ): HostCommandProcess {
   const { Duplex, Writable } = processStreams(publicNodeProcess());
   const stdout = createChildOutput(Duplex);
@@ -260,6 +267,7 @@ export function startHostCommand(
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
       io.signal.addEventListener('abort', () => stdin.end(), { once: true });
+      const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
         cwd: at.cwd,
         env: at.env,
@@ -267,9 +275,11 @@ export function startHostCommand(
         stdout: { write: (chunk) => io.write('stdout', chunk) },
         stderr: { write: (chunk) => io.write('stderr', chunk) },
         signal: io.signal,
-        spawn: (child, argv, found, stdio) => spawnChild(own.pid, child, argv, found, stdio),
+        spawn: (child, argv, found, stdio) =>
+          spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio)),
         programs,
-      });
+        ...host?.stdio,
+      }).finally(() => host?.close());
       // A program reports a child's signal as the shell does: 128 + n.
       io.complete(exit.signal === null ? exit.code : 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0));
     },
