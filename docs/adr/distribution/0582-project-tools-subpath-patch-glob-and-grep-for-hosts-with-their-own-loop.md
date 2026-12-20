@@ -192,7 +192,8 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    read both ways when that file holds it: an `@@`, `\ `, `-` or `+` line — both fit with
    different results, or the other reading's number reads two ways → ambiguous, one fits → it,
    two such lines → ambiguous; a file's trailing blank run of one line (empty context; not under
-   a header counting no old line) — the same, per file; a run of several lines, a `---`/`+++`
+   a header counting no old line) — the same, per file; a run of several lines (the file holding an
+   empty line, its final newline one as main matches it: in effect always), a `---`/`+++`
    pair (a deleted `-- x`, an added `++ y`; or the file's own header lines — its readings put the
    next hunk in different files) or a `diff --git` line that is itself in the file → ambiguous
    unplanned. Any refusal of the second reading leaves the first pass's error — the one whose
@@ -210,7 +211,9 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    `---`/`+++` pair in a body. Proof: `patch-recount.test.ts` (frozen first pass
    `fixtures/main-apply-patch-a629885eb.ts`; generated strict patches with wrong counts equal the
    first pass on right ones; a context line stripped of its space rejects or gives the same file,
-   both passes — but a `\ ` line, which the first pass reads as a marker anywhere; the review rows;
+   both passes — but a `\ ` line, which the first pass reads as a marker anywhere, and one whose
+   text starts with a space, still context with its text changed, placed by exact match as on
+   main; the review rows;
    cost), `patch-differential.test.ts` (first-pass equality), `patch-git.test.ts` (`--recount`).
    Main's own, both passes (backlog): an empty context line matches past the file's last newline.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;

@@ -284,7 +284,7 @@ const outcome = await applyPatch(project, diff);
   model's patch whose old and new text are right and counts wrong — too few or
   too many, either side, `@@ -3 +3 @@`; several hunks and files, with or without
   `diff --git`; an empty line inside a body as empty context; the whole patch in
-  one Markdown fence; blank lines after the last hunk. Any refusal of the second
+  one Markdown fence; a blank line after a file's last hunk. Any refusal of the second
   reading leaves the first reading's error, nothing written (its repair — fix the
   counts, or remove the line it names — reads under the first): any other line —
   prose, a signature, `Index:`, `diff -u`, text after the closing fence, a lone
@@ -298,7 +298,8 @@ const outcome = await applyPatch(project, diff);
   file holds it — an `@@`, `\ `, `-` or `+` line; a blank line at the end of a
   file's diff (before the next file or the end) as context — and both readings
   fit with different results; or, unplanned: two or more such blank lines when
-  the file has an empty line (any of them may be context), a `---`/`+++` pair
+  the file has an empty line (any of them may be context; a file ending in a
+  newline always has one, matched past its last line as on main), a `---`/`+++` pair
   after a hunk whose file has a line `-- x` or `--- x` (one reading puts the
   next hunk in another file), a `diff --git` line that is itself a line of the
   file. One reading fits → it. Accepted: `+` and `-` lines right after a body

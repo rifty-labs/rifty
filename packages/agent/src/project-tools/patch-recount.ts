@@ -98,8 +98,7 @@ export function recount(patch: string, through?: number, tails = false): Recount
   };
   /**
    * A file's trailing blank run `[from, to)`: no body, or (`tails`) context. Under a header counting
-   * no old line it is no body: as context it would follow the insertion point, where it lands
-   * without it.
+   * no old line it is no body: as context its number would read two ways (`close`).
    */
   const tail = (from: number, to: number) => {
     if (!hunk || from === to || countsNoOld(hunk.header)) return;
