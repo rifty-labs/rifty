@@ -1,4 +1,4 @@
-// ADR-0622: a named import of a name Node v24.16.0 exports links in every builtin rifty ships. The
+// ADR-0623: a named import of a name Node v24.16.0 exports links in every builtin rifty ships. The
 // Node side is the generated list (`check:node-builtin-exports-drift` holds it to live Node); the
 // rifty side every module the full composition registers (runtime-js's groups, net, sqlite).
 // `GAPS`: the names a shipped module still lacks, each module with what retires its row. Exact, so

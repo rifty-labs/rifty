@@ -364,7 +364,7 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
 });
 
 // pnpm's latest-11 beside the pinned 11.5.2 above: 11.25.0+ links `createPrivateKey`, `KeyObject`,
-// `sign`, `verify` from `node:crypto` at load (ADR-0622). The project has no `packageManager` pin.
+// `sign`, `verify` from `node:crypto` at load (ADR-0623). The project has no `packageManager` pin.
 test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async ({ page }) => {
   test.setTimeout(360_000);
   const dir = mkdtempSync(join(tmpdir(), 'pnpm-latest-11-'));

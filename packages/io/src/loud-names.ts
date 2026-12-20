@@ -1,8 +1,9 @@
 /**
- * Node's names a shipped builtin lacks (ADR-0622): each a function, as Node's are, so a named import
+ * Node's names a shipped builtin lacks (ADR-0623): each a function, as Node's are, so a named import
  * links, that throws `NotImplementedError('<module>.<name>')` called or constructed. `names`: the
  * module's `generated/node-builtin-exports.ts` row; own names stay. Node functions only: a Node
- * constant or object is a value to give, not a throw (`node-builtin-names.test.ts` checks the kind).
+ * constant or object is a value to give, not a throw; a module's test holds each name to Node's kind
+ * (`runtime-js/src/builtins/crypto-node-names.test.ts`).
  */
 import { NotImplementedError } from './errors.ts';
 

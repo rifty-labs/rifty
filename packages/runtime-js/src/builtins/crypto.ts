@@ -420,7 +420,7 @@ export function getFips(): 0 {
 
 const webcrypto = platformCrypto;
 
-// Node's other names (ciphers, KDFs, keys, sign/verify, DH, primes) throw by name (ADR-0622).
+// Node's other names (ciphers, KDFs, keys, sign/verify, DH, primes) throw by name (ADR-0623).
 const cryptoModule = withNodeNames('crypto', {
   constants,
   createHash,

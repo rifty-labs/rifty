@@ -1,7 +1,7 @@
 import type { ParityCase } from '../../src/types.ts';
 
 /**
- * ADR-0622: `node:crypto` has Node's names, each of Node's kind, and pnpm 11.25+'s static import
+ * ADR-0623: `node:crypto` has Node's names, each of Node's kind, and pnpm 11.25+'s static import
  * (`createPrivateKey, createPublicKey, KeyObject, sign, verify`, pnpr) links; `getFips()` is 0
  * without a FIPS provider. What a loud name does when used is a rifty ceiling
  * (`runtime-js/src/builtins/crypto-node-names.test.ts`), not parity.

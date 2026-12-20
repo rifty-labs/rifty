@@ -1,5 +1,5 @@
 // Export names of Node's builtins, read from live Node v24.16.0: an absent module links a named import
-// by them (ADR-0621), a shipped one is checked against them and may fill its gaps loud (ADR-0622).
+// by them (ADR-0621), a shipped one is checked against them and may fill its gaps loud (ADR-0623).
 // `--write|--check`.
 import { readFile, writeFile } from 'node:fs/promises';
 import { builtinModules } from 'node:module';
