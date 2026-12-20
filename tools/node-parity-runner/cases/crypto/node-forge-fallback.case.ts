@@ -4,10 +4,10 @@ import type { ParityCase } from '../../src/types.ts';
 const FIXTURE = new URL('../../fixtures/npm/node-forge/', import.meta.url);
 
 /**
- * ADR-0623 §4: node-forge 1.4.5 picks Node's crypto by presence (`lib/rsa.js` `_detectNodeCrypto`:
- * `typeof crypto[fn] === 'function'`; `lib/pbkdf2.js`: `crypto.pbkdf2 && …`), else its own JS.
- * Rifty has neither RSA keygen nor pbkdf2, so those names stay absent and forge's JS runs; a named
- * throw there would break it (selfsigned 2 → webpack-dev-server 4 `--https`). Keys are random: only
+ * ADR-0623 (rejected design): node-forge 1.4.5 picks Node's crypto by presence (`lib/rsa.js`
+ * `_detectNodeCrypto`: `typeof crypto[fn] === 'function'`; `lib/pbkdf2.js`: `crypto.pbkdf2 && …`),
+ * else its own JS. Rifty has neither RSA keygen nor pbkdf2: the names stay off the module object and
+ * forge's JS runs; a throwing stand-in would break it (selfsigned 2 → webpack-dev-server 4 `--https`). Keys are random: only
  * their size and a sign/verify round trip are printed.
  */
 const c: ParityCase = {

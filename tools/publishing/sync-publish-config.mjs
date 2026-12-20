@@ -64,8 +64,8 @@ const SPEC = {
     dir: 'packages/io',
     noticesLink: true, // bundles third-party code (Node's lib/events.js): dist/THIRD_PARTY_NOTICES.md
     sideEffects: false,
-    // Node's stream core, for the guest bundle's build (ADR-0575 §7); Node's builtin names, for a test (ADR-0623).
-    dropExports: ['./streams/node', './node-builtin-exports'],
+    // Node's stream core, for the guest bundle's build (ADR-0575 §7).
+    dropExports: ['./streams/node'],
     // Private split point. Preview-only consumers can discard the stream core.
     privateEntries: { 'stream-host': 'src/streams/host.ts' },
     keywords: ['stream', 'buffer', 'eventemitter'],

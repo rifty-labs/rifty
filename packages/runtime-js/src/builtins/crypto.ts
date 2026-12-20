@@ -2,7 +2,7 @@ import { NotImplementedError, unpooledCopy, unpooledFromString } from '@riftydev
 import { invalidArgTypeMessage, invalidCallback } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { constants } from './crypto-constants.ts';
-import { withCryptoNodeNames } from './crypto-node-names.ts';
+import { cryptoProvider } from './crypto-provider.ts';
 /** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
 import { deferDraw, deferFill, takeCachedDraw } from './crypto-random-cache.ts';
 import { Sha512 } from './crypto-sha512.ts';
@@ -403,7 +403,7 @@ export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 export { constants };
 
-const cryptoModule = withCryptoNodeNames({
+const cryptoModule = {
   constants,
   createHash,
   createHmac,
@@ -416,12 +416,13 @@ const cryptoModule = withCryptoNodeNames({
   getRandomValues,
   getHashes,
   getCiphers,
+  ...cryptoProvider,
   timingSafeEqual,
   webcrypto: platformCrypto,
   subtle: platformCrypto?.subtle,
   Hash,
   Hmac,
-});
+};
 
 export default cryptoModule;
 

@@ -142,9 +142,8 @@ export {
   workerThreadsAbsent,
   zlibAbsent,
 } from './absent-builtins.ts';
-// ADR-0623: a shipped builtin's Node names it lacks, each a named throw.
-export { withNodeNames } from './loud-names.ts';
-export { cryptoExports } from './generated/node-builtin-exports.ts';
+// ADR-0623: per builtin, the names Node 24.16 exports; each links, one rifty lacks as `undefined`.
+export { nodeBuiltinExports } from './generated/node-builtin-exports.ts';
 export {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_PREFIX_RE,

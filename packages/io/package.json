@@ -23,7 +23,6 @@
     ".": "./src/index.ts",
     "./errors": "./src/errors.ts",
     "./internal": "./src/util/index.ts",
-    "./node-builtin-exports": "./src/generated/node-builtin-exports.ts",
     "./streams/node": "./src/streams/node/index.ts"
   },
   "files": ["dist", "CHANGELOG.md"],
