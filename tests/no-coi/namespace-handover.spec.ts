@@ -26,8 +26,10 @@ interface Tab {
   holder: Holder;
   released: number;
   phases: string[];
+  /** The host's own turn, read by the holder's `isBusy`. */
+  busy: boolean;
   active?: SandboxCommandRun;
-  abandoned?: Promise<unknown>;
+  namespaceHolder: (options: object) => Holder;
 }
 
 async function holderPage(page: Page, namespace: string, answerMs?: number): Promise<Page> {
@@ -43,6 +45,8 @@ async function holderPage(page: Page, namespace: string, answerMs?: number): Pro
       const g = globalThis as unknown as Tab;
       g.released = 0;
       g.phases = [];
+      g.busy = false;
+      g.namespaceHolder = namespaceHolder;
       g.holder = namespaceHolder(
         {
           requireCrossOriginIsolation: false,
@@ -53,6 +57,7 @@ async function holderPage(page: Page, namespace: string, answerMs?: number): Pro
           },
         },
         {
+          isBusy: () => g.busy,
           onReleased: () => {
             g.released += 1;
           },
@@ -163,7 +168,7 @@ test('busy while a command runs, released when idle, taker reads the owner files
   }
 });
 
-test('an abandoned opening released on resolution frees the namespace for a waiting tab', async ({
+test('one take per tab; release() during its opening releases it to a waiting tab', async ({
   page,
   context,
 }) => {
@@ -177,27 +182,25 @@ test('an abandoned opening released on resolution frees the namespace for a wait
     await owner.evaluate(() =>
       (globalThis as unknown as Tab).holder.sandbox?.fs.writeFile('/app/kept.txt', 'kept'),
     );
-    expect(
-      await abandoner.evaluate(async () => {
-        const g = globalThis as unknown as Tab;
-        const { answer, opening } = await g.holder.take();
-        if (opening === undefined) return answer;
-        let admitted!: () => void;
-        const admission = new Promise<void>((resolve) => {
-          admitted = resolve;
-        });
-        opening.runtime.on((event) => {
-          if (event.type === 'progress' && event.phase === 'storage-admitted') admitted();
-        });
-        // The host stopped wanting it: README's release on resolution.
-        g.abandoned = opening.then(
-          () => g.holder.release(),
-          () => {},
-        );
-        await Promise.race([admission, opening]);
-        return answer;
-      }),
-    ).toBe('released');
+    const abandoned = abandoner.evaluate(async () => {
+      const g = globalThis as unknown as Tab;
+      const [first, second] = await Promise.all([g.holder.take(), g.holder.take()]);
+      const { opening } = first;
+      if (opening === undefined) return { answer: first.answer };
+      let admitted!: () => void;
+      const admission = new Promise<void>((resolve) => {
+        admitted = resolve;
+      });
+      opening.runtime.on((event) => {
+        if (event.type === 'progress' && event.phase === 'storage-admitted') admitted();
+      });
+      await Promise.race([admission, opening]);
+      // The host stopped wanting it: release() waits for the opening, then releases.
+      const released = g.holder.release();
+      (globalThis as unknown as { releasing: Promise<string> }).releasing = released;
+      return { answer: first.answer, oneOpening: second.opening === opening };
+    });
+    expect(await abandoned).toEqual({ answer: 'released', oneOpening: true });
 
     const taken = await take(third, ['/app/kept.txt']);
     expect(taken).toEqual({ answer: 'no-answer', backend: 'opfs', files: ['kept'] });
@@ -208,13 +211,91 @@ test('an abandoned opening released on resolution frees the namespace for a wait
     expect(
       await abandoner.evaluate(async () => {
         const g = globalThis as unknown as Tab;
-        return { released: await g.abandoned, owns: g.holder.sandbox !== null };
+        const { releasing } = globalThis as unknown as { releasing: Promise<string> };
+        return { released: await releasing, owns: g.holder.sandbox !== null, count: g.released };
       }),
-    ).toEqual({ released: 'released', owns: false });
+    ).toEqual({ released: 'released', owns: false, count: 1 });
   } finally {
     for (const p of [owner, abandoner, third])
       await p.evaluate(() => (globalThis as unknown as Tab).holder.release());
     await abandoner.close();
     await third.close();
+  }
+});
+
+test('isBusy keeps an owner with a resident; a sandbox disposed outside the holder is released', async ({
+  page,
+  context,
+}) => {
+  const namespace = `handover-busy-${crypto.randomUUID()}`;
+  const owner = await holderPage(page, namespace);
+  const taker = await holderPage(await context.newPage(), namespace);
+  try {
+    // Memory has no guard and no files to hand over: the holder refuses it.
+    expect(
+      await owner.evaluate(() => {
+        try {
+          (globalThis as unknown as Tab).namespaceHolder({ storage: { namespace: 'x' } });
+          return 'accepted';
+        } catch (error) {
+          return (error as Error).message;
+        }
+      }),
+    ).toMatch(/persistence 'required'/);
+
+    await take(owner);
+    const preview = await owner.evaluate(async () => {
+      const g = globalThis as unknown as Tab;
+      const owned = g.holder.sandbox;
+      if (owned === null) throw new Error('owner does not hold the namespace');
+      await owned.fs.writeFile('/r/kept.txt', 'kept');
+      await owned.fs.writeFile(
+        '/r/node_modules/.bin/plain-dev',
+        "#!/usr/bin/env node\nimport('../plain-dev/server.cjs');\n",
+      );
+      await owned.fs.writeFile(
+        '/r/node_modules/plain-dev/package.json',
+        JSON.stringify({ name: 'plain-dev', type: 'commonjs' }),
+      );
+      await owned.fs.writeFile(
+        '/r/node_modules/plain-dev/server.cjs',
+        "require('node:http').createServer((_q, res) => res.end('up')).listen(5194, '127.0.0.1');",
+      );
+      const resident = await owned.toolchain.startBin({
+        cwd: '/r',
+        binPath: '/r/node_modules/.bin/plain-dev',
+        args: [],
+        port: 5194,
+      });
+      g.busy = true;
+      return resident.previewUrl;
+    });
+    expect(preview).toContain('5194');
+
+    // flush() does not refuse a resident: only the host's isBusy keeps it.
+    expect(await take(taker)).toEqual({ answer: 'busy' });
+    expect(await state(owner)).toEqual({ owns: true, released: 0 });
+    await owner.evaluate(() => {
+      (globalThis as unknown as Tab).busy = false;
+    });
+    expect(await take(taker, ['/r/kept.txt'])).toEqual({
+      answer: 'released',
+      backend: 'opfs',
+      files: ['kept'],
+    });
+    expect(await state(owner)).toEqual({ owns: false, released: 1 });
+
+    // Disposed past the holder (or a crashed Worker): flush fails without a kind, the holder releases.
+    await taker.evaluate(() => (globalThis as unknown as Tab).holder.sandbox?.dispose());
+    expect(await take(owner, ['/r/kept.txt'])).toEqual({
+      answer: 'released',
+      backend: 'opfs',
+      files: ['kept'],
+    });
+    expect(await state(taker)).toEqual({ owns: false, released: 1 });
+  } finally {
+    for (const p of [owner, taker])
+      await p.evaluate(() => (globalThis as unknown as Tab).holder.release());
+    await taker.close();
   }
 });
