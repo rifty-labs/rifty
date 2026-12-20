@@ -340,6 +340,15 @@ function createModuleLoaderCore(
     return prepared;
   };
 
+  // Node's load cache answers an `import` before the file's format: the ES module a
+  // `require(esm)` made serves every later import of a file `import` reads otherwise.
+  const resolveModule = (specifier: string, fromFile: string, esm: boolean): ResolvedModule => {
+    const resolved = resolver.resolve(specifier, { fromFile, esm });
+    return esm && resolved.kind !== 'esm' && registry.get(resolved.id)?.kind === 'esm'
+      ? { ...resolved, kind: 'esm' }
+      : resolved;
+  };
+
   const deps = {
     registry,
     resolver,
@@ -362,7 +371,7 @@ function createModuleLoaderCore(
     prepareEsmTransform: cachedTransformEsm,
     staticImportNames: cjsInterop.staticImportNames,
     resolve(specifier: string, fromFile: string, esm: boolean): ResolvedModule {
-      return resolver.resolve(specifier, { fromFile, esm });
+      return resolveModule(specifier, fromFile, esm);
     },
     isNodeMain: (id: string): boolean => id === mainEsm,
     claimMain(id: string): ((module: CjsModule) => void) | undefined {
@@ -444,7 +453,7 @@ function createModuleLoaderCore(
     }
     // Re-resolve via the id itself as both specifier and fromFile so the
     // absolute path matches.
-    return resolver.resolve(id, { fromFile: id, esm });
+    return resolveModule(id, id, esm);
   }
 
   function makeRequire(from: string, parent?: CjsModule): CjsRequire {
@@ -484,14 +493,14 @@ function createModuleLoaderCore(
     async import(specifier, from = cwd) {
       importStarted();
       try {
-        const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
+        const resolved = resolveModule(specifier, from, true);
         return (await deps.loadAsyncResolved(resolved)).namespace;
       } finally {
         importSettled();
       }
     },
     loadById(id, esm = false) {
-      const resolved = resolver.resolve(id, { fromFile: id, esm });
+      const resolved = resolveModule(id, id, esm);
       return deps.loadAsyncResolved(resolved).then((box) => box.namespace);
     },
     invalidate(id) {

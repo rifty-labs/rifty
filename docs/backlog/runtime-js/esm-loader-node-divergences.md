@@ -59,10 +59,15 @@ Loud (throws where Node loads, or Node's error under another text):
   (`cjs/loader.js` `loadESMFromCJS` → `esm/get_format.js`); `import()` of that file in Node is
   `ERR_REQUIRE_CYCLE_MODULE` too.
 
-- `require('./x.foo')` of an ESM-syntax `.foo`, then `import('./x.foo')` (PR #971 review,
-  2026-12-20): `ERR_UNKNOWN_FILE_EXTENSION`; Node returns the module `require` created (its load
-  cache holds it). `refuseImportFormat` runs before the existing job is reused (`loader.ts`
-  `loadAsyncResolved`, `esm-job-preparation.ts`).
+- an extensionless ESM-syntax file under `"type": "commonjs"`, `import` first (both
+  `ERR_REQUIRE_CYCLE_MODULE`), then `require` (PR #971 review r2, 2026-12-20): loads and runs; Node
+  rethrows `ERR_REQUIRE_CYCLE_MODULE` (its failed job stays in the load cache).
+- a CommonJS `node cli.foo` whose code (or another CommonJS module) runs `import('./cli.foo')`:
+  loads (the main's CommonJS import job answers first, `cjs.ts` `compileCjsSource` → `loadAsync`);
+  Node `ERR_UNKNOWN_FILE_EXTENSION`. An ES module's `import()` of it throws as in Node.
+- a same-realm `worker_threads.Worker` fallback (`worker_threads.ts` `.import(script)`) takes the
+  file by `import`'s rule, Node by the entry's: `w.foo` holding CommonJS plus an `import(` line is
+  `ERR_UNKNOWN_FILE_EXTENSION` (Node runs it as CommonJS; reviewer's run, not reproduced here).
 - `import` / `node <file>` of a dotfile named `.wasm` (Node: no extension, `"type"`'s rule):
   `NotImplementedError('module-loader.wasm-import')` (`detectKind` tests the suffix, not Node's
   `extname`); pre-existing as `wasm-import-gap.ts`.

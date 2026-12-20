@@ -1241,6 +1241,29 @@ console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
     compare: 'all',
   },
   {
+    name: 'import after require(esm) of a file import reads otherwise: the ES module require made',
+    files: {
+      'c/package.json': '{"type":"commonjs"}',
+      'c/a': 'globalThis.a = (globalThis.a || 0) + 1;\nexport const k = globalThis.a;\n',
+      'c/b': 'globalThis.b = (globalThis.b || 0) + 1;\nexport const k = globalThis.b;\n',
+      'dep.mjs': "export { k } from './c/b';\n",
+      'x.foo': 'export const k = "foo";\n',
+      'w.wasm': 'export const k = "wasm";\n',
+      'main.cjs': `(async () => {
+  const r1 = require('./c/a'), i1 = await import('./c/a'), r2 = require('./c/a');
+  console.log(globalThis.a, r1 === r2, i1 === r1, Object.keys(i1));
+  require('./c/b');
+  const d = await import('./dep.mjs');
+  console.log(globalThis.b, d.k);
+  const f = require('./x.foo'), w = require('./w.wasm');
+  console.log((await import('./x.foo')) === f, (await import('./w.wasm')) === w);
+})();
+`,
+    },
+    entry: 'main.cjs',
+    compare: 'all',
+  },
+  {
     name: 'extensionless entries in a typeless package: ESM syntax detected, else CommonJS',
     files: {
       'package.json': '{}',
