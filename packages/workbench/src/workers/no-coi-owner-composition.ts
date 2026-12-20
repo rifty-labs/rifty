@@ -1,0 +1,36 @@
+/**
+ * What the no-COI owner core runs with, handed by its stock or set module (ADR-0622): the builtin
+ * groups (in `program`'s module) and every optional part. An op whose part is left out refuses by
+ * name. Each loader is that module's `import()`, called where the core called it before.
+ */
+import { NotImplementedError } from '@riftydev/io';
+import type { NoCoiOwnerProgram } from './no-coi-program-core.ts';
+
+export interface NoCoiOwnerComposition {
+  /** One `import()` of a module listing the builtin groups and the shell installer. */
+  readonly program: () => Promise<{ readonly install: () => NoCoiOwnerProgram }>;
+  /** Fetched beside the program and cached: the first child does not wait for the network. */
+  readonly childEntry: () => Promise<unknown>;
+  /** `npm-install`: `toolchain.install`, `npm install` in a project command. */
+  readonly install?: {
+    readonly installer: () => Promise<typeof import('./no-coi-toolchain-install.ts')>;
+    readonly claims: () => Promise<typeof import('./no-coi-install-claims.ts')>;
+  };
+  /** `shell`: `project.run`, `npm run`. */
+  readonly projectCommand?: () => Promise<typeof import('./no-coi-project-command.ts')>;
+}
+
+/** Op → feature, what is missing, capability (ADR-0621 §3 message). */
+const REFUSALS = {
+  install: ['sandbox.toolchain.install', 'npm install', 'npm-install'],
+  command: ['sandbox.project.run', 'the shell', 'shell'],
+} as const;
+
+/** The refusal of an op whose part the composition lacks. */
+export function refusal(op: keyof typeof REFUSALS): NotImplementedError {
+  const [feature, what, capability] = REFUSALS[op];
+  return new NotImplementedError(
+    feature,
+    `${what} is not in this sandbox: add the '${capability}' capability`,
+  );
+}

@@ -173,7 +173,7 @@ const refusal = {
 const packuments = (requests: readonly string[]) =>
   requests.filter((url) => url.startsWith(`${registryUrl}/`) && !url.endsWith('.tgz'));
 
-/** The toolchain owner's terminal hook minus its stamp claim (no-coi-toolchain-owner.ts). */
+/** The toolchain owner's terminal hook minus its stamp claim (no-coi-owner-core.ts). */
 async function noCoiTerminal(fs: MemoryFsSync, vfs: SyncMirrorVfs, command: string) {
   let stdout = '';
   let stderr = '';

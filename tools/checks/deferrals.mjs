@@ -140,7 +140,7 @@ export const UNCLASSIFIED = {
   'packages/workbench/src/workbench/internal/workbench-health-authority.ts': 1,
   'packages/workbench/src/workbench/open-workbench.ts': 3,
   'packages/workbench/src/workbench/project-terminal.ts': 1,
-  'packages/workbench/src/workers/no-coi-toolchain-owner.ts': 1,
+  'packages/workbench/src/workers/no-coi-owner-core.ts': 1,
   'packages/workbench/src/workers/node-program-lifecycle.ts': 1,
   'packages/workbench/src/workers/owner-child-node-executor.ts': 1,
   'packages/workbench/src/workers/playground-project-authority.ts': 1,

@@ -7,7 +7,7 @@ why: Top-level project.run('node ...') in no-COI runs in-place in the owner Work
 user_story: As an SDK user on the no-COI tier, I want vite@7 build, esbuild, rollup, and lightningcss to fetch their WASM twins on demand without freezing the page, and vite@8 to fail loudly at launch or binding load on unsupported hosts, but today in-place owner execution cannot fetch twins
 blocked_by: [playground/coi-on-demand-twin-delivery]
 sources: [ADR-0469, ADR-0539]
-code: [packages/workbench/src/workers/no-coi-toolchain-owner.ts, packages/workbench/src/workers/no-coi-project-command.ts, packages/runtime-js/src/ipc/no-coi-child-worker.ts]
+code: [packages/workbench/src/workers/no-coi-owner-core.ts, packages/workbench/src/workers/no-coi-project-command.ts, packages/runtime-js/src/ipc/no-coi-child-worker.ts]
 ---
 
 ## Context
@@ -24,7 +24,7 @@ In fresh Chromium no-COI SDK (`crossOriginIsolated === false`), run `project.run
 
 ## Acceptance
 
-1. `no-coi-toolchain-owner.ts` lazily registers `twin-delivery-owner.ts` (`twin.ensure`) with tier `'no-coi'` for catalogue redirects. Keep the shared-memory check independent of catalogue redirects, without package names in the runtime or Workbench → scenario
+1. `no-coi-owner-core.ts` lazily registers `twin-delivery-owner.ts` (`twin.ensure`) with tier `'no-coi'` for catalogue redirects. Keep the shared-memory check independent of catalogue redirects, without package names in the runtime or Workbench → scenario
 2. When a controlling Service Worker is active, `no-coi-project-command.ts` routes top-level `node`/`.bin` into an ADR-0539 child Worker wired with the `redirect` twin hook (quiet-host latency cost measured before finalizing); when no SW controls the page, cached twins can resolve in-place. Launching the esbuild service still needs the child transport (`child_process.spawn.service-worker`). Cache misses throw `NotImplementedError('twin-delivery.no-coi-requires-service-worker')` → scenario
 3. Chromium no-COI `tests/no-coi/twin-delivery-nocoi.spec.ts` passes (`esbuild@0.28.2`, `rollup@4.70.1`/`4.70.2`, `lightningcss@1.33.0`, `vite@7.3.8` byte-identical to live Node, cold/warm/reload, Window `longTasks = 0`; `vite@8.4.2` loud shared-memory refusal, zero Rolldown twin requests); `pnpm test:client-bundles` passes within budget → scenario
 

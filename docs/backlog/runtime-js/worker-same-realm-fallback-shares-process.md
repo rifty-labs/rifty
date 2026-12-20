@@ -28,7 +28,7 @@ Where the product reaches the fallback (from the code): `resolveWorkerLaunch` pi
 - Workbench: requires cross-origin isolation (`open-workbench.ts:709`) and configures both URLs for its node
   workers (`node-worker-runtime-config.ts`) → kernel-backed, never the fallback.
 - no-COI toolchain (SDK `createSandbox({ toolchain, requireCrossOriginIsolation: false })`) and its no-COI
-  children: the realm is claimed as the toolchain realm (`no-coi-toolchain-owner.ts:56`,
+  children: the realm is claimed as the toolchain realm (`no-coi-owner-core.ts:56`,
   `no-coi-child-worker.ts:54`) → `new Worker` throws `NotImplementedError('worker_threads.Worker')` (compat
   process.md row 18), never the fallback.
 - Isolate host: `worker_threads` is a ceiling module (`isolate-guest` `ceiling-threads.ts`).

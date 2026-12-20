@@ -89,7 +89,7 @@ so an `'exit'` listener's `exitCode`/`exit(n)` is ignored there.
 
 2026-12-17 — On the next invocation-lifetime change, decide when the reused
 Worker should clear `runBin`'s terminal state. Unlike project commands,
-`runInstalledBin` in `no-coi-toolchain-owner.ts` resets it on entry only.
+`runInstalledBin` in `no-coi-owner-core.ts` resets it on entry only.
 In Chromium 148 on 06b788dc1, run a bin setting `process.exitCode = 0`,
 then apply a gzip snapshot in that Worker. After all 3,436 bytes arrived,
 `process._exiting` was still true and one submitted I/O operation remained pending.
