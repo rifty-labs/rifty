@@ -1,6 +1,6 @@
 import { RIFTY_ACCOUNT } from './machine-identity.ts';
 
-export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV } from './machine-identity.ts';
+export { RIFTY_ACCOUNT, RIFTY_LOGIN_ENV, RIFTY_TERMINAL_ENV } from './machine-identity.ts';
 
 export function getuid(): number {
   return RIFTY_ACCOUNT.uid;

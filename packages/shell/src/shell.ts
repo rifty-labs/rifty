@@ -292,9 +292,9 @@ export class Shell {
     return this.fileSystem ?? syncMirror();
   }
 
-  /** The variables a line reads: dash gives an unset `PATH` its default, not exported. */
+  /** The variables a line reads: `/bin/sh` (a `sh -c` line too) gives an unset `PATH` its default, not exported. */
   private vars(env = this.env): Readonly<Record<string, string>> {
-    if (!this.binSh || env.PATH !== undefined) return env;
+    if ((!this.binSh && this.shName === undefined) || env.PATH !== undefined) return env;
     return { PATH: '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin', ...env };
   }
 
