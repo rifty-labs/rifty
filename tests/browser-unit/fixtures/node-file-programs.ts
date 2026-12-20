@@ -354,7 +354,7 @@ console.log(JSON.stringify({
     files: { 'main.mjs': thenExportCase.code, ...thenExportCase.setup?.files },
     argv: ['main.mjs'],
   },
-  // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` helpers").
+  // Pinned, named gaps (compat modules.md "WebAssembly module imports", "`node:module` (`Module`)").
   {
     name: 'esm-wasm-import-gap',
     files: WASM_IMPORT_FILES,

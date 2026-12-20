@@ -4,11 +4,9 @@ import { linkView } from '@riftydev/vfs/internal';
 import { trackEntryEvaluation } from '../builtins/entry-unsettled-await.ts';
 import { __setCreateRequireImpl } from '../builtins/module.ts';
 import { nodeMainImports } from '../builtins/node-entry-main.ts';
-import { createRequirePath } from '../internal/create-require-path.ts';
 import { ref as keepaliveRef, unref as keepaliveUnref } from '../internal/event-loop-keepalive.ts';
 import { groupHooks } from '../internal/group-hooks.ts';
 import { loaderEnvironment } from '../internal/loader-environment.ts';
-import { bindModuleCreateRequire } from '../internal/loader-module-builtin.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
@@ -34,6 +32,7 @@ import {
 } from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { collectEsmFunctionRoutingEdits } from './esm.ts';
+import { createLoaderModule } from './module-binding.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import {
   type NodeEvalCompiler,
@@ -151,16 +150,6 @@ function loadBuiltinOrThrow(id: string, overrides?: BuiltinOverrides): Record<st
   return builtin;
 }
 
-function createLoaderModuleBuiltin(
-  source: Record<string, unknown>,
-  makeRequire: (from: string) => CjsRequire,
-): Record<string, unknown> {
-  function createRequire(from: string | URL): CjsRequire {
-    return makeRequire(createRequirePath(from));
-  }
-  return bindModuleCreateRequire(source, createRequire);
-}
-
 function installNodeEvalCjsBindings(moduleObject: CjsModule, require: CjsRequire): void {
   const values = {
     require,
@@ -205,7 +194,6 @@ function createModuleLoaderCore(
   let childProcessBuiltin: Record<string, unknown> | undefined;
   const resolver = createResolver(vfs, opts);
   const http = createHttpBuiltins?.(loaderEnvironment());
-  let loaderModuleBuiltin: Record<string, unknown> | null = null;
   const loadBuiltinForLoader = (id: string): Record<string, unknown> => {
     if (id === 'node:child_process') {
       // Embedders such as the isolate replace the entire child_process surface.
@@ -223,10 +211,7 @@ function createModuleLoaderCore(
       );
       return childProcessBuiltin;
     }
-    if (id === 'node:module') {
-      loaderModuleBuiltin ??= createLoaderModuleBuiltin(loadBuiltinOrThrow(id), detachedRequire);
-      return loaderModuleBuiltin;
-    }
+    if (id === 'node:module') return nodeModule.Module as unknown as Record<string, unknown>;
     const source = loadBuiltinOrThrow(id, builtinOverrides);
     return http && (id === 'node:http' || id === 'node:https') ? http(id, source) : source;
   };
@@ -241,6 +226,17 @@ function createModuleLoaderCore(
     return value;
   };
   const cjsExtensions = Object.create(null) as CjsExtensions;
+  const nodeModule = createLoaderModule({
+    vfs,
+    resolver,
+    registry,
+    cache: cjsCache,
+    extensions: cjsExtensions,
+    detachedRequire: (from) => detachedRequire(from),
+    loadBuiltin: loadBuiltinForLoader,
+    deps: () => deps,
+    syncBuiltinESMExports: () => cjsInterop.syncBuiltinExports(),
+  });
   let pendingResolved: ResolvedModule | undefined;
   const consumePendingResolved = (filename: string): ResolvedModule => {
     if (pendingResolved?.id === filename) {
@@ -343,6 +339,13 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
+    // Node's `new Module`: the current `Module.prototype`, `Object.prototype` when not an object.
+    get modulePrototype(): object {
+      const proto: unknown = nodeModule.Module.prototype;
+      return (typeof proto === 'object' && proto !== null) || typeof proto === 'function'
+        ? proto
+        : Object.prototype;
+    },
     workspace,
     sourceMaps,
     transformSource: cachedTransform,

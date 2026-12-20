@@ -1,6 +1,6 @@
 import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
-import { cjsNamespaceFor, primeCjsNamespace } from './interop.ts';
+import { cjsNamespaceFor, primeCjsNamespace, syncBuiltinNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
@@ -33,7 +33,12 @@ export interface CjsInteropAuthority {
   loadSyncForImport(resolved: ResolvedModule, execute: () => void): Record<string, unknown>;
   primeSyncImport(resolved: ResolvedModule): Record<string, unknown>;
   invalidate(id?: string): void;
+  /** Node `module.syncBuiltinESMExports()` over this generation's builtin namespaces. */
+  syncBuiltinExports(): void;
 }
+
+/** Node 24.16.0's builtins requirable only as `node:<name>`. */
+const SCHEME_ONLY = new Set(['node:sea', 'node:sqlite', 'node:test', 'node:test/reporters']);
 
 /** Owns the CJS import job, static surface, and primed namespace as one cache generation. */
 export function createCjsInteropAuthority(options: {
@@ -44,6 +49,7 @@ export function createCjsInteropAuthority(options: {
   const { registry, resolver, loadBuiltin } = options;
   const importJobs = new Map<string, CjsImportJob>();
   const primedNamespaces = new Map<string, Record<string, unknown>>();
+  const builtinIds = new Set<string>();
   const lexCache = new Map<
     string,
     { readonly source: string; readonly result: CjsStaticExports }
@@ -134,6 +140,7 @@ export function createCjsInteropAuthority(options: {
     }
     if (cached) registry.invalidate(id);
     const record = registry.getOrCreate(id, 'builtin');
+    builtinIds.add(id);
     record.exports = outer;
     record.state = 'loaded';
     return record;
@@ -256,6 +263,14 @@ export function createCjsInteropAuthority(options: {
     importCjs,
     loadSyncForImport,
     primeSyncImport,
+    syncBuiltinExports() {
+      for (const id of builtinIds) {
+        // Node: only builtins requirable without `node:` (never an embedder's own module).
+        if (SCHEME_ONLY.has(id) || id.slice(5).includes(':')) continue;
+        const namespace = registry.get(id)?.cjsNamespace;
+        if (namespace !== undefined) syncBuiltinNamespace(namespace);
+      }
+    },
     invalidate(id) {
       if (id === undefined) {
         importJobs.clear();
