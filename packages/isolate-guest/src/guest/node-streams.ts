@@ -136,7 +136,7 @@ export function createStreamCore(
   rootStreamTick = (fn, ...args) => owner.nextTick(fn, ...args);
   const core = createNodeStreamCore(internalBinding, bindHere, owner);
   loadZlibHere = () =>
-    createNodeZlib({ load: core, process: owner, primordials }, zlibBinding(zlibTurns));
+    createNodeZlib({ load: core, process: owner }, zlibBinding(zlibTurns), primordials);
   // Host binding only. This realm refuses child processes (ADR-0557 §6).
   bindChildPipeCallback = () => {
     throw notImplemented(

@@ -218,9 +218,20 @@ async function heldSources(inputs, pattern) {
 /**
  * The stock no-COI owner composes zlib: its JS (each `text` of the group) is fetched with the zlib
  * group, beside opening, never in the start set ready waits for (ADR-0616, ADR-0620). Over the packed
- * consumer's toolchain row (`measure-bundles.mjs`): its start set (`eager`) and runner.
+ * consumer's toolchain row (`measure-bundles.mjs`): its start set (`eager`) and runner. And io's
+ * packed zlib entry imports no file of its `dist`: one it shared with the root would be a chunk of
+ * its own, one more request at start for a host loading `dist` unbundled.
  */
 export async function provePackedZlibOutOfStartSet(root, report) {
+  const zlibEntry = await readFile(
+    resolve(root, 'node_modules/@riftydev/io/dist/internal/zlib.js'),
+    'utf8',
+  );
+  assert.deepEqual(
+    zlibEntry.match(/(?:\bfrom|^import)\s*['"][^'"]+['"]/gmu) ?? [],
+    [],
+    "io's dist/internal/zlib.js imports a file of io's dist",
+  );
   const row = report.rows.find(({ name }) => name === 'toolchain');
   const holding = async (paths, pattern) => {
     const held = [];

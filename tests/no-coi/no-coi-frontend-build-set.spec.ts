@@ -51,7 +51,7 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
  * file the installer's until listed.
  * QuickJS's prebundled deps need no pattern: only `builtins/vm/` imports them.
  * zlib: the engine and its WASM, the group and `node:zlib`'s module; io's lib/zlib.js
- * (`node-zlib.js`), `createNodeZlib` and the constants table (ADR-0616: only the group imports them).
+ * (`node-zlib.js`), `createNodeZlib` and the constants table (ADR-0616: only what composes zlib imports them).
  */
 const CAPABILITIES = {
   net: [

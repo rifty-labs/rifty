@@ -73,6 +73,7 @@ export default function zlibModule(core: NodeZlibCore, owner?: SameRealmCallback
   const zlib = createNodeZlib(
     core,
     createNodeZlibBinding(turn(owner, work), (cb) => completion(() => deliver(cb))),
+    primordials,
   );
   for (let i = 0; i < classes.length; i++) {
     const name = classes[i]!;

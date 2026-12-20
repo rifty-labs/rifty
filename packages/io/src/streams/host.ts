@@ -105,7 +105,7 @@ export function createHostStreams(
     },
     // What `createNodeZlib` runs Node's lib/zlib.js on, anew per call: the SDK reuses the root core
     // across commands, and only the process registry may cache a zlib module.
-    zlibCore: { load, process: coreProcess, primordials } as NodeZlibCore,
+    zlibCore: { load, process: coreProcess } as NodeZlibCore,
     get classes() {
       if (!classes) {
         classes = load('internal/fs/streams') as Namespace;

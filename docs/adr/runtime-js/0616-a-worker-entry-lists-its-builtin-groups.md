@@ -15,16 +15,16 @@ Date: 2026-12-17
 > its WASM, nor lib/zlib.js, nor the constants table (packed proof). Stock lists carry it: same
 > modules, same order.
 
-> Correction 2026-12-20 (map item 7): lib/zlib.js is a generated file of its own (`node-zlib.js`),
-> importing nothing: it takes the core's primordials as it takes its loader and process
-> (`NodeZlibCore`). `createNodeZlib` is io's `streams/zlib.ts` on the subpath `./internal/zlib`, which
-> only what composes zlib imports; io's root keeps the type `NodeZlibCore` alone, `host.ts` takes the
-> core from `bindings.ts` and `node-streams.js`, not the `streams/node` barrel. Bundlers and dev
-> servers place code by file: one file of the core's graph that reaches zlib's put it in every realm
-> that loads the core (io's `dist` chunk, a consumer's start chunk, a dev server's requests). Now a
-> realm fetches it with the group; io's `dist` keeps its chunks, plus `internal/zlib.js`, which a host
-> loading `dist` unbundled requests with the group. Stock no-COI start set −17529 B min, until built
-> −365. Rows: packed toolchain (`provePackedZlibOutOfStartSet`), the set spec's owner start graph.
+> Correction 2026-12-20 (map item 7): lib/zlib.js is a generated file of its own (`node-zlib.js`)
+> that imports nothing; `createNodeZlib` (io's `streams/zlib.ts`, subpath `./internal/zlib`, imported
+> only by what composes zlib) hands it io's primordials from its caller. io's root keeps the type
+> `NodeZlibCore` alone; `host.ts` takes the core from `bindings.ts` and `node-streams.js`, not the
+> `streams/node` barrel. Bundlers and dev servers place code by file: one file of the core's graph
+> that reached zlib's put it in every realm that loads the core (io's `dist` chunk, a consumer's
+> start chunk, a dev server's requests). Now a realm fetches it with the group, and io's `dist` keeps
+> its chunks. A host loading io's `dist` unbundled sees one more file, `internal/zlib.js`, requested
+> in the stage that fetches the zlib group. Stock no-COI start set {START}, until built {UNTIL}. Rows:
+> packed toolchain (`provePackedZlibOutOfStartSet`), the set spec's owner start graph.
 
 ## Context
 
