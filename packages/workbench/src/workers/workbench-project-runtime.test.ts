@@ -41,6 +41,13 @@ import {
   type PlaygroundPackageMutationKind as OwnerPackageMutationKind,
   createPlaygroundNpmObserver,
 } from './playground-package-mutations.ts';
+import {
+  NPM_SCRIPT_ENV,
+  NPM_SCRIPT_ENV_PACKAGE,
+  NPM_SCRIPT_ENV_RIFTY,
+  npmScriptEnvOracle,
+  npmScriptEnvTable,
+} from './test-fixtures/npm-script-env-table.ts';
 import { vendoredRegistry } from './vendored-registry.test-fixture.ts';
 import {
   type WorkbenchProjectRuntime,
@@ -1061,26 +1068,34 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     });
     // An emptied value is the user's too.
     expect((await exit('term-reopened', 't7', 'LANG=')).env).toEqual({ TERM: 'dumb', LANG: '' });
-    // An npm script's `sh -c` line gets npm's env as is: `env -u` wins there too.
+    // The built-in npm's script line sees what npm's does (no-coi-project-command.test.ts too).
     h.authority.writeFileSync(
       `${ROOT}/package.json`,
-      new TextEncoder().encode(`${JSON.stringify({ name: 'env', scripts: { vars } })}\n`),
+      new TextEncoder().encode(NPM_SCRIPT_ENV_PACKAGE),
     );
-    expect((await exit('term', 't8', 'env -u TERM -u COLORTERM npm run vars')).output).toBe(
-      `> ${vars}\n||en_US.UTF-8\n`,
+    h.runtime.handlePtyFrame({
+      type: 'pty:open',
+      sid: 'npm-env',
+      env: { HOME: '/home/elsewhere' },
+    });
+    const session = Object.fromEntries(
+      (await exit('npm-env', 'e0', 'env')).output
+        .trim()
+        .split('\n')
+        .map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]),
     );
-    // npm sets HOME to `env.HOME || os.homedir()` (@npmcli/config set-envs): an unset one comes back.
-    h.authority.writeFileSync(
-      `${ROOT}/package.json`,
-      new TextEncoder().encode(
-        `${JSON.stringify({ name: 'env', scripts: { home: 'echo "[$HOME]"' } })}\n`,
-      ),
+    let line = 0;
+    const table = await npmScriptEnvTable(
+      async (text) => (await exit('npm-env', `e${++line}`, text)).output,
+      session,
+      RIFTY_ACCOUNT.homedir,
     );
-    expect((await exit('term', 't9', 'env -u HOME npm run home')).output).toBe(
-      `> echo "[$HOME]"\n[${RIFTY_ACCOUNT.homedir}]\n`,
-    );
-    expect((await exit('term', 't10', 'HOME= npm run home')).output).toBe('> echo "[$HOME]"\n[]\n');
+    expect(table).toEqual(NPM_SCRIPT_ENV_RIFTY);
     await h.runtime.close();
+  });
+
+  it('reads the npm script env table from the npm Node 24.16.0 bundles', async () => {
+    expect(await npmScriptEnvOracle()).toEqual(NPM_SCRIPT_ENV);
   });
 
   it('surfaces an unresolved nodemon launcher without a direct-node or dev-server fallback', async () => {

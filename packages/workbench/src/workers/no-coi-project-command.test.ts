@@ -1,9 +1,14 @@
 import { riftyProcess } from '@riftydev/runtime-js/builtins/process';
 import { clearTimeout, setTimeout } from '@riftydev/runtime-js/builtins/timers';
-import type { ToolchainCommandInput } from '@riftydev/runtime-js/internal';
+import { RIFTY_ACCOUNT, type ToolchainCommandInput } from '@riftydev/runtime-js/internal';
 import { MemoryFsSync, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it } from 'vitest';
 import { runNoCoiProjectCommand } from './no-coi-project-command.ts';
+import {
+  NPM_SCRIPT_ENV_PACKAGE,
+  NPM_SCRIPT_ENV_RIFTY,
+  npmScriptEnvTable,
+} from './test-fixtures/npm-script-env-table.ts';
 import '@riftydev/runtime-js';
 
 const nativeProcess = Object.getOwnPropertyDescriptor(globalThis, 'process');
@@ -385,6 +390,26 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
       stdout: '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
       stderr: '',
     });
+  });
+
+  // The built-in npm's script line sees what npm's does (workbench-project-runtime.test.ts too).
+  it('gives an npm script the env npm gives it', async () => {
+    const { run } = fixture({ '/project/package.json': NPM_SCRIPT_ENV_PACKAGE });
+    const env = {
+      HOME: '/home/elsewhere',
+      USER: RIFTY_ACCOUNT.username,
+      SHELL: RIFTY_ACCOUNT.shell,
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      TERM: 'xterm-256color',
+      COLORTERM: 'truecolor',
+      LANG: 'en_US.UTF-8',
+    };
+    const table = await npmScriptEnvTable(
+      async (line) => (await run(line, { env })).stdout,
+      env,
+      RIFTY_ACCOUNT.homedir,
+    );
+    expect(table).toEqual(NPM_SCRIPT_ENV_RIFTY);
   });
 
   it('keeps Stop pending through delayed Node handler effects and final flush', async () => {

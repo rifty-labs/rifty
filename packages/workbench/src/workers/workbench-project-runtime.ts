@@ -2,7 +2,6 @@ import { NotImplementedError } from '@riftydev/io';
 import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
   NODE_PROCESS_IDENTITY,
-  RIFTY_ACCOUNT,
   RIFTY_LOGIN_ENV,
   RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
@@ -17,6 +16,7 @@ import {
 } from '@riftydev/shell';
 import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
 import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
+import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import type { OwnerToPageFrame, PageToOwnerFrame } from '../glue/pty-protocol.ts';
 import { reachableCwd } from '../glue/reachable-cwd.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
@@ -348,14 +348,8 @@ export function createWorkbenchProjectRuntime(
             },
           });
         }
-        // A script line is npm's `sh -c` line, in npm's env: the caller's, HOME set to
-        // `env.HOME || os.homedir()` (@npmcli/config set-envs).
-        const nested = makeShell(
-          ctx.cwd,
-          { ...ctx.env, HOME: ctx.env.HOME ?? RIFTY_ACCOUNT.homedir },
-          ptySid,
-          'sh',
-        );
+        // A script line is npm's `sh -c` line.
+        const nested = makeShell(ctx.cwd, npmScriptEnv(ctx.env), ptySid, 'sh');
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;

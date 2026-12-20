@@ -27,6 +27,7 @@ import {
 } from '@riftydev/runtime-js/internal';
 import { type CommandContext, Shell, ShellCommandLifecycleError } from '@riftydev/shell';
 import type { FsSync } from '@riftydev/vfs';
+import { npmScriptEnv } from '../glue/npm-script-env.ts';
 import { createNpmScriptShellCommand } from '../glue/npm-shell-command.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -284,7 +285,7 @@ export async function runNoCoiProjectCommand(
             vfs: new SyncMirrorVfs(),
             runScript: (_name, command, ctx) =>
               // A script line is npm's `sh -c` line.
-              runNestedShellCommand(makeShell(ctx.cwd, ctx.env, 'sh'), command, ctx),
+              runNestedShellCommand(makeShell(ctx.cwd, npmScriptEnv(ctx.env), 'sh'), command, ctx),
           },
           install === undefined
             ? undefined
