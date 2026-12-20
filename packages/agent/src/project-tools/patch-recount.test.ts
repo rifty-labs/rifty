@@ -522,6 +522,37 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     '--- a/l.md\n+++ b/l.md\n@@ -2,2 +2,9 @@\n-# List\n+# Items\n+ one\n end\n',
     { files: { 'l.md': '+ one\n# Items\n one\nend\n' } },
   ],
+  // Review of the two passes, round 3.
+  [
+    'x3 a fence of the file that lost its space, the closing fence missing: as context, another block',
+    { f: '~~~\ncode\nZZZ\n~~~\ncode\n~~~\n' },
+    '~~~\n--- a/f\n+++ b/f\n@@ -1,3 +1,3 @@\n-~~~\n+```\n code\n~~~\n',
+    twoWays('~~~', '@@ -1,3 +1,3 @@', 'f'),
+  ],
+  [
+    'x3 a fenced patch of a file holding the fence line: both readings land the same',
+    { 'R.md': `Install:\n${tick}sh\nnpm i\n${tick}\n` },
+    `${tick}diff\n${rHead}@@ -1,9 +1,9 @@\n Install:\n ${tick}sh\n-npm i\n+pnpm i\n${tick}\n`,
+    { files: { 'R.md': `Install:\n${tick}sh\npnpm i\n${tick}\n` } },
+  ],
+  [
+    'x3 a closing fence of two characters',
+    { f: 'a\nb\n' },
+    `${tick}diff\n--- a/f\n+++ b/f\n@@ -1,9 +1,9 @@\n-a\n+A\n b\n${tick}~~~\n`,
+    'main-rejects',
+  ],
+  [
+    'x3 two lines of the file read two ways: ambiguous unplanned',
+    { f: 'a\n x\n y\nb\na\n- x\n- y\n' },
+    '--- a/f\n+++ b/f\n@@ -1,9 +1,9 @@\n-a\n+A\n- x\n- y\n',
+    twoWays('- x', '@@ -1,9 +1,9 @@', 'f'),
+  ],
+  [
+    'x3 a trailing blank line only the context reading places: it',
+    { f: 'a\n\nb\na\nc\n' },
+    '--- a/f\n+++ b/f\n@@ -9,9 +9,9 @@\n-a\n+A\n\n',
+    { files: { f: 'A\n\nb\na\nc\n' } },
+  ],
   // Critic of the two-pass design (2026-12-20).
   [
     'c1 a trailing run of two blank lines: one may be context, which places the hunk elsewhere',
@@ -765,7 +796,14 @@ function generate(rand: Rand): Generated {
     const lines = [...truthLines];
     const k = rand.pick(at);
     lines[k] = (lines[k] ?? '').slice(1);
-    return { files, truth, patch: `${lines.join('\n')}\n`, kind, stripped: lines[k] };
+    const stripped = lines[k];
+    // Fenced too, its closing fence possibly missing (a stripped fence line may stand in for it).
+    if (rand.chance(0.4)) {
+      const mark = rand.pick([tick, '~~~']);
+      lines.unshift(`${mark}diff`);
+      if (rand.chance(0.5)) lines.push(mark);
+    }
+    return { files, truth, patch: `${lines.join('\n')}\n`, kind, stripped };
   }
   const lines = render(true);
   const tail = rand.chance(0.3)
