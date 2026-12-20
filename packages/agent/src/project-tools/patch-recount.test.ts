@@ -848,8 +848,6 @@ describe('second pass, generated (#683)', () => {
 });
 
 describe('second pass cost: linear in the patch (#683)', () => {
-  // physical: each row observed ≤ 0.1 s (M-series local 2026-12-20); quadratic in N would take
-  // minutes at these sizes.
   const N = 100_000;
   it('a body of N lines, N empty lines inside it, wrong counts', () => {
     const file = `${'a\n'.repeat(N)}${'\n'.repeat(N)}b\n`;
@@ -858,6 +856,7 @@ describe('second pass cost: linear in the patch (#683)', () => {
     expect(planUnifiedPatch(patch, () => file)).toEqual([
       { path: 'x', action: 'write', content: `${'a\n'.repeat(N)}${'\n'.repeat(N)}B\n` },
     ]);
+    // physical: observed 52 ms, margin 38× (M-series local 2026-12-20; quadratic: minutes)
     expect(performance.now() - started).toBeLessThan(2000);
   });
   it('N trailing blank lines on a file of empty lines', () => {
@@ -867,6 +866,7 @@ describe('second pass cost: linear in the patch (#683)', () => {
     expect(planUnifiedPatch(patch, () => file)).toEqual([
       { path: 'x', action: 'write', content: `A\n${'\n'.repeat(N)}` },
     ]);
+    // physical: observed 11 ms, margin 180× (M-series local 2026-12-20; quadratic: minutes)
     expect(performance.now() - started).toBeLessThan(2000);
   });
   it('N / 10 files, each miscounted, no diff --git: every pair a second reading', () => {
@@ -877,6 +877,7 @@ describe('second pass cost: linear in the patch (#683)', () => {
     const started = performance.now();
     const changes = planUnifiedPatch(patch, () => 'a\n-- a/f\n');
     expect(changes.length).toBe(names.length);
+    // physical: observed 50 ms, margin 40× (M-series local 2026-12-20; quadratic: minutes)
     expect(performance.now() - started).toBeLessThan(2000);
   });
 });
