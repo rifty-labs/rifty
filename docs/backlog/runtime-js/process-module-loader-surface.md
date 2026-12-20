@@ -113,11 +113,3 @@ loadEnvFile/--env-file, SourceMap controls, data imports, stripTypeScriptTypes.
 ## Reversibility
 
 REVERSIBLE — recorded here. getBuiltinModule's detection refactor touches a pinned cross-package contract; the marker choice (e.g. `versions.rifty`) is REVERSIBLE behavior-preserving but re-pin the test in the same change.
-
-2026-12-20 — `node:module` is Node's `Module` (PR node-module-function): `findSourceMap` returns
-`undefined` and `getSourceMapsSupport()` reports all off (true while rifty never maps frames;
-both change with the source-map row above). `SourceMap`, `stripTypeScriptTypes`,
-`findPackageJSON`, `_findPath`, `runMain`, `setSourceMapsSupport` stay absent (as before).
-`Module.globalPaths` lists Node's `$HOME/.node_modules`, `$HOME/.node_libraries`,
-`<prefix>/lib/node` and `NODE_PATH` entries, but rifty's resolver searches none of them (Node
-does, after the node_modules chain).

@@ -2,6 +2,7 @@ import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
 import { registerBuiltin } from '../../../packages/io/src/index.ts';
+import { getProcessCwd, setProcessCwd } from '../../../packages/runtime-js/src/builtins/process.ts';
 
 function setup(files: Record<string, string>): ReturnType<typeof createModuleLoader> {
   const vfs = new MemoryFsSync();
@@ -113,19 +114,23 @@ describe('node:module', () => {
 
   it('Node members rifty does not implement are absent; calls it cannot honour on present ones are loud', () => {
     const loader = setup({
+      '/app/dep.js': 'module.exports = 1;',
       '/app/main.js': `
         const M = require('node:module');
         const gap = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
         module.exports = {
-          absent: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes', 'SourceMap', '_readPackage', '_stat', '_pathCache', 'setSourceMapsSupport'].filter((k) => k in M),
+          absent: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes', 'SourceMap', '_readPackage', '_stat', '_pathCache', 'setSourceMapsSupport', 'getSourceMapsSupport', 'findSourceMap', 'globalPaths', '_initPaths', '_resolveLookupPaths', '_preloadModules'].filter((k) => k in M),
+          protoAbsent: ['load', 'isPreloading'].filter((k) => k in M.prototype || k in module),
           wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; }), gap(() => { delete M.wrapper[0]; }), M.wrap('x')],
           isMain: gap(() => M._load('./dep.js', module, true)),
+          format: gap(() => new M('/app/x.mjs', null)._compile('export const v = 1;', '/app/x.mjs', 'module')),
         };
       `,
     });
     const gap = (name: string) => `NotImplementedError Not implemented: module.${name}`;
     expect(loader.require('./main.js', '/app/entry.js')).toEqual({
       absent: [],
+      protoAbsent: [],
       wrap: [
         gap('wrap'),
         gap('wrapper'),
@@ -134,6 +139,7 @@ describe('node:module', () => {
         '(function (exports, require, module, __filename, __dirname) { x\n});',
       ],
       isMain: gap('_load'),
+      format: gap('prototype._compile.format'),
     });
   });
 
@@ -151,55 +157,35 @@ describe('node:module', () => {
     );
   });
 
-  it('a patched _nodeModulePaths or a replaced prototype.load is a named gap; restored, the module loads', () => {
+  it('a parent without an id or a filename resolves a relative request from the cwd, as Node', () => {
     const loader = setup({
-      '/app/node_modules/pkg/index.js': "module.exports = 'app';",
-      '/extra/node_modules/pkg/index.js': "module.exports = 'extra';",
-      '/app/lib/a.js': "module.exports = require('pkg');",
-      '/app/lib/c.js': "module.exports = 'c';",
+      '/app/dep.js': "module.exports = 'root';",
+      '/app/lib/dep.js': "module.exports = 'lib';",
       '/app/main.js': `
         const M = require('node:module');
-        const gap = (fn) => { try { return fn(); } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
-        const original = M._nodeModulePaths;
-        // app-module-path / module-alias addPath: an extra directory searched first (Node: 'extra').
-        M._nodeModulePaths = function (from) { return ['/extra/node_modules', ...original.call(this, from)]; };
-        const paths = gap(() => require('./lib/a.js'));
-        M._nodeModulePaths = original;
-        const load = M.prototype.load;
-        M.prototype.load = function (filename) { return load.call(this, filename); };
-        const replaced = gap(() => require('./lib/c.js'));
-        M.prototype.load = load;
-        module.exports = [paths, replaced, require('./lib/a.js'), require('./lib/c.js'), Object.keys(require.cache).length];
+        const fake = '/app/lib/fake.js';
+        module.exports = [
+          M._load('./dep', { filename: fake }, false),
+          M._load('./dep', { id: fake }, false),
+          M._load('./dep', null, false),
+          M._resolveFilename('./dep'),
+          M._load('./dep', { id: fake, filename: fake }, false),
+        ];
       `,
     });
-    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
-      'NotImplementedError Not implemented: module._nodeModulePaths',
-      'NotImplementedError Not implemented: module.prototype.load',
-      'app',
-      'c',
-      4,
-    ]);
-  });
-
-  it('require-from-string with paths naming another existing node_modules is the paths gap, never another package', () => {
-    const loader = setup({
-      '/app/lib/node_modules/pkg/index.js': "module.exports = 'lib';",
-      '/other/node_modules/pkg/index.js': "module.exports = 'other';",
-      '/app/main.js': `
-        const M = require('node:module');
-        const file = '/app/lib/input.js';
-        // require-from-string's prependPaths (Node: 'other').
-        const m = new M(file, module);
-        m.filename = file;
-        m.paths = ['/other/node_modules', ...M._nodeModulePaths('/app/lib')];
-        let message;
-        try { m._compile("module.exports = require('pkg')", file); } catch (e) { message = e.message.split(':').slice(0, 2).join(':'); }
-        module.exports = message;
-      `,
-    });
-    expect(loader.require('./main.js', '/app/entry.js')).toBe(
-      'Not implemented: module._resolveFilename.paths (pkg',
-    );
+    const cwd = getProcessCwd();
+    setProcessCwd('/app');
+    try {
+      expect(loader.require('./main.js', '/app/entry.js')).toEqual([
+        'root',
+        'root',
+        'root',
+        '/app/dep.js',
+        'lib',
+      ]);
+    } finally {
+      setProcessCwd(cwd);
+    }
   });
 
   it('the published builtins/module default is typed as Module with its statics', async () => {
@@ -214,7 +200,7 @@ describe('node:module', () => {
     expect(rows).toEqual([true, true, true, true]);
   });
 
-  it('a replaced Module._cache or _extensions table is a named gap at the next require', () => {
+  it('a replaced Module._cache or _extensions table is a named gap in an explicit load; a file require never reads it', () => {
     const loader = setup({
       '/app/dep.js': 'module.exports = 1;',
       '/app/main.js': `
@@ -222,9 +208,10 @@ describe('node:module', () => {
         const saved = M._cache;
         M._cache = Object.create(null);
         let message;
-        try { require('./dep.js'); } catch (e) { message = e.message.split(' (')[0]; }
+        try { module.require('./dep.js'); } catch (e) { message = e.message.split(' (')[0]; }
+        const fileRequire = require('./dep.js');
         M._cache = saved;
-        module.exports = [message, require('./dep.js')];
+        module.exports = [message, fileRequire];
       `,
     });
     expect(loader.require('./main.js', '/app/entry.js')).toEqual([
@@ -240,41 +227,51 @@ describe('node:module', () => {
       '/app/main.js': `
         const M = require('node:module');
         const file = '/app/lib/input.js';
+        const gap = (fn) => { try { return fn(); } catch (e) { return e.message.split(':').slice(0, 2).join(':'); } };
+        const make = (paths) => { const m = new M(file, null); m.filename = file; m.paths = paths; return m; };
         // pnpm's vendored PnP fake module: paths from the file itself, its own extra entry absent.
-        const fake = new M(file, null);
-        fake.filename = file;
-        fake.paths = M._nodeModulePaths(file);
-        const other = new M(file, null);
-        other.filename = file;
-        other.paths = ['/other/node_modules', ...M._nodeModulePaths('/app/lib')];
-        let message;
-        try { other.require('pkg'); } catch (e) { message = e.message.split(':')[0] + ':' + e.message.split(':')[1]; }
-        module.exports = [fake.require('pkg'), M._resolveFilename('pkg', fake, false, { plugnplay: false }), message];
+        const fake = make(M._nodeModulePaths(file));
+        // Node: 'other' for each (a relative entry is taken from the cwd).
+        const other = make(['/other/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        const relative = make(['other/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        const missing = make(['missing/node_modules', ...M._nodeModulePaths('/app/lib')]);
+        module.exports = [
+          fake.require('pkg'),
+          M._resolveFilename('pkg', fake, false, { plugnplay: false }),
+          missing.require('pkg'),
+          gap(() => other.require('pkg')),
+          gap(() => relative.require('pkg')),
+          gap(() => M._resolveFilename('pkg', fake, false, { paths: ['/other'] })),
+        ];
       `,
     });
-    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
-      'app',
-      '/app/node_modules/pkg/index.js',
-      'Not implemented: module._resolveFilename.paths (pkg',
-    ]);
+    const cwd = getProcessCwd();
+    setProcessCwd('/');
+    try {
+      expect(loader.require('./main.js', '/app/entry.js')).toEqual([
+        'app',
+        '/app/node_modules/pkg/index.js',
+        'app',
+        'Not implemented: module._resolveFilename (pkg',
+        'Not implemented: module._resolveFilename (pkg',
+        'Not implemented: module._resolveFilename.options (options.paths is not searched',
+      ]);
+    } finally {
+      setProcessCwd(cwd);
+    }
   });
 
-  it("an embedder's own module (rifty:host) is a builtin through Module: module.require, _resolveFilename, a hook", () => {
+  it("an embedder's own module (rifty:host) is a builtin through Module: module.require, _resolveFilename, _load", () => {
     const name = 'rifty:conformance-own-module';
     const own = Object.freeze({ own: true });
     registerBuiltin(name, () => own);
     const loader = setup({
       '/app/main.js': `
         const M = require('node:module');
-        const rows = [module.require('${name}'), M._resolveFilename('${name}', module), M._load('${name}', module, false)];
-        const original = M._resolveFilename;
-        M._resolveFilename = function () { return original.apply(this, arguments); };
-        rows.push(require('${name}'), require.resolve('${name}'));
-        M._resolveFilename = original;
-        module.exports = rows;
+        module.exports = [module.require('${name}'), M._resolveFilename('${name}', module), M._load('${name}', module, false)];
       `,
     });
-    expect(loader.require('./main.js', '/app/entry.js')).toEqual([own, name, own, own, name]);
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual([own, name, own]);
   });
 
   it('syncBuiltinESMExports skips builtins requirable only as node:<name>, as Node', async () => {

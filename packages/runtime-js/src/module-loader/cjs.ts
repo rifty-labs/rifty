@@ -1,9 +1,9 @@
 import { NotImplementedError } from '@riftydev/io';
-import { dirname } from '@riftydev/vfs';
+import { basename, dirname, joinPath } from '@riftydev/vfs';
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
-import { CJS_CACHE_MISS, attachCjsChild, cachedExports, giveLoaderPaths } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import { type Edit, applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
@@ -73,7 +73,7 @@ function stringSlice(value: string, start: number): string {
  * ESM via `import()` where the async transform runs. Registered in
  * `docs/public/compat/modules.md` as not-supported.
  */
-export function assertNotTsCjs(id: string): void {
+function assertNotTsCjs(id: string): void {
   if (stringEndsWith(id, '.ts') || stringEndsWith(id, '.tsx') || stringEndsWith(id, '.jsx')) {
     throw new NotImplementedError(
       'module-loader.ts-via-require',
@@ -105,11 +105,8 @@ export interface CjsLoaderDeps {
   readonly cjsCache?: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
-  /** This generation's `Module.prototype` (CJS records inherit it) and its default `load`. */
+  /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
   readonly modulePrototype: object;
-  readonly defaultModuleLoad: unknown;
-  /** `Module._nodeModulePaths(dir)`, or its named gap when patched. */
-  lookupPaths(dir: string): string[];
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -1820,6 +1817,18 @@ export function compileCjsSource(
   );
 }
 
+function moduleLookupPaths(filename: string): string[] {
+  const paths: string[] = [];
+  let current = dirname(filename);
+  for (;;) {
+    const candidate =
+      basename(current) === 'node_modules' ? current : joinPath(current, 'node_modules');
+    if (paths.at(-1) !== candidate) paths.push(candidate);
+    if (current === '/') return paths;
+    current = dirname(current);
+  }
+}
+
 function initialiseCjsRecord(
   record: ModuleRecord,
   deps: CjsLoaderDeps,
@@ -1831,11 +1840,10 @@ function initialiseCjsRecord(
     filename: record.id,
     path: dirname(record.id),
   },
-  paths: string[] = deps.lookupPaths(dirname(identity.filename)),
 ): CjsModule {
   record.filename = identity.filename;
   record.path = identity.path;
-  giveLoaderPaths(record, paths);
+  record.paths = moduleLookupPaths(identity.filename);
   // Node reaches `module.parent` through a deprecated accessor on
   // `Module.prototype`, so it is readable (nodemon walks it) but never an own
   // enumerable key.
@@ -1877,7 +1885,7 @@ function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {
   return entry !== undefined && !objectHasOwn(entry, 'value');
 }
 
-export function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
+function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   // Even a getter returning the default may rewrite the file before dispatch.
   let reuseSource = getPrototypeOf(deps.extensions) === null;
   const name = stringSlice(filename, stringLastIndexOf(filename, '/') + 1);
@@ -1905,10 +1913,7 @@ export function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   };
 }
 
-export function assertCjsExtensionHook(
-  hook: unknown,
-  key: string,
-): asserts hook is CjsExtensionHook {
+function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {
     throw new TypeErrorConstructor(
       `require.extensions[${jsonStringifyPrimordial(key)}] is not a function`,
@@ -1950,21 +1955,15 @@ export function executeCjs(
     existing = undefined;
   }
 
-  // Before the record exists: a `_nodeModulePaths` gap leaves no half-made module behind.
-  const paths = deps.lookupPaths(dirname(resolved.id));
   const record = existing ?? registry.getOrCreate(resolved.id, resolved.kind);
   const asMain = deps.claimMain?.(resolved.id);
-  const parentOf = asMain === undefined ? parent : null;
-  const moduleObject = initialiseCjsRecord(record, deps, parentOf, undefined, paths);
+  const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
   if (cache !== undefined) cache[resolved.id] = moduleObject;
   asMain?.(moduleObject);
   record.state = 'loading';
   if (asMain === undefined) attachCjsChild(parent, moduleObject);
 
   try {
-    if (moduleObject.load !== deps.defaultModuleLoad) {
-      throw new NotImplementedError('module.prototype.load', 'rifty dispatches by extension');
-    }
     const selection = selectCjsExtension(resolved.id, deps);
 
     if (selection.usesLoaderDefaultJs) assertNotTsCjs(resolved.id);

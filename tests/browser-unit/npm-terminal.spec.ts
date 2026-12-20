@@ -6,6 +6,7 @@ import {
   bootOwner,
   closeOwner,
   execLine,
+  execLineKeys,
   execLineUntil,
   gotoHarness,
   readOwnerFile,
@@ -116,6 +117,63 @@ test('typed npm init -y writes the package.json Node writes', async ({ page }) =
     expect(init.exit, init.out).toBe(0);
     const written = await readOwnerFile(page, '/scratch/my-app/package.json');
     expect(written.text).toBe(nodeInitManifest);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// Node 24.16.0 + npm 11.21.3 under a PTY (python pty), Enter at each prompt.
+const nodeInteractiveInitManifest = `{
+  "name": "my-app",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \\"Error: no test specified\\" && exit 1"
+  }
+}
+`;
+const INIT_PROMPTS = [
+  'package name: ',
+  'version: ',
+  'description: ',
+  'entry point: ',
+  'test command: ',
+  'git repository: ',
+  'keywords: ',
+  'author: ',
+  'license: ',
+  'type: ',
+  'Is this OK? ',
+];
+
+test('interactive npm init with Enter at each prompt writes the package.json Node writes', async ({
+  page,
+}) => {
+  await gotoHarness(page);
+  await serveUpdateCheck(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'npm-init-tty',
+    template: 'hidden-empty',
+    registryOrigin,
+    npmImageUrl,
+  });
+  try {
+    expect((await execLine(page, 'mkdir my-app')).exit).toBe(0);
+    const init = await execLineKeys(
+      page,
+      'cd my-app && npm init',
+      INIT_PROMPTS.map((after) => ({ after, key: '\r' })),
+    );
+    expect(init.exit, init.out).toEqual({ code: 0, signal: null });
+    const written = await readOwnerFile(page, '/scratch/my-app/package.json');
+    expect(written.text).toBe(nodeInteractiveInitManifest);
   } finally {
     await closeOwner(page);
   }

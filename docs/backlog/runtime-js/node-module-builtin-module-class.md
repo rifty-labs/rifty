@@ -1,0 +1,57 @@
+---
+area: runtime-js
+status: draft
+title: "A patched `Module` hook changes what a file's `require` does, as in Node"
+created: 2026-11-18
+why: "PR #954 made `require('node:module')` Node's `Module` function, but the loader's own `require` never reads its hook points: require-in-the-middle, pirates, module-alias, tsconfig-paths and app-module-path patch them and get rifty's unpatched answer"
+sources: [docs/public/compat/modules.md, PR-954-cross-review]
+code: [packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/module-loader/module-binding.ts, packages/runtime-js/src/module-loader/loader.ts]
+---
+
+## Context
+
+PR #954 (decision 197) ships `Module` as callable defaults over the loader: an explicit
+`module.require`/`_load`/`_resolveFilename` call honours a patched peer, a file's `require` reads
+none of them (compat modules.md "node:module"; parity `modules/module-function-hooks` pins Node's
+reading beside rifty's). Start from branch `t3/node-module-hooks` (d40a846bc): it routed `require`
+through the hooks, with parity `module-function-gaps`, `module-is-preloading` and the members
+below; three review rounds found the corners listed here.
+
+Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — the acceptance rows:
+
+1. File `require` under a patched hook: `_resolveFilename` alias `'alias'→'./lib/dep'` →
+   `require('alias')` and `require.resolve('alias')` resolve `lib/dep.js`; `_load` returning a
+   virtual module → `require('virtual')` gets it; `prototype.require`/own `module.require` see
+   every `require`; a replaced `_cache` re-loads; a patched `_nodeModulePaths` prepending `extra`
+   → `'extra'` (also `require.resolve(r, {paths})` and `_preloadModules`); a replaced
+   `prototype.load` → its exports (`'replaced'`), also for a fresh `require('./x.mjs')`
+   (`'intercepted'`); `require(esm)` calls a patched `_nodeModulePaths`. Rifty: unpatched answer.
+2. `module.paths`: `module.paths.unshift(other)` or `= module.paths.concat([other])`, then
+   `require('pkg')` with `pkg` in both → `'other'`. Rifty: the file's chain (`'app'`).
+3. `options.paths`: `require.resolve('pkg', {paths: [lib]})` → `lib/node_modules/pkg`; an
+   absolute or `#` request ignores them; a first base whose `exports` target is missing throws.
+   Rifty: `require.resolve` ignores `options` (pre-existing), `_resolveFilename` is the
+   `module._resolveFilename.options` gap.
+4. `_compile`: `new M(f)._compile('export const value=123', f, 'module')` → `exports.value` 123
+   (rifty: `module.prototype._compile.format` gap); its `require` follows the module, not the
+   compiled name (`module._compile("return require('./dep')", 'alt/fake.js')` → `./dep` beside the
+   module, rifty: beside `alt/fake.js`); a `new M(f)` without `paths` finds no bare package
+   (`MODULE_NOT_FOUND`; rifty resolves from `f`). A patched `_compile` gets `(content, filename,
+   'commonjs')` for `.cjs`; rifty passes two.
+5. `require.resolve(r)` calls a patched `_resolveFilename` with options `{}` (rifty: `undefined`).
+6. `syncBuiltinESMExports` visits builtins in Node's order: import `path` before `fs`, replace
+   `fs.readFileSync`, give `path.join` a throwing getter, sync → `fs`'s binding already updated
+   (`'mine'`); rifty visits in import order and leaves it stale.
+7. Members absent in rifty: `_preloadModules` and `isPreloading` (true during `-r` preloads,
+   still true after a throwing `_preloadModules`), `globalPaths`/`_initPaths`,
+   `_resolveLookupPaths` (Node's `_resolveFilename` calls a patched one), `getSourceMapsSupport`
+   (`{enabled:false,nodeModules:false,generatedCode:false}`, frozen, null prototype),
+   `findSourceMap` (`undefined`), `prototype.load` (`this.filename ??=`, `this.paths ??=`, asserts
+   `!this.loaded`).
+8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
+   `_resolveFilename`; `-r` preloads and the main entry go through `Module._load`; with
+   `options.paths` Node tries the parent's self-reference first.
+
+## Challenge
+
+challenge: 2026-12-20 — finding capture; no premise critic (README §Challenge)

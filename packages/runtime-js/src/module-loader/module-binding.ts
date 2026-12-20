@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, dirname, joinPath, normalizePath } from '@riftydev/vfs';
+import { type FsSync, dirname, joinPath } from '@riftydev/vfs';
 import {
   type ModuleInstance,
   type NodeModule,
@@ -9,18 +9,13 @@ import {
 } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
 import { getProcessCwd } from '../builtins/process.ts';
-import { invalidArgValue } from '../internal/node-received.ts';
 import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
 import {
   type CjsExtensions,
   type CjsLoaderDeps,
   type CjsRequire,
-  assertCjsExtensionHook,
-  assertNotTsCjs,
   compileCjsSource,
-  selectCjsExtension,
 } from './cjs.ts';
-import { ModuleLoadError } from './errors.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
 import type { Resolver } from './resolver.ts';
 
@@ -40,12 +35,12 @@ export interface LoaderModuleSeams {
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
 export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
-  const nodeModule: NodeModule = createNodeModule({
+  return createNodeModule({
     cache: seams.cache,
     extensions: seams.extensions,
     createRequire: seams.detachedRequire,
     resolveFilename: (request, parent, options) =>
-      resolveModuleFilename(seams, nodeModule, request, parent, options),
+      resolveModuleFilename(seams, request, parent, options),
     load(filename, parent) {
       if (filename.startsWith('node:') || isLoaderBuiltin(filename)) {
         // The resolver's builtin classification: an unknown `node:` id throws as `require` does.
@@ -60,21 +55,17 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       if (cached !== CJS_CACHE_MISS) return cached;
       return seams.deps().loadSync(seams.resolver.readResolved(filename), owner);
     },
-    compile: function (this: ModuleInstance, content: string, filename: string, _format?: unknown) {
+    compile: function (this: ModuleInstance, content: string, filename: string, format?: unknown) {
+      if (format !== undefined && format !== 'commonjs') {
+        throw new NotImplementedError(
+          'module.prototype._compile.format',
+          'rifty compiles CommonJS only here',
+        );
+      }
       return compileCjsSource(this as CjsModule, content, filename, seams.deps());
     },
-    loadInto: (module, filename) => loadCjsInto(module as CjsModule, filename, seams.deps()),
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
   });
-  return nodeModule;
-}
-
-/** Default `Module.prototype.load` dispatch: the registered extension of `filename`. */
-function loadCjsInto(moduleObject: CjsModule, filename: string, deps: CjsLoaderDeps): void {
-  const { key, hook, usesLoaderDefaultJs } = selectCjsExtension(filename, deps);
-  if (usesLoaderDefaultJs) assertNotTsCjs(filename);
-  assertCjsExtensionHook(hook, key);
-  Reflect.apply(hook, deps.extensions, [moduleObject, filename]);
 }
 
 function fileOf(parent: ModuleInstance | null | undefined): string {
@@ -83,76 +74,50 @@ function fileOf(parent: ModuleInstance | null | undefined): string {
 }
 
 /**
- * Node `_resolveFilename` past builtins, through rifty's resolver from a file: `options.paths`
- * entries in order (not for an absolute request, nor a `#` import of a parent file), else the
- * parent's file. A bare request from a parent whose `paths` search other node_modules
- * directories than its file's own chain is a named gap (Node searches `paths`).
+ * Node `_resolveFilename` past builtins, through rifty's resolver from one file. A relative
+ * request resolves from the parent's file (Node: its directory when the parent has an `id` and
+ * a `filename`, else the cwd), an absolute one as is, a `#` import from the parent's file. A
+ * bare request needs a parent whose `paths` search the same existing directories as its file's
+ * own node_modules chain (the loader's records, promzard): any other list is a named gap, as is
+ * `options.paths`.
  */
 function resolveModuleFilename(
-  seams: LoaderModuleSeams,
-  nodeModule: NodeModule,
+  { resolver, vfs }: LoaderModuleSeams,
   request: string,
   parent: ModuleInstance | undefined,
   options: unknown,
 ): string {
-  const fromFile = fileOf(parent);
-  const bare =
-    request[0] !== '.' || (request.length > 1 && request[1] !== '.' && request[1] !== '/');
-  if (typeof options === 'object' && options !== null) {
-    const paths = (options as { readonly paths?: unknown }).paths;
-    if (Array.isArray(paths)) {
-      if (request[0] === '/' || (request[0] === '#' && typeof parent?.filename === 'string')) {
-        return seams.resolver.resolve(request, { fromFile, esm: false }).id;
-      }
-      const bases = paths.map((p) => {
-        const dir = pathModule.resolve(p as string);
-        // Node builds a bare request's chain per base with `_nodeModulePaths` (patched: a gap).
-        if (bare) nodeModule.lookupPaths(dir);
-        return joinPath(dir, '[module]');
-      });
-      return firstResolved(seams.resolver, request, bases);
-    }
-    if (paths !== undefined) throw invalidArgValue('options.paths', paths, 'is invalid');
+  if ((options as { readonly paths?: unknown } | null | undefined)?.paths !== undefined) {
+    throw new NotImplementedError(
+      'module._resolveFilename.options',
+      'options.paths is not searched: rifty resolves from the parent module only',
+    );
   }
-  if (bare && request[0] !== '/' && request[0] !== '#') {
-    if (!sameLookup(seams.vfs, parent?.paths, fromFile)) {
-      throw new NotImplementedError(
-        'module._resolveFilename.paths',
-        `${request}: the parent's paths are not its own node_modules chain; rifty resolves from the module's file`,
-      );
-    }
+  const own = parent?.filename;
+  const file = typeof own === 'string' ? own : undefined;
+  // Node `_resolveLookupPaths`: `.`, `..`, `./…`, `..…` are relative.
+  const relative = request[0] === '.' && (request.length === 1 || /^\.[./]/.test(request));
+  if (relative || request[0] === '/') {
+    const from = file !== undefined && parent?.id ? file : joinPath(getProcessCwd(), '[module]');
+    return resolver.resolve(request, { fromFile: from, esm: false }).id;
   }
-  return seams.resolver.resolve(request, { fromFile, esm: false }).id;
+  if (file === undefined || (request[0] !== '#' && !sameLookup(vfs, parent?.paths, file))) {
+    throw new NotImplementedError(
+      'module._resolveFilename',
+      `${request}: rifty resolves a bare request only from a parent with a filename whose paths are its own node_modules chain`,
+    );
+  }
+  return resolver.resolve(request, { fromFile: file, esm: false }).id;
 }
 
-function firstResolved(resolver: Resolver, request: string, bases: readonly string[]): string {
-  let missing: unknown = new ModuleLoadError(
-    'MODULE_NOT_FOUND',
-    request,
-    `Cannot find module '${request}'`,
-  );
-  for (const fromFile of bases) {
-    try {
-      return resolver.resolve(request, { fromFile, esm: false }).id;
-    } catch (error) {
-      // Only "not found from this base" moves on; a selected package's broken target throws.
-      const miss = error instanceof ModuleLoadError && error.code === 'MODULE_NOT_FOUND';
-      if (!miss || error.importer !== fromFile) throw error;
-      missing = error;
-    }
-  }
-  throw missing;
-}
-
-/** Whether `paths` names the same existing node_modules directories, in order, as `fromFile`'s chain. */
-function sameLookup(vfs: FsSync, paths: unknown, fromFile: string): boolean {
+/** Whether `paths` names the same existing directories, in order, as `file`'s own chain (Node searches only those). */
+function sameLookup(vfs: FsSync, paths: unknown, file: string): boolean {
   const existing = (list: readonly unknown[]) =>
     list
-      .filter(
-        (p): p is string => typeof p === 'string' && vfs.statSyncOrNull(p)?.isDirectory === true,
-      )
-      .map(normalizePath);
+      .filter((p): p is string => typeof p === 'string')
+      .map((p) => pathModule.resolve(p))
+      .filter((p) => vfs.statSyncOrNull(p)?.isDirectory === true);
   const given = existing(Array.isArray(paths) ? paths : []);
-  const chain = existing(nodeModulePaths(dirname(fromFile)));
+  const chain = existing(nodeModulePaths(dirname(file)));
   return given.length === chain.length && given.every((p, i) => p === chain[i]);
 }

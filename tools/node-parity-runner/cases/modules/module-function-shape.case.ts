@@ -4,6 +4,12 @@ import type { ParityCase } from '../../src/types.ts';
 // absent, as on main (compat modules.md "node:module"): a package detecting one by presence keeps
 // its fallback. This list pins them.
 const ABSENT = [
+  'globalPaths',
+  '_resolveLookupPaths',
+  '_initPaths',
+  '_preloadModules',
+  'findSourceMap',
+  'getSourceMapsSupport',
   '_pathCache',
   '_debug',
   '_findPath',
@@ -15,6 +21,8 @@ const ABSENT = [
   '_readPackage',
   '_stat',
 ];
+
+const PROTO_ABSENT = ['load', 'isPreloading'];
 
 const c: ParityCase = {
   code: `
@@ -28,19 +36,16 @@ const c: ParityCase = {
     });
     const lengths = {};
     for (const k of Object.keys(M)) if (typeof M[k] === 'function') lengths[k] = M[k].length;
-    const sms = M.getSourceMapsSupport();
     console.log(JSON.stringify({
       typeof: typeof M, self: M === M.Module, name: M.name, length: M.length,
       keys: Object.keys(M), statics: shape(M), lengths,
-      proto: shape(M.prototype), protoLengths: ['require', 'load', '_compile'].map((k) => M.prototype[k].length),
+      proto: shape(M.prototype), protoLengths: ['require', '_compile'].map((k) => M.prototype[k].length),
       protoParent: Object.getPrototypeOf(M.prototype) === Object.prototype,
       instanceOf: module instanceof M, ctor: module.constructor === M,
-      moduleRequire: module.require === M.prototype.require, isPreloading: module.isPreloading,
+      moduleRequire: module.require === M.prototype.require,
       extensions: M._extensions === require.extensions, cache: M._cache === require.cache,
       wrap: M.wrap('X'), wrapper: M.wrapper,
       builtins: [M.builtinModules.includes('fs'), Array.isArray(M.builtinModules), Object.keys(M.builtinModules).length === M.builtinModules.length, M.builtinModules.length > 40],
-      sourceMaps: [JSON.stringify(sms), Object.getPrototypeOf(sms), Object.isFrozen(sms)],
-      findSourceMap: [M.findSourceMap(__filename), M.findSourceMap(1)],
     }));
   `,
   nodeDeclared: (stdout) => {
@@ -49,6 +54,9 @@ const c: ParityCase = {
     out.keys = out.keys.filter(kept);
     out.statics = out.statics.filter(kept);
     for (const name of ABSENT) delete out.lengths[name];
+    out.proto = out.proto.filter(
+      (k: string) => !PROTO_ABSENT.some((name) => k.startsWith(`${name} `)),
+    );
     return `${JSON.stringify(out)}\n`;
   },
 };
