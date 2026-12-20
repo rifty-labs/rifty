@@ -112,7 +112,7 @@ const dependencyPolicyRules = [
         TEST,
         '/_test-fixtures/|test-helper\\.ts$',
         // The SDK's public and default-VFS surfaces, agent, isolate guest: no no-COI realm loads them.
-        '(?:^|/)(?:vfs|rifty|agent|isolate-guest|playground)/src/',
+        '(?:^|/)(?:rifty|agent|isolate-guest|playground)/src/',
         // COI owner storage: OPFS is its storage.
         '(?:^|/)workbench/src/workers/(?:owner-storage|workbench-storage-layout)\\.ts$',
       ],

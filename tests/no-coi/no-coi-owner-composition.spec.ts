@@ -53,6 +53,10 @@ test('a composition without the installer and the project command refuses them b
   const result = await page.evaluate(
     async ({ root, worker, snapshotId, manifestText }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      // Owner realms that opened OPFS on any base op (the fixture refuses each).
+      const opened: string[] = [];
+      new BroadcastChannel('no-coi-base-composition/opfs-opened').onmessage = (event) =>
+        opened.push(String(event.data));
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
@@ -102,6 +106,7 @@ test('a composition without the installer and the project command refuses them b
           evaluated,
           restored,
           b: await text(`${cwd}/b.txt`),
+          opened,
         };
       } finally {
         sandbox.dispose();
@@ -122,6 +127,7 @@ test('a composition without the installer and the project command refuses them b
     evaluated: { ok: true, value: '2' },
     restored: { exitCode: 0 },
     b: '172800000',
+    opened: [],
   });
   // The owner's requests are seen here, and none is a part the composition lacks.
   expect(asked.some((url) => url.includes('/workers/no-coi-owner-core.ts'))).toBe(true);

@@ -474,11 +474,17 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
       'vfs/src/index.ts':
         "export { VfsError, dirname } from './internal/index';\nexport type FsSync = 1;\n",
       'vfs/src/internal/index.ts': 'export class VfsError {}\nexport const dirname = 1;\n',
+      // `/internal` itself handing out a root value is the same leak.
+      'vfs/src/internal/leak.ts': "export { dirname } from '../index';\n",
     });
     const flagged = (await runArch([root])).summary.violations
       .filter((v) => v.rule.name === 'vfs-values-from-internal')
       .map((v) => v.from.slice(root.length + 1));
-    expect(flagged.sort()).toEqual(['shell/src/mixed.ts', 'shell/src/value.ts']);
+    expect(flagged.sort()).toEqual([
+      'shell/src/mixed.ts',
+      'shell/src/value.ts',
+      'vfs/src/internal/leak.ts',
+    ]);
   });
 
   it('resolves cross-package subpath exports (madge blindspot regression)', async () => {
