@@ -795,10 +795,17 @@ interface Generated {
  */
 function generateStripped(rand: Rand): Generated {
   const terminal = rand.pick(TERMINALS);
+  // A hunk of context and additions only, its header counting no old line (what a model writes for
+  // an insertion): read as structure the line leaves no old line, read as context it leaves one —
+  // a reading the grammar refuses, unsettled rather than absent (review round 4).
+  const insertion = rand.chance(0.25);
   // A `diff --git` line only reads as structure before a file header: there, with one after it.
-  const place =
-    terminal.kind === 'diff --git' ? 'end' : rand.pick(['start', 'middle', 'end'] as const);
-  const length = rand.int(place === 'middle' ? 3 : 2, 4);
+  const place = insertion
+    ? 'start'
+    : terminal.kind === 'diff --git'
+      ? 'end'
+      : rand.pick(['start', 'middle', 'end'] as const);
+  const length = insertion ? 1 : rand.int(place === 'middle' ? 3 : 2, 4);
   const at = place === 'start' ? 0 : place === 'end' ? length - 1 : rand.int(1, length - 2);
   const prefix = Array.from({ length: rand.int(0, 3) }, () => rand.pick(PLAIN));
   // A decoy: the window without the terminal line, before it, carrying the header's numbers. A
@@ -841,6 +848,11 @@ function generateStripped(rand: Rand): Generated {
       fresh++;
     }
   }
+  if (insertion)
+    for (let n = rand.int(1, 2); n > 0; n--) {
+      body.push(`+new${n}`);
+      fresh++;
+    }
   if (!body.some((each) => /^[-+]/.test(each))) return generateStripped(rand);
   const suffix = Array.from({ length: rand.int(0, 3) }, () => rand.pick(PLAIN));
   // Lines f.ts and g.ts share: a hunk the other reading moves to g.ts fits there too.
@@ -878,7 +890,11 @@ function generateStripped(rand: Rand): Generated {
         ]
       : [['--- a/f.ts', '+++ b/f.ts', header, ...body, ...(second ? next : [])]];
   const render = (wrong: boolean) =>
-    sections.flat().map((line) => (wrong && line.startsWith('@@ ') ? miscount(rand, line) : line));
+    sections
+      .flat()
+      .map((each) =>
+        wrong && each.startsWith('@@ ') ? miscount(rand, each, insertion && each === header) : each,
+      );
   const truthLines = render(false);
   const lines = render(true);
   const k = lines.findIndex((each, index) => index > 0 && each === ` ${line}`);
@@ -1012,12 +1028,22 @@ function generate(rand: Rand): Generated {
   return { files, truth, tail: readings, patch, kind };
 }
 
-/** Wrong counts; the old count keeps being zero or not (else its number reads two ways). */
-function miscount(rand: Rand, header: string): string {
+/**
+ * Wrong counts; the old count keeps being zero or not (else its number reads two ways), unless the
+ * caller asks for the zero shape (`insertion`). Every shape the grammar takes: both counts, neither
+ * (`@@ -a +c @@`), one side only, a zero old count, a zero new count (a body of deletions, from the
+ * generator itself).
+ */
+function miscount(rand: Rand, header: string, insertion = false): string {
   return header.replace(/^@@ -(\d+),(\d+) \+(\d+),(\d+) @@/, (_, a, b, c, d) => {
     const wrong = (n: string) => String(Math.max(1, Number(n) + rand.pick([-2, -1, 1, 2, 5])));
+    // A model's insertion header over a body whose first line is context: no old line counted.
+    if (insertion) return `@@ -${Math.max(0, Number(a) - 1)},0 +${c},${wrong(d)} @@`;
     if (b === '0') return `@@ -${a},0 +${c},${wrong(d)} @@`;
-    return rand.chance(0.2) ? `@@ -${a} +${c} @@` : `@@ -${a},${wrong(b)} +${c},${wrong(d)} @@`;
+    if (rand.chance(0.2)) return `@@ -${a} +${c} @@`;
+    if (rand.chance(0.2))
+      return rand.chance(0.5) ? `@@ -${a} +${c},${wrong(d)} @@` : `@@ -${a},${wrong(b)} +${c} @@`;
+    return `@@ -${a},${wrong(b)} +${c},${wrong(d)} @@`;
   });
 }
 
@@ -1070,9 +1096,9 @@ const generated = Array.from({ length: SEEDS }, (_, seed) => {
 
 // Each two-way registration of `patch-recount.ts` (the `@@` line, the `---`/`+++` pair, the
 // `diff --git` line, the `\ ` marker, a `-`/`+` edit line, a trailing blank run, the closing fence)
-// and each place `planSecond` turns one into ambiguous (`none`, the two readings differing, an
-// alternative outside the grammar) reds the property below when removed — checked by hand against
-// the mutants, 2026-12-20. Two guards it cannot reach, because there the unstripped patch itself
+// and each place `planSecond` turns one into ambiguous (`none`, the two readings differing, a
+// reading the grammar refuses to read) reds the property below when removed — checked by hand
+// against the mutants, 2026-12-20. Two guards it cannot reach, because there the unstripped patch itself
 // rejects and the property is then silent, are held by a row each: two lines that read two ways
 // (`x3 two lines of the file read two ways`) and the one-reading branch of a trailing blank run
 // (`x3 a trailing blank line only the context reading places`).

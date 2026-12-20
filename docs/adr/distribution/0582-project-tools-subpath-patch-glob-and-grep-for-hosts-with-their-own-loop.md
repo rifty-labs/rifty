@@ -192,8 +192,8 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    line that also reads as a line of the file before it (a context line that lost its space) is
    read both ways when that file holds it: an `@@`, `\ `, `-` or `+` line, or the closing fence
    (the other reading leaves the patch's fence unclosed) — both fit with different results →
-   ambiguous, one fits → it, the other outside the grammar (its number reads two ways) → the
-   written one, two such lines → ambiguous;
+   ambiguous, one fits → it, the other reading one the grammar refuses to read (its number would
+   read two ways: refused is unsettled, not absent) → ambiguous, two such lines → ambiguous;
    a file's trailing blank run of one line (empty context; not under a header counting no old
    line) — the same, per file; a run of several lines whose first is in the file (a final newline
    holds an empty line, as main matches it: in effect always), a `---`/`+++`

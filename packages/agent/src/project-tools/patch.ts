@@ -557,13 +557,10 @@ function planSecond(
   };
   if (way) {
     const first = plan(() => files);
-    // The other reading read by the grammar; outside it (a number that reads two ways), the line
-    // has one reading after all and the written one stands.
+    // The other reading, which the grammar may refuse to read (its hunk's number would read two
+    // ways): refused is unsettled, not absent — it cannot be ruled out (review round 4).
     const through = recount(patch, way.at);
-    if (!through) {
-      if (first.changes) return first.changes;
-      throw first.failure;
-    }
+    if (!through) throw twoWays(way, pathOf(way));
     const other = plan(() => readRecounted(through, canonical));
     if (first.changes && other.changes) {
       if (JSON.stringify(first.changes) === JSON.stringify(other.changes)) return first.changes;
