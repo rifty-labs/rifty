@@ -409,6 +409,12 @@ describe.runIf(process.platform === 'linux')('declared differences from dash', (
       [127, '1\n2\n', './test.sh: 1: uname: not found\n'],
       [127, '1\n2\n', './test.sh: 4: uname: not found\n'],
     ],
+    [
+      'a line number after a line continuation',
+      'x=7 \\\nexit bad',
+      [2, '', './test.sh: 2: exit: Illegal number: bad\n'],
+      [2, '', './test.sh: 3: exit: Illegal number: bad\n'],
+    ],
     // The machine's files are not in rifty's file system: its programs and `/bin`, `/usr/bin` only.
     ['a device', '[ -e /dev/null ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],
     ['a machine directory', '[ -d /usr/sbin ]; echo $?', [0, '0\n', ''], [0, '1\n', '']],
