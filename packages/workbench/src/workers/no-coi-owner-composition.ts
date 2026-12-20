@@ -24,30 +24,17 @@ export interface NoCoiOwnerComposition {
   readonly projectCommand?: () => Promise<typeof import('./no-coi-project-command.ts')>;
 }
 
-/** Op → the part it needs, and its refusal (ADR-0621 §3 form). */
+/** Op → the part it needs, feature, what is missing, capability (ADR-0621 §3 message). */
 const REFUSALS = {
-  install: {
-    part: 'install',
-    feature: 'sandbox.toolchain.install',
-    what: 'npm install',
-    capability: 'npm-install',
-  },
-  command: {
-    part: 'projectCommand',
-    feature: 'sandbox.project.run',
-    what: 'the shell',
-    capability: 'shell',
-  },
+  install: ['install', 'sandbox.toolchain.install', 'npm install', 'npm-install'],
+  command: ['projectCommand', 'sandbox.project.run', 'the shell', 'shell'],
 } as const satisfies Partial<
-  Record<
-    ToolchainRequest['op'],
-    { part: keyof NoCoiOwnerComposition; feature: string; what: string; capability: string }
-  >
+  Record<ToolchainRequest['op'], readonly [keyof NoCoiOwnerComposition, string, string, string]>
 >;
 
 /** The refusal of an op whose part the composition lacks. */
 export function refusal(op: keyof typeof REFUSALS): NotImplementedError {
-  const { feature, what, capability } = REFUSALS[op];
+  const [, feature, what, capability] = REFUSALS[op];
   return new NotImplementedError(
     feature,
     `${what} is not in this sandbox: add the '${capability}' capability`,
@@ -59,7 +46,7 @@ export function compositionRefusal(
   composition: NoCoiOwnerComposition,
   op: ToolchainRequest['op'],
 ): NotImplementedError | undefined {
-  if (!(op in REFUSALS)) return undefined;
+  if (!Object.hasOwn(REFUSALS, op)) return undefined;
   const needed = op as keyof typeof REFUSALS;
-  return composition[REFUSALS[needed].part] === undefined ? refusal(needed) : undefined;
+  return composition[REFUSALS[needed][0]] === undefined ? refusal(needed) : undefined;
 }
