@@ -49,8 +49,6 @@ const c: ParityCase = {
     const failure = (error) => (error && (error.code || error.name)) + '';
     for (const scope of ['module', 'commonjs', 'typeless']) {
       for (const name of ['esm', 'cjs', 'ambiguous', 'shebang', 'wasm', 'esm.foo', 'cjs.foo']) {
-        // Node's import of an ESM-syntax file under "type": "commonjs" is its own quirk (row below).
-        if (scope === 'commonjs' && (name === 'esm' || name === 'shebang')) continue;
         let line = scope + ' ' + name + ' import: ';
         try { line += show(await import('./' + scope + '/imp-' + name)); }
         catch (error) { line += failure(error); }
@@ -70,8 +68,11 @@ const c: ParityCase = {
     'module wasm import: NotImplementedError | require: SYNTAX_ERROR',
     'module esm.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Module] ["k"] k=esm',
     'module cjs.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Object] ["k"] k=cjs',
+    // Node: import reads "commonjs", the CommonJS loader detects ESM and require()s it mid-load.
+    'commonjs esm import: ERR_REQUIRE_CYCLE_MODULE | require: [object Module] ["k"] k=esm',
     'commonjs cjs import: [object Module] ["default","module.exports"] | require: [object Object] ["k"] k=cjs',
     'commonjs ambiguous import: [object Module] ["default","module.exports"] | require: [object Object] []',
+    'commonjs shebang import: ERR_REQUIRE_CYCLE_MODULE | require: [object Module] ["k"] k=shebang-esm',
     'commonjs wasm import: SYNTAX_ERROR | require: SYNTAX_ERROR',
     'commonjs esm.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Module] ["k"] k=esm',
     'commonjs cjs.foo import: ERR_UNKNOWN_FILE_EXTENSION | require: [object Object] ["k"] k=cjs',

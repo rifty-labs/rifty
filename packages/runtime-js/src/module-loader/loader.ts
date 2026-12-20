@@ -192,6 +192,7 @@ function createModuleLoaderCore(
   // projection even when the same file already has an independent ESM job.
   // Keeping that projection separate prevents import-first ESM records from
   // bypassing a later custom hook while preserving normal CJS cache identity.
+  // Also `require`'s CommonJS instance of a file `import` reads as ESM (`besideImport`).
   const customJsRegistry = new ModuleRegistry();
   const defaultRequiredEsm = new Set<string>();
   let childProcessBuiltin: Record<string, unknown> | undefined;
@@ -398,7 +399,9 @@ function createModuleLoaderCore(
       if (resolved.kind === 'esm') {
         return loadDefaultEsm(resolved);
       }
-      return executeCjs(resolved, { ...deps }, parent, stagePendingResolved);
+      // Its `import` is an ES module job of the primary registry; this is the CJS projection.
+      const registry = resolved.besideImport ? customJsRegistry : deps.registry;
+      return executeCjs(resolved, { ...deps, registry }, parent, stagePendingResolved);
     },
     loadSyncForImport(resolved: ResolvedModule): Record<string, unknown> {
       return cjsInterop.loadSyncForImport(resolved, () => executeCjs(resolved, { ...deps }));

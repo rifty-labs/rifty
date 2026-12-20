@@ -62,6 +62,8 @@ test('typescript 7: tsc names its missing native platform package (compat ceilin
     'Error: Unable to resolve @typescript/typescript-rifty-wasm32. Either your platform is unsupported, or you are missing the package on disk.',
   );
   expect(run.out).not.toContain('Failed to parse CJS source');
+  // No rifty error layered over TypeScript's own.
+  expect(run.out).not.toMatch(/NotImplementedError|ModuleLoadError/);
 });
 
 test('typescript 6: the highest pure-JS tsc runs from the terminal', async ({ page }) => {

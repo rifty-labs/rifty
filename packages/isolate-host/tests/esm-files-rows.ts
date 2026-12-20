@@ -1217,9 +1217,27 @@ console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
     name: 'extensionless entry without module syntax in a "type": "module" package',
     files: {
       'package.json': '{"type":"module"}',
-      cli: 'console.log(typeof require, typeof module, typeof import.meta.url);\n',
+      cli: 'console.log(typeof require, typeof module);\n',
     },
     entry: 'cli',
+    compare: 'all',
+  },
+  {
+    name: 'one extensionless file by import and by require in a "type": "module" package: two instances',
+    files: {
+      'package.json': '{"type":"module"}',
+      x: 'console.log("x ran", typeof require);\nif (typeof module === "object") module.exports = { cjs: 1 };\n',
+      y: 'console.log("y ran", typeof require);\nif (typeof module === "object") module.exports = { cjs: 1 };\n',
+      'main.cjs': `const show = (v) => Object.prototype.toString.call(v) + ' ' + JSON.stringify(Object.keys(v));
+(async () => {
+  const a = await import('./x'), b = require('./x'), c = await import('./x'), d = require('./x');
+  console.log(show(a), show(b), a === c, b === d, a === b);
+  const e = require('./y'), f = await import('./y'), g = require('./y'), h = await import('./y');
+  console.log(show(e), show(f), e === g, f === h);
+})();
+`,
+    },
+    entry: 'main.cjs',
     compare: 'all',
   },
   {

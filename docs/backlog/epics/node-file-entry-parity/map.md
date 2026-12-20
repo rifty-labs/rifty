@@ -22,11 +22,11 @@
    Node's format per route", 2026-12-20): an extensionless or unknown-extension file is
    classified by Node 24.16.0's route rules (`import` / `require` / `node <file>`) in
    `resolved-module-read.ts`; rows: carrier `entry-extensionless-module-scope` (no-COI, COI),
-   isolate `esm-files-rows.ts` (11 entry rows, 5 pinned), parity
+   isolate `esm-files-rows.ts` (13 rows, 6 pinned), parity
    `modules/extensionless-file-format`, browser `extensionless-esm-bin.spec.ts`. Stays open:
    the pinned rows' owners — wasm ESM integration (compat modules.md "WebAssembly module
    imports"), the CJS syntax-error shape (`runtime-js/module-compile-error-node-syntax-error`),
-   the `"type": "commonjs"` ESM-entry quirk and one instance per path
+   the `"type": "commonjs"` ESM-entry quirk
    (`runtime-js/esm-loader-node-divergences`); TypeScript 7's native `tsc` (incompatible-packages.md).
    → I1 I4
 

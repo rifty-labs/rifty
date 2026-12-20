@@ -34,6 +34,11 @@ export interface ResolvedModule {
   readonly packageRoot: string | null;
   /** Matched paths and their redirects must go through the hook on every require. */
   readonly twinCandidate?: boolean;
+  /**
+   * `require`'s CommonJS read of a file `import` reads as ES module (an unmapped extension under
+   * `"type": "module"`): Node keeps the two module instances apart.
+   */
+  readonly besideImport?: boolean;
 }
 
 export interface PackageScopeRecord {
@@ -96,6 +101,10 @@ export function readResolvedModule(
     kind,
     source: scope ? twinEntrySource(scope, filePath, source, twinHook) : source,
     packageRoot: scope ? scope.dir : null,
+    ...(kind === 'cjs' &&
+      route === 'require' &&
+      scope?.pkg.type === 'module' &&
+      hasUnmappedExtension(filePath) && { besideImport: true }),
   };
 }
 

@@ -37,10 +37,6 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
   module._compile is not a function` (`require-esm.test.ts` hook rows).
-- one file reached by `import` and `require` with different formats (2026-12-20: an extensionless
-  file under `"type": "module"` without module syntax): one instance, evaluated once; Node: an ES
-  module and a CommonJS module, two evaluations. The registry is keyed by path, not by
-  path + format.
 
 Loud (throws where Node loads, or Node's error under another text):
 
