@@ -1,0 +1,70 @@
+// ADR-0623's check as one ES module program, so each host runs it over the builtins it ships
+// (workbench in process, the isolate guest in a sandbox). `main.mjs` prints and exports `differ`:
+// each Node v24.16.0 name whose named import or namespace read differs from the default export's
+// property, or that the namespace lacks.
+import { nodeBuiltinExports } from '@riftydev/io';
+
+const CHECK = `
+const THREW = Symbol('threw');
+// The value a read gives, or [THREW, feature] for a read that throws.
+const read = (get) => {
+  try {
+    return get();
+  } catch (error) {
+    return [THREW, String(error?.feature ?? error)];
+  }
+};
+// The gap a loud function names when called (a loud Proxy makes a new one per read).
+const gap = (fn) => {
+  try {
+    fn();
+  } catch (error) {
+    if (typeof error?.feature === 'string') return error.feature;
+  }
+  return undefined;
+};
+const same = (a, b) => {
+  if (Object.is(a, b)) return true;
+  if (Array.isArray(a) && a[0] === THREW) return Array.isArray(b) && b[0] === THREW && a[1] === b[1];
+  if (typeof a !== 'function' || typeof b !== 'function') return false;
+  // Distinct functions only from a loud Proxy: the same named gap.
+  const named = gap(a);
+  return named !== undefined && named === gap(b);
+};
+export const differ = [];
+for (const [module, list, m] of modules) {
+  const named = m.named();
+  for (const [j, name] of list.entries()) {
+    // A missing name reads undefined either way: the namespace must still carry it.
+    if (!(name in m.ns)) differ.push(\`node:\${module} \${name} (not in ns)\`);
+    const property = read(() => m.def[name]);
+    if (!same(read(named[j]), property)) differ.push(\`node:\${module} \${name} (import)\`);
+    if (!same(read(() => m.ns[name]), property)) differ.push(\`node:\${module} \${name} (ns)\`);
+  }
+}
+console.log(JSON.stringify(differ));
+`;
+
+/** The program's files (`main.mjs` + one per module) over `modules`; a module with no generated row throws. */
+export function nodeBuiltinNamesProgram(modules: readonly string[]): Record<string, string> {
+  const files: Record<string, string> = {};
+  const rows: string[] = [];
+  for (const [i, module] of modules.entries()) {
+    const names = nodeBuiltinExports[module];
+    if (names === undefined) throw new Error(`node:${module} has no generated row`);
+    const list = names.split(' ');
+    files[`m${i}.mjs`] = [
+      `import def, * as ns from 'node:${module}';`,
+      `import { ${list.map((name, j) => `${name} as b${j}`).join(', ')} } from 'node:${module}';`,
+      'export { def, ns };',
+      `export const named = () => [${list.map((_, j) => `() => b${j}`).join(', ')}];`,
+    ].join('\n');
+    rows.push(`import * as m${i} from './m${i}.mjs';`);
+  }
+  const table = modules.map((module, i) => {
+    const list = JSON.stringify((nodeBuiltinExports[module] as string).split(' '));
+    return `  [${JSON.stringify(module)}, ${list}, m${i}],`;
+  });
+  files['main.mjs'] = [...rows, 'const modules = [', ...table, '];', CHECK].join('\n');
+  return files;
+}

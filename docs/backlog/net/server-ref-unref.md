@@ -5,7 +5,7 @@ title: net.Server and http.Server have no ref()/unref()
 created: 2026-12-20
 why: a server's `unref()` is a `TypeError` in rifty (Node: a function that returns the server); @pnpm/wasm's lock registry calls it in its listen callback
 user_story: As a developer running @pnpm/wasm 12.30.1 `install` in rifty, I want its lock registry's `server.unref()` to work as in Node, but today it throws `TypeError: server.unref is not a function`
-sources: [~/rifty-npm-pnpm-research/shell-scripts/survey/survey.md §pnpm 12 measured B5/B6 (2026-12-20), in-process probe 2026-12-20 on t3/builtin-export-names-link vs Node v24.16.0]
+sources: [in-process probe 2026-12-20: @pnpm/wasm 12.30.1 `install` (its lock registry) on t3/builtin-export-names-link vs Node v24.16.0]
 code: [packages/net/src/net.ts, packages/net/src/http/server.ts]
 ---
 

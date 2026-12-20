@@ -35,10 +35,13 @@ link time. That stands for names neither Node nor the object has; the object's o
    off the object as before, so a missing one is `undefined` through `import { x }`, `ns.x`,
    `default.x` and `require(m).x` alike, and a call is the `TypeError` it was. No module changes;
    loud Proxy modules (`cluster`, `sys`, …) give their loud function, as their property does.
-3. **Check.** `packages/workbench/src/node-builtin-names.test.ts`: every module the full composition
-   registers has a generated row; each Node name links by named import and reads, through the
-   binding and the namespace, what the default export's property reads. A new shipped module or a
-   Node bump that the loader does not carry reds it.
+3. **Check.** One ES module program (`packages/workbench/src/node-builtin-names.test-fixture.ts`),
+   run by each host over the builtins it ships: workbench's full composition in process, the
+   isolate guest (its own `process`, egress, zlib, …) in a sandbox
+   (`packages/isolate-host/tests/node-builtin-names.test.ts`). Every module has a generated row;
+   each Node name links by named import and reads, through the binding and the namespace, what the
+   default export's property reads. A new shipped module or a Node bump that the loader does not
+   carry reds it.
 4. **`node:crypto` real values**, where rifty has the fact: `getFips()` 0 (no FIPS provider),
    `getCurves()` `[]` (no curve, as `getCiphers()` `[]`; openpgp 6.3.3 in pnpm 11.29.1 calls it at
    load and uses its JS curves). Every other name stays absent from the object.
