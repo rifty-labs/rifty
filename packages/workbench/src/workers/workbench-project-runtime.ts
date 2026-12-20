@@ -2,6 +2,7 @@ import { NotImplementedError } from '@riftydev/io';
 import { readRootProcessSnapshot } from '@riftydev/kernel';
 import {
   NODE_PROCESS_IDENTITY,
+  RIFTY_ACCOUNT,
   RIFTY_LOGIN_ENV,
   RIFTY_TERMINAL_ENV,
   classifyNodeInvocation,
@@ -347,8 +348,14 @@ export function createWorkbenchProjectRuntime(
             },
           });
         }
-        // A script line is npm's `sh -c` line.
-        const nested = makeShell(ctx.cwd, { ...ctx.env }, ptySid, 'sh');
+        // A script line is npm's `sh -c` line, in npm's env: the caller's, HOME set to
+        // `env.HOME || os.homedir()` (@npmcli/config set-envs).
+        const nested = makeShell(
+          ctx.cwd,
+          { ...ctx.env, HOME: ctx.env.HOME ?? RIFTY_ACCOUNT.homedir },
+          ptySid,
+          'sh',
+        );
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;

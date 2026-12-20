@@ -1069,6 +1069,17 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
     expect((await exit('term', 't8', 'env -u TERM -u COLORTERM npm run vars')).output).toBe(
       `> ${vars}\n||en_US.UTF-8\n`,
     );
+    // npm sets HOME to `env.HOME || os.homedir()` (@npmcli/config set-envs): an unset one comes back.
+    h.authority.writeFileSync(
+      `${ROOT}/package.json`,
+      new TextEncoder().encode(
+        `${JSON.stringify({ name: 'env', scripts: { home: 'echo "[$HOME]"' } })}\n`,
+      ),
+    );
+    expect((await exit('term', 't9', 'env -u HOME npm run home')).output).toBe(
+      `> echo "[$HOME]"\n[${RIFTY_ACCOUNT.homedir}]\n`,
+    );
+    expect((await exit('term', 't10', 'HOME= npm run home')).output).toBe('> echo "[$HOME]"\n[]\n');
     await h.runtime.close();
   });
 
