@@ -37,8 +37,11 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
 
 ## Consequences
 
-- Stock behavior and requests unchanged: same files, order of first request and bytes ±0.5 KB
-  (bench `--runs 0`, both routes, memory and OPFS; numbers in the PR).
+- Stock requests: the same files at every stage, both routes, memory and OPFS (bench `--runs 0`,
+  base 7aed0eea0). Bytes, min/gzip: start set +0.77/+0.30 KB of 551.3/174.9 — the entry +0.60/+0.25
+  (the composition: 9 loader paths, also in every child's load), the owner +0.17/+0.05 (refusal
+  table); the program chunk +0.08. Esbuild's order of the owner chunk's static imports follows chunk
+  names, so siblings fetched in one batch arrive permuted; timing series in the PR.
 - The frontend-build set fixture is its own composition (`tests/no-coi/fixtures/no-coi-frontend-build-*`);
   each later cut deletes its line there.
 - Not composed yet: the resident bin and net registry (`startBin` stays in the program, map item 5
