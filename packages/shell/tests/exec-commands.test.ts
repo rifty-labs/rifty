@@ -42,8 +42,8 @@ function lookup(file: string, args: readonly string[] = []) {
 }
 
 const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
-/** sh by any way in; what adding the shell does not lift (stock's sh invocations, a sh file) said too. */
-const shAbsent = `Not implemented: sh (${ABSENT} (with it, sh takes no option but -c, +e, +x, no -c positional parameters, and runs a sh file in a COI Worker only, without an IPC channel))`;
+/** sh by any way in; that stock's own refusals (some invocations, a sh file) stay, said too. */
+const shAbsent = `Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker))`;
 /** A command of sh: stock's refusal (run it through sh -c), which needs the shell. */
 const commandAbsent = (name: string) =>
   `Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;
@@ -56,6 +56,7 @@ describe('exec without the shell', () => {
     ['sh', [], 'refusal'],
     ['sh', ['-c', 'echo $0', 'x'], 'refusal'],
     ['sh', ['-e', '-c', 'echo hi'], 'refusal'],
+    ['sh', ['-'], 'refusal'],
     ['sh', ['./sh-file'], 'sh'],
     ['/bin/sh', ['-c', 'echo hi'], 'program'],
     ['/usr/bin/sh', ['-c', 'echo hi'], 'program'],
@@ -67,6 +68,11 @@ describe('exec without the shell', () => {
   ] as const)('%s %j reaches sh on stock (%s): refused naming the shell', (file, args, kind) => {
     const found = lookup(file, args);
     expect(found.stock.kind).toBe(kind);
+    // What stock refuses here is what the set's text defers to: an invocation of sh it lacks.
+    if (kind === 'refusal')
+      expect(refusal(found.stock)).toMatch(
+        /^NotImplementedError Not implemented: child_process\.sh\.invocation /,
+      );
     expect(refusal(found.less)).toBe(`NotImplementedError ${shAbsent}`);
   });
 
