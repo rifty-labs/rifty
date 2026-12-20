@@ -969,15 +969,18 @@ describe('second pass, generated (#683)', () => {
                 : without;
       }
       // A line of the patch's own that also reads as a line of its hunk's file (`--- a/g.ts`
-      // after a hunk whose file has `-- a/g.ts`, an `@@ -1 +1 @@` header): ambiguous may be
-      // right (both fit; the rows hold what each reading gives).
+      // after a hunk whose file has `-- a/g.ts`, an `@@ -1 +1 @@` header, the closing fence of a
+      // file that holds that fence line): ambiguous may be right (both fit; the rows hold what
+      // each reading gives).
       const named =
         'code' in head
           ? /^line "(.*)" after hunk .* reads two ways in (\S+) /.exec(head.text ?? '')
           : null;
       const twoWays =
         named !== null &&
-        /^(--- a\/g\.ts|@@ -1 \+1 @@|diff --git a\/g\.ts b\/g\.ts)$/.test(named[1] ?? '') &&
+        /^(--- a\/g\.ts|@@ -1 \+1 @@|diff --git a\/g\.ts b\/g\.ts|`{3,4}|~~~)$/.test(
+          named[1] ?? '',
+        ) &&
         (input.files[named[2] ?? ''] ?? '')
           .split('\n')
           .includes(

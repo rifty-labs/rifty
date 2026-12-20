@@ -173,8 +173,9 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    old and new text right. Rules 1–4 above stay the first pass, untouched: every patch it applies,
    or rejects as other than `patch-malformed`, keeps its result. Only a patch it rejects as
    malformed is read a second time (`patch-recount.ts`), counts ignored, in a closed grammar:
-   - an optional fence (three or more backticks or tildes; closed by a bare one as long, same
-     character) around the whole patch: only blank lines before it and after its closing line;
+   - an optional fence (three or more backticks or tildes; closed by a bare line of one of those
+     characters, as long, the same one) around the whole patch: only blank lines before it and
+     after its closing line;
    - file headers as the first pass reads them; a `diff --git` header is its header lines (`index`,
      mode, rename, copy, similarity) up to its `---`/`+++` pair — no header-only diff;
    - `@@` headers with numbers; a hunk's body is the lines that read as body (space, `-`, `+`,
@@ -189,11 +190,12 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    Each header gets its body's counts; the first pass's reader reads the result and every step
    after is main's (exact match, all hunks before any write, stale numbers by unique match). A
    line that also reads as a line of the file before it (a context line that lost its space) is
-   read both ways when that file holds it: an `@@`, `\ `, `-` or `+` line — both fit with
-   different results, or the other reading's number reads two ways → ambiguous, one fits → it,
-   two such lines → ambiguous; a file's trailing blank run of one line (empty context; not under
-   a header counting no old line) — the same, per file; a run of several lines (the file holding an
-   empty line, its final newline one as main matches it: in effect always), a `---`/`+++`
+   read both ways when that file holds it: an `@@`, `\ `, `-` or `+` line, or the closing fence
+   (the other reading leaves the patch's fence unclosed) — both fit with different results, or the
+   other reading's number reads two ways → ambiguous, one fits → it, two such lines → ambiguous;
+   a file's trailing blank run of one line (empty context; not under a header counting no old
+   line) — the same, per file; a run of several lines whose first is in the file (a final newline
+   holds an empty line, as main matches it: in effect always), a `---`/`+++`
    pair (a deleted `-- x`, an added `++ y`; or the file's own header lines — its readings put the
    next hunk in different files) or a `diff --git` line that is itself in the file → ambiguous
    unplanned. Any refusal of the second reading leaves the first pass's error — the one whose

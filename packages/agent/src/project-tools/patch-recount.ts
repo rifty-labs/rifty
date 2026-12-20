@@ -58,13 +58,17 @@ export function recount(patch: string, through?: number, tails = false): Recount
   while (last > first && BLANK.test(lines[last - 1] ?? '')) last--;
   if (first === last) return undefined;
   const open = fenceOf(lines[first] ?? '');
+  // The closing fence: also a fence line of the last hunk's file that lost its space, the patch's
+  // own closing fence missing (`through`: read as that context).
+  let fence: number | undefined;
   if (open) {
     const close = fenceOf(lines[last - 1] ?? '');
     if (last - 1 === first || !close || close[0] !== open[0] || close.length < open.length)
       return undefined;
-    if (!/^[`~]+[ \t]*\r?$/.test(lines[last - 1] ?? '')) return undefined;
+    if (!/^(?:`+|~+)[ \t]*\r?$/.test(lines[last - 1] ?? '')) return undefined;
     first++;
-    end = last - 1;
+    if (through !== last - 1) fence = last - 1;
+    end = through === last - 1 ? last : last - 1;
     last = end;
     while (first < end && BLANK.test(lines[first] ?? '')) first++;
     while (last > first && BLANK.test(lines[last - 1] ?? '')) last--;
@@ -200,6 +204,10 @@ export function recount(patch: string, through?: number, tails = false): Recount
     i += 1;
   }
   if (state !== 'body') return undefined;
+  if (fence !== undefined && hunk) {
+    const line = lines[fence] ?? '';
+    twoWays.push({ at: fence, line, file, hunk: hunk.header, old: line, other: 'through' });
+  }
   tail(last, end);
   if (!close()) return undefined;
   return { text: `${out.join('\n')}\n`, headers, twoWays };
