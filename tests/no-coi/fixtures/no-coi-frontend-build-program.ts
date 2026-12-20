@@ -3,11 +3,10 @@
  * processes, threads, zlib, and what the item 5 cut has not taken out yet. Each cut deletes its line
  * here and in the set's child module (`no-coi-frontend-build-child.ts`).
  */
+import { vmAbsent, wasiAbsent } from '../../../packages/io/src/index.ts';
 import { netBuiltins } from '../../../packages/net/src/builtins.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
-import { vmBuiltins } from '../../../packages/runtime-js/src/builtins/groups/vm.ts';
-import { wasiBuiltins } from '../../../packages/runtime-js/src/builtins/groups/wasi.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
 import { zlibBuiltins } from '../../../packages/runtime-js/src/builtins/groups/zlib.ts';
 import { install as installProgram } from '../../../packages/workbench/src/workers/no-coi-program-core.ts';
@@ -19,8 +18,8 @@ export function install() {
       baseBuiltins,
       childProcessBuiltins,
       workerThreadsBuiltins,
-      vmBuiltins, // row 3
-      wasiBuiltins, // row 3
+      vmAbsent,
+      wasiAbsent,
       zlibBuiltins,
       netBuiltins, // row 4
     ],

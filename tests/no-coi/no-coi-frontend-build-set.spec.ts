@@ -75,8 +75,6 @@ const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>([
   'net',
   'shell',
   'OPFS storage',
-  'vm',
-  'WASI',
 ]);
 
 /** A request URL as the repo path Vite serves it from; query dropped. */
