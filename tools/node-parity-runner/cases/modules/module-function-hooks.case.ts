@@ -27,11 +27,15 @@ const c: ParityCase = {
     const originalResolve = M._resolveFilename;
     const originalLoad = M._load;
     const originalCompile = M.prototype._compile;
+    const arity = [];
     M._resolveFilename = function (request, parent, isMain, options) {
+      arity.push(arguments.length);
       return originalResolve.call(this, request === 'alias' ? './lib/dep' : request, parent, isMain, options);
     };
     // Explicit calls go through the patched peer, as Node's do.
     out.explicit = [module.require('alias').v, M._load('alias', module, false).v, path.relative(__dirname, M._resolveFilename('alias', module))];
+    // \`module.require\`'s call (Node's \`_load\` resolve cache skips the next).
+    out.arity = arity[0];
     out.fileRequire = [gap(() => require('alias').v), gap(() => path.relative(__dirname, require.resolve('alias')) && 'dep')];
     M._resolveFilename = originalResolve;
     M._load = function (request, parent, isMain) { return request === 'virtual' ? 'virtual' : originalLoad.apply(this, arguments); };

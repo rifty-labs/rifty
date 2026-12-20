@@ -4,6 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { registerBuiltin } from '../../../packages/io/src/index.ts';
 import { getProcessCwd, setProcessCwd } from '../../../packages/runtime-js/src/builtins/process.ts';
 
+/** io has no unregister: a name without a factory is absent, as an absent group's (`registerBuiltins`). */
+const unregister = (name: string): void => registerBuiltin(name, undefined as never);
+
 function setup(files: Record<string, string>): ReturnType<typeof createModuleLoader> {
   const vfs = new MemoryFsSync();
   vfs.loadFixture(files);
@@ -287,24 +290,81 @@ describe('node:module', () => {
         'app',
         'Not implemented: module._resolveFilename (pkg',
         'Not implemented: module._resolveFilename (pkg',
-        'Not implemented: module._resolveFilename.options (options.paths is not searched',
+        'Not implemented: module._resolveFilename.options (options.paths and options.conditions are not read',
       ]);
     } finally {
       setProcessCwd(cwd);
     }
   });
 
+  it('odd inputs to explicit calls are named gaps (Node readings: backlog node-module-builtin-module-class)', () => {
+    const loader = setup({
+      '/app/lib/dep.js': "module.exports = 'dep';",
+      '/app/node_modules/cond/package.json': '{"exports":{"custom":"./c.js","default":"./d.js"}}',
+      '/app/node_modules/cond/c.js': '',
+      '/app/node_modules/cond/d.js': '',
+      '/app/main.js': `
+        const M = require('node:module');
+        const gap = (fn) => { try { return fn(); } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
+        const url = new URL('file:///app/lib/x.js');
+        const rows = [
+          gap(() => M._resolveFilename('./dep', { id: 'x', filename: url, paths: [] })),
+          gap(() => M._load('./dep', { id: 'x', filename: 42, paths: [] }, false)),
+          M._resolveFilename('node:fs', { id: 'x', filename: url }),
+        ];
+        const original = M._resolveFilename;
+        for (const answer of [42, undefined, url, 'node:fs']) {
+          M._resolveFilename = () => answer;
+          rows.push(gap(() => M._load('anything', module, false)));
+        }
+        M._resolveFilename = original;
+        M._cache.fs = { exports: 'fake', loaded: true };
+        rows.push(gap(() => module.require('fs')), module.require('node:fs') === require('fs'));
+        delete M._cache.fs;
+        rows.push(
+          gap(() => M._resolveFilename('cond', module, false, { conditions: new Set(['custom']) })),
+          gap(() => M.prototype._compile.call({}, 'module.exports = 1', '/app/x.js')),
+        );
+        module.exports = rows;
+      `,
+    });
+    const gap = (name: string) => `NotImplementedError Not implemented: module.${name}`;
+    const resolve = gap('_resolveFilename');
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
+      resolve,
+      resolve,
+      'node:fs',
+      resolve,
+      resolve,
+      resolve,
+      resolve,
+      gap('_cache'),
+      true,
+      gap('_resolveFilename.options'),
+      gap('prototype._compile'),
+    ]);
+  });
+
+  it('the ambient Module (no loader) has no _cache or _extensions, as main', async () => {
+    const { default: M } = await import('@riftydev/runtime-js/builtins/module');
+    expect(['_cache' in M, '_extensions' in M]).toEqual([false, false]);
+  });
+
   it("an embedder's own module (rifty:host) is a builtin through Module: module.require, _resolveFilename, _load", () => {
     const name = 'rifty:conformance-own-module';
     const own = Object.freeze({ own: true });
     registerBuiltin(name, () => own);
-    const loader = setup({
-      '/app/main.js': `
-        const M = require('node:module');
-        module.exports = [module.require('${name}'), M._resolveFilename('${name}', module), M._load('${name}', module, false)];
-      `,
-    });
-    expect(loader.require('./main.js', '/app/entry.js')).toEqual([own, name, own]);
+    try {
+      const loader = setup({
+        '/app/main.js': `
+          const M = require('node:module');
+          module.exports = [module.require('${name}'), M._resolveFilename('${name}', module), M._load('${name}', module, false)];
+        `,
+      });
+      expect(loader.require('./main.js', '/app/entry.js')).toEqual([own, name, own]);
+    } finally {
+      unregister(name);
+    }
   });
 
   it('syncBuiltinESMExports skips builtins requirable only as node:<name>, as Node', async () => {
@@ -312,9 +372,10 @@ describe('node:module', () => {
     // `sea` is scheme-only in Node; rifty ships none, so this registers one.
     const sea = { getAsset: () => 'original' };
     registerBuiltin('sea', () => sea);
-    const vfs = new MemoryFsSync();
-    vfs.loadFixture({
-      '/app/main.mjs': `
+    try {
+      const vfs = new MemoryFsSync();
+      vfs.loadFixture({
+        '/app/main.mjs': `
         import sea, { getAsset } from 'node:sea';
         import fs, { readFileSync } from 'node:fs';
         import { syncBuiltinESMExports } from 'node:module';
@@ -327,10 +388,13 @@ describe('node:module', () => {
         fs.readFileSync = fsOriginal;
         syncBuiltinESMExports();
       `,
-    });
-    const ns = (await createModuleLoader(vfs).import('/app/main.mjs', '/app/entry.js')) as {
-      rows: boolean[];
-    };
-    expect(ns.rows).toEqual([true, false]);
+      });
+      const ns = (await createModuleLoader(vfs).import('/app/main.mjs', '/app/entry.js')) as {
+        rows: boolean[];
+      };
+      expect(ns.rows).toEqual([true, false]);
+    } finally {
+      unregister('sea');
+    }
   });
 });

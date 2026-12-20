@@ -19,6 +19,9 @@ import {
 import type { CjsModule, ModuleRegistry } from './registry.ts';
 import type { Resolver } from './resolver.ts';
 
+const reflectApply = Reflect.apply;
+const isPrototypeOf = Object.prototype.isPrototypeOf;
+
 /** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
 export interface LoaderModuleSeams {
   readonly vfs: FsSync;
@@ -43,6 +46,13 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       resolveModuleFilename(seams, request, parent, options),
     load(filename, parent) {
       if (filename.startsWith('node:') || isLoaderBuiltin(filename)) {
+        // Node's `_load` reads `_cache` before a scheme-less builtin.
+        if (!filename.startsWith('node:') && seams.cache[filename] !== undefined) {
+          throw new NotImplementedError(
+            'module._cache',
+            `${filename}: a Module._cache entry under a builtin name is not read`,
+          );
+        }
         // The resolver's builtin classification: an unknown `node:` id throws as `require` does.
         const target = seams.resolver.resolvePath(filename, {
           fromFile: fileOf(parent),
@@ -58,6 +68,9 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       return seams.deps().loadSync(seams.resolver.readResolved(file), owner);
     },
     compile: function (this: ModuleInstance, content: string, filename: string, format?: unknown) {
+      if (!reflectApply(isPrototypeOf, seams.deps().modulePrototype, [this])) {
+        throw new NotImplementedError('module.prototype._compile', 'the receiver is not a Module');
+      }
       if (format !== undefined && format !== 'commonjs') {
         throw new NotImplementedError(
           'module.prototype._compile.format',
@@ -94,10 +107,18 @@ function resolveModuleFilename(
   parent: ModuleInstance | undefined,
   options: unknown,
 ): string {
-  if ((options as { readonly paths?: unknown } | null | undefined)?.paths !== undefined) {
+  const given = options as { readonly paths?: unknown; readonly conditions?: unknown } | null;
+  if (given?.paths !== undefined || given?.conditions !== undefined) {
     throw new NotImplementedError(
       'module._resolveFilename.options',
-      'options.paths is not searched: rifty resolves from the parent module only',
+      'options.paths and options.conditions are not read: rifty resolves from the parent module with its own conditions',
+    );
+  }
+  const own = parent?.filename;
+  if (own !== undefined && own !== null && typeof own !== 'string') {
+    throw new NotImplementedError(
+      'module._resolveFilename',
+      `${request}: the parent's filename is not a string`,
     );
   }
   const file = ownFile(parent);

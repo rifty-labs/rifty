@@ -54,6 +54,15 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
 8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
    `_resolveFilename`; `-r` preloads and the main entry go through `Module._load`; with
    `options.paths` Node tries the parent's self-reference first.
+9. Odd inputs to explicit calls, each a named gap in rifty: a parent `filename` that is a URL or
+   number → `ERR_INVALID_ARG_TYPE` (a bare request with a URL `filename` aborts the process on a
+   native assert); a patched `_resolveFilename` answering `42`/an object/a URL/`'node:fs'` → read as
+   a path (`ENOENT`), `undefined`/`null` → `TypeError` (`toString`); `M._cache.fs = {exports:'fake',
+   loaded:true}` → `module.require('fs')` is `'fake'` (a file `require` too); `options.conditions:
+   new Set(['custom'])` → the `custom` export; `_compile` on a plain object →
+   `ERR_INVALID_ARG_TYPE` (`mod` must be a Module). Already loud in rifty, Node otherwise: a bare
+   request with no parent or a parent without `paths` → `MODULE_NOT_FOUND`; own `paths.filter`
+   (Node ignores it); `_load(null)` → `TypeError` (`startsWith`), rifty `ERR_INVALID_ARG_TYPE`.
 
 ## Challenge
 

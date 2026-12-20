@@ -46,6 +46,10 @@ const c: ParityCase = {
       extensions: M._extensions === require.extensions, cache: M._cache === require.cache,
       wrap: M.wrap('X'), wrapper: M.wrapper,
       builtins: [M.builtinModules.includes('fs'), Array.isArray(M.builtinModules), Object.keys(M.builtinModules).length === M.builtinModules.length, M.builtinModules.length > 40],
+      constructible: Object.keys(M).filter((k) => typeof M[k] === 'function' && 'prototype' in M[k]),
+      newRequire: typeof new M.createRequire(__filename),
+      // Last: freezes the list.
+      frozen: [Object.isFrozen(Object.freeze(M.builtinModules)), M.builtinModules.includes('fs'), Object.keys(M.builtinModules).length === M.builtinModules.length],
     }));
   `,
   nodeDeclared: (stdout) => {
@@ -53,6 +57,7 @@ const c: ParityCase = {
     const kept = (k: string) => !ABSENT.some((name) => k === name || k.startsWith(`${name} `));
     out.keys = out.keys.filter(kept);
     out.statics = out.statics.filter(kept);
+    out.constructible = out.constructible.filter(kept);
     for (const name of ABSENT) delete out.lengths[name];
     out.protoKeys = out.protoKeys.filter((k: string) => !PROTO_ABSENT.includes(k));
     out.proto = out.proto.filter(

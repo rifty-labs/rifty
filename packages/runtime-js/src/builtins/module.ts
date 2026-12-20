@@ -42,10 +42,10 @@ export interface ModuleInstance {
 
 /** What one loader generation supplies; Module's defaults reach the loader only through it. */
 export interface ModuleBinding {
-  /** `Module._cache` (`require.cache`). */
-  readonly cache: object;
-  /** `Module._extensions` (`require.extensions`). */
-  readonly extensions: object;
+  /** `Module._cache` (`require.cache`); absent outside a loader. */
+  readonly cache?: object;
+  /** `Module._extensions` (`require.extensions`); absent outside a loader. */
+  readonly extensions?: object;
   createRequire(from: string): RequireFn;
   /** `_resolveFilename` past the builtin check. */
   resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
@@ -93,17 +93,16 @@ export function enableCompileCache(_cacheDir?: string): EnableCompileCacheResult
   };
 }
 
-export function flushCompileCache(): void {
+// Arrows: Node's `isBuiltin` and `flushCompileCache` are not constructible.
+export const flushCompileCache = (): void => {
   // Node makes compile-cache flush failures quiet; rifty has no enabled cache.
-}
+};
 
 export function getCompileCacheDir(): string | undefined {
   return undefined;
 }
 
-export function isBuiltin(specifier: string): boolean {
-  return isNodeBuiltinSpecifier(specifier);
-}
+export const isBuiltin = (specifier: string): boolean => isNodeBuiltinSpecifier(specifier);
 
 /** Node's off-thread loader hooks (`--import` + `register`): rifty runs no customization hooks. */
 export function register(_specifier: unknown): never {
@@ -126,16 +125,19 @@ export function builtinModules(): string[] {
   return listBuiltins();
 }
 
+/** The live list; once frozen or sealed, the list kept on the target then (proxy invariants). */
+const builtinsOf = (target: string[]): string[] =>
+  Object.isExtensible(target) ? listBuiltins() : target;
 const builtinModulesView = runtimeProxy([] as string[], {
-  get(_target, prop) {
-    return (listBuiltins() as unknown as Record<string | symbol, unknown>)[prop];
+  get: (target, prop) => Reflect.get(builtinsOf(target), prop),
+  has: (target, prop) => prop in builtinsOf(target),
+  ownKeys: (target) => Reflect.ownKeys(builtinsOf(target)),
+  getOwnPropertyDescriptor: (target, prop) =>
+    Reflect.getOwnPropertyDescriptor(builtinsOf(target), prop),
+  preventExtensions(target) {
+    Object.assign(target, listBuiltins());
+    return Reflect.preventExtensions(target);
   },
-  has(_target, prop) {
-    return prop in listBuiltins();
-  },
-  ownKeys: () => Reflect.ownKeys(listBuiltins()),
-  getOwnPropertyDescriptor: (_target, prop) =>
-    Reflect.getOwnPropertyDescriptor(listBuiltins(), prop),
 });
 
 const WRAPPER = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
@@ -216,7 +218,20 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
         'a replaced Module table is not read by the rifty loader',
       );
     }
-    const filename = (M._resolveFilename as typeof resolveDefault)(request, parent, isMain);
+    // Node passes `options` too (`undefined`).
+    const filename = (M._resolveFilename as typeof resolveDefault)(
+      request,
+      parent,
+      isMain,
+      undefined,
+    );
+    // Only a patched peer answers these here; Node reads them as a path.
+    if (typeof filename !== 'string' || filename.startsWith('node:')) {
+      throw new NotImplementedError(
+        'module._resolveFilename',
+        'a patched _resolveFilename answered a non-string or node: filename',
+      );
+    }
     if (isMain && !isLoaderBuiltin(filename)) {
       throw new NotImplementedError('module._load', 'rifty starts the main module itself');
     }
@@ -251,16 +266,17 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
 
   // Node 24.16.0's own-key order, less the members rifty does not implement.
   Object.assign(M, {
-    _cache: binding.cache,
-    _extensions: binding.extensions,
+    ...(binding.cache && { _cache: binding.cache, _extensions: binding.extensions }),
     isBuiltin,
     _nodeModulePaths: nodeModulePaths,
     _load: loadDefault,
     _resolveFilename: resolveDefault,
-    createRequire(from: string | URL): RequireFn {
+    // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
+    createRequire: function (from: string | URL): RequireFn {
       return binding.createRequire(createRequirePath(from));
     },
-    syncBuiltinESMExports(): void {
+    // biome-ignore lint/complexity/useArrowFunction: as `createRequire`.
+    syncBuiltinESMExports: function (): void {
       binding.syncBuiltinESMExports();
     },
     Module: M,
@@ -285,8 +301,6 @@ function noLoader(): never {
 
 /** Outside any loader generation: `createRequire` through the published impl, nothing else. */
 const ambient = createNodeModule({
-  cache: Object.create(null),
-  extensions: Object.create(null),
   createRequire(from) {
     const impl = readRuntimeGlobal('createRequireImpl');
     if (!impl) throw new NotImplementedError('module.createRequire', NO_LOADER);
