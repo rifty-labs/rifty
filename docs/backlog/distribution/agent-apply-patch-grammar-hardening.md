@@ -58,6 +58,9 @@ Slices:
    telling it from `git log -p` messages, mail series and notes after a fence needs its own
    evidence. Also a second file's header dropped with nothing in its place (round 3, N-f): its
    hunk reads as the previous file's next hunk, as on main — undecidable from the text alone.
+9. **Empty context past the last line** — L23: the `''` after a file's final newline matches an
+   empty context line (main's, both passes of #683; it also makes the second pass reject every
+   trailing run of two or more blank lines).
 
 ## Challenge
 
