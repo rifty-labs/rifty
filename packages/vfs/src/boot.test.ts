@@ -43,6 +43,8 @@ async function boot(opfs: typeof opfsStorage | undefined, request: VfsStorageOpt
 }
 
 const memory = { result: { backend: 'memory' }, store: MemoryFsSync.name, paired: true };
+/** Left out with nothing requested: memory that says why; `ephemeral` asked for memory. */
+const memoryLeftOut = { ...memory, result: { backend: 'memory', reason: NO_OPFS } };
 const refused = (message: string) => ({
   error: { name: 'StorageCapabilityError', code: 'ERR_STORAGE_CAPABILITY', message },
   store: 'unchanged',
@@ -53,11 +55,13 @@ describe('initializeBackend: OPFS storage handed in or left out', () => {
 
   it.each(Object.keys(REQUESTS))('left out, %s', async (name) => {
     const expected =
-      name === 'no options' || name === 'ephemeral'
+      name === 'ephemeral'
         ? memory
-        : // Omitted and preferred refuse too: the realm's starter falls back to memory and reports
-          // this text (`bootRuntimeWorker`); required does not fall back.
-          refused(NO_OPFS);
+        : name === 'no options'
+          ? memoryLeftOut
+          : // Omitted and preferred refuse too: the realm's starter falls back to memory and reports
+            // this text (`bootRuntimeWorker`); required does not fall back.
+            refused(NO_OPFS);
     expect(await boot(undefined, REQUESTS[name])).toEqual(expected);
   });
 

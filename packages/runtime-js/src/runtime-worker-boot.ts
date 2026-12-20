@@ -183,6 +183,7 @@ export function bootRuntimeWorker(
         (event) => post({ type: 'progress', operation: 'boot', ...event }),
       );
       backend = initialized.backend;
+      reason = initialized.reason;
       if (initialized.layoutIssue) {
         const message =
           initialized.layoutIssue.kind === 'legacy'

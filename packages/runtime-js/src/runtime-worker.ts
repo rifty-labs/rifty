@@ -18,16 +18,25 @@ export {
   type RuntimeProgram,
 } from './runtime-program.ts';
 
-/** Boots the runtime in this realm, once; the entry has registered its builtins and hands its OPFS storage. */
+/**
+ * Boots the runtime in this realm, once; the entry has registered its builtins and hands its OPFS
+ * storage (`undefined`: left out). No argument throws: a host written for the zero-argument boot
+ * would otherwise run in memory unannounced.
+ */
 export function startRuntimeWorker(
-  opfs: OpfsStorage | undefined,
+  ...handed: [opfs: OpfsStorage | undefined]
 ): ReturnType<typeof bootRuntimeWorker> {
+  // Typed callers cannot omit it; an untyped one can.
+  if ((handed.length as number) === 0)
+    throw new TypeError(
+      "startRuntimeWorker(opfs): hand `opfsStorage` from '@riftydev/vfs/internal/opfs', or undefined to leave OPFS out",
+    );
   return bootRuntimeWorker(
     {
       installGlobals: installRuntimeGlobals,
       writeStdin: writeProcessStdin,
       create: createRuntimeProgram,
     },
-    opfs,
+    handed[0],
   );
 }

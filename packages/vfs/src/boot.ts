@@ -17,6 +17,9 @@ import type { OpfsStorage } from './opfs-storage.ts';
 import { type VfsStorageOptions, captureVfsStorageOptions } from './storage-options.ts';
 import { installMemoryFs } from './sync-mirror.ts';
 
+/** Why a realm whose starter left OPFS out is in memory, or refuses a storage request. */
+const OPFS_LEFT_OUT = "OPFS storage is not in this sandbox: add the 'opfs' capability";
+
 /** A storage request no backend of this realm can meet. */
 function storageCapabilityError(message: string): Error {
   return Object.assign(new Error(message), {
@@ -29,25 +32,23 @@ function storageCapabilityError(message: string): Error {
  * Wires the active backend in one call; both `syncMirror()` and
  * `asyncVfs()` then point at the selected (OPFS- or memory-paired) backend.
  * `opfs` is the realm's OPFS storage, or `undefined` when its starter left it out: then any
- * storage request but `ephemeral` throws `StorageCapabilityError` naming the `opfs` capability.
+ * storage request but `ephemeral` throws `StorageCapabilityError` naming the `opfs` capability, and
+ * no request at all runs in memory with that text as `reason`.
  */
 export async function initializeBackend(
   opfs: OpfsStorage | undefined,
   options?: VfsStorageOptions,
   onAdmission?: (event: ReplicaAdmissionEvent) => void,
-): Promise<{ backend: 'opfs' | 'memory'; layoutIssue?: OpfsLayoutIssue }> {
+): Promise<{ backend: 'opfs' | 'memory'; layoutIssue?: OpfsLayoutIssue; reason?: string }> {
   const storage = captureVfsStorageOptions(options);
   if (storage?.persistence === 'ephemeral') {
     installMemoryFs();
     return { backend: 'memory' };
   }
   if (opfs === undefined) {
-    if (storage !== undefined)
-      throw storageCapabilityError(
-        "OPFS storage is not in this sandbox: add the 'opfs' capability",
-      );
+    if (storage !== undefined) throw storageCapabilityError(OPFS_LEFT_OUT);
     installMemoryFs();
-    return { backend: 'memory' };
+    return { backend: 'memory', reason: OPFS_LEFT_OUT };
   }
   const choice = opfs.isSupported() ? 'opfs' : 'memory';
   let layoutIssue: OpfsLayoutIssue | undefined;

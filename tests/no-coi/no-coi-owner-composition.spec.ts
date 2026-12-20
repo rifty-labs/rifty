@@ -208,7 +208,7 @@ test('npm install in a project command without the installer exits 1 naming it',
   expect(result.npm).toEqual({ status: 'exited', exitCode: 1, stderr: `npm: ${NO_INSTALL}\n` });
 });
 
-test('without OPFS storage: omitted and preferred run in memory and say so, required rejects naming it; a replica stays as it was', async ({
+test('without OPFS storage: omitted and preferred run in memory and say so, required rejects naming it; OPFS is not opened and a replica stays as it was', async ({
   page,
 }) => {
   test.setTimeout(120_000);
@@ -248,6 +248,10 @@ test('without OPFS storage: omitted and preferred run in memory and say so, requ
         await walk(await navigator.storage.getDirectory(), '/');
         return tree;
       };
+      // Realms of the composition without OPFS that opened it (the fixture refuses each).
+      const opened: string[] = [];
+      new BroadcastChannel('no-coi-base-composition/opfs-opened').onmessage = (event) =>
+        opened.push(String(event.data));
       const stock = `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`;
       const seeded = await boot(stock, 'required');
       const seededVfs = seeded.vfs;
@@ -280,7 +284,7 @@ test('without OPFS storage: omitted and preferred run in memory and say so, requ
       const reopened = await boot(stock, 'required');
       const kept = await reopened.fs.readFile('/saved.txt', 'utf8');
       reopened.dispose();
-      return { coi: crossOriginIsolated, seededVfs, before, after, outcomes, kept };
+      return { coi: crossOriginIsolated, seededVfs, before, after, outcomes, kept, opened };
     },
     { root, worker: WORKER },
   );
@@ -298,7 +302,8 @@ test('without OPFS storage: omitted and preferred run in memory and say so, requ
       error: { name: 'StorageCapabilityError', message: NO_OPFS, code: 'ERR_STORAGE_CAPABILITY' },
     },
   });
-  // The stock sandbox's replica, byte for byte, and still its project.
+  // Not opened, not changed: the stock sandbox's replica, byte for byte, and still its project.
+  expect(result.opened).toEqual([]);
   expect(Object.keys(result.before).length).toBeGreaterThan(1);
   expect(result.after).toEqual(result.before);
   expect(result.kept).toBe('kept in OPFS');

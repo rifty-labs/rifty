@@ -102,6 +102,24 @@ const NODE_STREAM_CORE_RULE = 'node-stream-core-has-no-production-importer';
 
 const dependencyPolicyRules = [
   {
+    name: 'vfs-values-from-internal',
+    severity: 'error',
+    comment:
+      "ADR-0622 row 6: `@riftydev/vfs`'s `.` re-exports the OPFS backend; a value from it puts OPFS in a no-OPFS realm's graph (a dev server requests it, a split moves it). Take values from `/internal`, types from `.`",
+    from: {
+      path: PRODUCTION,
+      pathNot: [
+        TEST,
+        '/_test-fixtures/|test-helper\\.ts$',
+        // The SDK's public and default-VFS surfaces, agent, isolate guest: no no-COI realm loads them.
+        '(?:^|/)(?:vfs|rifty|agent|isolate-guest|playground)/src/',
+        // COI owner storage: OPFS is its storage.
+        '(?:^|/)workbench/src/workers/(?:owner-storage|workbench-storage-layout)\\.ts$',
+      ],
+    },
+    to: { path: '(?:^|/)vfs/src/index\\.ts$', dependencyTypesNot: ['type-only', 'type-import'] },
+  },
+  {
     name: 'registry-data-does-not-load-runtime',
     severity: 'error',
     comment: 'ADR-0384: npm catalog consumers do not load executable package adaptations',

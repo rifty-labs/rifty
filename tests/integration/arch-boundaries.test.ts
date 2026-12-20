@@ -459,6 +459,28 @@ describe('check:arch layer boundaries', { timeout: 10_000 }, () => {
     ]);
   });
 
+  it("flags a value from @riftydev/vfs's root, which re-exports OPFS (ADR-0622 row 6)", async () => {
+    const root = fixture({
+      'shell/src/value.ts':
+        "import { VfsError } from '../../vfs/src/index';\nexport { VfsError };\n",
+      'shell/src/mixed.ts':
+        "import { type FsSync, dirname } from '../../vfs/src/index';\nexport const f = (s: FsSync) => [s, dirname];\n",
+      'shell/src/types.ts':
+        "import type { FsSync } from '../../vfs/src/index';\nexport type T = FsSync | import('../../vfs/src/index').FsSync;\n",
+      'shell/src/internal.ts':
+        "import { VfsError } from '../../vfs/src/internal/index';\nexport { VfsError };\n",
+      'workbench/src/workers/owner-storage.ts':
+        "import { OpfsPreloadError } from '../../../vfs/src/index';\nexport { OpfsPreloadError };\n",
+      'vfs/src/index.ts':
+        "export { VfsError, dirname } from './internal/index';\nexport type FsSync = 1;\n",
+      'vfs/src/internal/index.ts': 'export class VfsError {}\nexport const dirname = 1;\n',
+    });
+    const flagged = (await runArch([root])).summary.violations
+      .filter((v) => v.rule.name === 'vfs-values-from-internal')
+      .map((v) => v.from.slice(root.length + 1));
+    expect(flagged.sort()).toEqual(['shell/src/mixed.ts', 'shell/src/value.ts']);
+  });
+
   it('resolves cross-package subpath exports (madge blindspot regression)', async () => {
     const edges = (await runArch(['packages/runtime-js/src/worker-entry.ts'])).modules.flatMap(
       (m) => m.dependencies,
