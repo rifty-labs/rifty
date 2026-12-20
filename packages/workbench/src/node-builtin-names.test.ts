@@ -1,6 +1,7 @@
 // ADR-0623: a named import of a name Node v24.16.0 exports links in every builtin rifty ships. The
 // Node side is the generated list (`check:node-builtin-exports-drift` holds it to live Node); the
 // rifty side every module the full composition registers (runtime-js's groups, net, sqlite).
+// `process`: Node's keys of one fixed launch (an ESM program, empty env, no IPC).
 // `GAPS`: the names a shipped module still lacks, each module with what retires its row. Exact, so
 // it only shrinks: a name gained leaves the list, a name lost (or a Node bump's new one) reds here.
 import { listBuiltins, loadBuiltin, registerBuiltins } from '@riftydev/io';
@@ -12,9 +13,6 @@ import * as node from '@riftydev/io/node-builtin-exports';
 import { expect, it } from 'vitest';
 
 registerBuiltins([netBuiltins, sqliteBuiltins]);
-
-/** Not compared: Node's keys follow how it was started (IPC `send`, warning flags). */
-const UNLISTED = new Map([['process', 'a launch-independent key list for node:process']]);
 
 /** Kill = the row's end: each name real, or a named throw (`withNodeNames`) where rifty cannot. */
 const GAPS: Record<string, { readonly names: string; readonly kill: string }> = {
@@ -46,6 +44,11 @@ const GAPS: Record<string, { readonly names: string; readonly kill: string }> = 
   constants: {
     names: 'EBADMSG ENOSTR SIGIOT SIGSTKFLT SIGPOLL',
     kill: "Node's linux values for the five constants",
+  },
+  crypto: {
+    names:
+      'pbkdf2 pbkdf2Sync generateKeyPair generateKeyPairSync privateDecrypt privateEncrypt publicDecrypt publicEncrypt',
+    kill: 'each real: node-forge and public-encrypt detect them by presence and fall back to JS that runs, so never loud',
   },
   dns: {
     names:
@@ -85,6 +88,11 @@ const GAPS: Record<string, { readonly names: string; readonly kill: string }> = 
   perf_hooks: {
     names: 'eventLoopUtilization timerify createHistogram',
     kill: 'event-loop and histogram measures real or loud',
+  },
+  process: {
+    names:
+      '_rawDebug moduleLoadList binding _linkedBinding domain config dlopen _getActiveRequests _getActiveHandles getActiveResourcesInfo _kill loadEnvFile cpuUsage threadCpuUsage resourceUsage constrainedMemory availableMemory execve ref unref finalization openStdin allowedNodeEnvironmentFlags _fatalException setUncaughtExceptionCaptureCallback hasUncaughtExceptionCaptureCallback _tickCallback sourceMapsEnabled setSourceMapsEnabled getBuiltinModule _debugProcess _debugEnd _startProfilerIdleNotifier _stopProfilerIdleNotifier abort initgroups setgroups setegid seteuid setgid setuid debugPort _preload_modules report',
+    kill: "process beside its present subset: each real or loud (data and accessors, `report`, `config`, `finalization`: real); Node's list read from a fixed launch (generator)",
   },
   punycode: { names: 'version ucs2 decode encode toASCII toUnicode', kill: 'as `cluster`' },
   repl: {
@@ -140,7 +148,6 @@ const nodeNames = (module: string): string[] | undefined => {
 it("every shipped builtin links Node's names, bar the listed gaps", () => {
   const lacking: Record<string, string> = {};
   for (const module of listBuiltins()) {
-    if (UNLISTED.has(module)) continue;
     const names = nodeNames(module);
     expect(names, `node:${module} has no generated row`).toBeDefined();
     const keys = Object.keys(loadBuiltin(module) ?? {});
@@ -150,6 +157,5 @@ it("every shipped builtin links Node's names, bar the listed gaps", () => {
   expect(lacking).toEqual(
     Object.fromEntries(Object.entries(GAPS).map(([module, { names }]) => [module, names])),
   );
-  for (const module of [...Object.keys(GAPS), ...UNLISTED.keys()])
-    expect(listBuiltins(), module).toContain(module);
+  for (const module of Object.keys(GAPS)) expect(listBuiltins(), module).toContain(module);
 });

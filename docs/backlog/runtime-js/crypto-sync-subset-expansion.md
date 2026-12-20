@@ -26,10 +26,14 @@ isolate-host sandbox: `Hash algorithm 'sha512' not supported!`) writes Node's pr
 
 What remains:
 
-- Loud since 2026-12-20 (ADR-0623; was absent): every other Node v24.16.0 name — pbkdf2/scrypt/hkdf,
-  `createCipheriv`/`Decipheriv`, sign/verify, `generateKeyPair`, `createSecretKey`/`KeyObject`, DH/ECDH,
+- Loud since 2026-12-20 (ADR-0623; was absent): every other Node v24.16.0 name — scrypt/hkdf,
+  `createCipheriv`/`Decipheriv`, sign/verify, `generateKey`, `createSecretKey`/`KeyObject`, DH/ECDH,
   argon2, primes, `randomUUIDv7`, … — is a function throwing `NotImplementedError('crypto.<name>')`
   (compat `crypto.md`). Each real implementation replaces its loud name.
+- Absent (ADR-0623 §3; a named import fails at link): `pbkdf2(Sync)`, `generateKeyPair(Sync)`,
+  `publicEncrypt`/`privateDecrypt`/`privateEncrypt`/`publicDecrypt` — node-forge and public-encrypt
+  detect them by presence and fall back to JS that runs in rifty; real or absent, never loud. Parity
+  `crypto/node-names-link` declares the divergence (`nodeDeclared`) and names this item.
 - Loud `NotImplementedError`: sha224, sha512-224/256, sha3-*, shake*, ripemd160, blake2*, sm3,
   md5-sha1; the OpenSSL aliases of every algorithm (`SHA-512`, `sha2-256`, `RSA-SHA256`, OIDs, …;
   Node resolves them);
