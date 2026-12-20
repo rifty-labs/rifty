@@ -37,7 +37,7 @@ const apply = Reflect.apply;
 let bind: typeof Function.prototype.bind;
 
 /** Generated: `[length, flags, name (null: the key), statics]`; flags 1 constructor, 2 accessor
- * member, 4 read-only `prototype`; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
+ * member, 4 read-only `prototype`, 8 async; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
 type Shape = readonly [number, number, (string | null)?, (readonly [string, number, 0 | Shape])[]?];
 
 /** A member's or a static's plan, made at load: the factory reads only own fields and indexes. */
@@ -58,6 +58,7 @@ interface Fn {
   readonly length: number;
   readonly name: string;
   readonly construct: boolean;
+  readonly async: boolean;
   readonly statics: readonly Member[];
 }
 
@@ -73,7 +74,13 @@ function plan(shape: Shape, key: string, feature: string): Fn {
     const fn = value === 0 ? null : plan(value, own, sub);
     statics.push(member(symbol ?? own, sub, !!(attrs & 1), attrs, fn, -1, false));
   }
-  return { length: shape[0], name: shape[2] ?? key, construct: !!(flags & 1), statics };
+  return {
+    length: shape[0],
+    name: shape[2] ?? key,
+    construct: !!(flags & 1),
+    async: !!(flags & 8),
+    statics,
+  };
 }
 
 function member(
@@ -131,17 +138,23 @@ function thrower(feature: string, why: string): () => never {
 /**
  * Node's function as a stand-in: its `length`, `name`, `[[Construct]]` and own keys in Node's
  * order; call and `new` throw. Bound, so no own `prototype` comes with it: Node's is an object,
- * and its read throws as any non-function member's.
+ * and its read throws as any non-function member's. Node's async function: an async arrow (no
+ * `prototype` either), its call a promise rejected by name, as an async function throws.
  */
 function standIn(fn: Fn, feature: string, why: string): object {
   const use = thrower(feature, why);
-  const target = fn.construct
-    ? // biome-ignore lint/complexity/useArrowFunction: an arrow has no [[Construct]].
-      function () {
-        use();
-      }
-    : () => use();
-  const made = apply(bind, target, [undefined]) as object;
+  const made = fn.async
+    ? async () => use()
+    : (apply(
+        bind,
+        fn.construct
+          ? // biome-ignore lint/complexity/useArrowFunction: an arrow has no [[Construct]].
+            function () {
+              use();
+            }
+          : () => use(),
+        [undefined],
+      ) as object);
   defineProperty(made, 'length', { __proto__: null, value: fn.length } as PropertyDescriptor);
   defineProperty(made, 'name', { __proto__: null, value: fn.name } as PropertyDescriptor);
   defineMembers(made, fn.statics, why);
@@ -161,9 +174,13 @@ function defineMembers(target: object, members: readonly Member[], why: string):
     const value = m.alias < 0 ? standIn(m.fn, m.feature, why) : (made[m.alias] as object);
     made[i] = value;
     if (m.accessor) {
-      // Node's lazy accessor: its read gives the function; a write as over any absent name.
-      defineThrowing(target, m, thrower(m.feature, why));
-      defineProperty(target, m.key, { __proto__: null, get: () => value } as PropertyDescriptor);
+      // Node's lazy accessor: a getter only, so a write fails as over Node's.
+      defineProperty(target, m.key, {
+        __proto__: null,
+        get: () => value,
+        enumerable: m.enumerable,
+        configurable: m.configurable,
+      } as PropertyDescriptor);
       continue;
     }
     defineProperty(target, m.key, {

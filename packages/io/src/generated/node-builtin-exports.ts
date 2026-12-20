@@ -11,7 +11,7 @@ export const childProcessFunctions =
 export const workerThreadsExports =
   'isInternalThread isMainThread MessagePort MessageChannel markAsUncloneable markAsUntransferable isMarkedAsUntransferable moveMessagePortToContext receiveMessageOnPort resourceLimits postMessageToThread threadId threadName SHARE_ENV Worker parentPort workerData BroadcastChannel setEnvironmentData getEnvironmentData locks';
 export const workerThreadsFunctions =
-  '[0,0,[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],[1,1],[1,1],[1,1],[0,0],[1,1],0,[4,0],0,0,0,[1,5],0,0,[1,5],[2,1],[1,1]]';
+  '[0,0,[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],[0,1,null,[["arguments",0,0],["caller",0,0],["prototype",1,0]]],[1,1],[1,1],[1,1],[0,0],[1,1],0,[4,8],0,0,0,[1,5],0,0,[1,5],[2,1],[1,1]]';
 export const vmExports =
   'Script createContext createScript runInContext runInNewContext runInThisContext isContext compileFunction measureMemory constants';
 export const vmFunctions = '[[1,5],[0,1],[2,1],[3,1],[3,1],[2,1],[1,1],[2,1],[0,1]]';

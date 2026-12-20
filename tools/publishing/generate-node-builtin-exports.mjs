@@ -2,6 +2,7 @@
 // (ADR-0621): an absent module links a named import by them. `--write|--check`.
 import { readFile, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { types } from 'node:util';
 import { NODE } from './node-sources.mjs';
 
 /** The modules of every builtin group a worker entry may leave out (`absent-builtins.ts`). */
@@ -33,7 +34,7 @@ function isConstructor(fn) {
 /**
  * A function's shape for its stand-in (ADR-0621 §2): `[length, flags, name, statics]`, flags 1 =
  * constructor, 2 = the module's member is an accessor (set by the caller), 4 = read-only
- * `prototype`; name `null` = the key;
+ * `prototype`, 8 = async; name `null` = the key;
  * statics = its own keys after `length`/`name` in order, each `[key, attrs, value]`, attrs 1
  * writable, 2 enumerable, 4 configurable, value 0 (not a function) or a shape. `seen`: functions
  * met so far; a second meeting other than a module-level alias needs another shape.
@@ -72,7 +73,7 @@ function shapeOf(fn, path, key, seen) {
   });
   // Short form: a `prototype` right after `name` (Node's own, not enumerable or configurable) is
   // flag 1 alone, 1 | 4 if read-only (a class); natives list it after `arguments`, `caller`.
-  let flags = ctor ? 1 : 0;
+  let flags = (ctor ? 1 : 0) | (types.isAsyncFunction(fn) ? 8 : 0);
   if (keys[2] === 'prototype') {
     const [, attrs] = statics.shift();
     if (attrs & 6) throw new Error(`${path}.prototype: enumerable or configurable: another shape`);
@@ -131,7 +132,11 @@ export function readExports() {
       if (aliases.has(value)) return aliases.get(value);
       aliases.set(value, key);
       const shape = shapeOf(value, `node:${name}.${key}`, key, seen);
-      if (!('value' in d)) shape[1] |= 2;
+      if (!('value' in d)) {
+        // A stand-in's accessor is a getter only, as Node's lazy ones.
+        if (d.set) throw new Error(`node:${name}.${key}: a function by accessor with a setter`);
+        shape[1] |= 2;
+      }
       return shape;
     });
     while (functions.at(-1) === 0) functions.pop();

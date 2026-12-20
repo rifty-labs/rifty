@@ -32,6 +32,10 @@ measurement): `Object.keys(require('http'))` = the same 10 names (Node 21),
 `'validateHeaderName' in h` → `false`. Dedup: no backlog, trap or declined-concept match
 (`Agent` call shape: delivered, ADR-0600; compat http.md lists no export-list row).
 
+`node:https` too (probe 2026-12-20, PR #953 review, `packages/net/src/https.ts` default export vs live
+Node v24.16.0): rifty `request, get, createServer, Agent, globalAgent`; Node `Agent, globalAgent,
+Server, createServer, get, request` — `Server` missing (silent `undefined`), key order differs.
+
 `https.globalAgent.keepAlive` is `false` (the readable config object in `packages/net/src/https.ts`);
 Node v24.16.0 prints `true` for both `http.globalAgent.keepAlive` and `https.globalAgent.keepAlive`
 (probe 2026-12-09, `t3/http-client-response-shape`). `http.globalAgent` is exported since ADR-0600 (an

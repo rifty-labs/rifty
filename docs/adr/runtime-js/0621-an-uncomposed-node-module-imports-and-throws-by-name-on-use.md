@@ -33,7 +33,7 @@ speculative export table, names from the runtime object).
    `module.builtinModules`, `isBuiltin` answer as Node (bar bare `sqlite`, below). A name Node does
    not export reads `undefined`, as Node.
    - **A member that is a function in Node** (2026-12-20) is a data property with Node's attributes
-     (Node's lazy accessor — `net.BlockList`, `http.WebSocket` — stays an accessor) holding a
+     (Node's lazy accessor — `net.BlockList`, `http.WebSocket` — stays a getter-only accessor) holding a
      stand-in: one object per module instance, so two reads, `require`, default, named and namespace
      imports give the same one, and two names Node gives one function under (`net.Stream` /
      `net.Socket`, `createConnection` / `connect`) give one. A reader of it, each point against live
@@ -45,14 +45,14 @@ speculative export table, names from the runtime object).
      | identity across reads and ways in; an alias | equal |
      | `util.promisify` (rifty's): `promisify(gzip)` a function; `exec`/`execFile` give their `[util.promisify.custom]` | equal |
      | `({}) instanceof f` | equal (`false`; TypeError where Node's has no `prototype`) |
-     | call | throws, the gap named `<module>.<member>`, an alias's by Node's first name for it (`net.Stream` → `net.Socket`); Node's class: TypeError |
+     | call | throws, the gap named `<module>.<member>`, an alias's by Node's first name for it (`net.Stream` → `net.Socket`); Node's class: TypeError. Node's async function (`worker_threads.postMessageToThread`): an async stand-in (`util.types.isAsyncFunction`, `[[Prototype]]` as Node's), its call a promise rejected by name, as an async function throws |
      | `new`, `Reflect.construct` | throws by name where Node's constructs; TypeError where it does not, as Node |
-     | `prototype` (an object in Node), so `extends` and an `Object.create(f.prototype)` | its read throws `<module>.<member>.prototype` |
+     | `prototype` (an object in Node), so `extends` and an `Object.create(f.prototype)` | its read throws `<module>.<member>.prototype`; so does a write (Node's function's `prototype` is writable) |
      | own statics: a function (`[util.promisify.custom]`, `isBlockList`, `withoutStackTrace`) | a stand-in, by this rule |
      | own statics: any other value (`Agent.defaultMaxSockets`, `WebSocket.OPEN`, natives' `arguments`/`caller`) | its read throws `<module>.<member>.<static>` |
-     | `Function.prototype.toString` | known difference: `function () { [native code] }` (Node: source) |
+     | `Function.prototype.toString` | known difference: `function () { [native code] }`, an async one's `async () => use()` (Node: source) |
      | `[[Prototype]]` | known difference: `Function.prototype` (Node: EventEmitter, `Duplex`, internal bases): an inherited static (`Socket.from`, `Agent.defaultMaxListeners`) reads as on a plain function, `undefined` or `Function.prototype`'s |
-     | `prototype` and non-function statics by reflection | known difference: accessors (Node: data). Copying the own descriptors onto a function (Node's own `util.promisify` does; rifty's does not) fails with `TypeError: Cannot redefine property: prototype` |
+     | `prototype` and non-function statics by reflection | known difference: accessors (Node: data). Copying the own descriptors onto a function (Node's own `util.promisify` does; rifty's does not) fails with `TypeError: Cannot redefine property: prototype`; `Reflect.set(f, key, v, receiver)` with a receiver holding a read-only `key` writes it (Node: `false`) |
      | Node's function that is a global (`worker_threads` `MessagePort`, `MessageChannel`, `BroadcastChannel`; `http` `WebSocket`, `CloseEvent`, `MessageEvent`) | known difference: a stand-in, not the realm's global |
 
      **Weak spot**: a feature test `typeof m.f === 'function'` passes; the failure comes at the call.
@@ -95,8 +95,9 @@ speculative export table, names from the runtime object).
    and each one's `length`, `name`, `[[Construct]]` and own keys (recursively for function statics,
    registered symbols as `@@<key>`), come from the same run (`<m>Functions`, JSON); a shape the
    stand-in cannot give (a symbol not from `Symbol.for`, a non-standard `length`/`name`, a function
-   met twice other than a module-level alias, `prototype` without `[[Construct]]`) fails the
-   generator, never a silent guess. One rule for every group, no per-module case.
+   met twice other than a module-level alias, `prototype` without `[[Construct]]` (so a generator), a
+   function by an accessor with a setter or under a static's accessor) fails the generator, never a
+   silent guess; an async function is flagged. One rule for every group, no per-module case.
 7. A composed module behaves as before: its names stay its runtime object's keys, a missing member
    stays a link-time `SyntaxError` (ADR-0348 §2, ADR-0443 as written).
 

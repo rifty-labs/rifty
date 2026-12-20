@@ -119,6 +119,25 @@ it('builds its stand-ins with the guest’s intrinsics replaced before the first
   expect(typeof custom).toBe('function');
 });
 
+it('gives an alias its earlier name’s stand-in with guest index accessors on `Array.prototype`', () => {
+  const load = netAbsent.builtins.net as () => Record<string, unknown>;
+  const indexes = Array.from({ length: 64 }, (_, i) => String(i));
+  for (const index of indexes)
+    Object.defineProperty(Array.prototype, index, {
+      get: () => 'guest',
+      set() {},
+      configurable: true,
+    });
+  let net: Record<string, unknown>;
+  try {
+    net = load();
+  } finally {
+    for (const index of indexes) Reflect.deleteProperty(Array.prototype, index);
+  }
+  expect(typeof net.Socket).toBe('function');
+  expect(net.Stream).toBe(net.Socket);
+});
+
 it('throws by name on use while a guest-installed `Object.prototype.get` / `set` holds', () => {
   const https = loadBuiltin('https') as Record<string, () => unknown>;
   const proto = Object.prototype as { get?: () => unknown; set?: (v: unknown) => void };

@@ -19,7 +19,7 @@ const c: ParityCase = {
     import { createRequire } from 'node:module';
     import { promisify } from 'node:util';
     const require = createRequire(import.meta.url);
-    const attrs = (d) => [d.writable, d.enumerable, d.configurable, 'get' in d].join('');
+    const attrs = (d) => [d.writable, d.enumerable, d.configurable, typeof d.get, typeof d.set].join('');
     const outcome = (run) => { try { return String(run()); } catch (e) { return e.constructor.name; } };
     // [[Construct]] by a trapping Proxy: no read of \`prototype\`, whose read throws in rifty.
     const ctor = (f) => outcome(() => new (new Proxy(f, { construct: () => ({}) }))() && 'ctor');

@@ -2,6 +2,7 @@
 // modules). A function reads as a stand-in with Node's shape whose call and `new` throw by name;
 // any other value throws on read; the listed differences are pinned here as such.
 import { getBuiltinModule } from 'node:process';
+import { types } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
   childProcessAbsent,
@@ -50,8 +51,20 @@ const shape = ({ writable, enumerable, configurable }: PropertyDescriptor) => ({
   configurable,
 });
 
+/** A call's outcome; Node's async function's by what its promise settles to. */
+async function called(run: () => unknown, node: Fn): Promise<string> {
+  if (!types.isAsyncFunction(node)) return outcome(run);
+  try {
+    return `value ${String(await run())}`;
+  } catch (error) {
+    return outcome(() => {
+      throw error;
+    });
+  }
+}
+
 /** Node's function `node` against its stand-in `absent`, own keys recursively. */
-function expectStandIn(node: Fn, absent: Fn, feature: string): void {
+async function expectStandIn(node: Fn, absent: Fn, feature: string): Promise<void> {
   expect(typeof absent, feature).toBe('function');
   expect([absent.name, absent.length], feature).toEqual([node.name, node.length]);
   expect(Reflect.ownKeys(absent), feature).toEqual(Reflect.ownKeys(node));
@@ -62,10 +75,9 @@ function expectStandIn(node: Fn, absent: Fn, feature: string): void {
       value: absent[key],
     });
   // Call and `new`: by name. Node's class throws TypeError on a call: here the gap comes first.
-  expect(
-    outcome(() => absent()),
-    feature,
-  ).toBe(`gap ${feature}`);
+  // Node's async function rejects: its stand-in's promise, by name.
+  expect(await called(() => absent(), node), feature).toBe(`gap ${feature}`);
+  expect(types.isAsyncFunction(absent), feature).toBe(types.isAsyncFunction(node));
   if (isConstructor(node)) {
     expect(
       outcome(() => new (absent as unknown as new () => unknown)()),
@@ -87,9 +99,13 @@ function expectStandIn(node: Fn, absent: Fn, feature: string): void {
     outcome(() => ({}) instanceof absent),
     feature,
   ).toBe(outcome(() => ({}) instanceof node));
-  // Listed differences: source text and [[Prototype]].
-  expect(Function.prototype.toString.call(absent), feature).toBe('function () { [native code] }');
-  expect(Object.getPrototypeOf(absent), feature).toBe(Function.prototype);
+  // Listed differences: source text and [[Prototype]] (an async function's: Node's).
+  expect(Function.prototype.toString.call(absent), feature).toBe(
+    types.isAsyncFunction(node) ? 'async () => use()' : 'function () { [native code] }',
+  );
+  expect(Object.getPrototypeOf(absent), feature).toBe(
+    types.isAsyncFunction(node) ? Object.getPrototypeOf(node) : Function.prototype,
+  );
   expect(Object.isExtensible(absent), feature).toBe(Object.isExtensible(node));
   for (const key of Reflect.ownKeys(node).slice(2)) {
     const n = Object.getOwnPropertyDescriptor(node, key) as PropertyDescriptor;
@@ -97,7 +113,7 @@ function expectStandIn(node: Fn, absent: Fn, feature: string): void {
     if (typeof n.value === 'function') {
       expect(shape(a), sub(feature, key)).toEqual(shape(n));
       expect(absent[key], sub(feature, key)).toBe(a.value);
-      expectStandIn(n.value as Fn, a.value as Fn, sub(feature, key));
+      await expectStandIn(n.value as Fn, a.value as Fn, sub(feature, key));
       continue;
     }
     // Not a function in Node (`prototype`, a constant): an accessor whose read throws.
@@ -123,7 +139,7 @@ const globalsOf = (value: unknown) =>
   });
 
 describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
-  it.each(Object.keys(group.builtins))('node:%s: each name as Node’s', (module) => {
+  it.each(Object.keys(group.builtins))('node:%s: each name as Node’s', async (module) => {
     const node = getBuiltinModule(`node:${module}`) as Record<string, unknown>;
     const load = group.builtins[module] as () => Record<string, Fn>;
     const absent = load();
@@ -153,29 +169,29 @@ describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
       // Identity: two reads, two names Node gives one function under (`net.Stream`).
       expect(absent[name], feature).toBe(standIn);
       if (standIns.has(value)) expect(standIn, feature).toBe(standIns.get(value));
-      else expectStandIn(value as Fn, standIn, feature);
+      else await expectStandIn(value as Fn, standIn, feature);
       standIns.set(value, standIn);
       if (!firstName.has(value)) firstName.set(value, name);
       expect([...new Set(standIns.values())].length, feature).toBe(standIns.size);
       if (globalsOf(value).length > 0) sharedWithGlobals.push(name);
       expect([a.enumerable, a.configurable], feature).toEqual([n.enumerable, n.configurable]);
       if ('value' in n) expect(shape(a), feature).toEqual(shape(n));
-      // Node's lazy accessor (`net.BlockList`, `http.WebSocket`) stays one, giving the stand-in.
-      else expect(a.get?.call(absent), feature).toBe(standIn);
+      // Node's lazy accessor (`net.BlockList`, `http.WebSocket`) stays one, getter only, giving
+      // the stand-in.
+      else {
+        expect([typeof a.get, a.set], feature).toEqual(['function', n.set]);
+        expect(a.get?.call(absent), feature).toBe(standIn);
+      }
       // Writes and delete: Node's attributes, so Node's outcome; an heir of a fresh module each.
-      const heir = (): Record<string, unknown> => Object.create(load());
       expect(
-        outcome(() => Reflect.set(heir(), name, 1)),
+        outcome(() => Reflect.set(Object.create(load()), name, 1)),
         feature,
-      ).toBe(
-        'value' in n ? outcome(() => Reflect.set(Object.create(node), name, 1)) : 'value true',
-      );
+      ).toBe(outcome(() => Reflect.set(Object.create(node), name, 1)));
       expect(Reflect.deleteProperty(load(), name), feature).toBe(n.configurable);
       // An alias's stand-in names the first of Node's names for it (`net.Socket` for `Stream`).
-      expect(
-        outcome(() => standIn()),
-        feature,
-      ).toBe(`gap ${module}.${firstName.get(value)}`);
+      expect(await called(() => standIn(), value as Fn), feature).toBe(
+        `gap ${module}.${firstName.get(value)}`,
+      );
     }
     const first = Object.keys(absent).find((name) => typeof node[name] === 'function');
     if (first)
