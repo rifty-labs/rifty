@@ -43,8 +43,8 @@ link time. That stands for names neither Node nor the object has; the object's o
    `getCurves()` `[]` (no curve, as `getCiphers()` `[]`; openpgp 6.3.3 in pnpm 11.29.1 calls it at
    load and uses its JS curves). Every other name stays absent from the object.
 
-**Rejected: a throwing stand-in per missing name** (this PR's first design, decisions 187/188,
-replaced by 194). It flips every presence check (`typeof crypto.x === 'function'`, `crypto.x !==
+**Rejected: a throwing stand-in per missing name** (PR #955's first design; the owner's decisions
+187/188 in its review, replaced by 194). It flips every presence check (`typeof crypto.x === 'function'`, `crypto.x !==
 undefined`, `process.getuid && …`) from the fallback to the throw. Found in review: node-forge 1.4.5
 (`lib/rsa.js` `_detectNodeCrypto` → RSA keygen, `lib/pbkdf2.js`; selfsigned 2 → webpack-dev-server
 4 `--https`) and public-encrypt 4.0.3 ran their JS in rifty and died on the stand-in; sshpk 1.18.0
@@ -62,5 +62,12 @@ absent from the object but link) and ADR-0621 §7 ("a missing member stays a lin
 - A builtin namespace lists Node's names (`Object.keys(ns)`, `'x' in ns`, `export *`), as Node's does;
   before, only rifty's. Survey (2026-12-20; pnpm 11.29.1, npm 11.21.3, 83 crypto-using packages,
   repo fixtures and tests): nothing enumerates a builtin namespace.
-- `module.syncBuiltinESMExports()` (PR #954) refreshes each linked name from the object: a guest
-  polyfill (`crypto.pbkdf2 = fn`) then reaches `import { pbkdf2 }`, as in Node.
+- A missing name that is data in Node (`dns.NOTFOUND`, `worker_threads.SHARE_ENV`, `cluster.isWorker`
+  — a loud Proxy's function there) used to fail a named import at link; now it reads what the
+  property reads, as `require` already did. Real values come per module, in the PR that gives them.
+- A builtin's `export *` now carries Node's names: beside a module exporting a polyfill of one
+  (`export * from 'node:path'; export * from './poly.mjs'` with `matchesGlob`) the name is a
+  conflicting star export, as in Node, where before the polyfill won.
+- Once `module.syncBuiltinESMExports()` lands (PR #954; a no-op on `main` today), it refreshes each
+  linked name from the object: a guest polyfill (`crypto.pbkdf2 = fn`) then reaches
+  `import { pbkdf2 }`, as in Node.

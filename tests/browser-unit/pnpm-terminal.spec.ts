@@ -284,9 +284,9 @@ async function workbenchTerminal(
       terminal = await open(false);
       await run('cd app');
     },
-    async close() {
+    /** On the success path, before assertions: a throw here never hides a failed one. */
+    async dispose() {
       await terminal.dispose();
-      await closeOwner(page);
     },
   };
 }
@@ -350,10 +350,11 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
     const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-terminal', files);
     try {
       const actual = await sequence(page, workbench.run, registry.takeRequests, workbench.reopen);
+      await workbench.dispose();
       expect(actual).toEqual(expected);
       expect(external).toEqual([]);
     } finally {
-      await workbench.close();
+      await closeOwner(page);
     }
   } finally {
     process.umask(mask);
@@ -411,10 +412,12 @@ test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async 
     expect(expected.add.stdout).toContain('Done in <time> using pnpm v11.29.1');
     const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-latest-11', app);
     try {
-      expect(await test.step('Workbench', () => steps(workbench.run))).toEqual(expected);
+      const actual = await test.step('Workbench', () => steps(workbench.run));
+      await workbench.dispose();
+      expect(actual).toEqual(expected);
       expect(external).toEqual([]);
     } finally {
-      await workbench.close();
+      await closeOwner(page);
     }
   } finally {
     process.umask(mask);

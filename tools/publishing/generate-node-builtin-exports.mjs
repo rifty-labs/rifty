@@ -69,7 +69,9 @@ export async function readExports() {
     if (Object.getOwnPropertySymbols(exports).length > 0)
       throw new Error(`node:${name}: a symbol key: absence needs another shape`);
     if (Object.keys(exports).join(' ') !== keys.join(' '))
-      throw new Error(`node:${name}: keys follow import order: absence needs another shape`);
+      throw new Error(
+        `node:${name}: keys differ from a fresh process (import order, NODE_OPTIONS)`,
+      );
     // Own, not enumerable (zlib's deprecated constants): no `import` links them, a read does.
     const hidden = Object.getOwnPropertyNames(exports).filter((key) => !keys.includes(key));
     if ([...keys, ...hidden].some((key) => /\s/u.test(key)))
