@@ -1,6 +1,6 @@
 import { getKernelHandlers } from '@riftydev/kernel/internal';
 import type { CommandContext } from '@riftydev/shell';
-import { setSyncMirror } from '@riftydev/vfs/internal';
+import { dirname, setSyncMirror, syncMirror } from '@riftydev/vfs/internal';
 import type { ParsedNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { TWIN_CACHE_PREFIX, createNoCoiProjectFs } from './no-coi-project-fs.ts';
 /// <reference lib="webworker" />
@@ -30,7 +30,6 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from '@riftydev/runtime-js/internal/runtime-worker-boot';
-import { dirname, syncMirror } from '@riftydev/vfs';
 import { INSTALL_STAMP_BASENAME, readInstallStamp } from '../glue/install-stamp.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
 import { captureTwinHost, createNoCoiInstallContext } from './no-coi-install-context.ts';
@@ -582,9 +581,10 @@ function onToolchainMessage(event: MessageEvent<{ type?: unknown; request?: unkn
 export function startNoCoiOwner(entryComposition: NoCoiOwnerComposition): void {
   composition = entryComposition;
   fetchProgram();
-  runtimeWorker = bootRuntimeWorker({
-    load: async () => (await ownerProgram()).runtime,
-  });
+  runtimeWorker = bootRuntimeWorker(
+    { load: async () => (await ownerProgram()).runtime },
+    composition.opfs,
+  );
   installNoCoiChildFsOwner(
     self,
     (config) => {

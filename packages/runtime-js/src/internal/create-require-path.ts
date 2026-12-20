@@ -1,4 +1,4 @@
-import { isAbsolute } from '@riftydev/vfs';
+import { isAbsolute } from '@riftydev/vfs/internal';
 import { fileURLToPathPosix } from './posix-file-url.ts';
 import { hasURLScheme } from './url-scheme.ts';
 

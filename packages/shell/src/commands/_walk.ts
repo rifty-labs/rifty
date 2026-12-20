@@ -6,7 +6,8 @@
  * only; pulling the legacy runtime-js walker here would be a reverse-import.
  */
 
-import { type FsSync, syncMirror } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 
 /** One visited node. `root` itself is never yielded; direct children are depth 1. */
 export interface WalkEntry {

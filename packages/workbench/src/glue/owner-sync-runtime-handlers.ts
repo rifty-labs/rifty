@@ -13,7 +13,8 @@ import {
   type InstallRuntimeJsExecSyncOptions,
   installRuntimeJsExecSyncHandler,
 } from '@riftydev/runtime-js/ipc/exec-sync-handler';
-import { type FsSync, type VfsMutationGuard, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { guestRootsLayout, resolveGuestPath } from '../workers/guest-layout.ts';
 import {

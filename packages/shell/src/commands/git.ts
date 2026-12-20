@@ -22,15 +22,15 @@ import {
   requireSupportedStatusEntries,
 } from '@riftydev/git';
 import { NotImplementedError } from '@riftydev/io';
+import type { VfsMutationIntent } from '@riftydev/vfs';
 import {
   VfsError,
-  type VfsMutationIntent,
   asyncVfs,
   guardVfsMutations,
   isAbsolute,
   joinPath,
   normalizePath,
-} from '@riftydev/vfs';
+} from '@riftydev/vfs/internal';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import {
   EmptyPathspecError,

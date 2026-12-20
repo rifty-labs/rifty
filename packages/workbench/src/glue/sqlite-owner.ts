@@ -4,12 +4,8 @@ import {
   decodeFsWriteRangeRequest,
   encodeFsWriteRangeRequest,
 } from '@riftydev/runtime-js/internal';
-import {
-  type FsSync,
-  type VfsMutationGuard,
-  guardVfsMutations,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import { guardVfsMutations, normalizePath } from '@riftydev/vfs/internal';
 
 import { type GuestLayout, resolveGuestPath } from '../workers/guest-layout.ts';
 

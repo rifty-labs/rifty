@@ -1,14 +1,8 @@
 /** Stateful command dispatcher with POSIX short-circuit joins and byte-preserving pipes. */
 
 import { NotImplementedError, shellCommandExitCode } from '@riftydev/io';
-import {
-  type FsSync,
-  VfsError,
-  type VfsMutationGuard,
-  guardVfsMutations,
-  normalizePath,
-  syncMirror,
-} from '@riftydev/vfs';
+import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import { VfsError, guardVfsMutations, normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { ABORTED, abortRace } from './abort-race.ts';
 import { builtinCommands } from './builtins.ts';

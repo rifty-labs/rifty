@@ -31,7 +31,8 @@ import {
   planAppliedShadowSubstitutions,
 } from '@riftydev/npm-client/internal';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '@riftydev/shell';
-import { type PersistFailureReport, type Vfs, normalizePath } from '@riftydev/vfs';
+import type { PersistFailureReport, Vfs } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import intersects from 'semver/ranges/intersects.js';
 import {
   type PackageAcquisitionAuthority,

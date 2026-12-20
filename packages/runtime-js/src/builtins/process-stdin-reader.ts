@@ -1,6 +1,6 @@
 import { Buffer, deferPool, deferTask, unpooledCopy } from '@riftydev/io';
 import type { KernelStdioInputReader, TtyMode } from '@riftydev/kernel';
-import { NotImplementedError } from '@riftydev/vfs';
+import { NotImplementedError } from '@riftydev/vfs/internal';
 import { ref as refEventLoop, unref as unrefEventLoop } from '../internal/event-loop-keepalive.ts';
 import { EventEmitter } from './events.ts';
 import { INHERIT_STDIN, type InheritedStdin } from './process-stdin-inherit.ts';

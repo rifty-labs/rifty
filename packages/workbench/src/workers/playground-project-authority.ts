@@ -1,4 +1,5 @@
-import { type VfsMutationIntent, dirname } from '@riftydev/vfs';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 import {
   type PlaygroundProjectMutationKind,
   playgroundMutationIsDirty,

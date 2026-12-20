@@ -73,8 +73,12 @@ const SPEC = {
   '@riftydev/vfs': {
     dir: 'packages/vfs',
     sideEffects: false,
-    // The SDK page's eager graph: it must not name an entry that links the backends.
-    addExports: { './internal/pure': './src/pure.ts' },
+    addExports: {
+      // The SDK page's eager graph: it must not name an entry that links the backends.
+      './internal/pure': './src/pure.ts',
+      // OPFS storage, handed to `initializeBackend` by the realm's starter: `./internal` holds none of it.
+      './internal/opfs': './src/opfs-storage.ts',
+    },
     keywords: ['vfs', 'opfs', 'filesystem'],
   },
   '@riftydev/kernel': {

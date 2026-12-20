@@ -1,4 +1,4 @@
-import { dirname } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 import { createMemoryFs } from '@riftydev/vfs/internal';
 import { planPackageInstallFiles } from '../workers/package-install-finalizer.ts';
 import type { DepSnapshot } from './dep-snapshot.ts';

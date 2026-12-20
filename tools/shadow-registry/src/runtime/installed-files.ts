@@ -1,4 +1,5 @@
-import { type FsSync, normalizePath, syncMirror } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { normalizePath, syncMirror } from '@riftydev/vfs/internal';
 import {
   type EmnapiCorePatchFormat,
   applyEmnapiCoreOrphanedReferencePatch,

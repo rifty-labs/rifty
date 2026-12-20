@@ -7,7 +7,8 @@
  * configured) and explicit npm install. No open path restores a snapshot on a
  * stamp miss (ADR-0415).
  */
-import { type VfsMutationIntent, dirname, joinPath, normalizePath } from '@riftydev/vfs';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { isSegmentContained } from './project-seed-paths.ts';
 import type { WorkspaceArchiveFs } from './workspace-archive.ts';
 

@@ -3,7 +3,7 @@ import {
   planAppliedShadowSubstitutions,
   planShadowSubstitutionsFromLockfile,
 } from '@riftydev/npm-client/internal';
-import { normalizePath } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import type {
   PackageAcquisitionAdapter,
   PackageAcquisitionProject,

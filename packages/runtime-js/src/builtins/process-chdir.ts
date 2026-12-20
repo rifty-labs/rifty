@@ -3,7 +3,7 @@
  * is its target's parent), and the new cwd is where it landed, physical — what Node's
  * `process.cwd()` then reads.
  */
-import { VfsError, isAbsolute } from '@riftydev/vfs';
+import { VfsError, isAbsolute } from '@riftydev/vfs/internal';
 import { fsError } from './fs-errors.ts';
 import { syncMirror } from './fs-sync-mirror.ts';
 

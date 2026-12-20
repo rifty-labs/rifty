@@ -96,3 +96,15 @@ memory fallback, sync content cache and async write-through remain.
   lifecycle and backend-selector decisions remain.
 
 2026-09-12 — ADR-0425: Replica mode persists through validated segments instead of direct per-file OpfsVfs write-through; eager sync cache and flush lifecycle remain.
+
+- 2026-12-20 — ADR-0622 row 6: the boot detector and OPFS installer are a value the realm's starter
+  hands `initializeBackend(opfs, options, onAdmission)` (`opfs-storage.ts`, `@riftydev/vfs/internal/opfs`:
+  `opfsStorage`, `installOpfsFs`); `boot.ts`, `sync-mirror.ts`, `.`'s non-OPFS values and `./internal`
+  link no OPFS code. Left out (`undefined`): `ephemeral` → memory; no options → memory with `reason`
+  "OPFS storage is not in this sandbox: add the 'opfs' capability"; any other request →
+  `StorageCapabilityError` `ERR_STORAGE_CAPABILITY` of that text, apart from ADR-0476's
+  unavailable-realm text; a runtime Worker falls back to memory on it unless `required` (`reason`,
+  `vfsReason`). Every host hands it explicitly: public `initBackend()`/`detectVfsBackend()`
+  (unchanged), the generic runtime worker, the stock no-COI owner; COI owner storage calls
+  `installOpfsFs` itself. `startRuntimeWorker()` with no
+  argument throws. `check:arch` `vfs-values-from-internal` keeps product values off `.`.

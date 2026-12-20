@@ -1,5 +1,7 @@
 import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
+import { PtyRunError, StdinNotTakenError, handOn } from '../glue/pty-run-result.ts';
 import { ClosedHandleError, ProjectBusyError, StdinClosedError } from './errors.ts';
+import { type Deferred, deferred } from './project-terminal-deferred.ts';
 import {
   type ProjectTerminalSnapshot,
   ownProjectTerminalSnapshot,
@@ -17,6 +19,7 @@ export interface ProjectTerminalExecOptions {
   readonly rows: number;
   readonly isTTY: boolean;
   readonly stdinIsTTY?: true;
+  readonly typedAhead?: Uint8Array;
   readonly onChunk: (chunk: string, stream: 'stdout' | 'stderr') => void;
   readonly onStart?: (rid: string) => void;
 }
@@ -31,7 +34,11 @@ export interface ProjectTerminalPort {
     sid: string,
     line: string,
     options: ProjectTerminalExecOptions,
-  ): Promise<{ readonly exitCode: number; readonly exit: ProcessExit }>;
+  ): Promise<{
+    readonly exitCode: number;
+    readonly exit: ProcessExit;
+    readonly unread?: Uint8Array;
+  }>;
   writeStdin(sid: string, rid: string, data: Uint8Array): Promise<void>;
   endStdin(sid: string, rid: string): Promise<void>;
   resizeSession(sid: string, cols: number, rows: number): Promise<void>;
@@ -45,6 +52,11 @@ export interface ProjectTerminalRun {
   /** Owner-authored shell status; independent from the exact physical exit (ADR-0341). */
   readonly exitCode: Promise<number>;
   readonly exited: Promise<ProcessExit>;
+  /**
+   * `stdinIsTTY` run: terminal input no program read (lines, the pending line, raw bytes), at its
+   * end — the next prompt's input, as bash's readline reads it. Empty otherwise or on a hang-up.
+   */
+  readonly unread: Promise<Uint8Array>;
   stop(): Promise<ProcessExit>;
   close(): Promise<ProcessExit>;
 }
@@ -67,8 +79,15 @@ export function projectTerminalAdmission(
 export interface ProjectTerminal {
   snapshot(): ProjectTerminalSnapshot;
   complete(line: string, cursor: number): Promise<ShellCompletionResult | null>;
-  /** `stdinIsTTY: true`: fd 0 is this terminal, keys reach the run. Default: a pipe (ADR-0619). */
-  run(line: string, options?: { readonly stdinIsTTY?: true }): ProjectTerminalRun;
+  /**
+   * `stdinIsTTY: true`: fd 0 is this terminal, keys reach the run. Default: a pipe (ADR-0619).
+   * `typedAhead` (with it): input typed before the run that the prompt did not consume (the rest
+   * of an earlier `unread` after the line it ran); held unechoed as one line, as n_tty does.
+   */
+  run(
+    line: string,
+    options?: { readonly stdinIsTTY?: true; readonly typedAhead?: Uint8Array },
+  ): ProjectTerminalRun;
   write(data: string | Uint8Array): Promise<void>;
   end(): Promise<void>;
   resize(cols: number, rows: number): Promise<void>;
@@ -86,12 +105,6 @@ export function createProjectTerminal(_options: {
     throw new TypeError('Project terminal id must be a non-empty string');
   }
 
-  type Deferred<T> = {
-    readonly promise: Promise<T>;
-    readonly resolve: (value: T) => void;
-    readonly reject: (error: Error) => void;
-    readonly settled: () => boolean;
-  };
   type InputOperation = {
     readonly kind: 'data' | 'eof';
     readonly data?: Uint8Array;
@@ -120,6 +133,8 @@ export function createProjectTerminal(_options: {
     readonly ready: Deferred<void>;
     readonly exitCode: Deferred<number>;
     readonly exited: Deferred<ProcessExit>;
+    readonly unread: Deferred<Uint8Array>;
+    readonly tty: boolean;
     handle: ProjectTerminalRun;
     lifecycle: RunLifecycle;
     rid: string | null;
@@ -131,6 +146,7 @@ export function createProjectTerminal(_options: {
     eofPromise: Promise<void> | null;
     readonly inputQueue: InputOperation[];
     inputInFlight: InputOperation | null;
+    lost: boolean;
     preAdmissionResize: PendingResize | null;
     readonly resizeQueue: ResizeOperation[];
     resizeInFlight: ResizeOperation | null;
@@ -149,31 +165,6 @@ export function createProjectTerminal(_options: {
   let terminalCloseCancellation: ClosedHandleError | null = null;
   let terminalFailure: ClosedHandleError | null = null;
   let terminalClosePromise: Promise<void> | null = null;
-
-  function deferred<T>(): Deferred<T> {
-    let resolvePromise!: (value: T) => void;
-    let rejectPromise!: (error: Error) => void;
-    let isSettled = false;
-    const promise = new Promise<T>((resolve, reject) => {
-      resolvePromise = resolve;
-      rejectPromise = reject;
-    });
-    void promise.catch(() => {});
-    return {
-      promise,
-      resolve(value) {
-        if (isSettled) return;
-        isSettled = true;
-        resolvePromise(value);
-      },
-      reject(error) {
-        if (isSettled) return;
-        isSettled = true;
-        rejectPromise(error);
-      },
-      settled: () => isSettled,
-    };
-  }
 
   function errorFrom(error: unknown): Error {
     return error instanceof Error ? error : new Error(String(error));
@@ -197,6 +188,26 @@ export function createProjectTerminal(_options: {
     for (const operation of queued) operation.deferred.reject(error);
   }
 
+  /** The one door: an admitted TTY run's exit, never stopped, no write of unknown fate (`lost`),
+   * no hang-up, hands its unread bytes and then writes not taken. Any other end hands nothing. */
+  function handInput(state: RunState, unread: Uint8Array | undefined, error: Error): Uint8Array {
+    const door = state.tty && state.rid !== null && state.stopPromise === null && !state.lost;
+    if (!door || state.lifecycle === 'session-closing') {
+      rejectInput(state, error);
+      return new Uint8Array(0);
+    }
+    state.inputInFlight = null;
+    const unseen: Uint8Array[] = [];
+    for (const operation of state.inputQueue.splice(0)) {
+      if (operation.kind === 'eof') operation.deferred.reject(error);
+      else {
+        unseen.push(operation.data as Uint8Array);
+        operation.deferred.resolve(undefined);
+      }
+    }
+    return handOn(unread, unseen);
+  }
+
   function rejectResizes(state: RunState, error: Error): void {
     const preAdmission = state.preAdmissionResize;
     state.preAdmissionResize = null;
@@ -217,6 +228,7 @@ export function createProjectTerminal(_options: {
     state.ready.reject(error);
     state.exitCode.reject(error);
     state.exited.reject(error);
+    state.unread.resolve(new Uint8Array(0));
     rejectInput(state, error);
     rejectResizes(state, error);
   }
@@ -288,6 +300,9 @@ export function createProjectTerminal(_options: {
       },
       (error: unknown) => {
         if (state.inputInFlight !== operation) return;
+        // Not taken (run ended first): queued for its end. Else fate unknown: nothing handed.
+        if (state.tty && error instanceof StdinNotTakenError) return;
+        state.lost = true;
         rejectInput(state, errorFrom(error));
       },
     );
@@ -452,11 +467,16 @@ export function createProjectTerminal(_options: {
     return closing.promise;
   }
 
-  function createRun(line: string, stdinIsTTY: boolean): ProjectTerminalRun {
+  function createRun(
+    line: string,
+    stdinIsTTY: boolean,
+    typedAhead: Uint8Array | undefined,
+  ): ProjectTerminalRun {
     const admission = deferred<ProjectTerminalAdmission>();
     const ready = deferred<void>();
     const exitCode = deferred<number>();
     const exited = deferred<ProcessExit>();
+    const unread = deferred<Uint8Array>();
     const idleBarrier = Promise.all([...idleResizeWaiters].map((waiter) => waiter.promise)).then(
       () => undefined,
     );
@@ -464,6 +484,7 @@ export function createProjectTerminal(_options: {
       ready: ready.promise,
       exitCode: exitCode.promise,
       exited: exited.promise,
+      unread: unread.promise,
       stop() {
         if (state.stopPromise !== null) return state.stopPromise;
         if (
@@ -505,6 +526,8 @@ export function createProjectTerminal(_options: {
       ready,
       exitCode,
       exited,
+      unread,
+      tty: stdinIsTTY,
       handle,
       lifecycle: 'claimed',
       rid: null,
@@ -516,6 +539,7 @@ export function createProjectTerminal(_options: {
       eofPromise: null,
       inputQueue: [],
       inputInFlight: null,
+      lost: false,
       preAdmissionResize: null,
       resizeQueue: [],
       resizeInFlight: null,
@@ -534,13 +558,14 @@ export function createProjectTerminal(_options: {
         ) {
           return;
         }
-        let result: Promise<{ readonly exitCode: number; readonly exit: ProcessExit }>;
+        let result: ReturnType<ProjectTerminalPort['execResult']>;
         try {
           result = port.execResult(id, line, {
             cols: dimensions.cols,
             rows: dimensions.rows,
             isTTY: true,
             ...(stdinIsTTY ? { stdinIsTTY: true as const } : {}),
+            ...(stdinIsTTY && typedAhead?.length ? { typedAhead } : {}),
             onChunk: publishChunk,
             onStart: (rid) => admit(state, rid),
           });
@@ -549,6 +574,8 @@ export function createProjectTerminal(_options: {
         }
         void result.then(
           (terminal) => {
+            const ended = new ClosedHandleError(`Project terminal run ${id}`, terminal.exit);
+            const unread = handInput(state, terminal.unread, ended);
             state.lifecycle = 'settled';
             state.exit = terminal.exit;
             if (state.rid === null) {
@@ -556,17 +583,17 @@ export function createProjectTerminal(_options: {
               state.admission.reject(failure);
               state.ready.reject(failure);
             }
-            rejectInput(state, new ClosedHandleError(`Project terminal run ${id}`, terminal.exit));
-            rejectResizes(
-              state,
-              new ClosedHandleError(`Project terminal run ${id}`, terminal.exit),
-            );
+            state.unread.resolve(unread);
+            rejectResizes(state, ended);
             state.stopOutcome?.resolve(terminal.exit);
             state.exitCode.resolve(terminal.exitCode);
             state.exited.resolve(terminal.exit);
           },
           (error: unknown) => {
             const failure = errorFrom(error);
+            if (failure instanceof PtyRunError) {
+              state.unread.resolve(handInput(state, failure.unread, failure));
+            }
             if (state.stopOutcome?.settled() === false) stopFailures.add(failure);
             failRun(state, failure);
           },
@@ -603,8 +630,12 @@ export function createProjectTerminal(_options: {
       if (typeof line !== 'string' || line.trim().length === 0) {
         throw new TypeError('Project terminal command must be a non-empty string');
       }
+      const ahead = options?.typedAhead;
+      if (ahead !== undefined && (!(ahead instanceof Uint8Array) || options?.stdinIsTTY !== true)) {
+        throw new TypeError('Project terminal typedAhead must be a Uint8Array with stdinIsTTY');
+      }
       if (active !== null) throw new ProjectBusyError(`Project terminal ${id}`);
-      const run = createRun(line, options?.stdinIsTTY === true);
+      const run = createRun(line, options?.stdinIsTTY === true, ahead && new Uint8Array(ahead));
       return run;
     },
 

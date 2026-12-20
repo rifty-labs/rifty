@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { joinPath } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { walkPath } from '@riftydev/vfs/internal';
 import git from 'isomorphic-git';
 import { absentOnProbe } from './exact-read-failures.ts';

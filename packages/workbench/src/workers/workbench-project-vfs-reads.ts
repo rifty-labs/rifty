@@ -1,4 +1,4 @@
-import { VfsError, basename } from '@riftydev/vfs';
+import { VfsError, basename } from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync } from '@riftydev/vfs/internal';
 import type { OwnerVfsSnapshotEntry } from '../glue/owner-vfs-protocol.ts';
 import { lstatOrNull } from '../glue/vfs-entries.ts';

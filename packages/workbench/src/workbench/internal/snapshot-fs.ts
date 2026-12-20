@@ -9,7 +9,8 @@
  * absent (excluded at the source); {@link nodeModulesPresent} records that it
  * exists in the worker so the UI can hint it without listing thousands of files.
  */
-import { type VfsDirent, VfsError, dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { VfsDirent } from '@riftydev/vfs';
+import { VfsError, dirname, isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type {
   OwnerEpoch,
   OwnerVfsRevisionFrame,

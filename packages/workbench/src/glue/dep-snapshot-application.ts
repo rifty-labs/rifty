@@ -3,7 +3,8 @@ import {
   planShadowSubstitutionsFromLockfile,
 } from '@riftydev/npm-client/installed';
 import type { ShadowRuntimeTier } from '@riftydev/shadow-registry/internal';
-import { type PersistFailureReport, joinPath } from '@riftydev/vfs';
+import type { PersistFailureReport } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { assertPreparedDependencySnapshot } from './dep-snapshot-preparation.ts';
 import { type DepSnapshot, prepareDepSnapshotForRuntimeTier } from './dep-snapshot.ts';
 import {

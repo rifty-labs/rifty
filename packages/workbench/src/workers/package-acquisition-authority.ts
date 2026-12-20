@@ -3,7 +3,7 @@ import {
   type ShadowSubstitutionPlan,
   planShadowSubstitutionsFromLockfile,
 } from '@riftydev/npm-client/internal';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type {
   InstallStampAuthority,
   InstallStampClaim,

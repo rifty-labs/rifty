@@ -1,4 +1,5 @@
-import { type PersistFailureReport, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { PersistFailureReport } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import {
   type HostCommitAck,
   type HostCommitRequest,

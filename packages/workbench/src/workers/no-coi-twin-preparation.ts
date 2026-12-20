@@ -5,14 +5,8 @@ import {
   browserTwinLauncher,
   isBrowserTwinPackage,
 } from '@riftydev/shadow-registry/runtime/twin-triggers';
-import {
-  type FsSync,
-  type PersistFailureReport,
-  dirname,
-  isAbsolute,
-  joinPath,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FsSync, PersistFailureReport } from '@riftydev/vfs';
+import { dirname, isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { reportHasFailure } from '../glue/install-stamp.ts';
 import type { captureTwinHost } from './no-coi-install-context.ts';

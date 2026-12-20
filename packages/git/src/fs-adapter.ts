@@ -15,7 +15,8 @@
  * instead of being silently trusted as unchanged. See ADR-0167 +
  * packages/vfs/src/mtime-monotonic.test.ts.
  */
-import { type FsStat, type FsSync, joinPath, normalizePath } from '@riftydev/vfs';
+import type { FsStat, FsSync } from '@riftydev/vfs';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { absentOnProbe } from './exact-read-failures.ts';
 
 /** Stat shape isomorphic-git consumes — POSIX fields + Node-style methods. */

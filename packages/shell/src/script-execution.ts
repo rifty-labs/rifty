@@ -4,7 +4,8 @@
  * a top-level `exec` ends the walk with a handoff to the caller (same process).
  */
 import { NotImplementedError } from '@riftydev/io';
-import { type FsSync, VfsError, syncMirror } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { VfsError, syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import { escapeRegExp } from './commands/_shared.ts';
 import { dirOf } from './commands/dirname.ts';

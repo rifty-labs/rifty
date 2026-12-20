@@ -1,5 +1,6 @@
 import { decompressHost, fetchHost } from '@riftydev/io';
-import { type FsSync, VfsError, dirname } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { VfsError, dirname } from '@riftydev/vfs/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { drainByteStreamBounded, fetchAssetBytesBounded } from '../glue/bounded-asset-fetch.ts';
 import { sha256Identity } from '../glue/dep-snapshot.ts';

@@ -1,4 +1,5 @@
-import { type FsStat, type FsSync, VfsError } from '@riftydev/vfs';
+import type { FsStat, FsSync } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 
 /** Where a POSIX machine keeps the programs this shell runs as its own commands. */
 const PROGRAM_DIRS = new Set(['/bin', '/usr/bin']);

@@ -1,4 +1,5 @@
-import { type FsSync, joinPath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { containsPath } from './owner-vfs-applied-journal.ts';
 
 /**

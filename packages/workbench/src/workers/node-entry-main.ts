@@ -54,7 +54,7 @@ import {
   createTwinSubstitutionHook,
 } from '@riftydev/runtime-js/internal/twin-substitution';
 import { createShellChildCommands } from '@riftydev/shell/child-commands';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import {
   installInheritedNodeSpawn,
   installOwnerSyncRuntimeHandlers,

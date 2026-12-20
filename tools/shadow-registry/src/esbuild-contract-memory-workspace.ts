@@ -1,5 +1,5 @@
 import { relative } from 'node:path';
-import { dirname } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import {
   type EsbuildContractWorkspace,

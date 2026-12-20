@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { isAbsolute } from '@riftydev/vfs';
+import { isAbsolute } from '@riftydev/vfs/internal';
 import { walkPath } from '@riftydev/vfs/internal';
 import { isOp, tokenize } from './tokenize.ts';
 

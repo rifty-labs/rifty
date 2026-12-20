@@ -1,5 +1,6 @@
 import { vfsToGitFs } from '@riftydev/git';
-import { type FsSync, type Vfs, syncMirror } from '@riftydev/vfs';
+import type { FsSync, Vfs } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { linkView } from '@riftydev/vfs/internal';
 import type { CommandContext } from '../types.ts';
 
