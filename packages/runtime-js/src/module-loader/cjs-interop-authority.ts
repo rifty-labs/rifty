@@ -5,6 +5,12 @@ import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
 import type { ModuleRecord, ModuleRegistry } from './registry.ts';
 import type { ResolvedModule, Resolver } from './resolver.ts';
 
+// Built at load, before any guest runs: the import path reads it with no replaceable intrinsic.
+const NODE_NAMES: Record<string, readonly string[] | undefined> = Object.create(null);
+for (const [name, names] of Object.entries(nodeBuiltinExports)) {
+  NODE_NAMES[`node:${name}`] = names.split(' ');
+}
+
 type CjsImportJob =
   | { readonly kind: 'module'; readonly promise: Promise<NamespaceBox> }
   | {
@@ -70,9 +76,8 @@ export function createCjsInteropAuthority(options: {
       for (const name of Object.keys(loadBuiltin(resolved.id))) node.names.add(name);
       // ADR-0623: every name Node exports links; one the object lacks reads what its property
       // reads (`undefined`), so presence checks on the object see what they saw before.
-      const name24 = resolved.id.replace(/^node:/u, '');
-      const node24 = Object.hasOwn(nodeBuiltinExports, name24) ? nodeBuiltinExports[name24] : '';
-      for (const name of node24 ? node24.split(' ') : []) node.names.add(name);
+      const node24 = NODE_NAMES[resolved.id];
+      for (let i = 0; node24 && i < node24.length; i++) node.names.add(node24[i] as string);
       return node;
     }
     if (resolved.kind === 'json') {

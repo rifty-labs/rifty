@@ -16,7 +16,7 @@ Date: 2026-09-23
 
 > Correction 2026-12-20 (ADR-0623): every Node 24.16 name a shipped builtin's object lacks links
 > and reads `undefined` (the object unchanged); a loud member here stays per observed edge. A name
-> Node lacks still fails at link.
+> neither Node nor the object has still fails at link.
 
 ## Context
 

@@ -8,5 +8,5 @@ dependencies) and its npm-authored v3 lock, generated in an empty temporary dire
 `packages/node-forge-1.4.5.tgz`: the original response from the lock's `resolved` URL; never
 repacked or patched. `provenance.json` records URL, version, SHA512 SRI and byte size;
 `src/npm-tree-files.ts` verifies them against the lock before system `tar` extracts it. 465,279
-bytes, 58 files; one not UTF-8, `flash/swf/SocketPool.swf` (Flash socket pool, never loaded by
+bytes, 59 files; one not UTF-8, `flash/swf/SocketPool.swf` (Flash socket pool, never loaded by
 Node code), listed `binary` and left out. Consumer: `cases/crypto/node-forge-fallback`.

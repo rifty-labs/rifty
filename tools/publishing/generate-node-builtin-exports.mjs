@@ -26,11 +26,15 @@ export const MODULES = [
 const freshKeys = (name) =>
   new Promise((resolve, reject) => {
     const m = name === 'process' ? 'process' : `process.getBuiltinModule('node:${name}')`;
-    const code = `process.stdout.write(Object.keys(${m}).join(' '))`;
+    const code = `process.stdout.write(JSON.stringify(Object.keys(${m})))`;
     // stderr (`node:sqlite`'s experimental warning, `punycode`'s deprecation) is not read.
     execFile(process.execPath, ['--input-type=module', '-e', code], { env: {} }, (error, out) => {
-      if (error) reject(error);
-      else resolve(out.split(' ').filter((key) => key && !(name === 'process' && key === '_eval')));
+      if (error) return reject(error);
+      const keys = JSON.parse(out).filter((key) => !(name === 'process' && key === '_eval'));
+      // Rows are space-joined in single quotes.
+      const bad = keys.find((key) => /[\s'\\]/u.test(key));
+      if (bad === undefined) resolve(keys);
+      else reject(new Error(`node:${name}: name ${JSON.stringify(bad)} cannot be written`));
     });
   });
 const OUT = fileURLToPath(
@@ -59,7 +63,6 @@ export async function readExports() {
     };
     const keys = fresh[i];
     if (!MODULES.includes(name)) {
-      if (keys.some((key) => /\s/u.test(key))) throw new Error(`node:${name}: a name with a space`);
       rows.push(row('Exports', keys));
       continue;
     }
