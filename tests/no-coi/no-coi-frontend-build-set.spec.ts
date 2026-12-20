@@ -71,12 +71,7 @@ type Capability = keyof typeof CAPABILITIES;
  * Capabilities the set's owner still requests. The PR that takes one out of the owner deletes it
  * here: its row reds until then, and again if it comes back. Empty = the owner holds the set.
  */
-const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>([
-  'net',
-  'shell',
-  'vm',
-  'WASI',
-]);
+const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>(['net', 'shell', 'vm', 'WASI']);
 
 /** A request URL as the repo path Vite serves it from; query dropped. */
 function repoPath(url: string): string {
