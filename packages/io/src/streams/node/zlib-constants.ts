@@ -1,6 +1,6 @@
 /**
  * Node v24.16.0 `internalBinding('constants').zlib` (Node's own key order): what lib/zlib.js reads and
- * `zlib.constants` itself, bound only by `zlib.ts` (`createNodeZlib`); the core alone binds its
+ * `zlib.constants` itself, bound only by `../zlib.ts` (`createNodeZlib`); the core alone binds its
  * failure codes (`bindings.ts` `ZLIB_FAILURE_CODES`). Node's object: null prototype, each key
  * read-only and non-configurable (`NODE_DEFINE_CONSTANT`). Equal to live Node's binding:
  * `node-stream-bindings.test.ts`.

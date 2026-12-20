@@ -8,7 +8,7 @@ export function withoutAssembly(text: string): string;
 export function withOpenedFile(text: string): string;
 /** `runtime-js/src/builtins/fs-fd.ts` where a descriptor whose file was replaced has lost it; the same. */
 export function withLostFile(text: string): string;
-/** The generated module's text as one strict expression; throws unless its export is there once. */
-export function coreExpression(text: string): string;
+/** The generated core's and lib/zlib.js's texts as one strict expression; throws unless each export is there once. */
+export function coreExpression(text: string, zlibText: string): string;
 /** `bundle` with the generated core in place of the mark; throws unless the mark is there once. */
 export function withStreamCore(bundle: string): string;

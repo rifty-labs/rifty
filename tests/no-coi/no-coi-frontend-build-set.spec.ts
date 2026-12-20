@@ -39,6 +39,15 @@ const root = process.cwd().replaceAll('\\', '/');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
+/**
+ * What the worker's composition `import()`s (`no-coi-frontend-build-worker.ts`), bar io's root, which
+ * `?zlib=none` takes `zlibAbsent` from: the core's static graph has it already.
+ */
+const COMPOSITION = [
+  PROGRAM_MODULE,
+  CHILD_MODULE,
+  'packages/runtime-js/src/builtins/groups/zlib.ts',
+];
 
 /**
  * Source files that make each capability, as repo paths. Start: the cut plan's attribution
@@ -49,8 +58,8 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
  * #934's packed guard draws it: every npm-client source but what reads an installed tree, a new
  * file the installer's until listed.
  * QuickJS's prebundled deps need no pattern: only `builtins/vm/` imports them.
- * zlib: the engine and its WASM, the group and `node:zlib`'s module. Not io's `streams/node/zlib.ts`
- * and `zlib-constants.ts`: io's root re-exports them, so every realm from sources requests them.
+ * zlib: the engine and its WASM, the group and `node:zlib`'s module; io's lib/zlib.js
+ * (`node-zlib.js`), `createNodeZlib` and the constants table (ADR-0616: only the group imports them).
  */
 const CAPABILITIES = {
   net: [
@@ -78,6 +87,7 @@ const CAPABILITIES = {
   zlib: [
     /^packages\/runtime-js\/src\/zlib-engine\//,
     /^packages\/runtime-js\/src\/builtins\/(?:groups\/)?zlib\.ts$/,
+    /^packages\/io\/src\/streams\/(?:zlib\.ts|node\/zlib-constants\.ts|node\/generated\/node-zlib\.js)$/,
   ],
 } satisfies Record<string, readonly RegExp[]>;
 type Capability = keyof typeof CAPABILITIES;
@@ -231,9 +241,11 @@ async function buildSet(
     const ownerRealm = await workers[0]?.evaluate(() => {
       const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
       const timeline = native?.get?.call(self) as Performance;
+      const entries = timeline.getEntriesByType('resource');
       return {
         name: self.name,
-        requested: timeline.getEntriesByType('resource').map((entry) => entry.name),
+        requested: entries.map((entry) => entry.name),
+        startTimes: entries.map((entry) => entry.startTime),
       };
     });
     return { result, ownerRealm };
@@ -287,6 +299,22 @@ async function buildSet(
     body: JSON.stringify({ byCapability, owner }, null, 1),
     contentType: 'application/json',
   });
+  // The owner's start graph: what it requested before its composition's first `import()` (the
+  // program and child modules and the zlib group, asked for once the core's static graph has
+  // loaded). zlib's JS is never in it, composed or not: it comes with the zlib group (ADR-0616).
+  const startTimes = ownerRealm?.startTimes ?? [];
+  const composedAt = Math.min(
+    ...owner.flatMap((path, index) => (COMPOSITION.includes(path) ? [startTimes[index] ?? 0] : [])),
+  );
+  expect(Number.isFinite(composedAt) && composedAt > 0, 'the owner requested its composition').toBe(
+    true,
+  );
+  const startGraph = owner.filter((_, index) => (startTimes[index] ?? composedAt) < composedAt);
+  expect(startGraph).toContain('packages/workbench/src/workers/no-coi-owner-core.ts');
+  expect(
+    startGraph.filter((path) => CAPABILITIES.zlib.some((pattern) => pattern.test(path))),
+    "zlib's JS in the owner's start graph",
+  ).toEqual([]);
   for (const capability of Object.keys(CAPABILITIES) as Capability[]) {
     await test.step(capability, () => {
       const files = byCapability[capability];

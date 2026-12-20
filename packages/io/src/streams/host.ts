@@ -5,12 +5,11 @@ import { captureHostStreams } from '../host-fetch.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
-import { coreBindings, createNodeStreamCore } from './node/index.ts';
+// Not the `./node/index.ts` barrel: it re-exports `createNodeZlib`, which only the zlib group loads.
+import { coreBindings } from './node/bindings.ts';
+import createNodeStreamCore from './node/generated/node-streams.js';
 import { createWebStreams } from './node/web.ts';
-import type { NodeZlibCore } from './node/zlib.ts';
-
-// Node's lib/zlib.js on a core: only the zlib group imports it (ADR-0616).
-export { type NodeZlibCore, createNodeZlib } from './node/zlib.ts';
+import type { NodeZlibCore } from './zlib.ts';
 
 export type {
   ReadableOptions,
