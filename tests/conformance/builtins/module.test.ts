@@ -403,6 +403,27 @@ describe('node:module', () => {
     }
   });
 
+  it('Object.prototype.value left set does not break a new loader generation', () => {
+    // no-coi-process-state "descriptor fields inherited at exit": the next run's loader is built after it.
+    const shared = Object.prototype as Record<string, unknown>;
+    shared.value = 1;
+    let out: unknown;
+    try {
+      out = setup({
+        '/app/main.js':
+          "const M = require('node:module'); module.exports = [typeof new M('x').parent, M.wrap('')];",
+      }).require('./main.js', '/app/entry.js');
+    } catch (error) {
+      out = String(error);
+    } finally {
+      Reflect.deleteProperty(shared, 'value');
+    }
+    expect(out).toEqual([
+      'undefined',
+      '(function (exports, require, module, __filename, __dirname) { \n});',
+    ]);
+  });
+
   it('the ambient Module (no loader) has no _cache or _extensions, as main', async () => {
     const { default: M } = await import('@riftydev/runtime-js/builtins/module');
     expect(['_cache' in M, '_extensions' in M]).toEqual([false, false]);

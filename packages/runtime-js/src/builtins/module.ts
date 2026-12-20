@@ -188,7 +188,12 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       this.id = id;
       (this as { path?: string }).path = pathModule.dirname(id);
       this.exports = {};
-      Object.defineProperty(this, 'parent', { value: parent, writable: true, configurable: true });
+      Object.defineProperty(this, 'parent', {
+        __proto__: null,
+        value: parent,
+        writable: true,
+        configurable: true,
+      } as PropertyDescriptor);
       // Node `updateChildren`: any truthy `children`, through the primordial push.
       const siblings = parent?.children;
       if (siblings) reflectApply(arrayPush, siblings, [this]);
@@ -255,15 +260,22 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
   proto._compile = binding.compile;
   // Node's are anonymous (`Module._load = function (…)`).
   for (const fn of [requireDefault, loadDefault, resolveDefault, binding.compile, nodeModulePaths])
-    Object.defineProperty(fn, 'name', { value: '' });
+    Object.defineProperty(fn, 'name', { __proto__: null, value: '' } as PropertyDescriptor);
+  // Null-prototype descriptors: a `value` left on Object.prototype is not read (no-coi-process-state).
   Object.defineProperties(proto, {
-    constructor: { get: () => M, configurable: false },
+    constructor: { __proto__: null, get: () => M, configurable: false } as PropertyDescriptor,
     parent: {
+      __proto__: null,
       get: () => undefined,
       set(this: object, value: unknown) {
-        Object.defineProperty(this, 'parent', { value, writable: true, configurable: true });
+        Object.defineProperty(this, 'parent', {
+          __proto__: null,
+          value,
+          writable: true,
+          configurable: true,
+        } as PropertyDescriptor);
       },
-    },
+    } as PropertyDescriptor,
   });
 
   // Node 24.16.0's own-key order, less the members rifty does not implement.
@@ -291,8 +303,16 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     getCompileCacheDir,
   });
   Object.defineProperties(M, {
-    wrap: { get: () => wrap, set: () => notHonoured('module.wrap') },
-    wrapper: { get: () => wrapper, set: () => notHonoured('module.wrapper') },
+    wrap: {
+      __proto__: null,
+      get: () => wrap,
+      set: () => notHonoured('module.wrap'),
+    } as PropertyDescriptor,
+    wrapper: {
+      __proto__: null,
+      get: () => wrapper,
+      set: () => notHonoured('module.wrapper'),
+    } as PropertyDescriptor,
   });
   return { Module: M };
 }
