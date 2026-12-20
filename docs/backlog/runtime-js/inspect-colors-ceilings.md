@@ -3,15 +3,40 @@ area: runtime-js
 status: draft
 title: "util.inspect colors: rows that differ from Node 24.16.0"
 created: 2026-12-20
-why: inspect `colors` landed as Node's (parity `util/inspect-colors`); declared — stack-frame marks (rifty's builtin registry, `url.pathToFileURL`'s replaceable intrinsics, a Node hang rifty does not copy), the Timeout depth-0 marker's extra `stylize` reads, keys inheriting plain-layout gaps
-sources: [tools/node-parity-runner/cases/util/inspect-colors-declared.case.ts, packages/runtime-js/src/repl/inspect-colors.test.ts]
-code: [packages/io/src/repl/inspect-colors.ts]
+why: inspect `colors` landed as Node's over main's plain path (parity `util/inspect-colors*`); declared — options read as main (legacy depth, own `stylize`, `colors` through the chain), the style-call order main's layout fixes, stack-frame marks (builtin registry, `pathToFileURL`'s intrinsics, a Node hang rifty does not copy), keys inheriting plain-layout gaps
+sources: [tools/node-parity-runner/cases/util/inspect-colors-declared.case.ts, tools/node-parity-runner/cases/util/inspect-colors-intrinsics.case.ts, packages/runtime-js/src/repl/inspect-colors.test.ts]
+code: [packages/io/src/repl/inspect-colors.ts, packages/io/src/repl/inspect.ts]
 ---
 
 ## Context
 
-Finding. `util.inspect(error, { colors: true })` marks the stack frames as Node's `formatError`
-(`io/src/repl/inspect-colors.ts`). Declared rows:
+Finding. `util.inspect` with `colors` prints Node's colours over main's plain path (colours off =
+main, byte for byte, also under guest-replaced intrinsics: parity `util/inspect-colors-intrinsics`).
+What that keeps from main, declared:
+
+- Options are read as main (`depth`, `getters`, `customInspect` by plain `[[Get]]`), then
+  `colors`. So: the legacy `inspect(v, showHidden, depth)` depth is ignored (Node: honoured; only
+  the 4th argument's `colors` is read, by index); an own `stylize` option is ignored (Node: used
+  while `colors` is off; `formatWithOptions({ stylize })` likewise); an inherited or
+  non-enumerable `colors` colours (Node reads own enumerable keys only, via `Object.keys`, in
+  key order: a Proxy options object sees `ownKeys` there, `get` here); own `colors: undefined`
+  falls back to the 4th argument (Node: `undefined` wins). Parity `util/inspect-colors-declared`
+  `legacy-depth`, `own-stylize`, `colors-inherited`, `colors-hidden`.
+- Style-call order follows main's layout, visible only to a style getter (`inspect.styles.x`
+  read per call) that changes its answer: a key is styled before its value (Node: the value
+  first, `formatProperty`); a getter's `[Getter:` before a primitive value (Node: the value
+  first, `null` after the label); a Buffer's extra keys read and styled one by one (Node reads
+  them all first); a live `Timeout` at `depth: 0` styles each object-valued property's marker
+  twice, a function's twice (Node once).
+- A Timeout's own `[inspect.custom]` replaced by a guest gets `{ stylize, depth, colors,
+  customInspect, getters }` with colours on and main's `{ depth, getters, customInspect }` off
+  (Node: `getUserOptions`, the user's options overlaid when they hold unknown keys).
+- Colours on under a replaced `Array.prototype[Symbol.iterator]`/`%ArrayIteratorPrototype%.next`
+  (an error's stack) or `RegExp.prototype.exec` (an object's keys, a getter), Node's inspect throws;
+  rifty's colour path reads primordials and prints. A guest `process.cwd` returning `null` leaves
+  frames unmarked (Node throws).
+
+Stack frames (`formatError` with colours, `io/src/repl/inspect-colors.ts`):
 
 - `    at x (node:internal/…:1:1)`: Node greys every `BuiltinModule` id, `internal/*` included;
   rifty checks its realm's builtin registry, which has no internal ids and no builtin the realm
@@ -28,15 +53,6 @@ Finding. `util.inspect(error, { colors: true })` marks the stack frames as Node'
   (`at f (x/node_modules/pkg`): Node 24.16.0's `markNodeModules` restarts its search at -1 and
   loops until out of heap; rifty ends the marks there. Not runnable as parity; pinned in
   `inspect-colors.test.ts`.
-- A live `Timeout` inspected at `depth: 0` (`io/src/repl/inspect.ts`, rifty's own layout of
-  Node's hook): each object-valued property costs an extra `stylize('[Object]', 'special')` call
-  (and so an extra `inspect.styles.special` read) to spot the depth marker it renames
-  (`[TimersList]`). Visible only to a guest `stylize` that logs or returns a constant, or a
-  `styles.special` getter that changes its answer; the default tables print as Node.
-- A guest `stylize` (or a style getter) still sees rifty, not Node, in corners: it is called
-  without Node's `ctx` as `this`; a Buffer's extra keys are read and styled one by one (Node reads
-  them all first); a non-function `stylize` throws `TypeError: s is not a function` (Node `fn is
-  not a function`). A guest `process.cwd` returning `null` leaves frames unmarked (Node throws).
 - Keys follow rifty's plain layout: an object's or Buffer's non-identifier key (`'a-b'`) prints
   unquoted with style `name` where Node quotes it with style `string`. The quotes are missing with
   colours off too (main): owner `runtime-js/inspect-default-format-gaps`.

@@ -42,8 +42,8 @@ Pinned as a declared divergence: `tests/browser-unit/pnpm-terminal.spec.ts`
 process.md «Terminal stdin is a TTY».
 
 Closed: `util.inspect` `colors` (`inspect.colors`, `inspect.styles`, the legacy 4th argument,
-own `stylize`, `formatWithOptions({ colors })`; parity `util/inspect-colors*`, its declared rows
-`runtime-js/inspect-colors-ceilings`). Each console above decides `colors` and hands it to inspect.
+`formatWithOptions({ colors })`; parity `util/inspect-colors*`; declared — the legacy depth, own
+`stylize`, options read as main — `runtime-js/inspect-colors-ceilings`). Each console above decides `colors` and hands it to inspect.
 Closed (`tty-colors.ts`, parity `tty/color-depth-*`): `getColorDepth`/`hasColors`
 on `tty.WriteStream.prototype`, and `util.styleText`'s rule as Node's
 `shouldColorize` (FORCE_COLOR first, then a TTY with depth > 2); styleText's own gaps:

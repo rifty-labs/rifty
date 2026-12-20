@@ -33,11 +33,20 @@ const c: ParityCase = {
     }
     Object.assign(String.prototype, saved);
     show('replaced-file-frame', text);
+    // Options read as main: the legacy depth, an own stylize ignored; colors read through the chain.
+    show('legacy-depth', util.inspect({ a: { b: 1 } }, false, 0));
+    show('own-stylize', util.inspect([1], { stylize: (t, st) => '<' + st + '|' + t + '>' }));
+    show('colors-inherited', util.inspect([1], Object.create({ colors: true })));
+    show('colors-hidden', util.inspect([1], Object.defineProperty({}, 'colors', { value: true })));
   `,
   nodeDeclared: (stdout) =>
     stdout
       .replace(`\\u001b[90m${internalFrame}\\u001b[39m`, internalFrame)
-      .replace(/^replaced-file-frame .*$/m, 'replaced-file-frame "threw replaced startsWith"'),
+      .replace(/^replaced-file-frame .*$/m, 'replaced-file-frame "threw replaced startsWith"')
+      .replace('legacy-depth "{ a: [Object] }"', 'legacy-depth "{ a: { b: 1 } }"')
+      .replace('own-stylize "[ <number|1> ]"', 'own-stylize "[ 1 ]"')
+      .replace('colors-inherited "[ 1 ]"', 'colors-inherited "[ \\u001b[33m1\\u001b[39m ]"')
+      .replace('colors-hidden "[ 1 ]"', 'colors-hidden "[ \\u001b[33m1\\u001b[39m ]"'),
 };
 
 export default c;
