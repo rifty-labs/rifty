@@ -100,13 +100,9 @@ const STYLE_CODES = {
 
 type StyleName = keyof typeof STYLE_CODES;
 
-interface StyleTextStream {
-  readonly isTTY?: boolean;
-}
-
 interface StyleTextOptions {
   readonly validateStream?: boolean | 0 | null;
-  readonly stream?: StyleTextStream;
+  readonly stream?: unknown;
 }
 
 function invalidStyle(format: unknown): TypeError {
@@ -138,77 +134,88 @@ function normalizeStyles(format: unknown): StyleName[] {
   return styles;
 }
 
-function normalizeStyleTextOptions(options: unknown): StyleTextOptions {
-  if (options === undefined) return {};
-  if (options === null || typeof options !== 'object') {
+/**
+ * Node's checks after `text`: `options` an object, `validateStream` (read once, by the caller) a
+ * boolean, then — validating only — `options?.stream ?? process.stdout` (read once) a stream.
+ * The stream to colour for, or `null` when not validating.
+ */
+function styleTextStream(options: unknown, validateStream: unknown): unknown {
+  if (options !== undefined && (options === null || typeof options !== 'object')) {
     throw invalidArgType('options', 'object', options);
   }
-  const candidate = options as { validateStream?: unknown; stream?: unknown };
   if (
-    candidate.validateStream !== undefined &&
-    candidate.validateStream !== null &&
-    typeof candidate.validateStream !== 'boolean' &&
-    candidate.validateStream !== 0 &&
-    !(typeof candidate.validateStream === 'number' && Number.isNaN(candidate.validateStream))
+    typeof validateStream !== 'boolean' &&
+    validateStream !== 0 &&
+    !(typeof validateStream === 'number' && Number.isNaN(validateStream))
   ) {
     const received =
-      typeof candidate.validateStream === 'number'
-        ? `number (${candidate.validateStream})`
-        : `type ${typeof candidate.validateStream}`;
+      typeof validateStream === 'number'
+        ? `number (${validateStream})`
+        : `type ${typeof validateStream}`;
     const err = new TypeError(
       `The "options.validateStream" property must be of type boolean. Received ${received}`,
     );
     throw Object.assign(err, { code: 'ERR_INVALID_ARG_TYPE' });
   }
   if (
-    candidate.stream !== undefined &&
-    candidate.stream !== null &&
-    !styleTextStreamValidationDisabled(candidate.validateStream) &&
-    !isValidStyleTextStream(candidate.stream)
-  ) {
-    throw invalidArgType(
-      'stream',
-      'an instance of ReadableStream, WritableStream, or Stream',
-      candidate.stream,
-    );
-  }
-  return candidate as StyleTextOptions;
-}
-
-function styleTextStreamValidationDisabled(validateStream: unknown): boolean {
-  return (
     validateStream === false ||
     validateStream === 0 ||
     (typeof validateStream === 'number' && Number.isNaN(validateStream))
+  ) {
+    return null;
+  }
+  const stream = (options as StyleTextOptions | undefined)?.stream ?? activeProcess().stdout;
+  if (!isReadableStream(stream) && !isWritableStream(stream) && !isNodeStream(stream)) {
+    throw invalidArgType(
+      'stream',
+      'an instance of ReadableStream, WritableStream, or Stream',
+      stream,
+    );
+  }
+  return stream;
+}
+
+type StreamLike = Record<string, unknown> | null | undefined;
+
+// Node's `internal/streams/utils` predicates, read for read.
+function isNodeStream(stream: unknown): unknown {
+  const s = stream as StreamLike;
+  return (
+    s &&
+    (s._readableState ||
+      s._writableState ||
+      (typeof s.write === 'function' && typeof s.on === 'function') ||
+      (typeof s.pipe === 'function' && typeof s.on === 'function'))
   );
 }
 
-/** Node's `isReadableStream || isWritableStream || isNodeStream` (`internal/streams/utils`). */
-function isValidStyleTextStream(stream: unknown): boolean {
-  const s = stream as Record<string, unknown> | null | undefined;
-  if (!s) return false;
-  const on = typeof s.on === 'function';
-  if (s._readableState || s._writableState || (on && typeof s.write === 'function')) return true;
-  if (on && typeof s.pipe === 'function') return true;
-  const readable =
+function isReadableStream(stream: unknown): boolean {
+  const s = stream as StreamLike;
+  return !!(
+    s &&
+    !isNodeStream(s) &&
     typeof s.pipeThrough === 'function' &&
     typeof s.getReader === 'function' &&
-    typeof s.cancel === 'function';
-  return readable || (typeof s.getWriter === 'function' && typeof s.abort === 'function');
+    typeof s.cancel === 'function'
+  );
 }
 
-function shouldApplyStyle(options: StyleTextOptions): boolean {
-  if (styleTextStreamValidationDisabled(options.validateStream)) {
-    return true;
-  }
-  return shouldColorize(options.stream ?? activeProcess().stdout);
+function isWritableStream(stream: unknown): boolean {
+  const s = stream as StreamLike;
+  return !!(
+    s &&
+    !isNodeStream(s) &&
+    typeof s.getWriter === 'function' &&
+    typeof s.abort === 'function'
+  );
 }
 
 export function styleText(format: unknown, text: unknown, options?: StyleTextOptions): string {
+  const validateStream = (options as StyleTextOptions | null | undefined)?.validateStream ?? true;
   if (typeof text !== 'string') throw invalidArgType('text', 'string', text);
-  // Node's order: options, then `shouldColorize` (its warning), then the format.
-  const opts = normalizeStyleTextOptions(options);
-  const apply = shouldApplyStyle(opts);
+  // Node's order: options, the stream, `shouldColorize` (its warning), then the format.
+  const stream = styleTextStream(options, validateStream);
+  const apply = stream === null || shouldColorize(stream);
   const styles = normalizeStyles(format);
   if (styles.length === 0 || !apply) return text;
 

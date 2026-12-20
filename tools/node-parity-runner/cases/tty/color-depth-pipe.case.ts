@@ -69,6 +69,23 @@ const c: ParityCase = {
           attempt(() => util.styleText('bogus', 'x', { stream: {} })),
         );
       }
+      // Node's reads: \`stream\` once and only when validating; \`_readableState\` before \`on\`; each
+      // predicate re-reads \`write\`.
+      const guarded = new PassThrough();
+      Object.defineProperty(guarded, 'on', { get() { throw new Error('read on'); } });
+      let streamReads = 0;
+      let writeReads = 0;
+      const flipping = { on() {}, get write() { return ++writeReads === 1 ? () => {} : undefined; } };
+      log(
+        'reads',
+        attempt(() => util.styleText('red', 'x', { stream: guarded })),
+        attempt(() => util.styleText('red', 'x', { validateStream: false, get stream() { streamReads++; return {}; } })),
+        streamReads,
+        attempt(() => util.styleText('red', 'x', { get stream() { streamReads++; return null; } })),
+        streamReads,
+        attempt(() => util.styleText('red', 'x', { stream: flipping })),
+        writeReads,
+      );
       process.env = { FORCE_COLOR: 1 };
       log('replaced', JSON.stringify(util.styleText('red', 'x')));
     } finally {
