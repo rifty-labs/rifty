@@ -401,7 +401,8 @@ describe('@riftydev/workbench extraction boundary', () => {
     // and its program without their lists; workers/no-coi-owner-composition.ts, what they run with.
     // 201 → 203: glue/pty-run-result.ts (a run's result and unread bytes, out of the ratcheted
     // pty-client.ts), workbench/project-terminal-deferred.ts (out of project-terminal.ts, ≤ 800).
-    expect(packageProductionFiles).toHaveLength(203);
+    // 203 → 204 (ADR-0624): glue/npm-script-env.ts, the env the built-in npm gives a script.
+    expect(packageProductionFiles).toHaveLength(204);
     expect([...closure.files].sort()).toEqual(packageProductionFiles);
   });
 

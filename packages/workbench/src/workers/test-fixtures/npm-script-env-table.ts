@@ -1,12 +1,16 @@
-import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { npmSource } from '../../../../../tools/publishing/npm-image.mjs';
 
 /**
  * What a built-in `npm run` script's `sh -c` line sees of the login + terminal baseline
  * (ADR-0624), per variable: inherited, `env -u VAR npm run x`, `VAR= npm run x`.
- * Oracle: the npm Node 24.16.0 bundles (11.21.3), live.
+ * Oracle: rifty's pinned npm 11.21.3 (the vendored tarball the npm image is built from) under
+ * Node 24.16.0, live; stock Node 24.16.0 bundles 11.13.0.
  */
 export const NPM_SCRIPT_ENV_VARS = [
   'HOME',
@@ -102,14 +106,27 @@ export async function npmScriptEnvTable(
   return table;
 }
 
-/** The table under real npm, with the env built as `env -u` / `VAR=` would. */
+/** The table under real npm 11.21.3, with the env built as `env -u` / `VAR=` would. */
 export async function npmScriptEnvOracle(): Promise<NpmScriptEnvTable> {
-  const npmDir = join(dirname(process.execPath), '..', 'lib', 'node_modules', 'npm');
-  const version = JSON.parse(readFileSync(join(npmDir, 'package.json'), 'utf8')).version;
-  if (version !== '11.21.3') throw new Error(`npm oracle: bundled npm ${version}, not 11.21.3`);
+  if (process.version !== 'v24.16.0') throw new Error(`npm oracle: Node ${process.version}`);
+  const archive = readFileSync(
+    fileURLToPath(new URL(`../../../../../${npmSource}`, import.meta.url)),
+  );
+  const sha512 = createHash('sha512').update(archive).digest('base64');
+  if (
+    sha512 !==
+    '5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg=='
+  )
+    throw new Error(`npm oracle: ${npmSource} sha512 ${sha512}`);
   const dir = mkdtempSync(join(tmpdir(), 'rifty-npm-script-env-'));
   try {
-    writeFileSync(join(dir, 'package.json'), NPM_SCRIPT_ENV_PACKAGE);
+    execFileSync('tar', ['-xzf', '-', '-C', dir], { input: archive });
+    const npmCli = join(dir, 'package', 'bin', 'npm-cli.js');
+    const version = JSON.parse(readFileSync(join(dir, 'package', 'package.json'), 'utf8')).version;
+    if (version !== '11.21.3') throw new Error(`npm oracle: npm ${version}, not 11.21.3`);
+    const app = join(dir, 'app');
+    mkdirSync(app);
+    writeFileSync(join(app, 'package.json'), NPM_SCRIPT_ENV_PACKAGE);
     const baseline = {
       HOME: join(dir, 'home'),
       USER: 'oracle',
@@ -132,8 +149,8 @@ export async function npmScriptEnvOracle(): Promise<NpmScriptEnvTable> {
       const empty = /^(\w+)= /u.exec(line)?.[1];
       if (unset !== undefined) delete env[unset];
       if (empty !== undefined) env[empty] = '';
-      const result = spawnSync(process.execPath, [join(npmDir, 'bin', 'npm-cli.js'), 'run', 'x'], {
-        cwd: dir,
+      const result = spawnSync(process.execPath, [npmCli, 'run', 'x'], {
+        cwd: app,
         env,
         encoding: 'utf8',
       });
