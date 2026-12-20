@@ -5,6 +5,7 @@ export {
   globalProcessManager,
   readRootProcessSnapshot,
 } from './process-manager.ts';
+export type { WorkerInputSource } from './worker-stdin.ts';
 export { type IpcFrame, decodeIpcFrame } from './process-control-frame.ts';
 export type {
   ProcessHandle,

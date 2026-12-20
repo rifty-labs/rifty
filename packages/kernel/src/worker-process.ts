@@ -23,6 +23,7 @@ import {
 import { releaseIfRealmExiting } from './shared-globals.ts';
 import type { spawnWithWorkerInput } from './spawn-worker.ts';
 import { bindPortAsWritable } from './worker-stdin-writer.ts';
+import type { WorkerInputSource } from './worker-stdin.ts';
 import {
   type WorkerOutputTargets,
   type WorkerStdioOutputReceiver,
@@ -191,6 +192,11 @@ export function startWorkerProcess(
       if (!this.#stdinWritable)
         this.#stdinWritable = bindPortAsWritable(ports.stdin, spawnResult.stdinWriter);
       return this.#stdinWritable;
+    }
+    attachStdin(source: WorkerInputSource, fail: (error: unknown) => void): () => void {
+      const input = inherited ? undefined : spawnResult.stdinWriter;
+      if (!input) throw new Error('stdin source needs a physical pull input');
+      return input.attach(source, fail);
     }
     /**
      * Internal: start the parent-side IPC port and bind the `onmessage`

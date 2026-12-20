@@ -51,10 +51,8 @@ no `setRawMode`.
   returns before the program reads: 0.1 ms vs read 1.25 s later). One account:
   past 65 536 slots held unread (released bytes, the pending line, a cooked
   EOF mark, the input end) the writer waits; acks leave in frame order
-  (property test: acked − read ≤ 65 536, fixed seeds). Also in flight: one
-  read ≤ 65 536 (libuv's read size) and the child's pipe (65 536): input moves to the child before it reads, as on main, until
-  the read-demand stdin PR. INTR acts on receipt; its flush releases held
-  acks. A full 4096-byte cooked line replaces its last byte with each further
+  (property test: acked − read ≤ 65 536, fixed seeds). INTR acts on receipt;
+  its flush releases held acks. A full 4096-byte cooked line replaces its last byte with each further
   one (n_tty overflow).
 - A shell stage gets the discipline as `ctx.terminalInput` only when its stdin
   is the terminal; executors derive `stdinIsTTY` from it. A run's stdin is the
@@ -73,11 +71,26 @@ no `setRawMode`.
   `fs.writeSync(0)` go to the terminal through fd 1 or 2, whichever is it. The
   shell never redirects stderr, so a stage with stdin or stdout on the terminal
   has a TTY stderr.
-- Foreground child exit withdraws its pending terminal read
-  (`StdinReader.read(signal)`), then restores the mode seen at its spawn; run
-  end resets to cooked. Bytes a restore releases go to the run's next reader.
-  Typeahead already moved into the exited child's pipe is lost (gap, until the
-  read-demand stdin PR).
+- Input moves on the child's read (2026-12, backlog `terminal/stdin-read-demand`):
+  the discipline is the one buffer. The foreground child's kernel `WorkerInput`
+  reads the discipline (`attachStdin`, `StdinReader.read(signal, length)`) only
+  while a reader asks: a blocking `readSync(0)`, or a poll that found nothing
+  (a flowing stream, `fs.read(0)`, an inheriting child) until it stops
+  (`unwant`: readStop/pause). A blocking read replaces the poll (the blocked
+  guest's stream asks again when woken). One read in flight, of the reader's
+  length (another length withdraws it and asks again; n_tty leaves the rest of a
+  line); bytes released before a withdrawal reach that child (Node: its stream
+  buffer). A source answering more than asked (`< file`) is held as a write, the
+  pipe copying ≤ 65 536 (ADR-0542). A blocked spawnSync parent asks for nothing;
+  its child reads the shared input. Exit, abort or detach withdraws the read
+  in flight, then the mode seen at spawn is restored; run end resets to cooked.
+  Not Node's, declared: `setRawMode` travels on the control port, a read on the
+  sync RPC, unordered at the owner, so a read right after `setRawMode` may be
+  served cooked (`x^D` then raw `readSync(0)`: Node `7800`, rifty `78` or
+  `7800`); a cooked `^D` still ends the input for good; async `inherit` and
+  sh's children copy the parent's input; a flowing stream's demand stands while
+  its JavaScript runs, so a line then typed moves to it even if it pauses or
+  exits before yielding (Node: the tty keeps it).
 - Closing a busy terminal tab hangs up its run (#928, compat process.md): the
   way out of a raw program that ignores `^C`.
 - Named gaps (compat): guest SIGINT handlers, job control (`^Z`), `^\`, flow
@@ -95,6 +108,8 @@ no `setRawMode`.
   "`setRawMode`, byte backpressure/line discipline remain gaps": a terminal
   stdin is cooked (line-buffered, echoed) until the program sets raw mode.
 - ADR-0230 pump acks: data/EOF ack on terminal acceptance, not on child read.
+- ADR-0230 foreground pump (read → write → await): gone; the child's input reads
+  the terminal on its own demand.
 - Each test written against the old contract changes only with a live-Node PTY
   line (evidence dir): the pty-server ack test, the `setRawMode` gap tests, the
   `mouse-demo` test, and two e2e guest programs (Tab-stdin, cli-report
