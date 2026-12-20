@@ -9,40 +9,36 @@ import {
   manifestText,
   noCompressedSizeConfig,
   sources,
+  stderrHead,
 } from './fixtures/frontend-build-project.ts';
 import { expect, test } from './fixtures/test.ts';
 
 /**
  * The frontend-build set (epic no-coi-composable-sandbox, map item 5): a no-COI sandbox applies the
  * dependency snapshot of a Vite 7 project, `runBin vite build`, memory storage, no registry: `dist/`
- * byte-equal to real Node's. Then, per capability the set leaves out, which source files of it the
- * owner realm requested from its first module until built.
+ * byte-equal to real Node's. Then, per capability, which source files of it the owner realm
+ * requested from its first module until built: some if composed, none if left out.
  *
  * Owner realm's requests: each realm has its own Resource Timing buffer; the owner Worker's is
  * read through the native `WorkerGlobalScope` getter (its `globalThis.performance` is Node's). The
  * page's are in the page's buffer, a child's in the child's. The owner's also holds the child
  * Worker's script and the child module the owner caches for its children (its composition's
- * `childEntry`: the set's `no-coi-frontend-build-child.ts`) with all it imports: a capability that
- * module imports stays in its owner row.
+ * `childEntry`: the set's `no-coi-frontend-build-child.ts` and its zlib group) with all it imports: a
+ * capability that module imports stays in its owner row.
  *
  * Rows: a pinned list (`STILL_FETCHED`), not `test.fail`: each row is a plain assertion over one
  * run whose build, `dist` and buffer were asserted first; `test.fail` would count a broken build as
  * the expected failure.
  * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its no-COI substitutes,
  * esbuild-wasm 0.28.0 and `@rollup/wasm-node` 4.70.1.
- * The same set without zlib (`zlibAbsent` in its program and child modules; user, 2026-12-19:
- * zlib is the host's choice): a project with `build.reportCompressedSize: false` builds as Node's;
- * under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.
+ * The same set without zlib (the worker's `?zlib=none`: `zlibAbsent` in owner and child; user,
+ * 2026-12-19: zlib is the host's choice): a project with `build.reportCompressedSize: false` builds
+ * as Node's; under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.
  */
 const root = process.cwd().replaceAll('\\', '/');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
-const NO_ZLIB = {
-  worker: 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts',
-  program: 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-program.ts',
-  child: 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-child.ts',
-};
 
 /**
  * Source files that make each capability, as repo paths. Start: the cut plan's attribution
@@ -113,33 +109,20 @@ const node = JSON.parse(
 
 /** One composition of the set, the project config it builds with and Node's end of that build. */
 interface SetRun {
-  readonly worker: string;
-  readonly program: string;
-  readonly child: string;
+  /** The worker URL's query: which composition. */
+  readonly query: string;
   /** Composed, so requested whatever `STILL_FETCHED` says. */
   readonly composed: ReadonlySet<Capability>;
   readonly config: Readonly<Record<string, string>>;
   readonly node: { exitCode: number; stderr?: string[]; dist: Record<string, string> };
 }
 const SET: SetRun = {
-  worker: WORKER,
-  program: PROGRAM_MODULE,
-  child: CHILD_MODULE,
+  query: '',
   composed: new Set(['zlib']),
   config: {},
   node: { exitCode: 0, dist: node.dist },
 };
-const NO_ZLIB_SET = { ...NO_ZLIB, composed: new Set<Capability>() };
-/** The modules of both sets: each run requests only its own. */
-const SET_MODULES = [WORKER, PROGRAM_MODULE, CHILD_MODULE, ...Object.values(NO_ZLIB)];
-/** The stderr of a build up to its stack, the duration masked, as recorded. */
-const stderrHead = (stderr: string) => {
-  const lines = stderr.split('\n');
-  const stack = lines.findIndex((line) => /^\s+at /u.test(line));
-  return lines
-    .slice(0, stack < 0 ? lines.length : stack)
-    .map((line) => line.replace(/ in (?:\d+ms|[\d.]+s)$/u, ' in <time>'));
-};
+const NO_ZLIB_SET = { query: '?zlib=none', composed: new Set<Capability>() };
 
 test.beforeAll(() => {
   const dir = mkdtempSync(join(tmpdir(), 'rifty-frontend-build-'));
@@ -182,7 +165,7 @@ async function buildSet(
   // In creation order: the page spawns the owner, the owner each child, all from the set's worker.
   const workers: Worker[] = [];
   page.on('worker', (worker) => {
-    if (repoPath(worker.url()) === set.worker) workers.push(worker);
+    if (repoPath(worker.url()) === WORKER) workers.push(worker);
   });
   await context.route('**/frontend-build-snapshot.tar.gz', (route) =>
     route.fulfill({ contentType: 'application/gzip', body: snapshot.archive }),
@@ -198,7 +181,7 @@ async function buildSet(
         toolchain: { workerUrl: `/@fs${root}/${worker}` },
       });
     },
-    { root, worker: set.worker },
+    { root, worker: `${WORKER}${set.query}` },
   );
   const run = async () => {
     const result = await sandbox.evaluate(
@@ -237,8 +220,8 @@ async function buildSet(
             }
           }
         };
-        // A failed build may have written it (Vite's reporter fails after the write).
-        await walk(`${cwd}/dist`, '').catch(() => {});
+        // Read whatever the exit code: Vite's reporter fails after the write.
+        await walk(`${cwd}/dist`, '');
         const page = performance.getEntriesByType('resource').map((entry) => entry.name);
         return { coi: crossOriginIsolated, vfs: sandbox.vfs, build, stderr, dist, page };
       },
@@ -276,15 +259,11 @@ async function buildSet(
       'packages/workbench/src/workers/no-coi-owner-core.ts',
       'packages/workbench/src/workers/no-coi-snapshot-application.ts',
       'packages/workbench/src/workers/no-coi-program-core.ts',
-      set.program,
-      set.child,
+      PROGRAM_MODULE,
+      CHILD_MODULE,
       'apps/playground/frontend-build-snapshot.tar.gz',
-      set.worker,
+      WORKER,
     ]),
-  );
-  // Neither set's requests hold the other's modules.
-  expect(owner.filter((path) => SET_MODULES.includes(path)).sort()).toEqual(
-    [set.worker, set.program, set.child].sort(),
   );
   // The set's composition, not the stock one: the stock owner, program and child modules never asked.
   expect(owner).not.toContain('packages/workbench/src/workers/no-coi-toolchain-owner.ts');
@@ -293,8 +272,8 @@ async function buildSet(
   // Realms apart: a child ran (spawned from the set's worker); the page's SDK entry is in the
   // page's buffer only, the child module in the owner's, not the page's.
   expect(workers.length).toBeGreaterThan(1);
-  expect(wirePaths).toContain(set.child);
-  expect(pagePaths).not.toContain(set.child);
+  expect(wirePaths).toContain(CHILD_MODULE);
+  expect(pagePaths).not.toContain(CHILD_MODULE);
   expect(pagePaths).toContain('packages/rifty/src/index.ts');
   expect(owner).not.toContain('packages/rifty/src/index.ts');
 
@@ -365,10 +344,5 @@ test("the frontend-build set without zlib, Vite's default config: the build fail
     '✗ Build failed in <time>',
     'error during build:',
     "[vite:reporter] Not implemented: zlib.gzip (node:zlib is not in this sandbox: add the 'zlib' capability)",
-  ]);
-  expect(Object.keys(result.dist)).toEqual([
-    'assets/index-Ca7YhruV.css',
-    'assets/index-DZKDuzBs.js',
-    'index.html',
   ]);
 });

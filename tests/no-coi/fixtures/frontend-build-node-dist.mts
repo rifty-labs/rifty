@@ -18,6 +18,7 @@ import {
   manifestText,
   noCompressedSizeConfig,
   sources,
+  stderrHead,
 } from './frontend-build-project.ts';
 
 /** `zlib.gzip` as the zlib-less set has it: a call throws the absence error (ADR-0621 §3). */
@@ -73,6 +74,7 @@ try {
   const noCompressedSize = { dist: readDist() };
   for (const path of Object.keys(noCompressedSizeConfig)) rmSync(join(dir, path));
   writeFileSync(join(dir, 'gzip-throws.cjs'), GZIP_THROWS);
+  // Vite's picocolors reads any FORCE_COLOR, '0' too, as color on: NO_COLOR, as rifty's plain stderr.
   const { FORCE_COLOR: _, ...env } = process.env;
   const failed = spawnSync(
     process.execPath,
@@ -81,14 +83,7 @@ try {
   );
   const gzipThrows = {
     exitCode: failed.status,
-    // Up to the stack, whose frames name the machine; the duration masked.
-    stderr: failed.stderr
-      .split('\n')
-      .slice(
-        0,
-        failed.stderr.split('\n').findIndex((line) => /^\s+at /.test(line)),
-      )
-      .map((line) => line.replace(/ in (?:\d+ms|[\d.]+s)$/, ' in <time>')),
+    stderr: stderrHead(failed.stderr),
     dist: readDist(),
   };
   const version = (name: string) =>

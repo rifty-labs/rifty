@@ -11,7 +11,7 @@ import { expect, test } from './fixtures/test.ts';
  * Then the frontend-build set (`no-coi-frontend-build-worker.ts`), composed without vm and WASI in
  * its owner and its child: both realms take `node:vm` and `node:wasi` and throw by name on use;
  * with `vmEngine: 'quickjs'` too, where nothing of the engine is fetched and a program that does
- * not use `vm` runs. The set without zlib (`no-coi-frontend-build-no-zlib-worker.ts`): both realms
+ * not use `vm` runs. The set without zlib (that worker's `?zlib=none`): both realms
  * take `node:zlib` and throw by name on a call and on a constants read.
  */
 const root = process.cwd().replaceAll('\\', '/');
@@ -281,7 +281,7 @@ test('the frontend-build set without zlib: owner and child throw by name on use'
         serviceWorkerUrl: '/sw.js',
         storage: { persistence: 'ephemeral' },
         toolchain: {
-          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts`,
+          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-frontend-build-worker.ts?zlib=none`,
         },
       });
       try {
