@@ -1,5 +1,5 @@
 import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
-import { PtyRunError, handOn } from '../glue/pty-run-result.ts';
+import { PtyRunError, StdinNotTakenError, handOn } from '../glue/pty-run-result.ts';
 import { ClosedHandleError, ProjectBusyError, StdinClosedError } from './errors.ts';
 import { type Deferred, deferred } from './project-terminal-deferred.ts';
 import {
@@ -146,6 +146,7 @@ export function createProjectTerminal(_options: {
     eofPromise: Promise<void> | null;
     readonly inputQueue: InputOperation[];
     inputInFlight: InputOperation | null;
+    lost: boolean;
     preAdmissionResize: PendingResize | null;
     readonly resizeQueue: ResizeOperation[];
     resizeInFlight: ResizeOperation | null;
@@ -187,12 +188,10 @@ export function createProjectTerminal(_options: {
     for (const operation of queued) operation.deferred.reject(error);
   }
 
-  /**
-   * A TTY run's end: writes not acked (the owner never took them; acks precede the exit) follow its
-   * unread bytes to the next prompt. A pipe's, or a hang-up's, are rejected.
-   */
+  /** A TTY run's end: writes not taken follow its unread bytes to the next prompt. A pipe's, a
+   * hang-up's, or a run's with a write of unknown fate (`lost`) are rejected: nothing is handed. */
   function handInput(state: RunState, unread: Uint8Array | undefined, error: Error): Uint8Array {
-    if (!state.tty || state.lifecycle === 'session-closing') {
+    if (!state.tty || state.lost || state.lifecycle === 'session-closing') {
       rejectInput(state, error);
       return new Uint8Array(0);
     }
@@ -300,9 +299,10 @@ export function createProjectTerminal(_options: {
       },
       (error: unknown) => {
         if (state.inputInFlight !== operation) return;
-        // A terminal's write the owner refused stays queued (still in flight: no more are sent)
-        // for the run's end, which hands it on or rejects it.
-        if (!state.tty) rejectInput(state, errorFrom(error));
+        // Not taken (run ended first): queued for its end. Else fate unknown: nothing handed.
+        if (state.tty && error instanceof StdinNotTakenError) return;
+        state.lost = true;
+        rejectInput(state, errorFrom(error));
       },
     );
   }
@@ -539,6 +539,7 @@ export function createProjectTerminal(_options: {
       eofPromise: null,
       inputQueue: [],
       inputInFlight: null,
+      lost: false,
       preAdmissionResize: null,
       resizeQueue: [],
       resizeInFlight: null,

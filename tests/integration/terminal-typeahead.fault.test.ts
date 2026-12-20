@@ -29,7 +29,7 @@ vi.mock('../../packages/terminal/node_modules/@xterm/addon-fit/lib/addon-fit.js'
 // rifty-npm-pnpm-research/terminal-tty/typeahead/readings.txt (rows named per test).
 
 /** One playground tab over the real widget, UI, ProjectTerminal, PTY client and server. */
-function tab() {
+function tab(ackTimeoutMs?: number) {
   let release = (): void => {};
   /** A program that does not read: holds the run until released or interrupted. */
   const hold: ShellCommand = async (_args, ctx) => {
@@ -71,6 +71,7 @@ function tab() {
     if (handled) void handled;
   };
   const client = createPtyClient({
+    ...(ackTimeoutMs === undefined ? {} : { ackTimeoutMs }),
     send: (frame) => (holding && frame.type === 'pty:stdin' ? held.push(frame) : deliver(frame)),
   });
   const terminal = createProjectTerminal({
@@ -301,6 +302,22 @@ describe('typeahead faults (concurrency)', () => {
     expect(t.ran()).toEqual(['TWO', 'END']);
   });
 
+  // The page cannot say what was typed after a write whose fate is unknown (its ack deadline
+  // passed: the owner may hold it): the run hands nothing, as main dropped all typeahead.
+  it('a write past its ack deadline drops the typeahead: nothing runs (ack-timeout, declared)', async () => {
+    const t = tab(50); // the page's stdin ack deadline (default 60 s)
+    const { entered } = await t.start('hold');
+    // Past the input bound: the ack waits for a reader, the deadline rejects the write; the ^C and
+    // the line behind it never reach the owner.
+    await t.type('echo PASTE\r'.repeat(7_000), '\x03', 'echo NEXT', '\r');
+    await Promise.allSettled(t.writes());
+    t.release();
+    await entered;
+    await t.settled();
+    expect(t.ran()).toEqual(['END']);
+    expect(t.submitted()).toEqual(['hold', 'echo END']);
+  });
+
   it('a ^D after a typed line is EOF to that line (line-then-^D)', async () => {
     const t = tab();
     const { entered } = await t.start('hold');
@@ -329,7 +346,7 @@ describe('typeahead faults (concurrency)', () => {
     await t.ui.closeSession(t.id);
     await entered.catch(() => {});
     t.flush();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    await Promise.allSettled(t.writes()); // the late frame answered
     expect(t.submitted()).toEqual(['hold']);
     expect(t.editor()).toBe('');
   });

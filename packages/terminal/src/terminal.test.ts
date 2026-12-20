@@ -2320,6 +2320,17 @@ describe('RiftyTerminal — typeahead', () => {
     expect(p.editor()).toBe('');
   });
 
+  it('a handed bracketed paste is one paste: its CR runs nothing (bracketed-paste-ahead)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('\x1b[200~echo ONE\recho TWO\x1b[201~');
+    await p.turn();
+    expect(p.runs).toHaveLength(1);
+    expect(p.editor()).toContain('echo ONE');
+    expect(p.editor()).toContain('echo TWO');
+  });
+
   it('a large handed paste replays (no argument-count limit)', async () => {
     const p = prompt();
     void p.term.handleInput('build');

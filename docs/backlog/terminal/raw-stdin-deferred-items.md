@@ -41,9 +41,12 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   surfaced by #915's `tty-stdin-ref` row red in CI). main defines neither method.
 - A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
   cooked `^C` until `^D`. Pre-existing.
-- Typeahead to the next prompt (ADR-0619 amendment 2026-12-20; readings
+- Typeahead to the next prompt (PR #965; readings
   `rifty-npm-pnpm-research/terminal-tty/typeahead/readings.txt`, bash 5 under a
-  PTY) — differences left, each beside bash's reading:
+  PTY) — differences left, each beside bash's reading. An alternative that
+  closes the in-transit ones (the ended run's discipline taking writes until a
+  drain marker) is branch `t3/typeahead-owner-drain` (#965 round 3: its own
+  lifecycle had more failure paths than it closed):
   - raw `0x03` left by a raw program: bash's readline rings BEL and ignores it
     (`raw-^C-left`); the playground drops it silently (no BEL);
   - raw `^D` left on an empty line: bash prints `exit` and exits
@@ -52,8 +55,19 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   - a handed Tab (`tab-ahead`: bash completes `ech⇥` to `echo `): the
     playground's Tab opens its completion menu, live too, and later handed keys
     go to the editor, not the menu (`ech⇥Z⏎` runs `echZ`);
-  - a `^C` still in transit at the run's end flushes as bash's
-    (`^C-after-end`) but echoes no `^C` and draws no fresh prompt line;
+  - keys in transit at the run's end (the owner refuses them: the run ended)
+    are the prompt's keys, as if readline had already taken the terminal: the
+    editor applies its erase/kill/Enter; an INTR among them discards all handed
+    before it (`^C-after-end`) but echoes no `^C` and draws no fresh prompt
+    line; a `^D` among them is the editor's key (delete-char). bash in that
+    window: n_tty cooked until readline's ICANON-off switch, so they are echoed
+    as typed, erase/kill applied by n_tty, a `^D` an EOF mark readline reads as
+    NUL, a no-op (`ctrlD-ahead`): the same line, a different echo;
+  - a write whose fate the page cannot know (its 60 s ack deadline passed, a
+    transport error, an owner refusal other than "the run ended") drops the
+    run's whole typeahead, as main dropped all of it: the page cannot say what
+    was typed after it (fault row «ack-timeout»). bash has no such state: a pty
+    write blocks, it never fails;
   - keys typed between a Stop and the run's exit are refused
     (`ClosedHandleError`); bash's next prompt reads them;
   - a handed `ESC` before `⏎` replays as one Meta key (a literal newline in the

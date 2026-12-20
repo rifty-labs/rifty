@@ -14,7 +14,7 @@ import type {
   PtyPreview,
   PtyStream,
 } from './pty-protocol.ts';
-import { type PtyRunResult, ptyRunResult } from './pty-run-result.ts';
+import { type PtyRunResult, StdinNotTakenError, ptyRunResult } from './pty-run-result.ts';
 export type { PtyRunResult } from './pty-run-result.ts';
 
 const dec = new TextDecoder('utf-8', { ignoreBOM: true });
@@ -846,10 +846,10 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
             runs.delete(frame.rid);
             disarmDeadline(run);
             if (s.activeRid === frame.rid) s.activeRid = null;
-            const error = new Error(`ClosedHandleError: pty run ${frame.sid}/${frame.rid} exited`);
+            const message = `ClosedHandleError: pty run ${frame.sid}/${frame.rid} exited`;
+            const error = new Error(message);
             run.stdinEnded = true;
-            // A write not acked was never taken: its caller owns its bytes (ProjectTerminal hands them on).
-            rejectStdin(run, error);
+            rejectStdin(run, new StdinNotTakenError(message));
             rejectResizes(frame.sid, frame.rid, error);
             try {
               const result = ptyRunResult(frame);

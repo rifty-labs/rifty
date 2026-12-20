@@ -36,6 +36,9 @@ export function ptyRunResult(frame: Extract<OwnerToPageFrame, { type: 'pty:exit'
   };
 }
 
+/** A write the run ended before the owner took: its ack would have preceded `pty:exit` (one FIFO). */
+export class StdinNotTakenError extends Error {}
+
 const INTR = 0x03;
 
 /**
