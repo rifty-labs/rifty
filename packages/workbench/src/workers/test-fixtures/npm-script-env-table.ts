@@ -3,8 +3,6 @@ import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { npmSource } from '../../../../../tools/publishing/npm-image.mjs';
 
 /**
  * What a built-in `npm run` script's `sh -c` line sees of the login + terminal baseline
@@ -106,18 +104,19 @@ export async function npmScriptEnvTable(
   return table;
 }
 
-/** The table under real npm 11.21.3, with the env built as `env -u` / `VAR=` would. */
-export async function npmScriptEnvOracle(): Promise<NpmScriptEnvTable> {
+/**
+ * The table under real npm 11.21.3, with the env built as `env -u` / `VAR=` would. `npmTarball`:
+ * the vendored npm-11.21.3.tgz (`tools/publishing/npm-image.mjs` `npmSource`; a test passes it).
+ */
+export async function npmScriptEnvOracle(npmTarball: string): Promise<NpmScriptEnvTable> {
   if (process.version !== 'v24.16.0') throw new Error(`npm oracle: Node ${process.version}`);
-  const archive = readFileSync(
-    fileURLToPath(new URL(`../../../../../${npmSource}`, import.meta.url)),
-  );
+  const archive = readFileSync(npmTarball);
   const sha512 = createHash('sha512').update(archive).digest('base64');
   if (
     sha512 !==
     '5Cf+jE+XctbhH/zjOOqXC+ity7eec/Tkk4Ql38tf6w+1htp2wYPHmE4c1R1Es3DY227Ac14+SLrlYJwkBicbTg=='
   )
-    throw new Error(`npm oracle: ${npmSource} sha512 ${sha512}`);
+    throw new Error(`npm oracle: ${npmTarball} sha512 ${sha512}`);
   const dir = mkdtempSync(join(tmpdir(), 'rifty-npm-script-env-'));
   try {
     execFileSync('tar', ['-xzf', '-', '-C', dir], { input: archive });

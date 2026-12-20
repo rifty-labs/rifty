@@ -2,6 +2,7 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   type WorkerSpawnSpec,
   getKernelWorkerUrl,
@@ -24,6 +25,7 @@ import {
 import type { VfsMutationGuard } from '@riftydev/vfs';
 import { createMemoryFs, resetSyncMirror, setSyncMirror } from '@riftydev/vfs/internal';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { npmSource } from '../../../../tools/publishing/npm-image.mjs';
 import type { InstallFn } from '../glue/npm-shell-command.ts';
 import type { OwnerToPageFrame } from '../glue/pty-protocol.ts';
 import { SyncMirrorVfs } from '../glue/sync-mirror-vfs.ts';
@@ -1095,7 +1097,8 @@ describe('Workbench finite Node owner lifecycle Contract+RED', () => {
   });
 
   it('reads the npm script env table from the npm Node 24.16.0 bundles', async () => {
-    expect(await npmScriptEnvOracle()).toEqual(NPM_SCRIPT_ENV);
+    const tarball = fileURLToPath(new URL(`../../../../${npmSource}`, import.meta.url));
+    expect(await npmScriptEnvOracle(tarball)).toEqual(NPM_SCRIPT_ENV);
   });
 
   it('surfaces an unresolved nodemon launcher without a direct-node or dev-server fallback', async () => {
