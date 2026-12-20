@@ -184,6 +184,11 @@ const h3 = '--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n';
 const mismatch = (hunk: string, path: string) => ({
   error: `patch-hunk-mismatch: hunk ${hunk} does not match the current content of ${path}`,
 });
+const G_PY =
+  'def f(items):\n    for i in items:\n        log(i)\n    done()\n\ndef g(items):\n    for i in items:\n        log(i)\n\nprint(g([]))\n';
+const twoWays = (line: string, hunk: string, path: string) => ({
+  error: `patch-hunk-ambiguous: line "${line}" after hunk ${hunk} reads two ways in ${path} (a line of the file, or the patch's own) — ambiguous`,
+});
 const CASES: [string, Record<string, string>, string, Expected][] = [
   // The first design's own rows.
   [
@@ -482,6 +487,49 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { x: 'top\n-- a/y\np\n', y: 'q\n' },
     '--- a/x\n+++ b/x\n@@ -1,1 +1,9 @@\n top\n+ins\n--- a/y\n+++ b/z\n@@ -3 +3 @@\n-p\n+P\n',
     { files: { x: 'top\nins\n++ b/z\nP\n', y: 'q\n' } },
+  ],
+  // Critic of the two-pass design (2026-12-20).
+  [
+    'c1 a trailing run of two blank lines: one may be context, which places the hunk elsewhere',
+    { 'g.py': G_PY },
+    `${tick}diff\n--- a/g.py\n+++ b/g.py\n@@ -2,9 +2,9 @@\n     for i in items:\n-        log(i)\n+        log(i, 'g')\n\n\n${tick}\n`,
+    twoWays('', '@@ -2,9 +2,9 @@', 'g.py'),
+  ],
+  [
+    'c1 an empty and a tab-only trailing line',
+    { x: 'a\nb\nc\na\nb\n\nd\n' },
+    '--- a/x\n+++ b/x\n@@ -1,9 +1,9 @@\n a\n-b\n+B\n\n\t\n',
+    twoWays('', '@@ -1,9 +1,9 @@', 'x'),
+  ],
+  [
+    'c2 a zero old count written `00`: its number reads two ways',
+    { 'c.js': 'a\n}\n}\n' },
+    '--- a/c.js\n+++ b/c.js\n@@ -2,00 +3,5 @@\n+  b\n }\n',
+    'main-rejects',
+  ],
+  [
+    "c3 a doc's diff example whose context lost its space: never a diff of another file",
+    { 'guide.md': 'To change q:\n--- a/q\n+++ b/q\n@@ -1 +1 @@\n-x\n+y\n', q: 'x\n' },
+    '--- a/guide.md\n+++ b/guide.md\n@@ -1,6 +1,6 @@\n-To change q:\n+To change file q:\n--- a/q\n+++ b/q\n@@ -1 +1 @@\n-x\n+y\n',
+    twoWays('--- a/q', '@@ -1,6 +1,6 @@', 'guide.md'),
+  ],
+  [
+    'c4 a blank line between files, as context, moves a counted hunk: ambiguous',
+    { 'g.py': G_PY, 'README.md': '# T\n\nold\n' },
+    "--- a/g.py\n+++ b/g.py\n@@ -2,2 +2,2 @@\n     for i in items:\n-        log(i)\n+        log(i, 'f')\n\n--- a/README.md\n+++ b/README.md\n@@ -3,5 +3,5 @@\n-old\n+new\n",
+    twoWays('', '@@ -2,2 +2,2 @@', 'g.py'),
+  ],
+  [
+    'c4 the same before a `diff --git` line',
+    { 'g.py': G_PY, 'README.md': '# T\n\nold\n' },
+    "diff --git a/g.py b/g.py\n--- a/g.py\n+++ b/g.py\n@@ -2,2 +2,2 @@\n     for i in items:\n-        log(i)\n+        log(i, 'f')\n\ndiff --git a/README.md b/README.md\n--- a/README.md\n+++ b/README.md\n@@ -3,5 +3,5 @@\n-old\n+new\n",
+    twoWays('', '@@ -2,2 +2,2 @@', 'g.py'),
+  ],
+  [
+    'c4 a blank line between files that, as context, lands the same',
+    x,
+    `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n }\n\n${yHead}@@ -3,9 +3 @@\n-old line\n+new line\n`,
+    { files: { 'x.ts': x10, 'y.md': yNew } },
   ],
   // Lines a stripped space turns into the patch's own: both readings tried.
   [
