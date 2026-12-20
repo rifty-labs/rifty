@@ -95,17 +95,23 @@ unacknowledged effects. Errors and completion expose this uncertainty.
 - 2026-12-20 — §1/§2 gain caller abort (#634): every `RuntimeFs` method (raw
   `sandbox.fs`, `project.fs`, `runtime.fs`) takes an optional `signal`. Abort
   stops the caller's wait only: an aborted signal rejects before anything is
-  sent; abort while the Worker holds the op rejects at once. Rejection is
+  sent; a call sends before it returns (a project call waiting for toolchain
+  ready reads the signal again at the send), so a later abort finds the
+  Worker holding the op and rejects at once. Rejection is
   Node's `AbortError` (`code` `ABORT_ERR`, `cause` the signal's reason; Node
   v24.16.0 `fs.promises.readFile`). The op sent runs to its end in the Worker
   (a started host op completes, as ADR-0568 §5): a mutation may be applied and
   persisted after its caller's abort. Its reply settles recovery state, unacknowledged-write
   tracking and `unflushedWrites` as if nobody aborted, then is dropped. The busy
-  slot (§3) stays held until the op ends, so a project call right after an abort
-  may reject `SandboxToolchainBusyError`. No cancel frame, no queue: a sync
+  slot (§3) stays held until the op ends, so a project or `sandbox.toolchain`
+  call right after an abort may reject `SandboxToolchainBusyError`. No cancel frame, no queue: a sync
   apply plus its flush has no safe point to stop at, and Stop (§5) already owns
   the only op that has one. Abort is not undo: a host that needs a known state
   reads it back (`stat`/`readFile`) or `flush()`es. The call listens on the
-  signal itself (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469): an
-  earlier `abort` listener calling `stopImmediatePropagation()` hides the abort
-  from it, which Node's polled `signal.aborted` does not.
+  signal itself (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469) and
+  reads `signal.aborted` again when the op settles, as Node polls it: an earlier
+  `abort` listener calling `stopImmediatePropagation()`, or a signal-shaped
+  value without events (Node accepts it), only delays the `AbortError` to the
+  op's end; an aborted call never resolves. Options follow Node:
+  `signal: undefined` is no signal; `null`, `{}` or `{ encoding: null }` read
+  bytes.

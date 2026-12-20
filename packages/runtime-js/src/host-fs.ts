@@ -12,7 +12,7 @@ import type {
 
 /** `signal` stops only the caller's wait (ADR-0418, 2026-12-20): an op already sent runs to its end. */
 export interface RuntimeFsOptions {
-  readonly signal?: AbortSignal;
+  readonly signal?: AbortSignal | undefined;
 }
 
 /** Worker VFS RPC. Relative paths anchor at `/`, independent of guest cwd.
@@ -24,7 +24,7 @@ export interface RuntimeFsOptions {
 export interface RuntimeFs {
   readFile(
     path: string,
-    encoding: 'utf8' | { readonly encoding: 'utf8'; readonly signal?: AbortSignal },
+    encoding: 'utf8' | ({ readonly encoding: 'utf8' } & RuntimeFsOptions),
   ): Promise<string>;
   // No `encoding`: options in a variable that may carry one must not type as bytes.
   readFile(
@@ -59,8 +59,9 @@ export function splitSignal<T>(options: T): [Omit<T, 'signal'>, unknown] {
 }
 
 /**
- * `start()` raced against `signal`: aborted → Node's `AbortError`, before `start` runs or at the
- * abort. The started op settles unobserved; its outcome never reaches the caller (ADR-0418).
+ * `start()` raced against `signal`: aborted → Node's `AbortError`, before `start` runs, at the
+ * abort, or (abort event unseen) when the op settles; an aborted call never resolves. The
+ * started op settles unobserved; its outcome never reaches the caller (ADR-0418).
  */
 export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promise<T> {
   if (signal === undefined) return start();
@@ -69,23 +70,30 @@ export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promi
     return Promise.reject(
       invalidArgType('"options.signal" property', 'an instance of AbortSignal', signal),
     );
-  // A plain listener (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469): an earlier
-  // listener's `stopImmediatePropagation()` hides the abort from this call.
   const abortable = signal as AbortSignal;
   const aborted = () => new AbortError(undefined, { cause: abortable.reason });
   if (abortable.aborted) return Promise.reject(aborted());
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(aborted());
-    // A signal-shaped value that cannot subscribe throws here, before anything is sent.
-    abortable.addEventListener('abort', abort, { once: true });
+    // A plain listener (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469): one an earlier
+    // listener's `stopImmediatePropagation()` hides, or a signal-shaped value without events,
+    // leaves the settle-time read below, Node's polled `aborted`.
+    const subscribed = typeof abortable.addEventListener === 'function';
+    if (subscribed) abortable.addEventListener('abort', abort, { once: true });
+    const settled =
+      <V>(then: (value: V) => void) =>
+      (value: V) =>
+        abortable.aborted ? abort() : then(value);
     let operation: Promise<T>;
     try {
       operation = start();
     } catch (error) {
-      abortable.removeEventListener('abort', abort);
+      if (subscribed) abortable.removeEventListener('abort', abort);
       throw error;
     }
-    operation.then(resolve, reject).finally(() => abortable.removeEventListener('abort', abort));
+    operation
+      .then(settled(resolve), settled(reject))
+      .finally(() => subscribed && abortable.removeEventListener('abort', abort));
   });
 }
 
@@ -97,9 +105,14 @@ export function deserializeRuntimeError(
 }
 
 /** One typed client for raw and project-scoped transports. */
-export function createRuntimeFs(request: (operation: FsOperation) => Promise<FsResult>): RuntimeFs {
+export function createRuntimeFs(
+  request: (operation: FsOperation, signal: AbortSignal | undefined) => Promise<FsResult>,
+): RuntimeFs {
   async function value(operation: FsOperation, signal: unknown) {
-    const result = await untilAborted(signal, () => request(operation));
+    // `signal` passed untilAborted's check: a transport that waits before sending reads it there.
+    const result = await untilAborted(signal, () =>
+      request(operation, signal as AbortSignal | undefined),
+    );
     if (!result.ok) throw deserializeRuntimeError(result.error);
     return result.value;
   }
@@ -124,13 +137,10 @@ export function createRuntimeFs(request: (operation: FsOperation) => Promise<FsR
     options?: FsReadEncoding | RuntimeFsOptions,
   ): Promise<string | Uint8Array> {
     const [rest, signal] = splitSignal(options);
-    // `{ signal }` alone reads bytes, as Node's `readFile(path, { signal })`.
-    const encoding =
-      typeof rest === 'object' &&
-      rest !== null &&
-      (rest as { encoding?: unknown }).encoding === undefined
-        ? undefined
-        : (rest as FsReadEncoding | undefined);
+    // No encoding (`{ signal }`, `null`, `{ encoding: null }`) reads bytes, as Node.
+    const given =
+      typeof rest === 'object' && rest !== null ? (rest as { encoding?: unknown }).encoding : rest;
+    const encoding = given == null ? undefined : (rest as FsReadEncoding);
     const result = await value(
       { op: 'readFile', path, ...(encoding === undefined ? {} : { encoding }) } as FsOperation,
       signal,

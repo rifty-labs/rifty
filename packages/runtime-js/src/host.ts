@@ -8,6 +8,7 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from './host-project-inputs.ts';
+import { AbortError } from './internal/abort-error.ts';
 import {
   exactInput,
   validateActivationState,
@@ -190,6 +191,7 @@ function createRuntimeController(
   let toolchainReason: string | undefined;
   let waitingCause: { readonly name: string; readonly message: string } | undefined;
   let toolchainReadySettled = false;
+  let toolchainIsReady = false;
   let resolveToolchainReady: ((backend: 'opfs' | 'memory') => void) | undefined;
   let rejectToolchainReady: ((error: unknown) => void) | undefined;
   const toolchainReady = toolchainMode
@@ -210,6 +212,7 @@ function createRuntimeController(
   function settleToolchainReady(): void {
     if (!toolchainMode || toolchainReadySettled || !ready || toolchainBackend === null) return;
     toolchainReadySettled = true;
+    toolchainIsReady = true;
     if (toolchainHandshakeTimer !== undefined) clearTimeout(toolchainHandshakeTimer);
     emit({ type: 'progress', operation: 'boot', phase: 'toolchain-ready' });
     resolveToolchainReady?.(toolchainBackend);
@@ -665,10 +668,14 @@ function createRuntimeController(
     toolchainReady,
     projectFs(options) {
       const project = validateProjectOptions(options);
-      return createRuntimeFs(async (operation) => {
+      return createRuntimeFs(async (operation, signal) => {
         const scoped = projectFsOperation(operation, project.root);
         const id = nextId++;
-        await toolchainReady;
+        // Ready: sent within the call, as raw fs. Not yet: an abort while waiting sends nothing.
+        if (!toolchainIsReady) {
+          await toolchainReady;
+          if (signal?.aborted) throw new AbortError(undefined, { cause: signal.reason });
+        }
         const result = await requestToolchain({
           id,
           op: 'project-fs',

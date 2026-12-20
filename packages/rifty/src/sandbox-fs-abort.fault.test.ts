@@ -115,6 +115,21 @@ describe('sandbox fs abort', () => {
     sandbox.dispose();
   });
 
+  for (const surface of ['sandbox.fs', 'project.fs'] as const)
+    it(`${surface} aborted in the same tick as its call: the op was already sent`, async () => {
+      const sandbox = await open();
+      const fs = surface === 'sandbox.fs' ? sandbox.fs : sandbox.project({ root: '/p' }).fs;
+      const before = latest().requests();
+      const controller = new AbortController();
+      const writing = fs.writeFile('a', 'x', { signal: controller.signal });
+      // The call has sent by the time it returns: the abort lands while the Worker holds it.
+      expect(latest().requests()).toBe(before + 1);
+      controller.abort();
+      await aborted(writing, controller.signal.reason);
+      expect(await restart(sandbox)).toEqual({ unflushedWrites: true, resident: null });
+      sandbox.dispose();
+    });
+
   const mutations = {
     writeFile: (fs: RuntimeFs, signal: AbortSignal) => fs.writeFile('a', 'x', { signal }),
     mkdir: (fs: RuntimeFs, signal: AbortSignal) => fs.mkdir('d', { recursive: true, signal }),

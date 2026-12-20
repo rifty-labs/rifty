@@ -134,10 +134,26 @@ describe('fs abort: the caller stops waiting', () => {
     expect(error.message).toBe(
       'The "options.signal" property must be an instance of AbortSignal. Received type number (5)',
     );
-    // Signal-shaped but cannot subscribe: refused, still nothing sent.
-    const shaped = { aborted: false } as unknown as AbortSignal;
-    expect(await rejection(runtime.fs.rm('/a', { signal: shaped }))).toBeInstanceOf(TypeError);
     expect(peer.requests()).toBe(before);
+    runtime.dispose();
+  });
+
+  it('a signal-shaped value is read as Node reads it: polled `aborted`, no subscription', async () => {
+    const { runtime, peer } = await boot();
+    // Node v24.16.0 `fs.promises.readFile(p, { signal: { aborted: false } })` reads the file.
+    const shaped = { aborted: false, reason: undefined as unknown };
+    const reading = runtime.fs.readdir('/', { signal: shaped as unknown as AbortSignal });
+    peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, value: [] } });
+    await expect(reading).resolves.toEqual([]);
+    // Aborted by the time the reply lands: Node's next check rejects AbortError.
+    const removing = runtime.fs.rm('/a', { signal: shaped as unknown as AbortSignal });
+    shaped.aborted = true;
+    shaped.reason = 'x';
+    peer.emit({
+      type: 'fs-result',
+      result: { id: peer.lastId(), ok: true, value: { applied: 'yes', persistence: 'flushed' } },
+    });
+    expect(await rejection(removing)).toMatchObject({ name: 'AbortError', cause: 'x' });
     runtime.dispose();
   });
 
@@ -171,6 +187,19 @@ describe('fs abort: the caller stops waiting', () => {
       result: { id: peer.lastId(), ok: true, value: new Uint8Array([7]) },
     });
     await expect(bytes).resolves.toEqual(new Uint8Array([7]));
+    // No encoding, as Node: `null` and `{ encoding: null }` read bytes.
+    for (const none of [null, { encoding: null, signal }]) {
+      const read = runtime.fs.readFile('/a', none as unknown as undefined);
+      expect(peer.sent.at(-1)).toEqual({
+        type: 'fs',
+        request: { id: peer.lastId(), op: 'readFile', path: '/a' },
+      });
+      peer.emit({
+        type: 'fs-result',
+        result: { id: peer.lastId(), ok: true, value: new Uint8Array([8]) },
+      });
+      await expect(read).resolves.toEqual(new Uint8Array([8]));
+    }
     // Options held in a variable still type the read as text, as it resolves.
     const utf8: { encoding: 'utf8'; signal: AbortSignal } = { encoding: 'utf8', signal };
     const held: Promise<string> = runtime.fs.readFile('/a', utf8);
@@ -184,6 +213,39 @@ describe('fs abort: the caller stops waiting', () => {
       // @ts-expect-error the result may be text or bytes
       fs.readFile('/a', maybe);
     expect(typeOnly).toBeTypeOf('function');
+  });
+
+  it("an earlier listener's stopImmediatePropagation delays the abort to the reply, never resolves", async () => {
+    const { runtime, peer } = await boot();
+    const controller = new AbortController();
+    controller.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+    const reading = runtime.fs.readdir('/', { signal: controller.signal });
+    controller.abort('stopped');
+    peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, value: [] } });
+    expect(await rejection(reading)).toMatchObject({ name: 'AbortError', cause: 'stopped' });
+    runtime.dispose();
+  });
+
+  it('a project op aborted while it waits for the toolchain is never sent', async () => {
+    vi.stubGlobal('Worker', Peer);
+    const runtime = spawnToolchainRuntime({ workerUrl: '/toolchain.js' });
+    const peer = Peer.latest;
+    const controller = new AbortController();
+    const writing = runtime
+      .projectFs({ root: '/dev' })
+      .writeFile('a', 'x', { signal: controller.signal });
+    controller.abort('stopped');
+    expect(await rejection(writing)).toMatchObject({ name: 'AbortError', cause: 'stopped' });
+    peer.emit({ type: 'ready' });
+    peer.emit({
+      type: 'toolchain-ready',
+      protocol: SANDBOX_TOOLCHAIN_PROTOCOL,
+      vfsBackend: 'memory',
+    });
+    await runtime.toolchainReady;
+    await flushed();
+    expect(peer.requests()).toBe(0);
+    runtime.dispose();
   });
 
   it('abort while the Worker holds a write: rejects now; the late reply still lands in recovery', async () => {
