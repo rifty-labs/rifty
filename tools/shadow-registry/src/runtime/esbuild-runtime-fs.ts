@@ -1,4 +1,5 @@
-import { type FsSync, VfsError, dirname, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { VfsError, dirname, isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 
 export interface EsbuildFsError extends Error {
   readonly code: string;
