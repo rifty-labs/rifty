@@ -14,6 +14,7 @@ import { zlibBuiltins } from '../../../packages/runtime-js/src/builtins/groups/z
 import {
   installChildCommandExecutor,
   installNoCoiChildWorker,
+  noCoiNpmImageUrl,
 } from '../../../packages/runtime-js/src/internal/index.ts';
 import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
 import type { PreparedTwins } from '../../../packages/workbench/src/workers/no-coi-twin-rules.ts';
@@ -28,7 +29,10 @@ export function startFrontendBuildChild(): void {
     zlibBuiltins,
     netBuiltins,
   ]);
-  installChildCommandExecutor(createExecChildCommands()); // no shell (row 5), as the owner's
+  // No shell (row 5), as the owner's; `npx` is the npm image's when there is one, as stock's.
+  installChildCommandExecutor(
+    createExecChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
+  );
   installNoCoiChildWorker(installHttpRegistry, async (call, cwd, entry) => {
     const { invocationTwins } = await import(
       '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'

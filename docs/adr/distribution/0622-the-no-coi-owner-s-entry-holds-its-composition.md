@@ -82,10 +82,14 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   full executor, which hands it the shell as a part: runtime-js cannot import the shell
   (`check:arch`) and the seam (`installChildCommandExecutor`) already takes a value; it imports no
   shell source, so the set requests none (`no-coi-frontend-build-set.spec.ts`). Without shell,
-  `/bin/sh` by any spelling, a sh file and a command of sh throw at the call `NotImplementedError`
-  `Not implemented: sh (the shell is not in this sandbox: add the 'shell' capability)` (`ls`, `npx`
-  … their name), as the executor's refusals on stock; a file, `PATH` name, `node`, ENOENT, EACCES as
-  on stock (`no-coi-uncomposed-module.spec.ts`, owner and child). No package export (item 7).
+  `/bin/sh` by any spelling and a sh file throw at the call `NotImplementedError` `sh` naming
+  'shell', plus what the shell does not lift (a sh file runs in a COI Worker only); a command of sh
+  (`ls`, `npx`) stock's `child_process.spawn.shell-command` (run it through sh -c), plus that sh -c
+  needs 'shell'. A file, `PATH` name, `node`, ENOENT, EACCES, the npm image's `npx` as on stock
+  (`no-coi-uncomposed-module.spec.ts`, owner and child; `exec-commands.test.ts`). Open:
+  `spawnSync`/`execFileSync` of sh look up first, so 'shell' comes before their own refusal, which
+  the shell does not lift; the tier's first is a stock reorder (runtime-js). No package export
+  (item 7).
 - 2026-12-20, row 3: `vmEngine: 'quickjs'` on a composition without vm refuses nothing at start
   (not a refusal of every program, as planned). QuickJS loads only through the vm group's hook, so a
   realm listing `vmAbsent` fetches none of it, a program without `vm` runs, each `vm` use throws by

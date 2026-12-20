@@ -41,8 +41,12 @@ function lookup(file: string, args: readonly string[] = []) {
   return { less: less.lookup(file, args, at), stock: stock.lookup(file, args, at) };
 }
 
-const absent = (feature: string) =>
-  `Not implemented: ${feature} (the shell is not in this sandbox: add the 'shell' capability)`;
+const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
+/** sh by any way in; adding the shell does not lift stock's limit on a sh file, said too. */
+const shAbsent = `Not implemented: sh (${ABSENT} (a sh file then runs in a COI Worker only, without an IPC channel))`;
+/** A command of sh: stock's refusal (run it through sh -c), which needs the shell. */
+const commandAbsent = (name: string) =>
+  `Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;
 const refusal = (found: ChildCommandLookup) =>
   found.kind === 'refusal' ? `${found.error.name} ${found.error.message}` : found.kind;
 
@@ -61,7 +65,7 @@ describe('exec without the shell', () => {
   ] as const)('%s %j reaches sh on stock (%s): refused naming the shell', (file, args, kind) => {
     const found = lookup(file, args);
     expect(found.stock.kind).toBe(kind);
-    expect(refusal(found.less)).toBe(`NotImplementedError ${absent('sh')}`);
+    expect(refusal(found.less)).toBe(`NotImplementedError ${shAbsent}`);
   });
 
   it('every name stock answers as a command of sh is refused by that name; its misses stay ENOENT', () => {
@@ -85,14 +89,16 @@ describe('exec without the shell', () => {
         const answer = refusal(lookup(name).stock);
         return [
           name,
-          answer.startsWith('NotImplementedError') ? `NotImplementedError ${absent(name)}` : answer,
+          answer.startsWith('NotImplementedError')
+            ? `NotImplementedError ${commandAbsent(name)}`
+            : answer,
         ];
       }),
     );
     expect(lookup('npm').less).toEqual({ kind: 'error', code: 'ENOENT' });
-    expect(refusal(lookup('/bin/ls').less)).toBe(`NotImplementedError ${absent('ls')}`);
+    expect(refusal(lookup('/bin/ls').less)).toBe(`NotImplementedError ${commandAbsent('ls')}`);
     expect(refusal(lookup('./env-ls').stock)).toMatch(/child_process\.spawn\.shell-command/);
-    expect(refusal(lookup('./env-ls').less)).toBe(`NotImplementedError ${absent('ls')}`);
+    expect(refusal(lookup('./env-ls').less)).toBe(`NotImplementedError ${commandAbsent('ls')}`);
   });
 
   it.each([
@@ -109,6 +115,27 @@ describe('exec without the shell', () => {
     const found = lookup(file, []);
     expect(found.less).toEqual(expected);
     expect(found.stock).toEqual(expected);
+  });
+
+  it("with the npm image, `npx` is its file on PATH, not sh's command: as stock", () => {
+    const npx = '/usr/local/bin/npx';
+    mirror.mkdirSync('/usr/local/bin', { recursive: true });
+    mirror.writeFileSync(npx, new TextEncoder().encode(NODE_FILE));
+    const external = { externalNpx: () => true };
+    const lessNpm = createExecChildCommands(external);
+    const stockNpm = createShellChildCommands({ fileSystem: () => mirror, ...external });
+    // `/bin` first: stock passes its `npx` (sh's) by, as the npm image puts its own later on PATH.
+    const where = { ...at, env: { PATH: '/bin:/usr/local/bin' } };
+    const found = { kind: 'node', argv: [npx], cwd: '/p' };
+    try {
+      expect(lessNpm.lookup('npx', [], where)).toEqual(found);
+      expect(stockNpm.lookup('npx', [], where)).toEqual(found);
+      mirror.rmSync(npx, {});
+      expect(lessNpm.lookup('npx', [], where)).toEqual({ kind: 'error', code: 'ENOENT' });
+      expect(stockNpm.lookup('npx', [], where)).toEqual({ kind: 'error', code: 'ENOENT' });
+    } finally {
+      mirror.rmSync(npx, { force: true });
+    }
   });
 
   it("env's miss runs as on stock: 127 and GNU env's message", async () => {

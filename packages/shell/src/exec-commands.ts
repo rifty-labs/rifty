@@ -2,8 +2,9 @@
  * This machine's exec for `child_process` (ADR-0595): a name found as `execvp` finds it, a file
  * started by its `#!` line (executable-file.ts), the runtime's own programs. What reaches the
  * shell (`/bin/sh`, a sh file, a command of sh such as `ls`) is the `ShellPart`'s answer: the
- * shell's (child-commands.ts) or, in a sandbox without it, a refusal naming the capability. This
- * module imports nothing of the shell. Types match runtime-js's structurally.
+ * shell's (child-commands.ts) or, in a sandbox without it, a refusal naming the capability. Of
+ * the shell this module imports only its command names (command-names.ts), to tell a command of sh
+ * from a missing file. Types match runtime-js's structurally.
  */
 
 import { NotImplementedError } from '@riftydev/io';
@@ -202,24 +203,29 @@ export function execCommands(
   };
 }
 
+const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
+
 /** Where the stock executor reaches the shell, a sandbox without it refuses (ADR-0621 §3). */
-function shellAbsent(feature: string): ChildCommandLookup {
-  return {
-    kind: 'refusal',
-    error: new NotImplementedError(
-      feature,
-      "the shell is not in this sandbox: add the 'shell' capability",
-    ),
-  };
+function shellAbsent(feature: string, detail: string): ChildCommandLookup {
+  return { kind: 'refusal', error: new NotImplementedError(feature, detail) };
 }
 
+/**
+ * With the shell added, `sh -c` runs and what stock still refuses stays refused: a sh file outside a
+ * COI Worker (runtime-js `spawnShFile`), a command of sh by name. Each text says both.
+ */
+const SH_ABSENT = `${ABSENT} (a sh file then runs in a COI Worker only, without an IPC channel)`;
 const NO_SHELL: ShellPart = {
-  sh: () => shellAbsent('sh'),
-  shFile: () => shellAbsent('sh'),
-  command: (name) => shellAbsent(name),
+  sh: () => shellAbsent('sh', SH_ABSENT),
+  shFile: () => shellAbsent('sh', SH_ABSENT),
+  command: (name) =>
+    shellAbsent(
+      'child_process.spawn.shell-command',
+      `'${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true)`,
+    ),
 };
 
 /** The executor of a sandbox without the shell: exec of a file as with it; `sh` and its commands refused. */
-export function createExecChildCommands(): ChildCommandExecutor {
-  return execCommands(NO_SHELL);
+export function createExecChildCommands(options: ExecCommandOptions = {}): ChildCommandExecutor {
+  return execCommands(NO_SHELL, options);
 }

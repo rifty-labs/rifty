@@ -330,24 +330,28 @@ const shellFiles = {
   'exec-target': '#!/bin/sh\nexec ./hello\n',
   'dir/a': '',
 };
-const noShell = (feature: string) =>
-  `throw NotImplementedError Not implemented: ${feature} (the shell is not in this sandbox: add the 'shell' capability)`;
+const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
+/** sh by any way in; what the shell alone does not lift (a sh file off a COI Worker) said too. */
+const noSh = `throw NotImplementedError Not implemented: sh (${ABSENT} (a sh file then runs in a COI Worker only, without an IPC channel))`;
+/** A command of sh: stock's refusal (run it through sh -c), with the shell it needs. */
+const noCommand = (name: string) =>
+  `throw NotImplementedError Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;
 /** Each realm's lines on the set; the exec of a file as Node 24.16.0 gives it (probe run on Linux). */
 const shellLines = [
-  `exec: ${noShell('sh')}`,
-  `execFile sh: ${noShell('sh')}`,
-  `spawn sh -c: ${noShell('sh')}`,
-  `spawn /bin/sh: ${noShell('sh')}`,
-  `spawn /usr/bin/sh: ${noShell('sh')}`,
-  `spawn shell: true: ${noShell('sh')}`,
-  `spawn ls: ${noShell('ls')}`,
+  `exec: ${noSh}`,
+  `execFile sh: ${noSh}`,
+  `spawn sh -c: ${noSh}`,
+  `spawn /bin/sh: ${noSh}`,
+  `spawn /usr/bin/sh: ${noSh}`,
+  `spawn shell: true: ${noSh}`,
+  `spawn ls: ${noCommand('ls')}`,
   'spawn npm: error ENOENT',
-  `spawn npx: ${noShell('npx')}`,
-  `#!/bin/sh file: ${noShell('sh')}`,
-  `#!/usr/bin/env sh file: ${noShell('sh')}`,
-  `file without #!: ${noShell('sh')}`,
-  `sh shim on PATH: ${noShell('sh')}`,
-  `exec target: ${noShell('sh')}`,
+  `spawn npx: ${noCommand('npx')}`,
+  `#!/bin/sh file: ${noSh}`,
+  `#!/usr/bin/env sh file: ${noSh}`,
+  `file without #!: ${noSh}`,
+  `sh shim on PATH: ${noSh}`,
+  `exec target: ${noSh}`,
   '#!/usr/bin/env node file: exit 0 hi',
   'its PATH name: exit 0 hi',
   'node: exit 0 hi',
@@ -355,9 +359,10 @@ const shellLines = [
   'directory: error EACCES',
   // No-COI has no synchronous child (SharedArrayBuffer): stock's refusal, before any lookup.
   `execSync: throw NotImplementedError Not implemented: child_process.execSync (requires SharedArrayBuffer + cross-origin isolation (COOP/COEP) and a SAB-capable kernel Worker realm. Check the page is \`crossOriginIsolated === true\`, \`isSabIpcSupported()\` is true, and that the host called \`setKernelWorkerUrl(...)\` so kernel-spawned Workers can resolve. The previous in-realm fallback was a silent stub (CLAUDE.md "no silent stubs" / 2026-05-27 audit item #2).)`,
-  // The sync forms look the command up first: sh is refused there, a file as on stock.
-  `spawnSync sh: ${noShell('sh')}`,
-  `execFileSync sh: ${noShell('sh')}`,
+  // The sync forms look the command up first: sh is refused there, before stock's own sync refusal,
+  // which the shell would not lift (ADR-0622 row 5); a file as on stock.
+  `spawnSync sh: ${noSh}`,
+  `execFileSync sh: ${noSh}`,
   'spawnSync node file: throw NotImplementedError Not implemented: child_process.spawnSync (supports COI Node programs with inherited stdio; use async spawn for other forms)',
 ];
 /** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
