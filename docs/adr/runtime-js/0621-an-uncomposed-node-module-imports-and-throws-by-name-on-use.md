@@ -50,7 +50,8 @@ speculative export table, names from the runtime object).
      | `prototype` (an object in Node), so `extends` and an `Object.create(f.prototype)` | its read throws `<module>.<member>.prototype`; so does a write (Node's function's `prototype` is writable) |
      | own statics: a function (`[util.promisify.custom]`, `isBlockList`, `withoutStackTrace`) | a stand-in, by this rule |
      | own statics: any other value (`Agent.defaultMaxSockets`, `WebSocket.OPEN`, natives' `arguments`/`caller`) | its read throws `<module>.<member>.<static>` |
-     | `Function.prototype.toString` | known difference: `function () { [native code] }`, an async one's `async () => use()` (Node: source) |
+     | `Function.prototype.toString` | known difference: `function () { [native code] }`, an async one's rifty's own async arrow (Node: source) |
+     | a lazy accessor's getter (`Object.getOwnPropertyDescriptor(net, 'BlockList').get`) | known difference: `name` `get`, rifty's source (Node: `get BlockList` for `net`'s, `get` for `http`'s; source) |
      | `[[Prototype]]` | known difference: `Function.prototype` (Node: EventEmitter, `Duplex`, internal bases): an inherited static (`Socket.from`, `Agent.defaultMaxListeners`) reads as on a plain function, `undefined` or `Function.prototype`'s |
      | `prototype` and non-function statics by reflection | known difference: accessors (Node: data). Copying the own descriptors onto a function (Node's own `util.promisify` does; rifty's does not) fails with `TypeError: Cannot redefine property: prototype`; `Reflect.set(f, key, v, receiver)` with a receiver holding a read-only `key` writes it (Node: `false`) |
      | Node's function that is a global (`worker_threads` `MessagePort`, `MessageChannel`, `BroadcastChannel`; `http` `WebSocket`, `CloseEvent`, `MessageEvent`) | known difference: a stand-in, not the realm's global |
