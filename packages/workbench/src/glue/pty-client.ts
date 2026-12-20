@@ -57,8 +57,6 @@ type PendingRun = {
   readonly onChunk: ExecOptions['onChunk'];
   readonly onStart: ExecOptions['onStart'];
   readonly stdinQueue: StdinOperation[];
-  /** fd 0 is the terminal: unread input goes to the next prompt. */
-  readonly tty: boolean;
   admitted: boolean;
   admissionCallbackFailed: boolean;
   stdinInFlight?: StdinOperation;
@@ -461,7 +459,6 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         onChunk: opts.onChunk,
         onStart: opts.onStart,
         stdinQueue: [],
-        tty: opts.stdinIsTTY === true,
         admitted: false,
         admissionCallbackFailed: false,
         stdinEnded: false,
@@ -851,24 +848,16 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
             if (s.activeRid === frame.rid) s.activeRid = null;
             const error = new Error(`ClosedHandleError: pty run ${frame.sid}/${frame.rid} exited`);
             run.stdinEnded = true;
-            const handed = run.tty
-              ? run.stdinQueue.flatMap((op) => (op.kind === 'data' ? [op] : []))
-              : [];
-            for (const op of handed) run.stdinQueue.splice(run.stdinQueue.indexOf(op), 1);
+            // A write not acked was never taken: its caller owns its bytes (ProjectTerminal hands them on).
             rejectStdin(run, error);
             rejectResizes(frame.sid, frame.rid, error);
             try {
-              const result = ptyRunResult(
-                frame,
-                handed.map((op) => op.data),
-              );
+              const result = ptyRunResult(frame);
               s.cwd = frame.cwd;
               s.env = frame.env;
               run.resolve(result);
-              for (const op of handed) resolvePending(op); // handed on, after the result
             } catch (caught) {
               retireTrailing(s, frame.rid);
-              for (const op of handed) rejectPending(op, error);
               run.reject(caught instanceof Error ? caught : new Error(String(caught)));
             }
           }

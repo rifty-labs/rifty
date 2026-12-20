@@ -1,5 +1,5 @@
 import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
-import { joinBytes } from '../glue/pty-run-result.ts';
+import { PtyRunError, handOn } from '../glue/pty-run-result.ts';
 import { ClosedHandleError, ProjectBusyError, StdinClosedError } from './errors.ts';
 import { type Deferred, deferred } from './project-terminal-deferred.ts';
 import {
@@ -187,19 +187,21 @@ export function createProjectTerminal(_options: {
     for (const operation of queued) operation.deferred.reject(error);
   }
 
-  /** A TTY run's end: pending writes follow the owner's unread bytes to the next prompt. */
+  /**
+   * A TTY run's end: writes not acked (the owner never took them; acks precede the exit) follow its
+   * unread bytes to the next prompt.
+   */
   function handInput(state: RunState, unread: Uint8Array | undefined, error: Error): Uint8Array {
-    const inFlight = state.inputInFlight; // the port's: its bytes are in `unread`
     state.inputInFlight = null;
-    const parts = unread === undefined ? [] : [unread];
+    const unseen: Uint8Array[] = [];
     for (const operation of state.inputQueue.splice(0)) {
       if (operation.kind === 'eof') operation.deferred.reject(error);
       else {
-        if (operation !== inFlight) parts.push(operation.data as Uint8Array);
+        unseen.push(operation.data as Uint8Array);
         operation.deferred.resolve(undefined);
       }
     }
-    return joinBytes(parts);
+    return handOn(unread, unseen);
   }
 
   function rejectResizes(state: RunState, error: Error): void {
@@ -294,7 +296,9 @@ export function createProjectTerminal(_options: {
       },
       (error: unknown) => {
         if (state.inputInFlight !== operation) return;
-        rejectInput(state, errorFrom(error));
+        // A terminal's write the owner refused stays queued (still in flight: no more are sent)
+        // for the run's end, which hands it on or rejects it.
+        if (!state.tty) rejectInput(state, errorFrom(error));
       },
     );
   }
@@ -565,6 +569,7 @@ export function createProjectTerminal(_options: {
         }
         void result.then(
           (terminal) => {
+            const hungUp = state.lifecycle === 'session-closing';
             state.lifecycle = 'settled';
             state.exit = terminal.exit;
             if (state.rid === null) {
@@ -573,7 +578,7 @@ export function createProjectTerminal(_options: {
               state.ready.reject(failure);
             }
             const ended = new ClosedHandleError(`Project terminal run ${id}`, terminal.exit);
-            if (state.tty) state.unread.resolve(handInput(state, terminal.unread, ended));
+            if (state.tty && !hungUp) state.unread.resolve(handInput(state, terminal.unread, ended));
             else {
               rejectInput(state, ended);
               state.unread.resolve(new Uint8Array(0));
@@ -588,6 +593,9 @@ export function createProjectTerminal(_options: {
           },
           (error: unknown) => {
             const failure = errorFrom(error);
+            if (state.tty && failure instanceof PtyRunError && state.lifecycle !== 'session-closing') {
+              state.unread.resolve(handInput(state, failure.unread, failure));
+            }
             if (state.stopOutcome?.settled() === false) stopFailures.add(failure);
             failRun(state, failure);
           },
@@ -624,8 +632,11 @@ export function createProjectTerminal(_options: {
       if (typeof line !== 'string' || line.trim().length === 0) {
         throw new TypeError('Project terminal command must be a non-empty string');
       }
-      if (active !== null) throw new ProjectBusyError(`Project terminal ${id}`);
       const ahead = options?.typedAhead;
+      if (ahead !== undefined && (!(ahead instanceof Uint8Array) || options?.stdinIsTTY !== true)) {
+        throw new TypeError('Project terminal typedAhead must be a Uint8Array with stdinIsTTY');
+      }
+      if (active !== null) throw new ProjectBusyError(`Project terminal ${id}`);
       const run = createRun(line, options?.stdinIsTTY === true, ahead && new Uint8Array(ahead));
       return run;
     },

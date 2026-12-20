@@ -22,7 +22,7 @@ function isText(code: number): boolean {
  * The keys a terminal would deliver for `text`: an escape sequence whole (CSI, SS3, Meta+key), a
  * run of text, a space alone (rewrite rules act on a typed space), each control byte. NUL (n_tty's
  * EOF mark; readline's C-@ changes nothing) and ETX (data when typed raw; readline ignores it)
- * are no keys.
+ * stay single keys: the prompt skips them, the rest after a line it runs keeps them as bytes.
  */
 export function typedKeys(text: string): string[] {
   const keys: string[] = [];
@@ -40,7 +40,7 @@ export function typedKeys(text: string): string[] {
     } else if (isText(code)) {
       while (end < text.length && isText(text.charCodeAt(end))) end++;
     }
-    if (code !== 0x00 && code !== 0x03) keys.push(text.slice(at, end));
+    keys.push(text.slice(at, end));
     at = end;
   }
   return keys;

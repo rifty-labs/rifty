@@ -947,18 +947,26 @@ export class RiftyTerminal {
    * not invoke this directly — let xterm route user input here.
    */
   async handleInput(data: string): Promise<void> {
-    if (this.feeding && !this.busy) this.typeahead.push(data);
-    else await this.handleKey(data);
+    if (this.feeding && !this.busy) {
+      // Live keys queue behind typeahead; a live `^C` flushes it with the line (n_tty isig).
+      if (data !== '\x03') return void this.typeahead.push(data);
+      this.typeahead.length = 0;
+    }
+    await this.handleKey(data);
   }
 
   /** The prompt takes handed input before later keys; an Enter in it runs that line. */
   private async feed(unread: Uint8Array | undefined): Promise<void> {
-    if (unread?.length) this.typeahead.push(...typedKeys(new TextDecoder().decode(unread)));
+    if (unread?.length) {
+      for (const key of typedKeys(new TextDecoder().decode(unread))) this.typeahead.push(key);
+    }
     if (this.feeding) return;
     this.feeding = true;
     try {
       while (this.typeahead.length > 0 && !this.busy && !this.disposed) {
-        await this.handleKey(this.typeahead.shift() as string);
+        const key = this.typeahead.shift() as string;
+        // NUL and ETX are no keys to the prompt (typeahead.ts); a line's rest keeps them.
+        if (key !== '\0' && key !== '\x03') await this.handleKey(key);
       }
     } finally {
       this.feeding = false;

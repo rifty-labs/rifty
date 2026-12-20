@@ -6,26 +6,22 @@ import type { OwnerToPageFrame } from './pty-protocol.ts';
 export interface PtyRunResult {
   readonly exitCode: number;
   readonly exit: ProcessExit;
-  /** stdinIsTTY: input no program read — the owner's, then writes it never took — for the next prompt. */
+  /** stdinIsTTY: terminal input no program read, for the next prompt. */
   readonly unread?: Uint8Array;
 }
 
-export function joinBytes(parts: readonly Uint8Array[]): Uint8Array {
-  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
-  let offset = 0;
-  for (const part of parts) {
-    bytes.set(part, offset);
-    offset += part.length;
+/** `pty:exit.error`: the line failed; its terminal input still goes to the next prompt (bash). */
+export class PtyRunError extends Error {
+  readonly unread: Uint8Array | undefined;
+
+  constructor(message: string, unread: Uint8Array | undefined) {
+    super(message);
+    this.unread = unread;
   }
-  return bytes;
 }
 
-/** `handed`: writes still unacked at `pty:exit` — acks precede it (one FIFO), so the run never took them. */
-export function ptyRunResult(
-  frame: Extract<OwnerToPageFrame, { type: 'pty:exit' }>,
-  handed: readonly Uint8Array[],
-): PtyRunResult {
-  if (frame.error !== undefined) throw new Error(frame.error);
+export function ptyRunResult(frame: Extract<OwnerToPageFrame, { type: 'pty:exit' }>): PtyRunResult {
+  if (frame.error !== undefined) throw new PtyRunError(frame.error, frame.unread);
   if (!Number.isSafeInteger(frame.code) || frame.code < 0) {
     throw new TypeError(
       `pty:exit shell status must be a non-negative safe integer; received ${frame.code}`,
@@ -33,7 +29,34 @@ export function ptyRunResult(
   }
   // Validate physical exit without deriving independent shell status (ADR-0257).
   shellCommandExitCode(frame.exit);
-  const parts = frame.unread === undefined ? [...handed] : [frame.unread, ...handed];
-  const unread = joinBytes(parts);
-  return { exitCode: frame.code, exit: frame.exit, ...(unread.length > 0 ? { unread } : {}) };
+  return {
+    exitCode: frame.code,
+    exit: frame.exit,
+    ...(frame.unread === undefined ? {} : { unread: frame.unread }),
+  };
+}
+
+const INTR = 0x03;
+
+/**
+ * A TTY run's end: the owner's unread input, then writes it never took (`unseen`, in order). Those
+ * meet the terminal after the run, cooked (a program's exit restores its mode), so an INTR among
+ * them flushes everything before it (n_tty isig; reading `^C-after-end`).
+ */
+export function handOn(unread: Uint8Array | undefined, unseen: readonly Uint8Array[]): Uint8Array {
+  let parts = unread === undefined ? [...unseen] : [unread, ...unseen];
+  for (let at = unseen.length - 1; at >= 0; at--) {
+    const part = unseen[at] as Uint8Array;
+    const intr = part.lastIndexOf(INTR);
+    if (intr < 0) continue;
+    parts = [part.subarray(intr + 1), ...unseen.slice(at + 1)];
+    break;
+  }
+  const bytes = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let offset = 0;
+  for (const part of parts) {
+    bytes.set(part, offset);
+    offset += part.length;
+  }
+  return bytes;
 }

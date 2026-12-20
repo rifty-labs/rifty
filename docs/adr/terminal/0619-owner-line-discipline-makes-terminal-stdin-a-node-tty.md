@@ -203,16 +203,19 @@ line. `^C` (ISIG) flushes the queue. Readings: `terminal-tty/typeahead/readings.
 
 - Ownership passes by value, one owner at a time. At a `stdinIsTTY` run's end
   pty-server takes the discipline's unread input (`takeUnread`) into
-  `pty:exit.unread`; pty-client appends the bytes of its data writes not yet
-  acked (acks precede the exit on one FIFO, so an unacked write was never taken);
-  ProjectTerminal appends writes it still queues and resolves
-  `ProjectTerminalRun.unread`.
+  `pty:exit.unread` (also beside `error`: a line that fails leaves the rest).
+  pty-client rejects writes not acked, as before; ProjectTerminal, their owner,
+  appends every write not acked (acks precede the exit on one FIFO, so it was
+  never taken; a refused one stays queued) and resolves `ProjectTerminalRun.unread`.
+  Those writes meet the terminal after the run, cooked: an INTR among them
+  flushes what precedes it (`^C-after-end`).
 - The prompt replays it as keys (playground: RiftyTerminal, after the prompt;
-  live keys wait behind). A line it runs takes the not-yet-replayed rest as
-  `typedAhead` in `pty:exec`; the new discipline holds it unechoed as one line.
-  NUL and ETX in handed input are not keys.
-- A hang-up (tab close) aborts the discipline first: nothing is handed. A Stop
-  hands it on (before: pending writes rejected).
+  live keys wait behind, a live `^C` flushes them). A line it runs takes the
+  not-yet-replayed rest as `typedAhead` in `pty:exec`, byte for byte; the new
+  discipline holds it unechoed as one line. NUL and ETX are no keys to the prompt.
+- A hang-up (tab close) aborts the discipline first, and an exit that crosses
+  the close is dropped: nothing is handed. A Stop hands it on (before: pending
+  writes rejected).
 
 Rejected: the discipline outliving its run (one per session, the prompt a
 reader). Two readers of one queue across run boundaries need an ordering

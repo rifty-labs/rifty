@@ -41,6 +41,11 @@ function tab() {
     return 0;
   };
   /** Reads one chunk of its stdin (`node ask.js` of the readings). */
+  /** `hold` in raw mode (a raw program that does not read). */
+  const holdRaw: ShellCommand = async (args, ctx) => {
+    ctx.terminalInput?.setRaw(true);
+    return hold(args, ctx);
+  };
   const ask: ShellCommand = async (_args, ctx) => {
     ctx.stdout.write('asking\n');
     const chunk = await ctx.stdin.read();
@@ -53,6 +58,7 @@ function tab() {
       const execSh = () => Promise.reject(new Error('no sh process in this test'));
       const shell = new Shell({ cwd: '/', env: {}, execSh });
       shell.registerCommand('hold', hold);
+      shell.registerCommand('hold-raw', holdRaw);
       shell.registerCommand('ask', ask);
       return shell;
     },
@@ -88,13 +94,21 @@ function tab() {
   const { id } = ui.createSession('typeahead', terminal);
   let editor = '';
   const submitted: string[] = [];
+  const writes: Promise<void>[] = [];
   // The playground's wiring (TerminalPanel → playground-app): the typed line's run reads the tab.
   const widget = new RiftyTerminal({
     onInput: (line, typeahead) => {
       submitted.push(line);
-      return ui.runLine(id, line, { cols: 80, rows: 24, stdinIsTTY: true, typeahead });
+      // playground-app prints a failed line's error and returns 1.
+      return ui
+        .runLine(id, line, { cols: 80, rows: 24, stdinIsTTY: true, typeahead })
+        .catch(() => 1);
     },
-    onRawInput: (data) => void ui.write(id, data),
+    onRawInput: (data) => {
+      const written = ui.write(id, data);
+      written.catch(() => {});
+      writes.push(written);
+    },
     onSignal: () => void ui.stop(id),
     onEditStateChange: (state) => {
       editor = state.line;
@@ -145,6 +159,7 @@ function tab() {
     output: () => output,
     editor: () => editor,
     submitted: () => submitted,
+    writes: () => writes,
   };
 }
 
@@ -180,7 +195,7 @@ describe('typeahead reaches the next prompt, as bash under a PTY', () => {
     await t.type('echo PA');
     t.release();
     await entered;
-    expect(t.editor()).toBe('echo PA');
+    await t.until(() => t.editor() === 'echo PA');
     await t.type('RT', '\r');
     await t.until(() => t.output().includes('PART\n'));
     expect(t.output()).toBe('held\necho PAPART\n');
@@ -200,11 +215,11 @@ describe('typeahead reaches the next prompt, as bash under a PTY', () => {
   it('a line typed after ^C runs at the next prompt (prompt-^C-then-line)', async () => {
     const t = tab();
     const { entered } = await t.start('hold');
-    await t.type('\x03', 'echo Y', '\r');
+    await t.type('\x03echo Y\r'); // one chunk: the line reaches the run's terminal after its INTR
     await entered;
     await t.until(() => t.output().includes('Y\n'));
-    // Echoed by the run's terminal if it took the keys before its end, else only by the prompt.
-    expect(t.output()).toMatch(/^held\n\^C(?:echo Y\r\n)?Y\n$/u);
+    // Echoed by the run's terminal, then run by the prompt.
+    expect(t.output()).toBe('held\n^Cecho Y\r\nY\n');
   });
 });
 
@@ -236,6 +251,9 @@ describe('typeahead faults (concurrency)', () => {
     t.flush();
     await t.settled();
     expect(t.ran()).toEqual(['K1', 'K2', 'K3', 'END']);
+    // Handed on, not lost: every write the run left settles as accepted.
+    const settled = await Promise.all(t.writes().map((write) => write.then(() => 'ok')));
+    expect(settled.every((status) => status === 'ok')).toBe(true);
   });
 
   it('the line run from typeahead gets the rest as typed input (two-lines-2nd-read)', async () => {
@@ -244,8 +262,6 @@ describe('typeahead faults (concurrency)', () => {
     await t.type('ask', '\r', 'hello', '\r');
     t.release();
     await entered;
-    await t.until(() => t.output().includes('asking\n'));
-    await t.type('\x04'); // an EOF after the read, so a read left empty ends
     await t.until(() => t.output().includes('ask got'));
     // The rest is not echoed again: n_tty echoed it when typed.
     expect(t.output()).toBe('held\nask\r\nhello\r\nasking\nask got "hello\\n"\n');
@@ -257,10 +273,65 @@ describe('typeahead faults (concurrency)', () => {
     await t.type('ask', '\r', 'hel');
     t.release();
     await entered;
-    await t.until(() => t.output().includes('asking\n'));
-    await t.type('\x04');
     await t.until(() => t.output().includes('ask got'));
     expect(t.output()).toBe('held\nask\r\nhelasking\nask got "hel"\n');
+  });
+
+  it('a ^C in transit when the run ends flushes the line typed before it (^C-after-end)', async () => {
+    const t = tab();
+    const { entered } = await t.start('hold');
+    await t.type('echo OLD', '\r');
+    t.hold();
+    await t.type('\x03', 'echo NEW', '\r'); // ^C in flight, the rest queued behind its ack
+    t.release();
+    await entered;
+    t.flush();
+    await t.settled();
+    expect(t.ran()).toEqual(['NEW', 'END']);
+  });
+
+  it('a write acked in the turn the run ends lets the queued one follow (ack + exit, one turn)', async () => {
+    const t = tab();
+    const { entered } = await t.start('hold-raw');
+    // Past the discipline's input bound: its ack waits for the run's end, then comes with the exit.
+    await t.type('\0'.repeat(70_000), 'echo TWO\r');
+    t.release();
+    await entered;
+    await t.settled();
+    expect(t.ran()).toEqual(['TWO', 'END']);
+  });
+
+  it('a ^D after a typed line is EOF to that line (line-then-^D)', async () => {
+    const t = tab();
+    const { entered } = await t.start('hold');
+    await t.type('ask', '\r', '\x04');
+    t.release();
+    await entered;
+    await t.until(() => t.output().includes('ask got'));
+    expect(t.output()).toBe('held\nask\r\nasking\nask got null\n');
+  });
+
+  it('a line that fails to parse leaves the lines after it to the next prompt (syntax-then-line)', async () => {
+    const t = tab();
+    const { entered } = await t.start('hold');
+    await t.type('echo >', '\r', 'echo NEXT', '\r');
+    t.release();
+    await entered;
+    await t.settled();
+    expect(t.ran()).toEqual(['NEXT', 'END']);
+  });
+
+  it('closing the tab with a key in transit drops it: nothing runs', async () => {
+    const t = tab();
+    const { entered } = await t.start('hold');
+    t.hold();
+    await t.type('echo GONE\r'); // one frame, not yet at the owner
+    await t.ui.closeSession(t.id);
+    await entered.catch(() => {});
+    t.flush();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(t.submitted()).toEqual(['hold']);
+    expect(t.editor()).toBe('');
   });
 
   it('closing the tab with typeahead pending drops it: nothing runs', async () => {

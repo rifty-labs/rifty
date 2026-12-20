@@ -17,8 +17,17 @@ describe('typedKeys', () => {
     expect(typedKeys('é€x\r')).toEqual(['é€x', '\r']);
   });
 
-  it('drops NUL (an EOF mark, nul-cooked) and ETX (data typed raw, raw-^C-left)', () => {
-    expect(typedKeys('echo X\0')).toEqual(['echo', ' ', 'X']);
-    expect(typedKeys('echo A\x03echo B\r')).toEqual(['echo', ' ', 'A', 'echo', ' ', 'B', '\r']);
+  it('keeps NUL (an EOF mark, nul-cooked) and ETX (data typed raw, raw-^C-left) as single keys', () => {
+    expect(typedKeys('echo X\0')).toEqual(['echo', ' ', 'X', '\0']);
+    expect(typedKeys('echo A\x03echo B\r')).toEqual([
+      'echo',
+      ' ',
+      'A',
+      '\x03',
+      'echo',
+      ' ',
+      'B',
+      '\r',
+    ]);
   });
 });

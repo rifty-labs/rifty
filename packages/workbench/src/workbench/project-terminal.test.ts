@@ -36,6 +36,7 @@ type ExecOptions = {
 type ExecResult = {
   readonly exitCode: number;
   readonly exit: ProcessExit;
+  readonly unread?: Uint8Array;
 };
 
 type ExecCall = {
@@ -1106,5 +1107,39 @@ describe('ProjectTerminal lifecycle contract', () => {
     port.execCalls[0]!.options.onChunk('late', 'stdout');
 
     expect(chunks).toEqual([]);
+  });
+
+  it('typedAhead is a terminal run input: without stdinIsTTY, or not bytes, it throws', async () => {
+    const port = new TerminalPortFixture();
+    const terminal = createProjectTerminal({ id: 'terminal-1', port });
+    const typedAhead = new TextEncoder().encode('echo X\n');
+    expect(() => terminal.run('echo', { typedAhead })).toThrow(TypeError);
+    expect(() =>
+      terminal.run('echo', { stdinIsTTY: true, typedAhead: 'x' as unknown as Uint8Array }),
+    ).toThrow(TypeError);
+    port.resolveOpen('terminal-1');
+    await terminal.close();
+  });
+
+  it('typeahead fault: an exit crossing the tab close hands nothing (hang-up)', async () => {
+    const port = new TerminalPortFixture();
+    port.closeGate = deferred<void>();
+    const terminal = createProjectTerminal({ id: 'terminal-1', port });
+    const run = terminal.run('hold', { stdinIsTTY: true });
+    port.resolveOpen('terminal-1');
+    await settleMicrotasks();
+    port.admit(0, 'r1');
+    await settleMicrotasks();
+
+    const closing = terminal.close();
+    await settleMicrotasks();
+    port.execCalls[0]?.result.resolve({
+      exitCode: 0,
+      exit: { code: 0, signal: null },
+      unread: new TextEncoder().encode('echo GONE\n'),
+    });
+    await expect(run.unread).resolves.toEqual(new Uint8Array(0));
+    port.closeGate.resolve();
+    await closing;
   });
 });

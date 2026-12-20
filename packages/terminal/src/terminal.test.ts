@@ -2288,4 +2288,45 @@ describe('RiftyTerminal — typeahead', () => {
     await p.term.handleInput('?'); // the caret follows every key in order
     expect(p.editor()).toBe('echo Z!?');
   });
+
+  it("the rest after a run line keeps NUL and ETX as bytes: the run's input (line-then-^D)", async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ask\r\0');
+    await p.turn();
+    expect(p.runs[1]).toMatchObject({ line: 'ask', ahead: '\0' });
+    p.runs[1]?.end('ask\rA\x03B\r');
+    await p.turn();
+    expect(p.runs[2]).toMatchObject({ line: 'ask', ahead: 'A\x03B\r' });
+  });
+
+  it('a live ^C while the prompt takes typeahead flushes it with the line (n_tty isig)', async () => {
+    let answer = (): void => {};
+    const p = prompt({
+      completer: () =>
+        new Promise((resolve) => {
+          answer = () => resolve(null);
+        }),
+    });
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\tZ\recho X\r');
+    await p.turn();
+    await p.term.handleInput('\x03'); // typed while the prompt waits on the completion
+    answer();
+    await p.turn();
+    expect(p.runs).toHaveLength(1);
+    expect(p.editor()).toBe('');
+  });
+
+  it('a large handed paste replays (no argument-count limit)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('a\r'.repeat(70_000));
+    await p.turn();
+    expect(p.runs[1]?.line).toBe('a');
+    expect(p.runs[1]?.ahead).toBe('a\r'.repeat(69_999));
+  });
 });

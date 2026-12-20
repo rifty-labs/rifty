@@ -49,6 +49,15 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   - raw `^D` left on an empty line: bash prints `exit` and exits
     (`raw-^D-left`); the playground editor's `^D` is delete-char, live too
     (pre-existing editor difference), so nothing happens;
+  - a handed Tab (`tab-ahead`: bash completes `ech⇥` to `echo `): the
+    playground's Tab opens its completion menu, live too, and later handed keys
+    go to the editor, not the menu (`ech⇥Z⏎` runs `echZ`);
+  - a `^C` still in transit at the run's end flushes as bash's
+    (`^C-after-end`) but echoes no `^C` and draws no fresh prompt line;
+  - keys typed between a Stop and the run's exit are refused
+    (`ClosedHandleError`); bash's next prompt reads them;
+  - a handed `ESC` before `⏎` replays as one Meta key (a literal newline in the
+    editor); bash rings BEL and keeps the line;
   Not measured on rifty: a handed line longer than 4095 bytes through the
   playground editor (the discipline hands 4095 + NL, as bash's `long-line`,
   unit row); bytes typed while the prompt redraws;
