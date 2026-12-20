@@ -24,6 +24,13 @@ export interface TwoWay {
   readonly hunk: string;
   /** The file line that reading must match first: absent from the file, it cannot fit. */
   readonly old: string;
+  /**
+   * `through`: read the other way by `recount(patch, at)`. `tail`: a file's trailing blank run,
+   * read as context by `recount(patch, undefined, true)` for every file at once. `none`: the other
+   * reading cannot be planned (a run of several lines, a file header or `diff --git` line of the
+   * file that lost its space) — ambiguous whenever the file holds `old`.
+   */
+  readonly other: 'through' | 'tail' | 'none';
 }
 
 export interface Recounted {
@@ -35,18 +42,18 @@ export interface Recounted {
 }
 
 const fenceOf = (line: string) => /^(?:`{3,}(?=[^`]*$)|~{3,})/.exec(line.replace(/\r$/, ''))?.[0];
+const countsNoOld = (header: string) => Number(HUNK.exec(header)?.[2] ?? 1) === 0;
 
 /**
- * The second reading of `patch`, or undefined. `through`: the `at` of one `TwoWay` read the other
- * way — a `--- x`/`+++ y` pair as a deleted and an added line, the trailing blank lines, an `@@` or
- * a `\ ` line as context.
+ * The second reading of `patch`, or undefined. `through`: the `at` of one `through` `TwoWay` read
+ * the other way — a `--- x`/`+++ y` pair as a deleted and an added line, an `@@` or a `\ ` line as
+ * context. `tails`: every file's trailing blank run as its last hunk's context.
  */
-export function recount(patch: string, through?: number): Recounted | undefined {
+export function recount(patch: string, through?: number, tails = false): Recounted | undefined {
   const lines = patch.split('\n');
   let end = patch.endsWith('\n') ? lines.length - 1 : lines.length;
   let first = 0;
   while (first < end && BLANK.test(lines[first] ?? '')) first++;
-  // The trailing blank run, up to `end`: no body, or (`through`) the last hunk's context.
   let last = end;
   while (last > first && BLANK.test(lines[last - 1] ?? '')) last--;
   if (first === last) return undefined;
@@ -84,11 +91,22 @@ export function recount(patch: string, through?: number): Recounted | undefined 
    */
   const close = () => {
     if (!hunk) return true;
-    const written = HUNK.exec(hunk.header)?.[2];
-    if (hunk.old + hunk.fresh === 0 || (written === '0') !== (hunk.old === 0)) return false;
+    if (hunk.old + hunk.fresh === 0 || countsNoOld(hunk.header) !== (hunk.old === 0)) return false;
     out[hunk.out] = counted(hunk.header, hunk.old, hunk.fresh);
     hunk = undefined;
     return true;
+  };
+  /**
+   * A file's trailing blank run `[from, to)`: no body, or (`tails`) context. Under a header counting
+   * no old line it is no body: as context it would follow the insertion point, where it lands
+   * without it.
+   */
+  const tail = (from: number, to: number) => {
+    if (!hunk || from === to || countsNoOld(hunk.header)) return;
+    const line = lines[from] ?? '';
+    const other = to - from > 1 ? 'none' : 'tail';
+    twoWays.push({ at: from, line, file, hunk: hunk.header, old: line, other });
+    if (tails && other === 'tail') take(` ${line}`);
   };
   const pairAt = (i: number) =>
     i + 1 < last && (lines[i] ?? '').startsWith('--- ') && (lines[i + 1] ?? '').startsWith('+++ ');
@@ -107,26 +125,45 @@ export function recount(patch: string, through?: number): Recounted | undefined 
         }
         continue;
       }
-      const way = (old: string) => {
-        if (hunk) twoWays.push({ at: i, line, file, hunk: hunk.header, old });
+      const way = (old: string, other: TwoWay['other'] = 'through') => {
+        if (hunk) twoWays.push({ at: i, line, file, hunk: hunk.header, old, other });
       };
+      if (BLANK.test(line)) {
+        // A blank run: a file's tail before its next header, else empty context (an empty line
+        // only; never right before an `@@` — a dropped file header may stand there, rule 1).
+        let j = i;
+        while (j < last && BLANK.test(lines[j] ?? '')) j++;
+        const next = lines[j] ?? '';
+        if ((pairAt(j) && j !== through) || next.startsWith('diff --git ')) {
+          tail(i, j);
+          i = j;
+          continue;
+        }
+        if (HUNK.test(next)) return undefined;
+        for (; i < j; i++) {
+          if (lines[i] !== '') return undefined;
+          take('');
+        }
+        continue;
+      }
       if (HUNK.test(line)) {
-        // After an empty line it may be a hunk whose file header was dropped (main's rule 1).
-        if (lines[i - 1] === '') return undefined;
         way(line);
         if (!close()) return undefined;
         state = 'hunks';
         continue;
       }
       if (pairAt(i)) {
-        // A file header, or a deleted and an added line: main's reader wants an `@@` after it.
+        // A file header, or a deleted and an added line: main's reader wants an `@@` after it. Or
+        // lines of the file that lost their space (a diff in a doc): not read that way.
         if (!HUNK.test(lines[i + 2] ?? '') || i + 2 >= last) return undefined;
         way(line.slice(1));
+        way(line, 'none');
         if (!close()) return undefined;
         state = 'top';
         continue;
       }
       if (line.startsWith('diff --git ')) {
+        way(line, 'none');
         if (!close()) return undefined;
         state = 'top';
         continue;
@@ -139,7 +176,7 @@ export function recount(patch: string, through?: number): Recounted | undefined 
         i += 1;
         continue;
       }
-      if (line === '' || /^[ +-]/.test(line)) {
+      if (/^[ +-]/.test(line)) {
         take(line);
         i += 1;
         continue;
@@ -168,13 +205,7 @@ export function recount(patch: string, through?: number): Recounted | undefined 
     i += 1;
   }
   if (state !== 'body') return undefined;
-  // Under a header counting no old line the run cannot be context: its lines would follow the
-  // insertion point, the line after its number — where it lands without them.
-  if (last < end && hunk && HUNK.exec(hunk.header)?.[2] !== '0') {
-    const run = lines[last] ?? '';
-    if (through === last) for (let i = last; i < end; i++) take(` ${lines[i] ?? ''}`);
-    else twoWays.push({ at: last, line: run, file, hunk: hunk.header, old: run });
-  }
+  tail(last, end);
   if (!close()) return undefined;
   return { text: `${out.join('\n')}\n`, headers, twoWays };
 }

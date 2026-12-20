@@ -293,8 +293,11 @@ const outcome = await applyPatch(project, diff);
   `patch-hunk-ambiguous` when a line reads both as the patch's and as a line of
   the file before it, and both readings fit with different results: a `--- x` /
   `+++ y` pair after a hunk whose file has a line `-- x`; an `@@` or `\ ` line
-  that is in the file; trailing blank lines that, as context, place the hunk
-  elsewhere. Accepted, as `git apply --recount` reads it: `+` and `-` lines
+  that is in the file; a blank line at the end of a file's diff (before the next
+  file or the end) that, as context, places the hunk elsewhere. Also ambiguous,
+  unplanned: two or more such blank lines when the file has an empty line (any
+  of them may be context); a `---`/`+++` or `diff --git` line right after a body
+  that is itself a line of the file. Accepted, as `git apply --recount` reads it: `+` and `-` lines
   right after a body are body — a `+` bullet right after a miscounted patch is
   written into the file, a `-` line deleted where it matches (an empty line in
   between is empty context and must match); a context line starting with `-` or

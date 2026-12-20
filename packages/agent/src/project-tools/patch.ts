@@ -519,8 +519,9 @@ function readTwice(
 
 /**
  * The second reading planned. A line that also reads as a line of the file before it (`TwoWay`)
- * and is one: both readings planned; both fit with different results → ambiguous. Two such lines
- * → ambiguous unplanned.
+ * and is one: both readings planned; both fit with different results → ambiguous. A file's
+ * trailing blank run is read both ways per file; of the other lines, two (or one with a run) →
+ * ambiguous unplanned, as is one whose other reading cannot be planned.
  */
 function planSecond(
   patch: string,
@@ -540,10 +541,12 @@ function planSecond(
     }
     return lines.has(way.old);
   });
-  const way = ways[0];
-  if (!way) return planFiles(files, read, canonical);
-  const path = files[way.file]?.oldPath ?? '';
-  if (ways.length > 1) throw twoWays(way, path);
+  const pathOf = (way: TwoWay) => files[way.file]?.oldPath ?? '';
+  const none = ways.find((way) => way.other === 'none');
+  if (none) throw twoWays(none, pathOf(none));
+  const tails = ways.filter((way) => way.other === 'tail');
+  const way = ways.find((each) => each.other === 'through');
+  if (way && ways.length > 1) throw twoWays(way, pathOf(way));
   const plan = (get: () => FilePatch[]) => {
     try {
       return { changes: planFiles(get(), read, canonical) };
@@ -551,18 +554,39 @@ function planSecond(
       return { failure };
     }
   };
-  const first = plan(() => files);
-  // The other reading with a number that reads two ways cannot be ruled out.
-  const through = recount(patch, way.at);
-  if (!through) throw twoWays(way, path);
-  const other = plan(() => readRecounted(through, canonical));
-  if (first.changes && other.changes) {
-    if (JSON.stringify(first.changes) === JSON.stringify(other.changes)) return first.changes;
-    throw twoWays(way, path);
+  if (way) {
+    const first = plan(() => files);
+    // The other reading with a number that reads two ways cannot be ruled out.
+    const through = recount(patch, way.at);
+    if (!through) throw twoWays(way, pathOf(way));
+    const other = plan(() => readRecounted(through, canonical));
+    if (first.changes && other.changes) {
+      if (JSON.stringify(first.changes) === JSON.stringify(other.changes)) return first.changes;
+      throw twoWays(way, pathOf(way));
+    }
+    if (first.changes) return first.changes;
+    if (other.changes) return other.changes;
+    throw first.failure;
   }
-  if (first.changes) return first.changes;
-  if (other.changes) return other.changes;
-  throw first.failure;
+  // A file's trailing blank run touches that file only: each read both ways on its own.
+  const chosen = [...files];
+  const as = tails.length ? recount(patch, undefined, true) : undefined;
+  const asFiles = as ? readRecounted(as, canonical) : [];
+  for (const tail of tails) {
+    const without = files[tail.file];
+    const context = asFiles[tail.file];
+    if (!without || !context) throw twoWays(tail, pathOf(tail));
+    const one = plan(() => [without]);
+    const other = plan(() => [context]);
+    if (
+      one.changes &&
+      other.changes &&
+      JSON.stringify(one.changes) !== JSON.stringify(other.changes)
+    )
+      throw twoWays(tail, pathOf(tail));
+    if (!one.changes && other.changes) chosen[tail.file] = context;
+  }
+  return planFiles(chosen, read, canonical);
 }
 
 function twoWays(way: TwoWay, path: string): ProjectToolError {

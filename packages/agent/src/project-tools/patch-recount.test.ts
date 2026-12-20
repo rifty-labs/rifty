@@ -108,8 +108,8 @@ describe('applyPatch: wrong counts, right text — applied on the first call (#6
       { 'x.ts': x10, 'y.md': yNew },
     ],
     [
-      'fenced, blank lines around the fence and before the closing fence',
-      `\n${tick}diff\n${xHead}@@ -4,1 +4,2 @@\n-  return 1;\n+  return 10;\n }\n\n\n${tick}\n\n`,
+      'fenced, blank lines around the fence, one before the closing fence',
+      `\n${tick}diff\n${xHead}@@ -4,1 +4,2 @@\n-  return 1;\n+  return 10;\n }\n\n${tick}\n\n`,
       { ...x, 'x.ts': x10 },
     ],
     [
@@ -118,8 +118,8 @@ describe('applyPatch: wrong counts, right text — applied on the first call (#6
       { ...x, 'x.ts': x10 },
     ],
     [
-      'trailing blank and tab-only lines after the last hunk',
-      `${xHead}@@ -4,7 +4 @@\n-  return 1;\n+  return 10;\n }\n\n\t\n\n`,
+      'a trailing tab-only line after the last hunk',
+      `${xHead}@@ -4,7 +4 @@\n-  return 1;\n+  return 10;\n }\n\t\n`,
       { ...x, 'x.ts': x10 },
     ],
     [
@@ -162,6 +162,15 @@ describe('applyPatch: wrong counts, right text — applied on the first call (#6
     const expected = mainError(x, patch);
     expect(expected.startsWith(code)).toBe(true);
     expect(await apply(x, patch)).toEqual({ error: expected });
+  });
+
+  it('several trailing blank lines, the file has empty lines: any may be context — ambiguous', async () => {
+    const patch = `${xHead}@@ -4,7 +4 @@\n-  return 1;\n+  return 10;\n }\n\n\t\n\n`;
+    expect(mainResult(x, patch)).toBe('malformed');
+    expect(await apply(x, patch)).toEqual({
+      error:
+        'patch-hunk-ambiguous: line "" after hunk @@ -4,7 +4 @@ reads two ways in x.ts (a line of the file, or the patch\'s own) — ambiguous',
+    });
   });
 
   it('a recounted hunk that does not match: named as written', async () => {
@@ -648,7 +657,7 @@ interface Generated {
   /** Right counts, no fence: what the patch asks, read by main. */
   readonly truth: string;
   /** The trailing blank run's two readings: without it, and with it as the last hunk's context. */
-  readonly tail?: readonly [string, string] | 'reject';
+  readonly tail?: readonly [string, string] | 'reject' | 'ambiguous';
   readonly patch: string;
   readonly kind: 'clean' | 'foreign' | 'after-fence' | 'stripped';
   /** `stripped`: the line that lost its space. */
@@ -688,6 +697,12 @@ function generate(rand: Rand): Generated {
     if (hunks.length) sections.push({ name, git: rand.chance(0.3), hunks });
   }
   if (sections.length === 0) return generate(rand);
+  // Empty context written empty before the next file's header joins that file's trailing blank
+  // run (the c4 rows hold it); here it is written as git does, a space.
+  for (const section of sections.slice(0, -1)) {
+    const body = section.hunks.at(-1) ?? [];
+    for (let k = body.length - 1; k > 0 && body[k] === ''; k--) body[k] = ' ';
+  }
   const render = (wrong: boolean) =>
     sections.flatMap((section) => [
       ...(section.git
@@ -731,19 +746,28 @@ function generate(rand: Rand): Generated {
     /^@@ -\d+,(\d+)/.exec(truthLines.findLast((line) => line.startsWith('@@ ')) ?? '')?.[1],
   );
   // A pure insertion: the run is no body. Its old lines all in the run: its number reads two ways.
+  // A run of several lines, its first one in the file: ambiguous (any of them may be context).
+  const runFirst = drop > 0 ? '' : (tail[0] ?? '');
+  const several =
+    drop + tail.length > 1 &&
+    (files[sections.at(-1)?.name ?? ''] ?? '').split('\n').includes(runFirst);
   const readings =
     lastOld === drop && drop > 0
       ? 'reject'
-      : lastOld > 0 && drop + tail.length > 0
-        ? ([
-            adjustLast(truthLines, drop, []),
-            adjustLast(
-              truthLines,
-              0,
-              tail.map((line) => ` ${line}`),
-            ),
-          ] as const)
-        : undefined;
+      : lastOld > 0 && several
+        ? 'ambiguous'
+        : lastOld > 0 && drop + tail.length > 1
+          ? ([adjustLast(truthLines, drop, []), adjustLast(truthLines, drop, [])] as const)
+          : lastOld > 0 && drop + tail.length > 0
+            ? ([
+                adjustLast(truthLines, drop, []),
+                adjustLast(
+                  truthLines,
+                  0,
+                  tail.map((line) => ` ${line}`),
+                ),
+              ] as const)
+            : undefined;
   lines.push(...tail);
   const fence = kind === 'after-fence' || rand.chance(0.3);
   if (fence) {
@@ -754,7 +778,8 @@ function generate(rand: Rand): Generated {
   if (kind === 'foreign') lines.splice(rand.int(0, lines.length), 0, rand.pick(FOREIGN));
   if (kind === 'after-fence') lines.push(rand.pick(FOREIGN));
   let patch = `${lines.join('\n')}\n`;
-  if (rand.chance(0.1)) patch = patch.replace(/\n+$/, '');
+  // No final newline (a trailing blank run, if any, kept).
+  if (rand.chance(0.1) && readings === undefined) patch = patch.replace(/\n+$/, '');
   return { files, truth, tail: readings, patch, kind };
 }
 
@@ -847,6 +872,7 @@ describe('second pass, generated (#683)', () => {
       // An `@@` right after an empty line may be a hunk whose file header was dropped.
       if (input.tail === 'reject' || /\n\n@@ /.test(input.patch))
         expected = { code: 'patch-malformed' };
+      else if (input.tail === 'ambiguous') expected = { code: 'patch-hunk-ambiguous' };
       else if (input.tail) {
         const [without, as] = input.tail.map((text) =>
           plan(main.planUnifiedPatch, input.files, text),
@@ -870,7 +896,7 @@ describe('second pass, generated (#683)', () => {
           : null;
       const twoWays =
         named !== null &&
-        /^(--- a\/g\.ts|@@ -1 \+1 @@)$/.test(named[1] ?? '') &&
+        /^(--- a\/g\.ts|@@ -1 \+1 @@|diff --git a\/g\.ts b\/g\.ts)$/.test(named[1] ?? '') &&
         (input.files[named[2] ?? ''] ?? '')
           .split('\n')
           .includes(
@@ -904,17 +930,25 @@ describe('second pass cost: linear in the patch (#683)', () => {
     expect(planUnifiedPatch(patch, () => file)).toEqual([
       { path: 'x', action: 'write', content: `${'a\n'.repeat(N)}${'\n'.repeat(N)}B\n` },
     ]);
-    // physical: observed 52 ms, margin 38× (M-series local 2026-12-20; quadratic: minutes)
+    // physical: observed 80 ms, margin 25× (M-series local 2026-12-20; quadratic: minutes)
     expect(performance.now() - started).toBeLessThan(2000);
   });
-  it('N trailing blank lines on a file of empty lines', () => {
-    const file = `a\n${'\n'.repeat(N)}`;
-    const patch = `--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n-a\n+A\n${'\n'.repeat(N)}`;
+  it('N trailing tab-only lines: no body', () => {
+    const patch = `--- a/x\n+++ b/x\n@@ -1,9 +1,9 @@\n-a\n+A\n${'\t\n'.repeat(N)}`;
     const started = performance.now();
-    expect(planUnifiedPatch(patch, () => file)).toEqual([
-      { path: 'x', action: 'write', content: `A\n${'\n'.repeat(N)}` },
+    expect(planUnifiedPatch(patch, () => 'a\nb\n')).toEqual([
+      { path: 'x', action: 'write', content: 'A\nb\n' },
     ]);
-    // physical: observed 11 ms, margin 180× (M-series local 2026-12-20; quadratic: minutes)
+    // physical: observed 13 ms, margin 150× (M-series local 2026-12-20; quadratic: minutes)
+    expect(performance.now() - started).toBeLessThan(2000);
+  });
+  it('N trailing empty lines: ambiguous unplanned', () => {
+    const patch = `--- a/x\n+++ b/x\n@@ -1,${3 * N} +1,${3 * N} @@\n-a\n+A\n${'\n'.repeat(N)}`;
+    const started = performance.now();
+    expect(() => planUnifiedPatch(patch, () => `a\n${'\n'.repeat(N)}`)).toThrow(
+      'reads two ways in x',
+    );
+    // physical: observed 31 ms, margin 60× (M-series local 2026-12-20; quadratic: minutes)
     expect(performance.now() - started).toBeLessThan(2000);
   });
   it('N / 10 files, each miscounted, no diff --git: every pair a second reading', () => {
@@ -925,7 +959,7 @@ describe('second pass cost: linear in the patch (#683)', () => {
     const started = performance.now();
     const changes = planUnifiedPatch(patch, () => 'a\n-- a/f\n');
     expect(changes.length).toBe(names.length);
-    // physical: observed 50 ms, margin 40× (M-series local 2026-12-20; quadratic: minutes)
+    // physical: observed 120 ms, margin 16× (M-series local 2026-12-20; quadratic: minutes)
     expect(performance.now() - started).toBeLessThan(2000);
   });
 });

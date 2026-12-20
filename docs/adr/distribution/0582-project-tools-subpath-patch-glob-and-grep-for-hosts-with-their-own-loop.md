@@ -179,8 +179,8 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
      mode, rename, copy, similarity) up to its `---`/`+++` pair — no header-only diff;
    - `@@` headers with numbers; a hunk's body is the lines that read as body (space, `-`, `+`,
      `\ `, an empty line as empty context) up to the next `@@`, file header, `diff --git` line, the
-     closing fence or the end; trailing blank lines (empty, `\r`, tab-led) before the closing
-     fence or the end are no body;
+     closing fence or the end; a file's trailing blank lines (empty, `\r`, tab-led) before the
+     next file header, `diff --git` line, closing fence or end are no body;
    - any other line anywhere — prose, signature, mail separator, `Index:`, `diff -u`, a lone
      `+++`, a `---`/`+++` pair with no `@@` after it — leaves the first pass's error. So do: an
      `@@` right after an empty line (a dropped file header may stand there, rule 1); a hunk with no
@@ -189,11 +189,16 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    Each header gets its body's counts; the first pass's reader reads the result and every step
    after is main's (exact match, all hunks before any write, stale numbers by unique match,
    rejections named by the header as written). A line that also reads as a line of the file
-   before it — a `--- x`/`+++ y` pair (a deleted `-- x`, an added `++ y`), an `@@` or `\ ` line (a
-   context line that lost its space), the trailing blank run (empty context; not under a header
-   counting no old line) — is read both ways when that file holds the line it would match: both fit
-   with different results, or the other reading's number reads two ways → `patch-hunk-ambiguous`;
-   one fits → it. Two such lines → ambiguous. Cost linear in the patch: at most two plans.
+   before it is read both ways when that file holds the line it would match: a `--- x`/`+++ y`
+   pair (a deleted `-- x`, an added `++ y`), an `@@` or `\ ` line (a context line that lost its
+   space) — both fit with different results, or the other reading's number reads two ways →
+   `patch-hunk-ambiguous`, one fits → it, two such lines → ambiguous; a file's trailing blank run
+   of one line (empty context; not under a header counting no old line) — the same, per file; a
+   run of several lines, or a `---`/`+++` or `diff --git` line that is itself in the file (a doc's
+   diff that lost its space) → ambiguous unplanned. Cost linear in the patch: at most two plans
+   of the patch, one per file for runs. Found by the critic of this design: a stray second blank
+   line, a blank line between files moving a counted hunk, a doc's diff becoming a diff of another
+   file, `-2,00` — each a row.
    Applied with `ok` and possibly not meant (accepted): `-`/`+` lines right after a body are body —
    a `+` bullet glued to a miscounted patch is written, a `-` line deleted where it matches (a
    blank line between is empty context and must match); a context line starting with `-`/`+` that
