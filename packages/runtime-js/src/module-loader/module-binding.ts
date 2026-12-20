@@ -112,10 +112,11 @@ function resolveModuleFilename(
     );
   }
   const own = parent?.filename;
-  if (own !== undefined && own !== null && typeof own !== 'string') {
+  // Node reads it more than once: a getter answering differently has no one reading.
+  if ((own != null && typeof own !== 'string') || parent?.filename !== own) {
     throw new NotImplementedError(
       'module._resolveFilename',
-      `${request}: the parent's filename is not a string`,
+      `${request}: the parent's filename is not a string, or changes between reads`,
     );
   }
   const file = ownFile(own);

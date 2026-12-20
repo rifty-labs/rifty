@@ -352,21 +352,27 @@ describe('node:module', () => {
     ]);
   });
 
-  it("a parent's filename is read once: a getter's later answer does not move the search to the cwd", () => {
+  it("a parent's filename that changes between reads is a named gap", () => {
+    // Node 24.16.0 reads it twice: '/app/lib/x.js' then '/app/other/x.js' → other/dep.js; then 42 → ERR_INVALID_ARG_TYPE.
     const loader = setup({
       '/app/dep.js': "module.exports = 'root';",
       '/app/lib/dep.js': "module.exports = 'lib';",
+      '/app/other/dep.js': "module.exports = 'other';",
       '/app/main.js': `
         const M = require('node:module');
-        const answers = ['/app/lib/x.js', 42];
-        const parent = { id: 'x', paths: [], get filename() { return answers.length > 1 ? answers.shift() : answers[0]; } };
-        module.exports = M._resolveFilename('./dep', parent);
+        const changing = (...answers) => ({ id: 'x', paths: [], get filename() { return answers.length > 1 ? answers.shift() : answers[0]; } });
+        const gap = (fn) => { try { return fn(); } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
+        module.exports = [
+          gap(() => M._resolveFilename('./dep', changing('/app/lib/x.js', '/app/other/x.js'))),
+          gap(() => M._resolveFilename('./dep', changing('/app/lib/x.js', 42))),
+        ];
       `,
     });
     const cwd = getProcessCwd();
     setProcessCwd('/app');
     try {
-      expect(loader.require('./main.js', '/app/entry.js')).toBe('/app/lib/dep.js');
+      const gap = 'NotImplementedError Not implemented: module._resolveFilename';
+      expect(loader.require('./main.js', '/app/entry.js')).toEqual([gap, gap]);
     } finally {
       setProcessCwd(cwd);
     }
