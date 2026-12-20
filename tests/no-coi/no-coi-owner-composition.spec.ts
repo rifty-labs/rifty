@@ -173,3 +173,36 @@ test('an absent part refuses while the program is still held', async ({ page, br
     error: { name: 'NotImplementedError', message: NO_SHELL },
   });
 });
+
+test('npm install in a project command without the installer exits 1 naming it', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, worker }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        skipServiceWorker: true,
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl: `${worker}?command` },
+      });
+      try {
+        await sandbox.fs.writeFile('/app/package.json', '{"name":"app","version":"1.0.0"}\n');
+        const echoed = await sandbox.project({ root: '/app' }).run('echo composed').completion;
+        const npm = await sandbox.project({ root: '/app' }).run('npm install').completion;
+        return {
+          echoed: { status: echoed.status, stdout: echoed.stdout },
+          npm: { status: npm.status, exitCode: npm.exitCode, stderr: npm.stderr, error: npm.error },
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, worker: WORKER },
+  );
+  expect(result.echoed).toEqual({ status: 'exited', stdout: 'composed\n' });
+  // A shell command's throw: its stderr and exit 1, as any failed command in the shell.
+  expect(result.npm).toEqual({ status: 'exited', exitCode: 1, stderr: `npm: ${NO_INSTALL}\n` });
+});

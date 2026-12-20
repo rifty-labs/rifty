@@ -41,7 +41,11 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
    `install` is checked at the top of `dispatch`, `command` at the top of its branch: before
    anything waits or is claimed. The page sees a rejected
    promise; `project.run()` a `failed` outcome. `npm install` in a composed shell without the
-   installer: the shell command's stderr and exit 1.
+   installer is a shell builtin's throw, so it renders as every builtin's `NotImplementedError` does
+   on main (`shell.ts` command catch): stderr `npm: <message>`, exit 1, `exited`. Main differs by
+   route: a declared gap thrown by a program the shell runs fails the command with the named error
+   (ADR-0445; `no-coi-agent-sdk.spec.ts`, declared gap behind a throw), and so does a shell syntax
+   gap. Unifying the two is not this ADR's.
 5. No catalog, ids, derivation, protocol field or public export. A typed capability value
    (`{ id, groups, absent, ops }`) is item 7's, when an embedder types names or the owner's and
    child's lists are shown to drift (item 6).
