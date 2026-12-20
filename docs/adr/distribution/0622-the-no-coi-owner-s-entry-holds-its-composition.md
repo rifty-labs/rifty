@@ -24,8 +24,9 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
    - `childEntry`: base;
    - optional `install` (`installer`, `claims`: capability `npm-install`) and `projectCommand`
      (`shell`).
-   Only what a later cut leaves out is a field. Base modules no row cuts (saved toolchain, snapshot
-   application, twin preparation, npm image, `npm-shell-command`) stay the core's own `import()`.
+   Only a part some set leaves out is a field, added by the row that cuts it. The rest stay the
+   core's own `import()`: saved toolchain and snapshot application (no row cuts them), twin
+   preparation (row 7), `npm-shell-command` (row 5 splits it), the npm image.
 2. The stock modules keep the owner's names: `no-coi-toolchain-owner.ts` starts the core with every
    part at its top level, `no-coi-owner-program.ts` lists every group and the shell. The worker entry
    is unchanged. So the core starts while the owner graph evaluates, inside the entry's `import()`,
@@ -56,7 +57,10 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   under the same names at every stage; the entry and every child's loads byte-equal. Order: the
   same up to siblings of one module's static imports (one batch, asked in one task), which esbuild
   emits in another order because the core's `import()`s are now found before the stock loaders';
-  the owner's first six (HTTP/1.1's limit) are the same set. Bytes, min/gzip: start set
+  the owner's first six (HTTP/1.1's limit) are the same set. For the same reason the top-level code
+  of modules inside shared chunks, and sibling chunks, evaluate in another order (e.g.
+  `worker-fs-rpc.ts` first in the kernel/runtime start chunk); what moved only captures primordials
+  and sets idempotent `Symbol.for` slots, and no moved module patches a global another reads at load. Bytes, min/gzip: start set
   +0.65/+0.21 KB of 551.3/174.9, all in the owner chunk (refusal table and checks, the
   composition's loaders); the program chunk +0.08.
 - Not composed yet, all reached by the stock and every set alike:
