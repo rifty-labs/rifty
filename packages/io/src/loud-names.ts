@@ -15,9 +15,9 @@ export function withNodeNames<T extends object>(
 ): T {
   for (const name of names.split(' ')) {
     if (Object.hasOwn(target, name)) continue;
-    // A property's function takes its key as `name`; `function`, not an arrow: `new` and
-    // `instanceof` reach the throw and `false`, not a `TypeError`.
+    // A property's function takes its key as `name`.
     const member = {
+      // biome-ignore lint/complexity/useArrowFunction: an arrow cannot construct: `new` and `instanceof` would be TypeErrors, not the throw and `false`.
       [name]: function (): never {
         throw new NotImplementedError(`${module}.${name}`, hint);
       },

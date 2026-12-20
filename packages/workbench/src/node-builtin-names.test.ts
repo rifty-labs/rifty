@@ -8,8 +8,8 @@ import { netBuiltins } from '@riftydev/net/internal/builtins';
 import { sqliteBuiltins } from '@riftydev/net/internal/sqlite-builtins';
 // Its public entry registers every runtime-js group.
 import '@riftydev/runtime-js';
+import * as node from '@riftydev/io/node-builtin-exports';
 import { expect, it } from 'vitest';
-import * as node from '../../io/src/generated/node-builtin-exports.ts';
 
 registerBuiltins([netBuiltins, sqliteBuiltins]);
 
@@ -18,7 +18,10 @@ const UNLISTED = new Map([['process', 'a launch-independent key list for node:pr
 
 /** Kill = the row's end: each name real, or a named throw (`withNodeNames`) where rifty cannot. */
 const GAPS: Record<string, { readonly names: string; readonly kill: string }> = {
-  assert: { names: 'CallTracker Assert', kill: "Node's `Assert` class and deprecated `CallTracker`" },
+  assert: {
+    names: 'CallTracker Assert',
+    kill: "Node's `Assert` class and deprecated `CallTracker`",
+  },
   'assert/strict': {
     names: 'CallTracker Assert strict',
     kill: "as `assert`, plus `strict` = the module itself, as Node's",
@@ -27,7 +30,10 @@ const GAPS: Record<string, { readonly names: string; readonly kill: string }> = 
     names: 'triggerAsyncId executionAsyncResource asyncWrapProviders',
     kill: 'async_hooks beside the sync-scope AsyncLocalStorage: its ids and resource',
   },
-  child_process: { names: '_forkChild', kill: "Node's internal `_forkChild` judged (real or loud)" },
+  child_process: {
+    names: '_forkChild',
+    kill: "Node's internal `_forkChild` judged (real or loud)",
+  },
   cluster: {
     names:
       '_events _eventsCount _maxListeners isWorker isMaster isPrimary Worker workers settings SCHED_NONE SCHED_RR schedulingPolicy setupPrimary setupMaster fork disconnect',

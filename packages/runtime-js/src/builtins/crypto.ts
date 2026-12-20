@@ -1,13 +1,8 @@
-import {
-  NotImplementedError,
-  cryptoExports,
-  unpooledCopy,
-  unpooledFromString,
-  withNodeNames,
-} from '@riftydev/io';
+import { NotImplementedError, unpooledCopy, unpooledFromString } from '@riftydev/io';
 import { invalidArgTypeMessage, invalidCallback } from '../internal/node-received.ts';
 import { Buffer } from './buffer.ts';
 import { constants } from './crypto-constants.ts';
+import { withCryptoNodeNames } from './crypto-node-names.ts';
 /** Synchronous Node hashes use JS cores; random sources use captured Web Crypto. */
 import { deferDraw, deferFill, takeCachedDraw } from './crypto-random-cache.ts';
 import { Sha512 } from './crypto-sha512.ts';
@@ -399,11 +394,6 @@ export function getCiphers(): string[] {
   return [];
 }
 
-/** No curve: no ECDH/ECDSA here. openpgp 6.3.3 (in pnpm 11.29.1) reads it at load, picks JS curves. */
-export function getCurves(): string[] {
-  return [];
-}
-
 export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) throw new RangeError('Input buffers must have the same byte length');
   let acc = 0;
@@ -413,15 +403,9 @@ export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 export { constants };
 
-/** 0: no FIPS provider, as Node without one. */
-export function getFips(): 0 {
-  return 0;
-}
-
 const webcrypto = platformCrypto;
 
-// Node's other names (ciphers, KDFs, keys, sign/verify, DH, primes) throw by name (ADR-0623).
-const cryptoModule = withNodeNames('crypto', {
+const cryptoModule = withCryptoNodeNames({
   constants,
   createHash,
   createHmac,
@@ -434,14 +418,12 @@ const cryptoModule = withNodeNames('crypto', {
   getRandomValues,
   getHashes,
   getCiphers,
-  getCurves,
   timingSafeEqual,
   webcrypto,
   subtle: webcrypto?.subtle,
   Hash,
   Hmac,
-  getFips,
-}, cryptoExports, "rifty's node:crypto is a sync hash and random subset");
+});
 
 export default cryptoModule;
 

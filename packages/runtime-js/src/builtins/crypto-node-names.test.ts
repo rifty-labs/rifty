@@ -49,8 +49,14 @@ describe("node:crypto links Node's names", () => {
       expect(typeof member, name).toBe('function');
       expect(typeof node[name], name).toBe('function');
       expect(member.name).toBe(name);
-      expect(thrown(() => member('x')), name).toEqual(named(name));
-      expect(thrown(() => Reflect.construct(member, ['x'])), name).toEqual(named(name));
+      expect(
+        thrown(() => member('x')),
+        name,
+      ).toEqual(named(name));
+      expect(
+        thrown(() => Reflect.construct(member, ['x'])),
+        name,
+      ).toEqual(named(name));
       // `instanceof` answers: no rifty value is a KeyObject (pnpm: `key instanceof KeyObject`).
       expect({} instanceof member).toBe(false);
       expect(Object.getOwnPropertyDescriptor(crypto, name)).toMatchObject({
