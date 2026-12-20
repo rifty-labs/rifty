@@ -191,7 +191,7 @@ test('busy while a command runs, released when idle, taker reads the owner files
   }
 });
 
-test('one take per tab; release() during its opening releases it to a waiting tab', async ({
+test('one tab takes and releases in call order; release() during its opening releases it', async ({
   page,
   context,
 }) => {
@@ -207,7 +207,9 @@ test('one take per tab; release() during its opening releases it to a waiting ta
     );
     const abandoned = abandoner.evaluate(async () => {
       const g = globalThis as unknown as Tab;
-      const [first, second] = await Promise.all([g.holder.take(), g.holder.take()]);
+      const firstTake = g.holder.take();
+      const secondTake = g.holder.take();
+      const first = await firstTake;
       const { opening } = first;
       if (opening === undefined) return { answer: first.answer };
       let admitted!: () => void;
@@ -218,8 +220,8 @@ test('one take per tab; release() during its opening releases it to a waiting ta
         if (event.type === 'progress' && event.phase === 'storage-admitted') admitted();
       });
       await Promise.race([admission, opening]);
-      // The host stopped wanting it: release() waits for the opening, then releases; a second
-      // release() settles only after the first did.
+      // The host stopped wanting it: release() runs after the take, so it releases what it
+      // opened; a second release() settles after the first did.
       const order: unknown[] = [];
       const releases = [
         g.holder.release().then((answer) => order.push(['first', answer])),
@@ -228,9 +230,11 @@ test('one take per tab; release() during its opening releases it to a waiting ta
       (globalThis as unknown as { releasing: Promise<unknown> }).releasing = Promise.all(
         releases,
       ).then(() => order);
-      return { answer: first.answer, oneOpening: second.opening === opening };
+      // Queued behind the first take, the second finds the tab owning.
+      const second = await secondTake;
+      return { answer: first.answer, second: second.answer, opening: second.opening };
     });
-    expect(await abandoned).toEqual({ answer: 'released', oneOpening: true });
+    expect(await abandoned).toEqual({ answer: 'released', second: 'owned' });
 
     const taken = await take(third, ['/app/kept.txt']);
     expect(taken).toEqual({ answer: 'no-answer', backend: 'opfs', files: ['kept'] });

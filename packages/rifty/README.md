@@ -327,48 +327,47 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
   if (options.storage?.persistence !== 'required') throw new Error("namespaceHolder needs storage.persistence 'required'");
   const channel = new BroadcastChannel(`rifty-namespace:${options.storage.namespace}`);
   let sandbox = null; // set only while this tab owns the namespace
-  let taking = null; // this tab's take(), until its opening settles
-  let releasing = null; // this tab's flush in release(); release() and take() wait for it
-  async function release() {
-    while (releasing !== null || taking !== null) // act only when this tab has neither pending
-      await (releasing ?? taking.then(({ opening }) => opening)).catch(() => {});
+  let jobs = Promise.resolve(); // this tab's take() and release() calls, one at a time, each to its end
+  function queue(job) {
+    const run = jobs.then(job);
+    jobs = run.catch(() => {});
+    return run;
+  }
+  const release = () => queue(async () => {
     const owned = sandbox;
     if (owned === null) return 'free';
     if (isBusy()) return 'busy'; // the host's own turn
     sandbox = null; // nothing new starts on it
-    releasing = owned.fs.flush(); // refuses busy only during a project command
     try {
-      await releasing;
+      await owned.fs.flush(); // refuses busy only during a project command
     } catch (error) {
       const kind = sandboxErrorKind(error);
       if (kind !== undefined) {
         sandbox = owned; // a refusal: this tab keeps it
         return kind;
       } // no kind: disposed or its Worker gone, nothing to keep
-    } finally {
-      releasing = null;
     }
     owned.dispose();
     onReleased();
     return 'released';
-  }
+  });
   channel.onmessage = async ({ data }) => {
     if (data.type === 'release' && sandbox !== null)
       channel.postMessage({ type: await release(), id: data.id });
   };
-  function take() {
-    if (sandbox !== null) return Promise.resolve({ answer: 'owned' });
-    taking ??= ask();
-    return taking;
-  }
-  async function ask() {
-    if (releasing !== null) await releasing.catch(() => {});
-    if (sandbox !== null) {
-      taking = null;
-      return { answer: 'owned' };
-    }
+  // Resolves once the answer is known; the job ends when its opening settles.
+  const take = () => new Promise((answered, failed) => queue(async () => {
+    if (sandbox !== null) return answered({ answer: 'owned' });
+    const answer = await ask();
+    if (answer !== 'released' && answer !== 'no-answer') return answered({ answer });
+    const opening = createSandbox(options); // waits for the guard
+    const settled = opening.then((opened) => { sandbox = opened; }, () => {});
+    answered({ answer, opening });
+    await settled;
+  }).catch(failed));
+  function ask() {
     const id = crypto.randomUUID();
-    const answer = await new Promise((resolve) => {
+    return new Promise((resolve) => {
       const timer = setTimeout(() => done('no-answer'), answerMs);
       const done = (type) => {
         clearTimeout(timer);
@@ -379,13 +378,6 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
       channel.addEventListener('message', onAnswer);
       channel.postMessage({ type: 'release', id });
     });
-    if (answer !== 'released' && answer !== 'no-answer') {
-      taking = null;
-      return { answer };
-    }
-    const opening = createSandbox(options); // waits for the guard
-    opening.then((opened) => { sandbox = opened; taking = null; }, () => { taking = null; });
-    return { answer, opening };
   }
   return { take, release, get sandbox() { return sandbox; } };
 }
@@ -400,22 +392,24 @@ is still in synchronous guest code (below), or its page is hung (frozen: not
 produced, see below). Its opening then gets the
 namespace or rejects at `startupTimeoutMs` (or 30 s, the guard's own deadline, if
 sooner), `occupied` when it was waiting for the guard. Two takers at once: the guard
-admits one, the other waits the same way. A tab has one `take()` at a time: a second
-call returns the first one's answer and opening. A started opening cannot be cancelled;
-`release()` during it waits for it, then releases; meanwhile the tab can be admitted.
+admits one, the other waits the same way. A started opening cannot be cancelled;
+meanwhile the tab can be admitted.
 `opening.runtime.on` attached after `take()` resolves misses `worker-spawned` only.
 
 `release()` answers `released`, `free` (nothing to release) or a refusal: `busy` from
 `isBusy`, or the kind `flush()` rejected with; on a refusal this tab still owns.
-A `release()` made while this tab's flush or `take()` is pending, or a `take()` made
-while its flush is pending, waits until neither is.
+One tab's `take()` and `release()` calls, the release a request asks for included, run
+one at a time in call order, each to its end (a `take()` until its opening settles): a
+`take()` after a `take()` that opened answers `owned`, a `release()` after a `take()`
+releases what it opened, and a request that arrives while this tab's own opening is pending is
+not answered (`no-answer` above).
 A sandbox disposed past the holder, or whose Worker is gone, is released by it.
 The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
 `runtime.eval`, `runBin` or command). Until then `holder.sandbox` is null, so the host
 has no handle to stop it; an asker whose `answerMs` passes opens on `no-answer` and
 waits at the guard, `occupied` if the loop outlasts its deadline (above). The loop
-finishes, then release; a loop that never yields holds the namespace until its page
-goes. Mark such work in `isBusy`, which is read before `sandbox` goes null.
+finishes, then release; a loop that never yields holds the namespace, and this tab's
+later calls, until its page goes. Mark such work in `isBusy`, which is read before `sandbox` goes null.
 
 The host still owns: `isBusy`, for every turn it wants kept. `flush()` refuses `busy`
 only while a project command (`project.run`, its `npm install` included), a `project.fs`
