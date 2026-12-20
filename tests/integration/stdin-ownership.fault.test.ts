@@ -18,7 +18,8 @@ import { activeRefs } from '../../packages/runtime-js/src/internal/event-loop-ke
 
 const turn = () => new Promise<void>((resolve) => queueIoCompletion(resolve));
 const abc = new TextEncoder().encode('abc');
-const text = (bytes: Uint8Array | null) => (bytes === null ? 'end' : new TextDecoder().decode(bytes));
+const text = (bytes: Uint8Array | null) =>
+  bytes === null ? 'end' : new TextDecoder().decode(bytes);
 
 /** One read of an inheriting child on `input`, as its kernel input asks. */
 function childRead(input: unknown, length = 100, signal = new AbortController().signal) {

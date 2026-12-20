@@ -187,7 +187,7 @@ function inheritingChild(stdin: Record<symbol, unknown>, length = 100) {
 
 // Backlog terminal/stdin-read-demand PR 3: a child inheriting stdin reads the parent's input on
 // its own demand (Node shares fd 0): bytes it leaves stay for the next reader.
-describe('an inheriting child reads its parent\'s stdin on demand', () => {
+describe("an inheriting child reads its parent's stdin on demand", () => {
   it('a child that never reads leaves typed input in the terminal', async () => {
     const { stdin, tty, type } = guestOnTerminal();
     inheritingChild(stdin);
@@ -284,7 +284,7 @@ describe('an inheriting child reads its parent\'s stdin on demand', () => {
     expect(tty.unread).toBe(0);
   });
 
-  it('a child that leaves while the parent\'s stream reads keeps the stream asking', async () => {
+  it("a child that leaves while the parent's stream reads keeps the stream asking", async () => {
     const { stdin, tty, type } = guestOnTerminal();
     const got: string[] = [];
     stdin.on('data', (chunk) => got.push(text(chunk)));
@@ -314,7 +314,7 @@ describe('an inheriting child reads its parent\'s stdin on demand', () => {
     expect(unwants()).toBe(0); // no withdrawal while the child still reads
   });
 
-  it('the terminal hanging up mid-read (tab closed) ends the child\'s input', async () => {
+  it("the terminal hanging up mid-read (tab closed) ends the child's input", async () => {
     const { stdin, tty } = guestOnTerminal();
     const child = inheritingChild(stdin);
     expect(child.read()).toBeNull();

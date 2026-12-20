@@ -33,7 +33,11 @@ const FILES: Record<string, string> = {
     'console.log("SHORT:"+n+":"+b.toString("hex"));',
   'ssync.cjs':
     'require("child_process").spawnSync(process.execPath,["build.cjs"],{stdio:"inherit"});',
-  'package.json': JSON.stringify({ name: 'app', version: '1.0.0', scripts: { build: 'node build.cjs' } }),
+  'package.json': JSON.stringify({
+    name: 'app',
+    version: '1.0.0',
+    scripts: { build: 'node build.cjs' },
+  }),
 };
 
 /** A whole output line — never the echoed command line, which spells every marker. */

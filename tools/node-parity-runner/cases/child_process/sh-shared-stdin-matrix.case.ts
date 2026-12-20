@@ -28,9 +28,7 @@ const cells = FIRST.flatMap((first) =>
       (write) =>
         (write !== 'after-reader' || second === 'node echo.js') &&
         (first !== 'node leave.js' || write === 'after-first'),
-    ).map(
-      (write) => ({ first, second, write }),
-    ),
+    ).map((write) => ({ first, second, write })),
   ),
 );
 const nodeChildren = (cell: (typeof cells)[number]): number =>
