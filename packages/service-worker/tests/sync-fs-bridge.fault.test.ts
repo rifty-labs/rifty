@@ -3,7 +3,7 @@
  * `ServiceWorkerRegistration` and `ServiceWorker` are absent browser APIs in Node.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { connectSyncFsBridge } from '../src/sync-fs-bridge.ts';
+import { connectSyncFsBridge, installSyncFsInterceptor } from '../src/sync-fs-bridge.ts';
 
 const OPEN = 'rifty-sync-fs-open/v1';
 const REQUEST = 'rifty-sync-fs-request/v1';
@@ -113,5 +113,66 @@ describe('connectSyncFsBridge without a registration (default scope)', () => {
     const settled = expect(opening).rejects.toThrow('no controlling rifty Service Worker');
     await vi.advanceTimersByTimeAsync(3000);
     await settled;
+  });
+});
+
+describe('installSyncFsInterceptor marks every answer as the SW', () => {
+  const scopeUrl = 'https://h/rifty/';
+  function swScope(owner: ((port: MessagePort) => void) | null) {
+    const target = Object.assign(new EventTarget(), {
+      registration: { scope: scopeUrl },
+      clients: {
+        get: async () =>
+          owner === null
+            ? undefined
+            : {
+                type: 'window',
+                postMessage: (_message: unknown, [port]: MessagePort[]) => owner(port!),
+              },
+      },
+    });
+    installSyncFsInterceptor(target as unknown as ServiceWorkerGlobalScope);
+    return (path: string, method = 'POST'): Promise<Response> => {
+      let answer: Promise<Response> | undefined;
+      target.dispatchEvent(
+        Object.assign(new Event('fetch'), {
+          request: new Request(new URL(path, scopeUrl), {
+            method,
+            ...(method === 'POST' ? { body: new Uint8Array([1]) } : {}),
+          }),
+          respondWith: (response: Promise<Response>) => {
+            answer = response;
+          },
+        }),
+      );
+      if (answer === undefined) throw new Error('not intercepted');
+      return answer;
+    };
+  }
+  const route = '__rifty_sync_fs/client/token';
+
+  it.each([
+    ['owner bytes', 200, (port: MessagePort) => port.postMessage(new Uint8Array([7]))],
+    ['owner error', 502, (port: MessagePort) => port.postMessage({ error: 'boom' })],
+    ['owner gone', 503, null],
+  ] as const)('%s → %i', async (_name, status, owner) => {
+    const response = await swScope(owner)(route);
+    expect(response.status).toBe(status);
+    expect(response.headers.get('Rifty-Sync-Fs')).toBe('v1');
+  });
+
+  it('invalid route → 400', async () => {
+    const response = await swScope(null)(route, 'GET');
+    expect(response.status).toBe(400);
+    expect(response.headers.get('Rifty-Sync-Fs')).toBe('v1');
+  });
+
+  it('silent owner → 504', async () => {
+    vi.useFakeTimers();
+    const answer = swScope(() => {})(route);
+    await vi.advanceTimersByTimeAsync(30_000);
+    const response = await answer;
+    expect(response.status).toBe(504);
+    expect(response.headers.get('Rifty-Sync-Fs')).toBe('v1');
   });
 });

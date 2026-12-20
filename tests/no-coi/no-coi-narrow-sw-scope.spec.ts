@@ -32,7 +32,12 @@ test('a narrow scope restarts with children and refuses preview', async ({ page 
         await sandbox.restart({ preview: { src: '' } });
         const after = await run();
         const preview = await sandbox.toolchain
-          .startBin({ cwd: '/narrow', binPath: '/narrow/parent.cjs', args: [], port: 4173 })
+          .startBin({
+            cwd: '/narrow',
+            binPath: '/narrow/parent.cjs',
+            args: [],
+            port: 4173,
+          })
           .then(
             () => 'resolved',
             (error: { name: string; feature?: string }) => `${error.name} ${error.feature}`,
@@ -54,16 +59,85 @@ test('a narrow scope restarts with children and refuses preview', async ({ page 
   );
   expect(observed.controlled).toBe(false);
   for (const run of [observed.before, observed.after])
-    expect(run).toMatchObject({ status: 'exited', exitCode: 0, stdout: '72\nchild 0\n' });
+    expect(run).toMatchObject({
+      status: 'exited',
+      exitCode: 0,
+      stdout: '72\nchild 0\n',
+    });
   expect(observed.preview).toBe('NotImplementedError sandbox.preview.service-worker-scope');
   expect(observed.features).toEqual([
     { feature: 'child_process.spawn', status: 'working' },
     {
       feature: 'toolchain.dev-hmr',
       status: 'throwing',
-      error: { name: 'NotImplementedError', feature: 'sandbox.preview.service-worker-scope' },
+      error: {
+        name: 'NotImplementedError',
+        feature: 'sandbox.preview.service-worker-scope',
+      },
     },
   ]);
+});
+
+test('a page inside the scope refuses preview when the preview routes are outside it', async ({
+  page,
+}) => {
+  await page.goto('/no-coi-harness.html');
+  const observed = await page.evaluate(
+    async ({ root, workerUrl }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        // Contains this page, not `/preview/<port>/`.
+        serviceWorkerScope: '/no-coi-harness',
+        storage: { persistence: 'ephemeral' },
+        logger: { warn: () => {}, error: () => {} },
+        toolchain: { workerUrl },
+      });
+      try {
+        await sandbox.fs.writeFile(
+          '/inside/node_modules/server/cli.js',
+          "require('node:http').createServer((req, res) => res.end('resident')).listen(4174);",
+        );
+        const binPath = '/inside/node_modules/.bin/server';
+        await sandbox.fs.writeFile(binPath, "#!/usr/bin/env node\nimport('../server/cli.js');\n");
+        const preview = await sandbox.toolchain
+          .startBin({ cwd: '/inside', binPath, args: [], port: 4174 })
+          .then(
+            async (resident: { previewUrl: string }) => {
+              // Preview is a navigation: matched by its own URL, not served by the page's controller.
+              const frame = document.createElement('iframe');
+              const loaded = new Promise((resolve) => frame.addEventListener('load', resolve));
+              frame.src = resident.previewUrl;
+              document.body.append(frame);
+              await loaded;
+              return `resolved: ${frame.contentDocument?.body.textContent?.slice(0, 40)}`;
+            },
+            (error: { name: string; feature?: string }) => `${error.name} ${error.feature}`,
+          );
+        return {
+          controlled: navigator.serviceWorker.controller !== null,
+          preview,
+          hmr: sandbox.capabilityReport.features.find(
+            (row: { feature: string }) => row.feature === 'toolchain.dev-hmr',
+          ),
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, workerUrl },
+  );
+  expect(observed.controlled).toBe(true);
+  expect(observed.preview).toBe('NotImplementedError sandbox.preview.service-worker-scope');
+  expect(observed.hmr).toEqual({
+    feature: 'toolchain.dev-hmr',
+    status: 'throwing',
+    error: {
+      name: 'NotImplementedError',
+      feature: 'sandbox.preview.service-worker-scope',
+    },
+  });
 });
 
 test('a Worker URL outside the scope keeps the child refusal', async ({ page }) => {
@@ -77,7 +151,10 @@ test('a Worker URL outside the scope keeps the child refusal', async ({ page }) 
         serviceWorkerUrl: '/sw.js',
         serviceWorkerScope: `/@fs${root}/tests/`,
         storage: { persistence: 'ephemeral' },
-        logger: { warn: (line: string) => warnings.push(line), error: () => {} },
+        logger: {
+          warn: (line: string) => warnings.push(line),
+          error: () => {},
+        },
         toolchain: { workerUrl },
       });
       try {
@@ -108,42 +185,90 @@ test('a Worker URL outside the scope keeps the child refusal', async ({ page }) 
     exitCode: 0,
     stdout: 'NotImplementedError child_process.spawn.service-worker\n',
   });
-  expect(observed.ordinary).toMatchObject({ status: 'exited', exitCode: 0, stdout: 'usable\n' });
+  expect(observed.ordinary).toMatchObject({
+    status: 'exited',
+    exitCode: 0,
+    stdout: 'usable\n',
+  });
   expect(observed.spawn).toEqual({
     feature: 'child_process.spawn',
     status: 'throwing',
-    error: { name: 'NotImplementedError', feature: 'child_process.spawn.service-worker' },
+    error: {
+      name: 'NotImplementedError',
+      feature: 'child_process.spawn.service-worker',
+    },
   });
 });
 
-test('a child the SW no longer intercepts refuses by name', async ({ page }) => {
-  await page.goto('/no-coi-harness.html');
-  const observed = await page.evaluate(
-    async ({ root, workerUrl, inScope }) => {
-      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      const sandbox = await createSandbox({
-        requireCrossOriginIsolation: false,
-        serviceWorkerUrl: '/sw.js',
-        serviceWorkerScope: inScope,
-        storage: { persistence: 'ephemeral' },
-        toolchain: { workerUrl },
-      });
-      try {
-        await sandbox.fs.writeFile(
-          '/gone/parent.cjs',
-          "const child = require('node:child_process').spawn('node', ['child.cjs']); child.stderr.on('data', (chunk) => process.stderr.write(chunk)); child.on('close', (code) => console.log('child-close', code));",
-        );
-        await sandbox.fs.writeFile('/gone/child.cjs', "console.log('child must not run');");
-        // Host removes the registration after opening: new Workers are no longer intercepted.
-        await (await navigator.serviceWorker.getRegistration(inScope))?.unregister();
-        return await sandbox.project({ root: '/gone' }).run('node parent.cjs').completion;
-      } finally {
-        sandbox.dispose();
-      }
+// What answers a child request the SW no longer intercepts: the host's server or proxy (#914).
+const hostAnswers: {
+  name: string;
+  answer?: { status: number; contentType: string; body: Buffer };
+}[] = [
+  { name: 'the dev server' },
+  ...[400, 502, 503, 504].map((status) => ({
+    name: `a host ${status}`,
+    answer: { status, contentType: 'text/plain', body: Buffer.from('host') },
+  })),
+  {
+    name: 'a host 200 with a binary body',
+    answer: {
+      status: 200,
+      contentType: 'application/octet-stream',
+      body: Buffer.from([0x42]),
     },
-    { root, workerUrl, inScope },
-  );
-  expect(observed).toMatchObject({ status: 'exited', exitCode: 0, stdout: 'child-close 1\n' });
-  expect(observed.stderr).toContain('child_process.spawn.service-worker');
-  expect(observed.stderr).not.toContain('child must not run');
-});
+  },
+  {
+    name: 'a host page fallback',
+    answer: {
+      status: 200,
+      contentType: 'text/html',
+      body: Buffer.from('<!doctype html>'),
+    },
+  },
+];
+for (const { name, answer } of hostAnswers)
+  test(`a child the SW no longer intercepts refuses by name (${name})`, async ({ page }) => {
+    if (answer !== undefined)
+      await page.route('**/__rifty_sync_fs/**', (route) => route.fulfill(answer));
+    await page.goto('/no-coi-harness.html');
+    const observed = await page.evaluate(
+      async ({ root, workerUrl, inScope }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        const sandbox = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          serviceWorkerScope: inScope,
+          storage: { persistence: 'ephemeral' },
+          toolchain: { workerUrl },
+        });
+        try {
+          await sandbox.fs.writeFile(
+            '/gone/parent.cjs',
+            "const child = require('node:child_process').spawn('node', ['child.cjs']); child.stderr.on('data', (chunk) => process.stderr.write(chunk)); child.on('close', (code) => console.log('child-close', code));",
+          );
+          await sandbox.fs.writeFile('/gone/child.cjs', "console.log('child must not run');");
+          // Host removes the registration after opening: new Workers are no longer intercepted.
+          await (await navigator.serviceWorker.getRegistration(inScope))?.unregister();
+          const run = await sandbox.project({ root: '/gone' }).run('node parent.cjs').completion;
+          return {
+            controlled: navigator.serviceWorker.controller !== null,
+            run,
+          };
+        } finally {
+          sandbox.dispose();
+        }
+      },
+      { root, workerUrl, inScope },
+    );
+    expect(observed.controlled).toBe(false);
+    expect(observed.run).toMatchObject({
+      status: 'exited',
+      exitCode: 0,
+      stdout: 'child-close 1\n',
+    });
+    expect(observed.run.stderr).toContain(
+      'NotImplementedError: Not implemented: child_process.spawn.service-worker',
+    );
+    expect(observed.run.stderr).not.toContain('child must not run');
+  });
