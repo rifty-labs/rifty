@@ -35,7 +35,9 @@ gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limi
 - On demand: where you would otherwise replay a whole lane locally — before the review,
   after a fix to what a browser lane reads. Not on every push.
 - One verdict per head: a head with a `CI probe gate` verdict is not probed again, red
-  included (a red stays red). No verdict (a cancel, a timeout) → probe again.
+  included (a red stays red). No verdict (the run was cancelled before `CI probe gate`
+  concluded) → probe again; a timed-out lane the gate reads red is a red (traps
+  ci-cancelled-vs-timeout).
 - A new probe of a branch cancels its unfinished one; a push does not — `gh run cancel` the
   old head's.
 

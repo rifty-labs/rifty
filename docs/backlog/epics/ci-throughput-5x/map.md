@@ -30,10 +30,10 @@ API, window 11-14..12-05), corrected by its critic; "est." = model, not measured
   bottleneck instead (traps heavy-lock-measurement-only) → the browser probe (unit 11).
   GitHub Support (reply relayed by the user 2026-12-20): 180 is the enterprise's current
   limit, nothing misconfigured; 500 is the documented maximum. A new account ramps over its
-  first 7 days of Actions use (concurrency rises as jobs complete successfully, at most once per 10 min);
-  a newer account's limit «is adjusted gradually upwards over time», no date; no manual
-  raise «during this window». No rise seen: 180 on 2026-12-06 (quota, above) and on
-  2026-12-19 (measured).
+  first 7 days of Actions use (concurrency rises as jobs complete successfully, at most
+  once per 10 min); a newer account's limit «is adjusted gradually upwards over time», no
+  date; no manual raise «during this window». No rise seen: 180 on 2026-12-06 (quota,
+  above) and on 2026-12-19 (measured).
 
 ## Manager decisions (reversible — not the user's; the user may overturn)
 
