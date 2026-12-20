@@ -328,20 +328,25 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
   const channel = new BroadcastChannel(`rifty-namespace:${options.storage.namespace}`);
   let sandbox = null; // set only while this tab owns the namespace
   let taking = null; // this tab's take(), until its opening settles
+  let releasing = null; // this tab's flush in release(); release() and take() wait for it
   async function release() {
+    if (releasing !== null) await releasing.catch(() => {});
     if (taking !== null) await taking.then(({ opening }) => opening).catch(() => {});
     const owned = sandbox;
     if (owned === null) return 'free';
     if (isBusy()) return 'busy'; // the host's own turn
     sandbox = null; // nothing new starts on it
+    releasing = owned.fs.flush(); // refuses busy only during a project command
     try {
-      await owned.fs.flush(); // refuses busy only during a project command
+      await releasing;
     } catch (error) {
       const kind = sandboxErrorKind(error);
       if (kind !== undefined) {
         sandbox = owned; // a refusal: this tab keeps it
         return kind;
       } // no kind: disposed or its Worker gone, nothing to keep
+    } finally {
+      releasing = null;
     }
     owned.dispose();
     onReleased();
@@ -357,6 +362,11 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
     return taking;
   }
   async function ask() {
+    if (releasing !== null) await releasing.catch(() => {});
+    if (sandbox !== null) {
+      taking = null;
+      return { answer: 'owned' };
+    }
     const id = crypto.randomUUID();
     const answer = await new Promise((resolve) => {
       const timer = setTimeout(() => done('no-answer'), answerMs);
@@ -374,18 +384,20 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
       return { answer };
     }
     const opening = createSandbox(options); // waits for the guard
-    opening.then((opened) => { sandbox = opened; }, () => {}).finally(() => { taking = null; });
+    opening.then((opened) => { sandbox = opened; taking = null; }, () => { taking = null; });
     return { answer, opening };
   }
   return { take, release, get sandbox() { return sandbox; } };
 }
 ```
 
-`take()` answers `busy` (or another `sandboxErrorKind`: the owner keeps it) without
+`take()` answers `owned` (this tab already owns), `released` or `no-answer` (both with
+an `opening`), or `busy` (or another `sandboxErrorKind`: the owner keeps it) without
 opening anything; a refusal that arrives after `answerMs` comes too late, the tab has
 already opened. `no-answer` = no tab answered in time: the namespace is free, or its
 owner has no listener, is mid-release to another tab, has its own opening pending,
-or its page is hung (frozen: not produced, see below). Its opening then gets the
+is still in synchronous guest code (below), or its page is hung (frozen: not
+produced, see below). Its opening then gets the
 namespace or rejects at `startupTimeoutMs` (or 30 s, the guard's own deadline, if
 sooner), `occupied` when it was waiting for the guard. Two takers at once: the guard
 admits one, the other waits the same way. A tab has one `take()` at a time: a second
@@ -395,13 +407,18 @@ call returns the first one's answer and opening. A started opening cannot be can
 
 `release()` answers `released`, `free` (nothing to release) or a refusal: `busy` from
 `isBusy`, or the kind `flush()` rejected with; on a refusal this tab still owns.
+A `release()` or `take()` made while this tab's flush is pending waits for its result.
 A sandbox disposed past the holder, or whose Worker is gone, is released by it.
+The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
+`runtime.eval`, `runBin` or command): until then `holder.sandbox` is null, the asker
+has opened on `no-answer` and waits at the guard (`occupied` if the loop outlasts its
+`startupTimeoutMs`), and the loop finishes before release.
 
 The host still owns: `isBusy`, for every turn it wants kept. `flush()` refuses `busy`
 only while a project command (`project.run`, its `npm install` included), a `project.fs`
 call or a resident's launch runs; not during `toolchain.install`, `runBin`,
-`runtime.eval` or a running resident from `startBin`: release kills them (the taker
-starts its own resident).
+`runtime.eval` or a running resident from `startBin`: release kills what awaits I/O or
+timers there (the taker starts its own resident).
 Also: starting a turn only on a non-null `holder.sandbox` (null during a release,
 back if refused); `answerMs`; what to do on `busy`, `no-answer`, `occupied` and other
 answers; ending ownership with `release()`; the UI of a tab that released

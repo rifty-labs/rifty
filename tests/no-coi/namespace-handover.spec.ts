@@ -127,6 +127,18 @@ test('busy while a command runs, released when idle, taker reads the owner files
     expect(await take(taker)).toEqual({ answer: 'busy' });
     expect(await state(owner)).toEqual({ owns: true, released: 0 });
     expect(await state(taker)).toEqual({ owns: false, released: 0 });
+    // The owner's own release() and take() while its flush is pending wait for its refusal.
+    expect(
+      await owner.evaluate(async () => {
+        const { holder } = globalThis as unknown as Tab;
+        const [first, second, taken] = await Promise.all([
+          holder.release(),
+          holder.release(),
+          holder.take(),
+        ]);
+        return { first, second, taken: taken.answer, opening: taken.opening !== undefined };
+      }),
+    ).toEqual({ first: 'busy', second: 'busy', taken: 'owned', opening: false });
     const stillRuns = await owner.evaluate(async () => {
       const { active, holder } = globalThis as unknown as Tab;
       if (active === undefined || holder.sandbox === null) throw new Error('owner lost its turn');
@@ -285,14 +297,34 @@ test('isBusy keeps an owner with a resident; a sandbox disposed outside the hold
     });
     expect(await state(owner)).toEqual({ owns: false, released: 1 });
 
-    // Disposed past the holder (or a crashed Worker): flush fails without a kind, the holder releases.
-    await taker.evaluate(() => (globalThis as unknown as Tab).holder.sandbox?.dispose());
+    // Synchronous guest code holds the flush: release waits for it (3 s loop, answerMs 1 s,
+    // startupTimeoutMs 10 s): the owner answers late, the asker has opened on no-answer.
+    await taker.evaluate(() => {
+      const g = globalThis as unknown as Tab & { looped?: Promise<unknown> };
+      g.looped = g.holder.sandbox?.runtime
+        .eval('const t = Date.now(); while (Date.now() - t < 3000) {}')
+        .then(({ ok }) => ok);
+    });
     expect(await take(owner, ['/r/kept.txt'])).toEqual({
+      answer: 'no-answer',
+      backend: 'opfs',
+      files: ['kept'],
+    });
+    expect(
+      await taker.evaluate(async () => {
+        const g = globalThis as unknown as Tab & { looped?: Promise<unknown> };
+        return { looped: await g.looped, owns: g.holder.sandbox !== null, released: g.released };
+      }),
+    ).toEqual({ looped: true, owns: false, released: 1 });
+
+    // Disposed past the holder (or a crashed Worker): flush fails without a kind, the holder releases.
+    await owner.evaluate(() => (globalThis as unknown as Tab).holder.sandbox?.dispose());
+    expect(await take(taker, ['/r/kept.txt'])).toEqual({
       answer: 'released',
       backend: 'opfs',
       files: ['kept'],
     });
-    expect(await state(taker)).toEqual({ owns: false, released: 1 });
+    expect(await state(owner)).toEqual({ owns: false, released: 2 });
   } finally {
     for (const p of [owner, taker])
       await p.evaluate(() => (globalThis as unknown as Tab).holder.release());

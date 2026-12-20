@@ -28,14 +28,7 @@ ends `failed` with unknown effects. If such a path exists, which one is it?
     'unknown'}`, "Worker was disposed" (`host.ts:547`).
   - Same command, disposed at `GO`: 8/8 the same.
   - `echo GO && sleep 30`: 4/4 the same.
-- Side observation, not explained. `node parent.cjs` spawns
-  `child_process.spawn(process.execPath, ['spin.cjs'], {stdio: 'inherit'})`
-  (`spin.cjs` = a 30 s busy loop), then prints `GO` from a 500 ms `setTimeout`.
-  - `GO` never reached `onOutput`.
-  - At 30.2 s Playwright reported "Execution context was destroyed, most likely
-    because of a navigation". 2/2 runs; no vite reload in the server log.
-  - So in this variant the parent's timer did not fire while the child spun, and
-    the page lost its context when the spin ended.
+- A child-process variant lost the page instead: `sdk-child-spin-page-context-lost.md`.
 - Probe (uncommitted): a `tests/no-coi` spec. It calls `createSandbox` with
   `persistence: 'required'` and a fresh namespace, writes `/app/package.json`, runs
   the command, waits for `GO` on `onOutput`, calls `dispose()`, then races
