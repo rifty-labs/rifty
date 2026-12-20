@@ -11,7 +11,8 @@ import { expect, test } from './fixtures/test.ts';
  * Then the frontend-build set (`no-coi-frontend-build-worker.ts`), composed without vm and WASI in
  * its owner and its child: both realms take `node:vm` and `node:wasi` and throw by name on use;
  * with `vmEngine: 'quickjs'` too, where nothing of the engine is fetched and a program that does
- * not use `vm` runs.
+ * not use `vm` runs. The set without zlib (`no-coi-frontend-build-no-zlib-worker.ts`): both realms
+ * take `node:zlib` and throw by name on a call and on a constants read.
  */
 const root = process.cwd().replaceAll('\\', '/');
 
@@ -245,3 +246,81 @@ for (const vmEngine of [undefined, 'quickjs'] as const) {
     expect(asked.filter((url) => QUICKJS_ENGINE.test(served(url)))).toEqual([]);
   });
 }
+
+/** `node:zlib` in both realms of the set without zlib: as `probe` above, a file per realm. */
+const zlibProbe = `
+import zlib, { gzipSync, createGzip } from 'node:zlib';
+import { writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const realm = process.argv[2];
+const lines = [\`linked \${typeof zlib} \${zlib === require('node:zlib')} \${typeof gzipSync} \${createGzip === require('zlib').createGzip}\`];
+for (const use of [() => gzipSync('x'), () => createGzip(), () => zlib.constants]) {
+  try {
+    use();
+    lines.push('no throw');
+  } catch (error) {
+    lines.push(\`\${error.name} \${error.message}\`);
+  }
+}
+writeFileSync(\`/absent/\${realm}.txt\`, lines.join('\\n'));
+`;
+const zlibAbsent = (member: string) =>
+  `NotImplementedError Not implemented: ${member} (node:zlib is not in this sandbox: add the 'zlib' capability)`;
+
+test('the frontend-build set without zlib: owner and child throw by name on use', async ({
+  page,
+}) => {
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, probe, owner }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts`,
+        },
+      });
+      try {
+        const text = (path: string) =>
+          sandbox.fs
+            .readFile(path)
+            .then((bytes: Uint8Array) => new TextDecoder().decode(bytes), String);
+        const files = {
+          'probe.mjs': probe,
+          'owner.cjs': owner,
+          'node_modules/.bin/probe': "import('../../owner.cjs');\n",
+        };
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
+        const probed = await sandbox.toolchain.runBin({
+          cwd: '/absent',
+          binPath: '/absent/node_modules/.bin/probe',
+          args: ['owner'],
+        });
+        return {
+          coi: crossOriginIsolated,
+          probed,
+          owner: (await text('/absent/owner.txt')).split('\n'),
+          child: (await text('/absent/child.txt')).split('\n'),
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, probe: zlibProbe, owner },
+  );
+  expect(result.coi).toBe(false);
+  expect(result, JSON.stringify(result)).toMatchObject({ probed: { exitCode: 0 } });
+  const lines = [
+    'linked object true function true',
+    zlibAbsent('zlib.gzipSync'),
+    zlibAbsent('zlib.createGzip'),
+    zlibAbsent('zlib.constants'),
+  ];
+  expect(result.owner).toEqual(lines);
+  expect(result.child).toEqual(lines);
+});

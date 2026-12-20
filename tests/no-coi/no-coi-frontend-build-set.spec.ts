@@ -3,8 +3,13 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { Worker } from '@playwright/test';
-import { inputs, manifestText, sources } from './fixtures/frontend-build-project.ts';
+import type { BrowserContext, Page, Worker } from '@playwright/test';
+import {
+  inputs,
+  manifestText,
+  noCompressedSizeConfig,
+  sources,
+} from './fixtures/frontend-build-project.ts';
 import { expect, test } from './fixtures/test.ts';
 
 /**
@@ -25,11 +30,19 @@ import { expect, test } from './fixtures/test.ts';
  * the expected failure.
  * Node ran the lock's native esbuild 0.28.2 and Rollup 4.70.1; rifty its no-COI substitutes,
  * esbuild-wasm 0.28.0 and `@rollup/wasm-node` 4.70.1.
+ * The same set without zlib (`zlibAbsent` in its program and child modules; user, 2026-12-19:
+ * zlib is the host's choice): a project with `build.reportCompressedSize: false` builds as Node's;
+ * under Vite's default config the build ends as Node's does when `zlib.gzip` throws there.
  */
 const root = process.cwd().replaceAll('\\', '/');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
+const NO_ZLIB = {
+  worker: 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-worker.ts',
+  program: 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-program.ts',
+  child: 'tests/no-coi/fixtures/no-coi-frontend-build-no-zlib-child.ts',
+};
 
 /**
  * Source files that make each capability, as repo paths. Start: the cut plan's attribution
@@ -40,6 +53,8 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
  * #934's packed guard draws it: every npm-client source but what reads an installed tree, a new
  * file the installer's until listed.
  * QuickJS's prebundled deps need no pattern: only `builtins/vm/` imports them.
+ * zlib: the engine and its WASM, the group and `node:zlib`'s module. Not io's `streams/node/zlib.ts`
+ * and `zlib-constants.ts`: io's root re-exports them, so every realm from sources requests them.
  */
 const CAPABILITIES = {
   net: [
@@ -63,6 +78,10 @@ const CAPABILITIES = {
   'npm installer': [
     /^packages\/npm-client\/src\/(?!(?:installed|dep-snapshot-envelope|tarball-integrity|semver|semver-loose-range|npm-alias|overrides|internal\/shadow\/(?:planner|registry-projection|schema-one-identity|admission|runtime-tier))\.ts$)/,
     /^packages\/workbench\/src\/(?:glue\/(?:registry-fetch|npm-shell-command)|workers\/no-coi-(?:toolchain-install|install-claims))\.ts$/,
+  ],
+  zlib: [
+    /^packages\/runtime-js\/src\/zlib-engine\//,
+    /^packages\/runtime-js\/src\/builtins\/(?:groups\/)?zlib\.ts$/,
   ],
 } satisfies Record<string, readonly RegExp[]>;
 type Capability = keyof typeof CAPABILITIES;
@@ -92,6 +111,38 @@ const node = JSON.parse(
   recorded: Record<string, string>;
   inputs: Record<string, string>;
   dist: Record<string, string>;
+  noCompressedSize: { dist: Record<string, string> };
+  gzipThrows: { exitCode: number; stderr: string[]; dist: Record<string, string> };
+};
+
+/** One composition of the set, the project config it builds with and Node's end of that build. */
+interface SetRun {
+  readonly worker: string;
+  readonly program: string;
+  readonly child: string;
+  /** Composed, so requested whatever `STILL_FETCHED` says. */
+  readonly composed: ReadonlySet<Capability>;
+  readonly config: Readonly<Record<string, string>>;
+  readonly node: { exitCode: number; stderr?: string[]; dist: Record<string, string> };
+}
+const SET: SetRun = {
+  worker: WORKER,
+  program: PROGRAM_MODULE,
+  child: CHILD_MODULE,
+  composed: new Set(['zlib']),
+  config: {},
+  node: { exitCode: 0, dist: node.dist },
+};
+const NO_ZLIB_SET = { ...NO_ZLIB, composed: new Set<Capability>() };
+/** The modules of both sets: each run requests only its own. */
+const SET_MODULES = [WORKER, PROGRAM_MODULE, CHILD_MODULE, ...Object.values(NO_ZLIB)];
+/** The stderr of a build up to its stack, the duration masked, as recorded. */
+const stderrHead = (stderr: string) => {
+  const lines = stderr.split('\n');
+  const stack = lines.findIndex((line) => /^\s+at /u.test(line));
+  return lines
+    .slice(0, stack < 0 ? lines.length : stack)
+    .map((line) => line.replace(/ in (?:\d+ms|[\d.]+s)$/u, ' in <time>'));
 };
 
 test.beforeAll(() => {
@@ -110,11 +161,11 @@ test.beforeAll(() => {
   }
 });
 
-test('the frontend-build set builds a Vite project from its snapshot as Node does; its owner requests no left-out capability', async ({
-  page,
-  context,
-  browserName,
-}) => {
+/** The scenario on one composition: build, stderr and `dist` against Node's, then the owner's rows. */
+async function buildSet(
+  { page, context, browserName }: { page: Page; context: BrowserContext; browserName: string },
+  set: SetRun,
+) {
   test.skip(browserName !== 'chromium', 'chromium lane: worker realms read through CDP');
   test.setTimeout(180_000);
   // Node's dist is a recorded step (`frontend-build-node-dist.mts`); its inputs are these.
@@ -132,10 +183,10 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   }
   const wire: string[] = [];
   context.on('request', (request) => wire.push(request.url()));
-  // In creation order: the page spawns the owner, the owner each child, all from WORKER.
+  // In creation order: the page spawns the owner, the owner each child, all from the set's worker.
   const workers: Worker[] = [];
   page.on('worker', (worker) => {
-    if (repoPath(worker.url()) === WORKER) workers.push(worker);
+    if (repoPath(worker.url()) === set.worker) workers.push(worker);
   });
   await context.route('**/frontend-build-snapshot.tar.gz', (route) =>
     route.fulfill({ contentType: 'application/gzip', body: snapshot.archive }),
@@ -151,12 +202,16 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
         toolchain: { workerUrl: `/@fs${root}/${worker}` },
       });
     },
-    { root, worker: WORKER },
+    { root, worker: set.worker },
   );
   const run = async () => {
     const result = await sandbox.evaluate(
       async (sandbox, { snapshotId, manifestText, sources }) => {
         const cwd = '/app';
+        let stderr = '';
+        sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+          if (event.type === 'stderr') stderr += event.chunk;
+        });
         await sandbox.toolchain.applySnapshot({
           cwd,
           snapshot: {
@@ -186,11 +241,12 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
             }
           }
         };
-        if (build.exitCode === 0) await walk(`${cwd}/dist`, '');
+        // A failed build may have written it (Vite's reporter fails after the write).
+        await walk(`${cwd}/dist`, '').catch(() => {});
         const page = performance.getEntriesByType('resource').map((entry) => entry.name);
-        return { coi: crossOriginIsolated, vfs: sandbox.vfs, build, dist, page };
+        return { coi: crossOriginIsolated, vfs: sandbox.vfs, build, stderr, dist, page };
       },
-      { snapshotId: snapshot.snapshotId, manifestText, sources },
+      { snapshotId: snapshot.snapshotId, manifestText, sources: { ...sources, ...set.config } },
     );
     // The owner's buffer after built, before dispose ends the owner.
     const ownerRealm = await workers[0]?.evaluate(() => {
@@ -208,8 +264,9 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   );
   expect(result.coi).toBe(false);
   expect(result.vfs).toMatchObject({ backend: 'memory' });
-  expect(result.build, JSON.stringify(result.build)).toMatchObject({ exitCode: 0 });
-  expect(result.dist).toEqual(node.dist);
+  expect(result.build, result.stderr).toMatchObject({ exitCode: set.node.exitCode });
+  if (set.node.stderr) expect(stderrHead(result.stderr)).toEqual(set.node.stderr);
+  expect(result.dist).toEqual(set.node.dist);
   expect(wire.filter((url) => /npm-registry|registry\.npmjs/.test(url))).toEqual([]);
 
   expect(ownerRealm?.name).toMatch(/^(?!rifty-no-coi-node-child\/v1$)/);
@@ -223,21 +280,25 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
       'packages/workbench/src/workers/no-coi-owner-core.ts',
       'packages/workbench/src/workers/no-coi-snapshot-application.ts',
       'packages/workbench/src/workers/no-coi-program-core.ts',
-      PROGRAM_MODULE,
-      CHILD_MODULE,
+      set.program,
+      set.child,
       'apps/playground/frontend-build-snapshot.tar.gz',
-      WORKER,
+      set.worker,
     ]),
+  );
+  // Neither set's requests hold the other's modules.
+  expect(owner.filter((path) => SET_MODULES.includes(path)).sort()).toEqual(
+    [set.worker, set.program, set.child].sort(),
   );
   // The set's composition, not the stock one: the stock owner, program and child modules never asked.
   expect(owner).not.toContain('packages/workbench/src/workers/no-coi-toolchain-owner.ts');
   expect(owner).not.toContain('packages/workbench/src/workers/no-coi-owner-program.ts');
   expect(owner).not.toContain('packages/workbench/src/workers/no-coi-child-entry.ts');
-  // Realms apart: a child ran (spawned from WORKER); the page's SDK entry is in the page's buffer
-  // only, the child module in the owner's, not the page's.
+  // Realms apart: a child ran (spawned from the set's worker); the page's SDK entry is in the
+  // page's buffer only, the child module in the owner's, not the page's.
   expect(workers.length).toBeGreaterThan(1);
-  expect(wirePaths).toContain(CHILD_MODULE);
-  expect(pagePaths).not.toContain(CHILD_MODULE);
+  expect(wirePaths).toContain(set.child);
+  expect(pagePaths).not.toContain(set.child);
   expect(pagePaths).toContain('packages/rifty/src/index.ts');
   expect(owner).not.toContain('packages/rifty/src/index.ts');
 
@@ -254,15 +315,64 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   for (const capability of Object.keys(CAPABILITIES) as Capability[]) {
     await test.step(capability, () => {
       const files = byCapability[capability];
-      const fetched = STILL_FETCHED.has(capability);
+      const composed = set.composed.has(capability);
+      const fetched = composed || STILL_FETCHED.has(capability);
       expect
         .soft(
           files.length > 0,
           fetched
-            ? `${capability} left the owner: delete it from STILL_FETCHED`
+            ? composed
+              ? `${capability} is composed, yet the owner requested none of it`
+              : `${capability} left the owner: delete it from STILL_FETCHED`
             : `${capability} is back in the owner: ${files.join(', ')}`,
         )
         .toBe(fetched);
     });
   }
+  return result;
+}
+
+test('the frontend-build set builds a Vite project from its snapshot as Node does; its owner requests no left-out capability', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await buildSet({ page, context, browserName }, SET);
+});
+
+test('the frontend-build set without zlib builds a project that sets build.reportCompressedSize: false as Node does; its owner requests no zlib', async ({
+  page,
+  context,
+  browserName,
+}) => {
+  await buildSet(
+    { page, context, browserName },
+    {
+      ...NO_ZLIB_SET,
+      config: noCompressedSizeConfig,
+      node: { exitCode: 0, dist: node.noCompressedSize.dist },
+    },
+  );
+});
+
+test("the frontend-build set without zlib, Vite's default config: the build fails at zlib.gzip naming the capability, after writing dist, as Node's would", async ({
+  page,
+  context,
+  browserName,
+}) => {
+  const result = await buildSet(
+    { page, context, browserName },
+    { ...NO_ZLIB_SET, config: {}, node: node.gzipThrows },
+  );
+  // Rifty's part, exact: Vite's reporter prints the absence error of the gzip call.
+  expect(stderrHead(result.stderr)).toEqual([
+    '✗ Build failed in <time>',
+    'error during build:',
+    "[vite:reporter] Not implemented: zlib.gzip (node:zlib is not in this sandbox: add the 'zlib' capability)",
+  ]);
+  expect(Object.keys(result.dist)).toEqual([
+    'assets/index-Ca7YhruV.css',
+    'assets/index-DZKDuzBs.js',
+    'index.html',
+  ]);
 });
