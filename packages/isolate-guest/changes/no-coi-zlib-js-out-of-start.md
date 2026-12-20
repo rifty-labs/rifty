@@ -1,1 +1,1 @@
-- The guest build pastes Node's `lib/zlib.js` from its own generated file (`node-zlib.js`) beside the stream core's, in the same expression: `node:zlib` unchanged.
+- The guest build pastes Node's `lib/zlib.js` from its own generated file (`node-zlib.js`) beside the stream core's, in the same expression; `createNodeZlib` takes the core's primordials: `node:zlib` unchanged.
