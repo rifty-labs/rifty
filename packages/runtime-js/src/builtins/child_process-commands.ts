@@ -25,8 +25,12 @@ export interface ChildCommandOutput {
   write(chunk: Uint8Array | string): void;
 }
 
+/**
+ * A program's fd 0 (the shell's `StdinReader`): at most `length` bytes, the rest kept for the next
+ * reader; `signal` aborted: the reader left, its bytes stay. `null` at end.
+ */
 export interface ChildCommandStdinReader {
-  read(): Promise<Uint8Array | null>;
+  read(signal?: AbortSignal, length?: number): Promise<Uint8Array | null>;
 }
 
 /** One process's stdio, cwd, env and kill signal; on the terminal, its terminal fds (ADR-0619). */
@@ -168,12 +172,15 @@ export function lookupChildCommand(
   return found;
 }
 
-/** A child's stdin as the program reads it: written chunks in order, `null` at end. */
+/**
+ * A program's piped stdin: written chunks in order, `null` at end. One pipe for the program and
+ * every child it starts on it: a read takes what it asks, the rest stays for the next reader.
+ */
 class StdinQueue implements ChildCommandStdinReader {
   readonly writable: Writable;
   readonly #chunks: Uint8Array[] = [];
   #ended = false;
-  #wake: (() => void) | null = null;
+  readonly #waiters = new Set<() => void>();
 
   constructor(Writable: typeof import('@riftydev/io').Writable) {
     this.writable = new Writable({
@@ -198,21 +205,30 @@ class StdinQueue implements ChildCommandStdinReader {
     this.#notify();
   }
 
-  async read(): Promise<Uint8Array | null> {
+  async read(signal?: AbortSignal, length = Number.POSITIVE_INFINITY): Promise<Uint8Array | null> {
     for (;;) {
-      const chunk = this.#chunks.shift();
-      if (chunk !== undefined) return chunk;
+      if (signal?.aborted) return null;
+      const chunk = this.#chunks[0];
+      if (chunk !== undefined) {
+        if (chunk.length <= length) return this.#chunks.shift() as Uint8Array;
+        this.#chunks[0] = chunk.subarray(length);
+        return chunk.slice(0, length);
+      }
       if (this.#ended) return null;
       await new Promise<void>((resolve) => {
-        this.#wake = resolve;
+        const wake = (): void => {
+          this.#waiters.delete(wake);
+          signal?.removeEventListener('abort', wake);
+          resolve();
+        };
+        this.#waiters.add(wake);
+        signal?.addEventListener('abort', wake, { once: true });
       });
     }
   }
 
   #notify(): void {
-    const wake = this.#wake;
-    this.#wake = null;
-    wake?.();
+    for (const wake of [...this.#waiters]) wake();
   }
 }
 
@@ -230,6 +246,7 @@ const SIGNAL_NUMBERS: Readonly<Record<string, number>> = {
 
 export interface HostCommandProcess {
   readonly handle: ProcessHandle;
+  /** Its stdin pipe; unread when it reads an inherited fd 0. */
   readonly stdin: Writable;
   readonly stdout: Readable;
   readonly stderr: Readable;
@@ -255,18 +272,30 @@ export function startHostCommand(
   ) => Promise<ChildCommandExit>,
   programs: readonly string[],
   terminal?: ChildTerminal,
+  inherited?: ChildCommandStdinReader,
 ): HostCommandProcess {
   const { Duplex, Writable } = processStreams(publicNodeProcess());
   const stdout = createChildOutput(Duplex);
   const stderr = createChildOutput(Duplex);
-  const stdin = new StdinQueue(Writable);
+  const queue = new StdinQueue(Writable);
   const wiring: { handle?: ProcessHandle } = {};
   const handle = globalProcessManager.spawn(
     file,
     async (io) => {
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
-      io.signal.addEventListener('abort', () => stdin.end(), { once: true });
+      const gone = new AbortController();
+      const end = (): void => {
+        queue.end();
+        gone.abort();
+      };
+      io.signal.addEventListener('abort', end, { once: true });
+      // An inherited fd 0 is the parent's, read on demand; otherwise this program's own pipe. A
+      // read without a signal is the program's own (its commands run in its process): killed, the
+      // read leaves and the bytes stay. A child's read carries the child's own end.
+      const stdin: ChildCommandStdinReader = inherited
+        ? { read: (signal, length) => inherited.read(signal ?? gone.signal, length) }
+        : queue;
       const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
         cwd: at.cwd,
@@ -289,5 +318,5 @@ export function startHostCommand(
   wiring.handle = handle;
   handle.on('stdout', (chunk) => stdout.push(chunk));
   handle.on('stderr', (chunk) => stderr.push(chunk));
-  return { handle, stdin: stdin.writable, stdout, stderr };
+  return { handle, stdin: queue.writable, stdout, stderr };
 }

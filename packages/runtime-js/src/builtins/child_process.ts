@@ -75,6 +75,7 @@ import {
 } from './child_process-worker.ts';
 import { nodeChildSpawnOptions } from './node-entry-runtime-config.ts';
 import { NODE_PROCESS_IDENTITY } from './process-identity.ts';
+import { inheritedStdin } from './process-stdin-inherit.ts';
 import { processStreams } from './process-streams.ts';
 
 /**
@@ -248,6 +249,8 @@ function spawnHostProgram(
     );
   }
   const parent = activeChildProcessContext();
+  // An inherited fd 0: the program and its children read the parent's, each on its demand.
+  const inherited = inheritedStdin(stdio.stdin);
   const proc = startHostCommand(
     file,
     run,
@@ -264,6 +267,12 @@ function spawnHostProgram(
       }),
     [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
     childTerminalOf(stdio),
+    inherited && {
+      // The parent's fd 0 failing (closed: EBADF) ends the program's input, as a node child's
+      // (declared, ADR-0619). `startHostCommand` gives every read a signal.
+      read: (signal = new AbortController().signal, length = 64 * 1024) =>
+        inherited.read(signal, length).catch(() => null),
+    },
   );
   const child = new ChildProcess(childStart, proc.handle, null, {
     ...proc,
@@ -272,7 +281,7 @@ function spawnHostProgram(
   });
   forwardWorkerStdio(
     {
-      stdin: () => proc.stdin,
+      ...(inherited ? {} : { stdin: () => proc.stdin }),
       stdout: () => proc.stdout,
       stderr: () => proc.stderr,
       once: proc.handle.once.bind(proc.handle),
