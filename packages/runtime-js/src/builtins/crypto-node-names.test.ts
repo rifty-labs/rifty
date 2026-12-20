@@ -13,7 +13,7 @@ const FROM = '/work/main.js';
 const node = process.getBuiltinModule('node:crypto') as unknown as Record<string, unknown>;
 /** Node v24.16.0's names rifty has no implementation of (compat `crypto.md`). */
 const LOUD =
-  'argon2 argon2Sync checkPrime checkPrimeSync createCipheriv createDecipheriv createDiffieHellman createDiffieHellmanGroup createECDH createPrivateKey createPublicKey createSecretKey createSign createVerify diffieHellman generatePrime generatePrimeSync getCipherInfo getCurves getDiffieHellman hkdf hkdfSync pbkdf2 pbkdf2Sync generateKeyPair generateKeyPairSync generateKey generateKeySync privateDecrypt privateEncrypt publicDecrypt publicEncrypt randomUUIDv7 scrypt scryptSync sign setEngine setFips verify encapsulate decapsulate Certificate Cipheriv Decipheriv DiffieHellman DiffieHellmanGroup ECDH KeyObject Sign Verify X509Certificate secureHeapUsed'.split(
+  'argon2 argon2Sync checkPrime checkPrimeSync createCipheriv createDecipheriv createDiffieHellman createDiffieHellmanGroup createECDH createPrivateKey createPublicKey createSecretKey createSign createVerify diffieHellman generatePrime generatePrimeSync getCipherInfo getDiffieHellman hkdf hkdfSync pbkdf2 pbkdf2Sync generateKeyPair generateKeyPairSync generateKey generateKeySync privateDecrypt privateEncrypt publicDecrypt publicEncrypt randomUUIDv7 scrypt scryptSync sign setEngine setFips verify encapsulate decapsulate Certificate Cipheriv Decipheriv DiffieHellman DiffieHellmanGroup ECDH KeyObject Sign Verify X509Certificate secureHeapUsed'.split(
     ' ',
   );
 
@@ -63,6 +63,13 @@ describe("node:crypto links Node's names", () => {
 
   it('getFips() is 0, as Node without a FIPS provider', () => {
     expect((crypto.getFips as () => number)()).toBe(0);
+  });
+
+  // As `getCiphers()`: the list of what rifty implements (Node: OpenSSL's). openpgp 6.3.3 reads
+  // it at load and uses its own JS curves for any curve the list lacks.
+  it('getCurves() lists no curve: rifty has no ECDH/ECDSA', () => {
+    expect((crypto.getCurves as () => string[])()).toEqual([]);
+    expect((crypto.getCiphers as () => string[])()).toEqual([]);
   });
 
   it("pnpm 11.29.1's static import links; using a name throws by name", async () => {

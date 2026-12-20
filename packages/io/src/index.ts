@@ -142,6 +142,9 @@ export {
   workerThreadsAbsent,
   zlibAbsent,
 } from './absent-builtins.ts';
+// ADR-0622: a shipped builtin's Node names it lacks, each a named throw.
+export { withNodeNames } from './loud-names.ts';
+export { cryptoExports } from './generated/node-builtin-exports.ts';
 export {
   DEFAULT_PREVIEW_PREFIX,
   PREVIEW_PREFIX_RE,
