@@ -292,7 +292,10 @@ const outcome = await applyPatch(project, diff);
   `+++` line, a `---`/`+++` pair with no `@@` after it; `@@` without numbers; an
   `@@` right after an empty line (a file header may have been dropped there); a
   hunk with no body; a header counting no old line over a body with some, or
-  some over none. A second reading that is read but does not fit, or reads two
+  some over none; two or more blank lines after a file's last hunk (in effect
+  always: only the readings "none of the run is context" and "all of it is" are
+  planned, and a file ending in a newline holds an empty line — follow-up
+  `distribution/agent-apply-patch-grammar-hardening` slice 10). A second reading that is read but does not fit, or reads two
   ways, is that error's `cause` (`patch-hunk-mismatch`, `patch-hunk-ambiguous`).
   Two ways: a line that reads both as the patch's and as a line of the file
   before it (context that lost its leading space) is read both ways when the

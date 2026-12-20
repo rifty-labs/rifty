@@ -191,8 +191,9 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    after is main's (exact match, all hunks before any write, stale numbers by unique match). A
    line that also reads as a line of the file before it (a context line that lost its space) is
    read both ways when that file holds it: an `@@`, `\ `, `-` or `+` line, or the closing fence
-   (the other reading leaves the patch's fence unclosed) — both fit with different results, or the
-   other reading's number reads two ways → ambiguous, one fits → it, two such lines → ambiguous;
+   (the other reading leaves the patch's fence unclosed) — both fit with different results →
+   ambiguous, one fits → it, the other outside the grammar (its number reads two ways) → the
+   written one, two such lines → ambiguous;
    a file's trailing blank run of one line (empty context; not under a header counting no old
    line) — the same, per file; a run of several lines whose first is in the file (a final newline
    holds an empty line, as main matches it: in effect always), a `---`/`+++`
@@ -212,7 +213,8 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    the two-ways number shapes, an `@@` right after an empty line, a lone `+++` line or a
    `---`/`+++` pair in a body. Proof: `patch-recount.test.ts` (frozen first pass
    `fixtures/main-apply-patch-a629885eb.ts`; generated strict patches with wrong counts equal the
-   first pass on right ones; a context line stripped of its space rejects or gives the same file,
+   first pass on right ones; a context line stripped of its space — reading as every terminal of
+   the body state, at every place in a hunk, bare and fenced — rejects or gives the same file,
    both passes — but a `\ ` line, which the first pass reads as a marker anywhere, and one whose
    text starts with a space, still context with its text changed, placed by exact match as on
    main; the review rows;

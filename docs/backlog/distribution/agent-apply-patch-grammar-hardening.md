@@ -61,6 +61,11 @@ Slices:
 9. **Empty context past the last line** — L23: the `''` after a file's final newline matches an
    empty context line (main's, both passes of #683; it also makes the second pass reject every
    trailing run of two or more blank lines).
+10. **A trailing blank run of two or more lines** (#683's second pass, 2026-12-20): only the
+    readings "none of the run is context" and "all of it is" are planned, so a run of several
+    lines whose first is in the file rejects (`patch-hunk-ambiguous` under main's error, nothing
+    written) — in effect every such run, by L23. Closing it needs each line of the run read both
+    ways (one plan per subset, or a rule that picks one); the reject is honest meanwhile.
 
 ## Challenge
 

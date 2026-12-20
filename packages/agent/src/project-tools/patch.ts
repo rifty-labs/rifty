@@ -557,9 +557,13 @@ function planSecond(
   };
   if (way) {
     const first = plan(() => files);
-    // The other reading with a number that reads two ways cannot be ruled out.
+    // The other reading read by the grammar; outside it (a number that reads two ways), the line
+    // has one reading after all and the written one stands.
     const through = recount(patch, way.at);
-    if (!through) throw twoWays(way, pathOf(way));
+    if (!through) {
+      if (first.changes) return first.changes;
+      throw first.failure;
+    }
     const other = plan(() => readRecounted(through, canonical));
     if (first.changes && other.changes) {
       if (JSON.stringify(first.changes) === JSON.stringify(other.changes)) return first.changes;

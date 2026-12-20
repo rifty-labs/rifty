@@ -553,6 +553,12 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     '--- a/f\n+++ b/f\n@@ -9,9 +9,9 @@\n-a\n+A\n\n',
     { files: { f: 'A\n\nb\na\nc\n' } },
   ],
+  [
+    'x3 a closing fence of the file under a header counting no old line: one reading, applied',
+    { 'f.ts': `a\n${tick}\nb\n` },
+    `${tick}\n--- a/f.ts\n+++ b/f.ts\n@@ -1,0 +2,9 @@\n+new\n${tick}\n`,
+    { files: { 'f.ts': `a\nnew\n${tick}\nb\n` } },
+  ],
   // Critic of the two-pass design (2026-12-20).
   [
     'c1 a trailing run of two blank lines: one may be context, which places the hunk elsewhere',
@@ -716,6 +722,43 @@ const FOREIGN = [
   'From 1 Mon Sep 17 00:00:00 2001',
 ];
 
+/**
+ * Every branch of the second pass's body state, as the text a context line leaves when it loses its
+ * leading space: the alphabet the strip-a-space property draws from (`generateStripped`). Complete
+ * because it is that state's branch list — a new branch in `patch-recount.ts` without a row here
+ * leaves its registration unproven (the mutant check below). `adds`: the body writes this addition
+ * right after the line, so the two read as a `---`/`+++` pair.
+ */
+const TERMINALS: readonly {
+  readonly kind: string;
+  readonly line: string;
+  readonly adds?: string;
+}[] = [
+  { kind: 'hunk header', line: '@@ -1,2 +1,2 @@' },
+  { kind: 'hunk header, no counts', line: '@@ -1 +1 @@' },
+  { kind: 'pair', line: '--- a/g.ts', adds: '++ b/g.ts' },
+  { kind: 'old file header alone', line: '--- x' },
+  { kind: 'new file header alone', line: '+++ y' },
+  { kind: 'diff --git', line: 'diff --git a/g.ts b/g.ts' },
+  { kind: 'git header line', line: 'index 1..2 100644' },
+  { kind: 'git header line, creation', line: 'new file mode 100644' },
+  { kind: 'fence', line: tick },
+  { kind: 'fence, longer', line: '````' },
+  { kind: 'fence, tildes', line: '~~~' },
+  { kind: 'fence, info string', line: '```ts' },
+  { kind: 'marker', line: '\\ No newline at end of file' },
+  { kind: 'marker, other text', line: '\\ note' },
+  { kind: 'addition', line: '+text' },
+  { kind: 'deletion', line: '-text' },
+  { kind: 'empty line', line: '' },
+  { kind: 'blank, tab-led', line: '\t' },
+];
+/**
+ * Window lines around a terminal: no structure of their own, no leading space. An empty line among
+ * them lets a trailing blank run read as context too — a second line that reads two ways.
+ */
+const PLAIN = ['a', 'b', 'c', 'x', 'if (x) {', '}', ''];
+
 interface Generated {
   readonly files: Record<string, string>;
   /** Right counts, no fence: what the patch asks, read by main. */
@@ -726,6 +769,123 @@ interface Generated {
   readonly kind: 'clean' | 'foreign' | 'after-fence' | 'stripped';
   /** `stripped`: the line that lost its space. */
   readonly stripped?: string;
+  /** `stripped`: which terminal it reads as, and where it stood. */
+  readonly terminal?: string;
+}
+
+/**
+ * A patch whose text is right but for one context line that lost its leading space, that line
+ * reading as each terminal of the body state, at the start, middle or end of a hunk, in the last
+ * hunk or not, bare or fenced (the closing fence sometimes missing, so a stripped fence line of the
+ * file stands where it would).
+ */
+function generateStripped(rand: Rand): Generated {
+  const terminal = rand.pick(TERMINALS);
+  // A `diff --git` line only reads as structure before a file header: there, with one after it.
+  const place =
+    terminal.kind === 'diff --git' ? 'end' : rand.pick(['start', 'middle', 'end'] as const);
+  const length = rand.int(place === 'middle' ? 3 : 2, 4);
+  const at = place === 'start' ? 0 : place === 'end' ? length - 1 : rand.int(1, length - 2);
+  const prefix = Array.from({ length: rand.int(0, 3) }, () => rand.pick(PLAIN));
+  // A decoy: the window without the terminal line, before it, carrying the header's numbers. A
+  // reading that takes the line for structure drops it from the body and fits here instead, so the
+  // two readings differ — what each registration has to catch.
+  const decoy = rand.chance(0.5);
+  // A hunk header reads as one over the lines after it: its numbers name where they are.
+  const after = prefix.length + (decoy ? length - 1 : 0) + at + 2;
+  const line = terminal.kind.startsWith('hunk header')
+    ? terminal.line.replace(/-\d+(,\d+)? \+\d+(,\d+)?/, `-${after}$1 +${after}$2`)
+    : terminal.line;
+  const window = Array.from({ length }, (_, k) => (k === at ? line : rand.pick(PLAIN)));
+  const body: string[] = [];
+  let old = 0;
+  let fresh = 0;
+  for (const [k, each] of window.entries()) {
+    if (k === at) {
+      // The terminal, written as git writes context (an empty line too: the space is the point).
+      body.push(` ${each}`);
+      old++;
+      fresh++;
+      if (terminal.adds !== undefined) {
+        body.push(`+${terminal.adds}`);
+        fresh++;
+      }
+      continue;
+    }
+    // An edit before the terminal for `end`, after it for `start`, both sides for `middle`.
+    const edit = place === 'middle' ? true : place === 'start' ? k > at : k < at;
+    if (edit && rand.chance(0.8)) {
+      body.push(`-${each}`);
+      old++;
+      if (rand.chance(0.8)) {
+        body.push(`+${each.toUpperCase()}`);
+        fresh++;
+      }
+    } else {
+      body.push(` ${each}`);
+      old++;
+      fresh++;
+    }
+  }
+  if (!body.some((each) => /^[-+]/.test(each))) return generateStripped(rand);
+  const suffix = Array.from({ length: rand.int(0, 3) }, () => rand.pick(PLAIN));
+  // Lines f.ts and g.ts share: a hunk the other reading moves to g.ts fits there too.
+  const shared = Array.from({ length: 3 }, () => rand.pick(PLAIN));
+  // A pair or a `diff --git` line reads as g.ts's header: the hunk after it then goes to g.ts.
+  const toG = terminal.adds !== undefined || terminal.kind === 'diff --git';
+  const second = toG || rand.chance(0.3);
+  const fLines = [
+    ...prefix,
+    ...(decoy ? window.filter((_, k) => k !== at) : []),
+    ...window,
+    ...suffix,
+    ...(second ? shared : []),
+  ];
+  const files: Record<string, string> = {
+    'f.ts': `${fLines.join('\n')}\n`,
+    'g.ts': `${(second ? shared : Array.from({ length: rand.int(2, 5) }, () => rand.pick(PLAIN))).join('\n')}\n`,
+  };
+  const from = prefix.length + 1;
+  const header = `@@ -${from},${old} +${from},${fresh} @@`;
+  const sharedAt = fLines.length - shared.length + 1;
+  const next = [
+    `@@ -${sharedAt},3 +${sharedAt},3 @@`,
+    ` ${shared[0]}`,
+    `-${shared[1]}`,
+    `+${(shared[1] ?? '').toUpperCase()}`,
+    ` ${shared[2]}`,
+  ];
+  // The hunk over the shared block: of f.ts, or (`diff --git`) of g.ts behind its own header.
+  const sections =
+    terminal.kind === 'diff --git'
+      ? [
+          ['--- a/f.ts', '+++ b/f.ts', header, ...body],
+          ['--- a/g.ts', '+++ b/g.ts', ...next],
+        ]
+      : [['--- a/f.ts', '+++ b/f.ts', header, ...body, ...(second ? next : [])]];
+  const render = (wrong: boolean) =>
+    sections.flat().map((line) => (wrong && line.startsWith('@@ ') ? miscount(rand, line) : line));
+  const truthLines = render(false);
+  const lines = render(true);
+  const k = lines.findIndex((each, index) => index > 0 && each === ` ${line}`);
+  if (k < 0) return generateStripped(rand);
+  lines[k] = line;
+  // A trailing blank line too: a second line that reads two ways, which rejects unplanned.
+  if (rand.chance(0.25)) lines.push('');
+  if (rand.chance(0.4)) {
+    const mark = rand.pick([tick, '~~~', '````']);
+    lines.unshift(`${mark}${rand.pick(['diff', '', 'patch'])}`);
+    // Sometimes no closing fence: a stripped fence line of the file may stand where it would.
+    if (rand.chance(0.6)) lines.push(mark);
+  }
+  return {
+    files,
+    truth: `${truthLines.join('\n')}\n`,
+    patch: `${lines.join('\n')}\n`,
+    kind: 'stripped',
+    stripped: line,
+    terminal: `${terminal.kind} (${place})`,
+  };
 }
 
 function generate(rand: Rand): Generated {
@@ -789,22 +949,7 @@ function generate(rand: Rand): Generated {
     'after-fence',
     'stripped',
   ] as const);
-  if (kind === 'stripped') {
-    // One context line loses its space (a `-`/`+` one too: it reads as an edit).
-    const at = truthLines.flatMap((line, k) => (line.startsWith(' ') ? [k] : []));
-    if (at.length === 0) return generate(rand);
-    const lines = [...truthLines];
-    const k = rand.pick(at);
-    lines[k] = (lines[k] ?? '').slice(1);
-    const stripped = lines[k];
-    // Fenced too, its closing fence possibly missing (a stripped fence line may stand in for it).
-    if (rand.chance(0.4)) {
-      const mark = rand.pick([tick, '~~~']);
-      lines.unshift(`${mark}diff`);
-      if (rand.chance(0.5)) lines.push(mark);
-    }
-    return { files, truth, patch: `${lines.join('\n')}\n`, kind, stripped };
-  }
+  if (kind === 'stripped') return generateStripped(rand);
   const lines = render(true);
   const tail = rand.chance(0.3)
     ? Array.from({ length: rand.int(1, 3) }, () => rand.pick(['', '', '\t', '\r']))
@@ -909,6 +1054,14 @@ const generated = Array.from({ length: SEEDS }, (_, seed) => {
   return Array.from({ length: COUNT }, () => generate(rand));
 }).flat();
 
+// Each two-way registration of `patch-recount.ts` (the `@@` line, the `---`/`+++` pair, the
+// `diff --git` line, the `\ ` marker, a `-`/`+` edit line, a trailing blank run, the closing fence)
+// and each place `planSecond` turns one into ambiguous (`none`, the two readings differing, an
+// alternative outside the grammar) reds the property below when removed — checked by hand against
+// the mutants, 2026-12-20. Two guards it cannot reach, because there the unstripped patch itself
+// rejects and the property is then silent, are held by a row each: two lines that read two ways
+// (`x3 two lines of the file read two ways`) and the one-reading branch of a trailing blank run
+// (`x3 a trailing blank line only the context reading places`).
 describe('second pass, generated (#683)', () => {
   it(`${SEEDS * COUNT} patches: main's result unless malformed; else the recount's`, () => {
     const failures: string[] = [];
@@ -923,17 +1076,21 @@ describe('second pass, generated (#683)', () => {
         );
       const truth = plan(main.planUnifiedPatch, input.files, input.truth);
       if (input.kind === 'stripped') {
-        // A context line lost its space, either pass: a reject, or what the patch asked.
-        // Except in pass 1, a `\ ` line: main's reader takes it for a marker wherever it stands
-        // (known limitation, ADR-0582 §3; kept by construction).
-        const marker = 'changes' in before && input.stripped?.startsWith('\\');
+        // A context line lost its space: the second pass rejects, or gives what the patch asked.
+        // Where pass 1 reads the stripped patch and applies it (a `\ ` line taken for a marker, a
+        // line that ends a hunk's tail — main's known limitations, ADR-0582 §3), the result is
+        // main's: the pass-1 branch below asserts it unchanged, and the property is silent.
+        const first = 'changes' in before;
         const wrong =
           'changes' in head && 'changes' in truth && JSON.stringify(head) !== JSON.stringify(truth);
-        if (wrong && !marker) fail('stripped', truth);
-        if ('changes' in truth)
+        if (wrong && !first) fail(`stripped ${input.terminal}`, truth);
+        if ('changes' in truth) {
           count(
-            `stripped: ${wrong ? 'main reads a marker' : 'changes' in head ? 'applied as asked' : 'rejected'}`,
+            `stripped: ${first ? "main's own reading" : 'changes' in head ? 'applied as asked' : 'rejected'}`,
           );
+          count(`terminal: ${input.terminal?.replace(/ \(.*/, '')}`);
+          count(`place: ${/\((\w+)\)/.exec(input.terminal ?? '')?.[1]}`);
+        }
       }
       // Pass 1: whatever main applies, or rejects as other than malformed, keeps its result.
       if (!('code' in before && before.code === 'patch-malformed')) {
@@ -1002,6 +1159,11 @@ describe('second pass, generated (#683)', () => {
       'clean: rejected',
     ])
       expect([name, (seen.get(name) ?? 0) > 10]).toEqual([name, true]);
+    // Every branch of the body state, at every place in a hunk: the property drew from each.
+    for (const { kind } of TERMINALS)
+      expect([kind, (seen.get(`terminal: ${kind}`) ?? 0) > 10]).toEqual([kind, true]);
+    for (const place of ['start', 'middle', 'end'])
+      expect([place, (seen.get(`place: ${place}`) ?? 0) > 10]).toEqual([place, true]);
   }, 30_000);
 });
 
