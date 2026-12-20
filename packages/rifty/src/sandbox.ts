@@ -34,6 +34,7 @@ import {
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
 import {
+  PREVIEW_BASE,
   bootServiceWorker,
   connectChildBridge,
   previewCapability,
@@ -52,7 +53,7 @@ export interface VfsBootInfo {
 interface CreateSandboxCommonOptions {
   /**
    * Service-worker script URL used for preview/HMR routing. Default `/sw.js`.
-   * Must be same-origin and registrable at a scope covering the preview routes.
+   * Must be same-origin and registrable at `serviceWorkerScope` (default `/`).
    */
   readonly serviceWorkerUrl?: string;
   /** Skip service-worker registration (eval-only / headless use). Default false. */
@@ -80,7 +81,8 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
   readonly requireCrossOriginIsolation: false;
   /**
    * SW registration scope; default `/`. May exclude the page (ADR-0539 amendment):
-   * children then need `toolchain.workerUrl` inside it; preview throws.
+   * children then need `toolchain.workerUrl` inside it; preview throws unless it
+   * holds both the page and `/preview/`.
    */
   readonly serviceWorkerScope?: string;
   /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */
@@ -387,7 +389,7 @@ async function bootSandbox(
 }
 
 function previewUrl(port: number): string {
-  return `/preview/${port}/`;
+  return `${PREVIEW_BASE}${port}/`;
 }
 
 function mountToolchainPreview(port: number, ownerToken: string): () => void {

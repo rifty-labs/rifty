@@ -348,7 +348,8 @@ read-only. Global installs share the sandbox's writable prefix. Lifecycle script
 with guest permissions. Child processes need the rifty Service Worker: by default it
 controls the page at scope `/`. To keep it off the host's pages, pass
 `serviceWorkerScope: '/rifty/'` and serve `toolchain.workerUrl` under `/rifty/`;
-preview (`startBin`) then throws `NotImplementedError` on pages outside that scope.
+preview (`startBin`) then throws `NotImplementedError` unless that scope holds both
+the page and `/preview/`.
 The built-in client's native package substitutions do not apply.
 
 Use separate storage for client installations and snapshots. Original npm mode

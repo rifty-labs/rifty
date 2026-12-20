@@ -11,13 +11,14 @@ code: [packages/rifty/src/sandbox-service-worker.ts, packages/rifty/src/sandbox.
 
 ## Context
 
-Finding (PR #973). On a page outside `serviceWorkerScope`:
+Finding (PR #973). Unless `serviceWorkerScope` holds both the page and `/preview/`:
 
 - `startBin` throws `NotImplementedError('sandbox.preview.service-worker-scope')`
   (`previewRefusal`, `sandbox-service-worker.ts`); capability report row
   `toolchain.dev-hmr` is `throwing` with that feature.
 - Why it cannot work today: the SDK preview URL is fixed `/preview/<port>/`
-  (`sandbox.ts` `previewUrl`), outside a narrow scope; READY/GOODBYE go to
+  (`PREVIEW_BASE`), outside a narrow scope: its iframe navigation is matched
+  by its own URL, not served by the page's controller; READY/GOODBYE go to
   `navigator.serviceWorker.controller` (`preview-bridge.ts` `postHandshake`),
   null on an uncontrolled page, so READY is never sent; window owner lookups
   pass `includeUncontrolled: false` (`owner-binding-window.ts`,

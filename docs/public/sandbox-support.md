@@ -99,7 +99,7 @@ by default it controls the page at scope `/`. `serviceWorkerScope` narrows the
 registration (e.g. `/rifty/`) so it need not contain the host's pages; then
 `toolchain.workerUrl` must lie inside it, or children are refused, and
 `startBin` preview throws `NotImplementedError('sandbox.preview.service-worker-scope')`
-on a page outside it (ADR-0539 amendment). No Firefox support claim. They use separate
+unless it holds both the page and `/preview/` (ADR-0539 amendment). No Firefox support claim. They use separate
 Workers, their own module loaders/globals, and the owner's live VFS; ephemeral
 memory storage works too. `skipServiceWorker: true` preserves files, eval and
 ordinary commands, but child creation throws

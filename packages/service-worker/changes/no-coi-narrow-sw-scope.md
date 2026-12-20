@@ -1,1 +1,1 @@
-- `connectSyncFsBridge` takes an optional registration: with it the bridge talks to `registration.active` (followed across SW updates) instead of requiring a controlling SW (#914).
+- `connectSyncFsBridge` takes an optional registration: with it the bridge talks to `registration.active` (followed across SW updates) instead of requiring a controlling SW (#914). Every answer of the child filesystem route carries `Rifty-Sync-Fs: v1`.

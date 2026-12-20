@@ -59,13 +59,23 @@ export async function connectChildBridge(
   return connectSyncFsBridge(onRequest, navigator.serviceWorker, registration);
 }
 
-/** Preview routes (`/preview/<port>/`) are served only to a page the SW controls. */
+/** SDK preview routes: `/preview/<port>/`. */
+export const PREVIEW_BASE = '/preview/';
+
+/**
+ * Preview needs the page controlled (READY goes to its controller) and its iframe navigation,
+ * matched by its own URL, intercepted: both inside the scope.
+ */
 export function previewRefusal(sw: SandboxServiceWorker): NotImplementedError | null {
   const { registration } = sw;
-  if (registration === undefined || location.href.startsWith(registration.scope)) return null;
+  if (registration === undefined) return null;
+  const outside = [location.href, new URL(PREVIEW_BASE, location.href).href].find(
+    (url) => !url.startsWith(registration.scope),
+  );
+  if (outside === undefined) return null;
   return new NotImplementedError(
     'sandbox.preview.service-worker-scope',
-    `the page is outside the rifty Service Worker scope ${registration.scope}`,
+    `${outside} is outside the rifty Service Worker scope ${registration.scope}`,
   );
 }
 

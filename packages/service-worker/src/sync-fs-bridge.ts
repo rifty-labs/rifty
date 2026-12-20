@@ -3,6 +3,8 @@ const OPEN = 'rifty-sync-fs-open/v1';
 const REQUEST = 'rifty-sync-fs-request/v1';
 const PATH = '__rifty_sync_fs/';
 const TIMEOUT_MS = 30_000;
+/** On every answer of this route: the child tells the SW from a host server or proxy by it. */
+const ANSWERED_BY = { 'Rifty-Sync-Fs': 'v1' };
 
 export interface SyncFsBridge {
   readonly endpoint: string;
@@ -94,10 +96,16 @@ export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void 
       (async () => {
         const [clientId, token, extra] = url.pathname.slice(prefix.length).split('/');
         if (!clientId || !token || extra !== undefined || event.request.method !== 'POST')
-          return new Response('invalid child filesystem route', { status: 400 });
+          return new Response('invalid child filesystem route', {
+            status: 400,
+            headers: ANSWERED_BY,
+          });
         const client = await scope.clients.get(clientId);
         if (!client || client.type !== 'window')
-          return new Response('child filesystem owner is unavailable', { status: 503 });
+          return new Response('child filesystem owner is unavailable', {
+            status: 503,
+            headers: ANSWERED_BY,
+          });
         const bytes = new Uint8Array(await event.request.arrayBuffer());
         const channel = new MessageChannel();
         return await new Promise<Response>((resolve) => {
@@ -111,6 +119,7 @@ export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void 
               settle(
                 new Response('child filesystem owner did not reply; mutation outcome unknown', {
                   status: 504,
+                  headers: ANSWERED_BY,
                 }),
               ),
             TIMEOUT_MS,
@@ -119,9 +128,12 @@ export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void 
             settle(
               reply.data instanceof Uint8Array
                 ? new Response(reply.data as Uint8Array<ArrayBuffer>, {
-                    headers: { 'Content-Type': 'application/octet-stream' },
+                    headers: { ...ANSWERED_BY, 'Content-Type': 'application/octet-stream' },
                   })
-                : new Response(String(reply.data?.error ?? 'invalid owner reply'), { status: 502 }),
+                : new Response(String(reply.data?.error ?? 'invalid owner reply'), {
+                    status: 502,
+                    headers: ANSWERED_BY,
+                  }),
             );
           };
           client.postMessage(

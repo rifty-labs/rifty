@@ -128,9 +128,6 @@ export function installNoCoiChildFsOwner(
   }) as EventListener);
 }
 
-/** Statuses the SW interceptor answers with; anything else never reached it. */
-const SW_FAILURES = new Set([400, 502, 503, 504]);
-
 /** Native synchronous XHR blocks only this child Worker; the owner stays async. */
 export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
   const NativeXHR = XMLHttpRequest;
@@ -140,20 +137,17 @@ export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
     xhr.responseType = 'arraybuffer';
     xhr.timeout = 35_000;
     xhr.send(bytes as Uint8Array<ArrayBuffer>);
-    if (
-      xhr.status !== 200 ||
-      xhr.getResponseHeader('Content-Type') !== 'application/octet-stream'
-    ) {
-      if (SW_FAILURES.has(xhr.status))
-        throw new Error(
-          `child filesystem transport failed (${xhr.status}); mutation outcome unknown`,
-        );
-      // Outside the SW scope, SW unregistered, or an engine that does not intercept Workers (Firefox).
+    // Set on every rifty SW answer (service-worker `sync-fs-bridge.ts`); without it a host
+    // server, proxy or page fallback answered: SW gone, Worker outside its scope, engine not intercepting.
+    if (xhr.getResponseHeader('Rifty-Sync-Fs') === null)
       throw new NotImplementedError(
         'child_process.spawn.service-worker',
         `the rifty Service Worker did not intercept this child Worker (HTTP ${xhr.status})`,
       );
-    }
+    if (xhr.status !== 200)
+      throw new Error(
+        `child filesystem transport failed (${xhr.status}); mutation outcome unknown`,
+      );
     const reply = decodeReply(new Uint8Array(xhr.response as ArrayBuffer));
     if (reply.ok) return reply.value;
     const error = reply.error ?? { name: 'Error', message: 'invalid child filesystem error reply' };

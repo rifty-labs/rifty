@@ -73,12 +73,15 @@ without COI: `docs/backlog/runtime-js/reference/no-coi-child-processes-spike.mjs
   followed), not the page's controller. A SW intercepts a Worker by the Worker's
   URL, not the page's: `toolchain.workerUrl` must lie inside the scope, else the
   bridge is not opened and children keep the refusal. No URL rewriting.
-- Preview routes need a controlled page: a page outside the scope gets
-  `NotImplementedError('sandbox.preview.service-worker-scope')` from `startBin`
-  (backlog `service-worker/sdk-preview-narrow-scope`).
-- A child whose request never reached the SW (unregistered, engine not
-  intercepting) refuses with `child_process.spawn.service-worker`, not a
-  transport failure; SW statuses 400/502/503/504 keep "outcome unknown".
+- Preview needs the page controlled (READY goes to its controller) and the
+  `/preview/<port>/` navigation intercepted (matched by its own URL): unless the
+  scope holds both, `startBin` throws
+  `NotImplementedError('sandbox.preview.service-worker-scope')` and
+  `toolchain.dev-hmr` reports it (backlog `service-worker/sdk-preview-narrow-scope`).
+- The SW marks every answer of the route (`Rifty-Sync-Fs` header). Unmarked =
+  never reached it (unregistered, engine not intercepting; the host's server,
+  proxy or page fallback answered, any status): `child_process.spawn.service-worker`.
+  Marked non-200 keeps "outcome unknown".
 - Supersedes "no new URL configuration" in Consequences for this option.
 - Probe (Chromium 148, WebKit 26.4, Playwright Firefox 150), page outside the
   scope: in-scope Workers (window-spawned, nested, already running and claimed)
