@@ -95,7 +95,14 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const mode = process.argv[2];
   if (!['--write', '--check'].includes(mode) || process.argv.length !== 3)
     throw new Error('Usage: generate-node-builtin-exports.mjs --write|--check');
-  // `node:sqlite` warns once that it is experimental: not ours to print.
+  // Names differ per OS (`node:constants`' signals and flags, `process.getuid`): linux's, the OS of
+  // CI's static stage (rifty's constants and process are POSIX).
+  if (process.platform !== 'linux') {
+    if (mode === '--write') throw new Error('node-builtin-exports: write on linux');
+    console.log(`node-builtin-exports: linux's names, not checked on ${process.platform}`);
+    process.exit(0);
+  }
+  // `node:sqlite`, `punycode`, `sys`, `wasi` warn once (experimental, deprecated): not ours to print.
   process.removeAllListeners('warning');
   const text = readExports();
   if (mode === '--write') await writeFile(OUT, text);

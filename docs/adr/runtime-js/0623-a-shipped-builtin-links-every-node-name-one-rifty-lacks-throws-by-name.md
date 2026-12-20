@@ -17,7 +17,7 @@ builtins link only their runtime object's keys (ADR-0348 §2, ADR-0443 §2, ADR-
 at ESM link time — `SyntaxError: … does not provide an export named 'createPrivateKey'` — before any
 code ran (`pnpm --version` exit 1; survey `pnpm 12: measured` C2). Not crypto-specific: any program
 importing any Node name a shipped builtin lacks dies at link. Measured 2026-12-20 (runtime-js + net +
-sqlite composition vs Node v24.16.0): 406 names in 30 modules (crypto 53), `process` aside (44 more).
+sqlite composition vs Node v24.16.0): 357 names in 31 modules (crypto 53), `process` aside (44 more).
 
 ADR-0443 rejected "a throwing export for any missing builtin name": Node rejects names it lacks at
 link time. That stands: here only names Node exports link; a name Node lacks still fails at link.
@@ -28,7 +28,8 @@ link time. That stands: here only names Node exports link; a name Node lacks sti
    (`node:`-only ones too) bar Node's `_`-internal ones (`_http_agent`, …; none shipped: a shipped
    one without a row reds the check). `process`'s keys follow how Node was started (IPC `send`,
    `--no-warnings` `noProcessWarnings`, a CJS entry `mainModule`): read from one fixed launch, an
-   ESM program on stdin, empty env, no IPC (less stdin's `_eval`). Drift check unchanged (ADR-0621 §6).
+   ESM program on stdin, empty env, no IPC (less stdin's `_eval`). Linux's names (`node:constants`, `process` differ per OS; rifty's are POSIX): generated and
+   drift-checked on linux only, CI's static stage (ADR-0621 §6).
 2. **Check.** `packages/workbench/src/node-builtin-names.test.ts`: every module the full composition
    registers has Node's names, bar `GAPS` — per module the names still lacking and the kill
    condition of its row. Exact: a gained name leaves the list, a lost one (or a Node bump's new one)
