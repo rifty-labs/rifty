@@ -5,11 +5,13 @@
  * (ADR-0622): its program module (`no-coi-frontend-build-program.ts`) and its child module
  * (`no-coi-frontend-build-child.ts`), which the owner caches, so that module's imports count in
  * the owner's rows. Later PRs of the item 5 cut change here:
- * - net, shell, npm installer leave this composition one PR each, with their lines in the program
- *   and child modules (a cut in the owner program alone keeps the row red: measured with vm and
- *   WASI, which row 3 made absent; OPFS storage left with row 6); each deletes its row from the
- *   spec's `STILL_FETCHED`;
+ * - shell, npm installer leave this composition one PR each, with their lines in the program and
+ *   child modules (a cut in the owner program alone keeps the row red: measured with vm and WASI
+ *   (row 3) and net (row 4); OPFS storage left with row 6); each deletes its row from the spec's
+ *   `STILL_FETCHED`;
  * - item 6: the child module becomes the shipped child entry composed with the same set.
+ * `?zlib=none`: the same set without zlib (user, 2026-12-19: zlib is the host's choice), owner and
+ * child list `zlibAbsent`; the other's group is never fetched.
  */
 export {};
 declare const self: DedicatedWorkerGlobalScope;
@@ -17,9 +19,19 @@ declare const self: DedicatedWorkerGlobalScope;
 // Before any import, so the realm's Resource Timing buffer holds every request it makes: the dev
 // server serves one module per source file, past the default 250 entries.
 performance.setResourceTimingBufferSize(1_000_000);
-if (self.name === 'rifty-no-coi-node-child/v1')
-  (await import('./no-coi-frontend-build-child.ts')).startFrontendBuildChild();
-else {
+// Fetched beside the module that lists it: no request waits for another.
+const zlib =
+  new URL(self.location.href).searchParams.get('zlib') === 'none'
+    ? async () => (await import('../../../packages/io/src/index.ts')).zlibAbsent
+    : async () =>
+        (await import('../../../packages/runtime-js/src/builtins/groups/zlib.ts')).zlibBuiltins;
+if (self.name === 'rifty-no-coi-node-child/v1') {
+  const [{ startFrontendBuildChild }, group] = await Promise.all([
+    import('./no-coi-frontend-build-child.ts'),
+    zlib(),
+  ]);
+  startFrontendBuildChild(group);
+} else {
   // As the stock entry: the runtime Worker picks its storage by this mark when it starts.
   Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
     value: true,
@@ -31,8 +43,14 @@ else {
     '../../../packages/workbench/src/workers/no-coi-owner-core.ts'
   );
   startNoCoiOwner({
-    program: () => import('./no-coi-frontend-build-program.ts'),
-    childEntry: () => import('./no-coi-frontend-build-child.ts'),
+    program: async () => {
+      const [{ install }, group] = await Promise.all([
+        import('./no-coi-frontend-build-program.ts'),
+        zlib(),
+      ]);
+      return { install: () => install(group) };
+    },
+    childEntry: () => Promise.all([import('./no-coi-frontend-build-child.ts'), zlib()]),
     // row 7
     install: {
       installer: () =>
