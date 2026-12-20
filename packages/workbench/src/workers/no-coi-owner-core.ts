@@ -302,6 +302,7 @@ async function runInstalledBin(
 
 let residentPort: number | null = null;
 // Refused before its claim: nothing started, so the Worker stays (as after a failed program load).
+// One writer in flight: `onToolchainMessage`'s `busy` refuses a second op until this one settles.
 let startBinRefusal: unknown;
 
 async function startInstalledBin(

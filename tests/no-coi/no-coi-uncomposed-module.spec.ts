@@ -309,17 +309,21 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
         };
         for (const [path, source] of Object.entries(files))
           await sandbox.fs.writeFile(`/absent/${path}`, source);
-        const startBin = await sandbox.toolchain
-          .startBin({
-            cwd: '/absent',
-            binPath: '/absent/node_modules/.bin/serve',
-            args: [],
-            port: 5173,
-          })
-          .then(
-            () => 'started',
-            (error: Error) => ({ name: error.name, message: error.message }),
-          );
+        const serve = () =>
+          sandbox.toolchain
+            .startBin({
+              cwd: '/absent',
+              binPath: '/absent/node_modules/.bin/serve',
+              args: [],
+              port: 5173,
+            })
+            .then(
+              () => 'started',
+              (error: Error) => ({ name: error.name, message: error.message }),
+            );
+        // Two in one tick: the owner takes one op at a time, the second is refused as busy.
+        const together = await Promise.all([serve(), serve()]);
+        const startBin = await serve();
         // Nothing started or written; nothing claimed: the realm takes an eval and a runBin next.
         const started = await text('/absent/started.txt');
         const evaluated = await sandbox.runtime.eval(
@@ -333,8 +337,11 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
         const project = sandbox.project({ root: '/absent' });
         const drained = await project.run('node drain.cjs').completion;
         const listened = await project.run('node server.cjs').completion;
+        // A declared gap, as base's: the realm runs the next command.
+        const after = await project.run('node plain.cjs').completion;
         return {
           stderr,
+          together,
           startBin,
           started,
           evaluated: { ok: evaluated.ok, wrote: await text('/absent/eval.txt') },
@@ -346,6 +353,7 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
             stderr: drained.stderr,
           },
           listened: { status: listened.status, exitCode: listened.exitCode, error: listened.error },
+          after: { status: after.status, exitCode: after.exitCode, stderr: after.stderr },
         };
       } finally {
         sandbox.dispose();
@@ -353,6 +361,13 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
     },
     { root, worker: SET_WORKER, server },
   );
+  expect(result.together).toEqual([
+    { name: 'NotImplementedError', message: NO_NET },
+    {
+      name: 'SandboxToolchainBusyError',
+      message: 'another sandbox toolchain operation is already active',
+    },
+  ]);
   expect(result.startBin).toEqual({ name: 'NotImplementedError', message: NO_NET });
   expect(result, JSON.stringify(result)).toMatchObject({
     stderr: [],
@@ -368,5 +383,6 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
         message: absent('http.createServer').slice('NotImplementedError '.length),
       },
     },
+    after: { status: 'exited', exitCode: 0, stderr: '' },
   });
 });

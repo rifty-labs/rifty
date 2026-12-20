@@ -45,7 +45,7 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 const CAPABILITIES = {
   net: [
     /^packages\/net\/src\/(?!sqlite\/)/,
-    /^packages\/workbench\/src\/workers\/resident-node-entry\.ts$/,
+    /^packages\/workbench\/src\/workers\/(?:resident-node-entry|no-coi-net)\.ts$/,
   ],
   shell: [
     /^packages\/shell\/src\/(?!commands\/_?git|(?:executable-file|program-dirs|command-names)\.ts$)/,
