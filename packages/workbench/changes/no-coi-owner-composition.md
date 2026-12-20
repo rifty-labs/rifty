@@ -1,0 +1,1 @@
+- The no-COI owner takes its builtin groups and op chunks from its entry's composition (ADR-0622). The stock entry lists everything: behavior and requests unchanged. An op whose part a composition leaves out throws `NotImplementedError` naming the capability.

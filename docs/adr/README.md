@@ -474,6 +474,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0611 | Publish one contiguous guest file change over the existing project revision chain |
 | 0612 | Mount original npm for opted-in no-COI project commands |
 | 0620 | No-COI ready does not wait for what runs a program |
+| 0622 | The no-COI owner's entry holds its composition |
 
 ## Superseded (removed)
 
