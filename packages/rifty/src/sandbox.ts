@@ -21,8 +21,6 @@ import {
   type SerializedRequest,
   type SerializedResponse,
   type SyncFsBridge,
-  connectSyncFsBridge,
-  registerServiceWorker,
   setupPreviewBridge,
 } from '@riftydev/service-worker';
 import type { CapabilityCheck } from './capabilities.ts';
@@ -35,6 +33,13 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
+import {
+  PREVIEW_BASE,
+  bootServiceWorker,
+  connectChildBridge,
+  previewCapability,
+  previewRefusal,
+} from './sandbox-service-worker.ts';
 
 /** Which VFS backend booted. */
 export type VfsBackend = 'opfs' | 'memory';
@@ -48,7 +53,7 @@ export interface VfsBootInfo {
 interface CreateSandboxCommonOptions {
   /**
    * Service-worker script URL used for preview/HMR routing. Default `/sw.js`.
-   * Must be same-origin and registrable at a scope covering the preview routes.
+   * Must be same-origin and registrable at `serviceWorkerScope` (default `/`).
    */
   readonly serviceWorkerUrl?: string;
   /** Skip service-worker registration (eval-only / headless use). Default false. */
@@ -74,6 +79,12 @@ export interface ToolchainCreateSandboxOptions extends CreateSandboxCommonOption
   readonly startupTimeoutMs?: number;
   /** Explicit admission for the shared-memory-free tier. */
   readonly requireCrossOriginIsolation: false;
+  /**
+   * SW registration scope; default `/`. May exclude the page (ADR-0539 amendment):
+   * children then need `toolchain.workerUrl` inside it; preview throws unless it
+   * holds both the page and `/preview/`.
+   */
+  readonly serviceWorkerScope?: string;
   /** Bundler-resolved `@riftydev/workbench/no-coi-toolchain-worker` URL. */
   readonly toolchain: {
     readonly workerUrl: string | URL;
@@ -194,7 +205,7 @@ export interface ToolchainSandbox extends Sandbox {
 export interface SandboxDeps {
   readonly detect?: () => CapabilityCheck;
   readonly initVfs?: () => Promise<VfsBackend>;
-  readonly registerSw?: (url: string) => Promise<unknown>;
+  readonly registerSw?: (url: string, scope?: string) => Promise<unknown>;
   readonly spawn?: (opts: RuntimeOptions) => RuntimeController;
   readonly logger?: Pick<Console, 'warn' | 'error'>;
 }
@@ -313,6 +324,9 @@ async function bootSandbox(
   const detect = deps.detect ?? detectCapabilities;
   const capabilities = detect();
 
+  if (options.toolchain === undefined && 'serviceWorkerScope' in options) {
+    throw new TypeError('sandbox serviceWorkerScope requires toolchain mode');
+  }
   if (options.toolchain !== undefined && requireCrossOriginIsolation !== false) {
     throw new TypeError('sandbox toolchain mode requires requireCrossOriginIsolation: false');
   }
@@ -329,7 +343,7 @@ async function bootSandbox(
     const workerUrl = String(options.toolchain.workerUrl);
     const registry = sandboxRegistry(options.toolchain);
     // Both start now: neither needs the other before `toolchainReady`. The opening settles after both.
-    const serviceWorker = bootServiceWorker(options, deps, logger);
+    const serviceWorker = bootServiceWorker(options, deps.registerSw, logger);
     // Firefox: a `blob:` Worker and its children never reach a Service Worker that came later.
     if (workerUrl.startsWith('blob:')) await serviceWorker;
     return bootToolchainSandbox(
@@ -350,7 +364,7 @@ async function bootSandbox(
     deps.initVfs ?? (async () => (await import('./default-vfs.ts')).initBackend()),
     logger,
   );
-  const { swError } = await bootServiceWorker(options, deps, logger);
+  const { swError } = await bootServiceWorker(options, deps.registerSw, logger);
 
   const spawn = deps.spawn ?? spawnRuntime;
   const native = spawn({ workerUrl: String(options.workerUrl) });
@@ -375,7 +389,7 @@ async function bootSandbox(
 }
 
 function previewUrl(port: number): string {
-  return `/preview/${port}/`;
+  return `${PREVIEW_BASE}${port}/`;
 }
 
 function mountToolchainPreview(port: number, ownerToken: string): () => void {
@@ -439,8 +453,10 @@ async function bootToolchainSandbox(
     if (typeof navigator === 'undefined' || !navigator.serviceWorker) return;
     const channel = new MessageChannel();
     try {
-      childBridge = await connectSyncFsBridge((bytes, reply, caller) =>
-        channel.port1.postMessage({ bytes, caller }, [reply]),
+      childBridge = await connectChildBridge(
+        (bytes, reply, caller) => channel.port1.postMessage({ bytes, caller }, [reply]),
+        sw,
+        options.workerUrl,
       );
       childPort = channel.port1;
       current.connectChildProcesses(childBridge.endpoint, channel.port2);
@@ -593,6 +609,8 @@ async function bootToolchainSandbox(
     },
     async startBin(input) {
       assertOperable();
+      const refusal = previewRefusal(sw);
+      if (refusal !== null) throw refusal;
       const resident = await current.toolchain.startBin(input);
       residentRequest = current.snapshotResidentRequest();
       return mountResidentPreview(resident.port);
@@ -740,7 +758,7 @@ async function bootToolchainSandbox(
                   feature: 'child_process.spawn.service-worker',
                 },
               }
-            : feature,
+            : previewCapability(sw, feature),
         ),
         options.vmEngine === 'quickjs'
           ? { feature: 'node:vm', status: 'working' as const }
@@ -759,24 +777,6 @@ async function bootToolchainSandbox(
     },
     dispose: disposeSandbox,
   };
-}
-
-/** Never rejects: a failed registration leaves the sandbox without preview and child processes. */
-async function bootServiceWorker(
-  options: CreateSandboxOptions,
-  deps: SandboxDeps,
-  logger: Pick<Console, 'warn'>,
-): Promise<{ readonly active: boolean; readonly swError?: string }> {
-  if (options.skipServiceWorker) return { active: false };
-  const registerSw = deps.registerSw ?? ((url: string) => registerServiceWorker(url));
-  try {
-    await registerSw(options.serviceWorkerUrl ?? '/sw.js');
-    return { active: true };
-  } catch (err) {
-    const swError = reasonOf(err);
-    logger.warn(`[rifty] service worker registration failed: ${swError}`);
-    return { active: false, swError };
-  }
 }
 
 /** Resolve the VFS backend, catching init failure and degrading to memory. Never throws. */

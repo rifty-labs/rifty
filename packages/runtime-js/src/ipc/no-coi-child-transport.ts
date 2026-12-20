@@ -67,7 +67,7 @@ export function noCoiChildTransport(): NoCoiChildTransport {
   if (transport === null)
     throw new NotImplementedError(
       'child_process.spawn.service-worker',
-      'no-COI Node children require a controlling rifty Service Worker',
+      'no-COI Node children require a rifty Service Worker that intercepts the child Worker',
     );
   return transport;
 }
@@ -131,12 +131,21 @@ export function installNoCoiChildFsOwner(
 /** Native synchronous XHR blocks only this child Worker; the owner stays async. */
 export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
   const NativeXHR = XMLHttpRequest;
+  // `globalThis.`: see `openNoCoiChildRoute`.
+  const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
   const exchange = (bytes: Uint8Array): unknown => {
     const xhr = new NativeXHR();
     xhr.open('POST', endpoint, false);
     xhr.responseType = 'arraybuffer';
     xhr.timeout = 35_000;
     xhr.send(bytes as Uint8Array<ArrayBuffer>);
+    // A marking SW (service-worker `sync-fs-bridge.ts`) sets it on every answer; without it a host
+    // server, proxy or page fallback answered: SW gone, Worker outside its scope, engine not intercepting.
+    if (marked && xhr.getResponseHeader('Rifty-Sync-Fs') === null)
+      throw new NotImplementedError(
+        'child_process.spawn.service-worker',
+        `the rifty Service Worker did not intercept this child Worker (HTTP ${xhr.status})`,
+      );
     if (xhr.status !== 200)
       throw new Error(
         `child filesystem transport failed (${xhr.status}); mutation outcome unknown`,
