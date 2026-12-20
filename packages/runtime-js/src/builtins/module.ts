@@ -48,8 +48,8 @@ export interface ModuleBinding {
   resolveFilename(request: string, parent: ModuleInstance | undefined, options: unknown): string;
   /** `_load` past resolution: cached, builtin, or a fresh record of `filename`. */
   load(filename: string, parent: ModuleInstance | undefined): unknown;
-  /** `prototype._compile`. */
-  compile(module: ModuleInstance, content: string, filename: string): void;
+  /** `prototype._compile` itself (no wrapper frame: V8 keeps 10 frames). */
+  compile(this: ModuleInstance, content: string, filename: string, format?: unknown): void;
   /** `prototype.load` past the filename/paths writes: extension dispatch. */
   loadInto(module: ModuleInstance, filename: string): void;
   syncBuiltinESMExports(): void;
@@ -201,18 +201,20 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
   let isPreloading = false;
   let modulePaths: string[] = [];
 
-  function Module(this: ModuleInstance, id = '', parent?: ModuleInstance | null) {
-    this.id = id;
-    (this as { path?: string }).path = pathModule.dirname(id);
-    this.exports = {};
-    Object.defineProperty(this, 'parent', { value: parent, writable: true, configurable: true });
-    const siblings = parent?.children;
-    if (Array.isArray(siblings)) siblings.push(this);
-    this.filename = null;
-    this.loaded = false;
-    this.children = [];
-  }
-  const M = Module as unknown as NodeModule['Module'];
+  // Named by a property key: a bundler renames a `function Module` declaration (ADR-0571).
+  const M = {
+    Module: function (this: ModuleInstance, id = '', parent?: ModuleInstance | null) {
+      this.id = id;
+      (this as { path?: string }).path = pathModule.dirname(id);
+      this.exports = {};
+      Object.defineProperty(this, 'parent', { value: parent, writable: true, configurable: true });
+      const siblings = parent?.children;
+      if (Array.isArray(siblings)) siblings.push(this);
+      this.filename = null;
+      this.loaded = false;
+      this.children = [];
+    },
+  }.Module as unknown as NodeModule['Module'];
   const proto = M.prototype as ModuleInstance & Record<string, unknown>;
 
   const requireDefault = function (this: ModuleInstance, id: string): unknown {
@@ -256,10 +258,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     this.loaded = true;
   };
 
-  proto._compile = function (this: ModuleInstance, content: string, filename: string): void {
-    binding.compile(this, content, filename);
-  };
-  Object.defineProperty(proto._compile, 'length', { value: 3 });
+  proto._compile = binding.compile;
   proto.load = protoLoad;
   proto.require = requireDefault;
   Object.defineProperties(proto, {
@@ -385,7 +384,9 @@ const ambient = createNodeModule({
   },
   resolveFilename: noLoader,
   load: noLoader,
-  compile: noLoader,
+  compile: function (this: ModuleInstance, _content: string, _filename: string, _format?: unknown) {
+    noLoader();
+  },
   loadInto: noLoader,
   syncBuiltinESMExports: noLoader,
 });

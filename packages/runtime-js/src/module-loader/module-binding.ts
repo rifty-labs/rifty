@@ -52,8 +52,9 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       if (cached !== CJS_CACHE_MISS) return cached;
       return seams.deps().loadSync(seams.resolver.readResolved(filename), owner);
     },
-    compile: (module, content, filename) =>
-      compileCjsSource(module as CjsModule, content, filename, seams.deps()),
+    compile: function (this: ModuleInstance, content: string, filename: string, _format?: unknown) {
+      compileCjsSource(this as CjsModule, content, filename, seams.deps());
+    },
     loadInto: (module, filename) => loadCjsInto(module as CjsModule, filename, seams.deps()),
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
   });
