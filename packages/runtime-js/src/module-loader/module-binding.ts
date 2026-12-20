@@ -114,7 +114,9 @@ function firstResolved(resolver: Resolver, request: string, bases: readonly stri
 function sameLookup(vfs: FsSync, paths: unknown, fromFile: string): boolean {
   const existing = (list: readonly unknown[]) =>
     list
-      .filter((p): p is string => typeof p === 'string' && vfs.statSyncOrNull(p)?.isDirectory === true)
+      .filter(
+        (p): p is string => typeof p === 'string' && vfs.statSyncOrNull(p)?.isDirectory === true,
+      )
       .map(normalizePath);
   const given = existing(Array.isArray(paths) ? paths : []);
   const chain = existing(nodeModulePaths(dirname(fromFile)));

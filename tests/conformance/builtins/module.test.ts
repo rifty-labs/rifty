@@ -109,4 +109,75 @@ describe('node:module', () => {
     expect(ns.value).toBe('from-cjs');
     expect(ns.resolved).toBe('/app/dep.cjs');
   });
+
+  it('members without a rifty source are loud; presence-detected ones stay absent', () => {
+    const loader = setup({
+      '/app/main.js': `
+        const M = require('node:module');
+        const gap = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
+        module.exports = {
+          calls: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes'].map((k) => gap(() => M[k]('x'))),
+          sourceMap: gap(() => new M.SourceMap({})),
+          accessors: ['_readPackage', '_stat'].flatMap((k) => [gap(() => M[k]), gap(() => { M[k] = 1; })]),
+          wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; })],
+          isMain: gap(() => M._load('./dep.js', module, true)),
+          absent: ['_pathCache' in M, 'setSourceMapsSupport' in M],
+        };
+      `,
+    });
+    const gap = (name: string) => `NotImplementedError Not implemented: module.${name}`;
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual({
+      calls: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes'].map(gap),
+      sourceMap: gap('SourceMap'),
+      accessors: [gap('_readPackage'), gap('_readPackage'), gap('_stat'), gap('_stat')],
+      wrap: [gap('wrap'), gap('wrapper'), gap('wrapper')],
+      isMain: gap('_load'),
+      absent: [false, false],
+    });
+  });
+
+  it('a replaced Module._cache or _extensions table is a named gap at the next require', () => {
+    const loader = setup({
+      '/app/dep.js': 'module.exports = 1;',
+      '/app/main.js': `
+        const M = require('node:module');
+        const saved = M._cache;
+        M._cache = Object.create(null);
+        let message;
+        try { require('./dep.js'); } catch (e) { message = e.message.split(' (')[0]; }
+        M._cache = saved;
+        module.exports = [message, require('./dep.js')];
+      `,
+    });
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
+      'Not implemented: module._cache',
+      1,
+    ]);
+  });
+
+  it('a parent whose paths search other node_modules than its own chain is a named gap', () => {
+    const loader = setup({
+      '/app/node_modules/pkg/index.js': "module.exports = 'app';",
+      '/other/node_modules/pkg/index.js': "module.exports = 'other';",
+      '/app/main.js': `
+        const M = require('node:module');
+        const file = '/app/lib/input.js';
+        // pnpm's vendored PnP fake module: paths from the file itself, its own extra entry absent.
+        const fake = new M(file, null);
+        fake.filename = file;
+        fake.paths = M._nodeModulePaths(file);
+        const other = new M(file, null);
+        other.filename = file;
+        other.paths = ['/other/node_modules', ...M._nodeModulePaths('/app/lib')];
+        let message;
+        try { other.require('pkg'); } catch (e) { message = e.message.split(':')[0] + ':' + e.message.split(':')[1]; }
+        module.exports = [fake.require('pkg'), M._resolveFilename('pkg', fake, false, { plugnplay: false }), message];
+      `,
+    });
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
+      'app',
+      '/app/node_modules/pkg/index.js',
+      'Not implemented: module._resolveFilename.paths (pkg',
+    ]);
+  });
 });

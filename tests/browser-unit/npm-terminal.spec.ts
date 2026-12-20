@@ -8,6 +8,7 @@ import {
   execLine,
   execLineUntil,
   gotoHarness,
+  readOwnerFile,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
 import { expressTable, npmRecordings } from './fixtures/npm-express/scenario.ts';
@@ -74,6 +75,47 @@ db.close();`,
     }, sealedWorkbenchFixtureUrl);
     for (const line of ['node db.cjs create', 'node db.cjs'])
       expect(await execLine(page, line)).toEqual({ exit: 0, out: '42 8192\n' });
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// Node 24.16.0 + npm 11.21.3 (the vendored tgz this image is built from): `env -i HOME=<empty dir>
+// node package/bin/npm-cli.js init -y` in a fresh directory `my-app`, exit 0, read 2026-12-20;
+// sha256 8f478cdcb524875612382b454b3a9715bdc9e09b814468493acc98b9b2a3f30f.
+const nodeInitManifest = `{
+  "name": "my-app",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \\"Error: no test specified\\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}
+`;
+
+test('typed npm init -y writes the package.json Node writes', async ({ page }) => {
+  await gotoHarness(page);
+  await serveUpdateCheck(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'npm-init',
+    template: 'hidden-empty',
+    registryOrigin,
+    npmImageUrl,
+  });
+  try {
+    // promzard (init-package-json) runs the init input through `new Module(file, module)`.
+    const init = await execLine(page, 'mkdir my-app && cd my-app && npm init -y');
+    expect(init.exit, init.out).toBe(0);
+    const written = await readOwnerFile(page, '/scratch/my-app/package.json');
+    expect(written.text).toBe(nodeInitManifest);
   } finally {
     await closeOwner(page);
   }

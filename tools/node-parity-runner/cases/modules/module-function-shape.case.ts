@@ -33,11 +33,11 @@ const c: ParityCase = {
   `,
   nodeDeclared: (stdout) => {
     const out = JSON.parse(stdout);
-    const kept = (k: string) => !ABSENT.some((name) => k === name || k.startsWith(name + ' '));
+    const kept = (k: string) => !ABSENT.some((name) => k === name || k.startsWith(`${name} `));
     out.keys = out.keys.filter(kept);
     out.statics = out.statics.filter(kept);
     for (const name of ABSENT) delete out.lengths[name];
-    return JSON.stringify(out) + '\n';
+    return `${JSON.stringify(out)}\n`;
   },
 };
 

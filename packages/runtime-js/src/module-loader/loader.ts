@@ -32,6 +32,7 @@ import {
 } from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { collectEsmFunctionRoutingEdits } from './esm.ts';
+import { createLoaderModule } from './module-binding.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import {
   type NodeEvalCompiler,
@@ -45,7 +46,6 @@ import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
 import { refuseWasmImport } from './wasm-import-gap.ts';
-import { createLoaderModule } from './module-binding.ts';
 
 export type { TransformSourceHook } from './esm-job.ts';
 export type { PathAliases } from './resolver.ts';

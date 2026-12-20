@@ -14,8 +14,8 @@ import { invalidArgValue } from '../internal/node-received.ts';
 import { validators } from '../internal/node-validators.ts';
 import { runtimeProxy } from '../internal/proxy-identity.ts';
 import { publishRuntimeGlobal, readRuntimeGlobal } from '../internal/worker-globals.ts';
-import pathModule from './path.ts';
 import { NODE_PROCESS_IDENTITY } from './machine-identity.ts';
+import pathModule from './path.ts';
 import { publicNodeProcess } from './process-public.ts';
 import { getProcessCwd } from './process.ts';
 
@@ -127,7 +127,12 @@ function registerHooks(_hooks: unknown): never {
 
 /** Rifty never maps stack frames (no `--enable-source-maps`), so Node's reading is all off. */
 function getSourceMapsSupport(): object {
-  return Object.freeze({ __proto__: null, enabled: false, nodeModules: false, generatedCode: false });
+  return Object.freeze({
+    __proto__: null,
+    enabled: false,
+    nodeModules: false,
+    generatedCode: false,
+  });
 }
 
 /** Node caches maps only while source-map support is enabled: never, in rifty. */
@@ -164,6 +169,7 @@ function notHonoured(name: string): never {
 
 /** A member whose Node result rifty has no source for: Node's name and arity, every call throws. */
 function loud(name: string, length: number, why?: string) {
+  // biome-ignore lint/complexity/useArrowFunction: constructible, as Node's (`new SourceMap()`).
   const fn = function (): never {
     throw new NotImplementedError(`module.${name}`, why);
   };
@@ -214,6 +220,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     if (id === '') throw invalidArgValue('id', id, 'must be a non-empty string');
     return (M._load as typeof loadDefault)(id, this, false);
   };
+  // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
   const loadDefault = function (
     request: string,
     parent: ModuleInstance | undefined,
@@ -231,6 +238,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     const filename = (M._resolveFilename as typeof resolveDefault)(request, parent, isMain);
     return binding.load(filename, parent);
   };
+  // biome-ignore lint/complexity/useArrowFunction: Node's statics are constructible functions.
   const resolveDefault = function (
     request: string,
     parent?: ModuleInstance,
