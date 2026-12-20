@@ -26,8 +26,9 @@ const ENVS = [
 
 // Declared (`backlog/runtime-js/process-env-node-prototype.md`): rifty's `process.env` keeps an
 // assigned value where Node's stores its string, so the rule (`tty-colors.ts` `envReader`) reads
-// the process's own env as that string. It cannot tell its own env from a plain object the
-// program put in its place, and keeps rifty main's output where the two differ:
+// the process's own env as that string. It does not tell its own env from a plain object the
+// program put in its place (several hosts assign `process.env`), and keeps rifty main's output
+// where the two differ:
 // - a copy (`{ ...process.env }`) carries the kept value: read raw, as any foreign env;
 // - `= undefined` stays unset (Node: `'undefined'`, so FORCE_COLOR depth 1, NO_COLOR plain);
 // - `process.env = { FORCE_COLOR: 1 }` reads `'1'` (Node reads it raw: depth 1, plain).
@@ -122,6 +123,10 @@ const c: ParityCase = {
     process.env.FORCE_COLOR = '1';
     delete process.env.FORCE_COLOR;
     log('deleted', JSON.stringify(util.styleText('red', 'x')), out.getColorDepth());
+    // A variable inherited by the live env reads through it, as Node's.
+    Object.prototype.TMUX = '1';
+    log('inherited', out.getColorDepth(), JSON.stringify(util.styleText('red', 'x')));
+    delete Object.prototype.TMUX;
     // A plain object the program puts in its place holds what it holds (Node reads it raw); only
     // the variables the rule reads are read.
     const replaced = [

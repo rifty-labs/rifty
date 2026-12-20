@@ -121,19 +121,18 @@ function colorProcess(): ColorProcess {
 
 /**
  * Node's module-level `warned`, per process: a realm may run several, and several bundle copies
- * (one realm record, as `clone-marks.ts`, made at the first warning); never on `process`, which a
- * guest sees and may freeze.
+ * share one realm record (as `clone-marks.ts`, made at load, before guest code); never on
+ * `process`, which a guest sees and may freeze.
  */
 const WARNED = Symbol.for('rifty.runtime-js.tty-colors-warned.v1');
-const realm = globalThis as { [WARNED]?: WarnedSet };
-
-function warnedProcesses(): WarnedSet {
+const warned: WarnedSet = (() => {
+  const realm = globalThis as { [WARNED]?: WarnedSet };
   const existing = realm[WARNED];
   if (existing !== undefined) return existing;
   const created = new SafeWeakSet();
   ObjectDefineProperty(realm, WARNED, { __proto__: null, value: created } as PropertyDescriptor);
   return created;
-}
+})();
 
 type Read = (key: string) => unknown;
 
@@ -142,7 +141,7 @@ type Read = (key: string) => unknown;
  * cut at a NUL; rifty's keeps the value (`backlog/runtime-js/process-env-node-prototype`). So the
  * process's own env reads that string (`= 1` → `'1'`), any other `env` raw, as Node reads it.
  * `undefined` stays (Node: `'undefined'` when assigned, unset in an object put in `process.env`'s
- * place, which rifty cannot tell from its own).
+ * place; several hosts assign `process.env`, and nothing tracks which object is rifty's own).
  */
 function envReader(env: Env): Read {
   if (env !== colorProcess().env) return (key) => env[key];
@@ -157,7 +156,7 @@ function envReader(env: Env): Read {
 
 function warnOnDeactivatedColors(read: Read): void {
   const proc = colorProcess();
-  if (realm[WARNED]?.has(proc)) return;
+  if (warned.has(proc)) return;
   let name = '';
   // Node's two reads per key (an accessor env sees both).
   if (read('NODE_DISABLE_COLORS') !== undefined && read('NODE_DISABLE_COLORS') !== '') {
@@ -172,7 +171,7 @@ function warnOnDeactivatedColors(read: Read): void {
       `The '${name}' env is ignored due to the 'FORCE_COLOR' env being set.`,
       'Warning',
     );
-    warnedProcesses().add(proc);
+    warned.add(proc);
   }
 }
 
