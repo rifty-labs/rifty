@@ -10,12 +10,4 @@ describe('startRuntimeWorker', () => {
       ),
     );
   });
-
-  it("throws when the entry hands no fetch: Node's (`nodeFetch`) or its absence, never neither", () => {
-    expect(() => startRuntimeWorker(undefined, undefined as never)).toThrow(
-      new TypeError(
-        "startRuntimeWorker(opfs, fetch): hand `nodeFetch` from '@riftydev/runtime-js/internal/worker-realm', or `fetchAbsent` from '@riftydev/io' to leave Node's fetch out",
-      ),
-    );
-  });
 });

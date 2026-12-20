@@ -21,22 +21,19 @@ export {
 
 /**
  * Boots the runtime in this realm, once; the entry has registered its builtins and hands its OPFS
- * storage (`undefined`: left out) and its `fetch` (Node's `nodeFetch` or `fetchAbsent`). A missing
- * argument throws: a host written for a shorter boot would otherwise run without them unannounced.
+ * storage (`undefined`: left out) and its `fetch` (Node's `nodeFetch` or io's `fetchAbsent`). No
+ * argument throws: a host written for the zero-argument boot would otherwise run in memory unannounced.
  */
 export function startRuntimeWorker(
   ...handed: [opfs: OpfsStorage | undefined, fetch: NodeFetch]
 ): ReturnType<typeof bootRuntimeWorker> {
-  // Typed callers cannot omit them; an untyped one can.
+  // Typed callers cannot omit them; an untyped one can: no opfs would run in memory unannounced, no
+  // fetch throws at boot (installGlobals calls it).
   if ((handed.length as number) === 0)
     throw new TypeError(
       "startRuntimeWorker(opfs): hand `opfsStorage` from '@riftydev/vfs/internal/opfs', or undefined to leave OPFS out",
     );
   const fetch = handed[1];
-  if (typeof fetch !== 'function')
-    throw new TypeError(
-      "startRuntimeWorker(opfs, fetch): hand `nodeFetch` from '@riftydev/runtime-js/internal/worker-realm', or `fetchAbsent` from '@riftydev/io' to leave Node's fetch out",
-    );
   return bootRuntimeWorker(
     {
       installGlobals: () => installRuntimeGlobals(fetch),
