@@ -43,8 +43,7 @@ link time. That stands for names neither Node nor the object has; the object's o
    `getCurves()` `[]` (no curve, as `getCiphers()` `[]`; openpgp 6.3.3 in pnpm 11.29.1 calls it at
    load and uses its JS curves). Every other name stays absent from the object.
 
-**Rejected: a throwing stand-in per missing name** (PR #955's first design; the owner's decisions
-187/188 in its review, replaced by 194). It flips every presence check (`typeof crypto.x === 'function'`, `crypto.x !==
+**Rejected: a throwing stand-in per missing name** (PR #955's first design). It flips every presence check (`typeof crypto.x === 'function'`, `crypto.x !==
 undefined`, `process.getuid && …`) from the fallback to the throw. Found in review: node-forge 1.4.5
 (`lib/rsa.js` `_detectNodeCrypto` → RSA keygen, `lib/pbkdf2.js`; selfsigned 2 → webpack-dev-server
 4 `--https`) and public-encrypt 4.0.3 ran their JS in rifty and died on the stand-in; sshpk 1.18.0
