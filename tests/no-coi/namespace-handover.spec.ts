@@ -52,6 +52,7 @@ async function holderPage(page: Page, namespace: string, answerMs?: number): Pro
           requireCrossOriginIsolation: false,
           skipServiceWorker: true,
           storage: { namespace, persistence: 'required' },
+          startupTimeoutMs: 10_000,
           toolchain: {
             workerUrl: `/@fs${root}/packages/workbench/src/workers/no-coi-toolchain-worker.ts`,
           },
@@ -131,14 +132,24 @@ test('busy while a command runs, released when idle, taker reads the owner files
     expect(
       await owner.evaluate(async () => {
         const { holder } = globalThis as unknown as Tab;
-        const [first, second, taken] = await Promise.all([
-          holder.release(),
-          holder.release(),
+        const [refusals, taken] = await Promise.all([
+          Promise.all([holder.release(), holder.release(), holder.release()]),
           holder.take(),
         ]);
-        return { first, second, taken: taken.answer, opening: taken.opening !== undefined };
+        const late = await Promise.all([holder.release(), holder.release(), holder.release()]);
+        return {
+          refusals: [...refusals, ...late],
+          taken: taken.answer,
+          opening: taken.opening !== undefined,
+          owns: holder.sandbox !== null,
+        };
       }),
-    ).toEqual({ first: 'busy', second: 'busy', taken: 'owned', opening: false });
+    ).toEqual({
+      refusals: ['busy', 'busy', 'busy', 'busy', 'busy', 'busy'],
+      taken: 'owned',
+      opening: false,
+      owns: true,
+    });
     const stillRuns = await owner.evaluate(async () => {
       const { active, holder } = globalThis as unknown as Tab;
       if (active === undefined || holder.sandbox === null) throw new Error('owner lost its turn');
@@ -207,9 +218,16 @@ test('one take per tab; release() during its opening releases it to a waiting ta
         if (event.type === 'progress' && event.phase === 'storage-admitted') admitted();
       });
       await Promise.race([admission, opening]);
-      // The host stopped wanting it: release() waits for the opening, then releases.
-      const released = g.holder.release();
-      (globalThis as unknown as { releasing: Promise<string> }).releasing = released;
+      // The host stopped wanting it: release() waits for the opening, then releases; a second
+      // release() settles only after the first did.
+      const order: unknown[] = [];
+      const releases = [
+        g.holder.release().then((answer) => order.push(['first', answer])),
+        g.holder.release().then((answer) => order.push(['second', answer, g.released])),
+      ];
+      (globalThis as unknown as { releasing: Promise<unknown> }).releasing = Promise.all(
+        releases,
+      ).then(() => order);
       return { answer: first.answer, oneOpening: second.opening === opening };
     });
     expect(await abandoned).toEqual({ answer: 'released', oneOpening: true });
@@ -223,10 +241,17 @@ test('one take per tab; release() during its opening releases it to a waiting ta
     expect(
       await abandoner.evaluate(async () => {
         const g = globalThis as unknown as Tab;
-        const { releasing } = globalThis as unknown as { releasing: Promise<string> };
+        const { releasing } = globalThis as unknown as { releasing: Promise<unknown> };
         return { released: await releasing, owns: g.holder.sandbox !== null, count: g.released };
       }),
-    ).toEqual({ released: 'released', owns: false, count: 1 });
+    ).toEqual({
+      released: [
+        ['first', 'released'],
+        ['second', 'free', 1],
+      ],
+      owns: false,
+      count: 1,
+    });
   } finally {
     for (const p of [owner, abandoner, third])
       await p.evaluate(() => (globalThis as unknown as Tab).holder.release());

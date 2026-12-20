@@ -330,8 +330,8 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
   let taking = null; // this tab's take(), until its opening settles
   let releasing = null; // this tab's flush in release(); release() and take() wait for it
   async function release() {
-    if (releasing !== null) await releasing.catch(() => {});
-    if (taking !== null) await taking.then(({ opening }) => opening).catch(() => {});
+    while (releasing !== null || taking !== null) // act only when this tab has neither pending
+      await (releasing ?? taking.then(({ opening }) => opening)).catch(() => {});
     const owned = sandbox;
     if (owned === null) return 'free';
     if (isBusy()) return 'busy'; // the host's own turn
@@ -407,12 +407,15 @@ call returns the first one's answer and opening. A started opening cannot be can
 
 `release()` answers `released`, `free` (nothing to release) or a refusal: `busy` from
 `isBusy`, or the kind `flush()` rejected with; on a refusal this tab still owns.
-A `release()` or `take()` made while this tab's flush is pending waits for its result.
+A `release()` made while this tab's flush or `take()` is pending, or a `take()` made
+while its flush is pending, waits until neither is.
 A sandbox disposed past the holder, or whose Worker is gone, is released by it.
 The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
-`runtime.eval`, `runBin` or command): until then `holder.sandbox` is null, the asker
-has opened on `no-answer` and waits at the guard (`occupied` if the loop outlasts its
-`startupTimeoutMs`), and the loop finishes before release.
+`runtime.eval`, `runBin` or command). Until then `holder.sandbox` is null, so the host
+has no handle to stop it; an asker whose `answerMs` passes opens on `no-answer` and
+waits at the guard, `occupied` if the loop outlasts its deadline (above). The loop
+finishes, then release; a loop that never yields holds the namespace until its page
+goes. Mark such work in `isBusy`, which is read before `sandbox` goes null.
 
 The host still owns: `isBusy`, for every turn it wants kept. `flush()` refuses `busy`
 only while a project command (`project.run`, its `npm install` included), a `project.fs`

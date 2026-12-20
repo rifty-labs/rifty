@@ -1,12 +1,17 @@
 ---
 area: distribution
 status: draft
-title: A project command whose spawned child runs a 30 s busy loop shows no parent output, and the page loses its execution context when the loop ends
+title: Why does a project command whose spawned child runs a 30 s busy loop show no parent output, and the page lose its execution context when the loop ends?
 created: 2026-12-20
 why: A host page that loses its context when a guest child process finishes a CPU-bound loop loses its sandbox and UI state
 sources: [PR #980 review probe on origin/main e38b1c978 (uncommitted), 2026-12-20]
-code: [packages/rifty/src/sandbox-project.ts]
 ---
+
+## Question
+
+What destroys the page's execution context in the probe below, and does the parent's
+output get produced and lost, or never produced? The answer decides whether this is a
+product defect, and where it sits.
 
 ## Context
 
@@ -27,11 +32,6 @@ What was seen:
 - At 30.2 s, about when the loop ends, the `page.evaluate` awaiting `GO` failed with
   "Execution context was destroyed, most likely because of a navigation".
 - The vite server log shows no reload.
-
-What is not known yet:
-
-- whether the context loss is a navigation, a renderer crash or a lane artifact;
-- whether the output was produced and lost, or never produced.
 
 Same probe without the child (`node -e "console.log('GO'); <30 s loop>"`): `GO`
 arrives and the page survives, 16/16. The repro has a user-action path: a host
