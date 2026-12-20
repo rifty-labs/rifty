@@ -148,10 +148,9 @@ describe('P2: what main applied as asked still applies, the same', () => {
 describe('no hunk lost or misapplied, no miscounted edit dropped', () => {
   it.each<[string, string, Result, Result]>([
     // Rule 1: every @@ line is a hunk of a file whose header was read, or the patch rejects.
-    // A blank line between hunks: main dropped the next hunk unless its counts took the blank; the
-    // blank is empty context or a separator (#683), the hunk after it this file's — its old lines
-    // must match here (a pure insertion after it rejects: review round 2, A).
-    ['L1 blank line between hunks', two('\n'), xFirst, write('x.txt', 'A\nb\nc\nd\nE\nf\n')],
+    // A blank line between hunks: main dropped the next hunk, and nothing says whose it is (A) —
+    // unless the counts take it as empty context (#683, review round 2).
+    ['L1 blank line between hunks', two('\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     ['L2 prose line between hunks', two('and then\n'), xFirst, orphan('@@ -5,2 +5,2 @@')],
     [
       'context over the count, then the next hunk',
@@ -522,9 +521,10 @@ describe('review round 3', () => {
     ],
     ['D blank, marker, edit', `${head}\n\\ No newline at end of file\n-d\n`, counted],
     ['N-a blank, blank, edit', `${head}\n\n-d\n`, counted],
+    ['N-a blank, blank, hunk', `${head}\n\n@@ -5 +5 @@\n-d\n+D\n`, { error: 'patch-malformed' }],
     [
-      'N-a blank, blank, hunk',
-      `${head}\n\n@@ -5 +5 @@\n-d\n+D\n`,
+      'N-a a blank the counts take, hunk',
+      '--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n a\n-b\n+B\n\n@@ -5 +5 @@\n-d\n+D\n',
       { changes: [{ path: 'x', action: 'write', content: 'a\nB\n\nc\nD\ne\n' }] },
     ],
     ['N-a blank, pure insertion', `${head}\n@@ -5,0 +6 @@\n+D\n`, { error: 'patch-malformed' }],

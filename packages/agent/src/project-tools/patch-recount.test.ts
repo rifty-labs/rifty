@@ -87,11 +87,6 @@ describe('applyPatch recounts hunk bodies (#683)', () => {
       { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
     ],
     [
-      'a blank line between two hunks of one file',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
-      { files: { 'x.ts': bothEdited, 'y.md': start['/work/y.md'] } },
-    ],
-    [
       'a trailing blank line that is also the empty line after the hunk',
       `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n }\n\n`,
       { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
@@ -112,6 +107,11 @@ describe('applyPatch recounts hunk bodies (#683)', () => {
       'a body line that lost its prefix, edits after it',
       `${xHead}@@ -3,4 +3,4 @@\n function f() {\n-  return 1;\n+  return 10;\n}\n-\n+// end\n`,
       unexpected('}', '@@ -3,4 +3,4 @@'),
+    ],
+    [
+      'a blank line between two hunks of one file, the counts not taking it',
+      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
+      'patch-malformed: malformed patch — hunk "@@ -8 +8 @@" has no file header (--- / +++) right before it; the hunks of one file follow one another directly',
     ],
     [
       'prose between two hunks of one file',
@@ -293,12 +293,48 @@ describe('applyPatch recount: review round 1 (#683)', () => {
       },
     ],
     [
-      'a blank line between two hunks of one file (an empty context line that lost its space)',
+      'a blank line between two hunks of one file, the counts taking it (empty context)',
       { '/work/f.js': 'function a() {\n  x\n}\n\nfunction b() {\n  p\n  q\n  r\n}\n' },
-      '--- a/f.js\n+++ b/f.js\n@@ -1,3 +1,3 @@\n function a() {\n-  x\n+  X\n }\n\n@@ -6,3 +6,3 @@\n   p\n-  q\n+  Q\n   r\n',
+      '--- a/f.js\n+++ b/f.js\n@@ -1,4 +1,4 @@\n function a() {\n-  x\n+  X\n }\n\n@@ -6,3 +6,3 @@\n   p\n-  q\n+  Q\n   r\n',
       {
         files: { 'f.js': 'function a() {\n  X\n}\n\nfunction b() {\n  p\n  Q\n  r\n}\n' },
       },
+    ],
+    [
+      'r2: the blank line after the second hunk places it elsewhere',
+      { '/work/x': 'a\nx\nb\nc\nb\n\n' },
+      '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n@@ -3 +3 @@\n-b\n+B\n\n',
+      {
+        error:
+          'patch-hunk-ambiguous: hunk @@ -3 +3 @@ lands elsewhere in x if the blank line after it is context — ambiguous',
+      },
+    ],
+    [
+      'r2: a dropped file header, a blank line in its place, the next hunk matching here',
+      { '/work/f': 'x\n}\n', '/work/g': 'y\n}\n' },
+      '--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-x\n+X\n\n@@ -2,1 +2,1 @@\n-}\n+};\n',
+      {
+        error:
+          'patch-malformed: malformed patch — hunk "@@ -2,1 +2,1 @@" has no file header (--- / +++) right before it; the hunks of one file follow one another directly',
+      },
+    ],
+    [
+      'r2: a line starting with a backslash is no marker unless `\\ ` (git)',
+      { '/work/d.tex': 'a\nb\n\\section{x}\nmore\n' },
+      '--- a/d.tex\n+++ b/d.tex\n@@ -1,3 +1,3 @@\n a\n-b\n+c\n\\section{x}\n',
+      { files: { 'd.tex': 'a\nc\n\\section{x}\nmore\n' } },
+    ],
+    [
+      'r2: an unsigned format-patch series whose message has bullets (git 2.50.1)',
+      { '/work/x': 'a\nb\n', '/work/y': 'p\n' },
+      'From 000f90d586a227b338c6d33efea8b2e4086a3f4d Mon Sep 17 00:00:00 2001\nFrom: t <t@t>\nDate: Sun, 20 Dec 2026 19:13:01 +0100\nSubject: [PATCH 1/2] first\n\n---\n x | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\ndiff --git a/x b/x\nindex 422c2b7..f21fa3b 100644\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n\nFrom 6882e03060361d6e2c388d9be0f00897627e2c46 Mon Sep 17 00:00:00 2001\nFrom: t <t@t>\nDate: Sun, 20 Dec 2026 19:13:02 +0100\nSubject: [PATCH 2/2] second\n\n- bullet one\n- bullet two\n---\n y | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\ndiff --git a/y b/y\nindex 1a9cc2b..52c184f 100644\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-p\n+P\n',
+      { files: { x: 'A\nb\n', y: 'P\n' } },
+    ],
+    [
+      'r2: two fenced patches, bullets between: prose (no fence that closes a patch fence after them)',
+      { '/work/x': 'a\n', '/work/y': 'b\n' },
+      `${tick}diff\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n${tick}\n\n- changed x\n\n${tick}diff\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-b\n+B\n${tick}\n`,
+      { files: { x: 'A\n', y: 'B\n' } },
     ],
   ])('%s', async (_name, tree, patch, expected) => {
     expect(await apply(patch, tree)).toEqual(expected);
@@ -310,6 +346,11 @@ describe('applyPatch recount: review round 1 (#683)', () => {
     ['a file without empty lines', 'a\nb\n'],
     ['a file of empty lines', `a\n${'\n'.repeat(50_000)}`],
     ['empty lines away from the hunk', `a\nb\n${'\n'.repeat(50_000)}c\n`],
+    // Codex round 2: two other places, each followed by as many empty lines.
+    [
+      'its text twice more, each followed by them',
+      `a\nb\n${`a\n${'\n'.repeat(50_000)}z\n`.repeat(2)}`,
+    ],
   ])('50 000 trailing blank lines on %s: well under a second', (_name, file) => {
     const patch = `--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n${'\n'.repeat(50_000)}`;
     const started = performance.now();

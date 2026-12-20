@@ -76,12 +76,18 @@ function locateHunk(
   );
 }
 
-/** `placed`: each hunk's line in `content` (where it went). */
+/** Where a hunk went in the file: its first line, and where its search began. */
+export interface Placed {
+  readonly at: number;
+  readonly from: number;
+}
+
+/** `placed`: each hunk's place in `content`. */
 export function applyHunks(
   content: string,
   filePatch: FilePatch,
   path: string,
-  placed: number[] = [],
+  placed: Placed[] = [],
 ): string {
   let lines = content.split('\n');
   let searchFrom = 0;
@@ -93,7 +99,7 @@ export function applyHunks(
     if (hunk.oldLines.length === 0) {
       // Pure insertion into an empty region: anchor by header position.
       const at = Math.min(Math.max(hunk.oldStart + offset, searchFrom), lineCount);
-      placed.push(at - moved);
+      placed.push({ at: at - moved, from: searchFrom - moved });
       touchesEnd ||= at === lineCount;
       lines = [...lines.slice(0, at), ...hunk.newLines, ...lines.slice(at)];
       searchFrom = at + hunk.newLines.length;
@@ -101,7 +107,7 @@ export function applyHunks(
       continue;
     }
     const at = locateHunk(lines, hunk, searchFrom, path, offset);
-    placed.push(at - moved);
+    placed.push({ at: at - moved, from: searchFrom - moved });
     touchesEnd ||= at + hunk.oldLines.length === lineCount;
     lines = [...lines.slice(0, at), ...hunk.newLines, ...lines.slice(at + hunk.oldLines.length)];
     searchFrom = at + hunk.newLines.length;
@@ -115,15 +121,18 @@ export function applyHunks(
 
 /**
  * Lines that end a hunk's run but could belong to it (#683) must not: a file header whose `---`
- * line, read as a deletion, is a line of the file; empty separators that, read as empty context
- * (each count up to all of them), give another file — else the patch says two things.
+ * line, read as a deletion, is a line of the file; a hunk's empty separators that, read as empty
+ * context (each count up to all of them, one hunk at a time), place it elsewhere — else the patch
+ * says two things. With k of them a hunk matches where its old text matches followed by k such
+ * lines: it stays home up to the count home has, past it it moves if exactly one other place has
+ * more than every other — then the whole reading is tried.
  */
 export function oneReading(
   current: string,
   file: ReadFile,
   path: string,
   content: string,
-  placed: readonly number[],
+  placed: readonly Placed[],
 ): void {
   const lines = current.split('\n');
   for (const hunk of file.hunks)
@@ -133,55 +142,58 @@ export function oneReading(
         `hunk ${hunk.header} is followed by "${hunk.pair[0]}" / "${hunk.pair[1]}", which may be a deleted and an added line of ${path} — ambiguous`,
         { path, hunk: hunk.header },
       );
-  const counted = file.hunks.filter((hunk) => hunk.blanks.length > 0 && hunk.oldLines.length > 0);
-  // k empty context lines match only where the file has k empty lines in a row (the text after its
-  // final newline counts: a hunk's last old line may match it).
-  let run = 0;
-  let longest = 0;
-  for (const line of lines) {
-    run = EMPTY.test(line) ? run + 1 : 0;
-    longest = Math.max(longest, run);
-  }
-  const most = Math.min(longest, Math.max(0, ...counted.map((hunk) => hunk.blanks.length)));
-  // Up to `same` of them, every hunk still matches where it went: the same file, unread. A hunk
-  // that `moves` (its blanks do not all match there) is placed by its text past that.
-  let same = most;
-  const moves = file.hunks.map((hunk, i) => {
-    if (hunk.oldLines.length === 0) return false;
-    const end = (placed[i] ?? 0) + hunk.oldLines.length;
-    const room = (placed[i + 1] ?? lines.length) - end;
-    let fit = 0;
-    while (fit < hunk.blanks.length && fit < room && lines[end + fit] === hunk.blanks[fit])
-      fit += 1;
-    if (fit < hunk.blanks.length) same = Math.min(same, fit);
-    return fit < hunk.blanks.length;
-  });
-  for (let k = same + 1; k <= most; k += 1) {
-    const hunks = file.hunks.map((hunk) => {
-      const blanks = hunk.oldLines.length ? hunk.blanks.slice(0, k) : [];
-      return {
-        ...hunk,
-        oldLines: [...hunk.oldLines, ...blanks],
-        newLines: [...hunk.newLines, ...blanks],
-      };
-    });
-    let other: string;
-    try {
-      other = applyHunks(current, { ...file, hunks }, path);
-    } catch (error) {
-      if (!(error instanceof ProjectToolError)) throw error;
-      // No match for a hunk no earlier one can move: more blank lines match nowhere either.
-      const at = file.hunks.findLastIndex((hunk) => hunk.header === error.hunk);
-      if (error.code === 'patch-hunk-mismatch' && at >= 0 && !moves.slice(0, at).includes(true))
-        break;
-      continue;
-    }
-    const hunk = counted[0]?.header;
-    if (other !== content)
-      throw new ProjectToolError(
+  for (const [i, hunk] of file.hunks.entries()) {
+    const { oldLines, blanks } = hunk;
+    if (oldLines.length === 0 || blanks.length === 0) continue;
+    const ambiguous = () =>
+      new ProjectToolError(
         'patch-hunk-ambiguous',
-        `hunk ${hunk} lands elsewhere in ${path} if the blank line after it is context — ambiguous`,
-        { path, hunk },
+        `hunk ${hunk.header} lands elsewhere in ${path} if the blank line after it is context — ambiguous`,
+        { path, hunk: hunk.header },
       );
+    // run[j]: lines from j on equal to the hunk's blank lines, in a row.
+    const run = Array<number>(lines.length + 1).fill(0);
+    for (let j = lines.length - 1; j >= 0; j -= 1)
+      run[j] = lines[j] === blanks[0] ? (run[j + 1] ?? 0) + 1 : 0;
+    const same = blanks.findIndex((blank) => blank !== blanks[0]);
+    const most = same === -1 ? blanks.length : same;
+    const count = (at: number) => Math.min(most, run[at + oldLines.length] ?? 0);
+    const { at: home, from } = placed[i] ?? { at: 0, from: 0 };
+    let [first, second] = [0, 0];
+    for (let at = from; at + oldLines.length <= lines.length; at += 1) {
+      if (at === home || !sliceMatches(lines, at, oldLines)) continue;
+      const k = count(at);
+      if (k > first) [first, second] = [k, first];
+      else if (k > second) second = k;
+    }
+    // The counts that can change the file: past `room` it stays home but reaches the next hunk's
+    // lines (that one is placed past them); past `lo` it moves to the one place left. Each such
+    // reading must fail; once one fails for want of a match, more empty lines fail too.
+    const room = (placed[i + 1]?.at ?? lines.length) - home - oldLines.length;
+    const lo = Math.max(count(home), second);
+    const counts = [
+      ...Array.from({ length: Math.max(0, count(home) - room) }, (_, k) => room + 1 + k),
+      ...Array.from({ length: Math.max(0, first - lo) }, (_, k) => lo + 1 + k),
+    ];
+    for (const k of counts) {
+      const hunks = file.hunks.map((other) =>
+        other === hunk
+          ? {
+              ...other,
+              oldLines: [...oldLines, ...blanks.slice(0, k)],
+              newLines: [...other.newLines, ...blanks.slice(0, k)],
+            }
+          : other,
+      );
+      let result: string;
+      try {
+        result = applyHunks(current, { ...file, hunks }, path);
+      } catch (error) {
+        if (!(error instanceof ProjectToolError)) throw error;
+        if (error.code === 'patch-hunk-mismatch' && k > lo) break;
+        continue;
+      }
+      if (result !== content) throw ambiguous();
+    }
   }
 }

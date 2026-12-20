@@ -73,8 +73,8 @@ const P3: Record<string, { readonly why: string; readonly now: Result }> = {
     now: { error: 'patch-hunk-mismatch' },
   },
   'blank line between hunks': {
-    why: 'main dropped the hunk after the blank line; recounted (#683), the blank is empty context or a separator, the next hunk this file’s (its old lines must match here)',
-    now: { changes: [{ path: 'src/x.ts', action: 'write', content: 'A\nb\nc\nd\ne\nf\nG\nh\n' }] },
+    why: 'main dropped the hunk after the blank line; nothing says which file it belongs to',
+    now: { error: 'patch-malformed' },
   },
   'prose line between hunks': {
     why: 'main dropped the hunk after the prose line; nothing says which file it belongs to',

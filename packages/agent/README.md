@@ -264,16 +264,17 @@ const outcome = await applyPatch(project, diff);
 - The patch engine loses or misapplies no hunk (ADR-0582 §3). Hunk bodies are
   recounted (#683): the counts in `@@ -a,b +c,d @@` never decide where a body
   ends, so a miscounted hunk applies. A body is every line after its `@@` that
-  reads as body (space, `-`, `+`, `\`, empty) up to the next `@@`, a
+  reads as body (space, `-`, `+`, `\ `, empty) up to the next `@@`, a
   `---`/`+++` pair, a `git format-patch` signature (`-- `, a git version, an
-  empty line) or the end; empty or tab-only lines before that are separators (a
-  line starting with a space is context, as in git). The next `@@` continues
-  the file directly or after empty lines only (then it must have context or
-  deleted lines). Any other line after a body (prose, a fence, a `diff -…` or
-  `commit`/`Index:` line) is prose only if no `-`/`+` line follows it before the
-  next `@@`, `---`/`+++` pair, `diff -…` line or fence — past the fence that
-  closes a fenced patch, only if no fence follows; else it could be a body line
-  that lost its prefix, edits behind it. Rejected (`patch-malformed`), nothing
+  empty line) or mail separator (`From <sha> Mon Sep 17 …`) or the end; empty
+  or tab-only lines before that are separators (a line starting with a space is
+  context, as in git). The next `@@` continues the file only directly, or after
+  empty lines the header's counts take (empty context, as main read them). Any
+  other line after a body (prose, a fence, a `diff -…` or `commit`/`Index:`
+  line) is prose only if no `-`/`+` line follows it before the next `@@`,
+  `---`/`+++` pair, `diff -…` line or fence — past the fence that closes a
+  fenced patch, only if no fence that could close it follows; else it could be
+  a body line that lost its prefix, edits behind it. Rejected (`patch-malformed`), nothing
   written: such a line (`unexpected line "…" inside hunk …`), a `+++` with no
   `---`, an `@@` line that is no valid hunk header or has no `---`/`+++` before
   it or prose between it and the previous hunk of its file, a header that counts
@@ -299,10 +300,11 @@ const outcome = await applyPatch(project, diff);
   with no `@@` before it, is prose (so is one after a code fence of the edited
   file that lost its space when the patch's own closing fence is missing); `+`
   lines (prose bullets) right after a body, or after an empty line where the
-  file has one, are additions unless the counts end the body before them; a
+  file has one, are additions (after an empty line: unless the counts end the
+  body there); a
   body that deletes `-- x` then adds `++ y` reads them as a file header unless
-  `-- x` is a line of its file; a second file's header dropped with nothing or
-  empty lines in its place reads as the previous file's next hunk; an empty
+  `-- x` is a line of its file; a second file's header dropped with nothing in
+  its place reads as the previous file's next hunk; an empty
   context line that falls after the file's final newline matches it, as on main
   (git rejects); a
   header-only change (pure rename, empty file, mode) followed by prose and

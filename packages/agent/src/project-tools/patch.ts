@@ -3,6 +3,7 @@ import { ProjectToolError } from './files.ts';
 import {
   EMPTY,
   type FilePatch,
+  type Placed,
   type ReadFile,
   type ReadHunk,
   applyHunks,
@@ -129,14 +130,16 @@ const GIT_DIFF = /^diff --(?:git|cc|combined) /;
 const SIGNATURE = /^-- ?\r?$/;
 /** Reads as an edit in a git header: `-`, `+`, `\`, or a leading space with content. */
 const HEADER_EDIT = /^(?:[-+\\]| [ \t]*\S)/;
-/** A hunk body line: context, a deletion, an addition, a marker, or an empty line (empty context). */
-const BODY = /^(?:[ \\+-]|$)/;
+/** A hunk body line: context, a deletion, an addition, a `\ ` marker (git's), or an empty line. */
+const BODY = /^(?:[ +-]|\\ |$)/;
 /** Ends a hunk's run as a separator: empty or blank, not starting with a space (context, as in git). */
 const SEPARATOR = /^(?! )[ \t]*\r?$/;
 /** A Markdown fence line: three or more backticks or tildes. */
 const FENCE = /^(`{3,}|~{3,})/;
 /** An edit line: `-`/`+` first; a bare `---` (a Markdown rule, `git format-patch`'s stat cut) is none. */
 const EDIT = /^(?!---\r?$)[-+]/;
+/** `git format-patch`'s mbox separator: the next mail of a series. */
+const MBOX = /^From [0-9a-f]{40} Mon Sep 17 00:00:00 2001\r?$/;
 const GIT_VERSION = /^\d+\.\d+\.\d+(?:\.[\w-]+)*(?: \([^)]*\))?\r?$/;
 
 /** What each input line of a patch is (`patchLineRoles`); every line gets exactly one. */
@@ -272,10 +275,9 @@ function readPatch(
   };
   // In 'header': the first line that reads as an edit, judged where the zone ends.
   let editInHeader: string | undefined;
-  // 'hunks': right after a hunk's run; `clean` — nothing ('direct') or only empty lines ('blank')
-  // since the body: the next `@@` continues the file only then, after a blank only with old lines
-  // (they must match this file; a pure insertion's file only a dropped header could name).
-  let clean: 'direct' | 'blank' | undefined;
+  // 'hunks': right after a hunk's run; `clean` — no separator since the body: the next `@@`
+  // continues the file only then.
+  let clean = false;
   let header: GitHeader = {};
   let i = 0;
   while (i < lines.length) {
@@ -326,7 +328,7 @@ function readPatch(
       roles[i + 1] = 'file-header';
       files.push({ oldPath, newPath, hunks: [], newNoTrailingNewline: false });
       zone = 'hunks';
-      clean = 'direct';
+      clean = true;
       header = {};
       i += 2;
       continue;
@@ -352,11 +354,9 @@ function readPatch(
         throw malformed(`malformed patch — invalid hunk header "${line}"`, { path, hunk: line });
       if (zone === 'hunks' && clean && file) {
         const read = readHunk(lines, i, file, roles, open);
-        if (clean === 'direct' || file.hunks.at(-1)?.oldLines.length) {
-          i = read.next;
-          clean = read.clean;
-          continue;
-        }
+        i = read.next;
+        clean = read.clean;
+        continue;
       }
       if (zone === 'header') headerOnly(header);
       throw malformed(
@@ -437,7 +437,7 @@ function readHunk(
   file: FileBuilder,
   roles: PatchLineRole[],
   open: string | undefined,
-): { next: number; clean: 'direct' | 'blank' | undefined } {
+): { next: number; clean: boolean } {
   const header = lines[start] ?? '';
   const match = HUNK_RE.exec(header);
   if (!match) throw new Error('unreachable: readHunk without a hunk header');
@@ -457,7 +457,7 @@ function readHunk(
   let end = next;
   while (end > start + 1 && SEPARATOR.test(lines[end - 1] ?? '')) end -= 1;
   // The patch text's final newline ends the last line; it is no empty line.
-  const blanks: string[] = [];
+  let blanks: string[] = [];
   while (
     end + blanks.length < Math.min(next, lines.length - 1) &&
     EMPTY.test(lines[end + blanks.length] ?? '')
@@ -486,7 +486,7 @@ function readHunk(
     } else if (body.startsWith('+') && !body.startsWith('+++ ')) {
       newLines.push(body.slice(1));
       lastSide = 'new';
-    } else if (body.startsWith('\\')) {
+    } else if (body.startsWith('\\ ')) {
       // "\ No newline at end of file" — only the NEW side changes output.
       if (lastSide !== 'old') file.newNoTrailingNewline = true;
       roles[i] = 'marker';
@@ -506,11 +506,28 @@ function readHunk(
     } else throw unexpected(body);
   }
   const stop = lines[next] ?? '';
+  // Empty lines before the next `@@` that the counts take are empty context, as main read them;
+  // else they part two hunks a dropped file header could have parted: the `@@` is an orphan.
+  const gap = next - end;
+  if (
+    HUNK_RE.test(stop) &&
+    gap > 0 &&
+    blanks.length === gap &&
+    blanks.every((blank) => blank === '') &&
+    oldLines.length + gap === oldCount &&
+    newLines.length + gap === newCount
+  ) {
+    for (; end < next; end += 1) roles[end] = 'body';
+    oldLines.push(...blanks);
+    newLines.push(...blanks);
+    blanks = [];
+  }
   if (
     next < lines.length &&
     !stop.startsWith('@@') &&
     !fileHeaderAt(lines, next) &&
-    !signatureAt(lines, next)
+    !signatureAt(lines, next) &&
+    !MBOX.test(stop)
   ) {
     let after = next + 1;
     let edit = false;
@@ -520,10 +537,12 @@ function readHunk(
       if (FENCE.test(line)) break;
       edit ||= EDIT.test(line) && !signatureAt(lines, after);
     }
+    // Past the patch's closing fence, edits are behind a stripped fence of the file only if a
+    // fence that could close the patch's follows them.
     const closing = open !== undefined && closesFence(stop, open);
+    const reopened = open !== undefined && closesFence(lines[after] ?? '', open);
     // An empty body: the line after the header is its body, mangled.
-    if (end === start + 1 || (edit && (!closing || FENCE.test(lines[after] ?? ''))))
-      throw unexpected(stop);
+    if (end === start + 1 || (edit && (!closing || reopened))) throw unexpected(stop);
   }
   if (oldLines.length === 0 && oldCount > 0 && file.oldPath !== null)
     throw malformed(
@@ -539,9 +558,7 @@ function readHunk(
     ? ([lines[next] ?? '', lines[next + 1] ?? ''] as const)
     : undefined;
   file.hunks.push({ header, oldStart, oldLines, newLines, blanks, ...(pair && { pair }) });
-  const separators = lines.slice(end, next);
-  if (separators.length === 0) return { next, clean: 'direct' };
-  return { next, clean: separators.every((line) => EMPTY.test(line)) ? 'blank' : undefined };
+  return { next, clean: end === next };
 }
 
 /**
@@ -617,7 +634,7 @@ export function planUnifiedPatch(
         { path: filePatch.oldPath },
       );
     }
-    const placed: number[] = [];
+    const placed: Placed[] = [];
     const content = applyHunks(current, filePatch, filePatch.oldPath, placed);
     oneReading(current, filePatch, filePatch.oldPath, content, placed);
     if (filePatch.newPath === null) {

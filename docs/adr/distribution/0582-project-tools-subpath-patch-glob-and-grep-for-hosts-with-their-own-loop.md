@@ -175,20 +175,22 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    the file. Rule 2 above is replaced; the contract behind it stays (P1: no edit lost, none written
    that the patch does not plainly ask for, the whole patch rejected before any write). Counts
    never end a body; they only reject (below). The grammar:
-   - body line: ` `, `-`, `+`, `\` first, or the empty line (empty context); separator: empty or
+   - body line: ` `, `-`, `+`, `\ ` (git's marker) first, or the empty line (empty context); separator: empty or
      blank, not starting with a space (a space-led line is context, as in git); fence: three or
      more backticks or tildes, a bare one as long closes (CommonMark); signature: `-- `/`--`, a git
-     version of three numeric parts or more, then an empty line or the end.
+     version of three numeric parts or more, then an empty line or the end; mail separator:
+     `From <40 hex> Mon Sep 17 00:00:00 2001` (`git format-patch`).
    - A hunk's run: the lines after its `@@` that are body lines or separators, up to a `---`/`+++`
      pair or a signature. Its trailing separators part it from what follows; the rest is the body
      (a separator inside it that is no body line — tab-only, `\r` — and a `+++` line, half a file
      header, reject).
-   - After the run: the next `@@` continues the file directly or after empty lines only (then it
-     must have context or deleted lines: a pure insertion there could be a file whose header was
-     dropped — rule 1); a pair starts the next file; a signature or the end ends the patch. Any
+   - After the run: the next `@@` continues the file directly, or after empty lines the header's
+     counts take (then they are empty context, as main read them; any other gap could hide a
+     dropped file header — rule 1); a pair starts the next file; a signature, a mail separator or
+     the end ends the file's hunks. Any
      other line — prose, a fence, a `diff -…` line — is prose if no `-`/`+` line (a bare `---`
      aside) follows it before the next `@@`, pair, `diff -…` line or fence; past the fence that
-     closes the patch's fence, only if no fence follows. Else it could be a body line that lost
+     closes the patch's fence, only if no fence that could close it follows. Else it could be a body line that lost
      its prefix (a stripped code fence of the edited file, a stripped `diff -u` line), edits behind
      it → `unexpected line "…" inside hunk …`. A line right after an empty body is that body,
      mangled: rejects.
@@ -198,37 +200,40 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
      whose counts end the body exactly at an empty line with an edit after it — the rest may be
      prose (a `+ done` bullet after a blank line): two readings.
    - Lines that end a run but could belong to it must not change the file: a hunk's empty
-     separators read as context (each count up to all of them) must give the same file or fail to
-     apply, else `patch-hunk-ambiguous` (an empty line was the only mark of the author's place); a
+     separators read as context (one hunk at a time, each count up to all of them) must give the
+     same file or fail to apply, else `patch-hunk-ambiguous` (an empty line was the only mark of
+     the author's place); a
      pair ending a run whose `--- x` line, read as the deletion `-- x`, is a line of the hunk's
      file → `patch-hunk-ambiguous` (else a deleted `-- x` and added `++ y` would send the next hunk
-     to, or rename, another file). Cost: counts at which every hunk still matches where it went
-     are skipped; the rest stop at the first count with no match for a hunk no earlier one moves;
-     left: one pass per count while a hunk matches at two places each followed by that many empty
-     lines (a file's own long empty runs).
+     to, or rename, another file). Cost: per hunk one scan for its old text and the empty lines
+     after each match; a whole reading only for a count that reaches the next hunk's lines or
+     moves the hunk to the one place left, stopped at the first that finds no match; left: one
+     reading per count while a later hunk stays ambiguous (a file's own long empty runs).
    Each line keeps one role (`patchLineRoles`): `hunk-header`, `body`/`marker`, separators and
    prose after a run `prose`. Placement, the no-fuzz match, all-hunks-before-writes, ambiguity,
    stale numbers, error codes: as before.
    Against slice 1 (main): applied now, rejected before — every miscount whose body matches (L3);
-   empty lines between hunks (main applied them only where the counts took them); F5's `-- ` (a
-   deletion of `- `, must match). Rejected now, applied before (P1 over P2): prose, a fence or a
+   F5's `-- ` (a deletion of `- `, must match). Empty lines between hunks: as main (applied where
+   the counts take them, else the `@@` is an orphan). Rejected now, applied before (P1 over P2): prose, a fence or a
    `diff -…` line right after a body with an edit after it (a stripped body line); counts that end
    a body at an empty line with an edit after it; a bullet, rule or indented note right after a
    body is body (must match; was `patch-malformed`). As main: `git log -p` of several commits,
    unsigned `format-patch` series, `Index:`/prose between file diffs, F3c, a bare fence with no
    fence open, `diff -ru`, four-backtick and tilde fences.
-   Residual (named, `ok: true`): `+` lines (prose bullets) right after a body, or after an empty
-   line where the file has one at that place, with counts that do not end the body there, are
-   additions — the text alone reads them so, and so does `git apply --recount`; a deleted `-- x`
+   Residual (named, `ok: true`): `+` lines (prose bullets) right after a body — whatever the
+   counts: an undercount of additions is the commonest miscount — or after an empty line where the
+   file has one at that place and the counts do not end the body there, are additions — the text alone reads them so, and so does `git apply --recount`; a deleted `-- x`
    then added `++ y` whose `-- x` is no line of the file reads as a file header (the patch then
    names another file: almost always a missing-file rejection); an edit after a closing fence with
-   no fence after it, or after a signature, is prose — also after a stripped bare code fence when
-   the patch's own closing fence is missing; a second file's header dropped with nothing or empty
-   lines in its place reads as the previous file's next hunk (its old text must match there); an
+   no fence after it that could close the patch's, or after a signature, is prose — also after a
+   stripped bare code fence when the patch's own closing fence is missing, or between stripped
+   fences when the next one carries a language; a second file's header dropped with nothing in its
+   place reads as the previous file's next hunk (its old text must match there); an
    empty old line after the file's final newline matches it, as on main (git rejects) — so a
    miscounted `+` line after a blank line at the end of the file is added.
    Against `git apply --recount` 2.50.1 (`patch-git.test.ts`): equal for miscounted bodies, two
-   hunks, git headers, empty context, empty lines between hunks, creation, deletion, markers.
+   hunks, git headers, empty context, creation, deletion, markers. Differs also: git reads an
+   empty line between hunks as context its counts need not take (we: orphan).
    Differs: git ends a run only at `@@ `, `diff ` or the end, so it reads the next file's
    `---`/`+++` without `diff --git` as body, a trailing blank line as context (and rejects), keeps
    the header counts with a warning at any other line (prose after a body, a fence, a version
@@ -238,16 +243,18 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    Codex, round 1): two stripped bare fences, a stripped `diff -u` line and a `-- `/`1.2.3` pair
    losing the edits after them with `ok`; a `-- x`/`++ y` pair renaming another file; a `+ done`
    bullet after a blank line written into the file; trailing blank lines quadratic; CRLF
-   separators unchecked; four-backtick and tilde fences, empty lines between hunks, `git log -p`
-   and `Index:` rejected. Each fixed above, each a row in `patch-recount.test.ts`. Proof:
-   `patch-differential.test.ts` — classes `recount`, `blank-between-hunks` (this engine's result
-   for the patch without those lines, held to main), `unexpected-line`, `counted-blank`,
-   `old-count-contradiction`, `blank-context`; the property: every `@@` line of an accepted patch
+   separators unchecked; four-backtick and tilde fences, `git log -p` and `Index:` rejected. Round
+   2: empty lines between hunks (accepted in round 1) sending a dropped-header hunk into the
+   previous file; any `\` line read as a marker (final newline dropped); a bulleted unsigned
+   series rejected; the empty-line readings checked for all hunks at once (one hunk alone could
+   move) and quadratic on repeated text; bullets between two fenced patches rejected. Each fixed
+   above, each a row in `patch-recount.test.ts`. Proof: `patch-differential.test.ts` — classes
+   `recount`, `unexpected-line`, `counted-blank`, `old-count-contradiction`, `blank-context` (one
+   hunk at a time); the property: every `@@` line of an accepted patch
    is a hunk whose body is its whole run, past it separators, then the next `@@`, a pair, a
    signature, the end, or prose with no edit after it. Mutants (a body's last line dropped, any
    line ending a run, no empty-line readings, no pair check, no count check, a fence as body, a
-   closing fence ending always, a pure insertion after an empty line, empty lines never continuing
-   a file) each red there or in `patch-recount.test.ts`.
+   closing fence ending always, no moving reading) each red there or in `patch-recount.test.ts`.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation

@@ -133,6 +133,10 @@ const equal: readonly (readonly [string, string])[] = [
 
 // git rejects; so does rifty.
 const bothReject: readonly (readonly [string, string])[] = [
+  [
+    'a blank line between hunks',
+    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
+  ],
   ['a rename onto an existing file', renamed('x.txt', 'y.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')],
   ['creating an existing file', '--- /dev/null\n+++ b/y.txt\n@@ -0,0 +1 @@\n+y\n'],
   ['a deletion leaving content', '--- a/y.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-p\n'],
@@ -208,12 +212,6 @@ const riftyOnly: readonly (readonly [string, string])[] = [
   ['a path without a/ and with a directory', '--- dir/y.txt\n+++ dir/y.txt\n@@ -1 +1 @@\n-d\n+D\n'],
   // #683: counts ignored; git without --recount reads the counts.
   ['a truncated hunk (recounted)', edit('x.txt', '@@ -1,3 +1,3 @@\n-a\n+A\n b\n')],
-  // #683: git reads the blank line as a context line its counts do not take; rifty as empty context
-  // or a separator, the next hunk this file's.
-  [
-    'a blank line between hunks',
-    edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
-  ],
 ];
 
 // `git apply --recount` (#683): rifty recounts too; where both read a body the same, the same tree.
@@ -235,11 +233,6 @@ const recountEqual: readonly (readonly [string, string])[] = [
     'a no-newline marker, miscounted',
     edit('y.txt', '@@ -1 +1 @@\n p\n-q\n+Q\n\\ No newline at end of file\n'),
   ],
-  // The blank line is empty context (git) or a separator (rifty): the same file here.
-  [
-    'a blank line between hunks',
-    edit('g.txt', '@@ -1,1 +1,1 @@\n a\n-b\n+B\n\n@@ -5 +5 @@\n-d\n+D\n'),
-  ],
 ];
 
 // Where the two read a recounted patch differently: each a named class (ADR-0582 §3, #683).
@@ -251,6 +244,12 @@ const recountBothReject: readonly (readonly [string, string])[] = [
   ],
 ];
 const recountGitOnly: readonly (readonly [string, string])[] = [
+  // git: the blank line is context; rifty: a blank line the counts do not take parts two hunks a
+  // dropped file header could have parted.
+  [
+    'a blank line between hunks',
+    edit('g.txt', '@@ -1,1 +1,1 @@\n a\n-b\n+B\n\n@@ -5 +5 @@\n-d\n+D\n'),
+  ],
   // git appends it at the end; rifty: placed by a number whose meaning depends on the count.
   [
     'an insertion with no context whose header counts old lines',

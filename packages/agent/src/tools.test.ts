@@ -343,8 +343,6 @@ describe('project file tool text', () => {
       `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
     const unexpected = (line: string, hunk: string) =>
       error(`unexpected line "${line}" inside hunk ${hunk}`);
-    const mismatch = (hunk: string, path: string) =>
-      `{"name":"Error","message":"apply_patch: hunk ${hunk} does not match the current content of ${path}"}`;
     const orphan = (hunk: string) =>
       error(
         `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
