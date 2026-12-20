@@ -72,11 +72,12 @@ export function unpackOriginal(
   execFileSync('tar', ['-xzf', archive, '-C', out, '--strip-components=1']);
   for (const path of source.binary ?? []) {
     // A listed path must be in the archive and not UTF-8, or the list drifted.
+    // A missing path or a directory throws here; only the decode decides binary.
+    const bytes = readFileSync(join(out, path));
     let text = true;
     try {
-      utf8.decode(readFileSync(join(out, path)));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw error;
+      utf8.decode(bytes);
+    } catch {
       text = false;
     }
     if (text) throw new Error(`${tree}: ${source.name} \`binary\` ${path} is UTF-8`);

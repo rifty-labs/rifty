@@ -70,9 +70,11 @@ absent from the object but link) and ADR-0621 §7 ("a missing member stays a lin
 - A builtin's `export *` now carries Node's names: beside a module exporting a polyfill of one
   (`export * from 'node:path'; export * from './poly.mjs'` with `matchesGlob`) the name is a
   conflicting star export, as in Node, where before the polyfill won.
-- The namespace snapshots every linked name at its first import, so an inherited getter named like
-  a missing member (`Object.prototype.matchesGlob` after `delete path.matchesGlob`) runs then, even
-  for an unrelated `import { sep }`; Node's facade likewise reads each export once. Not read lazily.
+- The namespace snapshots every linked name at its first import by a property read, so an inherited
+  getter named like a missing member (`Object.prototype.matchesGlob` after `delete path.matchesGlob`)
+  runs then, even for an unrelated `import { sep }`, and the name reads its value. A divergence:
+  Node's facade reads own properties only (`syncExports`' `getOwn`): getter not run, `undefined`.
+  Not read lazily.
 - Once `module.syncBuiltinESMExports()` lands (PR #954; a no-op on `main` today), it refreshes each
   linked name from the object: a guest polyfill (`crypto.pbkdf2 = fn`) then reaches
   `import { pbkdf2 }`, as in Node.
