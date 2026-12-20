@@ -24,21 +24,26 @@ function read(get: () => unknown): unknown {
   }
 }
 
-/** The gap a loud function names when called (a loud Proxy makes a new one per read). */
-function loud(fn: () => unknown): unknown {
-  const got = read(fn);
-  return Array.isArray(got) && got[0] === THREW ? got[1] : got;
+/** The gap a loud function names when called (a loud Proxy makes a new one per read); none for a
+ * function that returns or throws anything else. */
+function gap(fn: unknown): string | undefined {
+  try {
+    (fn as () => unknown)();
+  } catch (error) {
+    const feature = (error as { feature?: unknown }).feature;
+    if (typeof feature === 'string') return feature;
+  }
+  return undefined;
 }
 
 function same(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true;
-  if (Array.isArray(a) && a[0] === THREW) return Array.isArray(b) && a[1] === b[1];
-  // Distinct functions only from a loud Proxy: compared by the gap each names.
-  return (
-    typeof a === 'function' &&
-    typeof b === 'function' &&
-    loud(a as () => unknown) === loud(b as () => unknown)
-  );
+  if (Array.isArray(a) && a[0] === THREW)
+    return Array.isArray(b) && b[0] === THREW && a[1] === b[1];
+  if (typeof a !== 'function' || typeof b !== 'function') return false;
+  // Distinct functions only from a loud Proxy: the same named gap.
+  const named = gap(a);
+  return named !== undefined && named === gap(b);
 }
 
 it("every shipped builtin links Node's names; each reads what its property reads", async () => {

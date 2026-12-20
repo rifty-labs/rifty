@@ -25,9 +25,10 @@ link time. That stands for names neither Node nor the object has; the object's o
 
 1. **Names.** `generate-node-builtin-exports.mjs` writes `<module>Exports` for every Node builtin
    (`node:`-only ones too) bar Node's `_`-internal ones, and `nodeBuiltinExports` (module → its row).
-   `process`'s keys follow how Node was started (IPC `send`, `--no-warnings` `noProcessWarnings`, a
-   CJS entry `mainModule`): read from one fixed launch, an ESM program on stdin, empty env, no IPC
-   (less stdin's `_eval`). Linux's names (`node:constants`, `process` differ per OS): generated and
+   Each module's keys are read in a fresh process: loading one builtin adds keys to another
+   (`node:crypto` adds `defaultCipherList` to `node:constants`). `process`'s also follow how Node was
+   started (IPC `send`, `--no-warnings` `noProcessWarnings`, a CJS entry `mainModule`): one fixed
+   launch, an `-e` ESM program, empty env, no IPC (less `-e`'s `_eval`). Linux's names (`node:constants`, `process` differ per OS): generated and
    drift-checked on linux only, CI's static stage (ADR-0621 §6).
 2. **Link.** One chokepoint, the loader's static names of a builtin
    (`cjs-interop-authority.ts`): its object's keys (as before) plus its Node row. The namespace reads each name
