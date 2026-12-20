@@ -33,7 +33,12 @@ import {
   createSandboxProject,
 } from './sandbox-project.ts';
 import { sandboxRegistry } from './sandbox-registry.ts';
-import { bootServiceWorker, connectChildBridge, previewRefusal } from './sandbox-service-worker.ts';
+import {
+  bootServiceWorker,
+  connectChildBridge,
+  previewCapability,
+  previewRefusal,
+} from './sandbox-service-worker.ts';
 
 /** Which VFS backend booted. */
 export type VfsBackend = 'opfs' | 'memory';
@@ -751,16 +756,7 @@ async function bootToolchainSandbox(
                   feature: 'child_process.spawn.service-worker',
                 },
               }
-            : feature.feature === 'toolchain.dev-hmr' && previewRefusal(sw) !== null
-              ? {
-                  feature: feature.feature,
-                  status: 'throwing' as const,
-                  error: {
-                    name: 'NotImplementedError' as const,
-                    feature: 'sandbox.preview.service-worker-scope',
-                  },
-                }
-              : feature,
+            : previewCapability(sw, feature),
         ),
         options.vmEngine === 'quickjs'
           ? { feature: 'node:vm', status: 'working' as const }

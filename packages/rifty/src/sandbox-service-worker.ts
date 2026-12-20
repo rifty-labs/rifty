@@ -68,3 +68,23 @@ export function previewRefusal(sw: SandboxServiceWorker): NotImplementedError | 
     `the page is outside the rifty Service Worker scope ${registration.scope}`,
   );
 }
+
+/** The capability row preview backs (`toolchain.dev-hmr`) throws where {@link previewRefusal} does. */
+export function previewCapability<T extends { readonly feature: string }>(
+  sw: SandboxServiceWorker,
+  row: T,
+):
+  | T
+  | {
+      readonly feature: string;
+      readonly status: 'throwing';
+      readonly error: { readonly name: 'NotImplementedError'; readonly feature: string };
+    } {
+  const refusal = row.feature === 'toolchain.dev-hmr' ? previewRefusal(sw) : null;
+  if (refusal === null) return row;
+  return {
+    feature: row.feature,
+    status: 'throwing',
+    error: { name: 'NotImplementedError', feature: refusal.feature },
+  };
+}
