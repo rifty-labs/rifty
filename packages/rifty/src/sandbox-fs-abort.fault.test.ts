@@ -3,13 +3,13 @@
  * op (unacknowledged writes, the next restart's `unflushedWrites`) settles as if nobody aborted.
  * `Worker` is the browser boundary; everything between it and the caller is the product.
  */
+import type { RuntimeFs } from '@riftydev/runtime-js';
 import {
   SANDBOX_TOOLCHAIN_PROTOCOL,
   type ToolchainHostMessage,
   type ToolchainWorkerMessage,
 } from '@riftydev/runtime-js/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { RuntimeFs } from '@riftydev/runtime-js';
 import { type ToolchainSandbox, createSandbox } from './index.ts';
 
 class BoundaryWorker {
