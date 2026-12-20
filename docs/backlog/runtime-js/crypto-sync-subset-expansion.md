@@ -26,14 +26,9 @@ isolate-host sandbox: `Hash algorithm 'sha512' not supported!`) writes Node's pr
 
 What remains:
 
-- Loud since 2026-12-20 (ADR-0623; was absent): every other Node v24.16.0 name — scrypt/hkdf,
-  `createCipheriv`/`Decipheriv`, sign/verify, `generateKey`, `createSecretKey`/`KeyObject`, DH/ECDH,
-  argon2, primes, `randomUUIDv7`, … — is a function throwing `NotImplementedError('crypto.<name>')`
-  (compat `crypto.md`). Each real implementation replaces its loud name.
-- Absent (ADR-0623 §3; a named import fails at link): `pbkdf2(Sync)`, `generateKeyPair(Sync)`,
-  `publicEncrypt`/`privateDecrypt`/`privateEncrypt`/`publicDecrypt` — node-forge and public-encrypt
-  detect them by presence and fall back to JS that runs in rifty; real or absent, never loud. Parity
-  `crypto/node-names-link` declares the divergence (`nodeDeclared`) and names this item.
+- Absent (`typeof` `undefined`, a call `TypeError: … is not a function`, not loud): pbkdf2/scrypt/hkdf,
+  `createCipheriv`/`Decipheriv`, sign/verify, `generateKeyPair`, `createSecretKey`/`KeyObject`, DH/ECDH
+  (note below).
 - Loud `NotImplementedError`: sha224, sha512-224/256, sha3-*, shake*, ripemd160, blake2*, sm3,
   md5-sha1; the OpenSSL aliases of every algorithm (`SHA-512`, `sha2-256`, `RSA-SHA256`, OIDs, …;
   Node resolves them);
@@ -53,8 +48,8 @@ What remains:
 
 REVERSIBLE — additive builtins behind a verified-need gate. Recorded here.
 
-2026-11-17 (REV-12, PR #400 alias sweep, Node v24.16.0 parity runner; loud since ADR-0623): the
-Diffie-Hellman/ECDH family was not loud — `typeof` of
+2026-11-17 (REV-12, PR #400 alias sweep, Node v24.16.0 parity runner): the
+Diffie-Hellman/ECDH family is not loud — `typeof` of
 `require('node:crypto').createDiffieHellman`, `getDiffieHellman`,
 `createDiffieHellmanGroup`, `createECDH`, `DiffieHellman` is `function`
 in Node, `undefined` in rifty.

@@ -14,10 +14,9 @@ Date: 2026-09-23
 > "throwing export for any missing builtin name" no longer cover it. Members of a composed module:
 > unchanged.
 
-> Correction 2026-12-20 (ADR-0623): admission is no longer per observed edge for a module that adopts
-> `withNodeNames` (`node:crypto`): every Node 24.16 function name it lacks ships named-loud, and a
-> check reds a name any shipped module lacks beyond its listed gaps. A name Node lacks still fails at
-> link.
+> Correction 2026-12-20 (ADR-0623): every Node 24.16 name a shipped builtin's object lacks links
+> and reads `undefined` (the object unchanged); a loud member here stays per observed edge. A name
+> Node lacks still fails at link.
 
 ## Context
 

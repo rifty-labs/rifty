@@ -135,7 +135,7 @@ ADRs are immutable while active, except dated lines under `## Decisions` / `§Co
 | 0613 | Browser guests use Node web streams |
 | 0616 | A worker entry lists its builtin groups |
 | 0621 | An uncomposed Node module imports and throws by name on use |
-| 0623 | A shipped builtin links every Node name; one rifty lacks throws by name |
+| 0623 | A shipped builtin links every Node name; a missing one reads `undefined` |
 
 ### runtime-wasi
 

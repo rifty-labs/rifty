@@ -3,9 +3,9 @@
 Status: Accepted
 Date: 2026-12-19
 
-> Correction 2026-12-20 (ADR-0623): §7 no longer holds for a composed module that adopts
-> `withNodeNames` (`node:crypto`): its missing Node names link and throw by name. The generator now
-> writes every builtin's names (bar Node's `_`-internal ones; `process` from a fixed launch).
+> Correction 2026-12-20 (ADR-0623): §7 no longer holds: a shipped module's missing Node names link
+> and read `undefined`. The generator now writes every builtin's names (bar Node's `_`-internal ones;
+> `process` from a fixed launch).
 
 > TL;DR: an entry that leaves a builtin group out lists its absence group (`netAbsent`, …,
 > `@riftydev/io`): its modules import by every way Node allows, link Node 24.16's export names, are

@@ -1,0 +1,64 @@
+# ADR 0623: A shipped builtin links every Node name; a missing one reads `undefined`
+
+Status: Accepted
+Date: 2026-12-20
+
+> TL;DR: Node 24.16's export names of every builtin are generated from live Node. The loader adds
+> them to each shipped builtin's static import names, so any named import links and reads what the
+> module object's property reads — `undefined` for a name rifty lacks. The object is not touched:
+> presence checks see what they saw before. One check over every shipped module and name.
+
+## Context
+
+pnpm 11.25.0+ (`latest-11` = 11.29.1) statically imports `createPrivateKey, createPublicKey,
+KeyObject, sign, verify` from `node:crypto` (bundled pnpr proof of concept, opt-in). Rifty linked a
+builtin's named imports by its runtime object's keys (ADR-0348 §2, ADR-0443 §2, ADR-0621 §7), so
+pnpm died at ESM link — `SyntaxError: … does not provide an export named 'createPrivateKey'` — before
+any code ran (`pnpm --version` exit 1). Not crypto-specific: measured 2026-12-20 (runtime-js + net +
+sqlite composition vs Node v24.16.0), 357 names in 31 modules, plus 44 of `process`.
+
+ADR-0443 rejected "a throwing export for any missing builtin name": Node rejects names it lacks at
+link time. That stands: only names Node exports link.
+
+## Decision
+
+1. **Names.** `generate-node-builtin-exports.mjs` writes `<module>Exports` for every Node builtin
+   (`node:`-only ones too) bar Node's `_`-internal ones, and `nodeBuiltinExports` (module → its row).
+   `process`'s keys follow how Node was started (IPC `send`, `--no-warnings` `noProcessWarnings`, a
+   CJS entry `mainModule`): read from one fixed launch, an ESM program on stdin, empty env, no IPC
+   (less stdin's `_eval`). Linux's names (`node:constants`, `process` differ per OS): generated and
+   drift-checked on linux only, CI's static stage (ADR-0621 §6).
+2. **Link.** One chokepoint, the loader's static names of a builtin
+   (`cjs-interop-authority.ts`): its object's keys plus its Node row. The namespace reads each name
+   off the object as before, so a missing one is `undefined` through `import { x }`, `ns.x`,
+   `default.x` and `require(m).x` alike, and a call is the `TypeError` it was. No module changes;
+   loud Proxy modules (`cluster`, `sys`, …) give their loud function, as their property does.
+3. **Check.** `packages/workbench/src/node-builtin-names.test.ts`: every module the full composition
+   registers has a generated row; each Node name links by named import and reads, through the
+   binding and the namespace, what the default export's property reads. A new shipped module or a
+   Node bump that the loader does not carry reds it.
+4. **`node:crypto` real values**, where rifty has the fact: `getFips()` 0 (no FIPS provider),
+   `getCurves()` `[]` (no curve, as `getCiphers()` `[]`; openpgp 6.3.3 in pnpm 11.29.1 calls it at
+   load and uses its JS curves). Every other name stays absent from the object.
+
+**Rejected: a throwing stand-in per missing name** (this PR's first design, decisions 187/188,
+replaced by 194). It flips every presence check (`typeof crypto.x === 'function'`, `crypto.x !==
+undefined`, `process.getuid && …`) from the fallback to the throw. Found in review: node-forge 1.4.5
+(`lib/rsa.js` `_detectNodeCrypto` → RSA keygen, `lib/pbkdf2.js`; selfsigned 2 → webpack-dev-server
+4 `--https`) and public-encrypt 4.0.3 ran their JS in rifty and died on the stand-in; sshpk 1.18.0
+`createECDH` likewise. A per-package exception list cannot be complete, and its names would still
+die at link. AGENTS.md §"No throw for working behavior". Parity `crypto/node-forge-fallback` guards
+this. A name becomes real or loud later, one at a time, in the PR that implements or surveys it.
+
+Partially supersedes ADR-0348 §2 ("validation covers the delivered subset, not a speculative full
+Node export table"), ADR-0443 §2 ("members no claimed consumer links … stay absent": they stay
+absent from the object but link) and ADR-0621 §7 ("a missing member stays a link-time `SyntaxError`").
+
+## Consequences
+
+- pnpm 11.29.1 starts and installs Express in Workbench (`pnpm-terminal.spec.ts`).
+- A builtin namespace lists Node's names (`Object.keys(ns)`, `'x' in ns`, `export *`), as Node's does;
+  before, only rifty's. Survey (2026-12-20; pnpm 11.29.1, npm 11.21.3, 83 crypto-using packages,
+  repo fixtures and tests): nothing enumerates a builtin namespace.
+- `module.syncBuiltinESMExports()` (PR #954) refreshes each linked name from the object: a guest
+  polyfill (`crypto.pbkdf2 = fn`) then reaches `import { pbkdf2 }`, as in Node.

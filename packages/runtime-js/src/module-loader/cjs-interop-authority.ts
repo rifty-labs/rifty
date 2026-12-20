@@ -1,4 +1,4 @@
-import { NotImplementedError } from '@riftydev/io';
+import { NotImplementedError, nodeBuiltinExports } from '@riftydev/io';
 import { type CjsStaticExports, lexCjsStaticExports } from './cjs-static-exports.ts';
 import { cjsNamespaceFor, primeCjsNamespace } from './interop.ts';
 import { type NamespaceBox, boxNamespace } from './namespace-box.ts';
@@ -68,6 +68,10 @@ export function createCjsInteropAuthority(options: {
     node.names.add('default');
     if (resolved.kind === 'builtin') {
       for (const name of Object.keys(loadBuiltin(resolved.id))) node.names.add(name);
+      // ADR-0623: every name Node exports links; one the object lacks reads what its property
+      // reads (`undefined`), so presence checks on the object see what they saw before.
+      const node24 = nodeBuiltinExports[resolved.id.replace(/^node:/u, '')];
+      for (const name of node24 ? node24.split(' ') : []) node.names.add(name);
       return node;
     }
     if (resolved.kind === 'json') {
