@@ -102,11 +102,13 @@ no `setRawMode`.
   parent's descriptor-read FIFO (`fs.read(0)`), never holds the parent, and its
   withdrawal (child exit) unwants upward to the discipline. A host program
   (`sh -c`) reads that same source, or its own pipe (`StdinQueue`: reads take
-  their length, leave on abort), and its children inherit it the same way. So
+  their length, leave on abort), and its children inherit it the same way; its
+  own commands' reads leave when it is killed (they run in its process). So
   async `inherit`, sh's `node` children and grandchildren leave unread bytes
   for the next reader; one line reaches one of two readers; a terminal's `^D`
   answers one child read (#946's one-read EOF), a pipe's end ends it. Push
-  inheritors and the `spawnUnder` pump are gone. Not Node's: a child's read runs on its
+  inheritors are gone; the `spawnUnder` pump stays for same-realm children
+  only (no Worker route: no on-demand inherited read). Not Node's: a child's read runs on its
   parent's thread (as every child RPC), so a parent busy in synchronous code
   delays it; the parent closing its fd 0 ends an inheriting child's input
   (Node: the child's fd stays open); no-COI children (a port, no demand) still

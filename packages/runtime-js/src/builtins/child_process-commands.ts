@@ -277,16 +277,25 @@ export function startHostCommand(
   const { Duplex, Writable } = processStreams(publicNodeProcess());
   const stdout = createChildOutput(Duplex);
   const stderr = createChildOutput(Duplex);
-  // An inherited fd 0 is the parent's, read on demand; otherwise this program's own pipe.
   const queue = new StdinQueue(Writable);
-  const stdin = inherited ?? queue;
   const wiring: { handle?: ProcessHandle } = {};
   const handle = globalProcessManager.spawn(
     file,
     async (io) => {
       const own = wiring.handle;
       if (own === undefined) throw new Error('child_process: command started before wiring');
-      io.signal.addEventListener('abort', () => queue.end(), { once: true });
+      const gone = new AbortController();
+      const end = (): void => {
+        queue.end();
+        gone.abort();
+      };
+      io.signal.addEventListener('abort', end, { once: true });
+      // An inherited fd 0 is the parent's, read on demand; otherwise this program's own pipe. A
+      // read without a signal is the program's own (its commands run in its process): killed or
+      // done, the read leaves and the bytes stay. A child's read carries the child's own end.
+      const stdin: ChildCommandStdinReader = inherited
+        ? { read: (signal, length) => inherited.read(signal ?? gone.signal, length) }
+        : queue;
       const host = terminal ? hostTerminalStdio(terminal, () => own.pid) : undefined;
       const exit = await run({
         cwd: at.cwd,
@@ -299,7 +308,10 @@ export function startHostCommand(
           spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio)),
         programs,
         ...host?.stdio,
-      }).finally(() => host?.close());
+      }).finally(() => {
+        host?.close();
+        gone.abort();
+      });
       // A program reports a child's signal as the shell does: 128 + n.
       io.complete(exit.signal === null ? exit.code : 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0));
     },

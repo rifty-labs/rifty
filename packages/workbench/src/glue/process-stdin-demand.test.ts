@@ -336,6 +336,53 @@ describe("an inheriting child reads its parent's stdin on demand", () => {
     expect(tty.unread).toBe(0);
   });
 
+  // Node (short-read, a 100-byte reader gone): the 1-byte read takes `a`, the next command `bc\n`.
+  it('a child that leaves ahead of a shorter read leaves the rest of the line in the terminal', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    const first = inheritingChild(stdin, 100);
+    const second = inheritingChild(stdin, 1);
+    expect(first.read()).toBeNull();
+    expect(second.read()).toBeNull();
+    await turn();
+    first.input.close();
+    await turn();
+    type('abc\r');
+    await turn();
+    second.read();
+    expect(second.got).toEqual(['a']);
+    expect(tty.unread).toBe(3);
+  });
+
+  it('a short child read that leaves hands the next read its whole line', async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    const first = inheritingChild(stdin, 1);
+    const second = inheritingChild(stdin, 100);
+    expect(first.read()).toBeNull();
+    expect(second.read()).toBeNull();
+    await turn();
+    first.input.close();
+    await turn();
+    type('hello\r');
+    await turn();
+    second.read();
+    expect(second.got).toEqual(['hello\n']); // Node: a canonical read(100) takes the whole line
+    expect(tty.unread).toBe(0);
+  });
+
+  it("a short child read that leaves hands the parent's stream its whole line", async () => {
+    const { stdin, type } = guestOnTerminal();
+    const got: string[] = [];
+    stdin.on('data', (chunk) => got.push(text(chunk)));
+    const child = inheritingChild(stdin, 1);
+    expect(child.read()).toBeNull();
+    await turn();
+    child.input.close();
+    await turn();
+    type('hello\r');
+    await turn();
+    expect(got).toEqual(['hello\n']); // Node: one 'data' per canonical line
+  });
+
   it("a child that leaves while the parent's stream reads keeps the stream asking", async () => {
     const { stdin, tty, type } = guestOnTerminal();
     const got: string[] = [];
@@ -378,6 +425,28 @@ describe("an inheriting child reads its parent's stdin on demand", () => {
     await turn();
     child.read();
     expect(child.got).toEqual(['<eof>', '<eof>']);
+  });
+
+  // Declared (compat process.md): a ^D that ended the parent's flowing stream latches its fd 0 for
+  // descriptor reads, an inheriting child's too. Node: the child's readSync(0) takes `z\n`.
+  it("a ^D that ended the parent's stream ends an inheriting child's reads (declared)", async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    let ended = false;
+    stdin.on('data', () => {});
+    stdin.on('end', () => {
+      ended = true;
+    });
+    type('\x04');
+    await turn();
+    expect(ended).toBe(true);
+    const child = inheritingChild(stdin);
+    expect(child.read()).toBeNull();
+    await turn();
+    type('z\r');
+    await turn();
+    child.read();
+    expect(child.got).toEqual(['<eof>']);
+    expect(tty.unread).toBe(2);
   });
 
   it("a cooked ^D answers one child read; the child's next and then the parent's take the next lines", async () => {

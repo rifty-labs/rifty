@@ -2,6 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { Duplex } from '../../packages/io/src/index.ts';
 import type { KernelStdioInputReader } from '../../packages/kernel/src/shared-globals.ts';
 import { WorkerInput } from '../../packages/kernel/src/worker-stdin.ts';
+import { installChildCommandExecutor } from '../../packages/runtime-js/src/builtins/child_process-commands.ts';
+import { withChildParent } from '../../packages/runtime-js/src/builtins/child_process-worker.ts';
+import { spawn } from '../../packages/runtime-js/src/builtins/child_process.ts';
 import { inheritedStdin } from '../../packages/runtime-js/src/builtins/process-stdin-inherit.ts';
 import {
   installInputStream,
@@ -15,6 +18,7 @@ import {
 } from '../../packages/runtime-js/src/builtins/stdio-fd-source.ts';
 import { queueIoCompletion } from '../../packages/runtime-js/src/builtins/timers.ts';
 import { activeRefs } from '../../packages/runtime-js/src/internal/event-loop-keepalive.ts';
+import { createShellChildCommands } from '../../packages/shell/src/child-commands.ts';
 
 const turn = () => new Promise<void>((resolve) => queueIoCompletion(resolve));
 const abc = new TextEncoder().encode('abc');
@@ -440,3 +444,75 @@ it.each([true, false])(
     }
   },
 );
+
+/** `sh -c <script>` (a host program) inheriting `input` as fd 0, as spawnUnder starts it; once its `cat` reads. */
+async function hostProgramOn(input: unknown, script: string) {
+  installChildCommandExecutor(createShellChildCommands());
+  const hook = inheritedStdin(input)!;
+  const signals: AbortSignal[] = [];
+  let reading!: () => void;
+  const read = new Promise<void>((resolve) => {
+    reading = resolve;
+  });
+  const sh = withChildParent(
+    1,
+    () => spawn('sh', ['-c', script], { cwd: '/', stdio: ['inherit', 'pipe', 'pipe'] }),
+    undefined,
+    {
+      read: (signal = new AbortController().signal, length = 100) => {
+        signals.push(signal);
+        reading();
+        return hook.read(signal, length);
+      },
+    },
+  );
+  let out = '';
+  sh.stdout!.on('data', (c) => {
+    out += c;
+  });
+  sh.stderr!.on('data', (c) => {
+    out += `[err]${c}`;
+  });
+  const exit = new Promise<unknown[]>((resolve) => sh.once('exit', (...args) => resolve(args)));
+  await read;
+  return { sh, exit, signals, out: () => out };
+}
+
+describe('a host program on an inherited fd 0', () => {
+  // rifty's `cat` runs in sh's process, which ends its whole tree when killed (compat process.md):
+  // its read leaves with it. Node, the same shape (`sh -c 'echo go; exec cat'` killed under a PTY):
+  // the parent's readSync(0) takes `abc\n`. main: the kill ended sh's input.
+  it('killed with its read in flight, leaves the next bytes to the parent', async () => {
+    const { input, fd, send, close } = fixture(true);
+    try {
+      const { sh, exit, signals } = await hostProgramOn(input, 'echo go; cat');
+      sh.kill();
+      await exit;
+      expect(signals.map((signal) => signal.aborted)).toEqual([true]); // withdrawn, not left queued
+      const next = new Promise<Uint8Array | undefined>((resolve, reject) =>
+        fd.read(100, (error, b) => (error ? reject(error) : resolve(b))),
+      );
+      send(abc);
+      expect(text((await next) ?? null)).toBe('abc');
+    } finally {
+      installChildCommandExecutor(null);
+      input.destroy();
+      close();
+    }
+  });
+
+  // Declared (ADR-0619): the parent closing its fd 0 ends an inheriting child's input, as a node child's.
+  it("ends the program's input when the parent closes its fd 0", async () => {
+    const { input, fd, close } = fixture(true);
+    try {
+      const { exit, out } = await hostProgramOn(input, 'echo go; cat; echo done');
+      fd.close();
+      expect(await exit).toEqual([0, null]);
+      expect(out()).toBe('go\ndone\n');
+    } finally {
+      installChildCommandExecutor(null);
+      input.destroy();
+      close();
+    }
+  });
+});

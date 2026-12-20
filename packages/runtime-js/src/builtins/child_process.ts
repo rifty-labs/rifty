@@ -268,8 +268,10 @@ function spawnHostProgram(
     [...MACHINE_PROGRAMS, NODE_PROCESS_IDENTITY.execPath],
     childTerminalOf(stdio),
     inherited && {
+      // The parent's fd 0 failing (closed: EBADF) ends the program's input, as a node child's
+      // (declared, ADR-0619). `startHostCommand` gives every read a signal.
       read: (signal = new AbortController().signal, length = 64 * 1024) =>
-        inherited.read(signal, length),
+        inherited.read(signal, length).catch(() => null),
     },
   );
   const child = new ChildProcess(childStart, proc.handle, null, {

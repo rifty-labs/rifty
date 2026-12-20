@@ -49,7 +49,8 @@ is dropped, not handed to the next prompt: `raw-stdin-deferred-items` (next PR).
   writes synchronously re-serves the same reader (one read, two takes). On main
   too; unreachable while acks leave by `postMessage`;
 - once `process.stdin` ended at a `^D`, `fs.readSync(0)`/`fs.read(0)` read 0
-  for good (the reader's `eofReceived` latch); Node reads a line typed then
+  for good (the reader's `eofReceived` latch), an inheriting child's read too
+  (pinned `process-stdin-demand.test.ts`; Node: the child reads the next line); Node reads a line typed then
   (`endtyped`, `endtyped-later`: `2 7a0a`), `EAGAIN` with none (`streamthenfd`;
   `tty-stdin-fd-nonblocking`). On main too. Needs the stream's end apart from
   fd 0's;
