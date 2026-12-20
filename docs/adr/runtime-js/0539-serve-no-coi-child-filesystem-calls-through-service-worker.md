@@ -78,14 +78,18 @@ without COI: `docs/backlog/runtime-js/reference/no-coi-child-processes-spike.mjs
   scope holds both, `startBin` throws
   `NotImplementedError('sandbox.preview.service-worker-scope')` and
   `toolchain.dev-hmr` reports it (backlog `service-worker/sdk-preview-narrow-scope`).
-- The SW marks every answer of the route (`Rifty-Sync-Fs` header). Unmarked =
-  never reached it (unregistered, engine not intercepting; the host's server,
-  proxy or page fallback answered, any status): `child_process.spawn.service-worker`.
-  Marked non-200 keeps "outcome unknown".
+- The SW marks every answer of the route (`Rifty-Sync-Fs` header) and says so
+  in the endpoint it hands out (`answers=marked`). Unmarked = never reached it
+  (unregistered, engine not intercepting; the host's server, proxy or page
+  fallback answered, any status): `child_process.spawn.service-worker`. Marked
+  non-200 keeps "outcome unknown". An endpoint without `answers=marked` comes
+  from an older SW still active after an upgrade (published 0.12.0): main's
+  rule, non-200 = "outcome unknown". A network error stays a transport error:
+  the SW may have run the request.
 - Supersedes "no new URL configuration" in Consequences for this option.
 - Probe (Chromium 148, WebKit 26.4, Playwright Firefox 150), page outside the
   scope: in-scope Workers (window-spawned, nested, already running and claimed)
   are intercepted and `clients.get` reaches the uncontrolled window; out-of-scope
   Workers are not, even nested under an intercepted one. Firefox intercepted only
-  the claimed Worker in the probe, yet ran the real children in the no-COI lane;
-  no Firefox support claim.
+  the claimed Worker in the probe, yet ran the real narrow-scope children of
+  `no-coi-child-processes.spec.ts` in a local run; no Firefox support claim.

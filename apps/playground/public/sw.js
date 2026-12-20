@@ -930,9 +930,9 @@
       const source = event.source;
       const reply = event.ports[0];
       if (reply === void 0 || source === null || !("id" in source)) return;
-      reply.postMessage({
-        endpoint: new URL(`${PATH}${source.id}/${event.data.token}`, scope.registration.scope).href
-      });
+      const endpoint = new URL(`${PATH}${source.id}/${event.data.token}`, scope.registration.scope);
+      endpoint.searchParams.set("answers", "marked");
+      reply.postMessage({ endpoint: endpoint.href });
       reply.close();
     });
     scope.addEventListener("fetch", (event) => {

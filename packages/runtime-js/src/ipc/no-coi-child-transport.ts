@@ -131,15 +131,17 @@ export function installNoCoiChildFsOwner(
 /** Native synchronous XHR blocks only this child Worker; the owner stays async. */
 export function createNoCoiChildSyncApi(endpoint: string): KernelSyncApi {
   const NativeXHR = XMLHttpRequest;
+  // `globalThis.`: see `openNoCoiChildRoute`.
+  const marked = new globalThis.URL(endpoint).searchParams.get('answers') === 'marked';
   const exchange = (bytes: Uint8Array): unknown => {
     const xhr = new NativeXHR();
     xhr.open('POST', endpoint, false);
     xhr.responseType = 'arraybuffer';
     xhr.timeout = 35_000;
     xhr.send(bytes as Uint8Array<ArrayBuffer>);
-    // Set on every rifty SW answer (service-worker `sync-fs-bridge.ts`); without it a host
+    // A marking SW (service-worker `sync-fs-bridge.ts`) sets it on every answer; without it a host
     // server, proxy or page fallback answered: SW gone, Worker outside its scope, engine not intercepting.
-    if (xhr.getResponseHeader('Rifty-Sync-Fs') === null)
+    if (marked && xhr.getResponseHeader('Rifty-Sync-Fs') === null)
       throw new NotImplementedError(
         'child_process.spawn.service-worker',
         `the rifty Service Worker did not intercept this child Worker (HTTP ${xhr.status})`,

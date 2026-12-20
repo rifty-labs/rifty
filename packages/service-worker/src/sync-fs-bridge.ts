@@ -3,7 +3,10 @@ const OPEN = 'rifty-sync-fs-open/v1';
 const REQUEST = 'rifty-sync-fs-request/v1';
 const PATH = '__rifty_sync_fs/';
 const TIMEOUT_MS = 30_000;
-/** On every answer of this route: the child tells the SW from a host server or proxy by it. */
+/**
+ * On every answer of this route: the child tells the SW from a host server or proxy by it.
+ * `answers=marked` on the endpoint says so; an older SW, still active after an upgrade, omits both.
+ */
 const ANSWERED_BY = { 'Rifty-Sync-Fs': 'v1' };
 
 export interface SyncFsBridge {
@@ -84,9 +87,9 @@ export function installSyncFsInterceptor(scope: ServiceWorkerGlobalScope): void 
     const source = event.source;
     const reply = event.ports[0];
     if (reply === undefined || source === null || !('id' in source)) return;
-    reply.postMessage({
-      endpoint: new URL(`${PATH}${source.id}/${event.data.token}`, scope.registration.scope).href,
-    });
+    const endpoint = new URL(`${PATH}${source.id}/${event.data.token}`, scope.registration.scope);
+    endpoint.searchParams.set('answers', 'marked');
+    reply.postMessage({ endpoint: endpoint.href });
     reply.close();
   });
   scope.addEventListener('fetch', (event: FetchEvent) => {
