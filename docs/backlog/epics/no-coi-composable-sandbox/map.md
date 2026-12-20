@@ -8,7 +8,9 @@ Order; each is one PR.
 4. Honest absence (I5), with the ADR
 5. The stock owner worker composed from capabilities (I4)
 6. The same for the child worker and the service worker
-7. Public composition entry, the frontend-build set, packed-consumer proof that uncomposed code is in no emitted file, budget (I1, I2, I6); beside the set, each its own bench line: OPFS storage (the project survives a reload), shell (`npm run build`)
+7. Public composition entry, the frontend-build set, packed-consumer proof that uncomposed code is in no emitted file, budget (I1, I2, I6); beside the set, each its own bench line: OPFS storage (the project survives a reload), shell (`npm run build`). Carried from item 5 row 3 (ADR-0622, 2026-12-20):
+   - The page's reports follow the composition, not the options: on a set without vm, where every `vm` use throws, `capabilityReport` states `node:vm` `working` (`vmEngine: 'quickjs'`) or `degraded` (default), and `checkSandboxSupport` asks for `wasm` with `nonCoiVmEngine: 'quickjs'`.
+   - Absences grow the start set: `absent-builtins.ts` comes in with the `@riftydev/io` root, which the start graph loads. Measured by the cut plan's method (owner and child lists rewritten, snapshot · memory): vm + WASI absent, +2.2 KB min / +1.0 gzip before ready (stand-in factory 2.13, function tables 0.07; unlisted modules' tables are shaken out); `netAbsent` on top +0.6 / +0.2. Open: imported from a subpath that only the program and child modules reach, it would arrive with the first program (the bench's runner chunks), launch order unchanged; a package change
 
 ## Open questions
 
