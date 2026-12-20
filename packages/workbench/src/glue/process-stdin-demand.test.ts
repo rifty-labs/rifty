@@ -374,6 +374,34 @@ describe("an inheriting child reads its parent's stdin on demand", () => {
     tty.end(() => {});
     await turn();
     child.read();
-    expect(child.got).toEqual(['<eof>']);
+    expect(child.read()).toBeNull(); // asks again: an ended source answers every read so
+    await turn();
+    child.read();
+    expect(child.got).toEqual(['<eof>', '<eof>']);
+  });
+
+  it("a cooked ^D answers one child read; the child's next and then the parent's take the next lines", async () => {
+    const { stdin, tty, type } = guestOnTerminal();
+    const child = inheritingChild(stdin);
+    expect(child.read()).toBeNull();
+    await turn();
+    type('\x04');
+    await turn();
+    child.read();
+    expect(child.read()).toBeNull(); // the next read goes on
+    await turn();
+    type('z\r');
+    await turn();
+    child.read();
+    expect(child.got).toEqual(['<eof>', 'z\n']); // Node (inh-twice): first 0, second 2 7a0a
+    child.input.close();
+    const fd = stdin[STDIN_FD] as FdRead;
+    const next = new Promise<Uint8Array | undefined>((resolve, reject) =>
+      fd.read(100, (error, bytes) => (error ? reject(error) : resolve(bytes))),
+    );
+    await turn();
+    type('w\r');
+    expect(text(await next)).toBe('w\n'); // Node: parent 2 770a
+    expect(tty.unread).toBe(0);
   });
 });

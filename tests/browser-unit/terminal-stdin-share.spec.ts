@@ -19,6 +19,10 @@ import { type PtyStep, ttyTranscript } from './fixtures/tty-inherit-programs.ts'
 // after the typed line's echo; an interval keeps it alive meanwhile.
 const WAIT = 'setInterval(()=>{},1e3);';
 
+const PARENT_READS =
+  'c.on("exit",()=>{const b=Buffer.alloc(100);const n=require("fs").readSync(0,b);' +
+  'console.log("PARENT:"+n+":"+b.subarray(0,n).toString("hex"))});';
+
 const FILES: Readonly<Record<string, string>> = {
   'build.cjs': `${WAIT}console.log("BUILD_READY");process.stdout.on("resize",()=>{console.log("BUILT");process.exit(0)});`,
   'first.cjs': 'console.log("FIRST_DONE");',
@@ -39,6 +43,13 @@ const FILES: Readonly<Record<string, string>> = {
   'shread.cjs':
     'require("child_process").spawn("sh",["-c","node kid.cjs"],{stdio:"inherit"})' +
     '.on("exit",()=>console.log("PARENT_DONE"));',
+  'twice.cjs':
+    'const fs=require("fs");const b=Buffer.alloc(100);console.log("TWICE_READY");' +
+    'let n=fs.readSync(0,b);console.log("FIRST:"+n+":"+b.subarray(0,n).toString("hex"));' +
+    'n=fs.readSync(0,b);console.log("SECOND:"+n+":"+b.subarray(0,n).toString("hex"));',
+  // On the child's exit the parent reads fd 0: the line after the child's `^D` and `z⏎`.
+  'inhtwice.cjs': `const c=require("child_process").spawn(process.execPath,["twice.cjs"],{stdio:"inherit"});${PARENT_READS}`,
+  'shtwice.cjs': `const c=require("child_process").spawn("sh",["-c","node twice.cjs"],{stdio:"inherit"});${PARENT_READS}`,
   'package.json': `${JSON.stringify({
     name: 'app',
     version: '1.0.0',
@@ -53,6 +64,12 @@ const FILES: Readonly<Record<string, string>> = {
 const typed = (ready: string, line: string): PtyStep[] => [
   { after: ready, key: `${line}\r` },
   { after: line, resize: [100, 24] },
+];
+
+const ctrlDThenLines: PtyStep[] = [
+  { after: 'TWICE_READY', key: '\x04' },
+  { after: 'FIRST:', key: 'z\r' },
+  { after: 'SECOND:', key: 'w\r' },
 ];
 
 const ROWS: readonly { readonly line: string; readonly steps: readonly PtyStep[] }[] = [
@@ -73,6 +90,9 @@ const ROWS: readonly { readonly line: string; readonly steps: readonly PtyStep[]
       { after: 'PARENT_DONE', key: 'two\r' },
     ],
   },
+  // A cooked `^D` answers the inheriting child's one read; its next read and then its parent's take
+  // the next lines (Node `inh-twice`, `sh-twice`: 0, 7a0a, then the parent 770a).
+  ...['node inhtwice.cjs', 'node shtwice.cjs'].map((line) => ({ line, steps: ctrlDThenLines })),
 ];
 
 test('a line no descendant reads stays for the next command, as Node under a PTY', async ({

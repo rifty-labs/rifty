@@ -355,7 +355,7 @@ export function makeStdinReader(
           held: false,
           callback(error: Error | null, bytes?: Uint8Array) {
             signal.removeEventListener('abort', withdraw);
-            // A zero-length answer is this fd's end (flush answers so only at EOF).
+            // Zero-length: EOF for this read — a terminal's ^D, or every read once fd 0 ended.
             if (error) reject(error);
             else resolve(bytes?.length ? bytes : null);
           },
