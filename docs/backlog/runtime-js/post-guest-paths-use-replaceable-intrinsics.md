@@ -330,6 +330,13 @@ load-time captures. Open: what "guest-reachable" is
 for a lint (a file list, as `primordials-only`, or every prod file), and whether a sweep of the
 existing sites rides the check's PR.
 
+**Module format classification** (PR #971 review, 2026-12-20; not reproduced). Beside
+`safeEndsWith` primordials, `module-loader/resolved-module-read.ts` (`nodeExtname`: `charCodeAt`,
+`slice`; `kept.charCodeAt`, `text.replace`, pre-existing) and `import-format-gap.ts` (`slice`,
+`lastIndexOf`) call `String.prototype` live at every resolve; a guest that replaces them could change
+a file's format or the error's extension. Open: whether a guest-run resolve reaches them with the
+guest's `String.prototype` (isolate realm) — a repro is the first step.
+
 ## Challenge
 
 challenge: 2026-11-18 — finding capture; no premise critic (README §Challenge)

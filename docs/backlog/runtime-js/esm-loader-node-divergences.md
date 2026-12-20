@@ -59,6 +59,14 @@ Loud (throws where Node loads, or Node's error under another text):
   (`cjs/loader.js` `loadESMFromCJS` → `esm/get_format.js`); `import()` of that file in Node is
   `ERR_REQUIRE_CYCLE_MODULE` too.
 
+- `require('./x.foo')` of an ESM-syntax `.foo`, then `import('./x.foo')` (PR #971 review,
+  2026-12-20): `ERR_UNKNOWN_FILE_EXTENSION`; Node returns the module `require` created (its load
+  cache holds it). `refuseImportFormat` runs before the existing job is reused (`loader.ts`
+  `loadAsyncResolved`, `esm-job-preparation.ts`).
+- `import` / `node <file>` of a dotfile named `.wasm` (Node: no extension, `"type"`'s rule):
+  `NotImplementedError('module-loader.wasm-import')` (`detectKind` tests the suffix, not Node's
+  `extname`); pre-existing as `wasm-import-gap.ts`.
+
 None blocks the PR's carriers (office `.mjs` programs, pdfkit 0.21.0, pdfmake 0.3.16, nanoid 5).
 
 ## Next
