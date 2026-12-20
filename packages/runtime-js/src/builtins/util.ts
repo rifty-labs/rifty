@@ -101,7 +101,7 @@ const STYLE_CODES = {
 type StyleName = keyof typeof STYLE_CODES;
 
 interface StyleTextOptions {
-  readonly validateStream?: boolean | 0 | null;
+  readonly validateStream?: unknown;
   readonly stream?: unknown;
 }
 
@@ -134,45 +134,28 @@ function normalizeStyles(format: unknown): StyleName[] {
   return styles;
 }
 
-/**
- * Node's checks after `text`: `options` an object, `validateStream` (read once, by the caller) a
- * boolean, then — validating only — `options?.stream ?? process.stdout` (read once) a stream.
- * The stream to colour for, or `null` when not validating.
- */
-function styleTextStream(options: unknown, validateStream: unknown): unknown {
-  if (options !== undefined && (options === null || typeof options !== 'object')) {
-    throw invalidArgType('options', 'object', options);
-  }
-  if (
-    typeof validateStream !== 'boolean' &&
-    validateStream !== 0 &&
-    !(typeof validateStream === 'number' && Number.isNaN(validateStream))
-  ) {
-    const received =
-      typeof validateStream === 'number'
-        ? `number (${validateStream})`
-        : `type ${typeof validateStream}`;
-    const err = new TypeError(
-      `The "options.validateStream" property must be of type boolean. Received ${received}`,
-    );
-    throw Object.assign(err, { code: 'ERR_INVALID_ARG_TYPE' });
-  }
-  if (
-    validateStream === false ||
-    validateStream === 0 ||
-    (typeof validateStream === 'number' && Number.isNaN(validateStream))
-  ) {
-    return null;
-  }
+/** Node's `options?.stream ?? process.stdout` (read once), a Node or web stream. */
+function styleTextStream(options: unknown): unknown {
   const stream = (options as StyleTextOptions | undefined)?.stream ?? activeProcess().stdout;
   if (!isReadableStream(stream) && !isWritableStream(stream) && !isNodeStream(stream)) {
-    throw invalidArgType(
-      'stream',
-      'an instance of ReadableStream, WritableStream, or Stream',
-      stream,
-    );
+    const expected = ['ReadableStream', 'WritableStream', 'Stream'];
+    const message = invalidArgTypeMessage('stream', expected, stream);
+    throw Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_TYPE' });
   }
   return stream;
+}
+
+function wrapStyles(styles: readonly StyleName[], text: string): string {
+  let open = '';
+  let close = '';
+  for (const style of styles) {
+    const code = STYLE_CODES[style];
+    if (code === null) continue;
+    const [start, end] = code;
+    open += `\x1B[${start}m`;
+    close = `\x1B[${end}m${close}`;
+  }
+  return `${open}${text}${close}`;
 }
 
 type StreamLike = Record<string, unknown> | null | undefined;
@@ -212,23 +195,27 @@ function isWritableStream(stream: unknown): boolean {
 
 export function styleText(format: unknown, text: unknown, options?: StyleTextOptions): string {
   const validateStream = (options as StyleTextOptions | null | undefined)?.validateStream ?? true;
+  // Node's fast path: no stream, one known format, before any other check.
+  if (!validateStream && typeof format === 'string' && typeof text === 'string') {
+    if (format === 'none') return text;
+    if (Object.hasOwn(STYLE_CODES, format)) return wrapStyles([format as StyleName], text);
+  }
   if (typeof text !== 'string') throw invalidArgType('text', 'string', text);
-  // Node's order: options, the stream, `shouldColorize` (its warning), then the format.
-  const stream = styleTextStream(options, validateStream);
-  const apply = stream === null || shouldColorize(stream);
+  if (
+    options !== undefined &&
+    (options === null || Array.isArray(options) || typeof options !== 'object')
+  ) {
+    throw invalidArgType('options', 'object', options);
+  }
+  if (typeof validateStream !== 'boolean') {
+    const message = invalidArgTypeMessage('options.validateStream', 'boolean', validateStream);
+    throw Object.assign(new TypeError(message), { code: 'ERR_INVALID_ARG_TYPE' });
+  }
+  // Node's order: the stream, `shouldColorize` (its warning), then the format.
+  const apply = !validateStream || shouldColorize(styleTextStream(options));
   const styles = normalizeStyles(format);
   if (styles.length === 0 || !apply) return text;
-
-  let open = '';
-  let close = '';
-  for (const style of styles) {
-    const code = STYLE_CODES[style];
-    if (code === null) continue;
-    const [start, end] = code;
-    open += `\x1B[${start}m`;
-    close = `\x1B[${end}m${close}`;
-  }
-  return `${open}${text}${close}`;
+  return wrapStyles(styles, text);
 }
 
 const VT_CONTROL_PATTERN = [

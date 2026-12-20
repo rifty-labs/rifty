@@ -86,6 +86,29 @@ const c: ParityCase = {
         attempt(() => util.styleText('red', 'x', { stream: flipping })),
         writeReads,
       );
+      // Node's fast path (no stream, one known format) before \`validateObject\` (arrays refused).
+      const revoking = (format) => {
+        const { proxy, revoke } = Proxy.revocable({ get validateStream() { revoke(); return false; } }, {});
+        return attempt(() => util.styleText(format, 'x', proxy));
+      };
+      log(
+        'options',
+        attempt(() => util.styleText('red', 'x', [])),
+        attempt(() => util.styleText('red', 'x', Object.assign([], { validateStream: false }))),
+        attempt(() => util.styleText('red', 'x', () => {})),
+        attempt(() => util.styleText(['red'], 'x', { validateStream: 0 })),
+        attempt(() => util.styleText('red', 'x', { validateStream: 0 })),
+        attempt(() => util.styleText('red', 'x', { validateStream: '' })),
+        attempt(() => util.styleText('bogus', 'x', { validateStream: 0 })),
+        attempt(() => util.styleText('none', 'x', { validateStream: false })),
+        attempt(() => util.styleText('red', 1, { validateStream: false })),
+        revoking('red'),
+        revoking(['red']),
+      );
+      const message = (fn) => { try { return fn(); } catch (e) { return e.message; } };
+      log('message', message(() => util.styleText(['red'], 'x', { validateStream: 0 })));
+      log('message', message(() => util.styleText('red', 'x', [])));
+      log('message', message(() => util.styleText('red', 'x', { stream: {} })));
       process.env = { FORCE_COLOR: 1 };
       log('replaced', JSON.stringify(util.styleText('red', 'x')));
     } finally {
