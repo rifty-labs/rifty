@@ -1,5 +1,5 @@
 // A realm whose list has `zlibAbsent` for the zlib group (ADR-0616, ADR-0621): `node:zlib` imports with
-// Node's names (live Node is the oracle), every use throws by name, and what rifty runs without the
+// Node's names (live Node is the oracle), a function reads, every use throws by name, and what rifty runs without the
 // guest asking for zlib (root stdio and streams, a same-realm child) needs none of it.
 import { getBuiltinModule } from 'node:process';
 import {
@@ -81,6 +81,10 @@ describe('node:zlib without the zlib group', () => {
       if (writable) {
         heir[name] = 1;
         expect(heir[name], name).toBe(1);
+      } else if (typeof node[name] === 'function') {
+        // Node's read-only data (`create*`): the write fails, as over Node's.
+        expect(Reflect.set(heir, name, 1), name).toBe(false);
+        expect(Object.hasOwn(heir, name), name).toBe(false);
       } else {
         expect(
           thrown(() => Reflect.set(heir, name, 1)),
@@ -124,13 +128,26 @@ describe('node:zlib without the zlib group', () => {
       '/work/package.json': '{}',
       '/work/named.mjs': `import zlib, { gzip, constants } from 'node:zlib';
 export const linked = [typeof zlib, typeof gzip, typeof constants];`,
+      '/work/vite.mjs': `import { gzip } from 'node:zlib';
+import zlib from 'zlib';
+import { promisify } from 'node:util';
+export const compress = promisify(gzip);
+export const same = gzip === zlib.gzip;`,
     });
     const loader = createModuleLoader(vfs, { cwd: '/work' });
     expect(loader.require('zlib')).toBe(loader.require('node:zlib'));
-    // A named import reads the member when the namespace materialises: the use throws, by name.
-    await expect(loader.import('/work/named.mjs')).rejects.toThrow(absent('zlib.gzip'));
-    const ns = (await loader.import('node:zlib')) as Record<string, unknown>;
-    expect(() => ns.gzip).toThrow(NotImplementedError);
+    // A data binding read at evaluation is a use: by name. A function binding is not.
+    await expect(loader.import('/work/named.mjs')).rejects.toThrow(absent('zlib.constants'));
+    const ns = (await loader.import('node:zlib')) as Record<string, () => unknown>;
+    expect(() => ns.gzip?.()).toThrow(absent('zlib.gzip'));
+    expect(() => ns.constants).toThrow(absent('zlib.constants'));
+    // Vite 7.3.6's load (`chunks/config.js`): links, promisifies; only the call throws.
+    const vite = (await loader.import('/work/vite.mjs')) as {
+      compress: (input: string) => Promise<unknown>;
+      same: boolean;
+    };
+    expect(vite.same).toBe(true);
+    await expect(vite.compress('x')).rejects.toThrow(absent('zlib.gzip'));
   });
 });
 

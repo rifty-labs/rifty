@@ -31,6 +31,14 @@ const FILES: Record<string, string> = {
   'short.cjs':
     'const b=Buffer.alloc(1);console.log("SHORT_READY");const n=require("fs").readSync(0,b);' +
     'console.log("SHORT:"+n+":"+b.toString("hex"));',
+  'twice.cjs':
+    'const fs=require("fs");const b=Buffer.alloc(100);console.log("TWICE_READY");' +
+    'let n=fs.readSync(0,b);console.log("FIRST:"+n+":"+b.subarray(0,n).toString("hex"));' +
+    'n=fs.readSync(0,b);console.log("SECOND:"+n+":"+b.subarray(0,n).toString("hex"));',
+  'atwice.cjs':
+    'const fs=require("fs");const b=Buffer.alloc(100);const hex=(n)=>n+":"+b.subarray(0,n).toString("hex");' +
+    'console.log("ATWICE_READY");fs.read(0,b,0,100,null,(e,n)=>{console.log("AFIRST:"+hex(n));' +
+    'fs.read(0,b,0,100,null,(e,n)=>console.log("ASECOND:"+hex(n)))});',
   'ssync.cjs':
     'require("child_process").spawnSync(process.execPath,["build.cjs"],{stdio:"inherit"});',
   'package.json': JSON.stringify({
@@ -244,4 +252,56 @@ test('a line typed while npm run build runs is dropped at run end, not run by th
   const tail = buffer.slice(buffer.lastIndexOf('BUILT'));
   expect(tail).toMatch(line('AFTER'));
   expect(tail).not.toMatch(line('TYPED'));
+});
+
+// A cooked ^D is n_tty's EOF for one read: the next read goes on (backlog terminal/stdin-read-demand).
+test('a cooked ^D answers one readSync(0) with 0; the next reads the next line', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await runTerminalLine(page, 'node twice.cjs');
+  await waitFor(page, line('TWICE_READY'));
+  await focusTerminal(page);
+  await page.keyboard.press('Control+d');
+  await waitFor(page, line('FIRST:0:'));
+  await page.keyboard.insertText('z');
+  await page.keyboard.press('Enter');
+  // Node (twice-ctrlD): `first 0`, then `second 2 7a0a`.
+  await waitFor(page, line('SECOND:2:7a0a'), 30_000);
+});
+
+test('a cooked ^D answers one fs.read(0) with 0; the next reads the next line', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await runTerminalLine(page, 'node atwice.cjs');
+  await waitFor(page, line('ATWICE_READY'));
+  await focusTerminal(page);
+  await page.keyboard.press('Control+d');
+  await waitFor(page, line('AFIRST:0:'));
+  await page.keyboard.insertText('z');
+  await page.keyboard.press('Enter');
+  // Node (asynctwice): `first 0`, then `second 2 7a0a`.
+  await waitFor(page, line('ASECOND:2:7a0a'), 30_000);
+});
+
+test('a ^D typed while one program does not read answers the next command one read', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await runTerminalLine(page, 'node build.cjs; node twice.cjs');
+  await waitFor(page, line('BUILD_READY'));
+  await focusTerminal(page);
+  // Unechoed: one key frame, sent at once (none in flight), so the owner takes it before the resize.
+  await page.keyboard.press('Control+d');
+  await resize(page);
+  await waitFor(page, line('BUILT'));
+  await waitFor(page, line('FIRST:0:'));
+  await page.keyboard.insertText('z');
+  await page.keyboard.press('Enter');
+  // Node (ctrlD-typed-ahead): `first 0`, then `second 2 7a0a`.
+  await waitFor(page, line('SECOND:2:7a0a'), 30_000);
 });

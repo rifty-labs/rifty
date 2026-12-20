@@ -84,10 +84,15 @@ no `setRawMode`.
   pipe copying ≤ 65 536 (ADR-0542). A blocked spawnSync parent asks for nothing;
   its child reads the shared input. Exit, abort or detach withdraws the read
   in flight, then the mode seen at spawn is restored; run end resets to cooked.
+  A cooked `^D` (n_tty's EOF mark) answers one read with EOF, the next asks the
+  terminal again (Node: `0`, then the next line): a waiting `fs.read(0)` takes
+  it alone, else a flowing stream ends at it. A hang-up answers every read with
+  EOF.
   Not Node's, declared: `setRawMode` travels on the control port, a read on the
   sync RPC, unordered at the owner, so a read right after `setRawMode` may be
   served cooked (`x^D` then raw `readSync(0)`: Node `7800`, rifty `78` or
-  `7800`); a cooked `^D` still ends the input for good; a flowing stream's demand stands while
+  `7800`); once the stream ended, fd 0 reads 0 (Node: a line typed then,
+  `EAGAIN` with none); a flowing stream's demand stands while
   its JavaScript runs, so a line then typed moves to it even if it pauses or
   exits before yielding (Node: the tty keeps it).
 - Children share the parent's input (2026-12, PR 3 of the same item): a
@@ -99,8 +104,9 @@ no `setRawMode`.
   (`sh -c`) reads that same source, or its own pipe (`StdinQueue`: reads take
   their length, leave on abort), and its children inherit it the same way. So
   async `inherit`, sh's `node` children and grandchildren leave unread bytes
-  for the next reader; one line reaches one of two readers. Push inheritors and
-  the `spawnUnder` pump are gone. Not Node's: a child's read runs on its
+  for the next reader; one line reaches one of two readers; a terminal's `^D`
+  answers one child read (#946's one-read EOF), a pipe's end ends it. Push
+  inheritors and the `spawnUnder` pump are gone. Not Node's: a child's read runs on its
   parent's thread (as every child RPC), so a parent busy in synchronous code
   delays it; the parent closing its fd 0 ends an inheriting child's input
   (Node: the child's fd stays open); no-COI children (a port, no demand) still

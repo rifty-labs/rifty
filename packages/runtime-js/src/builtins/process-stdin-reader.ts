@@ -288,7 +288,9 @@ export function makeStdinReader(
       const bytes = input.read(Math.min(reads[0]?.length ?? MAX_PULL, MAX_PULL), false);
       wanting = bytes === null;
       if (bytes === null) break;
-      if (bytes.length === 0) {
+      // A pipe's EOF is its end. A terminal's (^D) is one read's: a waiting fs.read(0) takes it
+      // alone (a flowing stream reads on); with none, it ends the stream.
+      if (bytes.length === 0 && (!isTTY || reads.length === 0)) {
         end(turn);
         break;
       }
@@ -389,7 +391,8 @@ export function makeStdinReader(
       const bytes = input.read(Math.min(length, MAX_PULL), true);
       if (bytes === null) throw new Error('blocking stdin read returned no result');
       wanting = false;
-      if (bytes.length === 0) end();
+      // A terminal's EOF answers this read only (Node: the next readSync(0) reads on).
+      if (bytes.length === 0 && !isTTY) end();
       return bytes;
     },
     read(length, callback) {

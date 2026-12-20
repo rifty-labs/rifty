@@ -9,9 +9,10 @@ import { expect, test } from './fixtures/test.ts';
 
 /**
  * ADR-0616/0621 on a no-COI worker entry composed without the zlib group (fixture: its child realm).
- * A program that imports `node:zlib` and never uses it runs as on Node; each use throws
- * `NotImplementedError` naming the member and the 'zlib' capability, Node's web compression classes
- * included; what rifty runs without the guest asking for zlib (stdio, streams, fetch of a gzip body
+ * A program that imports `node:zlib` and never uses it runs as on Node; a function member reads,
+ * links by name and namespace and goes through `util.promisify` as Node's (Vite's load); each use
+ * (a call, `new`, a data member's read) throws `NotImplementedError` naming the member and the
+ * 'zlib' capability, Node's web compression classes included; what rifty runs without the guest asking for zlib (stdio, streams, fetch of a gzip body
  * the browser decodes) gives Node's output. `same|` rows: live Node is the oracle.
  */
 const root = process.cwd().replaceAll('\\', '/');
@@ -36,15 +37,25 @@ child.on('close', (code) => console.log('same|child-close', code));
 `;
 const child = `
 import zlib, { gzip, createGzip, constants } from 'node:zlib';
+import * as ns from 'node:zlib';
 import { builtinModules, createRequire, isBuiltin } from 'node:module';
 import { Readable, Writable, pipeline } from 'node:stream';
+import { promisify } from 'node:util';
 const require = createRequire(import.meta.url);
 console.log('same|imported', typeof zlib, zlib === require('zlib'), zlib === require('node:zlib'));
+const compress = promisify(gzip);
+console.log('same|function', typeof gzip, gzip.name, gzip.length, gzip === zlib.gzip, gzip === ns.gzip,
+  gzip === require('zlib').gzip, typeof compress, compress.name, compress.length);
+console.log('same|class', typeof zlib.Gzip, zlib.Gzip.name, zlib.Gzip.length, Reflect.ownKeys(zlib.Gzip).join(),
+  ({}) instanceof zlib.Gzip, JSON.stringify(Object.getOwnPropertyDescriptor(zlib, 'createGzip')));
 console.log('same|listed', isBuiltin('zlib'), isBuiltin('node:zlib'), builtinModules.includes('zlib'));
 console.log('same|names', Object.keys(zlib).length, Object.getOwnPropertyNames(zlib).length);
 const web = require('node:stream/web');
 for (const use of [
   () => gzip('x', () => {}),
+  () => compress('x'),
+  () => new zlib.Gzip(),
+  () => class extends zlib.Gzip {},
   () => zlib.gzipSync('x'),
   () => createGzip(),
   () => constants.Z_OK,
@@ -54,7 +65,7 @@ for (const use of [
   () => new web.CompressionStream('deflate'),
 ]) {
   try {
-    use();
+    await use();
     console.log('use|no throw');
   } catch (error) {
     console.log('use|' + error.name + ' ' + error.message);
@@ -134,9 +145,12 @@ test('a program imports node:zlib without it, each use throws by name, the rest 
     });
     expect(rows(result.stdout, 'same')).toEqual(rows(node.stdout, 'same'));
     expect(rows(result.stdout, 'same')).toContain(`same|fetch 200 ${TEXT}`);
-    expect(rows(node.stdout, 'use')).toEqual(Array(8).fill('use|no throw'));
+    expect(rows(node.stdout, 'use')).toEqual(Array(11).fill('use|no throw'));
     expect(rows(result.stdout, 'use')).toEqual([
       absent('zlib.gzip'),
+      absent('zlib.gzip'),
+      absent('zlib.Gzip'),
+      absent('zlib.Gzip.prototype'),
       absent('zlib.gzipSync'),
       absent('zlib.createGzip'),
       absent('zlib.constants'),

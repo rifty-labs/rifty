@@ -1,11 +1,11 @@
 ---
 area: terminal
 status: draft
-title: Terminal stdin on read demand — ^D record, mode ordering, demand per event-loop turn
+title: Terminal stdin on read demand — mode ordering, demand per event-loop turn
 created: 2026-12-18
-why: A cooked ^D ends a terminal program's input for good and a read right after setRawMode can be served cooked — Node's tty gives a zero-length read and applies the mode synchronously
+why: A read right after setRawMode can be served cooked and a flowing stream's demand outlives its turn — Node's tty applies the mode synchronously and keeps a line nobody read
 sources: [docs/adr/terminal/0619-owner-line-discipline-makes-terminal-stdin-a-node-tty.md, docs/public/compat/process.md]
-code: [packages/kernel/src/worker-stdin.ts, packages/shell/src/terminal-line-discipline.ts, packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/runtime-js/src/builtins/child_process-worker.ts]
+code: [packages/kernel/src/worker-stdin.ts, packages/shell/src/terminal-line-discipline.ts, packages/runtime-js/src/builtins/process-stdin-reader.ts, packages/runtime-js/src/builtins/child_process-worker.ts, packages/runtime-js/src/builtins/child_process-under.ts, packages/runtime-js/src/builtins/process-stdin-inherit.ts]
 ---
 
 ## Context
@@ -13,19 +13,15 @@ code: [packages/kernel/src/worker-stdin.ts, packages/shell/src/terminal-line-dis
 Found in the #915 review (R2) and from the shell side in #911. The foreground
 child's kernel `WorkerInput` now reads the terminal discipline only on the
 child's read demand (`attachStdin`, `unwant`; ADR-0619 2026-12): typeahead,
-raw keys while paused, short reads and a spawnSync child that does not read
-match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
+raw keys while paused, short reads, a spawnSync child that does not read and
+a cooked `^D` answering one read match Node (e2e `terminal-stdin-read-demand`; raw keys while paused: unit
 `process-stdin-demand.test.ts`). Children read the parent's input on their own
 demand (PR 3): async `inherit`, sh's `node` children under `npm run`,
-grandchildren (browser-unit `terminal-stdin-share`, parity
+grandchildren, a `^D` answering one child read (browser-unit `terminal-stdin-share`, parity
 `child_process/sh-shared-stdin-matrix`). Typeahead left at the end of the run
 is dropped, not handed to the next prompt: `raw-stdin-deferred-items` (next PR). Left (Node 24.16.0 under a PTY,
 `rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt`):
 
-- two `fs.readSync(0)` around a cooked `^D`: Node `0` then `7a0a`; rifty EOF
-  forever (the discipline's empty `^D` line reads `null`, which ends the input);
-  also `^D` typed ahead for the next command (`ctrlD-typed-ahead`); both pinned
-  at rifty's reading (`run-foreground-child.test.ts`);
 - `x^D`, then `setRawMode(true)` and `readSync(0)`: Node `7800`; rifty `78` or
   `7800` — `control:tty-mode` (control port) and the read demand (sync RPC) are
   unordered at the owner. Pinned both orders (`run-foreground-child.test.ts`).
@@ -51,11 +47,26 @@ is dropped, not handed to the next prompt: `raw-stdin-deferred-items` (next PR).
   no-COI children (a port, no demand signal) still copy ahead of their reads;
 - `TerminalLineDiscipline.#serve` takes before it shifts the reader: an ack that
   writes synchronously re-serves the same reader (one read, two takes). On main
-  too; unreachable while acks leave by `postMessage`.
+  too; unreachable while acks leave by `postMessage`;
+- once `process.stdin` ended at a `^D`, `fs.readSync(0)`/`fs.read(0)` read 0
+  for good (the reader's `eofReceived` latch); Node reads a line typed then
+  (`endtyped`, `endtyped-later`: `2 7a0a`), `EAGAIN` with none (`streamthenfd`;
+  `tty-stdin-fd-nonblocking`). On main too. Needs the stream's end apart from
+  fd 0's;
+- `WorkerInputSource` answers `null` for EOF and for a withdrawn read: a `^D`
+  record the discipline released just before an abort that lands ahead of the
+  settle continuation is dropped (`worker-stdin.ts` settle; a unit with a
+  synchronous `unwant` after the write shows it). On main too; unreachable while
+  the guest's demand changes arrive as tasks;
+- the in-process `tty-keys` parity runner (`tools/node-parity-runner/src/tty-keys.ts`)
+  posts `stdin:eof` at the discipline's first `null` and stops: a `tty-keys`
+  case cannot read past a `^D` (rows after `^D` are unit/e2e only);
+- `readSync(0)` while an `fs.read(0)` waits takes what the kernel input already
+  pulled for the async read: a line, or now a `^D` record (Node: the async read,
+  blocked in the kernel first, gets it: `fdsyncsteal` async `0`, sync `7a0a`;
+  rifty sync `0`, async `7a0a`). The line case on main too.
 
 ## Next
 
-Cut: `rifty-npm-pnpm-research/terminal-tty/stdin-pull/CUT.md`. PR 2 (#946): a
-`^D` record answers one read without ending the input (an inheriting child's
-source maps a zero-length answer to `null` today; whoever lands second
-reconciles). Mode ordering: open, above.
+Cut: `rifty-npm-pnpm-research/terminal-tty/stdin-pull/CUT.md`. PR 2 (#946) and
+PR 3 landed. Mode ordering: open, above.
