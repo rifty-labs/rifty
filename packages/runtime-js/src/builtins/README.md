@@ -14,4 +14,6 @@ loading/resolution (→ `../module-loader`), env/capability detection
 `groups/`: the builtins a worker entry lists (ADR-0616); one it leaves out it lists as its absence
 group from `@riftydev/io` (ADR-0621). `index.ts` registers them all, for hosts
 that list none; no worker code imports it. Code that runs without a group reaches it through
-`../internal/group-hooks.ts`, never by import.
+`../internal/group-hooks.ts`, never by import. Node's fetch globals are a part the entry hands in
+(`fetch/`'s `nodeFetch` or io's `fetchAbsent`, ADR-0622); `fetch-globals.ts` installs it with what
+every realm keeps.

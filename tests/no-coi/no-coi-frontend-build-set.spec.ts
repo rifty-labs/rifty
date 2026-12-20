@@ -53,6 +53,9 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
  * QuickJS's prebundled deps need no pattern: only `builtins/vm/` imports them.
  * zlib: the engine and its WASM, the group and `node:zlib`'s module. Not io's `streams/node/zlib.ts`
  * and `zlib-constants.ts`: io's root re-exports them, so every realm from sources requests them.
+ * fetch: Node's (undici's classes, its network, the installer that composes it in a generic realm).
+ * Not what every realm keeps around it (`fetch-globals.ts`: the host's fetch, web streams, the
+ * streaming-Wasm ceiling), nor io's `host-fetch.ts` (rifty's own resource I/O).
  */
 const CAPABILITIES = {
   net: [
@@ -81,6 +84,7 @@ const CAPABILITIES = {
     /^packages\/runtime-js\/src\/zlib-engine\//,
     /^packages\/runtime-js\/src\/builtins\/(?:groups\/)?zlib\.ts$/,
   ],
+  fetch: [/^packages\/runtime-js\/src\/builtins\/(?:fetch\/|fetch-keepalive\.ts$)/],
 } satisfies Record<string, readonly RegExp[]>;
 type Capability = keyof typeof CAPABILITIES;
 

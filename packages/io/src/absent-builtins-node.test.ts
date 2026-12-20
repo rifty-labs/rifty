@@ -6,6 +6,7 @@ import { types } from 'node:util';
 import { describe, expect, it } from 'vitest';
 import {
   childProcessAbsent,
+  fetchAbsent,
   netAbsent,
   sqliteAbsent,
   vmAbsent,
@@ -204,6 +205,31 @@ describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
         worker_threads: ['MessagePort', 'MessageChannel', 'BroadcastChannel'],
         http: ['WebSocket', 'CloseEvent', 'MessageEvent'],
       }[module] ?? [],
+    );
+  });
+});
+
+// Node's fetch globals (ADR-0621 §2 applied to globals): each against this process's own global.
+describe('fetch absent', () => {
+  it('each global as Node’s, assigned over the host’s; its use names the capability', async () => {
+    const names = ['Request', 'Response', 'Headers', 'FormData', 'fetch'];
+    const target: Record<string, unknown> = Object.fromEntries(
+      names.map((name) => [name, () => 'host']),
+    );
+    fetchAbsent(target);
+    expect(Object.keys(target)).toEqual(names);
+    for (const name of names) {
+      const node = (globalThis as unknown as Record<string, Fn>)[name] as Fn;
+      await expectStandIn(node, target[name] as Fn, name);
+      // Assigned: the target's own attributes stay, as Node's fetch assigns its classes.
+      expect(Object.getOwnPropertyDescriptor(target, name)).toMatchObject({
+        writable: true,
+        enumerable: true,
+        configurable: true,
+      });
+    }
+    expect(() => (target.fetch as Fn)('https://example.invalid/')).toThrow(
+      "Not implemented: fetch (Node's fetch is not in this sandbox: add the 'fetch' capability)",
     );
   });
 });

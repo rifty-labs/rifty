@@ -1,6 +1,7 @@
 /// <reference lib="webworker" />
 import { registerBuiltins } from '@riftydev/io';
 import { opfsStorage } from '@riftydev/vfs/internal/opfs';
+import { nodeFetch } from './builtins/fetch/install.ts';
 import { baseBuiltins } from './builtins/groups/base.ts';
 import { childProcessBuiltins } from './builtins/groups/child-process.ts';
 import { vmBuiltins } from './builtins/groups/vm.ts';
@@ -22,4 +23,4 @@ export const {
   backend: runtimeWorkerBackend,
   storage: runtimeWorkerStorage,
   host: runtimeWorkerHost,
-} = startRuntimeWorker(opfsStorage);
+} = startRuntimeWorker(opfsStorage, nodeFetch);

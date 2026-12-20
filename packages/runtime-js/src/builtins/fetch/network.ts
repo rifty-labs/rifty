@@ -1,4 +1,5 @@
 import { type NodeNetworkFetch, NotImplementedError, primordials } from '@riftydev/io';
+import { commandHttpEnd } from '../../internal/command-http.ts';
 import { ref, unref } from '../../internal/event-loop-keepalive.ts';
 import { holdHostIo } from '../host-async-hold.ts';
 import { sameRealmCallbacks } from '../process-bootstrap-identity.ts';
@@ -290,18 +291,6 @@ function responseFromHost(
   );
 }
 
-// A reused realm must end outstanding node:http requests with their process.
-// The host transport is aborted without delivering a later error to a dead guest.
-let processEnd: AbortSignal | undefined;
-export function openCommandHttp(): () => void {
-  const controller = new AbortController();
-  processEnd = controller.signal;
-  return () => {
-    processEnd = undefined;
-    controller.abort();
-  };
-}
-
 /**
  * Preserve ADR-0181's native streaming HTTP transport, sharing only the body/ref
  * owner. Keeps the host's `'cors'` type: `node:http` reads it to know CORS may
@@ -315,7 +304,7 @@ export function createNodeNetworkFetch(
     holdNetwork(
       async (release, holdRead, childEnd) => {
         // RegistrySocket owns both the loop ref and the exchange abort controller.
-        const end = lifetime ? undefined : processEnd;
+        const end = lifetime ? undefined : commandHttpEnd();
         const receive = (response: Response, finish: () => void) =>
           responseFromHost(
             response,
@@ -365,7 +354,7 @@ export function createNodeNetworkFetch(
       ref,
       unref,
       get processEnd() {
-        return processEnd;
+        return commandHttpEnd();
       },
     },
   });

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { nodeFetch } from './fetch/install.ts';
 import { installWebGlobals } from './web-globals.ts';
 
 describe('installWebGlobals', () => {
@@ -7,13 +8,13 @@ describe('installWebGlobals', () => {
     // install is unit-tested directly (a bare-`global` parity case would be
     // masked by Node's own global).
     const fake: Record<string, unknown> = {};
-    installWebGlobals(fake);
+    installWebGlobals(nodeFetch, fake);
     expect(fake.global).toBe(fake);
   });
 
   it('does NOT install a `scheduler` global (Node v24 exposes none)', () => {
     const fake: Record<string, unknown> = {};
-    installWebGlobals(fake);
+    installWebGlobals(nodeFetch, fake);
     expect('scheduler' in fake).toBe(false);
   });
 });

@@ -6,6 +6,8 @@
 // `<name>ReadOnly`: per name, `w` writable, `r` read-only, `f` read-only and non-configurable;
 // `<name>Functions`: JSON, per name up to the last function, 0 (not a function), an earlier name
 // (the same function) or `[length, flags, name, statics]` (`absent-builtins.ts`).
+// Globals a composition may leave out: `<capability>Globals`, their names;
+// `<capability>GlobalsFunctions`, each one's shape, as above.
 export const assertExports =
   'AssertionError CallTracker ok fail equal notEqual deepEqual notDeepEqual deepStrictEqual notDeepStrictEqual strictEqual notStrictEqual partialDeepStrictEqual match doesNotMatch throws rejects doesNotThrow doesNotReject ifError strict Assert';
 export const assertStrictExports =
@@ -125,6 +127,9 @@ export const sqliteFunctions =
 export const testExports =
   'expectFailure skip todo only after afterEach before beforeEach describe it run suite test mock snapshot assert';
 export const testReportersExports = 'dot junit spec tap lcov';
+export const fetchGlobals = 'Request Response Headers FormData fetch';
+export const fetchGlobalsFunctions =
+  '[[1,5],[0,5,null,[["error",7,[0,0]],["json",7,[1,0]],["redirect",7,[1,0]]]],[0,5],[0,5],[1,1]]';
 
 /** Per builtin, `node:` dropped: its `<name>Exports` (ADR-0623: each links). */
 export const nodeBuiltinExports: Readonly<Record<string, string>> = {

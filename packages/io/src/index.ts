@@ -135,6 +135,7 @@ export {
 // ADR-0621: the group an entry lists for a capability it leaves out.
 export {
   childProcessAbsent,
+  fetchAbsent,
   netAbsent,
   sqliteAbsent,
   vmAbsent,

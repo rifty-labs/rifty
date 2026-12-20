@@ -3,13 +3,16 @@
  * of the group it does not carry: the modules import and link Node's export names; a member that
  * is a function in Node reads as a stand-in whose call and `new` throw `NotImplementedError`
  * naming the module, the member and the capability to add; any other member throws on read. None
- * of the left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`.
+ * of the left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`. Node's
+ * fetch globals by the same rule: `fetchAbsent`.
  */
 import { type BuiltinGroup, connectHttpTls, registerHttpTls } from './builtin-registry.ts';
 import { NotImplementedError } from './errors.ts';
 import {
   childProcessExports,
   childProcessFunctions,
+  fetchGlobals,
+  fetchGlobalsFunctions,
   httpExports,
   httpFunctions,
   httpsExports,
@@ -279,3 +282,21 @@ export const zlibAbsent = /* @__PURE__ */ absentBuiltins(
   { zlib: zlibHidden },
   { zlib: zlibReadOnly },
 );
+
+/**
+ * Node's fetch globals in a realm whose entry leaves the `fetch` capability out (ADR-0621 §2 applied
+ * to globals): each a stand-in with Node's shape, its call and `new` throwing by name. Handed in
+ * place of runtime-js `nodeFetch`, assigned as it assigns Node's, over the host's: none of the
+ * host's shows through.
+ */
+export function fetchAbsent(target: object): void {
+  bind ??= Function.prototype.bind;
+  const names = fetchGlobals.split(' ');
+  const shapes = JSON.parse(fetchGlobalsFunctions) as readonly Shape[];
+  const why = "Node's fetch is not in this sandbox: add the 'fetch' capability";
+  for (let i = 0; i < names.length; i++) {
+    const name = names[i] as string;
+    const made = standIn(plan(shapes[i] as Shape, name, name), name, why);
+    (target as Record<string, unknown>)[name] = made;
+  }
+}
