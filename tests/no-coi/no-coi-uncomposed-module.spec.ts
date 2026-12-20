@@ -114,6 +114,7 @@ import * as wasi from 'node:wasi';
 import http from 'node:http';
 import net from 'node:net';
 import https from 'node:https';
+import tls from 'node:tls';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -126,6 +127,7 @@ for (const use of [
   () => http.createServer(),
   () => net.connect(80),
   () => https.request('https://example.invalid/'),
+  () => tls.connect(443, 'example.invalid'),
 ]) {
   try {
     use();
@@ -152,6 +154,8 @@ const realmLines = [
   absent('http.createServer'),
   absent('net.connect'),
   absent('https.request'),
+  // Base's module, net's route: it names net too.
+  "NotImplementedError Not implemented: tls.connect (node:net is not in this sandbox: add the 'net' capability)",
 ];
 const SET_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 /** vm's code bar the two base files every realm keeps (ADR-0616), QuickJS, WASI's code. */

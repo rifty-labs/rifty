@@ -1,8 +1,8 @@
 /**
  * The frontend-build set's owner program module (`no-coi-frontend-build-worker.ts`): base, child
  * processes, threads, zlib, the absences of vm, WASI and net (so no `net` part), and what the item 5
- * cut has not taken out yet. Each cut deletes its line, or puts its absence group there, here and in the set's child module
- * (`no-coi-frontend-build-child.ts`).
+ * cut has not taken out yet. Each cut deletes its line, or puts its absence group there, here and in
+ * the set's child module (`no-coi-frontend-build-child.ts`).
  */
 import { netAbsent, vmAbsent, wasiAbsent } from '../../../packages/io/src/index.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';

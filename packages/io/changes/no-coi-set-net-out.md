@@ -1,1 +1,2 @@
 - Add `channelNameFor` (moved from `@riftydev/net`, which re-exports it): the cross-realm channel name for an endpoint URL, for net and workbench alike.
+- `netAbsent` also makes `tls.connect` (base's module, net's route) throw `NotImplementedError` naming the 'net' capability, unless net registered it.

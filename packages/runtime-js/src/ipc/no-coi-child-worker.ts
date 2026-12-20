@@ -52,8 +52,9 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
+/** `installRegistry`: net's, or `undefined` (an entry without net): each entry states it. */
 export function installNoCoiChildWorker(
-  installRegistry?: (config: string) => void,
+  installRegistry: ((config: string) => void) | undefined,
   prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,

@@ -73,15 +73,15 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   - `sh` and `#!`/PATH exec for child processes: in the program module's list (`installShell`), cut
     with the shell (row 5); a composition without `projectCommand` but with the stock program still
     runs `child_process.exec`;
-  - the resident bin and net registry (row 4: `startBin` stays in the program core); OPFS storage
-    is composed since row 6 (Corrections).
+  - OPFS storage is composed since row 6, net (resident bin, registry route) since row 4
+    (Corrections).
 - The core keeps module state; `startNoCoiOwner` runs once per Worker.
 - 2026-12-20, row 3: `vmEngine: 'quickjs'` on a composition without vm refuses nothing at start
-  (not a refusal of every program, as the cut plan's row 3 planned). QuickJS loads only through the vm group's hook, so a
-  realm listing `vmAbsent` fetches none of it, a program without `vm` runs, each `vm` use throws by
-  name (ADR-0621 §3), owner and child (`no-coi-uncomposed-module.spec.ts`). The page's
-  `capabilityReport` still states `node:vm` from the selected engine, not the composition: map
-  item 7.
+  (not a refusal of every program, as the cut plan's row 3 planned). QuickJS loads only through the
+  vm group's hook, so a realm listing `vmAbsent` fetches none of it, a program without `vm` runs,
+  each `vm` use throws by name (ADR-0621 §3), owner and child (`no-coi-uncomposed-module.spec.ts`).
+  The page's `capabilityReport` still states `node:vm` from the selected engine, not the
+  composition: map item 7.
 
 ## Corrections (active)
 
@@ -101,7 +101,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   learns it with the program: `start-bin` refuses (`sandbox.toolchain.startBin`, capability `net`)
   after the program it waits for on stock too, before its claim; the refusal keeps the Worker (a
   failed launch closes it). Without net: the host's registry is not installed (owner and child:
-  `installNoCoiChildWorker` takes no installer), a project command waits on no port. The page's
+  `installNoCoiChildWorker` is handed `undefined`), a project command waits on no port, base's
+  `tls.connect` (net's route) throws naming net (`netAbsent` installs it). The page's
   preview and `capabilityReport` are item 7's (map), the shipped child entry item 6's.
   `channelNameFor` moved to `@riftydev/io` (net re-exports it): the snapshot port no longer reaches
   net.
