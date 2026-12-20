@@ -19,7 +19,7 @@ a cooked `^D` answering one read match Node (e2e `terminal-stdin-read-demand`; r
 demand (PR 3): async `inherit`, sh's `node` children under `npm run`,
 grandchildren, a `^D` answering one child read (browser-unit `terminal-stdin-share`, parity
 `child_process/sh-shared-stdin-matrix`). Typeahead left at the end of the run
-is dropped, not handed to the next prompt: `raw-stdin-deferred-items` (next PR). Left (Node 24.16.0 under a PTY,
+is the next prompt's input (PR #965). Left (Node 24.16.0 under a PTY,
 `rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt`):
 
 - `x^D`, then `setRawMode(true)` and `readSync(0)`: Node `7800`; rifty `78` or

@@ -2201,3 +2201,186 @@ describe('RiftyTerminal — command marker substrate', () => {
     expect(term.getCommandBlocks().map((block) => block.exitCode)).toEqual([1, 0]);
   });
 });
+
+// bash 5 under a Linux PTY: rifty-npm-pnpm-research/terminal-tty/typeahead/readings.txt. The
+// prompt takes a run's unread input key by key before later keys, as readline does.
+describe('RiftyTerminal — typeahead', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  const text = (data: Uint8Array) => new TextDecoder().decode(data);
+
+  /** Each line's run ends when the test calls `end(unread)`. */
+  function prompt(opts: Partial<RiftyTerminalOptions> = {}) {
+    const runs: { line: string; ahead: string; end: (unread?: string) => void }[] = [];
+    let editor = '';
+    const term = new RiftyTerminal({
+      ...opts,
+      onInput: (line, typeahead) =>
+        new Promise<number>((resolve) => {
+          runs.push({
+            line,
+            ahead: typeahead ? text(typeahead.ahead) : '<none>',
+            end: (unread = '') => {
+              typeahead?.hand(bytes(unread));
+              resolve(0);
+            },
+          });
+        }),
+      onEditStateChange: (state) => {
+        editor = state.line;
+      },
+    });
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+    return { term, runs, editor: () => editor, turn };
+  }
+
+  it('runs handed lines at successive prompts; the rest is each run input (prompt-two-lines)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('echo ONE\necho TWO\necho TH');
+    await p.turn();
+    expect(p.runs.map(({ line, ahead }) => [line, ahead])).toEqual([
+      ['build', ''],
+      ['echo ONE', 'echo TWO\necho TH'],
+    ]);
+    p.runs[1]?.end('echo TWO\necho TH'); // its program read nothing
+    await p.turn();
+    expect(p.runs[2]).toMatchObject({ line: 'echo TWO', ahead: 'echo TH' });
+    p.runs[2]?.end('echo TH');
+    await p.turn();
+    expect(p.runs).toHaveLength(3);
+    expect(p.editor()).toBe('echo TH');
+  });
+
+  it('handed escape sequences act as keys: up arrow recalls history (arrow-up-ahead)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('\x1b[A');
+    await p.turn();
+    expect(p.editor()).toBe('build');
+  });
+
+  it('NUL and ETX in handed input are not keys (nul-cooked, raw-^C-left)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\0o A\x03B');
+    await p.turn();
+    expect(p.editor()).toBe('echo AB');
+  });
+
+  it('a handed Tab completes before the next key; live keys wait behind handed ones (tab-ahead)', async () => {
+    let answer = (): void => {};
+    const p = prompt({
+      completer: () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ start: 0, end: 3, items: [{ value: 'echo ' }] });
+        }),
+    });
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\tZ');
+    await p.turn();
+    void p.term.handleInput('!'); // typed while the prompt waits on the completion
+    answer();
+    await p.turn();
+    await p.term.handleInput('?'); // the caret follows every key in order
+    expect(p.editor()).toBe('echo Z!?');
+  });
+
+  it("the rest after a run line keeps NUL and ETX as bytes: the run's input (line-then-^D)", async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ask\r\0');
+    await p.turn();
+    expect(p.runs[1]).toMatchObject({ line: 'ask', ahead: '\0' });
+    p.runs[1]?.end('ask\rA\x03B\r');
+    await p.turn();
+    expect(p.runs[2]).toMatchObject({ line: 'ask', ahead: 'A\x03B\r' });
+  });
+
+  it('a live ^C while the prompt takes typeahead flushes it with the line (n_tty isig)', async () => {
+    let answer = (): void => {};
+    const p = prompt({
+      completer: () =>
+        new Promise((resolve) => {
+          answer = () => resolve(null);
+        }),
+    });
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\tZ\recho X\r');
+    await p.turn();
+    await p.term.handleInput('\x03'); // typed while the prompt waits on the completion
+    answer();
+    await p.turn();
+    expect(p.runs).toHaveLength(1);
+    expect(p.editor()).toBe('');
+  });
+
+  it('a handed bracketed paste is one paste: its lines stay lines, Enter runs them (bracketed-paste-ahead)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('\x1b[200~echo ONE\recho TWO\x1b[201~');
+    await p.turn();
+    expect(p.runs).toHaveLength(1);
+    expect(p.editor().split('\n')).toEqual(['echo ONE', 'echo TWO']);
+    void p.term.handleInput('\r');
+    await p.turn();
+    expect(p.runs[1]?.line.split('\n')).toEqual(['echo ONE', 'echo TWO']);
+  });
+
+  it('a prompt that fails taking handed keys drops the rest: no later command gets it', async () => {
+    const p = prompt({ completer: () => Promise.reject(new Error('complete failed')) });
+    const failed = new Promise((resolve) => {
+      globalThis.addEventListener?.('unhandledrejection', resolve, { once: true });
+      process.once('unhandledRejection', resolve);
+    });
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\tZ\recho NEXT\r');
+    await failed;
+    await p.term.handleInput('ask');
+    void p.term.handleInput('\r');
+    await p.turn();
+    // Keys the prompt took before it failed stay in its editor; the rest went nowhere.
+    expect(p.runs.map(({ line, ahead }) => [line, ahead])).toEqual([
+      ['build', ''],
+      ['echask', ''],
+    ]);
+  });
+
+  it('a line submitted from outside mid-replay gets none of the handed rest; it replays after', async () => {
+    let answer = (): void => {};
+    const p = prompt({
+      completer: () =>
+        new Promise((resolve) => {
+          answer = () => resolve(null);
+        }),
+    });
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\tZ\recho NEXT\r');
+    await p.turn(); // the prompt waits on the handed Tab's completion
+    void p.term.submitLine('ask'); // e.g. the playground's quick-fix button
+    answer();
+    await p.turn();
+    expect(p.runs[1]).toMatchObject({ line: 'ask', ahead: '' });
+    p.runs[1]?.end();
+    await p.turn();
+    expect(p.runs.slice(2)).toMatchObject([{ line: 'Z', ahead: 'echo NEXT\r' }]);
+  });
+
+  it('a large handed paste replays (no argument-count limit)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('a\r'.repeat(70_000));
+    await p.turn();
+    expect(p.runs[1]?.line).toBe('a');
+    expect(p.runs[1]?.ahead).toBe('a\r'.repeat(69_999));
+  });
+});

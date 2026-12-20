@@ -1,0 +1,1 @@
+- A line typed while `npm install`/`npm run build` runs is the next prompt's input, as in bash: complete lines run in order, a partial line sits in the prompt, `^C` during the run discards what was typed before it. Closing the tab drops it.

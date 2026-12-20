@@ -118,8 +118,16 @@ export class TerminalLineDiscipline implements StdinReader {
   readonly #encoder = new TextEncoder();
   readonly #decoder = new TextDecoder();
 
-  constructor(hooks: TerminalLineDisciplineHooks) {
+  /**
+   * `typedAhead`: input typed before this run that the prompt left (bash after readline):
+   * n_tty at the ICANON-on switch makes pending input one line, unechoed (echoed when typed).
+   */
+  constructor(hooks: TerminalLineDisciplineHooks, typedAhead?: Uint8Array) {
     this.#hooks = hooks;
+    if (typedAhead === undefined || typedAhead.length === 0) return;
+    this.#raw = true;
+    this.#release(typedAhead.slice(), false);
+    this.setRaw(false);
   }
 
   get raw(): boolean {
@@ -203,6 +211,21 @@ export class TerminalLineDiscipline implements StdinReader {
     this.#waitingAcks.push(ack);
     this.#settle();
     this.#serve();
+  }
+
+  /**
+   * Run end: what no reader took, as the next prompt reads it — n_tty's run at readline's
+   * ICANON-off switch (released lines, an EOF mark as NUL, the pending line; raw bytes as typed).
+   * Held writes are acked: their bytes are handed on.
+   */
+  takeUnread(): Uint8Array {
+    const parts = this.#ready.map(({ bytes, eof }) => (eof ? concat([bytes, NUL_BYTE]) : bytes));
+    if (this.#line.length > 0) parts.push(this.#takeLine());
+    this.#ready.length = 0;
+    this.#readySlots = 0;
+    this.#lnext = false;
+    this.#settle();
+    return parts.length === 0 ? new Uint8Array(0) : concat(parts).slice();
   }
 
   abort(error: Error): void {

@@ -41,33 +41,48 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
   surfaced by #915's `tty-stdin-ref` row red in CI). main defines neither method.
 - A shell builtin blocked in `stdin.read()` (`cat`) stays blocked after a
   cooked `^C` until `^D`. Pre-existing.
-- Typeahead during a busy run is echoed, then dropped at run end; bash hands
-  it to the next prompt. The everyday face: the next command typed while
-  `npm install`/`npm run build` runs. Next PR after `terminal/stdin-read-demand`
-  PR 3 (no descendant takes a line it does not read; pinned declared e2e
-  `terminal-stdin-read-demand` «dropped at run end»). Measured:
-  - rifty (playground, `node build.cjs` and `npm run build`, `echo TYPED⏎`
-    typed while it runs): echoed, the next prompt starts empty, nothing runs.
-  - bash under a PTY (interactive `bash --norc`, `npm run`; 1 run each,
-    `rifty-npm-pnpm-research/terminal-tty/stdin-pull/node-readings.txt`
-    «typeahead to bash's next prompt», `npm-run/prompt2.py`): a line → the next
-    prompt runs it (3/3); a partial line (no ⏎) → the next prompt's editor
-    holds it, ⏎ there runs it; two lines → both run, in order, at two prompts;
-    `echo X⏎^C` → `^C` flushes the queue (n_tty ISIG): nothing runs; `^C` then
-    a line → that line runs. Not measured: raw bytes left by a raw program;
-    a line longer than the client editor's buffer; bytes typed while the
-    prompt redraws; typeahead past a background job's start.
-
-  What the mechanism has to decide:
-  - where unread bytes sit when a run ends: the run's discipline
-    (`pty-server.ts`, one per `pty:run`) dies with it today; its cooked
-    canon line (partial) and completed lines both exist there;
-  - who owns them between runs: the discipline outliving the run (one per
-    session, the prompt reads it as a reader) vs handing the rest to the
-    client's line editor at run end (a frame; cooked lines become prompt
-    input, a partial line the editor's buffer);
-  - `^C` while a run is busy flushes what was typed before it, not after;
-  - raw mode at run end (a SIGKILLed raw program): what the prompt gets.
+- Typeahead to the next prompt (PR #965; readings
+  `rifty-npm-pnpm-research/terminal-tty/typeahead/readings.txt`, bash 5 under a
+  PTY) — differences left, each beside bash's reading. An alternative that
+  closes the in-transit ones (the ended run's discipline taking writes until a
+  drain marker) is branch `t3/typeahead-owner-drain` (#965 round 3: its own
+  lifecycle had more failure paths than it closed):
+  - raw `0x03` left by a raw program: bash's readline rings BEL and ignores it
+    (`raw-^C-left`); the playground drops it silently (no BEL);
+  - raw `^D` left on an empty line: bash prints `exit` and exits
+    (`raw-^D-left`); the playground editor's `^D` is delete-char, live too
+    (pre-existing editor difference), so nothing happens;
+  - a handed Tab (`tab-ahead`: bash completes `ech⇥` to `echo `): the
+    playground's Tab opens its completion menu, live too, and later handed keys
+    go to the editor, not the menu (`ech⇥Z⏎` runs `echZ`);
+  - keys in transit at the run's end (the owner refuses them: the run ended)
+    are the prompt's keys, as if readline had already taken the terminal: the
+    editor applies its erase/kill/Enter; an INTR among them discards all handed
+    before it (`^C-after-end`) but echoes no `^C` and draws no fresh prompt
+    line; a `^D` among them is the editor's key (delete-char). bash in that
+    window: n_tty cooked until readline's ICANON-off switch, so they are echoed
+    as typed, erase/kill applied by n_tty, a `^D` an EOF mark readline reads as
+    NUL, a no-op (`ctrlD-ahead`): the same line, a different echo;
+  - a write whose fate the page cannot know (its 60 s ack deadline passed, a
+    transport error, an owner refusal other than "the run ended") drops the
+    run's whole typeahead, as main dropped all of it: the page cannot say what
+    was typed after it (fault row «ack-timeout»). bash has no such state: a pty
+    write blocks, it never fails;
+  - a stopped run (Stop, `ProjectTerminalRun.stop()`/`close()`) hands nothing,
+    as main: the owner's unread lines and pending writes are dropped (writes
+    rejected), and keys typed until its exit are refused. bash: a kill does not
+    flush the tty, the next prompt runs them (`kill-fg`, `term-fg`, `intpg-fg`).
+    Way to close: hand a stopped run's input over when its signal reached the
+    owner and it exited normally, rejecting input when the signal fails (#965
+    decision 207 option 2); it keeps writes queued between Stop and exit, a
+    window where main rejects at once. A `^C` typed in the tab is a byte through
+    the discipline, not a Stop: it keeps bash's `prompt-^C-then-line`;
+  - a handed `ESC` before `⏎` replays as one Meta key (a literal newline in the
+    editor); bash rings BEL and keeps the line;
+  Not measured on rifty: a handed line longer than 4095 bytes through the
+  playground editor (the discipline hands 4095 + NL, as bash's `long-line`,
+  unit row); bytes typed while the prompt redraws;
+  typeahead past a background job's start.
 - `tty-keys` parity drives keys through a step frame on the control port and
   folds `\r\n` on both sides (the in-process program has no ONLCR), so an echo
   losing its CR passes there: the discipline unit rows pin `\r\n` in every echo
