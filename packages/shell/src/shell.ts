@@ -13,11 +13,11 @@ import { envCmd } from './commands/env.ts';
 import type { ShellJobListItem } from './commands/jobs.ts';
 import { npx } from './commands/npx.ts';
 import { shCmd } from './commands/sh.ts';
-import { runFile } from './executable-file.ts';
 import { exitStatus } from './exit-status.ts';
 import { assertUnsplitGlob, expandGlob } from './glob-expand.ts';
 import { type ShellCompletionResult, createShellCompleter } from './language-service.ts';
 import { ShellCommandLifecycleError } from './lifecycle-error.ts';
+import { runFile } from './sh-file.ts';
 import { type ShellToken as Token, assertSimpleCommands, isOp, tokenizeWords } from './tokenize.ts';
 import type {
   CommandContext,

@@ -13,10 +13,11 @@ import { expect, test } from './fixtures/test.ts';
  * net in its owner and its child: both realms take `node:vm`, `node:wasi`, `node:http`, `node:net`,
  * `node:https` and throw by name on use; with `vmEngine: 'quickjs'` too, where nothing of the
  * engine is fetched and a program that only imports them runs. Without net: `startBin` refuses by
- * name before it claims anything, a project command drains with no port to wait for, a listen throws
- * by name, a child starts with the host's registry configured (ADR-0622). The set without zlib
- * (that worker's `?zlib=none`): both realms take `node:zlib` and throw by name on a call and on a
- * constants read.
+ * name before it claims anything; with the project command (`?command`), a command drains with no
+ * port to wait for, a listen throws by name, a child starts with the host's registry configured
+ * (ADR-0622). The set without zlib (that worker's `?zlib=none`): both realms take `node:zlib` and
+ * throw by name on a call and on a constants read. And without the shell: both realms exec a file
+ * as stock and Node, and refuse `sh` by every way in and sh's commands by name (ADR-0622 row 5).
  */
 const root = process.cwd().replaceAll('\\', '/');
 
@@ -278,22 +279,26 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
   const result = await page.evaluate(
     async ({ root, worker, server }) => {
       const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
-      // A registry with an origin: the page hands it to the owner and the owner to each child.
-      const sandbox = await createSandbox({
-        requireCrossOriginIsolation: false,
-        serviceWorkerUrl: '/sw.js',
-        storage: { persistence: 'ephemeral' },
-        toolchain: {
-          workerUrl: `/@fs${root}/${worker}`,
-          registryUrl: '/npm-registry',
-          registryOrigin: 'https://registry.npmjs.org',
-        },
-      });
-      // What the realm prints outside a command: a registry it cannot route is no error.
+      // What a realm prints outside a command: a registry it cannot route is no error.
       const stderr: string[] = [];
-      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
-        if (event.type === 'stderr') stderr.push(String(event.chunk));
-      });
+      // A registry with an origin: the page hands it to the owner and the owner to each child.
+      const open = async (query: string) => {
+        const opened = await createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: {
+            workerUrl: `/@fs${root}/${worker}${query}`,
+            registryUrl: '/npm-registry',
+            registryOrigin: 'https://registry.npmjs.org',
+          },
+        });
+        opened.runtime.on((event: { type: string; chunk?: string }) => {
+          if (event.type === 'stderr') stderr.push(String(event.chunk));
+        });
+        return opened;
+      };
+      let sandbox = await open('');
       try {
         const text = (path: string) =>
           sandbox.fs.readFile(path).then(
@@ -343,6 +348,15 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
           binPath: '/absent/node_modules/.bin/plain',
           args: [],
         });
+        const wrote = {
+          eval: await text('/absent/eval.txt'),
+          plain: await text('/absent/plain.txt'),
+        };
+        // The set composes no project command (row 5): its runs take the set with it (`?command`).
+        sandbox.dispose();
+        sandbox = await open('?command');
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
         const project = sandbox.project({ root: '/absent' });
         const drained = await project.run('node drain.cjs').completion;
         const listened = await project.run('node server.cjs').completion;
@@ -352,8 +366,8 @@ test('the frontend-build set without net: startBin refuses before it claims; a c
           stderr,
           together,
           started,
-          evaluated: { ok: evaluated.ok, wrote: await text('/absent/eval.txt') },
-          plain: { ...plain, wrote: await text('/absent/plain.txt') },
+          evaluated: { ok: evaluated.ok, wrote: wrote.eval },
+          plain: { ...plain, wrote: wrote.plain },
           drained: {
             status: drained.status,
             exitCode: drained.exitCode,
@@ -467,4 +481,201 @@ test('the frontend-build set without zlib: owner and child throw by name on use'
   ];
   expect(result.owner).toEqual(lines);
   expect(result.child).toEqual(lines);
+});
+
+/**
+ * Every way into the shell from a program, and exec of a file, one line each: `throw` (at the
+ * call), `error <code>` (the child's `error`), `exit <code> <stdout>`. Both realms of the set, as
+ * `probe` above. PATH holds the project's `.bin`, as a script runner's does.
+ */
+const shellProbe = `
+import cp from 'node:child_process';
+import { writeFileSync } from 'node:fs';
+const realm = process.argv[2];
+const cwd = process.cwd();
+const env = { ...process.env, PATH: \`\${cwd}/node_modules/.bin:\${process.env.PATH ?? '/usr/bin:/bin'}\` };
+const opts = { cwd, env };
+const started = (start) =>
+  new Promise((resolve) => {
+    let out = '';
+    try {
+      const child = start();
+      child.stdout?.on('data', (chunk) => (out += chunk));
+      child.on('error', (error) => resolve(\`error \${error.code}\`));
+      child.on('close', (code) => resolve(\`exit \${code} \${out.trim()}\`));
+    } catch (error) {
+      resolve(\`throw \${error.name} \${error.message}\`);
+    }
+  });
+const sync = (run) => {
+  try {
+    const result = run();
+    return result.error ? \`error \${result.error.code}\` : \`exit \${result.status}\`;
+  } catch (error) {
+    return \`throw \${error.name} \${error.message}\`;
+  }
+};
+const ways = {
+  exec: () => cp.exec('echo hi', opts),
+  'execFile sh': () => cp.execFile('sh', ['-c', 'echo hi'], opts),
+  'spawn sh -c': () => cp.spawn('sh', ['-c', 'echo hi'], opts),
+  'spawn /bin/sh': () => cp.spawn('/bin/sh', ['-c', 'echo hi'], opts),
+  'spawn /usr/bin/sh': () => cp.spawn('/usr/bin/sh', ['-c', 'echo hi'], opts),
+  'spawn shell: true': () => cp.spawn('echo', ['hi'], { ...opts, shell: true }),
+  'spawn ls': () => cp.spawn('ls', ['-d', '.'], opts),
+  'spawn npm': () => cp.spawn('npm', ['--version'], opts),
+  'spawn npx': () => cp.spawn('npx', ['--version'], opts),
+  '#!/bin/sh file': () => cp.spawn('./sh-file', [], opts),
+  '#!/usr/bin/env sh file': () => cp.spawn('./env-sh', [], opts),
+  'file without #!': () => cp.spawn('./plain-sh', [], opts),
+  'sh shim on PATH': () => cp.spawn('shim', [], opts),
+  'exec target': () => cp.spawn('./exec-target', [], opts),
+  '#!/usr/bin/env node file': () => cp.spawn('./hello', [], opts),
+  'its PATH name': () => cp.spawn('hello-bin', [], opts),
+  node: () => cp.spawn('node', ['./hello'], opts),
+  'missing name': () => cp.spawn('nothing-here', [], opts),
+  directory: () => cp.spawn('./dir', [], opts),
+};
+const lines = [];
+for (const [way, start] of Object.entries(ways)) lines.push(\`\${way}: \${await started(start)}\`);
+lines.push(\`execSync: \${sync(() => ({ status: (cp.execSync('echo hi', opts), 0) }))}\`);
+lines.push(\`spawnSync sh: \${sync(() => cp.spawnSync('sh', ['-c', 'echo hi'], opts))}\`);
+lines.push(\`execFileSync sh: \${sync(() => ({ status: (cp.execFileSync('sh', ['-c', 'echo hi'], opts), 0) }))}\`);
+lines.push(\`spawnSync node file: \${sync(() => cp.spawnSync('./hello', [], opts))}\`);
+writeFileSync(\`\${cwd}/shell-\${realm}.txt\`, lines.join('\\n'));
+`;
+const shellOwner = `
+import('./shell.mjs').then(() => {
+  const child = require('node:child_process').fork('./shell.mjs', ['child'], { silent: true });
+  child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  child.on('close', (code) => { process.exitCode = code; });
+});
+`;
+/** What the probe's exec targets are: npm's own shapes (a cmd-shim sh shim, as pnpm writes on Linux). */
+const shellFiles = {
+  'shell.mjs': shellProbe,
+  'shell-owner.cjs': shellOwner,
+  'node_modules/.bin/shell-probe': "import('../../shell-owner.cjs');\n",
+  hello: "#!/usr/bin/env node\nconsole.log('hi');\n",
+  'node_modules/.bin/hello-bin': "#!/usr/bin/env node\nconsole.log('hi');\n",
+  'sh-file': '#!/bin/sh\necho hi\n',
+  'env-sh': '#!/usr/bin/env sh\necho hi\n',
+  'plain-sh': 'echo hi\n',
+  'node_modules/.bin/shim':
+    '#!/bin/sh\nbasedir=$(dirname "$(echo "$0" | sed -e \'s,\\\\,/,g\')")\nexec node "$basedir/../../hello" "$@"\n',
+  'exec-target': '#!/bin/sh\nexec ./hello\n',
+  'dir/a': '',
+};
+const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
+/** sh by any way in; that stock's own refusals (some invocations, a sh file off a COI Worker) stay, said too. */
+const noSh = `throw NotImplementedError Not implemented: sh (${ABSENT} (with it, sh answers as in the stock sandbox, which refuses some sh invocations and a sh file outside a COI Worker))`;
+/** A command of sh: stock's refusal (run it through sh -c), with the shell it needs. */
+const noCommand = (name: string) =>
+  `throw NotImplementedError Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;
+/** Each realm's lines on the set; the exec of a file as Node 24.16.0 gives it (probe run on Linux). */
+const shellLines = [
+  `exec: ${noSh}`,
+  `execFile sh: ${noSh}`,
+  `spawn sh -c: ${noSh}`,
+  `spawn /bin/sh: ${noSh}`,
+  `spawn /usr/bin/sh: ${noSh}`,
+  `spawn shell: true: ${noSh}`,
+  `spawn ls: ${noCommand('ls')}`,
+  'spawn npm: error ENOENT',
+  `spawn npx: ${noCommand('npx')}`,
+  `#!/bin/sh file: ${noSh}`,
+  `#!/usr/bin/env sh file: ${noSh}`,
+  `file without #!: ${noSh}`,
+  `sh shim on PATH: ${noSh}`,
+  `exec target: ${noSh}`,
+  '#!/usr/bin/env node file: exit 0 hi',
+  'its PATH name: exit 0 hi',
+  'node: exit 0 hi',
+  'missing name: error ENOENT',
+  'directory: error EACCES',
+  // No-COI has no synchronous child (SharedArrayBuffer): stock's refusal, before any lookup.
+  `execSync: throw NotImplementedError Not implemented: child_process.execSync (requires SharedArrayBuffer + cross-origin isolation (COOP/COEP) and a SAB-capable kernel Worker realm. Check the page is \`crossOriginIsolated === true\`, \`isSabIpcSupported()\` is true, and that the host called \`setKernelWorkerUrl(...)\` so kernel-spawned Workers can resolve. The previous in-realm fallback was a silent stub (CLAUDE.md "no silent stubs" / 2026-05-27 audit item #2).)`,
+  // The sync forms look the command up first: sh is refused there, before stock's own sync refusal,
+  // which the shell would not lift (ADR-0622 row 5); a file as on stock.
+  `spawnSync sh: ${noSh}`,
+  `execFileSync sh: ${noSh}`,
+  'spawnSync node file: throw NotImplementedError Not implemented: child_process.spawnSync (supports COI Node programs with inherited stdio; use async spawn for other forms)',
+];
+/** The shell's sources bar exec lookup (`no-coi-frontend-build-set.spec.ts`'s pattern). */
+const SHELL_SOURCE =
+  /^packages\/shell\/src\/(?!(?:exec-commands|executable-file|program-dirs|command-names)\.ts$)|\/no-coi-project-(?:command|shell)\.ts$/u;
+
+test('the frontend-build set without the shell: owner and child exec a file as stock, refuse sh and its commands by name', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', "chromium lane: the owner's requests read through CDP");
+  test.setTimeout(120_000);
+  const workers: Worker[] = [];
+  page.on('worker', (worker) => {
+    if (worker.url().endsWith(SET_WORKER)) workers.push(worker);
+  });
+  await page.goto('/no-coi-harness.html');
+  const sandbox = await page.evaluateHandle(
+    async ({ root, worker }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      return createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: { workerUrl: `/@fs${root}/${worker}` },
+      });
+    },
+    { root, worker: SET_WORKER },
+  );
+  const run = async () => {
+    const result = await sandbox.evaluate(
+      async (sandbox, { files }) => {
+        const text = (path: string) =>
+          sandbox.fs
+            .readFile(path)
+            .then((bytes: Uint8Array) => new TextDecoder().decode(bytes), String);
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
+        const probed = await sandbox.toolchain.runBin({
+          cwd: '/absent',
+          binPath: '/absent/node_modules/.bin/shell-probe',
+          args: ['owner'],
+        });
+        const command = await sandbox.project({ root: '/absent' }).run('node shell.mjs').completion;
+        return {
+          coi: crossOriginIsolated,
+          probed,
+          command: { status: command.status, error: command.error?.message },
+          owner: (await text('/absent/shell-owner.txt')).split('\n'),
+          child: (await text('/absent/shell-child.txt')).split('\n'),
+        };
+      },
+      { files: shellFiles },
+    );
+    const ownerRequests = await workers[0]?.evaluate(() => {
+      const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
+      const timeline = native?.get?.call(self) as Performance;
+      return timeline.getEntriesByType('resource').map((entry) => entry.name);
+    });
+    return { result, ownerRequests: ownerRequests ?? [] };
+  };
+  const { result, ownerRequests } = await run().finally(() =>
+    sandbox.evaluate((sandbox) => sandbox.dispose()),
+  );
+  expect(result.coi).toBe(false);
+  expect(result, JSON.stringify(result)).toMatchObject({ probed: { exitCode: 0 } });
+  expect(result.owner).toEqual(shellLines);
+  expect(result.child).toEqual(shellLines);
+  // No project command either: `project.run` refuses naming the shell (ADR-0622).
+  expect(result.command).toEqual({
+    status: 'failed',
+    error:
+      "Not implemented: sandbox.project.run (the shell is not in this sandbox: add the 'shell' capability)",
+  });
+  expect(workers.length).toBeGreaterThan(1);
+  expect(ownerRequests.some((url) => url.includes('/packages/shell/src/exec-commands.ts'))).toBe(
+    true,
+  );
+  expect(ownerRequests.filter((url) => SHELL_SOURCE.test(repoPath(url)))).toEqual([]);
 });

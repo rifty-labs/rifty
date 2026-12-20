@@ -5,13 +5,14 @@
  * (ADR-0622): its program module (`no-coi-frontend-build-program.ts`) and its child module
  * (`no-coi-frontend-build-child.ts`), which the owner caches, so that module's imports count in
  * the owner's rows. Later PRs of the item 5 cut change here:
- * - shell, npm installer leave this composition one PR each, with their lines in the program and
- *   child modules (a cut in the owner program alone keeps the row red: measured with vm and WASI
- *   (row 3) and net (row 4); OPFS storage left with row 6); each deletes its row from the spec's
- *   `STILL_FETCHED`;
+ * - npm installer leaves this composition in its PR, with its lines in the program and child modules
+ *   (a cut in the owner program alone keeps the row red: measured with vm and WASI (row 3), net
+ *   (row 4) and shell (row 5)); OPFS storage left with row 6, the project command with row 5;
  * - item 6: the child module becomes the shipped child entry composed with the same set.
  * `?zlib=none`: the same set without zlib (user, 2026-12-19: zlib is the host's choice), owner and
  * child list `zlibAbsent`; the other's group is never fetched.
+ * `?command`: the same set with the project command (and the shell it runs), still without net:
+ * for a command's runs on a composition without net (ADR-0622 row 4).
  */
 export {};
 declare const self: DedicatedWorkerGlobalScope;
@@ -57,8 +58,13 @@ if (self.name === 'rifty-no-coi-node-child/v1') {
         import('../../../packages/workbench/src/workers/no-coi-toolchain-install.ts'),
       claims: () => import('../../../packages/workbench/src/workers/no-coi-install-claims.ts'),
     },
-    projectCommand: () =>
-      import('../../../packages/workbench/src/workers/no-coi-project-command.ts'), // row 5
+    // No `projectCommand` (row 5): `project.run` refuses naming 'shell'; `?command` composes it.
     // No `opfs` (row 6): storage runs in memory.
+    ...(new URL(self.location.href).searchParams.has('command')
+      ? {
+          projectCommand: () =>
+            import('../../../packages/workbench/src/workers/no-coi-project-command.ts'),
+        }
+      : {}),
   });
 }

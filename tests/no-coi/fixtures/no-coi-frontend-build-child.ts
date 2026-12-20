@@ -14,8 +14,12 @@ import {
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
-import { installNoCoiChildWorker } from '../../../packages/runtime-js/src/internal/index.ts';
-import { installProjectShell } from '../../../packages/workbench/src/workers/no-coi-project-shell.ts';
+import {
+  installChildCommandExecutor,
+  installNoCoiChildWorker,
+  noCoiNpmImageUrl,
+} from '../../../packages/runtime-js/src/internal/index.ts';
+import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
 import type { PreparedTwins } from '../../../packages/workbench/src/workers/no-coi-twin-rules.ts';
 
 export function startFrontendBuildChild(zlib: BuiltinGroup): void {
@@ -28,7 +32,10 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
     zlib,
     netAbsent,
   ]);
-  installProjectShell();
+  // No shell (row 5), as the owner's; `npx` is the npm image's when there is one, as stock's.
+  installChildCommandExecutor(
+    createExecChildCommands({ externalNpx: () => noCoiNpmImageUrl() !== undefined }),
+  );
   // No net: no registry route to install.
   installNoCoiChildWorker(undefined, async (call, cwd, entry) => {
     const { invocationTwins } = await import(

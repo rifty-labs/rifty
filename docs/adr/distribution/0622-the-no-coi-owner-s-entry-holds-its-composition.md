@@ -70,12 +70,28 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
     trigger; it imports npm-client itself;
   - the npm image: a project command with `npmImageUrl` runs original npm, `npm install` included,
     whether `install` is composed or not;
-  - `sh` and `#!`/PATH exec for child processes: in the program module's list (`installShell`), cut
-    with the shell (row 5); a composition without `projectCommand` but with the stock program still
-    runs `child_process.exec`;
+  - `#!`/PATH exec for child processes: in the program module's list (`installShell`); `sh` is cut
+    with the shell (row 5, Consequences);
   - OPFS storage is composed since row 6, net (resident bin, registry route) since row 4
     (Corrections).
 - The core keeps module state; `startNoCoiOwner` runs once per Worker.
+- 2026-12-20, row 5: shell is the program module's executor value, not a loader: stock hands
+  `installProjectShell` (exec lookup + this shell as `sh`), a set without shell hands
+  `createExecChildCommands()` (`@riftydev/shell` `exec-commands.ts`), same call, same place, no
+  `import()` or await. Exec lookup (`execvp`, `#!`, `reach`) stays in the shell package, under the
+  full executor, which hands it the shell as a part: runtime-js cannot import the shell
+  (`check:arch`) and the seam (`installChildCommandExecutor`) already takes a value; it imports no
+  shell source, so the set requests none (`no-coi-frontend-build-set.spec.ts`). Without shell,
+  `/bin/sh` by any spelling and a sh file throw at the call `NotImplementedError` `sh` naming
+  'shell', plus that with it sh answers as on stock, which refuses some sh invocations and a sh
+  file outside a COI Worker (deferred to, not listed); a command of sh
+  (`ls`, `npx`) stock's `child_process.spawn.shell-command` (run it through sh -c), plus that sh -c
+  needs 'shell'. A file, `PATH` name, `node`, ENOENT, EACCES, the npm image's `npx` as on stock
+  (`no-coi-uncomposed-module.spec.ts`, owner and child; `exec-commands.test.ts`). Open:
+  `spawnSync`/`execFileSync` of sh look up first, so 'shell' comes before their own refusal, which
+  the shell does not lift; the tier's first is a stock reorder (runtime-js). No package export
+  (item 7). Row 4's command runs without net (drain, listen) take the set's `?command` variant: the
+  set with the project command.
 - 2026-12-20, row 3: `vmEngine: 'quickjs'` on a composition without vm refuses nothing at start
   (not a refusal of every program, as the cut plan's row 3 planned). QuickJS loads only through the
   vm group's hook, so a realm listing `vmAbsent` fetches none of it, a program without `vm` runs,
