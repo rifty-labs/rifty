@@ -77,7 +77,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
     (row 6: needs a vfs boot seam).
 - The core keeps module state; `startNoCoiOwner` runs once per Worker.
 - 2026-12-20, row 3: `vmEngine: 'quickjs'` on a composition without vm refuses nothing at start
-  (cut plan's row: every program rejects). QuickJS loads only through the vm group's hook, so a
+  (not a refusal of every program, as planned). QuickJS loads only through the vm group's hook, so a
   realm listing `vmAbsent` fetches none of it, a program without `vm` runs, each `vm` use throws by
   name (ADR-0621 §3), owner and child (`no-coi-uncomposed-module.spec.ts`). The page's
-  `capabilityReport` still states `node:vm` from the selected engine, not the composition: item 7.
+  `capabilityReport` still states `node:vm` from the selected engine, not the composition: map
+  item 7.

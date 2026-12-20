@@ -148,6 +148,9 @@ const VM_OR_WASI =
 /** The QuickJS engine's code and WASM (`no-coi-vm-engine-load.spec.ts`): what `quickjs` loads. */
 const QUICKJS_ENGINE =
   /quickjs-engine\.ts|\/membrane\.ts|quickjs-emscripten|quickjs-wasmfile|\.wasm/u;
+/** A request's path below the checkout, so the checkout's own path never matches a pattern. */
+const served = (url: string) =>
+  decodeURIComponent(new URL(url).pathname).replace(`/@fs${root}/`, '/');
 
 for (const vmEngine of [undefined, 'quickjs'] as const) {
   test(`the frontend-build set without vm and WASI: owner and child throw by name on use (vmEngine ${vmEngine ?? 'default'})`, async ({
@@ -238,7 +241,7 @@ for (const vmEngine of [undefined, 'quickjs'] as const) {
     expect(
       ownerRequests.some((url) => url.includes('/fixtures/no-coi-frontend-build-child.ts')),
     ).toBe(true);
-    expect(ownerRequests.filter((url) => VM_OR_WASI.test(url))).toEqual([]);
-    expect(asked.filter((url) => QUICKJS_ENGINE.test(url))).toEqual([]);
+    expect(ownerRequests.filter((url) => VM_OR_WASI.test(served(url)))).toEqual([]);
+    expect(asked.filter((url) => QUICKJS_ENGINE.test(served(url)))).toEqual([]);
   });
 }

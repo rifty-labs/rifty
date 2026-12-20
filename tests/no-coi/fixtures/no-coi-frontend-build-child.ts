@@ -1,7 +1,8 @@
 /**
  * The child of `no-coi-frontend-build-worker.ts`: `no-coi-child-entry.ts` from sources, less what
  * the cut took out. The set's owner caches it as its composition's child entry, so every group it lists
- * is in the owner's requests; each item 5 cut deletes its line here too.
+ * is in the owner's requests; each item 5 cut deletes its line, or puts its absence group there, here
+ * too.
  */
 import { registerBuiltins, vmAbsent, wasiAbsent } from '../../../packages/io/src/index.ts';
 import { netBuiltins } from '../../../packages/net/src/builtins.ts';
