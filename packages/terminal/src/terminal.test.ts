@@ -2353,6 +2353,27 @@ describe('RiftyTerminal — typeahead', () => {
     ]);
   });
 
+  it('a line submitted from outside mid-replay gets none of the handed rest; it replays after', async () => {
+    let answer = (): void => {};
+    const p = prompt({
+      completer: () =>
+        new Promise((resolve) => {
+          answer = () => resolve(null);
+        }),
+    });
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\tZ\recho NEXT\r');
+    await p.turn(); // the prompt waits on the handed Tab's completion
+    void p.term.submitLine('ask'); // e.g. the playground's quick-fix button
+    answer();
+    await p.turn();
+    expect(p.runs[1]).toMatchObject({ line: 'ask', ahead: '' });
+    p.runs[1]?.end();
+    await p.turn();
+    expect(p.runs.slice(2)).toMatchObject([{ line: 'Z', ahead: 'echo NEXT\r' }]);
+  });
+
   it('a large handed paste replays (no argument-count limit)', async () => {
     const p = prompt();
     void p.term.handleInput('build');

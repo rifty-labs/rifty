@@ -621,9 +621,10 @@ export class RiftyTerminal {
     this.restoreSnapshot(snapshot);
   }
 
+  /** An outside submission is no typed key: handed keys not replayed yet stay the prompt's. */
   async submitLine(line?: string): Promise<void> {
     if (line != null) this.replaceLine(line);
-    await this.handleEnter();
+    await this.executeBuffer(this.opts.onInput, true, false);
   }
 
   /** Present an externally owned command through the ordinary echo/input/busy lifetime. */
@@ -988,7 +989,7 @@ export class RiftyTerminal {
   private async dispatch(event: KeyEvent): Promise<void> {
     switch (event.kind) {
       case 'enter':
-        await this.handleEnter();
+        await this.executeBuffer(this.opts.onInput);
         return;
       case 'backspace':
         this.handleBackspace();
@@ -1337,13 +1338,10 @@ export class RiftyTerminal {
     return true;
   }
 
-  private async handleEnter(): Promise<void> {
-    await this.executeBuffer(this.opts.onInput);
-  }
-
   private async executeBuffer(
     execute: TerminalInputHandler,
     interactive = true,
+    typed = true,
   ): Promise<TerminalInputResult> {
     this.applyRewriteAtCursor();
     if (this.opts.inputValidator?.(this.buffer, this.cursorPos) === 'incomplete') {
@@ -1373,7 +1371,7 @@ export class RiftyTerminal {
     let handed: Uint8Array | undefined;
     const typeahead: TerminalTypeahead | undefined = interactive
       ? {
-          ahead: this.typeahead.takeRest(),
+          ahead: typed ? this.typeahead.takeRest() : new Uint8Array(0),
           hand: (unread) => {
             handed = unread;
           },
@@ -1568,7 +1566,7 @@ export class RiftyTerminal {
       this.promptActive = true;
     }
     // When busy, the host's signal handler exits the running command; the
-    // busy=false transition in handleEnter redraws the prompt once
+    // busy=false transition in executeBuffer redraws the prompt once
     // `onInput` resolves.
   }
 
@@ -1866,7 +1864,7 @@ export class RiftyTerminal {
       case 'arrow-right':
       case 'end':
         this.reverseSearch = null;
-        await (event.kind === 'enter' ? this.handleEnter() : Promise.resolve());
+        await (event.kind === 'enter' ? this.executeBuffer(this.opts.onInput) : Promise.resolve());
         return;
       case 'reverse-search':
         this.updateReverseSearch(true);
