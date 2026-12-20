@@ -168,6 +168,41 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    file mode` — e.g. `rename to q` after a blank line (rule 3: main ignored it). Rejected where
    main also failed to apply what was asked (a different result, not a regression): a hunk after a
    blank or prose line — main dropped it.
+
+   **Two passes (2026-12-20, #683 PR 1 of 2).** Models get `@@ -a,b +c,d @@` counts wrong with
+   old and new text right. Rules 1–4 above stay the first pass, untouched: every patch it applies,
+   or rejects as other than `patch-malformed`, keeps its result. Only a patch it rejects as
+   malformed is read a second time (`patch-recount.ts`), counts ignored, in a closed grammar:
+   - an optional fence (three or more backticks or tildes; closed by a bare one as long, same
+     character) around the whole patch: only blank lines before it and after its closing line;
+   - file headers as the first pass reads them; a `diff --git` header is its header lines (`index`,
+     mode, rename, copy, similarity) up to its `---`/`+++` pair — no header-only diff;
+   - `@@` headers with numbers; a hunk's body is the lines that read as body (space, `-`, `+`,
+     `\ `, an empty line as empty context) up to the next `@@`, file header, `diff --git` line, the
+     closing fence or the end; trailing blank lines (empty, `\r`, tab-led) before the closing
+     fence or the end are no body;
+   - any other line anywhere — prose, signature, mail separator, `Index:`, `diff -u`, a lone
+     `+++`, a `---`/`+++` pair with no `@@` after it — leaves the first pass's error. So do: an
+     `@@` right after an empty line (a dropped file header may stand there, rule 1); a hunk with no
+     body; a header counting no old line over a body with some, or some over none (its number reads
+     two ways: after line N, or from it).
+   Each header gets its body's counts; the first pass's reader reads the result and every step
+   after is main's (exact match, all hunks before any write, stale numbers by unique match,
+   rejections named by the header as written). A line that also reads as a line of the file
+   before it — a `--- x`/`+++ y` pair (a deleted `-- x`, an added `++ y`), an `@@` or `\ ` line (a
+   context line that lost its space), the trailing blank run (empty context; not under a header
+   counting no old line) — is read both ways when that file holds the line it would match: both fit
+   with different results, or the other reading's number reads two ways → `patch-hunk-ambiguous`;
+   one fits → it. Two such lines → ambiguous. Cost linear in the patch: at most two plans.
+   Applied with `ok` and possibly not meant (accepted): `-`/`+` lines right after a body are body —
+   a `+` bullet glued to a miscounted patch is written, a `-` line deleted where it matches (a
+   blank line between is empty context and must match); a context line starting with `-`/`+` that
+   lost its space reads as an edit (`git apply --recount` reads all three the same). Rejected
+   where git applies: the two-ways number shapes. Proof: `patch-recount.test.ts` (frozen first pass
+   `fixtures/main-apply-patch-a629885eb.ts`; generated strict patches with wrong counts equal the
+   first pass on right ones; a context line stripped of its space rejects or gives the same file,
+   both passes — but a `\ ` line, which the first pass reads as a marker anywhere; the review rows;
+   cost), `patch-differential.test.ts` (first-pass equality), `patch-git.test.ts` (`--recount`).
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation

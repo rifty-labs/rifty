@@ -278,6 +278,27 @@ const outcome = await applyPatch(project, diff);
   else is prose, as on main: text before the patch, after a line that ends a
   hunk's tail (a fence, a commit header, a sentence), after a `git format-patch`
   signature (`-- ` + git's version line), after a non-git `diff -…` line.
+- Wrong `@@ -a,b +c,d @@` counts (#683, ADR-0582 §3 "Two passes"). A patch
+  the reading above rejects as malformed is read once more with the counts
+  ignored; everything it applied before applies the same. Applies now: a
+  model's patch whose old and new text are right and counts wrong — too few or
+  too many, either side, `@@ -3 +3 @@`; several hunks and files, with or without
+  `diff --git`; an empty line inside a body as empty context; the whole patch in
+  one Markdown fence; blank lines after the last hunk. Still rejects, nothing
+  written, with the first reading's error: any other line — prose, a signature,
+  `Index:`, `diff -u`, text after the closing fence, a context line that lost
+  its leading space; `@@` without numbers; an `@@` right after an empty line
+  (a file header may have been dropped there); a hunk with no body; a header
+  counting no old line over a body with some, or some over none.
+  `patch-hunk-ambiguous` when a line reads both as the patch's and as a line of
+  the file before it, and both readings fit with different results: a `--- x` /
+  `+++ y` pair after a hunk whose file has a line `-- x`; an `@@` or `\ ` line
+  that is in the file; trailing blank lines that, as context, place the hunk
+  elsewhere. Accepted, as `git apply --recount` reads it: `+` and `-` lines
+  right after a body are body — a `+` bullet right after a miscounted patch is
+  written into the file, a `-` line deleted where it matches (an empty line in
+  between is empty context and must match); a context line starting with `-` or
+  `+` that lost its leading space reads as an edit.
 - Known limitations of the patch engine (main's; each an edit misplaced or not
   done, with `ok: true`; ADR-0582 §3, follow-up
   `distribution/agent-apply-patch-grammar-hardening`): an edit after a line that

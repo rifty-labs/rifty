@@ -18,7 +18,9 @@ quarry, not a base: anything taken from it is re-justified per slice.
 
 Principles, in order: P1 never lose an edit — every `@@` line and every line that reads as hunk
 body belongs to a hunk whose body is exactly its counted lines, or the whole patch rejects before
-any write; P2 never regress main — every patch main applied with the result it plainly asks for
+any write (since #683, 2026-12-20: that is the first pass; a patch it rejects as malformed is read
+once more, counts ignored, in a closed grammar where any other line rejects — ADR-0582 §3 "Two
+passes"); P2 never regress main — every patch main applied with the result it plainly asks for
 still applies with that result; P3 — where P1 and P2 collide P1 wins, each such case a named class
 with why main's result was wrong.
 
@@ -111,3 +113,12 @@ applies as on main.
 - Slice 1 (manager, rounds 2–6): a git header is one zone from `diff --git` to the first `---`/`+++` pair, git diff header (`diff --git`/`--cc`/`--combined`), `@@` or end; every line classified the same wherever it stands — header lines are the header's (B-C: a copy after a blank line throws), prose is skipped; a pair keeps the header (B, B1, B1′: main's result) and an edit-like line in the zone then rejects; anything else throws its feature (S-2: `git log -p`; S-1: `git show` of a merge). Stop condition (manager, round 6): another hole in the zone takes the header zone out of this slice — main's header reading plus the four gates, the header classes to their own slice. Checked over 1,797 `git log -p` windows of this repo's history: no reject of real output beyond header-only commits.
 - Slice 1: only `diff --git` opens a git header; another `diff -…` line ends the file's hunks and is prose (between a git header and its pair it is skipped).
 - Slice 1: any `copy` header anywhere in a git header zone throws; outside, the gate also compares the path as written (`--no-prefix` under `a/`).
+- #683 PR 1 (manager, 2026-12-20, after four review rounds of "counts ignored everywhere"): two
+  passes. Main's reading first, untouched; only a patch it rejects as malformed gets the second,
+  strict reading (fence around the whole patch, file headers, `@@` with numbers, bodies, trailing
+  blank lines; any other line rejects). A line that also reads as a line of the file before it
+  (`--- x`/`+++ y`, `@@`, `\ `, the trailing blank run) is read both ways against the files;
+  different fits → ambiguous. Accepted: `+`/`-` lines right after a body are body. Found while
+  testing, main's own (first pass, unchanged): a context line `\ No newline at end of file` that
+  lost its space is read as a marker anywhere in a body — final newline dropped, `ok` (slice 4).
+  PR 2: `@@` without numbers.
