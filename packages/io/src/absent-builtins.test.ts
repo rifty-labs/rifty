@@ -3,6 +3,7 @@ import { expect, it } from 'vitest';
 import { childProcessAbsent, netAbsent, wasiAbsent } from './absent-builtins.ts';
 import {
   type BuiltinGroup,
+  connectHttpTls,
   listBuiltins,
   loadBuiltin,
   registerBuiltins,
@@ -27,6 +28,13 @@ it('stands in for an uncomposed module and gives way to a composed one, in eithe
   expect(loadBuiltin('http')).toBe(composedHttp);
   expect(() => (loadBuiltin('https') as Record<string, () => unknown>).get?.()).toThrow(
     "Not implemented: https.get (node:https is not in this sandbox: add the 'net' capability)",
+  );
+});
+
+it("names net on base's tls.connect, net's route, when no group registered it", () => {
+  registerBuiltins([netAbsent]);
+  expect(() => connectHttpTls?.(443, 'example.invalid')).toThrow(
+    "Not implemented: tls.connect (node:net is not in this sandbox: add the 'net' capability)",
   );
 });
 
