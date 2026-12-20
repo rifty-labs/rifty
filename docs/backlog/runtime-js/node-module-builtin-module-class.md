@@ -26,8 +26,9 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    → `'extra'` (also `require.resolve(r, {paths})` and `_preloadModules`); a replaced
    `prototype.load` → its exports (`'replaced'`), also for a fresh `require('./x.mjs')`
    (`'intercepted'`); `require(esm)` calls a patched `_nodeModulePaths`. Rifty: unpatched answer.
-2. `module.paths`: `module.paths.unshift(other)` or `= module.paths.concat([other])`, then
-   `require('pkg')` with `pkg` in both → `'other'`. Rifty: the file's chain (`'app'`).
+2. `module.paths`: `module.paths.unshift(other)` (or `= [other].concat(module.paths)`), then
+   `require('pkg')` with `pkg` in both → `'other'` (appending keeps `'app'`). Rifty: the file's
+   chain (`'app'`).
 3. `options.paths`: `require.resolve('pkg', {paths: [lib]})` → `lib/node_modules/pkg`; an
    absolute or `#` request ignores them; a first base whose `exports` target is missing throws.
    Rifty: `require.resolve` ignores `options` (pre-existing), `_resolveFilename` is the
@@ -38,7 +39,8 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    module, rifty: beside `alt/fake.js`); a `new M(f)` without `paths` finds no bare package
    (`MODULE_NOT_FOUND`; rifty resolves from `f`). A patched `_compile` gets `(content, filename,
    'commonjs')` for `.cjs`; rifty passes two.
-5. `require.resolve(r)` calls a patched `_resolveFilename` with options `{}` (rifty: `undefined`).
+5. `require.resolve(r)` calls a patched `_resolveFilename` with options `{}` (rifty: not called,
+   row 1; on `t3/node-module-hooks`: `undefined`).
 6. `syncBuiltinESMExports` visits builtins in Node's order: import `path` before `fs`, replace
    `fs.readFileSync`, give `path.join` a throwing getter, sync → `fs`'s binding already updated
    (`'mine'`); rifty visits in import order and leaves it stale.
@@ -47,7 +49,8 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    `_resolveLookupPaths` (Node's `_resolveFilename` calls a patched one), `getSourceMapsSupport`
    (`{enabled:false,nodeModules:false,generatedCode:false}`, frozen, null prototype),
    `findSourceMap` (`undefined`), `prototype.load` (`this.filename ??=`, `this.paths ??=`, asserts
-   `!this.loaded`).
+   `!this.loaded`); also `setSourceMapsSupport`, `_debug`, `_findPath`, `_pathCache`,
+   `_readPackage`, `_stat`, `runMain`, `findPackageJSON`, `stripTypeScriptTypes`, `SourceMap`.
 8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
    `_resolveFilename`; `-r` preloads and the main entry go through `Module._load`; with
    `options.paths` Node tries the parent's self-reference first.

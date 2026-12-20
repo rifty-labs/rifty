@@ -988,7 +988,7 @@ console.log(fs.readFileSync(fileURLToPath(new URL('r.txt', out)), 'utf8'), pathT
     entry: 'main.mjs',
     compare: 'all',
     pin: {
-      owner: 'compat modules.md "`node:module` helpers" (module.register)',
+      owner: 'compat modules.md "`node:module` (`Module`)" (module.register)',
       node: { stdout: 'registered\n', stderr: '', exitCode: 0 },
       guest: {
         stdout: 'NotImplementedError Not implemented: module.register\n',

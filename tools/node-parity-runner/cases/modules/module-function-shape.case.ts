@@ -39,7 +39,7 @@ const c: ParityCase = {
     console.log(JSON.stringify({
       typeof: typeof M, self: M === M.Module, name: M.name, length: M.length,
       keys: Object.keys(M), statics: shape(M), lengths,
-      proto: shape(M.prototype), protoLengths: ['require', '_compile'].map((k) => M.prototype[k].length),
+      proto: shape(M.prototype), protoKeys: Object.keys(M.prototype), names: [M._load.name, M._resolveFilename.name, M._nodeModulePaths.name, M.prototype.require.name, M.prototype._compile.name], protoLengths: ['require', '_compile'].map((k) => M.prototype[k].length),
       protoParent: Object.getPrototypeOf(M.prototype) === Object.prototype,
       instanceOf: module instanceof M, ctor: module.constructor === M,
       moduleRequire: module.require === M.prototype.require,
@@ -54,6 +54,7 @@ const c: ParityCase = {
     out.keys = out.keys.filter(kept);
     out.statics = out.statics.filter(kept);
     for (const name of ABSENT) delete out.lengths[name];
+    out.protoKeys = out.protoKeys.filter((k: string) => !PROTO_ABSENT.includes(k));
     out.proto = out.proto.filter(
       (k: string) => !PROTO_ABSENT.some((name) => k.startsWith(`${name} `)),
     );

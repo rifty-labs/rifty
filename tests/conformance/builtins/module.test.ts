@@ -161,6 +161,7 @@ describe('node:module', () => {
     const loader = setup({
       '/app/dep.js': "module.exports = 'root';",
       '/app/lib/dep.js': "module.exports = 'lib';",
+      '/app/lib/node_modules/pkg/index.js': "module.exports = 'pkg';",
       '/app/main.js': `
         const M = require('node:module');
         const fake = '/app/lib/fake.js';
@@ -170,7 +171,16 @@ describe('node:module', () => {
           M._load('./dep', null, false),
           M._resolveFilename('./dep'),
           M._load('./dep', { id: fake, filename: fake }, false),
+          // Empty: absent; relative: from the cwd (Node's path.dirname / path.resolve).
+          M._resolveFilename('./dep', { id: 'x', filename: '' }),
+          M._resolveFilename('./dep', { id: 'x', filename: 'lib/fake.js' }),
+          M._resolveFilename('pkg', { id: 'x', filename: 'lib/fake.js', paths: M._nodeModulePaths('lib') }),
         ];
+        const original = M._resolveFilename;
+        M._resolveFilename = () => 'dep.js';
+        module.exports.push(M._load('anything', module, false));
+        M._resolveFilename = original;
+
       `,
     });
     const cwd = getProcessCwd();
@@ -182,10 +192,33 @@ describe('node:module', () => {
         'root',
         '/app/dep.js',
         'lib',
+        '/app/dep.js',
+        '/app/lib/dep.js',
+        '/app/lib/node_modules/pkg/index.js',
+        'root',
       ]);
     } finally {
       setProcessCwd(cwd);
     }
+  });
+
+  it("module.require of a cached module whose file is gone returns the cache, as Node's", () => {
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/app/lib/gone.js': "module.exports = 'gone';",
+      '/app/main.js': `
+        const M = require('node:module');
+        const mod = new M('/app/lib/fake.js', null);
+        mod.filename = mod.id;
+        mod.paths = M._nodeModulePaths('/app/lib');
+        module.exports = () => mod.require('./gone');
+      `,
+    });
+    const loader = createModuleLoader(vfs);
+    const again = loader.require('./main.js', '/app/entry.js') as () => unknown;
+    expect(again()).toBe('gone');
+    vfs.rmSync('/app/lib/gone.js', {});
+    expect(again()).toBe('gone');
   });
 
   it('the published builtins/module default is typed as Module with its statics', async () => {

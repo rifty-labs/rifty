@@ -152,6 +152,9 @@ function notHonoured(name: string): never {
   throw new NotImplementedError(name, 'rifty compiles CommonJS with its own fixed wrapper');
 }
 
+const reflectApply = Reflect.apply;
+const arrayPush = Array.prototype.push;
+
 const NO_LOADER = 'no loader registered — runtime-js worker bootstrap missing';
 
 /** A builtin request as rifty's resolver takes it: Node's, or an embedder's own (`rifty:host`). */
@@ -182,8 +185,9 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       (this as { path?: string }).path = pathModule.dirname(id);
       this.exports = {};
       Object.defineProperty(this, 'parent', { value: parent, writable: true, configurable: true });
+      // Node `updateChildren`: any truthy `children`, through the primordial push.
       const siblings = parent?.children;
-      if (Array.isArray(siblings)) siblings.push(this);
+      if (siblings) reflectApply(arrayPush, siblings, [this]);
       this.filename = null;
       this.loaded = false;
       this.children = [];
@@ -230,8 +234,11 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     return binding.resolveFilename(request, parent, options);
   };
 
-  proto._compile = binding.compile;
   proto.require = requireDefault;
+  proto._compile = binding.compile;
+  // Node's are anonymous (`Module._load = function (…)`).
+  for (const fn of [requireDefault, loadDefault, resolveDefault, binding.compile, nodeModulePaths])
+    Object.defineProperty(fn, 'name', { value: '' });
   Object.defineProperties(proto, {
     constructor: { get: () => M, configurable: false },
     parent: {

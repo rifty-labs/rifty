@@ -35,6 +35,7 @@ const c: ParityCase = {
     out.fileRequire = [gap(() => require('alias').v), gap(() => path.relative(__dirname, require.resolve('alias')) && 'dep')];
     M._resolveFilename = originalResolve;
     M._load = function (request, parent, isMain) { return request === 'virtual' ? 'virtual' : originalLoad.apply(this, arguments); };
+    out.explicit.push(module.require('virtual'));
     out.fileRequire.push(gap(() => require('virtual')));
     M._load = originalLoad;
     M.prototype._compile = function (content, filename) { return originalCompile.call(this, content.replace('third', 'third-compiled'), filename); };

@@ -51,9 +51,11 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
         if (target.kind === 'builtin') return seams.loadBuiltin(target.id);
       }
       const owner = parent as CjsModule | undefined;
-      const cached = tryLoadCachedCjs(filename, seams.registry, seams.cache, owner);
+      // A patched `_resolveFilename` may answer a relative path: Node reads it from the cwd.
+      const file = pathModule.resolve(filename);
+      const cached = tryLoadCachedCjs(file, seams.registry, seams.cache, owner);
       if (cached !== CJS_CACHE_MISS) return cached;
-      return seams.deps().loadSync(seams.resolver.readResolved(filename), owner);
+      return seams.deps().loadSync(seams.resolver.readResolved(file), owner);
     },
     compile: function (this: ModuleInstance, content: string, filename: string, format?: unknown) {
       if (format !== undefined && format !== 'commonjs') {
@@ -69,8 +71,13 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
 }
 
 function fileOf(parent: ModuleInstance | null | undefined): string {
+  return ownFile(parent) ?? joinPath(getProcessCwd(), '[module]');
+}
+
+/** The parent's `filename` as Node reads it: absent when empty, taken from the cwd when relative. */
+function ownFile(parent: ModuleInstance | null | undefined): string | undefined {
   const own = parent?.filename;
-  return typeof own === 'string' ? own : joinPath(getProcessCwd(), '[module]');
+  return typeof own === 'string' && own !== '' ? pathModule.resolve(own) : undefined;
 }
 
 /**
@@ -93,21 +100,34 @@ function resolveModuleFilename(
       'options.paths is not searched: rifty resolves from the parent module only',
     );
   }
-  const own = parent?.filename;
-  const file = typeof own === 'string' ? own : undefined;
-  // Node `_resolveLookupPaths`: `.`, `..`, `./…`, `..…` are relative.
+  const file = ownFile(parent);
+  // The resolver searches from a directory `fromFile`; Node from a filename's parent directory.
+  const anchor =
+    file !== undefined && vfs.statSyncOrNull(file)?.isDirectory === true
+      ? joinPath(dirname(file), '[module]')
+      : file;
+  // Node `_resolveLookupPaths`: `.`, `..`, `./…`, `..…` are relative (`..x` is bare to the resolver).
   const relative = request[0] === '.' && (request.length === 1 || /^\.[./]/.test(request));
-  if (relative || request[0] === '/') {
-    const from = file !== undefined && parent?.id ? file : joinPath(getProcessCwd(), '[module]');
-    return resolver.resolve(request, { fromFile: from, esm: false }).id;
+  if (relative || request[0] === '/' || request.startsWith('node:')) {
+    const from =
+      anchor !== undefined && parent?.id ? anchor : joinPath(getProcessCwd(), '[module]');
+    const spelled = relative && !/^\.\.?(\/|$)/.test(request) ? `./${request}` : request;
+    return resolvedId(resolver, spelled, from);
   }
-  if (file === undefined || (request[0] !== '#' && !sameLookup(vfs, parent?.paths, file))) {
+  if (anchor === undefined || (request[0] !== '#' && !sameLookup(vfs, parent?.paths, anchor))) {
     throw new NotImplementedError(
       'module._resolveFilename',
       `${request}: rifty resolves a bare request only from a parent with a filename whose paths are its own node_modules chain`,
     );
   }
-  return resolver.resolve(request, { fromFile: file, esm: false }).id;
+  return resolvedId(resolver, request, anchor);
+}
+
+/** The resolved filename; a file already loaded under it is not read again (Node's cache wins). */
+function resolvedId(resolver: Resolver, request: string, fromFile: string): string {
+  const target = resolver.resolvePath(request, { fromFile, esm: false });
+  if (target.kind === 'builtin') return target.id;
+  return target.canonical ? target.path : resolver.readResolved(target.path).id;
 }
 
 /** Whether `paths` names the same existing directories, in order, as `file`'s own chain (Node searches only those). */

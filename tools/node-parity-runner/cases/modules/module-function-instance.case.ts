@@ -7,7 +7,14 @@ const c: ParityCase = {
   setup: {
     files: {
       'package.json': '{"imports":{"#dep":"./lib/dep.js"}}',
+      'dep.js': "module.exports = { v: 'root' };",
       'lib/dep.js': "module.exports = { v: 'dep' };",
+      'lib/..x.js': "module.exports = { v: 'local' };",
+      'lib/node_modules/..x.js': "module.exports = { v: 'other' };",
+      'lib/throws.js': "throw new Error('expected');",
+      'node_modules/node_modules/a.js':
+        "module.exports = [module.paths.slice(0, 2).map((p) => require('path').relative(__dirname, p)), module.require('pkg2').v];",
+      'node_modules/pkg2/index.js': "module.exports = { v: 'pkg2' };",
       'lib/null-parent.js': "module.exports = { v: 'null-parent' };",
       'lib/plain-parent.js': "module.exports = { v: 'plain-parent' };",
       'lib/node_modules/pkg/package.json': '{"name":"pkg","main":"main.js"}',
@@ -21,7 +28,7 @@ const c: ParityCase = {
     const M = require('module');
     const path = require('path');
     const rel = (p) => path.relative(__dirname, p);
-    const code = (fn) => { try { return fn(); } catch (e) { return e.code; } };
+    const code = (fn) => { try { return fn(); } catch (e) { return e.code || e.message; } };
     const blank = new M();
     const file = path.join(__dirname, 'lib', 'input.js');
     const mod = new M(file, module);
@@ -44,6 +51,19 @@ const c: ParityCase = {
     const plain = { id: file, filename: file };
     out.loadParents = [M._load(path.join(__dirname, 'lib', 'null-parent.js'), null, false).v, M._load('./plain-parent', plain, false).v, M._load('./dep', plain, false).v, Object.keys(plain)];
     out.compiled = new M(file, null)._compile('return 42 + typeof require;', file);
+    out.odd = [mod.require('..x').v, code(() => M._resolveFilename('node:nope')), code(() => M._resolveFilename('node:nope', mod))];
+    // A filename naming a directory: Node searches from its parent directory.
+    const dirParent = new M(path.join(__dirname, 'lib'), null);
+    dirParent.filename = dirParent.id;
+    dirParent.paths = M._nodeModulePaths(__dirname);
+    out.dirParent = [dirParent.require('./dep').v, rel(M._resolveFilename('./dep', dirParent))];
+    const kids = [];
+    kids.push = () => { throw new Error('guest push'); };
+    out.pushed = [new M('kid', { children: kids }) instanceof M, kids.length];
+    module.children.includes = () => { throw new Error('includes called'); };
+    out.failedChild = [code(() => require('./lib/throws')) || 'thrown', module.children.some((c) => String(c.id).endsWith('throws.js'))];
+    delete module.children.includes;
+    out.nested = require('./node_modules/node_modules/a.js');
     out.nodeModulePaths = [M._nodeModulePaths('/'), M._nodeModulePaths('/a/node_modules/b'), M._nodeModulePaths('/a/b/'), M._nodeModulePaths('/node_modules')];
     console.log(JSON.stringify(out));
   `,

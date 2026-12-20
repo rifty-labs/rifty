@@ -37,6 +37,8 @@ const objectHasOwn = Object.hasOwn;
 const ownDescriptor = Object.getOwnPropertyDescriptor;
 const getPrototypeOf = Object.getPrototypeOf;
 const setPrototypeOf = Object.setPrototypeOf;
+const arrayIndexOfPrimordial = Array.prototype.indexOf;
+const arraySplicePrimordial = Array.prototype.splice;
 const jsonStringifyPrimordial = JSON.stringify;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const reflectApplyPrimordial = Reflect.apply;
@@ -1817,13 +1819,12 @@ export function compileCjsSource(
   );
 }
 
+// Node `Module._nodeModulePaths`: no `node_modules/node_modules` entry.
 function moduleLookupPaths(filename: string): string[] {
   const paths: string[] = [];
   let current = dirname(filename);
   for (;;) {
-    const candidate =
-      basename(current) === 'node_modules' ? current : joinPath(current, 'node_modules');
-    if (paths.at(-1) !== candidate) paths.push(candidate);
+    if (basename(current) !== 'node_modules') paths.push(joinPath(current, 'node_modules'));
     if (current === '/') return paths;
     current = dirname(current);
   }
@@ -1876,8 +1877,9 @@ export function initialiseDetachedCjsRecord(
 
 function detachFailedCjsChild(parent: CjsModule | null | undefined, child: CjsModule): void {
   const siblings: unknown = parent?.children;
-  if (Array.isArray(siblings) && siblings.includes(child))
-    siblings.splice(siblings.indexOf(child), 1);
+  if (!Array.isArray(siblings)) return;
+  const index = reflectApplyPrimordial(arrayIndexOfPrimordial, siblings, [child]) as number;
+  if (index !== -1) reflectApplyPrimordial(arraySplicePrimordial, siblings, [index, 1]);
 }
 
 function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {
