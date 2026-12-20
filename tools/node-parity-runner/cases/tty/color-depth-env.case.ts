@@ -195,6 +195,10 @@ const c: ParityCase = {
       { TERM_PROGRAM: 'iTerm.app' },
       { TERM: 'xterm' },
       { TERM: 'foo', COLORTERM: '1' },
+      { NO_COLOR: '1' },
+      { NO_COLOR: '', TERM: 'xterm' },
+      { NODE_DISABLE_COLORS: '1', TERM: 'xterm' },
+      { NODE_DISABLE_COLORS: 0, NO_COLOR: false },
     ];
     for (const target of traced) {
       const log = [];
@@ -241,11 +245,18 @@ const c: ParityCase = {
       'called on null': () => proto.getColorDepth.call(null, { TERM: 'xterm' }),
       'new getColorDepth': () => typeof new proto.getColorDepth({}),
     };
-    // \`require('process')\`: the in-process runner's ambient \`process\` is its host's.
+    // \`require('process')\`: the in-process runner's ambient \`process\` is its host's; its env is
+    // put back, as each Node case's process ends with its own.
     const { env } = require('node:process');
-    for (const k of Object.keys(env)) delete env[k];
-    env.TERM = 'xterm-256color';
-    for (const [name, fn] of Object.entries(forms)) console.log(name, attempt(fn));
+    const saved = { ...env };
+    try {
+      for (const k of Object.keys(env)) delete env[k];
+      env.TERM = 'xterm-256color';
+      for (const [name, fn] of Object.entries(forms)) console.log(name, attempt(fn));
+    } finally {
+      for (const k of Object.keys(env)) delete env[k];
+      Object.assign(env, saved);
+    }
     for (const name of ['getColorDepth', 'hasColors']) {
       const d = Object.getOwnPropertyDescriptor(proto, name);
       const f = d.value;

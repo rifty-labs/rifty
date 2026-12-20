@@ -4,7 +4,9 @@ import type { NodeCliEvalInvocation, ParityCase } from '../../src/types.ts';
  * `getColorDepth` with FORCE_COLOR beside NO_COLOR/NODE_DISABLE_COLORS (Node v24.16.0
  * `internal/tty.js` `warnOnDeactivatedColors`): one `Warning` per process, its text naming both,
  * emitted only on a FORCE_COLOR depth branch, once more in a new process (stderr text:
- * `color-depth-warning-child`). `node-cli-eval`: the guest's `process` is rifty's.
+ * `color-depth-warning-child`). The latch is Node's private one: nothing on `process`, a frozen
+ * `process` or an `Object.prototype.get` changes neither the depth nor the once. `node-cli-eval`:
+ * the guest's `process` is rifty's.
  */
 const listen = `const tty = require('tty');
 const proto = tty.WriteStream.prototype;
@@ -35,6 +37,32 @@ setImmediate(() => log('later', proto.getColorDepth({ FORCE_COLOR: 'true', NO_CO
       '-e',
       `${listen}
 log(proto.hasColors({ FORCE_COLOR: 'true', NODE_DISABLE_COLORS: '1' }));
+`,
+    ],
+  },
+  {
+    label: 'private-latch',
+    nodeArgv: [
+      '-e',
+      `${listen}
+const symbols = () => Object.getOwnPropertySymbols(process).map(String).join(',');
+const before = symbols();
+log(proto.getColorDepth({ FORCE_COLOR: '1', NO_COLOR: '1' }));
+log('symbols unchanged', symbols() === before);
+`,
+    ],
+  },
+  {
+    label: 'frozen-process',
+    nodeArgv: [
+      '-e',
+      `${listen}
+Object.defineProperty(Object.prototype, 'get', { value: () => 1, configurable: true });
+Object.freeze(process);
+const attempt = (fn) => { try { return fn(); } catch (e) { return 'throws ' + e.name; } };
+log(attempt(() => proto.getColorDepth({ FORCE_COLOR: '1', NO_COLOR: '1' })));
+log(attempt(() => proto.getColorDepth({ FORCE_COLOR: '2', NO_COLOR: '1' })));
+delete Object.prototype.get;
 `,
     ],
   },

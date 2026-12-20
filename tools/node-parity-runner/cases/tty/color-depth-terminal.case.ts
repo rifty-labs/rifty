@@ -8,6 +8,16 @@ import type { ParityCase } from '../../src/types.ts';
  * 3.2.0-rc.6 (pnpm 11.5.2's bundle) on the prototype, vite 8.4.2's `debug` and pnpm's PnP trace on
  * stderr. No FORCE_COLOR beside NO_COLOR: that warning is `color-depth-warning`'s.
  */
+
+// Declared (`backlog/runtime-js/process-env-node-prototype.md`): rifty's `process.env` keeps an
+// assigned number or boolean (Node stores its string), so `FORCE_COLOR = 1`/`true` reads as an
+// unknown value, depth 1: no colour where Node's `'1'`/`'true'` gives 4.
+const PLAIN = '1 false false false 1 24 "x" "x" yocto=false clipanion=1 vite=false pnp=false';
+const declared = (stdout: string): string =>
+  stdout.replace(/^assigned (1|true|0) string (.*)$/gmu, (_, value: string, probes: string) => {
+    const type = value === 'true' ? 'boolean' : 'number';
+    return `assigned ${value} ${type} ${value === '0' ? probes : PLAIN}`;
+  });
 const ENVS = [
   {},
   { TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: 'en_US.UTF-8' },
@@ -27,6 +37,7 @@ const ENVS = [
 const c: ParityCase = {
   kind: 'tty-keys',
   ttyKeys: [],
+  nodeDeclared: declared,
   code: `
     const tty = require('node:tty');
     const util = require('node:util');
@@ -69,6 +80,12 @@ const c: ParityCase = {
       for (const key of Object.keys(process.env)) delete process.env[key];
       Object.assign(process.env, env);
       log(JSON.stringify(env), probes());
+    }
+    for (const value of [1, true, 0]) {
+      for (const key of Object.keys(process.env)) delete process.env[key];
+      process.env.TERM = 'xterm-256color';
+      process.env.FORCE_COLOR = value;
+      log('assigned', String(value), typeof process.env.FORCE_COLOR, probes());
     }
   `,
 };

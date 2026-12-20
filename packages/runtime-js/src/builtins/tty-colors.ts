@@ -13,6 +13,7 @@ const {
   ObjectDefineProperty,
   ObjectPrototypeHasOwnProperty: hasOwn,
   RegExpPrototypeExec,
+  SafeWeakSet,
   StringPrototypeSplit,
   StringPrototypeToLowerCase,
 } = primordials as unknown as {
@@ -22,11 +23,16 @@ const {
   ObjectDefineProperty(target: object, key: PropertyKey, descriptor: PropertyDescriptor): object;
   ObjectPrototypeHasOwnProperty(target: unknown, key: string): boolean;
   RegExpPrototypeExec(re: RegExp, value: unknown): unknown;
+  SafeWeakSet: new () => WarnedSet;
   StringPrototypeSplit(value: string, separator: string, limit: number): string[];
   StringPrototypeToLowerCase(value: unknown): string;
 };
 
 type Env = Record<string, unknown>;
+interface WarnedSet {
+  has(value: object): boolean;
+  add(value: object): unknown;
+}
 interface ColorProcess {
   readonly env: Env;
   readonly platform: string;
@@ -94,7 +100,6 @@ const TERM_ENVS_REG_EXP = [
 ];
 
 const matches = (re: RegExp, value: unknown): boolean => RegExpPrototypeExec(re, value) !== null;
-const set = (value: unknown): boolean => value !== undefined && value !== '';
 
 // Bound by `process-public.ts`: importing it here would close a cycle through `process.ts`.
 let readProcess: (() => object) | null = null;
@@ -108,15 +113,31 @@ function colorProcess(): ColorProcess {
   return readProcess() as ColorProcess;
 }
 
-/** Node's module-level `warned`: once per process. */
+/**
+ * Node's module-level `warned`, per process: a realm may run several, and several bundle copies
+ * (one realm record, as `clone-marks.ts`); never on `process`, which a guest sees and may freeze.
+ */
 const WARNED = Symbol.for('rifty.runtime-js.tty-colors-warned.v1');
+const realm = globalThis as { [WARNED]?: WarnedSet };
+
+function warnedProcesses(): WarnedSet {
+  const existing = realm[WARNED];
+  if (existing !== undefined) return existing;
+  const created = new SafeWeakSet();
+  ObjectDefineProperty(realm, WARNED, { __proto__: null, value: created } as PropertyDescriptor);
+  return created;
+}
 
 function warnOnDeactivatedColors(env: Env): void {
-  const proc = colorProcess() as ColorProcess & { [WARNED]?: true };
-  if (proc[WARNED]) return;
+  const proc = colorProcess();
+  const warned = warnedProcesses();
+  if (warned.has(proc)) return;
   let name = '';
-  if (set(env.NODE_DISABLE_COLORS)) name = 'NODE_DISABLE_COLORS';
-  if (set(env.NO_COLOR)) {
+  // Node's two reads per key (an accessor env sees both).
+  if (env.NODE_DISABLE_COLORS !== undefined && env.NODE_DISABLE_COLORS !== '') {
+    name = 'NODE_DISABLE_COLORS';
+  }
+  if (env.NO_COLOR !== undefined && env.NO_COLOR !== '') {
     if (name !== '') name += "' and '";
     name += 'NO_COLOR';
   }
@@ -125,7 +146,7 @@ function warnOnDeactivatedColors(env: Env): void {
       `The '${name}' env is ignored due to the 'FORCE_COLOR' env being set.`,
       'Warning',
     );
-    ObjectDefineProperty(proc, WARNED, { value: true, configurable: true });
+    warned.add(proc);
   }
 }
 
@@ -147,7 +168,13 @@ export function getColorDepth(env: Env = colorProcess().env): number {
         return COLORS_2;
     }
   }
-  if (set(env.NODE_DISABLE_COLORS) || set(env.NO_COLOR) || env.TERM === 'dumb') return COLORS_2;
+  if (
+    (env.NODE_DISABLE_COLORS !== undefined && env.NODE_DISABLE_COLORS !== '') ||
+    (env.NO_COLOR !== undefined && env.NO_COLOR !== '') ||
+    env.TERM === 'dumb'
+  ) {
+    return COLORS_2;
+  }
   if (colorProcess().platform === 'win32') {
     // Node's lazy `require('os').release()`.
     const release = (loadBuiltin('os') as { release(): string }).release();

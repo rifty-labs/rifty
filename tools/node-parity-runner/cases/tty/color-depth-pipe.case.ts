@@ -28,18 +28,25 @@ const c: ParityCase = {
     for (const [name, s] of [['stdout', stdout], ['stderr', stderr]]) {
       log(name, Boolean(s.isTTY), s instanceof tty.WriteStream, 'getColorDepth' in s, 'hasColors' in s);
     }
-    for (const env of ${JSON.stringify(ENVS)}) {
+    // Put back: the in-process runner's \`process\` outlives the case (a Node case's does not).
+    const saved = { ...process.env };
+    try {
+      for (const env of ${JSON.stringify(ENVS)}) {
+        for (const key of Object.keys(process.env)) delete process.env[key];
+        Object.assign(process.env, env);
+        log(
+          JSON.stringify(env),
+          JSON.stringify(util.styleText('red', 'x')),
+          JSON.stringify(util.styleText('red', 'x', { stream: stderr })),
+          'yocto=' + (tty?.WriteStream?.prototype?.hasColors?.() ?? false),
+          'clipanion=' + ('getColorDepth' in tty.WriteStream.prototype ? tty.WriteStream.prototype.getColorDepth() : 'fallback'),
+          'vite=' + Boolean(stderr.getColorDepth && stderr.getColorDepth() > 2),
+          'pnp=' + Boolean(stderr?.hasColors?.() ?? stdout.isTTY),
+        );
+      }
+    } finally {
       for (const key of Object.keys(process.env)) delete process.env[key];
-      Object.assign(process.env, env);
-      log(
-        JSON.stringify(env),
-        JSON.stringify(util.styleText('red', 'x')),
-        JSON.stringify(util.styleText('red', 'x', { stream: stderr })),
-        'yocto=' + (tty?.WriteStream?.prototype?.hasColors?.() ?? false),
-        'clipanion=' + ('getColorDepth' in tty.WriteStream.prototype ? tty.WriteStream.prototype.getColorDepth() : 'fallback'),
-        'vite=' + Boolean(stderr.getColorDepth && stderr.getColorDepth() > 2),
-        'pnp=' + Boolean(stderr?.hasColors?.() ?? stdout.isTTY),
-      );
+      Object.assign(process.env, saved);
     }
   `,
 };
