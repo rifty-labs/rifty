@@ -8,16 +8,6 @@ import type { ParityCase } from '../../src/types.ts';
  * 3.2.0-rc.6 (pnpm 11.5.2's bundle) on the prototype, vite 8.4.2's `debug` and pnpm's PnP trace on
  * stderr. No FORCE_COLOR beside NO_COLOR: that warning is `color-depth-warning`'s.
  */
-
-// Declared (`backlog/runtime-js/process-env-node-prototype.md`): rifty's `process.env` keeps an
-// assigned number or boolean (Node stores its string), so `FORCE_COLOR = 1`/`true` reads as an
-// unknown value, depth 1: no colour where Node's `'1'`/`'true'` gives 4.
-const PLAIN = '1 false false false 1 24 "x" "x" yocto=false clipanion=1 vite=false pnp=false';
-const declared = (stdout: string): string =>
-  stdout.replace(/^assigned (1|true|0) string (.*)$/gmu, (_, value: string, probes: string) => {
-    const type = value === 'true' ? 'boolean' : 'number';
-    return `assigned ${value} ${type} ${value === '0' ? probes : PLAIN}`;
-  });
 const ENVS = [
   {},
   { TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: 'en_US.UTF-8' },
@@ -33,6 +23,25 @@ const ENVS = [
   { CI: 'true', TERM: 'xterm-256color' },
   { TMUX: '/tmp/tmux-1000/default,1,0' },
 ];
+
+// Declared (`backlog/runtime-js/process-env-node-prototype.md`): rifty's `process.env` keeps an
+// assigned value, so a copy (`{ ...process.env }`) carries it where Node's carries the string; read
+// raw, as any foreign env (`FORCE_COLOR: 1` → depth 1, `undefined` → unset). `process.env` itself
+// reads as Node's (`tty-colors.ts` `asNodeEnv`), and so does a plain object the program assigns
+// to `process.env` (rifty cannot tell it from its own): its `FORCE_COLOR: 1` reads as `'1'`.
+const COPY: Record<string, number> = {
+  'FORCE_COLOR 1': 1,
+  'FORCE_COLOR true': 1,
+  'FORCE_COLOR 3': 1,
+  'FORCE_COLOR undefined': 8,
+  'NO_COLOR undefined': 8,
+};
+const declared = (stdout: string): string =>
+  stdout
+    .replace(/^(assigned (\S+ \S+) .*copy=)\d+$/gmu, (line, head: string, cell: string) =>
+      cell in COPY ? `${head}${COPY[cell]}` : line,
+    )
+    .replace('replaced "x" 1', 'replaced "\\u001b[31mx\\u001b[39m" 4');
 
 const c: ParityCase = {
   kind: 'tty-keys',
@@ -81,12 +90,34 @@ const c: ParityCase = {
       Object.assign(process.env, env);
       log(JSON.stringify(env), probes());
     }
-    for (const value of [1, true, 0]) {
-      for (const key of Object.keys(process.env)) delete process.env[key];
+    // A program's own assignment: Node's \`process.env\` stores the string, whatever is assigned.
+    const assigned = [
+      ['FORCE_COLOR', 1], ['FORCE_COLOR', true], ['FORCE_COLOR', 0], ['FORCE_COLOR', 3],
+      ['FORCE_COLOR', undefined], ['FORCE_COLOR', null], ['NO_COLOR', 1], ['NO_COLOR', undefined],
+      ['TERM', undefined], ['TERM', null],
+    ];
+    const out = process.stdout;
+    for (const [key, value] of assigned) {
+      for (const k of Object.keys(process.env)) delete process.env[k];
       process.env.TERM = 'xterm-256color';
-      process.env.FORCE_COLOR = value;
-      log('assigned', String(value), typeof process.env.FORCE_COLOR, probes());
+      process.env[key] = value;
+      log(
+        'assigned', key, String(value),
+        JSON.stringify(util.styleText('red', 'x')),
+        out.getColorDepth(),
+        out.getColorDepth(process.env),
+        out.hasColors(256),
+        'copy=' + out.getColorDepth({ ...process.env }),
+      );
     }
+    for (const k of Object.keys(process.env)) delete process.env[k];
+    process.env.TERM = 'xterm-256color';
+    process.env.FORCE_COLOR = '1';
+    delete process.env.FORCE_COLOR;
+    log('deleted', JSON.stringify(util.styleText('red', 'x')), out.getColorDepth());
+    // A plain object the program puts in its place holds what it holds (Node reads the number).
+    process.env = { TERM: 'xterm-256color', FORCE_COLOR: 1 };
+    log('replaced', JSON.stringify(util.styleText('red', 'x')), out.getColorDepth());
   `,
 };
 

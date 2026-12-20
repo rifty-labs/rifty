@@ -10,20 +10,28 @@ const {
   ArrayPrototypeSome,
   NumberIsInteger,
   NumberMAX_SAFE_INTEGER,
+  ObjectCreate,
   ObjectDefineProperty,
+  ObjectGetOwnPropertyNames,
+  ObjectGetPrototypeOf,
   ObjectPrototypeHasOwnProperty: hasOwn,
   RegExpPrototypeExec,
   SafeWeakSet,
+  String: StringCtor,
   StringPrototypeSplit,
   StringPrototypeToLowerCase,
 } = primordials as unknown as {
   ArrayPrototypeSome<T>(list: readonly T[], test: (item: T) => boolean): boolean;
   NumberIsInteger(value: unknown): boolean;
   NumberMAX_SAFE_INTEGER: number;
+  ObjectCreate(proto: object | null): Env;
   ObjectDefineProperty(target: object, key: PropertyKey, descriptor: PropertyDescriptor): object;
+  ObjectGetOwnPropertyNames(target: object): string[];
+  ObjectGetPrototypeOf(target: object): object | null;
   ObjectPrototypeHasOwnProperty(target: unknown, key: string): boolean;
   RegExpPrototypeExec(re: RegExp, value: unknown): unknown;
   SafeWeakSet: new () => WarnedSet;
+  String(value: unknown): string;
   StringPrototypeSplit(value: string, separator: string, limit: number): string[];
   StringPrototypeToLowerCase(value: unknown): string;
 };
@@ -124,8 +132,33 @@ function warnedProcesses(): WarnedSet {
   const existing = realm[WARNED];
   if (existing !== undefined) return existing;
   const created = new SafeWeakSet();
-  ObjectDefineProperty(realm, WARNED, { __proto__: null, value: created } as PropertyDescriptor);
+  ObjectDefineProperty(realm, WARNED, {
+    __proto__: null,
+    value: created,
+  } as PropertyDescriptor);
   return created;
+}
+
+/**
+ * Node's `process.env` stores every assigned value as its string; rifty's keeps the value
+ * (`backlog/runtime-js/process-env-node-prototype`). So the process's own env object reads as
+ * Node's would hold it (`= 1` → `'1'`, `= undefined` → `'undefined'`); any other `env` raw, as Node
+ * reads it.
+ */
+function asNodeEnv(env: Env): Env {
+  if (env !== colorProcess().env) return env;
+  const strings = ObjectCreate(ObjectGetPrototypeOf(env));
+  const keys = ObjectGetOwnPropertyNames(env);
+  for (let i = 0; i < keys.length; i++) {
+    const key = keys[i] as string;
+    const value = StringCtor(env[key]);
+    ObjectDefineProperty(strings, key, {
+      __proto__: null,
+      value,
+      enumerable: true,
+    } as PropertyDescriptor);
+  }
+  return strings;
 }
 
 function warnOnDeactivatedColors(env: Env): void {
@@ -150,7 +183,8 @@ function warnOnDeactivatedColors(env: Env): void {
   }
 }
 
-export function getColorDepth(env: Env = colorProcess().env): number {
+export function getColorDepth(given: Env = colorProcess().env): number {
+  const env = asNodeEnv(given);
   if (env.FORCE_COLOR !== undefined) {
     switch (env.FORCE_COLOR) {
       case '':
@@ -244,7 +278,7 @@ export function hasColors(count?: unknown, env?: Env): boolean {
 
 /** Node's `shouldColorize(stream)`: `FORCE_COLOR` first, else a TTY whose depth is > 2. */
 export function shouldColorize(stream: unknown): boolean {
-  if (colorProcess().env.FORCE_COLOR !== undefined) return getColorDepth() > 2;
+  if (asNodeEnv(colorProcess().env).FORCE_COLOR !== undefined) return getColorDepth() > 2;
   const target = stream as { isTTY?: unknown; getColorDepth?: () => unknown } | null | undefined;
   if (!target?.isTTY) return false;
   return typeof target.getColorDepth === 'function' ? (target.getColorDepth() as number) > 2 : true;
