@@ -170,6 +170,21 @@ describe('fs abort: the caller stops waiting', () => {
       result: { id: peer.lastId(), ok: true, value: new Uint8Array([7]) },
     });
     await expect(bytes).resolves.toEqual(new Uint8Array([7]));
+    // Options held in a variable still type the read as text, as it resolves.
+    const utf8: { encoding: 'utf8'; signal: AbortSignal } = { encoding: 'utf8', signal };
+    const held: Promise<string> = runtime.fs.readFile('/a', utf8);
+    peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, value: 'held' } });
+    await expect(held).resolves.toBe('held');
+    runtime.dispose();
+  });
+
+  it("abort rejects even when an earlier listener stops the event's propagation", async () => {
+    const { runtime } = await boot();
+    const controller = new AbortController();
+    controller.signal.addEventListener('abort', (event) => event.stopImmediatePropagation());
+    const reading = runtime.fs.readdir('/', { signal: controller.signal });
+    controller.abort('stopped');
+    expect(await rejection(reading)).toMatchObject({ name: 'AbortError', cause: 'stopped' });
     runtime.dispose();
   });
 
@@ -277,8 +292,9 @@ describe('fs abort: the caller stops waiting', () => {
   it('a call that completes removes its abort listener', async () => {
     const { runtime, peer } = await boot();
     const { signal } = new AbortController();
-    const add = vi.spyOn(signal, 'addEventListener');
-    const remove = vi.spyOn(signal, 'removeEventListener');
+    // The listener sits on whichever signal the call subscribes to: the caller's or one derived from it.
+    const add = vi.spyOn(AbortSignal.prototype, 'addEventListener');
+    const remove = vi.spyOn(AbortSignal.prototype, 'removeEventListener');
     const reading = runtime.fs.readdir('/', { signal });
     peer.emit({ type: 'fs-result', result: { id: peer.lastId(), ok: true, value: [] } });
     await reading;
@@ -294,7 +310,11 @@ describe('fs abort: the caller stops waiting', () => {
     await rejection(failing);
     await flushed();
     expect(add).toHaveBeenCalledTimes(2);
-    expect(remove.mock.calls.map((call) => call[1])).toEqual(add.mock.calls.map((call) => call[1]));
+    const subscriptions = (spy: typeof add) =>
+      spy.mock.calls.map((call, index) => [spy.mock.contexts[index], call[1]]);
+    const removed = subscriptions(remove);
+    for (const [target, listener] of subscriptions(add))
+      expect(removed.some(([t, l]) => t === target && l === listener)).toBe(true);
     runtime.dispose();
   });
 });

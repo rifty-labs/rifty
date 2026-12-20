@@ -9,6 +9,7 @@ import {
   type ToolchainWorkerMessage,
 } from '@riftydev/runtime-js/internal';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { RuntimeFs } from '@riftydev/runtime-js';
 import { type ToolchainSandbox, createSandbox } from './index.ts';
 
 class BoundaryWorker {
@@ -95,25 +96,45 @@ describe('sandbox fs abort', () => {
     const controller = new AbortController();
     controller.abort();
     const { signal } = controller;
-    await aborted(sandbox.fs.rm('/a', { signal }), signal.reason);
-    await aborted(sandbox.fs.readFile('/a', { encoding: 'utf8', signal }), signal.reason);
-    await aborted(project.fs.readdir('.', { signal }), signal.reason);
-    await aborted(project.fs.writeFile('a', 'x', { signal }), signal.reason);
+    for (const fs of [sandbox.fs, project.fs]) {
+      for (const call of [
+        fs.readFile('a', { signal }),
+        fs.readFile('a', { encoding: 'utf8', signal }),
+        fs.writeFile('a', 'x', { signal }),
+        fs.readdir('.', { signal }),
+        fs.stat('a', { signal }),
+        fs.mkdir('d', { recursive: true, signal }),
+        fs.rename('a', 'b', { signal }),
+        fs.rm('a', { recursive: true, signal }),
+        fs.flush({ signal }),
+      ])
+        await aborted(call, signal.reason);
+    }
     await idle();
     expect(latest().requests()).toBe(before);
     sandbox.dispose();
   });
 
-  it('a write aborted while held still counts as unacknowledged at restart', async () => {
-    const sandbox = await open();
-    const controller = new AbortController();
-    const writing = sandbox.fs.writeFile('/a', 'x', { signal: controller.signal });
-    await idle();
-    controller.abort();
-    await aborted(writing, controller.signal.reason);
-    expect(await restart(sandbox)).toEqual({ unflushedWrites: true, resident: null });
-    sandbox.dispose();
-  });
+  const mutations = {
+    writeFile: (fs: RuntimeFs, signal: AbortSignal) => fs.writeFile('a', 'x', { signal }),
+    mkdir: (fs: RuntimeFs, signal: AbortSignal) => fs.mkdir('d', { recursive: true, signal }),
+    rename: (fs: RuntimeFs, signal: AbortSignal) => fs.rename('a', 'b', { signal }),
+    rm: (fs: RuntimeFs, signal: AbortSignal) => fs.rm('a', { recursive: true, signal }),
+    flush: (fs: RuntimeFs, signal: AbortSignal) => fs.flush({ signal }),
+  };
+  for (const surface of ['sandbox.fs', 'project.fs'] as const)
+    for (const [name, mutation] of Object.entries(mutations))
+      it(`${surface}.${name} aborted while held rejects now and counts as unacknowledged at restart`, async () => {
+        const sandbox = await open();
+        const fs = surface === 'sandbox.fs' ? sandbox.fs : sandbox.project({ root: '/p' }).fs;
+        const controller = new AbortController();
+        const mutating = mutation(fs, controller.signal);
+        await idle();
+        controller.abort();
+        await aborted(mutating, controller.signal.reason);
+        expect(await restart(sandbox)).toEqual({ unflushedWrites: true, resident: null });
+        sandbox.dispose();
+      });
 
   it("a project mutation's late failed persistence is reported after its abort", async () => {
     const sandbox = await open();
