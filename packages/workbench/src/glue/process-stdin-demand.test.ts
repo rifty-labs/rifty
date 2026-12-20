@@ -215,6 +215,28 @@ describe('process.stdin read demand on a terminal', () => {
     expect(text(await second)).toBe('z\n'); // Node: second 2 7a0a
   });
 
+  it('a cooked ^D answers a waiting fs.read(0) alone; a flowing stream reads on', async () => {
+    const { stdin, type } = guestOnTerminal();
+    const fd = stdin[STDIN_FD] as FdRead;
+    const first = new Promise<Uint8Array | undefined>((resolve, reject) =>
+      fd.read(100, (error, bytes) => (error ? reject(error) : resolve(bytes))),
+    );
+    const got: string[] = [];
+    let ended = false;
+    stdin.on('data', (chunk) => got.push(text(chunk)));
+    stdin.on('end', () => {
+      ended = true;
+    });
+    await turn();
+    type('\x04');
+    expect((await first)?.length).toBe(0); // Node: fd 0
+    await turn();
+    type('z\r');
+    await turn();
+    expect(ended).toBe(false);
+    expect(got).toEqual(['z\n']); // Node: data 7a0a
+  });
+
   it('a cooked ^D ends a flowing stream', async () => {
     const { stdin, type } = guestOnTerminal();
     let ended = false;

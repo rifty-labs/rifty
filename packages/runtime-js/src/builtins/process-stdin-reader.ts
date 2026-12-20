@@ -294,9 +294,9 @@ export function makeStdinReader(
       const bytes = input.read(Math.min(reads[0]?.length ?? MAX_PULL, MAX_PULL), false);
       wanting = bytes === null;
       if (bytes === null) break;
-      // A pipe's EOF is its end. A terminal's (^D) is one read's: it ends a reading stream;
-      // queued, it answers one waiting fs.read(0) alone, and the next read goes on.
-      if (bytes.length === 0 && (!isTTY || handle.reading || inheritors.size > 0)) {
+      // A pipe's EOF is its end. A terminal's (^D) is one read's: a waiting fs.read(0) takes it
+      // alone (a flowing stream reads on); with none, it ends the stream.
+      if (bytes.length === 0 && (!isTTY || reads.length === 0)) {
         end(turn);
         break;
       }

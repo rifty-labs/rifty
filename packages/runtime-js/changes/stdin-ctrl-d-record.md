@@ -1,1 +1,1 @@
-- On the terminal, `fs.readSync(0)` and `fs.read(0)` keep reading after a zero-length read (a cooked `^D`), as Node does; `process.stdin` still ends at it, and on a pipe or file a zero-length read is still the end.
+- On the terminal, `fs.readSync(0)` and `fs.read(0)` keep reading after a zero-length read (a cooked `^D`), as Node does; a waiting `fs.read(0)` takes the `^D` alone, otherwise `process.stdin` ends at it; on a pipe or file a zero-length read is still the end.

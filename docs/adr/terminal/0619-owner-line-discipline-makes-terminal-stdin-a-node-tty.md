@@ -85,13 +85,15 @@ no `setRawMode`.
   its child reads the shared input. Exit, abort or detach withdraws the read
   in flight, then the mode seen at spawn is restored; run end resets to cooked.
   A cooked `^D` (n_tty's EOF mark) answers one read with EOF, the next asks the
-  terminal again (Node: `0`, then the next line); a flowing stream ends at it,
-  `fs.read(0)`/`readSync(0)` go on. A hang-up answers every read with EOF.
+  terminal again (Node: `0`, then the next line); a waiting `fs.read(0)` takes
+  it alone, else a flowing stream ends at it; `fs.read(0)`/`readSync(0)` go on.
+  A hang-up answers every read with EOF.
   Not Node's, declared: `setRawMode` travels on the control port, a read on the
   sync RPC, unordered at the owner, so a read right after `setRawMode` may be
   served cooked (`x^D` then raw `readSync(0)`: Node `7800`, rifty `78` or
-  `7800`); async `inherit` and
-  sh's children copy the parent's input; a flowing stream's demand stands while
+  `7800`); once the stream ended, fd 0 reads 0 (Node: a line typed then);
+  async `inherit` and sh's children copy the parent's input, and a `^D` ends
+  theirs for good (an async child's: the parent's too); a flowing stream's demand stands while
   its JavaScript runs, so a line then typed moves to it even if it pauses or
   exits before yielding (Node: the tty keeps it).
 - Closing a busy terminal tab hangs up its run (#928, compat process.md): the
