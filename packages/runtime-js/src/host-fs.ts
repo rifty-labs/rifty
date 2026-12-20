@@ -69,9 +69,16 @@ export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promi
   const aborted = () => new AbortError(undefined, { cause: abortable.reason });
   if (abortable.aborted) return Promise.reject(aborted());
   return new Promise<T>((resolve, reject) => {
-    const operation = start();
     const abort = () => reject(aborted());
+    // A signal-shaped value that cannot subscribe throws here, before anything is sent.
     abortable.addEventListener('abort', abort, { once: true });
+    let operation: Promise<T>;
+    try {
+      operation = start();
+    } catch (error) {
+      abortable.removeEventListener('abort', abort);
+      throw error;
+    }
     operation.then(resolve, reject).finally(() => abortable.removeEventListener('abort', abort));
   });
 }

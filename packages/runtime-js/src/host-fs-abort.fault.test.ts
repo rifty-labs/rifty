@@ -133,6 +133,9 @@ describe('fs abort: the caller stops waiting', () => {
     expect(error.message).toBe(
       'The "options.signal" property must be an instance of AbortSignal. Received type number (5)',
     );
+    // Signal-shaped but cannot subscribe: refused, still nothing sent.
+    const shaped = { aborted: false } as unknown as AbortSignal;
+    expect(await rejection(runtime.fs.rm('/a', { signal: shaped }))).toBeInstanceOf(TypeError);
     expect(peer.requests()).toBe(before);
     runtime.dispose();
   });
