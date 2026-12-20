@@ -408,9 +408,10 @@ async function buildWorkerEntryBundle(): Promise<string> {
   return buildEntryFileBundle(resolve(root, 'packages/runtime-js/src/worker-entry.ts'));
 }
 
+/** The stock entry: the owner core runs only with the composition it hands (ADR-0622). */
 async function buildNoCoiToolchainOwnerBundle(): Promise<string> {
   return buildEntryFileBundle(
-    resolve(root, 'packages/workbench/src/workers/no-coi-toolchain-owner.ts'),
+    resolve(root, 'packages/workbench/src/workers/no-coi-toolchain-worker.ts'),
   );
 }
 
@@ -907,7 +908,7 @@ test.describe('Chromium 108 guest global Symbol.dispose / Symbol.asyncDispose', 
     expect(replResult.ok, JSON.stringify(replResult.error ?? null)).toBe(true);
     expect(JSON.parse(String(replResult.stdout).trim())).toEqual(expected);
 
-    // 3. No-COI toolchain owner worker (`packages/workbench/src/workers/no-coi-toolchain-owner.ts`).
+    // 3. No-COI toolchain owner worker (`no-coi-toolchain-owner.ts`, through the stock entry).
     const ownerResult = await page.evaluate(
       ({ name, code }) =>
         new Promise<Record<string, unknown>>((resolvePromise) => {
