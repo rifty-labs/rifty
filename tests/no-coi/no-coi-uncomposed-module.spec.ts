@@ -331,8 +331,8 @@ const shellFiles = {
   'dir/a': '',
 };
 const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
-/** sh by any way in; what the shell alone does not lift (a sh file off a COI Worker) said too. */
-const noSh = `throw NotImplementedError Not implemented: sh (${ABSENT} (a sh file then runs in a COI Worker only, without an IPC channel))`;
+/** sh by any way in; what the shell alone does not lift (sh's invocations, a sh file off a COI Worker) said too. */
+const noSh = `throw NotImplementedError Not implemented: sh (${ABSENT} (with it, sh takes no option but -c, +e, +x, no -c positional parameters, and runs a sh file in a COI Worker only, without an IPC channel))`;
 /** A command of sh: stock's refusal (run it through sh -c), with the shell it needs. */
 const noCommand = (name: string) =>
   `throw NotImplementedError Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;

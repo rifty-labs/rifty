@@ -211,10 +211,11 @@ function shellAbsent(feature: string, detail: string): ChildCommandLookup {
 }
 
 /**
- * With the shell added, `sh -c` runs and what stock still refuses stays refused: a sh file outside a
- * COI Worker (runtime-js `spawnShFile`), a command of sh by name. Each text says both.
+ * With the shell added, what stock still refuses stays refused: sh's invocations it lacks
+ * (sh-invocation.ts), a sh file outside a COI Worker (runtime-js `spawnShFile`), a command of sh by
+ * name. Each text says both.
  */
-const SH_ABSENT = `${ABSENT} (a sh file then runs in a COI Worker only, without an IPC channel)`;
+const SH_ABSENT = `${ABSENT} (with it, sh takes no option but -c, +e, +x, no -c positional parameters, and runs a sh file in a COI Worker only, without an IPC channel)`;
 const NO_SHELL: ShellPart = {
   sh: () => shellAbsent('sh', SH_ABSENT),
   shFile: () => shellAbsent('sh', SH_ABSENT),

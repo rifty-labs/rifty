@@ -42,8 +42,8 @@ function lookup(file: string, args: readonly string[] = []) {
 }
 
 const ABSENT = "the shell is not in this sandbox: add the 'shell' capability";
-/** sh by any way in; adding the shell does not lift stock's limit on a sh file, said too. */
-const shAbsent = `Not implemented: sh (${ABSENT} (a sh file then runs in a COI Worker only, without an IPC channel))`;
+/** sh by any way in; what adding the shell does not lift (stock's sh invocations, a sh file) said too. */
+const shAbsent = `Not implemented: sh (${ABSENT} (with it, sh takes no option but -c, +e, +x, no -c positional parameters, and runs a sh file in a COI Worker only, without an IPC channel))`;
 /** A command of sh: stock's refusal (run it through sh -c), which needs the shell. */
 const commandAbsent = (name: string) =>
   `Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file, and ${ABSENT} to run it through sh -c (exec, shell: true))`;
@@ -54,6 +54,8 @@ describe('exec without the shell', () => {
   it.each([
     ['sh', ['-c', 'echo hi'], 'program'],
     ['sh', [], 'refusal'],
+    ['sh', ['-c', 'echo $0', 'x'], 'refusal'],
+    ['sh', ['-e', '-c', 'echo hi'], 'refusal'],
     ['sh', ['./sh-file'], 'sh'],
     ['/bin/sh', ['-c', 'echo hi'], 'program'],
     ['/usr/bin/sh', ['-c', 'echo hi'], 'program'],

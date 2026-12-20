@@ -83,7 +83,8 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
   (`check:arch`) and the seam (`installChildCommandExecutor`) already takes a value; it imports no
   shell source, so the set requests none (`no-coi-frontend-build-set.spec.ts`). Without shell,
   `/bin/sh` by any spelling and a sh file throw at the call `NotImplementedError` `sh` naming
-  'shell', plus what the shell does not lift (a sh file runs in a COI Worker only); a command of sh
+  'shell', plus what the shell does not lift (sh's options and `-c` positional parameters stock
+  lacks; a sh file runs in a COI Worker only); a command of sh
   (`ls`, `npx`) stock's `child_process.spawn.shell-command` (run it through sh -c), plus that sh -c
   needs 'shell'. A file, `PATH` name, `node`, ENOENT, EACCES, the npm image's `npx` as on stock
   (`no-coi-uncomposed-module.spec.ts`, owner and child; `exec-commands.test.ts`). Open:
