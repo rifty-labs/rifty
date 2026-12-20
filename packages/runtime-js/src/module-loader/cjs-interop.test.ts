@@ -260,6 +260,29 @@ describe('common CJS→ESM namespace (ADR-0226 D3)', () => {
     expect(await loader.import('node:toString', ENTRY_ID)).toMatchObject({ answer: 42 });
   });
 
+  it("a builtin's Node names link after a guest replaced the intrinsics they are read with", async () => {
+    const { loader } = setup();
+    registerBuiltin('path', () => ({ sep: '/' }));
+    const saved = {
+      split: String.prototype.split,
+      replace: String.prototype.replace,
+      hasOwn: Object.hasOwn,
+    };
+    const proto = String.prototype as Partial<Pick<string, 'split' | 'replace'>>;
+    const object = Object as Partial<Pick<ObjectConstructor, 'hasOwn'>>;
+    proto.split = undefined;
+    proto.replace = undefined;
+    object.hasOwn = undefined;
+    /(m)/u.exec('m');
+    try {
+      const ns = await loader.import('node:path', ENTRY_ID);
+      expect([RegExp.$1, 'matchesGlob' in ns]).toEqual(['m', true]);
+    } finally {
+      Object.assign(String.prototype, { split: saved.split, replace: saved.replace });
+      Object.hasOwn = saved.hasOwn;
+    }
+  });
+
   it('keeps an issued import job on its captured generation across invalidation', async () => {
     const { loader, vfs } = setup();
     const id = '/node_modules/cycle/index.js';
