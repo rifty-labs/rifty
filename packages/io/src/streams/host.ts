@@ -5,7 +5,7 @@ import { captureHostStreams } from '../host-fetch.ts';
 import { primordials } from '../primordials/node-primordials.ts';
 import { isChildPipe, queuePipeTask } from './child-pipe-callback.ts';
 import type * as standalone from './index.ts';
-// Not the `./node/index.ts` barrel: it re-exports `createNodeZlib`, which only the zlib group loads.
+// Not the `./node/index.ts` barrel: it re-exports `createNodeZlib`, which only what composes zlib loads.
 import { coreBindings } from './node/bindings.ts';
 import createNodeStreamCore from './node/generated/node-streams.js';
 import { createWebStreams } from './node/web.ts';
@@ -105,7 +105,7 @@ export function createHostStreams(
     },
     // What `createNodeZlib` runs Node's lib/zlib.js on, anew per call: the SDK reuses the root core
     // across commands, and only the process registry may cache a zlib module.
-    zlibCore: { load, process: coreProcess } as NodeZlibCore,
+    zlibCore: { load, process: coreProcess, primordials } as NodeZlibCore,
     get classes() {
       if (!classes) {
         classes = load('internal/fs/streams') as Namespace;

@@ -23,7 +23,7 @@ const OPEN_FILE = `${ROOT}packages/isolate-guest/src/guest/open-file.ts`;
 const GUEST_STREAMS = `${ROOT}packages/isolate-guest/src/guest/node-streams.ts`;
 
 const MARK = '__RIFTY_NODE_STREAM_CORE__';
-/** Each generated file's one import: io's primordials, which the inserted text takes as its parameter. */
+/** The generated core's one import: io's primordials, which the inserted text takes as its parameter. */
 const IMPORT =
   "import { primordials as setPrimordials } from '../../../primordials/node-primordials.ts';\n";
 /** `text` cut at the only match of `anchor`. */
@@ -105,17 +105,13 @@ export const nodeStreamCore = {
 };
 
 /**
- * The two generated modules (strict, as an ES module is) as one expression of their import: their
- * two functions, the core's factory and Node's lib/zlib.js over a core.
+ * The two generated modules (strict, as an ES module is) as one expression of the core's import: their
+ * two functions, the core's factory and Node's lib/zlib.js over a core (which imports nothing).
  */
 export function coreExpression(text, zlibText) {
   const own = cut(text, IMPORT, CORE).join('');
   const [head, core] = cut(own, /^export default (?=function createNodeStreamCore\()/m, CORE);
-  const [zlibHead, zlib] = cut(
-    cut(zlibText, IMPORT, CORE_ZLIB).join(''),
-    /^export (?=function evaluateNodeZlib\()/m,
-    CORE_ZLIB,
-  );
+  const [zlibHead, zlib] = cut(zlibText, /^export (?=function evaluateNodeZlib\()/m, CORE_ZLIB);
   return `((setPrimordials) => {\n'use strict';\n${head.replace(/^export (?=const )/gm, '')}${core}${zlibHead}${zlib}return { createNodeStreamCore, evaluateNodeZlib };\n})`;
 }
 

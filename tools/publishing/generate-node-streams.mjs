@@ -715,17 +715,17 @@ const PROCESS_OPTIONAL = 'noDeprecation';
  * Node's `lib/zlib.js` in the builtin wrapper, run once per call over a core: no module of the core
  * requires `zlib`, so it needs no record in the core's loader. Primordials: the core's list checks them.
  */
-const zlibSource = (text) => `import { primordials as setPrimordials } from '${PRIMORDIALS_FROM}';
-/**
+const zlibSource = (text) => `/**
  * Node's lib/zlib.js over a core, evaluated anew per call (each process owns its zlib): \`require\` the
  * core's loader, \`internalBinding\` the host's (the engine's \`zlib\`, Node's whole \`constants\`),
- * \`process\` the core's.
+ * \`process\` and \`primordials\` the core's. No import: a module shared with the core's importers would
+ * be a file of its own in io's \`dist\` (ADR-0616).
  */
-export function evaluateNodeZlib(require, internalBinding, process) {
+export function evaluateNodeZlib(require, internalBinding, process, primordials) {
   const module = { exports: {} };
   (function (exports, require, module, process, internalBinding, primordials) {
 ${text}
-  })(module.exports, require, module, process, internalBinding, setPrimordials);
+  })(module.exports, require, module, process, internalBinding, primordials);
   return module.exports;
 }
 `;

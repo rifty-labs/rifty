@@ -3,4 +3,5 @@ export function evaluateNodeZlib(
   require: (id: string) => unknown,
   internalBinding: (id: string) => unknown,
   process: object,
+  primordials: object,
 ): Record<string, unknown>;

@@ -12,7 +12,7 @@ process.emitWarning = () => {}; // internal/test/binding's own "for internal tes
 const { primordials, internalBinding } = require('internal/test/binding');
 process.emitWarning = emitWarning;
 
-// The generated file imports io's primordials itself: in this column that import is Node's own object,
+// The generated core imports io's primordials itself (lib/zlib.js takes the core's, `primordials` below): in this column that import is Node's own object,
 // for this one load (the hook reads live intrinsics, so it goes before the program runs).
 const PRIMORDIALS = Symbol.for('node-streams-differential.primordials');
 globalThis[PRIMORDIALS] = primordials;
@@ -59,6 +59,7 @@ const load = (id) => {
     loadCore,
     (b) => (b === 'zlib' ? zlibBinding : internalBinding(b)),
     process,
+    primordials,
   );
   return zlib;
 };

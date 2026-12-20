@@ -42,6 +42,9 @@ if (self.name === 'rifty-no-coi-node-child/v1') {
   const { startNoCoiOwner } = await import(
     '../../../packages/workbench/src/workers/no-coi-owner-core.ts'
   );
+  // The core's static graph has loaded: what the owner requested before this is its start graph (the
+  // set spec); its composition's `import()`s all come after.
+  performance.mark('rifty-set-owner-static-graph');
   startNoCoiOwner({
     program: async () => {
       const [{ install }, group] = await Promise.all([

@@ -40,15 +40,6 @@ const root = process.cwd().replaceAll('\\', '/');
 const CHILD_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-child.ts';
 const PROGRAM_MODULE = 'tests/no-coi/fixtures/no-coi-frontend-build-program.ts';
 const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
-/**
- * What the worker's composition `import()`s (`no-coi-frontend-build-worker.ts`), bar io's root, which
- * `?zlib=none` takes `zlibAbsent` from: the core's static graph has it already.
- */
-const COMPOSITION = [
-  PROGRAM_MODULE,
-  CHILD_MODULE,
-  'packages/runtime-js/src/builtins/groups/zlib.ts',
-];
 
 /**
  * Source files that make each capability, as repo paths. Start: the cut plan's attribution
@@ -239,6 +230,9 @@ async function buildSet(
         name: self.name,
         requested: entries.map((entry) => entry.name),
         startTimes: entries.map((entry) => entry.startTime),
+        // The worker's mark once the owner's static graph has loaded, before it starts.
+        staticGraphAt: timeline.getEntriesByName('rifty-set-owner-static-graph', 'mark')[0]
+          ?.startTime,
       };
     });
     return { result, ownerRealm };
@@ -292,17 +286,16 @@ async function buildSet(
     body: JSON.stringify({ byCapability, owner }, null, 1),
     contentType: 'application/json',
   });
-  // The owner's start graph: what it requested before its composition's first `import()` (the
-  // program and child modules and the zlib group, asked for once the core's static graph has
-  // loaded). zlib's JS is never in it, composed or not: it comes with the zlib group (ADR-0616).
+  // The owner's start graph: what it requested before the worker's mark, set once the core's static
+  // graph has loaded and before the owner starts, so before any `import()` of its composition
+  // (program and child modules, the zlib group). zlib's JS is never in it, composed or not: it comes
+  // with the zlib group (ADR-0616).
   const startTimes = ownerRealm?.startTimes ?? [];
-  const composedAt = Math.min(
-    ...owner.flatMap((path, index) => (COMPOSITION.includes(path) ? [startTimes[index] ?? 0] : [])),
+  const staticGraphAt = ownerRealm?.staticGraphAt ?? Number.NaN;
+  expect(staticGraphAt, 'the worker marked its static graph').toBeGreaterThan(0);
+  const startGraph = owner.filter(
+    (_, index) => (startTimes[index] ?? staticGraphAt) < staticGraphAt,
   );
-  expect(Number.isFinite(composedAt) && composedAt > 0, 'the owner requested its composition').toBe(
-    true,
-  );
-  const startGraph = owner.filter((_, index) => (startTimes[index] ?? composedAt) < composedAt);
   expect(startGraph).toContain('packages/workbench/src/workers/no-coi-owner-core.ts');
   expect(
     startGraph.filter((path) => CAPABILITIES.zlib.some((pattern) => pattern.test(path))),
