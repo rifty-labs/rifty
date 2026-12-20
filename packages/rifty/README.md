@@ -345,7 +345,7 @@ export function namespaceHolder(options, { isBusy = () => false, onReleased = ()
       if (kind !== undefined) {
         sandbox = owned; // a refusal: this tab keeps it
         return kind;
-      } // no kind: disposed or its Worker gone, nothing to keep
+      } // no kind: disposed, its Worker gone or replaced: nothing to keep
     }
     owned.dispose();
     onReleased();
@@ -394,7 +394,8 @@ namespace or rejects at `startupTimeoutMs` (or 30 s, the guard's own deadline, i
 sooner), `occupied` when it was waiting for the guard. Two takers at once: the guard
 admits one, the other waits the same way. A started opening cannot be cancelled;
 meanwhile the tab can be admitted.
-`opening.runtime.on` attached after `take()` resolves misses `worker-spawned` only.
+For a non-`blob:` `workerUrl`, `opening.runtime.on` attached after `take()` resolves
+misses `worker-spawned` only.
 
 `release()` answers `released`, `free` (nothing to release) or a refusal: `busy` from
 `isBusy`, or the kind `flush()` rejected with; on a refusal this tab still owns.
@@ -403,7 +404,10 @@ one at a time in call order, each to its end (a `take()` until its opening settl
 `take()` after a `take()` that opened answers `owned`, a `release()` after a `take()`
 releases what it opened, and a request that arrives while this tab's own opening is pending is
 not answered (`no-answer` above).
-A sandbox disposed past the holder, or whose Worker is gone, is released by it.
+A sandbox disposed past the holder, or whose Worker is gone (crashed; or replaced by
+`runtime.reset()` or `restart()` while the flush is pending: mark those in `isBusy`), is
+released on the next request or `release()`; until then `take()` answers `owned`: after
+an `exit` with `reason: 'error'`, call `release()`, then `take()`.
 The Worker answers `flush()` only once synchronous guest code yields (a CPU-bound
 `runtime.eval`, `runBin` or command). Until then `holder.sandbox` is null, so the host
 has no handle to stop it; an asker whose `answerMs` passes opens on `no-answer` and
@@ -419,7 +423,8 @@ timers there (the taker starts its own resident).
 Also: starting a turn only on a non-null `holder.sandbox` (null during a release,
 back if refused); `answerMs`; what to do on `busy`, `no-answer`, `occupied` and other
 answers; ending ownership with `release()`; the UI of a tab that released
-(`onReleased`). A write in flight at `dispose()` rejects `WorkerTerminated` with unknown
+(`onReleased`); `isBusy` and `onReleased` that never throw (a throw rejects
+`release()` and leaves a request unanswered). A write in flight at `dispose()` rejects `WorkerTerminated` with unknown
 effects; `release()` flushes every write started before it.
 
 Measured 2026-12-20, Chromium 148.0.7778.96 headless, macOS, Apple M3 Pro, 20 files

@@ -191,14 +191,14 @@ test('busy while a command runs, released when idle, taker reads the owner files
   }
 });
 
-test('one tab takes and releases in call order; release() during its opening releases it', async ({
+test('one tab takes and releases in call order; a release() queued during its opening releases it', async ({
   page,
   context,
 }) => {
   const namespace = `handover-abandon-${crypto.randomUUID()}`;
   const owner = await holderPage(page, namespace);
   const abandoner = await holderPage(await context.newPage(), namespace);
-  // answerMs 1: the third tab opens at once, while the abandoned opening holds the guard.
+  // answerMs 1: the third tab opens at once, while the abandoner may still hold the guard.
   const third = await holderPage(await context.newPage(), namespace, 1);
   try {
     await take(owner);
@@ -238,7 +238,7 @@ test('one tab takes and releases in call order; release() during its opening rel
 
     const taken = await take(third, ['/app/kept.txt']);
     expect(taken).toEqual({ answer: 'no-answer', backend: 'opfs', files: ['kept'] });
-    // Whether its first guard attempt meets the abandoned opening is timing: either way it is admitted.
+    // Whether its first guard attempt meets the abandoner's sandbox is timing: either way it is admitted.
     expect(await third.evaluate(() => (globalThis as unknown as Tab).phases)).toEqual(
       expect.arrayContaining(['storage-admitted', 'toolchain-ready']),
     );
