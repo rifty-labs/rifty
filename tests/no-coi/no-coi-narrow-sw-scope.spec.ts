@@ -277,8 +277,9 @@ for (const { name, answer } of hostAnswers)
       exitCode: 0,
       stdout: 'child-close 1\n',
     });
+    // Not "child filesystem transport failed"; WebKit's stack omits the `NotImplementedError:` head.
     expect(observed.run.stderr).toContain(
-      'NotImplementedError: Not implemented: child_process.spawn.service-worker',
+      'Not implemented: child_process.spawn.service-worker (the rifty Service Worker did not intercept',
     );
     expect(observed.run.stderr).not.toContain('child must not run');
   });
