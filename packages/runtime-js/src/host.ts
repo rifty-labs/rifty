@@ -1,4 +1,4 @@
-import { type RuntimeFs, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
+import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
 import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
 import { NotImplementedError, pageHeapSizeLimitForWorker } from '@riftydev/io';
@@ -8,7 +8,6 @@ import {
   validateCommandInput,
   validateProjectOptions,
 } from './host-project-inputs.ts';
-import { AbortError } from './internal/abort-error.ts';
 import {
   exactInput,
   validateActivationState,
@@ -673,7 +672,7 @@ function createRuntimeController(
         await toolchainReady;
         // Aborted while waiting: nothing is sent.
         const gate = signal ?? sendGate;
-        if (gate?.aborted) throw new AbortError(undefined, { cause: gate.reason });
+        if (gate?.aborted) throw abortedBy(gate);
         const result = await requestToolchain({
           id,
           op: 'project-fs',

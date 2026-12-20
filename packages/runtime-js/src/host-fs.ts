@@ -1,5 +1,3 @@
-import { AbortError } from './internal/abort-error.ts';
-import { invalidArgType } from './internal/node-received.ts';
 import type {
   FsOperation,
   FsReadEncoding,
@@ -58,6 +56,58 @@ export function splitSignal<T>(options: T): [Omit<T, 'signal'>, unknown] {
   return [rest, signal];
 }
 
+// Page code: no io import (`@riftydev/io` stays out of the SDK page bundle, packed SDK proof).
+
+/** Node v24.16.0 `AbortError`: `code` `ABORT_ERR`, `cause` the signal's reason. */
+class AbortError extends Error {
+  declare code: string;
+  constructor(cause: unknown) {
+    super('The operation was aborted', { cause });
+    this.code = 'ABORT_ERR';
+    this.name = 'AbortError';
+  }
+}
+
+export function abortedBy(signal: { readonly reason?: unknown }): Error {
+  return new AbortError(signal.reason);
+}
+
+/**
+ * Node's `validateAbortSignal` error (`determineSpecificType`). A value without `constructor`
+ * prints `[Object]`, not Node's `inspect(value, { depth: -1 })` (ADR-0418).
+ */
+function invalidSignal(value: unknown): TypeError {
+  const received = (): string => {
+    if (value === null) return 'null';
+    switch (typeof value) {
+      case 'bigint':
+        return `type bigint (${String(value)}n)`;
+      case 'number':
+        return `type number (${Object.is(value, -0) ? '-0' : String(value)})`;
+      case 'boolean':
+      case 'symbol':
+        return `type ${typeof value} (${String(value)})`;
+      case 'function':
+        return `function ${value.name}`;
+      case 'string': {
+        const shown = value.length > 28 ? `${value.slice(0, 25)}...` : value;
+        return `type string (${shown.includes("'") ? JSON.stringify(shown) : `'${shown}'`})`;
+      }
+      default: {
+        const constructor = (value as { constructor?: { name?: unknown } }).constructor;
+        if (constructor && 'name' in constructor) return `an instance of ${constructor.name}`;
+        return Array.isArray(value) ? '[Array]' : '[Object]';
+      }
+    }
+  };
+  return Object.assign(
+    new TypeError(
+      `The "options.signal" property must be an instance of AbortSignal. Received ${received()}`,
+    ),
+    { code: 'ERR_INVALID_ARG_TYPE' },
+  );
+}
+
 /** WebIDL brand check: true for a real `AbortSignal` of any realm, never calls the value's own code. */
 function isAbortSignal(value: object): boolean {
   const aborted =
@@ -84,9 +134,9 @@ export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promi
   return new Promise<T>((resolve, reject) => {
     // Node's `validateAbortSignal`.
     if (signal === null || typeof signal !== 'object' || !('aborted' in signal))
-      throw invalidArgType('"options.signal" property', 'an instance of AbortSignal', signal);
+      throw invalidSignal(signal);
     const abortable = signal as AbortSignal;
-    const abort = () => reject(new AbortError(undefined, { cause: abortable.reason }));
+    const abort = () => reject(abortedBy(abortable));
     if (abortable.aborted) return abort();
     // Only a real `AbortSignal`, of any realm, is subscribed (a plain listener: `AbortSignal.any`
     // is above the Chrome 108 floor, ADR-0469). One an earlier listener's

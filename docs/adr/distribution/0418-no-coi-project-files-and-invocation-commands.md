@@ -117,6 +117,9 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   value (Node accepts it; only polled, its methods never called; a real
   `AbortSignal` of any realm is subscribed, by WebIDL brand), only delays
   the `AbortError` to the op's end; an aborted call never resolves. A throw
-  from reading a signal-shaped value rejects the call, as Node. Options follow Node:
+  from reading a signal-shaped value rejects the call, as Node. A non-signal
+  rejects Node's `ERR_INVALID_ARG_TYPE`, built page-side without io (packed SDK
+  page bound): a value without `constructor` reads `Received [Object]`, not
+  Node's `inspect(value, { depth: -1 })`. Options follow Node:
   `signal: undefined` is no signal; `null`, `{}` or `{ encoding: null }` read
   bytes.

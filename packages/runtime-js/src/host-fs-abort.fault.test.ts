@@ -2,6 +2,7 @@
  * A host's `signal` stops its own wait on `fs`/`projectFs`, never the op the Worker took (ADR-0418).
  * Only the unavailable browser Worker boundary is replaced; the host is real.
  */
+import { promises as nodeFs } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { type RuntimeFs, untilAborted } from './host-fs.ts';
 import { spawnToolchainRuntime } from './host.ts';
@@ -134,6 +135,48 @@ describe('fs abort: the caller stops waiting', () => {
     expect(error.message).toBe(
       'The "options.signal" property must be an instance of AbortSignal. Received type number (5)',
     );
+    expect(peer.requests()).toBe(before);
+    runtime.dispose();
+  });
+
+  it("a value that is not a signal: the same TypeError as this process's Node fs", async () => {
+    const { runtime, peer } = await boot();
+    const before = peer.requests();
+    const named = function named() {};
+    const values: unknown[] = [
+      null,
+      'plain',
+      "it's",
+      'x'.repeat(40),
+      -0,
+      Number.NaN,
+      10n,
+      true,
+      Symbol('s'),
+      named,
+      () => {},
+      {},
+      [],
+      new Map(),
+      { constructor: { name: 'Named' } },
+    ];
+    for (const value of values) {
+      const node = await rejection(nodeFs.readFile('/', { signal: value as AbortSignal }));
+      const ours = await rejection(runtime.fs.readdir('/', { signal: value as AbortSignal }));
+      expect(ours).toBeInstanceOf(TypeError);
+      expect({ code: ours.code, message: ours.message }).toEqual({
+        code: node.code,
+        message: node.message,
+      });
+    }
+    // No `constructor`: Node prints `inspect(value, { depth: -1 })`; the page does not carry
+    // inspect and prints `[Object]` (ADR-0418).
+    const bare = await rejection(runtime.fs.readdir('/', { signal: Object.create(null) }));
+    expect({ code: bare.code, message: bare.message }).toEqual({
+      code: 'ERR_INVALID_ARG_TYPE',
+      message:
+        'The "options.signal" property must be an instance of AbortSignal. Received [Object]',
+    });
     expect(peer.requests()).toBe(before);
     runtime.dispose();
   });
