@@ -25,23 +25,30 @@ const ENVS = [
 ];
 
 // Declared (`backlog/runtime-js/process-env-node-prototype.md`): rifty's `process.env` keeps an
-// assigned value, so a copy (`{ ...process.env }`) carries it where Node's carries the string; read
-// raw, as any foreign env (`FORCE_COLOR: 1` → depth 1, `undefined` → unset). `process.env` itself
-// reads as Node's (`tty-colors.ts` `asNodeEnv`), and so does a plain object the program assigns
-// to `process.env` (rifty cannot tell it from its own): its `FORCE_COLOR: 1` reads as `'1'`.
+// assigned value where Node's stores its string, so the rule (`tty-colors.ts` `envReader`) reads
+// the process's own env as that string. It cannot tell its own env from a plain object the
+// program put in its place, and keeps rifty main's output where the two differ:
+// - a copy (`{ ...process.env }`) carries the kept value: read raw, as any foreign env;
+// - `= undefined` stays unset (Node: `'undefined'`, so FORCE_COLOR depth 1, NO_COLOR plain);
+// - `process.env = { FORCE_COLOR: 1 }` reads `'1'` (Node reads it raw: depth 1, plain).
 const COPY: Record<string, number> = {
   'FORCE_COLOR 1': 1,
   'FORCE_COLOR true': 1,
   'FORCE_COLOR 3': 1,
-  'FORCE_COLOR undefined': 8,
-  'NO_COLOR undefined': 8,
+  'FORCE_COLOR "1\\u0000ignored"': 1,
+  'FORCE_COLOR [2]': 1,
 };
+const RED = '"\\u001b[31mx\\u001b[39m"';
 const declared = (stdout: string): string =>
   stdout
     .replace(/^(assigned (\S+ \S+) .*copy=)\d+$/gmu, (line, head: string, cell: string) =>
       cell in COPY ? `${head}${COPY[cell]}` : line,
     )
-    .replace('replaced "x" 1', 'replaced "\\u001b[31mx\\u001b[39m" 4');
+    .replace(
+      /^assigned (FORCE_COLOR|NO_COLOR) undefined "x" 1 1 false copy=1$/gmu,
+      (_, key: string) => `assigned ${key} undefined ${RED} 8 8 true copy=8`,
+    )
+    .replace(/^replaced "x" 1 false$/mu, `replaced ${RED} 4 true`);
 
 const c: ParityCase = {
   kind: 'tty-keys',
@@ -94,7 +101,7 @@ const c: ParityCase = {
     const assigned = [
       ['FORCE_COLOR', 1], ['FORCE_COLOR', true], ['FORCE_COLOR', 0], ['FORCE_COLOR', 3],
       ['FORCE_COLOR', undefined], ['FORCE_COLOR', null], ['NO_COLOR', 1], ['NO_COLOR', undefined],
-      ['TERM', undefined], ['TERM', null],
+      ['TERM', undefined], ['TERM', null], ['FORCE_COLOR', '1\\0ignored'], ['FORCE_COLOR', [2]],
     ];
     const out = process.stdout;
     for (const [key, value] of assigned) {
@@ -102,7 +109,7 @@ const c: ParityCase = {
       process.env.TERM = 'xterm-256color';
       process.env[key] = value;
       log(
-        'assigned', key, String(value),
+        'assigned', key, JSON.stringify(value) ?? String(value),
         JSON.stringify(util.styleText('red', 'x')),
         out.getColorDepth(),
         out.getColorDepth(process.env),
@@ -115,9 +122,17 @@ const c: ParityCase = {
     process.env.FORCE_COLOR = '1';
     delete process.env.FORCE_COLOR;
     log('deleted', JSON.stringify(util.styleText('red', 'x')), out.getColorDepth());
-    // A plain object the program puts in its place holds what it holds (Node reads the number).
-    process.env = { TERM: 'xterm-256color', FORCE_COLOR: 1 };
-    log('replaced', JSON.stringify(util.styleText('red', 'x')), out.getColorDepth());
+    // A plain object the program puts in its place holds what it holds (Node reads it raw); only
+    // the variables the rule reads are read.
+    const replaced = [
+      { TERM: 'xterm-256color', FORCE_COLOR: 1 },
+      { TERM: 'xterm-256color', FORCE_COLOR: undefined },
+      { TERM: 'xterm', get OTHER() { throw new Error('unread'); } },
+    ];
+    for (const env of replaced) {
+      process.env = env;
+      log('replaced', JSON.stringify(util.styleText('red', 'x')), out.getColorDepth(), out.hasColors());
+    }
   `,
 };
 

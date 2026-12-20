@@ -23,7 +23,7 @@ traps found by its review round 3:
   `rA { … }`. An explicit `name: ''` is needed, and a check on a minified build;
 - `Object.assign(…, { __proto__: 'test' })` and `process.env.__proto__ = 'test'` lose the key once
   `Object.prototype` is on the chain (Node and main's null prototype make an own key);
-- `process.env.N = 1` stores a number (Node: the string `'1'`). The TTY colour depth reads the live env as Node's strings (`tty-colors.ts` `asNodeEnv`, a stopgap that goes with this item); a copy (`{ ...process.env }`) passed to `getColorDepth` still carries the number, and a plain object assigned to `process.env` reads as strings where Node reads it raw (pinned: parity `tty/color-depth-terminal` `copy=` cells, `replaced` row). This item done → drop `asNodeEnv`.
+- `process.env.N = 1` stores a number (Node: the string `'1'`). The TTY colour depth reads the process's own env as Node's strings (`tty-colors.ts` `envReader`, a stopgap that goes with this item); it cannot tell its own env from a plain object put in its place, so `= undefined` stays unset, a `{ ...process.env }` copy carries the number, and `process.env = { FORCE_COLOR: 1 }` reads `'1'` (pinned: parity `tty/color-depth-terminal`). This item done → drop `envReader`'s coercion.
 Coupled: inspect's null-prototype prefix (`runtime-js/inspect-null-prototype-prefix`) may land only
 after this.
 

@@ -10,28 +10,26 @@ const {
   ArrayPrototypeSome,
   NumberIsInteger,
   NumberMAX_SAFE_INTEGER,
-  ObjectCreate,
   ObjectDefineProperty,
-  ObjectGetOwnPropertyNames,
-  ObjectGetPrototypeOf,
   ObjectPrototypeHasOwnProperty: hasOwn,
   RegExpPrototypeExec,
   SafeWeakSet,
   String: StringCtor,
+  StringPrototypeIndexOf,
+  StringPrototypeSlice,
   StringPrototypeSplit,
   StringPrototypeToLowerCase,
 } = primordials as unknown as {
   ArrayPrototypeSome<T>(list: readonly T[], test: (item: T) => boolean): boolean;
   NumberIsInteger(value: unknown): boolean;
   NumberMAX_SAFE_INTEGER: number;
-  ObjectCreate(proto: object | null): Env;
   ObjectDefineProperty(target: object, key: PropertyKey, descriptor: PropertyDescriptor): object;
-  ObjectGetOwnPropertyNames(target: object): string[];
-  ObjectGetPrototypeOf(target: object): object | null;
   ObjectPrototypeHasOwnProperty(target: unknown, key: string): boolean;
   RegExpPrototypeExec(re: RegExp, value: unknown): unknown;
   SafeWeakSet: new () => WarnedSet;
   String(value: unknown): string;
+  StringPrototypeIndexOf(value: string, search: string): number;
+  StringPrototypeSlice(value: string, start: number, end: number): string;
   StringPrototypeSplit(value: string, separator: string, limit: number): string[];
   StringPrototypeToLowerCase(value: unknown): string;
 };
@@ -123,7 +121,8 @@ function colorProcess(): ColorProcess {
 
 /**
  * Node's module-level `warned`, per process: a realm may run several, and several bundle copies
- * (one realm record, as `clone-marks.ts`); never on `process`, which a guest sees and may freeze.
+ * (one realm record, as `clone-marks.ts`, made at the first warning); never on `process`, which a
+ * guest sees and may freeze.
  */
 const WARNED = Symbol.for('rifty.runtime-js.tty-colors-warned.v1');
 const realm = globalThis as { [WARNED]?: WarnedSet };
@@ -132,45 +131,39 @@ function warnedProcesses(): WarnedSet {
   const existing = realm[WARNED];
   if (existing !== undefined) return existing;
   const created = new SafeWeakSet();
-  ObjectDefineProperty(realm, WARNED, {
-    __proto__: null,
-    value: created,
-  } as PropertyDescriptor);
+  ObjectDefineProperty(realm, WARNED, { __proto__: null, value: created } as PropertyDescriptor);
   return created;
 }
 
+type Read = (key: string) => unknown;
+
 /**
- * Node's `process.env` stores every assigned value as its string; rifty's keeps the value
- * (`backlog/runtime-js/process-env-node-prototype`). So the process's own env object reads as
- * Node's would hold it (`= 1` → `'1'`, `= undefined` → `'undefined'`); any other `env` raw, as Node
- * reads it.
+ * One variable as Node's rule reads it. Node's `process.env` stores an assigned value as its string,
+ * cut at a NUL; rifty's keeps the value (`backlog/runtime-js/process-env-node-prototype`). So the
+ * process's own env reads that string (`= 1` → `'1'`), any other `env` raw, as Node reads it.
+ * `undefined` stays (Node: `'undefined'` when assigned, unset in an object put in `process.env`'s
+ * place, which rifty cannot tell from its own).
  */
-function asNodeEnv(env: Env): Env {
-  if (env !== colorProcess().env) return env;
-  const strings = ObjectCreate(ObjectGetPrototypeOf(env));
-  const keys = ObjectGetOwnPropertyNames(env);
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i] as string;
-    const value = StringCtor(env[key]);
-    ObjectDefineProperty(strings, key, {
-      __proto__: null,
-      value,
-      enumerable: true,
-    } as PropertyDescriptor);
-  }
-  return strings;
+function envReader(env: Env): Read {
+  if (env !== colorProcess().env) return (key) => env[key];
+  return (key) => {
+    const value = env[key];
+    if (value === undefined || !hasOwn(env, key)) return value;
+    const text = StringCtor(value);
+    const nul = StringPrototypeIndexOf(text, '\0');
+    return nul === -1 ? text : StringPrototypeSlice(text, 0, nul);
+  };
 }
 
-function warnOnDeactivatedColors(env: Env): void {
+function warnOnDeactivatedColors(read: Read): void {
   const proc = colorProcess();
-  const warned = warnedProcesses();
-  if (warned.has(proc)) return;
+  if (realm[WARNED]?.has(proc)) return;
   let name = '';
   // Node's two reads per key (an accessor env sees both).
-  if (env.NODE_DISABLE_COLORS !== undefined && env.NODE_DISABLE_COLORS !== '') {
+  if (read('NODE_DISABLE_COLORS') !== undefined && read('NODE_DISABLE_COLORS') !== '') {
     name = 'NODE_DISABLE_COLORS';
   }
-  if (env.NO_COLOR !== undefined && env.NO_COLOR !== '') {
+  if (read('NO_COLOR') !== undefined && read('NO_COLOR') !== '') {
     if (name !== '') name += "' and '";
     name += 'NO_COLOR';
   }
@@ -179,33 +172,33 @@ function warnOnDeactivatedColors(env: Env): void {
       `The '${name}' env is ignored due to the 'FORCE_COLOR' env being set.`,
       'Warning',
     );
-    warned.add(proc);
+    warnedProcesses().add(proc);
   }
 }
 
-export function getColorDepth(given: Env = colorProcess().env): number {
-  const env = asNodeEnv(given);
-  if (env.FORCE_COLOR !== undefined) {
-    switch (env.FORCE_COLOR) {
+export function getColorDepth(env: Env = colorProcess().env): number {
+  const read = envReader(env);
+  if (read('FORCE_COLOR') !== undefined) {
+    switch (read('FORCE_COLOR')) {
       case '':
       case '1':
       case 'true':
-        warnOnDeactivatedColors(env);
+        warnOnDeactivatedColors(read);
         return COLORS_16;
       case '2':
-        warnOnDeactivatedColors(env);
+        warnOnDeactivatedColors(read);
         return COLORS_256;
       case '3':
-        warnOnDeactivatedColors(env);
+        warnOnDeactivatedColors(read);
         return COLORS_16m;
       default:
         return COLORS_2;
     }
   }
   if (
-    (env.NODE_DISABLE_COLORS !== undefined && env.NODE_DISABLE_COLORS !== '') ||
-    (env.NO_COLOR !== undefined && env.NO_COLOR !== '') ||
-    env.TERM === 'dumb'
+    (read('NODE_DISABLE_COLORS') !== undefined && read('NODE_DISABLE_COLORS') !== '') ||
+    (read('NO_COLOR') !== undefined && read('NO_COLOR') !== '') ||
+    read('TERM') === 'dumb'
   ) {
     return COLORS_2;
   }
@@ -220,21 +213,23 @@ export function getColorDepth(given: Env = colorProcess().env): number {
     }
     return COLORS_16;
   }
-  if (env.TMUX) return COLORS_16m;
+  if (read('TMUX')) return COLORS_16m;
   if (hasOwn(env, 'TF_BUILD') && hasOwn(env, 'AGENT_NAME')) return COLORS_16;
   if (hasOwn(env, 'CI')) {
     for (let i = 0; i < CI_ENVS.length; i++) {
       if (hasOwn(env, CI_ENVS[i] as string)) return CI_COLORS[i] as number;
     }
-    if (env.CI_NAME === 'codeship') return COLORS_256;
+    if (read('CI_NAME') === 'codeship') return COLORS_256;
     return COLORS_2;
   }
   if ('TEAMCITY_VERSION' in env) {
-    return matches(/^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/, env.TEAMCITY_VERSION) ? COLORS_16 : COLORS_2;
+    return matches(/^(9\.(0*[1-9]\d*)\.|\d{2,}\.)/, read('TEAMCITY_VERSION'))
+      ? COLORS_16
+      : COLORS_2;
   }
-  switch (env.TERM_PROGRAM) {
+  switch (read('TERM_PROGRAM')) {
     case 'iTerm.app':
-      if (!env.TERM_PROGRAM_VERSION || matches(/^[0-2]\./, env.TERM_PROGRAM_VERSION)) {
+      if (!read('TERM_PROGRAM_VERSION') || matches(/^[0-2]\./, read('TERM_PROGRAM_VERSION'))) {
         return COLORS_256;
       }
       return COLORS_16m;
@@ -244,15 +239,15 @@ export function getColorDepth(given: Env = colorProcess().env): number {
     case 'Apple_Terminal':
       return COLORS_256;
   }
-  if (env.COLORTERM === 'truecolor' || env.COLORTERM === '24bit') return COLORS_16m;
-  if (env.TERM) {
-    if (matches(/truecolor/, env.TERM)) return COLORS_16m;
-    if (matches(/^xterm-256/, env.TERM)) return COLORS_256;
-    const termEnv = StringPrototypeToLowerCase(env.TERM);
+  if (read('COLORTERM') === 'truecolor' || read('COLORTERM') === '24bit') return COLORS_16m;
+  if (read('TERM')) {
+    if (matches(/truecolor/, read('TERM'))) return COLORS_16m;
+    if (matches(/^xterm-256/, read('TERM'))) return COLORS_256;
+    const termEnv = StringPrototypeToLowerCase(read('TERM'));
     if (TERM_ENVS[termEnv]) return TERM_ENVS[termEnv];
     if (ArrayPrototypeSome(TERM_ENVS_REG_EXP, (term) => matches(term, termEnv))) return COLORS_16;
   }
-  if (env.COLORTERM) return COLORS_16;
+  if (read('COLORTERM')) return COLORS_16;
   return COLORS_2;
 }
 
@@ -278,7 +273,7 @@ export function hasColors(count?: unknown, env?: Env): boolean {
 
 /** Node's `shouldColorize(stream)`: `FORCE_COLOR` first, else a TTY whose depth is > 2. */
 export function shouldColorize(stream: unknown): boolean {
-  if (asNodeEnv(colorProcess().env).FORCE_COLOR !== undefined) return getColorDepth() > 2;
+  if (envReader(colorProcess().env)('FORCE_COLOR') !== undefined) return getColorDepth() > 2;
   const target = stream as { isTTY?: unknown; getColorDepth?: () => unknown } | null | undefined;
   if (!target?.isTTY) return false;
   return typeof target.getColorDepth === 'function' ? (target.getColorDepth() as number) > 2 : true;

@@ -53,6 +53,7 @@ const ENVS = [
   { CI: '1', GITLAB_CI: '1' },
   { CI: '1', APPVEYOR: '1', CIRCLECI: '1' },
   { CI: '1', TRAVIS: '1', APPVEYOR: '1' },
+  { CI: '1', TRAVIS: '1' },
   { CI: '1', BUILDKITE: '1' },
   { CI: '1', DRONE: '1' },
   { CI: '1', GITEA_ACTIONS: '1' },
