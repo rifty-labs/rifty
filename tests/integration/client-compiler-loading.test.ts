@@ -104,7 +104,7 @@ process.exit(0);
     [
       'packages/workbench/src/workers/no-coi-toolchain-worker.ts',
       'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
-      'packages/workbench/src/workers/no-coi-stock-program.ts',
+      'packages/workbench/src/workers/no-coi-owner-program.ts',
       'packages/workbench/src/workers/no-coi-child-entry.ts',
     ],
   ])('keeps TypeScript outside the complete boot graph of %s', async (entry, ...imported) => {

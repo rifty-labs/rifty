@@ -10,7 +10,7 @@ import { vmBuiltins } from '../../../packages/runtime-js/src/builtins/groups/vm.
 import { wasiBuiltins } from '../../../packages/runtime-js/src/builtins/groups/wasi.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
 import { zlibBuiltins } from '../../../packages/runtime-js/src/builtins/groups/zlib.ts';
-import { install as installProgram } from '../../../packages/workbench/src/workers/no-coi-owner-program.ts';
+import { install as installProgram } from '../../../packages/workbench/src/workers/no-coi-program-core.ts';
 import { installProjectShell } from '../../../packages/workbench/src/workers/no-coi-project-shell.ts';
 
 export function install() {

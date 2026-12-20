@@ -21,7 +21,7 @@ export function createNoCoiInstallContext() {
     // Structured clone owns the snapshot copy; guest reads remain detached.
     readRecoveryFile: (path: string) => raw.readFileBytesSync(path),
     claims: guarded.claims,
-    /** Only an install fetches this code, by its entry's loader. One stamp authority per Worker (ADR-0261). */
+    /** Only an install fetches this code, by its composition's loader. One stamp authority per Worker (ADR-0261). */
     async installClaims(load: () => Promise<typeof import('./no-coi-install-claims.ts')>) {
       const { createNoCoiInstallClaims } = await load();
       installClaims ??= createNoCoiInstallClaims(raw, native, guarded);

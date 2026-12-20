@@ -88,7 +88,7 @@ const BUNDLES = [
  * What runs a program in the no-COI owner and its child's module: fetched beside opening, never
  * awaited by ready (ADR-0620). The files only these dynamic entries reach, not the owner's start.
  */
-const RUNNER = /no-coi-stock-program|no-coi-child-entry/u;
+const RUNNER = /no-coi-owner-program|no-coi-child-entry/u;
 const OWNER = /no-coi-toolchain-owner/u;
 
 export function runnerOutputs({ outputs }) {

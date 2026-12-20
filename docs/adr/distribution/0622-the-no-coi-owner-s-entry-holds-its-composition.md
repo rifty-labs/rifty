@@ -3,9 +3,10 @@
 Status: Accepted
 Date: 2026-12
 
-> TL;DR: the no-COI owner core names no builtin group and no lazily loaded part; its entry hands
-> `startNoCoiOwner()` one composition of loaders. The stock entry lists everything; an op whose
-> part is absent throws `NotImplementedError` naming the capability.
+> TL;DR: the no-COI owner core names no builtin group and no optional part; the module that
+> starts it hands `startNoCoiOwner()` one composition of loaders. The stock owner module lists
+> everything and keeps the owner's file and chunk names; an op whose part is absent throws
+> `NotImplementedError` naming the capability.
 
 ## Context
 
@@ -15,36 +16,55 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
 
 ## Decision
 
-1. `startNoCoiOwner(composition)` (`workers/no-coi-toolchain-owner.ts`). `NoCoiOwnerComposition`
+1. The core is `no-coi-owner-core.ts` (`startNoCoiOwner(composition)`) and
+   `no-coi-program-core.ts` (`install(list)`). `NoCoiOwnerComposition`
    (`no-coi-owner-composition.ts`) holds:
    - `program`: one `import()` of a module that lists the builtin groups and the shell installer
-     and installs `no-coi-owner-program.ts` with them (stock: `no-coi-stock-program.ts`);
-   - `childEntry`, `savedToolchain`, `snapshotApplication`: base;
-   - optional `install` (`installer`, `claims`, `request`: capability `npm-install`) and
-     `projectCommand` (`shell`).
-   Each loader is the entry's own `import()`; the core calls it where it called its `import()`
+     and installs the program core with them;
+   - `childEntry`: base;
+   - optional `install` (`installer`, `claims`: capability `npm-install`) and `projectCommand`
+     (`shell`).
+   Only what a later cut leaves out is a field. Base modules no row cuts (saved toolchain, snapshot
+   application, twin preparation, npm image, `npm-shell-command`) stay the core's own `import()`.
+2. The stock modules keep the owner's names: `no-coi-toolchain-owner.ts` starts the core with every
+   part at its top level, `no-coi-owner-program.ts` lists every group and the shell. The worker entry
+   is unchanged. So the core starts while the owner graph evaluates, inside the entry's `import()`,
+   as before; the composition is in the owner's chunk, not in the entry every child loads; chunk
+   names, the error texts that carry them and the tools keyed on them are unchanged. A set's module
+   (fixture: `tests/no-coi/fixtures/no-coi-frontend-build-*`) does the same with its own lists.
+3. Each loader is that module's `import()`; the core calls it where it called its `import()`
    before, so ADR-0620's order stands: what is asked beside the runner, what is awaited after it,
    the deadline, `opened()`, the runner's failure first, the busy claim.
-2. One string table, op → feature, what, capability: `install` → `sandbox.toolchain.install`,
-   `command` → `sandbox.project.run`. Absent part → `NotImplementedError`, message ADR-0621 §3:
+4. Absent part → `NotImplementedError`, message ADR-0621 §3, from one string table (op → feature,
+   what, capability): `install` → `sandbox.toolchain.install`, `command` → `sandbox.project.run`:
    `Not implemented: sandbox.project.run (the shell is not in this sandbox: add the 'shell' capability)`.
-   Checked first in `dispatch`, before waiting for anything. The page sees a rejected promise;
-   `project.run()` a `failed` outcome. `npm install` in a composed shell without the installer: the
-   shell command's stderr and exit 1.
-3. No catalog, ids, derivation, protocol field or public export. A typed capability value
+   `install` is checked at the top of `dispatch`, `command` at the top of its branch: before
+   anything waits or is claimed. The page sees a rejected
+   promise; `project.run()` a `failed` outcome. `npm install` in a composed shell without the
+   installer: the shell command's stderr and exit 1.
+5. No catalog, ids, derivation, protocol field or public export. A typed capability value
    (`{ id, groups, absent, ops }`) is item 7's, when an embedder types names or the owner's and
    child's lists are shown to drift (item 6).
 
 ## Consequences
 
-- Stock requests: the same files at every stage, both routes, memory and OPFS (bench `--runs 0`,
-  base 7aed0eea0). Bytes, min/gzip: start set +0.77/+0.30 KB of 551.3/174.9 — the entry +0.60/+0.25
-  (the composition: 9 loader paths, also in every child's load), the owner +0.17/+0.05 (refusal
-  table); the program chunk +0.08. Esbuild's order of the owner chunk's static imports follows chunk
-  names, so siblings fetched in one batch arrive permuted; timing series in the PR.
-- The frontend-build set fixture is its own composition (`tests/no-coi/fixtures/no-coi-frontend-build-*`);
-  each later cut deletes its line there.
-- Not composed yet: the resident bin and net registry (`startBin` stays in the program, map item 5
-  row 4: its own chunk would change start-bin's requests), OPFS storage (row 6: needs a vfs boot
-  seam), twin preparation and the npm image (base, and only through `projectCommand`).
+- Stock requests (bench `--runs 0`, base 7aed0eea0, both routes, memory and OPFS): the same files
+  under the same names at every stage; the entry and every child's loads byte-equal. Order: the
+  same up to siblings of one module's static imports (one batch, asked in one task), which esbuild
+  emits in another order because the core's `import()`s are now found before the stock loaders';
+  the owner's first six (HTTP/1.1's limit) are the same set. Bytes, min/gzip: start set
+  +0.65/+0.21 KB of 551.3/174.9, all in the owner chunk (refusal table and checks, the
+  composition's loaders); the program chunk +0.08.
+- Not composed yet, all reached by the stock and every set alike:
+  - child processes (row 8): `childEntry`, `installNoCoiChildFsOwner`, the kernel `twin.prepare`
+    handler;
+  - twin preparation (row 7): on `twin.prepare` from any child, or a project command's twin
+    trigger; it imports npm-client itself;
+  - the npm image: a project command with `npmImageUrl` runs original npm, `npm install` included,
+    whether `install` is composed or not;
+  - `sh` and `#!`/PATH exec for child processes: in the program module's list (`installShell`), cut
+    with the shell (row 5); a composition without `projectCommand` but with the stock program still
+    runs `child_process.exec`;
+  - the resident bin and net registry (row 4: `startBin` stays in the program core), OPFS storage
+    (row 6: needs a vfs boot seam).
 - The core keeps module state; `startNoCoiOwner` runs once per Worker.

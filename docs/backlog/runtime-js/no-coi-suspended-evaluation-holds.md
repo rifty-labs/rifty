@@ -6,7 +6,7 @@ created: 2026-12-09
 why: no-COI runs every `node` in one shared realm, which cannot make sure an ended run's code never runs again; ADR-0594 §7 keeps main's hold there, so a program Node stops with 13 hangs (never-settling await) or runs the rest of its body and its effects (await on unref'd work only)
 blocked_by: [distribution/no-coi-node-process-realm]
 sources: [docs/adr/runtime-js/0594-an-import-job-holds-the-event-loop-only-through-its-host-work-a-drained-loop-ends-an-unsettled-es-module-entry-as-node.md, docs/backlog/distribution/no-coi-node-process-realm.md, docs/public/compat/modules.md]
-code: [packages/runtime-js/src/internal/pending-imports.ts, packages/workbench/src/workers/no-coi-toolchain-owner.ts, tests/no-coi/no-coi-shared-realm.spec.ts]
+code: [packages/runtime-js/src/internal/pending-imports.ts, packages/workbench/src/workers/no-coi-owner-core.ts, tests/no-coi/no-coi-shared-realm.spec.ts]
 ---
 
 ## Context

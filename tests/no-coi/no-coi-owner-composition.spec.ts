@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import type { Route } from '@playwright/test';
 import type { bakeApplicationPackage } from '../browser-unit/fixtures/snapshot-application-package.ts';
 import { type Page, expect, test } from './fixtures/test.ts';
 
@@ -14,6 +15,8 @@ const refusal = (feature: string, what: string, capability: string) =>
   `Not implemented: ${feature} (${what} is not in this sandbox: add the '${capability}' capability)`;
 const NO_INSTALL = refusal('sandbox.toolchain.install', 'npm install', 'npm-install');
 const NO_SHELL = refusal('sandbox.project.run', 'the shell', 'shell');
+/** The parts this composition lacks: what the core would ask for if it named them itself. */
+const UNCOMPOSED = /\/workers\/no-coi-(?:toolchain-install|install-claims|project-command)\.ts/u;
 
 let baked: Awaited<ReturnType<typeof bakeApplicationPackage>>;
 test.beforeAll(() => {
@@ -43,6 +46,8 @@ test('a composition without the installer and the project command refuses them b
 }) => {
   test.setTimeout(180_000);
   await serveSnapshot(page);
+  const asked: string[] = [];
+  page.on('request', (request) => asked.push(request.url()));
   await page.goto('/no-coi-harness.html');
   const result = await page.evaluate(
     async ({ root, worker, snapshotId, manifestText }) => {
@@ -117,12 +122,22 @@ test('a composition without the installer and the project command refuses them b
     restored: { exitCode: 0 },
     b: '172800000',
   });
+  // The owner's requests are seen here, and none is a part the composition lacks.
+  expect(asked.some((url) => url.includes('/workers/no-coi-owner-core.ts'))).toBe(true);
+  expect(asked.filter((url) => UNCOMPOSED.test(url))).toEqual([]);
 });
 
-test('npm install in a project command without the installer exits 1 naming it', async ({
-  page,
-}) => {
-  test.setTimeout(120_000);
+test('an absent part refuses while the program is still held', async ({ page, browserName }) => {
+  test.skip(
+    browserName !== 'chromium',
+    'Playwright does not route Worker module requests in Firefox',
+  );
+  // An op that waited for what runs a program hangs here: the deadline is past this test's timeout.
+  test.setTimeout(60_000);
+  const held: Route[] = [];
+  await page.route('**/workers/no-coi-owner-program.ts*', (route) => {
+    held.push(route);
+  });
   await page.goto('/no-coi-harness.html');
   const result = await page.evaluate(
     async ({ root, worker }) => {
@@ -130,24 +145,31 @@ test('npm install in a project command without the installer exits 1 naming it',
       const sandbox = await createSandbox({
         requireCrossOriginIsolation: false,
         skipServiceWorker: true,
+        startupTimeoutMs: 600_000,
         storage: { persistence: 'ephemeral' },
-        toolchain: { workerUrl: `${worker}?command` },
+        toolchain: { workerUrl: worker },
       });
       try {
         await sandbox.fs.writeFile('/app/package.json', '{"name":"app","version":"1.0.0"}\n');
-        const echoed = await sandbox.project({ root: '/app' }).run('echo composed').completion;
-        const npm = await sandbox.project({ root: '/app' }).run('npm install').completion;
-        return {
-          echoed: { status: echoed.status, stdout: echoed.stdout },
-          npm: { status: npm.status, exitCode: npm.exitCode, stderr: npm.stderr, error: npm.error },
-        };
+        const install = await sandbox.toolchain
+          .install({ cwd: '/app', registryUrl: 'http://127.0.0.1:1/npm-registry' })
+          .then(
+            () => 'installed',
+            (error: Error) => ({ name: error.name, message: error.message }),
+          );
+        const run = await sandbox.project({ root: '/app' }).run('node -e 1').completion;
+        return { install, run: { status: run.status, error: run.error } };
       } finally {
         sandbox.dispose();
       }
     },
     { root, worker: WORKER },
   );
-  expect(result.echoed).toEqual({ status: 'exited', stdout: 'composed\n' });
-  // A shell command's throw: its stderr and exit 1, as any failed command in the shell.
-  expect(result.npm).toEqual({ status: 'exited', exitCode: 1, stderr: `npm: ${NO_INSTALL}\n` });
+  // Asked beside opening, never answered while both refused.
+  expect(held.length).toBe(1);
+  expect(result.install).toEqual({ name: 'NotImplementedError', message: NO_INSTALL });
+  expect(result.run).toMatchObject({
+    status: 'failed',
+    error: { name: 'NotImplementedError', message: NO_SHELL },
+  });
 });

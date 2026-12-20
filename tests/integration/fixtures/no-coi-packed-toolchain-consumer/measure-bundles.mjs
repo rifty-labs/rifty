@@ -162,7 +162,7 @@ export async function measureClientBundles({ injectLeaks = false } = {}) {
     let runner = null;
     if (name === 'toolchain') {
       const program = outputsOf(
-        /\/@riftydev\/workbench\/dist\/no-coi-(?:stock-program|child-entry)-/u,
+        /\/@riftydev\/workbench\/dist\/no-coi-(?:owner-program|child-entry)-/u,
       );
       if (program.length !== 2) throw new Error('Missing toolchain program or child output');
       const paths = [...closure(program)].filter((path) => !eager.has(path));

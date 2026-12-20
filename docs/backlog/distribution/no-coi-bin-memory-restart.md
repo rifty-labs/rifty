@@ -5,7 +5,7 @@ title: Ephemeral restart loses files written by a retained bin
 created: 2026-12-17
 why: A successful runBin can leave readable output that disappears on same-page restart.
 sources: [ADR-0377, ADR-0601]
-code: [packages/workbench/src/workers/no-coi-toolchain-owner.ts, packages/runtime-js/src/host.ts, packages/rifty/src/sandbox.ts]
+code: [packages/workbench/src/workers/no-coi-owner-core.ts, packages/runtime-js/src/host.ts, packages/rifty/src/sandbox.ts]
 ---
 
 ## Context

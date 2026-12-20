@@ -1,1 +1,1 @@
-- The no-COI owner takes its builtin groups and op chunks from its entry's composition (ADR-0622). The stock entry lists everything: behavior and requests unchanged. An op whose part a composition leaves out throws `NotImplementedError` naming the capability.
+- The no-COI owner core takes its builtin groups and optional parts (npm installer, project command) from a composition (ADR-0622). The stock owner lists everything: files, requests and their order unchanged. An op whose part a composition leaves out throws `NotImplementedError` naming the capability.

@@ -222,18 +222,19 @@ test('the frontend-build set builds a Vite project from its snapshot as Node doe
   // modules of its composition, the child it spawned.
   expect(owner).toEqual(
     expect.arrayContaining([
-      'packages/workbench/src/workers/no-coi-toolchain-owner.ts',
+      'packages/workbench/src/workers/no-coi-owner-core.ts',
       'packages/workbench/src/workers/no-coi-snapshot-application.ts',
-      'packages/workbench/src/workers/no-coi-owner-program.ts',
+      'packages/workbench/src/workers/no-coi-program-core.ts',
       PROGRAM_MODULE,
       CHILD_MODULE,
       'apps/playground/frontend-build-snapshot.tar.gz',
       WORKER,
     ]),
   );
-  // The set's composition, not the stock one: the stock child and program modules never asked.
+  // The set's composition, not the stock one: the stock owner, program and child modules never asked.
+  expect(owner).not.toContain('packages/workbench/src/workers/no-coi-toolchain-owner.ts');
+  expect(owner).not.toContain('packages/workbench/src/workers/no-coi-owner-program.ts');
   expect(owner).not.toContain('packages/workbench/src/workers/no-coi-child-entry.ts');
-  expect(owner).not.toContain('packages/workbench/src/workers/no-coi-stock-program.ts');
   // Realms apart: a child ran (spawned from WORKER); the page's SDK entry is in the page's buffer
   // only, the child module in the owner's, not the page's.
   expect(workers.length).toBeGreaterThan(1);

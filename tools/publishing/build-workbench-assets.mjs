@@ -99,7 +99,7 @@ export async function buildWorkbenchWorkerGraph({
     ? [
         'no-coi-toolchain-worker',
         'no-coi-toolchain-owner',
-        'no-coi-stock-program',
+        'no-coi-owner-program',
         'no-coi-child-entry',
       ].map((name) => `packages/workbench/src/workers/${name}.ts`)
     : [];
