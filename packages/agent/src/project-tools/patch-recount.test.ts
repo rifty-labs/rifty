@@ -554,10 +554,24 @@ const CASES: [string, Record<string, string>, string, Expected][] = [
     { files: { f: 'A\n\nb\na\nc\n' } },
   ],
   [
-    'x3 a closing fence of the file under a header counting no old line: one reading, applied',
+    'x3 a closing fence of the file under a header counting no old line: ambiguous',
     { 'f.ts': `a\n${tick}\nb\n` },
     `${tick}\n--- a/f.ts\n+++ b/f.ts\n@@ -1,0 +2,9 @@\n+new\n${tick}\n`,
-    { files: { 'f.ts': `a\nnew\n${tick}\nb\n` } },
+    twoWays(tick, '@@ -1,0 +2,9 @@', 'f.ts'),
+  ],
+  // Review of the two passes, round 4: a header counting no old line over a body that, read the
+  // other way, has one — the number reads two ways, which is a reading unsettled, not absent.
+  [
+    "x4 a doc's own diff, a `+` context line that lost its space, a pure-insertion header",
+    { 'docs/x.md': `Example:\n\n${tick}diff\n-const a = 1;\n+const a = 2;\n${tick}\n` },
+    '--- a/docs/x.md\n+++ b/docs/x.md\n@@ -4,0 +5,1 @@\n+const a = 2;\n++const b = 3;\n',
+    twoWays('+const a = 2;', '@@ -4,0 +5,1 @@', 'docs/x.md'),
+  ],
+  [
+    'x4 the same with a Markdown `+` list',
+    { 'l.md': '# List\n+ apple\n+ banana\n' },
+    '--- a/l.md\n+++ b/l.md\n@@ -2,0 +3,1 @@\n+ banana\n++ cherry\n',
+    twoWays('+ banana', '@@ -2,0 +3,1 @@', 'l.md'),
   ],
   // Critic of the two-pass design (2026-12-20).
   [
