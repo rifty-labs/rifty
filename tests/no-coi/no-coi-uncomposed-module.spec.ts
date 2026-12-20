@@ -1,3 +1,4 @@
+import type { Worker } from '@playwright/test';
 import { expect, test } from './fixtures/test.ts';
 
 /**
@@ -7,6 +8,10 @@ import { expect, test } from './fixtures/test.ts';
  * `net.Socket`, as in Node), and each use (a call, `new`, a data member's read) throws
  * `NotImplementedError` naming the module, the member and the capability. The
  * stock owner beside it still has `node:http`.
+ * Then the frontend-build set (`no-coi-frontend-build-worker.ts`), composed without vm and WASI in
+ * its owner and its child: both realms take `node:vm` and `node:wasi` and throw by name on use;
+ * with `vmEngine: 'quickjs'` too, where nothing of the engine is fetched and a program that does
+ * not use `vm` runs.
  */
 const root = process.cwd().replaceAll('\\', '/');
 
@@ -98,3 +103,145 @@ test('an uncomposed module imports, links by name and throws by name on use', as
     '',
   ]);
 });
+
+/** Both realms of the set: the owner runs it with `runBin`, the child is its `fork`. */
+const probe = `
+import vm, { Script } from 'node:vm';
+import * as wasi from 'node:wasi';
+import { writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+const realm = process.argv[2];
+const lines = [\`linked \${typeof vm} \${vm === require('node:vm')} \${Script === require('vm').Script} \${wasi.WASI === require('node:wasi').WASI}\`];
+for (const use of [
+  () => vm.runInNewContext('1'),
+  () => new vm.Script('1'),
+  () => new (require('node:wasi').WASI)({ version: 'preview1' }),
+]) {
+  try {
+    use();
+    lines.push('no throw');
+  } catch (error) {
+    lines.push(\`\${error.name} \${error.message}\`);
+  }
+}
+writeFileSync(\`/absent/\${realm}.txt\`, lines.join('\\n'));
+`;
+const owner = `
+import('./probe.mjs').then(() => {
+  const child = require('node:child_process').fork('./probe.mjs', ['child'], { silent: true });
+  child.stderr.on('data', (chunk) => process.stderr.write(chunk));
+  child.on('close', (code) => { process.exitCode = code; });
+});
+`;
+/** What each realm of the set writes: exact text. */
+const realmLines = [
+  'linked object true true true',
+  "NotImplementedError Not implemented: vm.runInNewContext (node:vm is not in this sandbox: add the 'vm' capability)",
+  "NotImplementedError Not implemented: vm.Script (node:vm is not in this sandbox: add the 'vm' capability)",
+  "NotImplementedError Not implemented: wasi.WASI (node:wasi is not in this sandbox: add the 'wasi' capability)",
+];
+const SET_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
+/** vm's code bar the two base files every realm keeps (ADR-0616), QuickJS, WASI's code. */
+const VM_OR_WASI =
+  /quickjs|\/builtins\/vm\/(?!(?:callsite-projection|engine-name)\.ts)|\/builtins\/(?:groups\/(?:vm|wasi)|wasi)\.ts|\/runtime-wasi\/src\//u;
+/** The QuickJS engine's code and WASM (`no-coi-vm-engine-load.spec.ts`): what `quickjs` loads. */
+const QUICKJS_ENGINE =
+  /quickjs-engine\.ts|\/membrane\.ts|quickjs-emscripten|quickjs-wasmfile|\.wasm/u;
+/** A request's path below the checkout, so the checkout's own path never matches a pattern. */
+const served = (url: string) =>
+  decodeURIComponent(new URL(url).pathname).replace(`/@fs${root}/`, '/');
+
+for (const vmEngine of [undefined, 'quickjs'] as const) {
+  test(`the frontend-build set without vm and WASI: owner and child throw by name on use (vmEngine ${vmEngine ?? 'default'})`, async ({
+    page,
+    context,
+    browserName,
+  }) => {
+    test.skip(browserName !== 'chromium', "chromium lane: the owner's requests read through CDP");
+    test.setTimeout(120_000);
+    // Every realm's requests: the page's SDK from sources holds vm's and WASI's code, not the engine.
+    const asked: string[] = [];
+    context.on('request', (request) => asked.push(request.url()));
+    const workers: Worker[] = [];
+    page.on('worker', (worker) => {
+      if (worker.url().endsWith(SET_WORKER)) workers.push(worker);
+    });
+    await page.goto('/no-coi-harness.html');
+    const sandbox = await page.evaluateHandle(
+      async ({ root, worker, vmEngine }) => {
+        const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+        return createSandbox({
+          requireCrossOriginIsolation: false,
+          serviceWorkerUrl: '/sw.js',
+          storage: { persistence: 'ephemeral' },
+          toolchain: { workerUrl: `/@fs${root}/${worker}` },
+          ...(vmEngine === undefined ? {} : { vmEngine }),
+        });
+      },
+      { root, worker: SET_WORKER, vmEngine },
+    );
+    const run = async () => {
+      const result = await sandbox.evaluate(
+        async (sandbox, { probe, owner }) => {
+          const text = (path: string) =>
+            sandbox.fs
+              .readFile(path)
+              .then((bytes: Uint8Array) => new TextDecoder().decode(bytes), String);
+          const files = {
+            'probe.mjs': probe,
+            'owner.cjs': owner,
+            'plain.cjs': "require('node:fs').writeFileSync('/absent/plain.txt', 'plain');",
+            // The linker's launcher shims: each runs its import() target.
+            'node_modules/.bin/plain': "import('../../plain.cjs');\n",
+            'node_modules/.bin/probe': "import('../../owner.cjs');\n",
+          };
+          for (const [path, source] of Object.entries(files))
+            await sandbox.fs.writeFile(`/absent/${path}`, source);
+          const runBin = (name: string, args: string[]) =>
+            sandbox.toolchain.runBin({
+              cwd: '/absent',
+              binPath: `/absent/node_modules/.bin/${name}`,
+              args,
+            });
+          // A program that never touches `vm` first, then one that uses it in both realms.
+          const plain = await runBin('plain', []);
+          const probed = await runBin('probe', ['owner']);
+          return {
+            coi: crossOriginIsolated,
+            plain: { ...plain, wrote: await text('/absent/plain.txt') },
+            probed,
+            owner: (await text('/absent/owner.txt')).split('\n'),
+            child: (await text('/absent/child.txt')).split('\n'),
+          };
+        },
+        { probe, owner },
+      );
+      // The owner's buffer, before dispose ends the owner (as the frontend-build set spec reads it).
+      const ownerRequests = await workers[0]?.evaluate(() => {
+        const native = Object.getOwnPropertyDescriptor(WorkerGlobalScope.prototype, 'performance');
+        const timeline = native?.get?.call(self) as Performance;
+        return timeline.getEntriesByType('resource').map((entry) => entry.name);
+      });
+      return { result, ownerRequests: ownerRequests ?? [] };
+    };
+    const { result, ownerRequests } = await run().finally(() =>
+      sandbox.evaluate((sandbox) => sandbox.dispose()),
+    );
+    expect(result.coi).toBe(false);
+    expect(result, JSON.stringify(result)).toMatchObject({
+      plain: { exitCode: 0, wrote: 'plain' },
+      probed: { exitCode: 0 },
+    });
+    expect(result.owner).toEqual(realmLines);
+    expect(result.child).toEqual(realmLines);
+    // A child ran; the owner's buffer holds its core, its set's program and child modules.
+    expect(workers.length).toBeGreaterThan(1);
+    expect(ownerRequests.some((url) => url.includes('/workers/no-coi-owner-core.ts'))).toBe(true);
+    expect(
+      ownerRequests.some((url) => url.includes('/fixtures/no-coi-frontend-build-child.ts')),
+    ).toBe(true);
+    expect(ownerRequests.filter((url) => VM_OR_WASI.test(served(url)))).toEqual([]);
+    expect(asked.filter((url) => QUICKJS_ENGINE.test(served(url)))).toEqual([]);
+  });
+}
