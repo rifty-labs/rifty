@@ -106,7 +106,8 @@ export const SHARED_RUNTIME_MODULES = Object.freeze([
     source: 'packages/vfs/src/sync-mirror.ts',
     kind: 'singleton',
     why: 'activeSync / activeAsync VFS mirror (read by process.chdir & node:fs)',
-    markers: ['Unknown OPFS layout'],
+    // No string of its own since its OPFS installer moved to `opfs-storage.ts`: source maps only.
+    markers: [],
   },
   {
     id: 'vfs/VfsError',
