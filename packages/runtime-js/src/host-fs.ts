@@ -22,12 +22,15 @@ export interface RuntimeFsOptions {
  * Abort rejects Node's `AbortError` (cause: the signal's reason) without sending, or at once
  * while the Worker holds the op; that op still completes there, a mutation may be applied. */
 export interface RuntimeFs {
-  // Text first: `{ encoding, signal }` in a variable would also fit `RuntimeFsOptions`.
   readFile(
     path: string,
     encoding: 'utf8' | { readonly encoding: 'utf8'; readonly signal?: AbortSignal },
   ): Promise<string>;
-  readFile(path: string, options?: RuntimeFsOptions): Promise<Uint8Array>;
+  // No `encoding`: options in a variable that may carry one must not type as bytes.
+  readFile(
+    path: string,
+    options?: RuntimeFsOptions & { readonly encoding?: undefined },
+  ): Promise<Uint8Array>;
   writeFile(path: string, data: string | Uint8Array, options?: RuntimeFsOptions): Promise<void>;
   readdir(path: string, options?: RuntimeFsOptions): Promise<readonly RuntimeFsDirent[]>;
   stat(path: string, options?: RuntimeFsOptions): Promise<RuntimeFsStat>;
@@ -66,18 +69,14 @@ export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promi
     return Promise.reject(
       invalidArgType('"options.signal" property', 'an instance of AbortSignal', signal),
     );
-  // A dependent signal: an earlier listener's `stopImmediatePropagation()` cannot hide the abort.
-  // A signal-shaped value that is no `AbortSignal` throws here, before anything is sent.
-  let abortable: AbortSignal;
-  try {
-    abortable = AbortSignal.any([signal as AbortSignal]);
-  } catch (error) {
-    return Promise.reject(error);
-  }
+  // A plain listener (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469): an earlier
+  // listener's `stopImmediatePropagation()` hides the abort from this call.
+  const abortable = signal as AbortSignal;
   const aborted = () => new AbortError(undefined, { cause: abortable.reason });
   if (abortable.aborted) return Promise.reject(aborted());
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(aborted());
+    // A signal-shaped value that cannot subscribe throws here, before anything is sent.
     abortable.addEventListener('abort', abort, { once: true });
     let operation: Promise<T>;
     try {
@@ -116,7 +115,10 @@ export function createRuntimeFs(request: (operation: FsOperation) => Promise<FsR
     throw new Error('Invalid filesystem receipt');
   }
   function readFile(path: string, encoding: FsReadEncoding): Promise<string>;
-  function readFile(path: string, options?: RuntimeFsOptions): Promise<Uint8Array>;
+  function readFile(
+    path: string,
+    options?: RuntimeFsOptions & { readonly encoding?: undefined },
+  ): Promise<Uint8Array>;
   async function readFile(
     path: string,
     options?: FsReadEncoding | RuntimeFsOptions,

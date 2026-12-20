@@ -13,7 +13,10 @@ export function delegateSandboxFs(
     path: string,
     encoding: 'utf8' | { readonly encoding: 'utf8'; readonly signal?: AbortSignal },
   ): Promise<string>;
-  function readFile(path: string, options?: { readonly signal?: AbortSignal }): Promise<Uint8Array>;
+  function readFile(
+    path: string,
+    options?: { readonly encoding?: undefined; readonly signal?: AbortSignal },
+  ): Promise<Uint8Array>;
   function readFile(
     path: string,
     options?: 'utf8' | { readonly encoding?: 'utf8'; readonly signal?: AbortSignal },

@@ -105,4 +105,7 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   may reject `SandboxToolchainBusyError`. No cancel frame, no queue: a sync
   apply plus its flush has no safe point to stop at, and Stop (§5) already owns
   the only op that has one. Abort is not undo: a host that needs a known state
-  reads it back (`stat`/`readFile`) or `flush()`es.
+  reads it back (`stat`/`readFile`) or `flush()`es. The call listens on the
+  signal itself (`AbortSignal.any` is above the Chrome 108 floor, ADR-0469): an
+  earlier `abort` listener calling `stopImmediatePropagation()` hides the abort
+  from it, which Node's polled `signal.aborted` does not.
