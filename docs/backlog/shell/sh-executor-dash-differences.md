@@ -4,8 +4,8 @@ status: draft
 title: "sh executor: known differences from dash"
 created: 2026-12-18
 why: "the sh-file executor (ADR-0618) runs pnpm/cmd-shim launcher forms as dash and refuses what is outside its tables; these readings inside the tables still differ from dash, declared rather than silent"
-sources: [packages/shell/tests/script-execution.test.ts, tests/integration/shell-argv-as-written.test.ts, packages/shell/tests/script-file.test.ts, packages/shell/tests/path-and-exec-file.test.ts, docs/public/compat/shell.md]
-code: [packages/shell/src/script-execution.ts, packages/shell/src/script-commands.ts, packages/shell/src/child-commands.ts, packages/shell/src/command-resolver.ts]
+sources: [packages/shell/tests/script-execution.test.ts, packages/shell/tests/sh-line-exit.test.ts, tests/integration/shell-argv-as-written.test.ts, packages/shell/tests/script-file.test.ts, packages/shell/tests/path-and-exec-file.test.ts, docs/public/compat/shell.md]
+code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, packages/shell/src/script-commands.ts, packages/shell/src/child-commands.ts, packages/shell/src/command-resolver.ts]
 ---
 
 ## Ceiling
@@ -38,6 +38,13 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/script-command
 - **spawn's errors** (`ChildCommandLookup` carries ENOENT/EACCES only): through a file
   (`./tool/.`, `./node_modules/.bin/a/`) Node gives `ENOTDIR`, rifty `ENOENT`; a link loop (`./loop`) Node `ELOOP`, rifty
   `ENOENT`; a loop on `PATH` before a match (`PATH=lp:.`) Node `ELOOP`, rifty starts the match.
+- **An illegal `exit` operand in a `sh -c` line holding a newline** (`echo a⏎exit x`): dash
+  `sh: 2: exit: Illegal number: x`, 2; the line Shell keeps no line numbers → `shell.exit.line-number`,
+  1 (pinned `sh-line-exit.test.ts` «an illegal operand after a newline»). On one line it is dash's.
+- **A diagnostic after a line continuation names the command's line** (`x=7 \⏎exit bad`,
+  `x=7 \⏎exec ./absent`): dash names the line the simple command starts on (`./test.sh: 2: …`),
+  rifty the command word's (`3`). Main's too, for `exec` (PR t3/sh-line-exit review). Pinned
+  `script-execution.test.ts` «a line number after a line continuation».
 - **`sh -c` without a line** (`spawn('/usr/bin/sh', ['-c'])`): dash `/usr/bin/sh: 0: -c requires
   an argument`, rifty `sh: 0: …` (main's too).
 - **A file gone between the lookup and the open**: rifty rejects with the path's `ENOENT`

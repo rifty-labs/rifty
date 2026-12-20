@@ -470,9 +470,9 @@ function throwSyntaxError(at: Lexeme | undefined): never {
  * literal reserved word at command position throws `shell.compound-command`
  * (run as plain lines, a multi-line `if …\nthen\nrm -rf dist\nfi` body would
  * execute unconditionally); a misplaced list operator or a redirect without a
- * target is bash's syntax error. Nothing has run yet.
+ * target is bash's syntax error. Nothing has run yet. `exitRuns`: a `sh -c` line, whose `exit` runs.
  */
-export function assertSimpleCommands(line: string): void {
+export function assertSimpleCommands(line: string, exitRuns = false): void {
   const lexemes = lex(line, {});
   let commandStart = true;
   // The command name: the first word after the prefix assignments.
@@ -500,7 +500,8 @@ export function assertSimpleCommands(line: string): void {
     // Only an unquoted, unexpanded `NAME=` prefix is an assignment (`'X'=1 export` runs `X=1`).
     if (token.assignment) continue;
     // Before anything runs: `[ -f x ] && a || b` must not branch on a refusal.
-    if (MISSING_BUILTIN_NAMES.has(token.value)) throwGap('shell.builtin', token.value);
+    if (MISSING_BUILTIN_NAMES.has(token.value) && !(exitRuns && token.value === 'exit'))
+      throwGap('shell.builtin', token.value);
     nameNext = false;
   }
 }

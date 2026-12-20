@@ -1,3 +1,7 @@
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { type Page, expect, test } from '@playwright/test';
 import { buildNpmImage } from '../../tools/publishing/npm-image.mjs';
 import { registryUpstream } from '../../tools/registry/src/registry-mode.ts';
@@ -12,6 +16,7 @@ import {
   readOwnerFile,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
+import { cli, extractNpm } from './fixtures/npm-express/oracle.ts';
 import { expressTable, npmRecordings } from './fixtures/npm-express/scenario.ts';
 import { serveWorkspaceTypeScript } from './fixtures/workspace-typescript.ts';
 import { UNPACK } from './fixtures/zlib-scenario.ts';
@@ -174,6 +179,92 @@ test('interactive npm init with Enter at each prompt writes the package.json Nod
     expect(init.exit, init.out).toEqual({ code: 0, signal: null });
     const written = await readOwnerFile(page, '/scratch/my-app/package.json');
     expect(written.text).toBe(nodeInteractiveInitManifest);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// Every `npm init -y` project: `npm test` is `echo "Error: no test specified" && exit 1`. Both
+// manifests come from each runtime's own `npm init -y` in the same run.
+test('npm init -y then npm test prints the message and exits 1, as Node', async ({ page }) => {
+  // The reference captures pipes: the interactive npm asked for the same plain output.
+  const npmrc = 'color=false\nprogress=false\nupdate-notifier=false\n';
+  const dir = mkdtempSync(join(tmpdir(), 'npm-init-test-'));
+  let node: {
+    manifest: string;
+    test: { exit: number | null; stdout: string; stderr: string };
+  };
+  try {
+    extractNpm(dir);
+    const cwd = join(dir, 'app');
+    mkdirSync(cwd);
+    writeFileSync(join(dir, '.npmrc'), npmrc);
+    const npm = (arg: string) =>
+      spawnSync(process.execPath, [cli, arg, ...(arg === 'init' ? ['-y'] : [])], {
+        cwd,
+        env: { HOME: dir, PATH: '/usr/bin:/bin' },
+        encoding: 'utf8',
+        timeout: 30_000,
+      });
+    const init = npm('init');
+    expect(init.status, init.stderr).toBe(0);
+    const run = npm('test');
+    node = {
+      manifest: readFileSync(join(cwd, 'package.json'), 'utf8'),
+      test: { exit: run.status, stdout: run.stdout, stderr: run.stderr },
+    };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  expect(node.test).toEqual({
+    exit: 1,
+    stdout:
+      '\n> app@1.0.0 test\n> echo "Error: no test specified" && exit 1\n\nError: no test specified\n',
+    stderr: '',
+  });
+
+  await gotoHarness(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'npm-init-test',
+    template: 'hidden-empty',
+    registryOrigin,
+    npmImageUrl,
+  });
+  try {
+    const rifty = await page.evaluate(
+      async ({ url, npmrc }) => {
+        const f = await import(/* @vite-ignore */ url);
+        const terminal = f.currentProject().terminals.open();
+        const run = async (line: string) => {
+          const output = { stdout: '', stderr: '' };
+          const detach = terminal.attach((s: string, stream: 'stdout' | 'stderr') => {
+            output[stream] += s;
+          });
+          try {
+            const command = terminal.run(line);
+            const status = await command.exited;
+            await command.close();
+            return { exit: status.code, ...output };
+          } finally {
+            detach();
+          }
+        };
+        // Node's reading: the same ~/.npmrc, written as a user would.
+        for (const [index, setting] of npmrc.trim().split('\n').entries())
+          await run(`echo ${setting} ${index === 0 ? '>' : '>>'} /home/rifty/.npmrc`);
+        await run('mkdir app');
+        await run('cd app');
+        const init = await run('npm init -y');
+        return { init, test: await run('npm test') };
+      },
+      { url: sealedWorkbenchFixtureUrl, npmrc },
+    );
+    expect(rifty.init.exit, rifty.init.stderr).toBe(0);
+    expect((await readOwnerFile(page, '/scratch/app/package.json')).text).toBe(node.manifest);
+    expect(rifty.test).toEqual(node.test);
   } finally {
     await closeOwner(page);
   }

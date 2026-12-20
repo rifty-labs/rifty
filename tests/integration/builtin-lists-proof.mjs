@@ -284,9 +284,11 @@ async function proveHost(root, directory, bundler, host) {
   );
 }
 
-// Per group module: \`composed\`, or what reading its first export throws.
+// Per group module: \`composed\`, or what reading its first export throws; a function's read gives
+// its stand-in (ADR-0621 §2): its \`prototype\`'s read throws instead (each first export is data or
+// a constructor in Node; a composed one's read only reads).
 const PROGRAM = `const { builtinModules } = require('module');
-const use = (id) => { const m = require(id); try { m[Object.keys(m)[0]]; return 'composed'; } catch (e) { return e.message; } };
+const use = (id) => { const m = require(id); try { const v = m[Object.keys(m)[0]]; if (typeof v === 'function') void v.prototype; return 'composed'; } catch (e) { return e.message; } };
 const uses = Object.fromEntries(${JSON.stringify(Object.values(GROUPS).flatMap((group) => group.names))}.map((id) => [id, use(id)]));
 console.log(JSON.stringify([builtinModules, require('os').EOL, typeof require('fs').readFileSync, uses]));`;
 

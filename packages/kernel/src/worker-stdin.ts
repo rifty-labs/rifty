@@ -21,7 +21,8 @@ interface PendingWrite {
 }
 /**
  * The file behind the pipe (a terminal): read only for a reader's demand, at most `length` bytes.
- * `signal` aborted: the reader left, its bytes stay in the source. `null`: input ended.
+ * `signal` aborted: the reader left, its bytes stay in the source. `null`: EOF for this read (a
+ * terminal's `^D`); a source that ended answers every read so.
  */
 export interface WorkerInputSource {
   read(signal: AbortSignal, length: number): Promise<Uint8Array | null>;
@@ -38,6 +39,8 @@ export class WorkerInput {
   #offset = 0;
   #size = 0;
   #ended = false;
+  /** The source's EOF, for one read: the next asks the source again (n_tty's `^D`). */
+  #eof = false;
   #closed = false;
   #write: PendingWrite | null = null;
   #read: PendingRead | null = null;
@@ -122,9 +125,9 @@ export class WorkerInput {
       throw new RangeError('worker stdin: invalid read length');
     }
     if (this.#closed) throw inputError('EBADF');
-    if (this.#size > 0 || this.#ended) {
+    if (this.#size > 0 || this.#ended || this.#eof) {
       this.#want = 0;
-      return this.#size > 0 ? this.#take(length) : new Uint8Array();
+      return this.#take(length);
     }
     if (!wait) {
       this.#want = length;
@@ -165,7 +168,7 @@ export class WorkerInput {
       return;
     }
     const source = this.#source;
-    if (!source || length === 0 || this.#size > 0 || this.#ended) return;
+    if (!source || length === 0 || this.#size > 0 || this.#ended || this.#eof) return;
     const pull = new AbortController();
     this.#pull = pull;
     this.#pullLength = length;
@@ -185,7 +188,10 @@ export class WorkerInput {
           this.#write = { bytes, offset: 0, done: () => {} };
           this.#fill();
           this.#wake();
-        } else if (bytes === null && !pull.signal.aborted) this.end();
+        } else if (bytes === null && !pull.signal.aborted) {
+          this.#eof = true;
+          this.#wake();
+        }
         this.#demand();
       },
       (error: unknown) => {
@@ -219,7 +225,10 @@ export class WorkerInput {
 
   #take(length: number): Uint8Array {
     const chunk = this.#chunks[0];
-    if (!chunk) return new Uint8Array();
+    if (!chunk) {
+      this.#eof = false;
+      return new Uint8Array();
+    }
     const count = Math.min(length, chunk.length - this.#offset);
     const bytes = new Uint8Array(chunk.subarray(this.#offset, this.#offset + count));
     this.#offset += count;
@@ -233,7 +242,7 @@ export class WorkerInput {
   }
 
   #wake(): void {
-    if (this.#read && (this.#size > 0 || this.#ended)) {
+    if (this.#read && (this.#size > 0 || this.#ended || this.#eof)) {
       const reader = this.#read;
       this.#read = null;
       reader.resolve(this.#take(reader.length));

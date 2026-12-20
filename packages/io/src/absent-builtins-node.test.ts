@@ -1,0 +1,209 @@
+// ADR-0621 §2: every name of every absence group against live Node v24.16.0 (this process's own
+// modules). A function reads as a stand-in with Node's shape whose call and `new` throw by name;
+// any other value throws on read; the listed differences are pinned here as such.
+import { getBuiltinModule } from 'node:process';
+import { types } from 'node:util';
+import { describe, expect, it } from 'vitest';
+import {
+  childProcessAbsent,
+  netAbsent,
+  sqliteAbsent,
+  vmAbsent,
+  wasiAbsent,
+  workerThreadsAbsent,
+  zlibAbsent,
+} from './absent-builtins.ts';
+import type { BuiltinGroup } from './builtin-registry.ts';
+import { NotImplementedError } from './errors.ts';
+
+type Fn = ((...args: unknown[]) => unknown) & Record<PropertyKey, unknown>;
+
+const GROUPS: Record<string, BuiltinGroup> = {
+  'child-process': childProcessAbsent,
+  'worker-threads': workerThreadsAbsent,
+  vm: vmAbsent,
+  wasi: wasiAbsent,
+  net: netAbsent,
+  sqlite: sqliteAbsent,
+  zlib: zlibAbsent,
+};
+
+function outcome(run: () => unknown): string {
+  try {
+    return `value ${String(run())}`;
+  } catch (error) {
+    return error instanceof NotImplementedError
+      ? `gap ${error.feature}`
+      : `throws ${(error as Error).constructor.name}`;
+  }
+}
+
+/** `[[Construct]]` by a trapping Proxy: no read of `prototype`, whose read throws here. */
+const isConstructor = (fn: unknown) =>
+  outcome(
+    () => new (new Proxy(fn as Fn, { construct: () => ({}) }) as unknown as new () => object)(),
+  ) === 'value [object Object]';
+const sub = (feature: string, key: PropertyKey) =>
+  typeof key === 'symbol' ? `${feature}[${String(key)}]` : `${feature}.${key}`;
+const shape = ({ writable, enumerable, configurable }: PropertyDescriptor) => ({
+  writable,
+  enumerable,
+  configurable,
+});
+
+/** A call's outcome; Node's async function's by what its promise settles to. */
+async function called(run: () => unknown, node: Fn): Promise<string> {
+  if (!types.isAsyncFunction(node)) return outcome(run);
+  try {
+    return `value ${String(await run())}`;
+  } catch (error) {
+    return outcome(() => {
+      throw error;
+    });
+  }
+}
+
+/** Node's function `node` against its stand-in `absent`, own keys recursively. */
+async function expectStandIn(node: Fn, absent: Fn, feature: string): Promise<void> {
+  expect(typeof absent, feature).toBe('function');
+  expect([absent.name, absent.length], feature).toEqual([node.name, node.length]);
+  expect(Reflect.ownKeys(absent), feature).toEqual(Reflect.ownKeys(node));
+  expect(isConstructor(absent), feature).toBe(isConstructor(node));
+  for (const key of ['length', 'name'])
+    expect(Object.getOwnPropertyDescriptor(absent, key), feature).toEqual({
+      ...Object.getOwnPropertyDescriptor(node, key),
+      value: absent[key],
+    });
+  // Call and `new`: by name. Node's class throws TypeError on a call: here the gap comes first.
+  // Node's async function rejects: its stand-in's promise, by name.
+  expect(await called(() => absent(), node), feature).toBe(`gap ${feature}`);
+  expect(types.isAsyncFunction(absent), feature).toBe(types.isAsyncFunction(node));
+  if (isConstructor(node)) {
+    expect(
+      outcome(() => new (absent as unknown as new () => unknown)()),
+      feature,
+    ).toBe(`gap ${feature}`);
+    // `extends` reads `prototype`: an object in Node, so its read throws.
+    expect(
+      outcome(() => class extends (absent as unknown as new () => object) {}),
+      feature,
+    ).toBe(`gap ${feature}.prototype`);
+  } else
+    expect(
+      outcome(() => Reflect.construct(absent, [])),
+      feature,
+    ).toBe('throws TypeError');
+  // No object the sandbox makes derives from it: `false` as Node's for a plain one; without
+  // `prototype`, TypeError as Node's.
+  expect(
+    outcome(() => ({}) instanceof absent),
+    feature,
+  ).toBe(outcome(() => ({}) instanceof node));
+  // Listed differences: source text and [[Prototype]] (an async function's: Node's).
+  expect(Function.prototype.toString.call(absent), feature).toBe(
+    types.isAsyncFunction(node) ? 'async () => use()' : 'function () { [native code] }',
+  );
+  expect(Object.getPrototypeOf(absent), feature).toBe(
+    types.isAsyncFunction(node) ? Object.getPrototypeOf(node) : Function.prototype,
+  );
+  expect(Object.isExtensible(absent), feature).toBe(Object.isExtensible(node));
+  for (const key of Reflect.ownKeys(node).slice(2)) {
+    const n = Object.getOwnPropertyDescriptor(node, key) as PropertyDescriptor;
+    const a = Object.getOwnPropertyDescriptor(absent, key) as PropertyDescriptor;
+    if (typeof n.value === 'function') {
+      expect(shape(a), sub(feature, key)).toEqual(shape(n));
+      expect(absent[key], sub(feature, key)).toBe(a.value);
+      await expectStandIn(n.value as Fn, a.value as Fn, sub(feature, key));
+      continue;
+    }
+    // Not a function in Node (`prototype`, a constant): an accessor whose read throws.
+    expect([a.enumerable, a.configurable], sub(feature, key)).toEqual([
+      n.enumerable,
+      n.configurable,
+    ]);
+    expect(typeof a.get, sub(feature, key)).toBe('function');
+    expect(
+      outcome(() => absent[key]),
+      sub(feature, key),
+    ).toBe(`gap ${sub(feature, key)}`);
+  }
+}
+
+const globalsOf = (value: unknown) =>
+  Object.getOwnPropertyNames(globalThis).filter((name) => {
+    try {
+      return (globalThis as Record<string, unknown>)[name] === value;
+    } catch {
+      return false;
+    }
+  });
+
+describe.each(Object.entries(GROUPS))('%s absent', (capability, group) => {
+  it.each(Object.keys(group.builtins))('node:%s: each name as Node’s', async (module) => {
+    const node = getBuiltinModule(`node:${module}`) as Record<string, unknown>;
+    const load = group.builtins[module] as () => Record<string, Fn>;
+    const absent = load();
+    const why = `node:${module} is not in this sandbox: add the '${capability}' capability`;
+    const standIns = new Map<unknown, unknown>();
+    const firstName = new Map<unknown, string>();
+    const sharedWithGlobals: string[] = [];
+    for (const name of Object.getOwnPropertyNames(node)) {
+      const feature = `${module}.${name}`;
+      const n = Object.getOwnPropertyDescriptor(node, name) as PropertyDescriptor;
+      const a = Object.getOwnPropertyDescriptor(absent, name) as PropertyDescriptor;
+      const value = 'value' in n ? n.value : node[name];
+      if (typeof value !== 'function') {
+        expect(
+          outcome(() => absent[name]),
+          feature,
+        ).toBe(`gap ${feature}`);
+        // A write through an heir: Node's writable takes it, a read-only one throws by name.
+        const writable = n.writable !== false;
+        expect(
+          outcome(() => Reflect.set(Object.create(load()), name, 1)),
+          feature,
+        ).toBe(writable ? 'value true' : `gap ${feature}`);
+        continue;
+      }
+      const standIn = absent[name] as Fn;
+      // Identity: two reads, two names Node gives one function under (`net.Stream`).
+      expect(absent[name], feature).toBe(standIn);
+      if (standIns.has(value)) expect(standIn, feature).toBe(standIns.get(value));
+      else await expectStandIn(value as Fn, standIn, feature);
+      standIns.set(value, standIn);
+      if (!firstName.has(value)) firstName.set(value, name);
+      expect([...new Set(standIns.values())].length, feature).toBe(standIns.size);
+      if (globalsOf(value).length > 0) sharedWithGlobals.push(name);
+      expect([a.enumerable, a.configurable], feature).toEqual([n.enumerable, n.configurable]);
+      if ('value' in n) expect(shape(a), feature).toEqual(shape(n));
+      // Node's lazy accessor (`net.BlockList`, `http.WebSocket`) stays one, getter only, giving
+      // the stand-in.
+      else {
+        expect([typeof a.get, a.set], feature).toEqual(['function', n.set]);
+        expect(a.get?.call(absent), feature).toBe(standIn);
+      }
+      // Writes and delete: Node's attributes, so Node's outcome; an heir of a fresh module each.
+      expect(
+        outcome(() => Reflect.set(Object.create(load()), name, 1)),
+        feature,
+      ).toBe(outcome(() => Reflect.set(Object.create(node), name, 1)));
+      expect(Reflect.deleteProperty(load(), name), feature).toBe(n.configurable);
+      // An alias's stand-in names the first of Node's names for it (`net.Socket` for `Stream`).
+      expect(await called(() => standIn(), value as Fn), feature).toBe(
+        `gap ${module}.${firstName.get(value)}`,
+      );
+    }
+    const first = Object.keys(absent).find((name) => typeof node[name] === 'function');
+    if (first)
+      expect(() => absent[first]?.()).toThrow(`Not implemented: ${module}.${first} (${why})`);
+    // Listed difference: a function Node shares with a global is a stand-in, not the global.
+    for (const name of sharedWithGlobals)
+      expect(globalsOf(absent[name]), `${module}.${name}`).toEqual([]);
+    expect(sharedWithGlobals).toEqual(
+      {
+        worker_threads: ['MessagePort', 'MessageChannel', 'BroadcastChannel'],
+        http: ['WebSocket', 'CloseEvent', 'MessageEvent'],
+      }[module] ?? [],
+    );
+  });
+});

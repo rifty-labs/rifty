@@ -20,6 +20,15 @@ This item is about the real process-observable environment, not terminal UI
 polish. Child programs observe `process.env`; package scripts branch on these
 values.
 
+Measured (PR t3/sh-line-exit review, dash 0.5.12, rifty `sh -c`), main's too for bare and
+prefix assignments; `X=7 :` (special builtin, persists since that PR) follows them:
+
+| line | dash | rifty |
+|---|---|---|
+| `X=7; sh -c 'echo "[$X]"'` (also `X=7 :; …`) | `[]` (not exported) | `[7]` (every shell variable is in the env) |
+| `X=7 Y=$X env` / `X=7 Y=$X; echo $Y` | `Y=7` / `7` (left to right) | `Y=` / empty (each value expands before any assignment) |
+| `< /missing X=7 echo hi` (also `< f X=7 exit 3`) | `X=7` is an assignment | `X=7` is the command name (`command not found`) |
+
 ## Options or Next
 
 1. Introduce a `ShellState` module for cwd/env mutation and snapshots.

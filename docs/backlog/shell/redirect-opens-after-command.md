@@ -37,6 +37,16 @@ Declared cells: `echo x > ""`, `echo x >> ""`, `cat < ""`, `> ""`, `>> ""`, `< "
 `: : No such file or directory`). `shell/dev-null-device` shares the `[EREDIRECT]` wording, not
 the ordering.
 
+Also (PR t3/sh-line-exit review, dash 0.5.12, `sh -c`): a status 130 reads as a SIGINT abort, so
+`exit 130 > f` (or any command exiting 130) leaves `f` as it was (dash truncates it), and
+`exit 130 > /` exits 130 with no diagnostic (dash: `cannot create /: Is a directory`, 2);
+`exit x > /` prints `Illegal number: x` before the redirect failure (dash: only the redirect's,
+the builtin never runs). The skip should key on a real abort, not on the number.
+Only the rightmost `<` is opened: `: < /missing < f; echo after` in a `sh -c` line runs on (dash:
+`cannot open /missing`, 2, the line ends); `exit 7 < /missing < f` → 7 (dash 2). A directory `<`
+fails in rifty (`cat < /` → `Is a directory` from the redirect; `exit 7 < /` → 2 in a sh line),
+where Linux opens it and only a read fails (`exit 7 < /` → 7, `: < .; echo after` runs on).
+
 Owner: shell. Trigger: any script redirecting into a missing directory. Compat: ⚠️
 `docs/public/compat/shell.md`.
 

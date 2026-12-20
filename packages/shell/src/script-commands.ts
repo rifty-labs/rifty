@@ -39,8 +39,6 @@ export const PROGRAMS: ReadonlySet<string> = new Set([
 
 /** Operand alphabets. `command -v`: a plain name. */
 const NAME = /^[A-Za-z_][\w.-]*$/u;
-/** `exit`: a status 0–255, decimal. */
-const status = (word: string): boolean => /^\d+$/u.test(word) && Number(word) <= 255;
 /** `-eq`…: short decimals (dash's intmax_t and a double agree). */
 const NUMBER = /^-?\d{1,15}$/u;
 /** sed's delimiter and text: printable ASCII without GNU BRE or replacement meaning. */
@@ -69,10 +67,8 @@ export const COMMANDS: Readonly<Record<string, (args: Words, use: Use) => void>>
   echo: (args) => {
     if (args.some((w) => w.includes('\\'))) gap('echo', show('echo', args));
   },
-  exit: (args) => {
-    if (args.length > 1 || (args[0] !== undefined && !status(args[0])))
-      gap('exit', show('exit', args));
-  },
+  // Every operand: dash's reading (exit-status.ts).
+  exit: () => {},
   export: (args) => {
     if (args.length === 0 || args.some((w) => !/^[a-zA-Z_]\w*(=|$)/u.test(w)))
       gap('export', show('export', args));
