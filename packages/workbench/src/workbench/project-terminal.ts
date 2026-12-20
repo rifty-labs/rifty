@@ -188,10 +188,11 @@ export function createProjectTerminal(_options: {
     for (const operation of queued) operation.deferred.reject(error);
   }
 
-  /** A TTY run's end: writes not taken follow its unread bytes to the next prompt. A pipe's, a
-   * hang-up's, or a run's with a write of unknown fate (`lost`) are rejected: nothing is handed. */
+  /** The one door: an admitted TTY run's exit, never stopped, no write of unknown fate (`lost`),
+   * no hang-up, hands its unread bytes and then writes not taken. Any other end hands nothing. */
   function handInput(state: RunState, unread: Uint8Array | undefined, error: Error): Uint8Array {
-    if (!state.tty || state.lost || state.lifecycle === 'session-closing') {
+    const door = state.tty && state.rid !== null && state.stopPromise === null && !state.lost;
+    if (!door || state.lifecycle === 'session-closing') {
       rejectInput(state, error);
       return new Uint8Array(0);
     }
@@ -503,8 +504,7 @@ export function createProjectTerminal(_options: {
           state.admission.reject(controlError);
           state.ready.reject(controlError);
         }
-        // A kill does not flush a terminal's input (bash: the next prompt reads it); a pipe's closes.
-        if (!state.tty) rejectInput(state, controlError);
+        rejectInput(state, controlError);
         rejectResizes(state, controlError);
         if (state.rid !== null) {
           try {

@@ -241,7 +241,9 @@ describe('typeahead faults (concurrency)', () => {
     expect(t.ran()).toEqual(['ONE', 'TWO', 'END']);
   });
 
-  it('a kill of the foreground run hands keys still in transit to the prompt (kill-fg)', async () => {
+  // Declared: bash's next prompt runs keys a kill left (kill-fg, term-fg: a kill does not flush the
+  // tty); a stopped run hands nothing, as main: owner-held lines and writes in transit are dropped.
+  it('a Stop of the foreground run drops its typeahead, as main (kill-fg, declared)', async () => {
     const t = tab();
     const { entered } = await t.start('hold');
     await t.type('echo K1', '\r');
@@ -251,10 +253,17 @@ describe('typeahead faults (concurrency)', () => {
     await entered;
     t.flush();
     await t.settled();
-    expect(t.ran()).toEqual(['K1', 'K2', 'K3', 'END']);
-    // Handed on, not lost: every write the run left settles as accepted.
-    const settled = await Promise.all(t.writes().map((write) => write.then(() => 'ok')));
-    expect(settled.every((status) => status === 'ok')).toBe(true);
+    expect(t.ran()).toEqual(['END']);
+    // As main: Stop rejects the writes it left pending.
+    const fates = await Promise.all(
+      t.writes().map((write) =>
+        write.then(
+          () => 'ok',
+          () => 'rejected',
+        ),
+      ),
+    );
+    expect(fates.slice(-2)).toEqual(['rejected', 'rejected']);
   });
 
   it('the line run from typeahead gets the rest as typed input (two-lines-2nd-read)', async () => {

@@ -1,5 +1,6 @@
 import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
 import { describe, expect, it } from 'vitest';
+import { PtyRunError } from '../glue/pty-run-result.ts';
 
 import {
   ClosedHandleError,
@@ -1119,6 +1120,98 @@ describe('ProjectTerminal lifecycle contract', () => {
     ).toThrow(TypeError);
     port.resolveOpen('terminal-1');
     await terminal.close();
+  });
+
+  // Handover has one door: an admitted TTY run's exit (normal or a failed line), never stopped, no
+  // write of unknown fate, no hang-up. Every other end is main's: pending writes rejected with
+  // main's error, `unread` empty, nothing for the next prompt.
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  type EndPath = (port: TerminalPortFixture, run: ProjectTerminalRunHandle) => Promise<void>;
+  type ProjectTerminalRunHandle = ReturnType<ReturnType<typeof createProjectTerminal>['run']>;
+  const exitWith = (port: TerminalPortFixture, unread: string) =>
+    port.execCalls[0]?.result.resolve({
+      exitCode: 143,
+      exit: { code: null, signal: 'SIGTERM' },
+      unread: bytes(unread),
+    });
+  it.each<[string, boolean, EndPath, string | null]>([
+    [
+      'stop ok',
+      true,
+      async (port, run) => {
+        void run.stop().catch(() => {});
+        exitWith(port, 'echo X\n');
+      },
+      null,
+    ],
+    [
+      'stop with signal throwing',
+      true,
+      async (port, run) => {
+        port.signalFailure = new Error('signal lost');
+        await expect(run.stop()).rejects.toThrow('signal lost');
+        exitWith(port, 'echo X\n');
+      },
+      null,
+    ],
+    [
+      'exec refused before run-ready',
+      false,
+      async (port) => {
+        port.execCalls[0]?.result.reject(new PtyRunError('ClosedHandleError: closed', undefined));
+      },
+      null,
+    ],
+    [
+      'session closing',
+      true,
+      async (port) => {
+        exitWith(port, 'echo X\n');
+      },
+      null,
+    ],
+    [
+      'lost (a write past its ack deadline)',
+      true,
+      async (port) => {
+        port.writeCalls[0]?.ack.reject(new Error('ack deadline'));
+        await settleMicrotasks();
+        exitWith(port, 'echo X\n');
+      },
+      null,
+    ],
+    [
+      'error exit after admission (syntax-then-line)',
+      true,
+      async (port) => {
+        port.execCalls[0]?.result.reject(new PtyRunError('syntax error', bytes('echo NEXT\n')));
+      },
+      'echo NEXT\n',
+    ],
+  ])('typeahead end path: %s', async (name, admitted, end, handed) => {
+    const port = new TerminalPortFixture();
+    port.autoAck = false;
+    const terminal = createProjectTerminal({ id: 'terminal-1', port });
+    const run = terminal.run('hold', { stdinIsTTY: true });
+    port.resolveOpen('terminal-1');
+    await settleMicrotasks();
+    if (admitted) port.admit(0, 'r1');
+    await settleMicrotasks();
+    const pending = [terminal.write('a'), terminal.write('b')];
+    await settleMicrotasks();
+    const closing = name === 'session closing' ? terminal.close() : null;
+    await settleMicrotasks();
+    await end(port, run);
+    const unread = new TextDecoder().decode(await run.unread);
+    if (handed === null) {
+      expect(unread).toBe('');
+      for (const write of pending) await expect(write).rejects.toBeInstanceOf(Error);
+    } else {
+      expect(unread).toBe(`${handed}ab`);
+      for (const write of pending) await expect(write).resolves.toBeUndefined();
+    }
+    port.autoAck = true;
+    await closing;
   });
 
   it('typeahead fault: an exit crossing the tab close hands nothing (hang-up)', async () => {

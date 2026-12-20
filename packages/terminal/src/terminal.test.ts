@@ -2320,15 +2320,37 @@ describe('RiftyTerminal — typeahead', () => {
     expect(p.editor()).toBe('');
   });
 
-  it('a handed bracketed paste is one paste: its CR runs nothing (bracketed-paste-ahead)', async () => {
+  it('a handed bracketed paste is one paste: its lines stay lines, Enter runs them (bracketed-paste-ahead)', async () => {
     const p = prompt();
     void p.term.handleInput('build');
     void p.term.handleInput('\r');
     p.runs[0]?.end('\x1b[200~echo ONE\recho TWO\x1b[201~');
     await p.turn();
     expect(p.runs).toHaveLength(1);
-    expect(p.editor()).toContain('echo ONE');
-    expect(p.editor()).toContain('echo TWO');
+    expect(p.editor().split('\n')).toEqual(['echo ONE', 'echo TWO']);
+    void p.term.handleInput('\r');
+    await p.turn();
+    expect(p.runs[1]?.line.split('\n')).toEqual(['echo ONE', 'echo TWO']);
+  });
+
+  it('a prompt that fails taking handed keys drops the rest: no later command gets it', async () => {
+    const p = prompt({ completer: () => Promise.reject(new Error('complete failed')) });
+    const failed = new Promise((resolve) => {
+      globalThis.addEventListener?.('unhandledrejection', resolve, { once: true });
+      process.once('unhandledRejection', resolve);
+    });
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\tZ\recho NEXT\r');
+    await failed;
+    await p.term.handleInput('ask');
+    void p.term.handleInput('\r');
+    await p.turn();
+    // Keys the prompt took before it failed stay in its editor; the rest went nowhere.
+    expect(p.runs.map(({ line, ahead }) => [line, ahead])).toEqual([
+      ['build', ''],
+      ['echask', ''],
+    ]);
   });
 
   it('a large handed paste replays (no argument-count limit)', async () => {

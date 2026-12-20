@@ -55,6 +55,10 @@ export function typedKeys(bytes: Uint8Array): Uint8Array[] {
           if (byte >= 0x40 && byte <= 0x7e) break;
         }
       } else if (next === 0x4f && end < bytes.length) end++;
+      // Meta + a UTF-8 character: the whole character.
+      else
+        while (next >= 0xc0 && end < bytes.length && ((bytes[end] as number) & 0xc0) === 0x80)
+          end++;
     } else if (isText(code)) {
       while (end < bytes.length && isText(bytes[end] as number)) end++;
     }
@@ -109,8 +113,13 @@ export class TypeaheadQueue {
       while (this.#next < this.#keys.length && this.ready()) {
         const key = this.#keys[this.#next++] as Uint8Array;
         if (key.length === 1 && (key[0] === 0x00 || key[0] === 0x03)) continue; // no prompt keys
-        await this.take(this.#decoder.decode(key));
+        const text = this.#decoder.decode(key);
+        // A paste's CR (xterm's line end) is a line break in the editor, not Enter.
+        await this.take(startsWith(key, 0, PASTE_START) ? text.replace(/\r\n?/g, '\n') : text);
       }
+    } catch (error) {
+      this.#keys.length = this.#next = 0; // the prompt stopped taking: no later line gets them
+      throw error;
     } finally {
       this.#feeding = false;
       if (this.#next === this.#keys.length) this.#keys.length = this.#next = 0;

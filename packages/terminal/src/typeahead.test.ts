@@ -29,6 +29,10 @@ describe('typedKeys', () => {
     expect(keys('\x1b[200~cut')).toEqual(['\x1b[200~cut']);
   });
 
+  it('keeps a UTF-8 character after ESC whole (Meta + é)', () => {
+    expect(keys('\x1bé\r')).toEqual(['\x1bé', '\r']);
+  });
+
   it('keeps NUL (an EOF mark, nul-cooked) and ETX (data typed raw, raw-^C-left) as single keys', () => {
     expect(keys('echo X\0')).toEqual(['echo', ' ', 'X', '\0']);
     expect(keys('echo A\x03echo B\r')).toEqual(['echo', ' ', 'A', '\x03', 'echo', ' ', 'B', '\r']);

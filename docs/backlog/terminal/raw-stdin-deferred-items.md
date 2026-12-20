@@ -68,8 +68,15 @@ Smaller TTY deltas found in the #915 review (none in its parity rows yet):
     run's whole typeahead, as main dropped all of it: the page cannot say what
     was typed after it (fault row «ack-timeout»). bash has no such state: a pty
     write blocks, it never fails;
-  - keys typed between a Stop and the run's exit are refused
-    (`ClosedHandleError`); bash's next prompt reads them;
+  - a stopped run (Stop, `ProjectTerminalRun.stop()`/`close()`) hands nothing,
+    as main: the owner's unread lines and pending writes are dropped (writes
+    rejected), and keys typed until its exit are refused. bash: a kill does not
+    flush the tty, the next prompt runs them (`kill-fg`, `term-fg`, `intpg-fg`).
+    Way to close: hand a stopped run's input over when its signal reached the
+    owner and it exited normally, rejecting input when the signal fails (#965
+    decision 207 option 2); it keeps writes queued between Stop and exit, a
+    window where main rejects at once. A `^C` typed in the tab is a byte through
+    the discipline, not a Stop: it keeps bash's `prompt-^C-then-line`;
   - a handed `ESC` before `⏎` replays as one Meta key (a literal newline in the
     editor); bash rings BEL and keeps the line;
   Not measured on rifty: a handed line longer than 4095 bytes through the
