@@ -250,8 +250,9 @@ export async function runNoCoiProjectCommand(
     return settled.exitCode;
   };
 
-  const makeShell = (cwd: string, env: Record<string, string>): Shell => {
+  const makeShell = (cwd: string, env: Record<string, string>, shName?: string): Shell => {
     const shell = new Shell({
+      shName,
       cwd,
       env,
       fileSystem: hooks.fs,
@@ -282,7 +283,8 @@ export async function runNoCoiProjectCommand(
           {
             vfs: new SyncMirrorVfs(),
             runScript: (_name, command, ctx) =>
-              runNestedShellCommand(makeShell(ctx.cwd, ctx.env), command, ctx),
+              // A script line is npm's `sh -c` line.
+              runNestedShellCommand(makeShell(ctx.cwd, ctx.env, 'sh'), command, ctx),
           },
           install === undefined
             ? undefined
