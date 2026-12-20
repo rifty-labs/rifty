@@ -369,13 +369,19 @@ describe('node:module', () => {
           gap(() => M._resolveFilename('./dep', changing('/app/lib/x.js', 42))),
           gap(() => M._resolveFilename('#dep', changing('/app/lib/x.js', '/app/lib/x.js', ''))),
         ];
+        // An inherited getter under a polluted Object.prototype.value (Node: other/dep.js).
+        Object.prototype.value = '/app/lib/x.js';
+        const inherited = Object.create({ get filename() { return '/app/other/x.js'; } });
+        inherited.id = 'x';
+        module.exports.push(gap(() => M._resolveFilename('./dep', inherited)));
+        delete Object.prototype.value;
       `,
     });
     const cwd = getProcessCwd();
     setProcessCwd('/app');
     try {
       const gap = 'NotImplementedError Not implemented: module._resolveFilename';
-      expect(loader.require('./main.js', '/app/entry.js')).toEqual([gap, gap, gap]);
+      expect(loader.require('./main.js', '/app/entry.js')).toEqual([gap, gap, gap, gap]);
     } finally {
       setProcessCwd(cwd);
     }

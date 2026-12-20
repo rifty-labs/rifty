@@ -148,7 +148,7 @@ function dataFilename(parent: unknown): unknown {
   if (parent == null) return undefined;
   for (let o: object | null = Object(parent); o !== null; o = Reflect.getPrototypeOf(o)) {
     const own = Reflect.getOwnPropertyDescriptor(o, 'filename');
-    if (own) return 'value' in own ? own.value : GETTER;
+    if (own) return Object.hasOwn(own, 'value') ? own.value : GETTER;
   }
   return undefined;
 }
