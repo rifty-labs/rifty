@@ -41,8 +41,8 @@ program's name or spelling is searched once (`reach` of it, of each `PATH` candi
 it (Decision 172, row `tests/integration/shell-started-once.test.ts`). Known differences from dash
 inside the tables are a declared ceiling: pinned rows (dash's reading next to rifty's), compat ⚠️,
 `backlog/shell/sh-executor-dash-differences`. Outside the tables (2b):
-echo `\`, sed past a literal single-byte `s`, numeric `test` past short decimals, `exit` past
-0–255, `command -v` past a plain name, case patterns past literal ASCII `*`/`?`, `${00}`-style
+echo `\`, sed past a literal single-byte `s`, numeric `test` past short decimals, `command -v`
+past a plain name (`exit` takes every operand since PR t3/sh-line-exit: dash's `number()`, `exit-status.ts`), case patterns past literal ASCII `*`/`?`, `${00}`-style
 names, assignments with redirects, globs across word parts; programs before `exec`, a shared fd 0.
 
 ## Evidence

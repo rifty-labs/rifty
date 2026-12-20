@@ -160,9 +160,11 @@ describe('exit and : in a sh -c line', () => {
     const shell = new Shell({ cwd: '/', env: ENV });
     await expect(shell.run('echo a; exit')).rejects.toMatchObject({ feature: 'shell.builtin' });
     expect((await shell.run(': x && echo ran')).stdout).toBe('ran\n');
-    // Interactive dash drops the rest of the line; the session goes on.
-    expect((await shell.run(': < /missing; echo after')).exitCode).toBe(2);
-    expect((await shell.run('echo a; echo b')).stdout).toBe('a\nb\n');
+    // The terminal is bash's (non-POSIX mode): `:` is no special builtin there.
+    const after = await shell.run(': < /missing; echo after');
+    expect([after.exitCode, after.stdout]).toEqual([0, 'after\n']);
+    await shell.run('X=7 :');
+    expect((await shell.run('echo "[$X]"')).stdout).toBe('[]\n');
   });
 
   // A Shell's later line runs whole after an earlier one's `exit`; a background job keeps `exit`.
@@ -183,5 +185,33 @@ describe('exit and : in a sh -c line', () => {
     });
     await ended;
     expect(chunks.join('')).toBe('[1] Running exit 3\n[1] Exit 3 exit 3\n');
+  });
+
+  // dash: `false; exit & wait $!` → 1; a job's `exit x` after a newline names line 2.
+  it.each([
+    ['false; exit &', '[1] Running exit\n[1] Exit 1 exit\n'],
+    [
+      'echo a\nexit x &',
+      'a\n[1] Running exit x\nexit: Not implemented: shell.exit.line-number (exit x)\n[1] Exit 1 exit x\n',
+    ],
+  ])('a background exit sees the status and line where it started: %j', async (line, output) => {
+    if (hasDash) {
+      const waited = dash(`${line}\nwait $!; echo "status $?"`);
+      expect(waited[1]).toContain(line.startsWith('false') ? 'status 1' : 'status 2');
+    }
+    const shell = new Shell({ cwd: '/', env: ENV, shName: 'sh' });
+    const chunks: string[] = [];
+    let done = (): void => {};
+    const ended = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    await shell.run(line, {
+      onChunk: (chunk) => {
+        chunks.push(chunk);
+        if (/\] (Done|Exit)/u.test(chunk)) done();
+      },
+    });
+    await ended;
+    expect(chunks.join('')).toBe(output);
   });
 });

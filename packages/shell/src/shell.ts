@@ -574,6 +574,9 @@ export class Shell {
 
   private async runBackgroundJob(job: BackgroundJob, options: RunOptions): Promise<void> {
     const shell = this.cloneForBackground();
+    // A sh line's job: `$?` and the line as they were where it started.
+    shell.status = this.status;
+    shell.line = this.line;
     try {
       const result = await shell.runTokens(job.tokens, {
         onChunk: options.onChunk,
@@ -764,10 +767,12 @@ export class Shell {
     const resolution = special
       ? ({ kind: 'registered', command: special } as const)
       : this.commandResolver.resolve(cmd, this._cwd, { ...this.vars(), ...overrides });
-    // A special builtin's assignments persist; its failed redirect ends the shell, status 2 (POSIX 2.8.1).
-    if (special && !pipelineStage) Object.assign(this.env, overrides);
+    // In a sh line (dash) a special builtin's assignments persist and its failed redirect ends the
+    // shell, status 2 (POSIX 2.8.1); the terminal is bash's, which does neither.
+    const posixSpecial = special !== undefined && this.shName !== undefined;
+    if (posixSpecial && !pipelineStage) Object.assign(this.env, overrides);
     const redirectFailed = (): number => {
-      if (!special) return 1;
+      if (!posixSpecial) return 1;
       if (!pipelineStage) this.ended = true;
       return 2;
     };

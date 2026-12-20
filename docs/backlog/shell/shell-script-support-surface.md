@@ -27,7 +27,7 @@ The COI Workbench runs sh files: terminal, `sh -c`/`npm run` lines, `child_proce
   (`shell.script.fd`), echo with `\` (dash's escapes and their bytes), `sed` past a literal
   printable-ASCII `s` with a single-byte delimiter on a pipe, `test` past the POSIX ≤4-word
   forms, numeric operands past ≤15-digit decimals, `[ -s dir ]`, `[ -x ]` on mixed bits,
-  `exit` past 0–255, `command -v` past a plain name, case patterns past literal ASCII `*`/`?`,
+  `command -v` past a plain name, case patterns past literal ASCII `*`/`?`,
   `${00}`-style names, a bracket glob across word parts, `exec node <option>`
   (`child_process.sh.exec-node-option`; pnpm writes it for a `#!/usr/bin/env -S node
   --no-warnings` bin), `exec` with redirects or of another program (`shell.script.exec`).
