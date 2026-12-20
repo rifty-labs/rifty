@@ -219,7 +219,8 @@ describe('process.stdin read demand on a terminal', () => {
 
 /** A child on the process's stdin as an inherited fd: its real kernel input, attached as the kernel does. */
 function inheritingChild(stdin: Record<symbol, unknown>, length = 100) {
-  const input = new WorkerInput(() => {});
+  let wake = (): void => {};
+  const input = new WorkerInput(() => wake());
   input.attach(stdin[INHERIT_STDIN] as Inherited, (error) => {
     throw error;
   });
@@ -228,6 +229,11 @@ function inheritingChild(stdin: Record<symbol, unknown>, length = 100) {
   return {
     input,
     got,
+    /** Bytes or EOF reaching its kernel input next. */
+    arrival: () =>
+      new Promise<void>((resolve) => {
+        wake = resolve;
+      }),
     /** One poll, as the child's stream reads: bytes it finds, or its demand left standing. */
     read() {
       const bytes = input.read(length, false);
@@ -345,9 +351,9 @@ describe("an inheriting child reads its parent's stdin on demand", () => {
     expect(second.read()).toBeNull();
     await turn();
     first.input.close();
-    await turn();
+    const arrived = second.arrival();
     type('abc\r');
-    await turn();
+    await arrived;
     second.read();
     expect(second.got).toEqual(['a']);
     expect(tty.unread).toBe(3);
@@ -361,9 +367,9 @@ describe("an inheriting child reads its parent's stdin on demand", () => {
     expect(second.read()).toBeNull();
     await turn();
     first.input.close();
-    await turn();
+    const arrived = second.arrival();
     type('hello\r');
-    await turn();
+    await arrived;
     second.read();
     expect(second.got).toEqual(['hello\n']); // Node: a canonical read(100) takes the whole line
     expect(tty.unread).toBe(0);
@@ -371,29 +377,27 @@ describe("an inheriting child reads its parent's stdin on demand", () => {
 
   it("a short child read that leaves hands the parent's stream its whole line", async () => {
     const { stdin, type } = guestOnTerminal();
-    const got: string[] = [];
-    stdin.on('data', (chunk) => got.push(text(chunk)));
+    const first = new Promise((resolve) => stdin.once('data', (chunk) => resolve(text(chunk))));
+    stdin.on('data', () => {});
     const child = inheritingChild(stdin, 1);
     expect(child.read()).toBeNull();
     await turn();
     child.input.close();
     await turn();
     type('hello\r');
-    await turn();
-    expect(got).toEqual(['hello\n']); // Node: one 'data' per canonical line
+    expect(await first).toBe('hello\n'); // Node: one 'data' per canonical line
   });
 
   it("a line typed as a short child read leaves reaches the parent's stream whole", async () => {
     const { stdin, type } = guestOnTerminal();
-    const got: string[] = [];
-    stdin.on('data', (chunk) => got.push(text(chunk)));
+    const first = new Promise((resolve) => stdin.once('data', (chunk) => resolve(text(chunk))));
+    stdin.on('data', () => {});
     const child = inheritingChild(stdin, 1);
     expect(child.read()).toBeNull();
     await turn();
     child.input.close();
     type('hello\r'); // before the parent's next I/O turn
-    await turn();
-    expect(got).toEqual(['hello\n']); // Node: one 'data' per canonical line
+    expect(await first).toBe('hello\n'); // Node: one 'data' per canonical line
   });
 
   it("a child that leaves while the parent's stream reads keeps the stream asking", async () => {

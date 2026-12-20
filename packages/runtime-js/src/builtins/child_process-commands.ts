@@ -291,8 +291,8 @@ export function startHostCommand(
       };
       io.signal.addEventListener('abort', end, { once: true });
       // An inherited fd 0 is the parent's, read on demand; otherwise this program's own pipe. A
-      // read without a signal is the program's own (its commands run in its process): killed or
-      // done, the read leaves and the bytes stay. A child's read carries the child's own end.
+      // read without a signal is the program's own (its commands run in its process): killed, the
+      // read leaves and the bytes stay. A child's read carries the child's own end.
       const stdin: ChildCommandStdinReader = inherited
         ? { read: (signal, length) => inherited.read(signal ?? gone.signal, length) }
         : queue;
@@ -308,10 +308,7 @@ export function startHostCommand(
           spawnChild(own.pid, child, argv, found, stdio, host?.childTerminal(stdio)),
         programs,
         ...host?.stdio,
-      }).finally(() => {
-        host?.close();
-        gone.abort();
-      });
+      }).finally(() => host?.close());
       // A program reports a child's signal as the shell does: 128 + n.
       io.complete(exit.signal === null ? exit.code : 128 + (SIGNAL_NUMBERS[exit.signal] ?? 0));
     },
