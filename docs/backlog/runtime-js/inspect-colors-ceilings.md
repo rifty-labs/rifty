@@ -33,6 +33,10 @@ Finding. `util.inspect(error, { colors: true })` marks the stack frames as Node'
   (and so an extra `inspect.styles.special` read) to spot the depth marker it renames
   (`[TimersList]`). Visible only to a guest `stylize` that logs or returns a constant, or a
   `styles.special` getter that changes its answer; the default tables print as Node.
+- A guest `stylize` (or a style getter) still sees rifty, not Node, in corners: it is called
+  without Node's `ctx` as `this`; a Buffer's extra keys are read and styled one by one (Node reads
+  them all first); a non-function `stylize` throws `TypeError: s is not a function` (Node `fn is
+  not a function`). A guest `process.cwd` returning `null` leaves frames unmarked (Node throws).
 - Keys follow rifty's plain layout: an object's or Buffer's non-identifier key (`'a-b'`) prints
   unquoted with style `name` where Node quotes it with style `string`. The quotes are missing with
   colours off too (main): owner `runtime-js/inspect-default-format-gaps`.

@@ -32,6 +32,35 @@ const c: ParityCase = {
     show('legacy-hidden-depth', util.inspect({ a: { b: 1 } }, Object.defineProperty({}, 'depth', { value: 1 }), 0));
     console.log('length', util.inspect.length, util.inspect.name);
 
+    // Node's prologue: arguments by index, then Object.keys(options) and each value once, in key order.
+    const arrayIterator = Array.prototype[Symbol.iterator];
+    const iteratorProto = Object.getPrototypeOf([][Symbol.iterator]());
+    const iteratorNext = iteratorProto.next;
+    Array.prototype[Symbol.iterator] = () => { throw new Error('replaced iterator'); };
+    iteratorProto.next = () => { throw new Error('replaced next'); };
+    const noIterator = [];
+    const calls = [() => util.inspect(1), () => util.inspect(1, { colors: true }), () => util.inspect(1, false, 0, true)];
+    for (let i = 0; i < calls.length; i++) {
+      try {
+        noIterator[noIterator.length] = calls[i]();
+      } catch (e) {
+        noIterator[noIterator.length] = 'threw ' + e.message;
+      }
+    }
+    Array.prototype[Symbol.iterator] = arrayIterator;
+    iteratorProto.next = iteratorNext;
+    show('replaced-iterator', noIterator.join('|'));
+    const descriptorTrap = new Proxy({}, { getOwnPropertyDescriptor() { throw new Error('trap'); } });
+    show('options-descriptor-trap', util.inspect(1, descriptorTrap));
+    const reads = [];
+    show('options-read-order', util.inspect({ a: { b: 1 } }, {
+      get stylize() { reads.push('stylize'); return (t, st) => '<' + st + '|' + t + '>'; },
+      get colors() { reads.push('colors'); return false; },
+      get depth() { reads.push('depth'); return 0; },
+    }));
+    console.log('options-reads', reads.join());
+    show('options-stylize-sets-colors', util.inspect(1, { get stylize() { this.colors = true; return (t) => t; }, colors: false }));
+
     // colors: truthy, inherited or non-enumerable.
     show('colors-1', util.inspect([1], { colors: 1 }));
     show('colors-string', util.inspect([1], { colors: 'yes' }));
@@ -70,6 +99,18 @@ const c: ParityCase = {
     show('stylize-getters', util.inspect({ get v() { return 2; } }, { stylize: tag, getters: true }));
     show('stylize-colors-wins', util.inspect([1], { stylize: tag, colors: true }));
     show('stylize-non-string', util.inspect(1, { stylize: () => 42 }));
+    let tick = 0;
+    show('stylize-getter-null', util.inspect({ get v() { return null; } }, { getters: true, stylize: (t) => ++tick + t }));
+    // A key's text is taken before its getter runs: a getter replacing intrinsics leaves it as Node's.
+    const keyGetters = [];
+    const symbolToString = Symbol.prototype.toString;
+    const regExpTest = RegExp.prototype.test;
+    Object.defineProperty(keyGetters, Symbol('s'), { enumerable: true, get() { Symbol.prototype.toString = () => 'changed'; return 1; } });
+    Object.defineProperty(keyGetters, 'a-b', { enumerable: true, get() { RegExp.prototype.test = () => true; return 2; } });
+    const keyText = util.inspect(keyGetters, { getters: true });
+    Symbol.prototype.toString = symbolToString;
+    RegExp.prototype.test = regExpTest;
+    show('getter-replaces-key-intrinsics', keyText);
     // Each property's value is styled before its key (the call order a guest stylize sees).
     const order = [];
     const record = (text, style) => (order.push(style + ':' + text), text);

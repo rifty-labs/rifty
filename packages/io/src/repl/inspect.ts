@@ -67,13 +67,16 @@ function accessorText(
       (context.getters === 'set' && set !== undefined));
   const s = context.stylize;
   if (!run) return s(`[${label}]`, 'special');
-  let text: string;
+  let text: string | undefined;
   try {
-    text = inspectValue(reflectApplyPrimordial(get, holder, []), depth, context, maxDepth);
+    const result = reflectApplyPrimordial(get, holder, []);
+    if (result !== null) text = inspectValue(result, depth, context, maxDepth);
   } catch (error) {
     text = `<Inspection threw (${(error as Error)?.message})>`;
   }
-  return `${s(`[${label}:`, 'special')} ${text}${s(']', 'special')}`;
+  // Node styles a value before its label, but `null` after it.
+  const open = s(`[${label}:`, 'special');
+  return `${open} ${text ?? s('null', 'null')}${s(']', 'special')}`;
 }
 
 /**
@@ -146,23 +149,15 @@ function stylizeWithColor(text: string, styleType: string): string {
   return text;
 }
 
-/** Node reads `colors`/`stylize` only as own enumerable keys of an options object. */
-function ownOption(
-  options: unknown,
-  key: 'depth' | 'colors' | 'stylize',
-): { value: unknown } | null {
-  if (options === null || (typeof options !== 'object' && typeof options !== 'function'))
-    return null;
-  return getOwnPropertyDescriptorPrimordial(options, key)?.enumerable
-    ? { value: (options as Record<string, unknown>)[key] }
-    : null;
-}
+const objectKeysPrimordial = primordials.ObjectKeys;
 
 /**
- * `util.inspect(value[, options])`, or Node's legacy `(value, showHidden, depth, colors)`: a 3rd or
- * 4th argument other than `undefined` sets `depth`/`colors`, an options object's own enumerable
- * keys win. `depth: null` = unlimited. Other options (sorted/breakLength/…, `showHidden`) are
- * tracked in `util-surface-completions`. Rest parameter: `inspect.length` is 2, as Node's.
+ * `util.inspect(value[, options])`, or Node's legacy `(value, showHidden, depth, colors)`. Node's
+ * prologue: a 3rd or 4th argument other than `undefined` sets `depth`/`colors`, then the options'
+ * own enumerable keys (`Object.keys`, values read once, in key order) override them. `depth: null`
+ * = unlimited. Other options (sorted/breakLength/…, `showHidden`) are tracked in
+ * `util-surface-completions`. Rest parameter, read by index: `inspect.length` is 2, as Node's, and
+ * no guest-replaceable iterator runs.
  */
 export function inspect(
   value: unknown,
@@ -170,20 +165,25 @@ export function inspect(
   ...legacy: [depth?: number | null, colors?: unknown]
 ): string {
   const named = typeof options === 'boolean' ? undefined : options;
-  const [legacyDepth, legacyColors] = legacy;
-  const ownDepth = ownOption(named, 'depth');
-  // Without a legacy depth an inherited or hidden `depth` still counts, as on main (Node ignores it).
-  const depthOpt =
-    ownDepth !== null ? ownDepth.value : legacyDepth !== undefined ? legacyDepth : named?.depth;
-  const colorsOpt = ownOption(named, 'colors');
-  const colors =
-    colorsOpt !== null ? colorsOpt.value : legacyColors === undefined ? false : legacyColors;
-  const stylizeOpt = ownOption(named, 'stylize');
-  const stylize = colors
-    ? stylizeWithColor
-    : stylizeOpt === null
-      ? stylizeNoColor
-      : (stylizeOpt.value as Stylize);
+  let depthOpt: unknown = legacy.length > 0 ? legacy[0] : undefined;
+  let colors: unknown = legacy.length > 1 && legacy[1] !== undefined ? legacy[1] : false;
+  let stylize: unknown = stylizeNoColor;
+  let ownDepth = false;
+  if (named !== null && (typeof named === 'object' || typeof named === 'function')) {
+    const keys = objectKeysPrimordial(named);
+    for (let i = 0; i < keys.length; i++) {
+      const key = keys[i];
+      if (key === 'depth') {
+        depthOpt = named.depth;
+        ownDepth = true;
+      } else if (key === 'colors') colors = named.colors;
+      else if (key === 'stylize') stylize = named.stylize;
+    }
+  }
+  // Without an own or legacy depth an inherited or hidden `depth` still counts, as on main (Node
+  // ignores it).
+  if (!ownDepth && depthOpt === undefined) depthOpt = named?.depth;
+  if (colors) stylize = stylizeWithColor;
   const maxDepth =
     depthOpt === null
       ? Number.POSITIVE_INFINITY
@@ -201,7 +201,7 @@ export function inspect(
       customInspect: named?.customInspect !== false,
       customDepth: depthOpt === undefined ? 2 : maxDepth,
       colors,
-      stylize,
+      stylize: stylize as Stylize,
     },
     maxDepth,
   );
@@ -413,16 +413,18 @@ function formatArray(
     } else if (remaining > 0) items.push(more(remaining));
   } else if (index < length) items.push(more(length - index));
   // Node then lists the non-index own enumerable keys and symbols.
+  // Node's `formatProperty` styles the value before its key; the key's text is taken first, as main.
   for (const key of keys ?? []) {
-    // Node's `formatProperty` styles the value before its key.
     if (isArrayIndex(key)) continue;
+    const name = propertyKeyText(key);
     const text = element(key);
-    items.push(`${propertyKeyText(key, s)}: ${text}`);
+    items.push(`${styleKey(name, s)}: ${text}`);
   }
   for (const symbol of Object.getOwnPropertySymbols(arr)) {
     if (!getOwnPropertyDescriptorPrimordial(arr, symbol)?.enumerable) continue;
+    const name = symbol.toString();
     const text = element(symbol);
-    items.push(`${s(symbol.toString(), 'symbol')}: ${text}`);
+    items.push(`${s(name, 'symbol')}: ${text}`);
   }
   context.ancestors.delete(arr);
   if (items.length === 0) return `${referencePrefix(arr, context)}[]`;
@@ -434,9 +436,16 @@ function isArrayIndex(key: string): boolean {
   return /^(?:0|[1-9]\d*)$/u.test(key) && Number(key) <= 2 ** 32 - 2;
 }
 
+/** A key's text and its style (`null`: printed unstyled). */
+type KeyText = readonly [text: string, style: string | null];
+
+function styleKey([text, style]: KeyText, s: Stylize): string {
+  return style === null ? text : s(text, style);
+}
+
 /** Node `formatProperty` key text: an identifier as is (style `name`), else quoted (`string`). */
-function propertyKeyText(key: string, s: Stylize): string {
-  return /^[a-zA-Z_][a-zA-Z_0-9]*$/u.test(key) ? s(key, 'name') : s(quoteString(key), 'string');
+function propertyKeyText(key: string): KeyText {
+  return /^[a-zA-Z_][a-zA-Z_0-9]*$/u.test(key) ? [key, 'name'] : [quoteString(key), 'string'];
 }
 
 /** Node trusts inherited built-in prototypes, but tests other constructor candidates. */
@@ -498,15 +507,15 @@ function dateKeys(value: object): (string | symbol)[] {
   return keys;
 }
 
-function dateKeyText(key: string | symbol, s: Stylize): string {
+function dateKeyText(key: string | symbol): KeyText {
   if (typeof key === 'string')
-    return key === '__proto__' ? "['__proto__']" : propertyKeyText(key, s);
+    return key === '__proto__' ? ["['__proto__']", null] : propertyKeyText(key);
   const text = reflectApplyPrimordial(symbolToStringPrimordial, key, []);
   const escaped = escapeText(text, "'").replace(
     /[\ud800-\udfff]/gu,
     (ch) => `\\u${ch.charCodeAt(0).toString(16)}`,
   );
-  return s(escaped, 'symbol');
+  return [escaped, 'symbol'];
 }
 
 /** Date.prototype in the chain gives a name, but only a Date slot gives a timestamp. */
@@ -543,8 +552,9 @@ function formatDate(
   for (let i = 0; i < keys.length; i++) {
     const key = keys[i] as string | symbol;
     if (i) items += ', ';
+    const name = dateKeyText(key);
     const text = propertyValue(value, key, depth, context, maxDepth);
-    items += `${dateKeyText(key, s)}: ${text}`;
+    items += `${styleKey(name, s)}: ${text}`;
   }
   context.ancestors.delete(value);
   return `${referencePrefix(value, context)}${prefix}{ ${items} }`;
@@ -612,7 +622,7 @@ function formatObject(
           if (typeof value === 'object' && value !== null && text === s('[Object]', 'special'))
             text = s(`[${constructorNameOf(value) || 'Object'}]`, 'special');
         }
-        body += `${i ? ',\n  ' : ''}${dateKeyText(key, s)}: ${text}`;
+        body += `${i ? ',\n  ' : ''}${styleKey(dateKeyText(key), s)}: ${text}`;
       }
       return `Timeout {\n  ${body}\n}`;
     }
