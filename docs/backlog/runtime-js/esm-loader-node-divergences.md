@@ -4,7 +4,7 @@ status: draft
 title: The shared ES module loader resolves, shapes and reports several module forms unlike Node 24
 created: 2026-12-07
 why: with ES module files on in the isolate guest (ADR-0557, 2026-12-07) the loader's rows against live Node v24.16.0 show silent differences (a module loads or prints where Node throws or prints otherwise) and loud ones (a throw where Node loads, or Node's error with another text)
-sources: [packages/isolate-host/tests/esm-files-rows.ts, packages/isolate-host/tests/require-esm.test.ts, docs/public/compat/modules.md]
+sources: [packages/isolate-host/tests/esm-files-rows.ts, tools/node-parity-runner/cases/modules/extensionless-file-format.case.ts, packages/isolate-host/tests/require-esm.test.ts, docs/public/compat/modules.md]
 code: [packages/runtime-js/src/module-loader/resolver.ts, packages/runtime-js/src/module-loader/interop.ts, packages/runtime-js/src/module-loader/esm-job-preparation.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---
 
@@ -37,6 +37,10 @@ Silent (a run Node fails or prints otherwise ends without a sign here):
 - `import('./dep%20name.mjs')`: the file named `dep%20name.mjs` (Node decodes: `dep name.mjs`).
 - `require.extensions['.js']({}, file)` over an ES module file loads; Node `TypeError:
   module._compile is not a function` (`require-esm.test.ts` hook rows).
+- one file reached by `import` and `require` with different formats (2026-12-20: an extensionless
+  file under `"type": "module"` without module syntax): one instance, evaluated once; Node: an ES
+  module and a CommonJS module, two evaluations. The registry is keyed by path, not by
+  path + format.
 
 Loud (throws where Node loads, or Node's error under another text):
 
@@ -52,6 +56,12 @@ Loud (throws where Node loads, or Node's error under another text):
   Node's `Use import() instead…` text), `ERR_UNKNOWN_BUILTIN_MODULE` (`import('node:nope')`) and `ERR_UNSUPPORTED_ESM_URL_SCHEME`
   (`import('nope:x')`) are `MODULE_NOT_FOUND`, `ERR_REQUIRE_CYCLE_MODULE` (no `(from <parent>) A cycle
   involving require(esm) is not allowed…` tail).
+- `node <file>` of an extensionless ESM-syntax file under `"type": "commonjs"` (2026-12-20, row
+  `extensionless ESM-syntax entry in a "type": "commonjs" package`): `ERR_REQUIRE_CYCLE_MODULE`,
+  exit 1. Node 24.16.0: nothing runs, exit 0 — the CommonJS loader detects ESM, its ES module
+  loader reads the scope's `commonjs` and returns the main's own still-empty CommonJS record
+  (`cjs/loader.js` `loadESMFromCJS` → `esm/get_format.js`); `import()` of that file in Node is
+  `ERR_REQUIRE_CYCLE_MODULE` too.
 
 None blocks the PR's carriers (office `.mjs` programs, pdfkit 0.21.0, pdfmake 0.3.16, nanoid 5).
 

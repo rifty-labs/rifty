@@ -93,6 +93,9 @@ const BEFORE_EXIT_OWNER =
 const DIVERGENCE_OWNER =
   'backlog runtime-js/esm-loader-node-divergences; compat modules.md "ES module resolution and shapes Node differs on"';
 
+const UNKNOWN_FOO =
+  'TypeError [ERR_UNKNOWN_FILE_EXTENSION]: Unknown file extension ".foo" for /workspace/cli.foo';
+
 export const ESM_ROWS: readonly EsmRow[] = [
   {
     name: 'mjs entry: builtin and relative imports, import.meta',
@@ -1194,6 +1197,163 @@ console.log(zlib.gunzipSync(Buffer.concat(parts)).toString());`,
         stderr:
           "Warning: Detected unsettled top-level await at file:///workspace/main.mjs:1\nlet r; process.on('beforeExit', () => { console.log('be'); r(); }); await new Promise((x) => { r = x; }); console.log('after');\n                                                                    ^\n\n\n\n",
         exitCode: 13,
+      },
+    },
+  },
+  // Entries without a known extension (Node 24 `run_main.js`: the ES module loader under
+  // `"type": "module"`, else the CommonJS loader with syntax detection). `import`/`require` of such
+  // files: parity `modules/extensionless-file-format`.
+  {
+    name: 'extensionless entry with a shebang in a "type": "module" package',
+    files: {
+      'package.json': '{"type":"module"}',
+      'bin/cli':
+        '#!/usr/bin/env node\nimport p from "node:path";\nconsole.log(p.basename(import.meta.filename), typeof require);\n',
+    },
+    entry: 'bin/cli',
+    compare: 'all',
+  },
+  {
+    name: 'extensionless entry without module syntax in a "type": "module" package',
+    files: {
+      'package.json': '{"type":"module"}',
+      cli: 'console.log(typeof require, typeof module, typeof import.meta.url);\n',
+    },
+    entry: 'cli',
+    compare: 'all',
+  },
+  {
+    name: 'extensionless entries in a typeless package: ESM syntax detected, else CommonJS',
+    files: {
+      'package.json': '{}',
+      esm: '#!/usr/bin/env node\nimport p from "node:path";\nconsole.log(p.sep, typeof require);\nawait import("./cjs");\n',
+      cjs: 'console.log(typeof require, require.main === module);\n',
+    },
+    entry: 'esm',
+    compare: 'all',
+  },
+  {
+    name: 'extensionless CommonJS entry in a typeless package is the main module',
+    files: { cli: 'console.log(typeof require, require.main === module, module.id);\n' },
+    entry: 'cli',
+    compare: 'all',
+  },
+  {
+    name: 'extensionless CommonJS entry in a "type": "commonjs" package',
+    files: {
+      'package.json': '{"type":"commonjs"}',
+      cli: 'console.log(typeof require, require.main === module);\n',
+    },
+    entry: 'cli',
+    compare: 'all',
+  },
+  {
+    name: 'unknown-extension entry in a "type": "module" package: ERR_UNKNOWN_FILE_EXTENSION',
+    files: { 'package.json': '{"type":"module"}', 'cli.foo': 'console.log("ran");\n' },
+    entry: 'cli.foo',
+    compare: 'fatal',
+    pin: {
+      owner:
+        "ADR-0571 P1: every frame of Node's report is node:internal, the props opener lands on the head line",
+      node: { stdout: '', exitCode: 1, errorLine: UNKNOWN_FOO },
+      guest: { stdout: '', exitCode: 1, errorLine: `${UNKNOWN_FOO} {` },
+    },
+  },
+  {
+    name: 'unknown-extension CommonJS entry in a typeless package runs',
+    files: { 'cli.foo': 'console.log(typeof require, require.main === module);\n' },
+    entry: 'cli.foo',
+    compare: 'all',
+  },
+  {
+    name: 'unknown-extension entry with ESM syntax in a typeless package: ERR_UNKNOWN_FILE_EXTENSION',
+    files: { 'cli.foo': 'import "node:path";\nconsole.log("ran");\n' },
+    entry: 'cli.foo',
+    compare: 'fatal',
+    pin: {
+      owner:
+        "ADR-0571 P1: every frame of Node's report is node:internal, the props opener lands on the head line",
+      node: { stdout: '', exitCode: 1, errorLine: UNKNOWN_FOO },
+      guest: { stdout: '', exitCode: 1, errorLine: `${UNKNOWN_FOO} {` },
+    },
+  },
+  {
+    name: 'extensionless WebAssembly entry in a typeless package compiles as CommonJS',
+    files: { cli: '\0asm\x01\0\0\0' },
+    entry: 'cli',
+    compare: 'fatal',
+    pin: {
+      owner: 'backlog runtime-js/module-compile-error-node-syntax-error',
+      node: { stdout: '', exitCode: 1, errorLine: 'SyntaxError: Invalid or unexpected token' },
+      guest: {
+        stdout: '',
+        exitCode: 1,
+        errorLine:
+          'ModuleLoadError: Failed to compile CJS module /workspace/cli: Invalid or unexpected token {',
+      },
+    },
+  },
+  {
+    name: 'extensionless WebAssembly entry in a "type": "module" package',
+    files: { 'package.json': '{"type":"module"}', cli: '\0asm\x01\0\0\0' },
+    entry: 'cli',
+    compare: 'all',
+    pin: {
+      owner: 'compat modules.md "WebAssembly module imports" (module-loader.wasm-import)',
+      node: {
+        stdout: '',
+        stderr:
+          '(node:<pid>) ExperimentalWarning: Importing WebAssembly module instances is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n',
+        exitCode: 0,
+      },
+      guest: {
+        stdout: '',
+        stderr:
+          "NotImplementedError: Not implemented: module-loader.wasm-import (import of WebAssembly module /workspace/cli; use WebAssembly.instantiate(fs.readFileSync(path))) {\n  feature: 'module-loader.wasm-import'\n}\n\nNode.js v24.0.0\n",
+        exitCode: 1,
+      },
+    },
+  },
+  {
+    name: 'a .wasm entry in a typeless package (Node: the ES module loader)',
+    files: { 'cli.wasm': '\0asm\x01\0\0\0' },
+    entry: 'cli.wasm',
+    compare: 'all',
+    pin: {
+      owner: 'compat modules.md "WebAssembly module imports" (module-loader.wasm-import)',
+      node: {
+        stdout: '',
+        stderr:
+          '(node:<pid>) ExperimentalWarning: Importing WebAssembly module instances is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n',
+        exitCode: 0,
+      },
+      guest: {
+        stdout: '',
+        stderr:
+          "NotImplementedError: Not implemented: module-loader.wasm-import (import of WebAssembly module /workspace/cli.wasm; use WebAssembly.instantiate(fs.readFileSync(path))) {\n  feature: 'module-loader.wasm-import'\n}\n\nNode.js v24.0.0\n",
+        exitCode: 1,
+      },
+    },
+  },
+  {
+    name: 'extensionless ESM-syntax entry in a "type": "commonjs" package',
+    files: {
+      'package.json': '{"type":"commonjs"}',
+      cli: 'import p from "node:path";\nconsole.log("ran", p.sep);\n',
+    },
+    entry: 'cli',
+    compare: 'all',
+    pin: {
+      owner:
+        'backlog runtime-js/esm-loader-node-divergences; compat modules.md "ES module resolution and shapes Node differs on"',
+      // Node: the CommonJS loader detects ESM, the ES module loader then reads the scope's
+      // "commonjs" and returns the main's own, still empty, CommonJS record: nothing runs.
+      node: { stdout: '', stderr: '', exitCode: 0 },
+      guest: {
+        stdout: '',
+        stderr:
+          "Error [ERR_REQUIRE_CYCLE_MODULE]: Cannot require() ES Module /workspace/cli in a cycle. {\n  code: 'ERR_REQUIRE_CYCLE_MODULE',\n  specifier: '/workspace/cli',\n  importer: '/workspace/cli',\n  requireStack: undefined\n}\n\nNode.js v24.0.0\n",
+        exitCode: 1,
       },
     },
   },

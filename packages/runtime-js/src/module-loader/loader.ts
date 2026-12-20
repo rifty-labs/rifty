@@ -20,6 +20,7 @@ import {
   createRequireParent,
   executeCjs,
   initialiseDetachedCjsRecord,
+  usesLoaderDefaultJs,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import { transformEsm } from './esm-ast.ts';
@@ -33,6 +34,7 @@ import {
 } from './esm-job.ts';
 import { unsettledTopLevelAwaitWarnings } from './esm-unsettled-report.ts';
 import { collectEsmFunctionRoutingEdits } from './esm.ts';
+import { refuseImportFormat } from './import-format-gap.ts';
 import { createLoaderModule } from './module-binding.ts';
 import type { NamespaceBox } from './namespace-box.ts';
 import {
@@ -42,11 +44,11 @@ import {
   projectNodeEvalError,
 } from './node-eval-error.ts';
 import { type CjsModule, ModuleRegistry, createModuleRecord } from './registry.ts';
+import { hasUnmappedExtension } from './resolved-module-read.ts';
 import type { PathAliases, ResolvedModule } from './resolver.ts';
 import { type Resolver, createResolver } from './resolver.ts';
 import { SourceMapRegistry, extractInlineSourceMap } from './source-maps.ts';
 import type { TwinSubstitution } from './twin-substitution.ts';
-import { refuseWasmImport } from './wasm-import-gap.ts';
 
 export type { TransformSourceHook } from './esm-job.ts';
 export type { PathAliases } from './resolver.ts';
@@ -221,9 +223,15 @@ function createModuleLoaderCore(
     resolver,
     loadBuiltin: loadBuiltinForLoader,
   });
+  // Node's `.js` handler also takes a file of an unmapped extension (ESM by syntax detection).
+  const viaJsHook = (id: string): boolean => stringEndsWith(id, '.js') || hasUnmappedExtension(id);
+  const jsHookReplaced = (id: string): boolean =>
+    stringEndsWith(id, '.js')
+      ? cjsExtensions['.js'] !== defaultJsExtension
+      : !usesLoaderDefaultJs(id, deps);
   const loadDefaultEsm = (resolved: ResolvedModule): unknown => {
     const value = requireEsm(resolved, { ...deps });
-    if (stringEndsWith(resolved.id, '.js')) defaultRequiredEsm.add(resolved.id);
+    if (viaJsHook(resolved.id)) defaultRequiredEsm.add(resolved.id);
     return value;
   };
   const cjsExtensions = Object.create(null) as CjsExtensions;
@@ -377,9 +385,9 @@ function createModuleLoaderCore(
       // caller replacement receives even `type:module` / ESM-syntax `.js`.
       if (
         resolved.kind === 'esm' &&
-        stringEndsWith(resolved.id, '.js') &&
+        viaJsHook(resolved.id) &&
         (customJsRegistry.has(resolved.id) ||
-          (!defaultRequiredEsm.has(resolved.id) && cjsExtensions['.js'] !== defaultJsExtension))
+          (!defaultRequiredEsm.has(resolved.id) && jsHookReplaced(resolved.id)))
       ) {
         return executeCjs(
           { ...resolved, kind: 'cjs' },
@@ -419,7 +427,7 @@ function createModuleLoaderCore(
       if (resolved.kind === 'builtin') {
         return cjsInterop.importBuiltin(resolved.id);
       }
-      refuseWasmImport(resolved);
+      refuseImportFormat(resolved);
       if (resolved.kind === 'esm') {
         return executeEsm(resolved, { ...deps });
       }
@@ -519,7 +527,7 @@ function createModuleLoaderCore(
   nodeMainImports.set(loader, (specifier, from, onMain, onEsm) => {
     importStarted();
     try {
-      const resolved = resolver.resolve(specifier, { fromFile: from, esm: true });
+      const resolved = resolver.resolve(specifier, { fromFile: from, esm: true, main: true });
       // Claimed synchronously by the CJS execution; an ES module entry never is.
       pendingMain = { id: resolved.id, onMain };
       if (resolved.kind === 'esm') {

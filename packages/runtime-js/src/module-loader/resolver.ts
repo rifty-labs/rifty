@@ -11,6 +11,7 @@ import { hasURLScheme } from '../internal/url-scheme.ts';
 import { ModuleLoadError } from './errors.ts';
 import {
   type ModuleKind,
+  type ModuleRoute,
   type ResolvedModule,
   readResolvedModule,
 } from './resolved-module-read.ts';
@@ -41,6 +42,8 @@ export interface ResolveOptions {
   readonly fromFile: string;
   /** ESM (true) or CJS (false) mode — selects conditions and legacy suffix fallback. */
   readonly esm: boolean;
+  /** The process entry (`node <file>`): Node's `run_main` format rules for the file. */
+  readonly main?: boolean;
 }
 
 /**
@@ -129,9 +132,9 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
   const tsconfigResolutionCache = new Map<string, TsconfigPathResolution | null>();
   const twinHook = resolverOpts.twinSubstitution?.(vfs);
   const findScope = (filePath: string) => findPackageScope(vfs, pkgCache, filePath);
-  const finish = (p: string, esm = false): ResolvedModule => {
-    const resolved = readResolvedModule(vfs, p, findScope, twinHook);
-    if (!esm && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
+  const finish = (p: string, route: ModuleRoute = 'require'): ResolvedModule => {
+    const resolved = readResolvedModule(vfs, p, findScope, twinHook, route);
+    if (route === 'require' && !resolved.twinCandidate) canonicalPathCache[p] = resolved.id;
     return resolved;
   };
   // Allocate once: tsx's function-name descriptor can inherit a guest's get/set.
@@ -256,7 +259,7 @@ export function createResolver(store: FsSync, resolverOpts: ResolverOptions = {}
       if (target.kind === 'builtin') {
         return { id: target.id, kind: 'builtin', source: '', packageRoot: null };
       }
-      return finish(target.path, opts.esm);
+      return finish(target.path, opts.main ? 'main' : opts.esm ? 'import' : 'require');
     },
   };
 

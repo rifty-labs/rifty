@@ -11,7 +11,14 @@ function safeEndsWith(value: string, suffix: string): boolean {
   return safeReflectApply(stringEndsWithPrimordial, value, [suffix]) as boolean;
 }
 
-export type ModuleKind = 'cjs' | 'esm' | 'json' | 'builtin' | 'text';
+/** `wasm`: Node's WebAssembly format; `unknown`: an extension `import` refuses. Import-time gaps. */
+export type ModuleKind = 'cjs' | 'esm' | 'json' | 'builtin' | 'text' | 'wasm' | 'unknown';
+
+/**
+ * Which Node loader reaches the file: its format rules differ for an extension Node does not map
+ * (`esm/get_format.js`, `cjs/loader.js` `.js` handler, `run_main.js` `shouldUseESMLoader`).
+ */
+export type ModuleRoute = 'import' | 'require' | 'main';
 
 // Non-JS assets imported as TEXT (ADR-0067): `import s from "./f.txt"` binds the
 // default to raw file contents (esbuild/Bun text-loader behaviour). Only matched
@@ -48,6 +55,7 @@ export function readResolvedModule(
   resolvedPath: string,
   findScope: (filePath: string) => PackageScopeRecord | null,
   twinHook?: TwinSubstitutionHook,
+  route: ModuleRoute = 'require',
   redirected = false,
 ): ResolvedModule {
   // The module is its real path: its id, file name and URL, its deps' base.
@@ -70,7 +78,7 @@ export function readResolvedModule(
     owner = findScope(owner.dir);
   }
   if (target !== undefined) {
-    return readResolvedModule(vfs, target, findScope, twinHook, true);
+    return readResolvedModule(vfs, target, findScope, twinHook, route, true);
   }
   // CJS keeps a BOM (so `\uFEFF#!` is a SyntaxError). JSON and ESM strip it.
   const kept = utf8KeepingBom.decode(bytes);
@@ -80,7 +88,7 @@ export function readResolvedModule(
       ? text.replace(/^#![^\n]*/, '')
       : text;
   const compiledSource = withoutShebang(raw);
-  const kind = detectKind(filePath, scope?.pkg.type, compiledSource);
+  const kind = detectKind(filePath, scope?.pkg.type, compiledSource, bytes, route);
   const source = kind === 'cjs' ? withoutShebang(kept) : kind === 'esm' ? compiledSource : raw;
   return {
     id: filePath,
@@ -91,7 +99,13 @@ export function readResolvedModule(
   };
 }
 
-function detectKind(filePath: string, scopeType: string | undefined, source: string): ModuleKind {
+function detectKind(
+  filePath: string,
+  scopeType: string | undefined,
+  source: string,
+  bytes: Uint8Array,
+  route: ModuleRoute,
+): ModuleKind {
   if (safeEndsWith(filePath, '.json')) return 'json';
   for (let index = 0; index < TEXT_EXTENSIONS.length; index += 1) {
     if (safeEndsWith(filePath, TEXT_EXTENSIONS[index] as string)) return 'text';
@@ -109,6 +123,59 @@ function detectKind(filePath: string, scopeType: string | undefined, source: str
     // `scopeType` is the SAME findPackageScope result readResolvedModule computed.
     return detectJavaScriptKind(scopeType, source, safeEndsWith(filePath, '.js'));
   }
-  // Unknown extension — assume CJS, matches Node's default for `.js` in non-module packages.
-  return 'cjs';
+  // Native addons dispatch by their hook; `.mts`/`.cts` stay CommonJS (TypeScript gap).
+  if (!hasUnmappedExtension(filePath)) return 'cjs';
+  // `run_main.js`: a `.wasm` main always takes the ES module loader.
+  if (safeEndsWith(filePath, '.wasm') && route !== 'require') return 'wasm';
+  const imported = (): ModuleKind => {
+    if (nodeExtname(filePath) !== '') return 'unknown';
+    if (scopeType === 'commonjs') return 'cjs';
+    if (isWasmBinary(bytes)) return 'wasm';
+    return scopeType === 'module' ? 'esm' : detectJavaScriptKind(undefined, source, true);
+  };
+  if (route === 'import' || (route === 'main' && scopeType === 'module')) return imported();
+  // Node's CommonJS `.js` handler: no package type for an unmapped extension, syntax detection.
+  const required = detectJavaScriptKind(undefined, source, true);
+  // A main detected as ESM goes on to the ES module loader (`loadESMFromCJS`).
+  return route === 'main' && required === 'esm' ? imported() : required;
+}
+
+const MAPPED_EXTENSIONS = [
+  '.json',
+  ...TEXT_EXTENSIONS,
+  '.mjs',
+  '.cjs',
+  '.js',
+  '.ts',
+  '.tsx',
+  '.jsx',
+  '.node',
+  '.mts',
+  '.cts',
+] as const;
+
+/**
+ * A file whose format Node takes from how it is reached (no extension, `.wasm`, `.foo`): `require`
+ * sends it through the `.js` hook with syntax detection.
+ */
+export function hasUnmappedExtension(filePath: string): boolean {
+  for (let index = 0; index < MAPPED_EXTENSIONS.length; index += 1) {
+    if (safeEndsWith(filePath, MAPPED_EXTENSIONS[index] as string)) return false;
+  }
+  return true;
+}
+
+/** Node `esm/get_format.js` `extname`: from the last basename dot; none for a leading one. */
+function nodeExtname(filePath: string): string {
+  for (let index = filePath.length - 1; index > 0; index -= 1) {
+    const code = filePath.charCodeAt(index);
+    if (code === 0x2f) return '';
+    if (code === 0x2e) return filePath.charCodeAt(index - 1) === 0x2f ? '' : filePath.slice(index);
+  }
+  return '';
+}
+
+/** Node `getFormatOfExtensionlessFile`: the WebAssembly magic `\0asm`. */
+function isWasmBinary(bytes: Uint8Array): boolean {
+  return bytes[0] === 0x00 && bytes[1] === 0x61 && bytes[2] === 0x73 && bytes[3] === 0x6d;
 }

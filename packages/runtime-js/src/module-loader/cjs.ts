@@ -1915,6 +1915,11 @@ function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   };
 }
 
+/** Node `findLongestRegisteredExtension` lands on the loader's own `.js` hook. */
+export function usesLoaderDefaultJs(filename: string, deps: CjsLoaderDeps): boolean {
+  return selectCjsExtension(filename, deps).usesLoaderDefaultJs;
+}
+
 function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {
     throw new TypeErrorConstructor(
