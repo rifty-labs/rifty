@@ -15,6 +15,9 @@ Date: 2026-08
 > Correction 2026-12-19 (ADR-0621): a module an entry leaves out has no runtime object; its named
 > imports link Node 24.16's generated export names. Composed builtins keep §2.
 
+> Correction 2026-12-20 (ADR-0623): a shipped builtin links every Node 24.16 export name; one its
+> object lacks reads `undefined`, as its property.
+
 > TL;DR: one loader-owned ESM job links a graph before synchronously evaluating
 > `require(ESM)`; Node 24 defines its result, errors, cache, cycles, and resolver
 > conditions.

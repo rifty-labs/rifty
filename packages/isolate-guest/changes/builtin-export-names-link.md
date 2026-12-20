@@ -1,0 +1,1 @@
+- A named import of any name Node v24.16.0 exports from a builtin links (see `@riftydev/runtime-js`, ADR-0623), the guest's own modules (`process`, egress `net`/`http`/`https`, `child_process`, `worker_threads`, `zlib`) included; a name the module lacks reads `undefined`, the module object unchanged.

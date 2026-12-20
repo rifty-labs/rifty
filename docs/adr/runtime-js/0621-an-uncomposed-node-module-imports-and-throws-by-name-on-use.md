@@ -5,6 +5,10 @@ Date: 2026-12-19
 Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads; its call and `new` throw
 (user's decision, 2026-12-20: Vite reads `gzip` it never calls, `promisify(gzip)` at load).
 
+> Correction 2026-12-20 (ADR-0623): §7 no longer holds: a shipped module's missing Node names link
+> and read `undefined`. The generator now writes every builtin's names (bar Node's `_`-internal ones;
+> `process` from a fixed launch).
+
 > TL;DR: an entry that leaves a builtin group out lists its absence group (`netAbsent`, …,
 > `@riftydev/io`): its modules import by every way Node allows, link Node 24.16's export names, are
 > in Node's builtin lists; a member that is a function in Node reads as a stand-in with Node's shape,

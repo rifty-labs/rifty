@@ -54,6 +54,11 @@ export const httpMatrix = {
       '⚠️',
       'Full `{ address, family, port }` while bound and `null` before/pending/after; exact Node v24 parity for explicit `127.0.0.1`. The host-agnostic virtual registry reports its effective `127.0.0.1` / `IPv4` endpoint when another host was requested (ADR-0315)',
     ],
+    [
+      '`server.ref()` / `server.unref()` (`net.Server`, `http.Server`)',
+      '❌',
+      "Absent: `typeof` is `undefined`, a call is `TypeError: server.unref is not a function` (Node: returns the server). @pnpm/wasm 12.30.1's lock registry calls `unref()` in its listen callback. `backlog/net/server-ref-unref`",
+    ],
     ['Missing port dispatch', '✅', 'Returns 502 through registry dispatch'],
     ['`http.get` loopback', '✅', 'Client request to own registered port'],
     [

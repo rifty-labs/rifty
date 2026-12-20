@@ -50,15 +50,20 @@ const files = {
   ),
 };
 
-async function terminalRegistry(entries: Map<string, Buffer>) {
+// A pnpm tarball from the lane cache, verified against its lock (`tests/registry-locks/<scenario>`).
+async function pnpmTarball(entries: Map<string, Buffer>, scenario: string, version: string) {
   const upstream = registryUpstream({});
-  const locks = collectLockTarballs(['tests/registry-locks/bu-pnpm'], upstream);
+  const locks = collectLockTarballs([`tests/registry-locks/${scenario}`], upstream);
   await prefetchLockTarballs(locks, upstream, TARBALL_CACHE_DIR);
-  const pnpm = locks.get('/pnpm/-/pnpm-11.5.2.tgz');
+  const pnpm = locks.get(`/pnpm/-/pnpm-${version}.tgz`);
   if (!pnpm) throw Error('Missing pnpm fixture lock');
   const bytes = readCached(TARBALL_CACHE_DIR, pnpm);
   if (!bytes) throw Error('Missing verified pnpm tarball');
   entries.set(`GET ${pnpm.path}`, Buffer.from(bytes));
+}
+
+async function terminalRegistry(entries: Map<string, Buffer>) {
+  await pnpmTarball(entries, 'bu-pnpm', '11.5.2');
   const dist = { tarball: semver.dist.upstreamTarball, integrity: semver.dist.upstreamIntegrity };
   entries.set(
     'GET /semver',
@@ -183,6 +188,118 @@ async function sequence(
   return { ...screens, globalRequests, requests, tree, lock, global };
 }
 
+type Registry = Awaited<ReturnType<typeof replay>>;
+
+// Node behind pseudo-terminals of the same size, like a user's shell. Node derives the global
+// prefix from its executable: contained in `dir`.
+function nativeTerminal(dir: string, registry: Registry, app: Record<string, string>): Run {
+  extractNpm(dir);
+  const bin = join(dir, 'bin');
+  mkdirSync(bin);
+  copyFileSync(process.execPath, join(bin, 'node'));
+  symlinkSync('../package/bin/npm-cli.js', join(bin, 'npm'));
+  symlinkSync('/bin/sh', join(bin, 'sh'));
+  const cwd = join(dir, 'app');
+  mkdirSync(cwd);
+  for (const [name, text] of Object.entries(app)) writeFileSync(join(cwd, name), text);
+  const pty = fileURLToPath(new URL('./fixtures/pnpm-express/pty.py', import.meta.url));
+  return async (line) => {
+    const { stdout } = await promisify(execFile)('/usr/bin/python3', ['-I', pty, line], {
+      cwd,
+      env: { ...registry.env, PATH: bin },
+      timeout: 60_000,
+      maxBuffer: 8 * 1024 * 1024,
+    });
+    const result = JSON.parse(stdout);
+    expect(result.code, result.stderr + result.stdout).toBe(0);
+    return { stdout: result.stdout, stderr: result.stderr };
+  };
+}
+
+// Workbench's project terminal in original npm mode over the same registry, `app` as its cwd.
+// Workbench seeds its own Git repository and root manifest: start with the same unmodified app
+// directory and PATH-based commands on both hosts.
+async function workbenchTerminal(
+  page: Page,
+  registry: Registry,
+  outdir: string,
+  id: string,
+  app: Record<string, string>,
+) {
+  const image = buildNpmImage();
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) =>
+      route.fulfill({ body: image, contentType: 'application/octet-stream' }),
+    );
+  const options = {
+    workspaceId: id,
+    template: 'hidden-empty',
+    persistence: 'required',
+    namespace: id,
+    npmImageUrl: '/assets/npm.bin',
+    registryOrigin: registry.origin,
+    registryUrl: registry.registryUrl,
+    workerAssets: await assets(outdir),
+  } as const;
+  await bootOwner(page, options);
+  const open = (initial: boolean) =>
+    page.evaluateHandle(
+      async ({ url, initial, app }) => {
+        const f = await import(/* @vite-ignore */ url);
+        if (initial)
+          for (const [name, text] of Object.entries(app)) {
+            await f.writeProjectText(`/scratch/app/${name}`, text);
+          }
+        return f.currentProject().terminals.open();
+      },
+      { url: sealedWorkbenchFixtureUrl, initial, app },
+    );
+  let terminal: Awaited<ReturnType<typeof open>>;
+  const run: Run = async (line) => {
+    const result = await terminal.evaluate(async (t, line) => {
+      const output = { stdout: '', stderr: '' };
+      const detach = t.attach((s: string, stream: 'stdout' | 'stderr') => {
+        output[stream] += s;
+      });
+      try {
+        const command = t.run(line);
+        const exit = await command.exited;
+        await command.close();
+        return { ...output, code: exit.code };
+      } finally {
+        detach();
+      }
+    }, line);
+    expect(result.code, result.stderr + result.stdout).toBe(0);
+    return { stdout: result.stdout, stderr: result.stderr };
+  };
+  // The caller's `finally` starts once this returns: setup past the boot closes the owner itself.
+  try {
+    terminal = await open(true);
+    await run('cd app');
+  } catch (error) {
+    await closeOwner(page);
+    throw error;
+  }
+  return {
+    run,
+    async reopen() {
+      await terminal.dispose();
+      await closeOwner(page);
+      await bootOwner(page, options);
+      terminal = await open(false);
+      await run('cd app');
+    },
+    /** On the success path, before assertions: a throw here never hides a failed one. */
+    async dispose() {
+      await terminal.dispose();
+    },
+  };
+}
+
+const out = (stdout: string) => ({ stdout: `${stdout}\n█`, stderr: '█' });
+
 test('global pnpm installs Express, runs a project bin and survives a Workbench reopen', async ({
   page,
 }) => {
@@ -194,37 +311,11 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
   const registry = await replay(dir);
   try {
     await terminalRegistry(registry.entries);
-    extractNpm(dir);
-    // Node derives the global prefix from its executable. Contain it in this test.
-    const bin = join(dir, 'bin');
-    mkdirSync(bin);
-    copyFileSync(process.execPath, join(bin, 'node'));
-    symlinkSync('../package/bin/npm-cli.js', join(bin, 'npm'));
-    symlinkSync('/bin/sh', join(bin, 'sh'));
-    const cwd = join(dir, 'app');
-    mkdirSync(cwd);
-    for (const [name, text] of Object.entries(files)) writeFileSync(join(cwd, name), text);
+    const native = nativeTerminal(dir, registry, files);
     const external = await blockExternalRequests(page);
     await gotoHarness(page);
     expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
-    // Node behind pseudo-terminals of the same size, like a user's shell.
-    const pty = fileURLToPath(new URL('./fixtures/pnpm-express/pty.py', import.meta.url));
-    const expected = await test.step('Node', () =>
-      sequence(
-        page,
-        async (line) => {
-          const { stdout } = await promisify(execFile)('/usr/bin/python3', ['-I', pty, line], {
-            cwd,
-            env: { ...registry.env, PATH: bin },
-            timeout: 60_000,
-            maxBuffer: 8 * 1024 * 1024,
-          });
-          const result = JSON.parse(stdout);
-          expect(result.code, result.stderr + result.stdout).toBe(0);
-          return { stdout: result.stdout, stderr: result.stderr };
-        },
-        registry.takeRequests,
-      ));
+    const expected = await test.step('Node', () => sequence(page, native, registry.takeRequests));
     expect(expected.tree).toContainEqual([
       'node_modules/.bin/semver',
       0o777,
@@ -237,7 +328,6 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       'link',
       '../lib/node_modules/pnpm/bin/pnpm.mjs',
     ]);
-    const out = (stdout: string) => ({ stdout: `${stdout}\n█`, stderr: '█' });
     expect(expected).toMatchObject({
       install: out('\nadded 1 package in <time>'),
       add: out(
@@ -264,66 +354,73 @@ test('global pnpm installs Express, runs a project bin and survives a Workbench 
       after: out('200 hello express'),
       globalRequests: ['GET /pnpm', 'GET /pnpm/-/pnpm-11.5.2.tgz'],
     });
-    const image = buildNpmImage();
-    await page
-      .context()
-      .route('**/assets/npm.bin', (route) =>
-        route.fulfill({ body: image, contentType: 'application/octet-stream' }),
-      );
-    const options = {
-      workspaceId: 'pnpm-terminal',
-      template: 'hidden-empty',
-      persistence: 'required',
-      namespace: 'pnpm-terminal',
-      npmImageUrl: '/assets/npm.bin',
-      registryOrigin: registry.origin,
-      registryUrl: registry.registryUrl,
-      workerAssets: await assets(outdir),
-    } as const;
-    await bootOwner(page, options);
+    const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-terminal', files);
     try {
-      // Workbench seeds its own Git repository and root manifest. Start with
-      // the same unmodified app directory and PATH-based commands on both hosts.
-      const open = (initial: boolean) =>
-        page.evaluateHandle(
-          async ({ url, initial, files }) => {
-            const f = await import(/* @vite-ignore */ url);
-            if (initial)
-              for (const [name, text] of Object.entries(files)) {
-                await f.writeProjectText(`/scratch/app/${name}`, text);
-              }
-            return f.currentProject().terminals.open();
-          },
-          { url: sealedWorkbenchFixtureUrl, initial, files },
-        );
-      let terminal = await open(true);
-      const run: Run = async (line) => {
-        const result = await terminal.evaluate(async (t, line) => {
-          const output = { stdout: '', stderr: '' };
-          const detach = t.attach((s: string, stream: 'stdout' | 'stderr') => {
-            output[stream] += s;
-          });
-          try {
-            const command = t.run(line);
-            const exit = await command.exited;
-            await command.close();
-            return { ...output, code: exit.code };
-          } finally {
-            detach();
-          }
-        }, line);
-        expect(result.code, result.stderr + result.stdout).toBe(0);
-        return { stdout: result.stdout, stderr: result.stderr };
-      };
-      await run('cd app');
-      const actual = await sequence(page, run, registry.takeRequests, async () => {
-        await terminal.dispose();
-        await closeOwner(page);
-        await bootOwner(page, options);
-        terminal = await open(false);
-        await run('cd app');
-      });
-      await terminal.dispose();
+      const actual = await sequence(page, workbench.run, registry.takeRequests, workbench.reopen);
+      await workbench.dispose();
+      expect(actual).toEqual(expected);
+      expect(external).toEqual([]);
+    } finally {
+      await closeOwner(page);
+    }
+  } finally {
+    process.umask(mask);
+    registry.close();
+    rmSync(outdir, { recursive: true, force: true });
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+// pnpm's latest-11 beside the pinned 11.5.2 above: 11.25.0+ links `createPrivateKey`, `KeyObject`,
+// `sign`, `verify` from `node:crypto` at load (ADR-0623). The project has no `packageManager` pin.
+test('pnpm latest-11 (11.29.1) starts and installs Express in Workbench', async ({ page }) => {
+  test.setTimeout(360_000);
+  const dir = mkdtempSync(join(tmpdir(), 'pnpm-latest-11-'));
+  const outdir = mkdtempSync(resolve('node_modules/pnpm-workers-'));
+  const mask = process.umask(0o022);
+  const registry = await replay(dir);
+  const app = {
+    'package.json': `${JSON.stringify({ name: 'app', private: true })}\n`,
+    'pnpm-workspace.yaml': files['pnpm-workspace.yaml'],
+    'quiet.cjs': files['quiet.cjs'],
+  };
+  const steps = async (run: Run) => {
+    // 11.29.1 names its store, under each host's HOME: `~` on both, so the line wraps alike.
+    const home = (await run(`node -p "require('os').homedir()"`)).stdout.trim();
+    const shown = async (line: string) => {
+      const { stdout, stderr } = await run(line);
+      const at = (text: string) => screen(page, text.replaceAll(home, '~'));
+      return { stdout: await at(stdout), stderr: await at(stderr) };
+    };
+    await run('node quiet.cjs');
+    const install = await shown('npm install -g pnpm@11.29.1');
+    const globalRequests = registry.takeRequests();
+    const version = await shown('pnpm --version');
+    const add = await shown('pnpm add express');
+    const requests = registry.takeRequests();
+    const read = await shown(`node -e "console.log(require('express/package.json').version)"`);
+    expect(registry.takeRequests()).toEqual([]);
+    return { install, globalRequests, version, add, requests, read };
+  };
+  try {
+    await pnpmTarball(registry.entries, 'bu-pnpm-latest-11', '11.29.1');
+    const native = nativeTerminal(dir, registry, app);
+    const external = await blockExternalRequests(page);
+    await gotoHarness(page);
+    expect(await page.evaluate(() => crossOriginIsolated)).toBe(true);
+    const expected = await test.step('Node', () => steps(native));
+    expect(expected).toMatchObject({
+      install: out('\nadded 1 package in <time>'),
+      globalRequests: ['GET /pnpm', 'GET /pnpm/-/pnpm-11.29.1.tgz'],
+      version: out('11.29.1'),
+      read: out('5.3.0'),
+    });
+    expect(expected.add.stdout).toContain('+ express 5.3.0');
+    expect(expected.add.stdout).toContain('Done in <time> using pnpm v11.29.1');
+    const workbench = await workbenchTerminal(page, registry, outdir, 'pnpm-latest-11', app);
+    try {
+      const actual = await test.step('Workbench', () => steps(workbench.run));
+      await workbench.dispose();
       expect(actual).toEqual(expected);
       expect(external).toEqual([]);
     } finally {
