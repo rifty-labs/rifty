@@ -254,6 +254,12 @@ describe('common CJS→ESM namespace (ADR-0226 D3)', () => {
     expect(second.default).toBe(secondOuter);
   });
 
+  it("a builtin named as an Object.prototype key is not read as Node's names", async () => {
+    const { loader } = setup();
+    registerBuiltin('toString', () => ({ answer: 42 }));
+    expect(await loader.import('node:toString', ENTRY_ID)).toMatchObject({ answer: 42 });
+  });
+
   it('keeps an issued import job on its captured generation across invalidation', async () => {
     const { loader, vfs } = setup();
     const id = '/node_modules/cycle/index.js';
