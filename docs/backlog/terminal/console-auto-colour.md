@@ -6,7 +6,7 @@ created: 2026-12-20
 why: a terminal session now carries TERM=xterm-256color (ADR-0624), so Node colours console.log of non-strings on it; rifty's console never colours, the one visible difference left in 6 everyday sweep rows.
 user_story: As a developer running `node server.js` or `npm start` in the Workbench terminal, I want `console.log(res.statusCode, body)` coloured as under Node, but today the TTY streams lack getColorDepth/hasColors and the console never colours.
 sources: [ADR-0624, rifty-npm-pnpm-research/sweep-2026-12-20/sweep.md, rifty-npm-pnpm-research/terminal-tty/r6-fix/colors.txt]
-code: [packages/runtime-js/src/builtins/tty-classes.ts, packages/runtime-js/src/repl/console.ts, packages/runtime-js/src/builtins/console.ts, packages/io/src/repl/inspect.ts]
+code: [packages/runtime-js/src/builtins/tty-classes.ts, packages/runtime-js/src/repl/console.ts, packages/runtime-js/src/builtins/console.ts, packages/runtime-js/src/builtins/node-entry.ts, packages/runtime-js/src/builtins/util.ts, packages/io/src/repl/inspect.ts]
 ---
 
 ## Context
@@ -26,7 +26,13 @@ rifty today:
 - the Workbench `node` console (`repl/console.ts` `installConsole` →
   `formatArgs`) and `node:console`'s `Console` never colour (Node's
   `shouldColorize`: `FORCE_COLOR` set → depth > 2, else `isTTY` and depth > 2);
-- `inspect` has no `colors` option (its surface: `runtime-js/util-surface-completions`).
+- `node -p <expr>` prints its value through `formatNodeEvalPrintValue`
+  (`builtins/node-entry.ts`), not the console: Node prints it with `console.log`,
+  coloured on a colour TTY;
+- `new Console({ colorMode: true })` and `inspectOptions.colors` are accepted and
+  ignored (`builtins/console.ts`): a silent divergence, not only a missing colour;
+- `inspect` has no `colors` option (this item owns it;
+  `runtime-js/util-surface-completions` points here).
 
 Pinned as a declared divergence: `tests/browser-unit/pnpm-terminal.spec.ts`
 `NODE_CONSOLE_200` (Node's screen beside rifty's plain one); compat
@@ -40,7 +46,15 @@ too: each such reading belongs in this item's parity.
 ## Options or Next
 
 Three mechanisms, each a parity-backed port of Node: `getColorDepth`/`hasColors`
-on `tty.WriteStream`; console `colorMode: 'auto'` in every console a terminal
-program writes through; `inspect` `colors` (stylize per type, Node's
-`inspect.styles`). Open question: whether `util.styleText`'s stream check
-(today `isTTY` alone) moves to `hasColors` in the same PR (Node: `shouldColorize`).
+on `tty.WriteStream`; console `colorMode` (`'auto'`, `true`) in every console a
+terminal program writes through, `node -p` included; `inspect` `colors` (stylize
+per type, Node's `inspect.styles`). `util.styleText` already asks `hasColors`
+then `getColorDepth() > 1` then `isTTY` (`builtins/util.ts` `shouldApplyStyle`):
+it changes with the methods; Node's `shouldColorize` takes `FORCE_COLOR` first and
+depth > 2 — in this item's parity.
+
+## Challenge
+
+2026-12-20 final check (fresh reviewer): 3 problems — styleText premise wrong,
+`node -p` path and ignored `colorMode: true` missing, `colors` owned twice. All
+three verified and fixed above.
