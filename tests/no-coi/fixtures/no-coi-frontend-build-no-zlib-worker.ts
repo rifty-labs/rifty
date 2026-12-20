@@ -35,5 +35,6 @@ else {
     },
     projectCommand: () =>
       import('../../../packages/workbench/src/workers/no-coi-project-command.ts'), // row 5
+    // No `opfs` (row 6): storage runs in memory.
   });
 }
