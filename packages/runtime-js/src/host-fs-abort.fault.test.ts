@@ -179,6 +179,22 @@ describe('fs abort: the caller stops waiting', () => {
     runtime.dispose();
   });
 
+  it('a real AbortSignal from another realm (not instanceof here) rejects at once', async () => {
+    const { runtime } = await boot();
+    const controller = new AbortController();
+    // Another realm's signal: a real one whose prototype chain is not this realm's.
+    const foreign = Object.create(null) as object;
+    for (const proto of [EventTarget.prototype, AbortSignal.prototype])
+      Object.defineProperties(foreign, Object.getOwnPropertyDescriptors(proto));
+    Object.setPrototypeOf(controller.signal, foreign);
+    expect(controller.signal instanceof AbortSignal).toBe(false);
+    const listing = runtime.fs.readdir('/', { signal: controller.signal });
+    controller.abort('stopped');
+    // No reply: the Worker still holds the op.
+    expect(await rejection(listing)).toMatchObject({ name: 'AbortError', cause: 'stopped' });
+    runtime.dispose();
+  });
+
   it("a signal-shaped value whose read throws rejects the call with that error, as Node's", async () => {
     const { runtime, peer } = await boot();
     const unhandled = vi.fn();

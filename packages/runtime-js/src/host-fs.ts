@@ -58,6 +58,21 @@ export function splitSignal<T>(options: T): [Omit<T, 'signal'>, unknown] {
   return [rest, signal];
 }
 
+/** WebIDL brand check: true for a real `AbortSignal` of any realm, never calls the value's own code. */
+function isAbortSignal(value: object): boolean {
+  const aborted =
+    typeof AbortSignal === 'function'
+      ? Object.getOwnPropertyDescriptor(AbortSignal.prototype, 'aborted')?.get
+      : undefined;
+  if (aborted === undefined) return false;
+  try {
+    aborted.call(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * `start()` raced against `signal`: aborted → Node's `AbortError`, before `start` runs, at the
  * abort, or (abort event unseen) when the op settles; an aborted call never resolves. The
@@ -73,11 +88,11 @@ export function untilAborted<T>(signal: unknown, start: () => Promise<T>): Promi
     const abortable = signal as AbortSignal;
     const abort = () => reject(new AbortError(undefined, { cause: abortable.reason }));
     if (abortable.aborted) return abort();
-    // Only a real `AbortSignal` is subscribed (a plain listener: `AbortSignal.any` is above the
-    // Chrome 108 floor, ADR-0469). One an earlier listener's `stopImmediatePropagation()` hides,
-    // or a signal-shaped value (never called, as Node's fs), leaves the settle-time read below,
-    // Node's polled `aborted`.
-    const subscribed = abortable instanceof AbortSignal;
+    // Only a real `AbortSignal`, of any realm, is subscribed (a plain listener: `AbortSignal.any`
+    // is above the Chrome 108 floor, ADR-0469). One an earlier listener's
+    // `stopImmediatePropagation()` hides, or a signal-shaped value (never called, as Node's fs),
+    // leaves the settle-time read below, Node's polled `aborted`.
+    const subscribed = isAbortSignal(abortable);
     if (subscribed) abortable.addEventListener('abort', abort, { once: true });
     const settled =
       <V>(then: (value: V) => void) =>

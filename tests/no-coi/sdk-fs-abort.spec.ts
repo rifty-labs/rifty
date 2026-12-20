@@ -94,8 +94,28 @@ observeNativeReplicaWrites(async () => {
           await new Promise((resolve) => setTimeout(resolve, 20));
         }
         const flushed = await sandbox.fs.flush();
+
+        // Another realm's AbortSignal (an iframe's) is a real one: the held write rejects at once.
+        await arm();
+        const frame = document.createElement('iframe');
+        document.body.append(frame);
+        const Foreign = (
+          frame.contentWindow as unknown as { AbortController: typeof AbortController }
+        ).AbortController;
+        const foreign = new Foreign();
+        const foreignEntered = entered();
+        const foreignWriting = sandbox.fs.writeFile('/hold/b.txt', 'B', { signal: foreign.signal });
+        await foreignEntered;
+        foreign.abort(new Error('turn stopped'));
+        const foreignAbort = await outcome(foreignWriting);
+        release();
+        frame.remove();
+        await sandbox.fs.flush();
+
         await project.fs.writeFile('after.txt', 'still usable');
         return {
+          foreignInstance: foreign.signal instanceof AbortSignal,
+          foreignAbort,
           rawAbort,
           appliedWhileHeld,
           projectAbort,
@@ -128,6 +148,8 @@ observeNativeReplicaWrites(async () => {
       value: [expect.objectContaining({ name: 'a.txt' })],
     },
     flushed: { applied: 'yes', persistence: 'flushed' },
+    foreignInstance: false,
+    foreignAbort: abort,
     after: 'still usable',
     raw: 'A',
     ready: true,
