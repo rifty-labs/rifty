@@ -193,3 +193,27 @@ of the order they happened in; hop-by-hop frames stay FIFO per channel.
 Not covered: the dev-server launch (`npm run dev` → `stdinIsTTY: false`, its
 own child config); a `spawnSync` child, whose blocked caller cannot relay,
 refuses raw mode (named gap above), and so do its descendants.
+
+## Amendment 2026-12-20: typeahead is the next prompt's input
+
+Linux n_tty keeps input no program read; bash's readline reads it at its
+ICANON-off switch as one raw run (lines, the pending line, an EOF mark as NUL),
+and the line it runs gets the rest back at the ICANON-on switch as one complete
+line. `^C` (ISIG) flushes the queue. Readings: `terminal-tty/typeahead/readings.txt`.
+
+- Ownership passes by value, one owner at a time. At a `stdinIsTTY` run's end
+  pty-server takes the discipline's unread input (`takeUnread`) into
+  `pty:exit.unread`; pty-client appends the bytes of its data writes not yet
+  acked (acks precede the exit on one FIFO, so an unacked write was never taken);
+  ProjectTerminal appends writes it still queues and resolves
+  `ProjectTerminalRun.unread`.
+- The prompt replays it as keys (playground: RiftyTerminal, after the prompt;
+  live keys wait behind). A line it runs takes the not-yet-replayed rest as
+  `typedAhead` in `pty:exec`; the new discipline holds it unechoed as one line.
+  NUL and ETX in handed input are not keys.
+- A hang-up (tab close) aborts the discipline first: nothing is handed. A Stop
+  hands it on (before: pending writes rejected).
+
+Rejected: the discipline outliving its run (one per session, the prompt a
+reader). Two readers of one queue across run boundaries need an ordering
+mechanism between the editor and pty-server; the by-value rest needs none.

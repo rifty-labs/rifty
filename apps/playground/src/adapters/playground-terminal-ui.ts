@@ -1,5 +1,9 @@
 import { type ProcessExit, shellCommandExitCode } from '@riftydev/shell';
-import type { TerminalCompletionResult, TerminalRawInput } from '@riftydev/terminal';
+import type {
+  TerminalCompletionResult,
+  TerminalRawInput,
+  TerminalTypeahead,
+} from '@riftydev/terminal';
 import type {
   ProjectRun,
   ProjectSession,
@@ -83,6 +87,8 @@ export interface PlaygroundTerminalUi {
       readonly signal?: AbortSignal;
       /** The line the user typed: its run reads this terminal (ADR-0619). */
       readonly stdinIsTTY?: true;
+      /** With `stdinIsTTY`: the prompt's rest goes to the run, its unread input back. */
+      readonly typeahead?: TerminalTypeahead;
     },
   ): Promise<number>;
   complete(id: string, line: string, cursor: number): Promise<TerminalCompletionResult | null>;
@@ -308,15 +314,21 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
 
     async runLine(id, line, dimensions = {}) {
       const state = get(id);
-      if (line.trim().length === 0) return 0;
+      const { typeahead } = dimensions;
+      if (line.trim().length === 0) {
+        typeahead?.hand(typeahead.ahead); // an empty line runs nothing: the next prompt reads on
+        return 0;
+      }
       if (state.activeRun !== null) throw new Error(`Terminal ${id} is busy`);
       const cols = dimensions.cols ?? 80;
       const rows = dimensions.rows ?? 24;
       await state.terminal.resize(positiveDimension(cols, 'cols'), positiveDimension(rows, 'rows'));
       dimensions.signal?.throwIfAborted();
       const run = dimensions.stdinIsTTY
-        ? state.terminal.run(line, { stdinIsTTY: true })
+        ? state.terminal.run(line, { stdinIsTTY: true, typedAhead: typeahead?.ahead })
         : state.terminal.run(line);
+      // Resolves before `exited`: handed before the prompt returns.
+      void run.unread.then((unread) => typeahead?.hand(unread));
       state.activeRun = run;
       state.status = 'running';
       state.exitCode = undefined;

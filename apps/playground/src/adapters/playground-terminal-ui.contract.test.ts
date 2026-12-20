@@ -26,6 +26,7 @@ function terminalHarness() {
     ready: Promise.resolve(),
     exitCode: runExitCode.promise,
     exited: runExit.promise,
+    unread: new Promise<Uint8Array>(() => {}),
     stop: vi.fn(async () => ({ code: null, signal: 'SIGINT' }) as ProcessExit),
     close: vi.fn(async () => ({ code: 0, signal: null }) as ProcessExit),
   } satisfies ProjectTerminalRun;
@@ -252,6 +253,7 @@ describe('Playground semantic terminal UI adapter', () => {
     const run = {
       ready: Promise.resolve(),
       exited: exactExit.promise,
+      unread: new Promise<Uint8Array>(() => {}),
       exitCode: exitCode.promise,
       stop: vi.fn(async () => ({ code: null, signal: 'SIGTERM' }) as ProcessExit),
       close: vi.fn(async () => ({ code: null, signal: 'SIGTERM' }) as ProcessExit),
@@ -304,6 +306,7 @@ describe('Playground semantic terminal UI adapter', () => {
       ready: ready.promise,
       exitCode: exited.promise.then(() => 1),
       exited: exited.promise,
+      unread: new Promise<Uint8Array>(() => {}),
       stop: vi.fn(async () => ({ code: null, signal: 'SIGINT' }) as ProcessExit),
       close: vi.fn(async () => ({ code: 1, signal: null }) as ProcessExit),
     } satisfies ProjectTerminalRun;
@@ -425,6 +428,7 @@ describe('Playground semantic terminal UI adapter', () => {
         terminal: primary.terminal,
         ready: new Promise<void>(() => {}),
         exited: new Promise<ProcessExit>(() => {}),
+        unread: new Promise<Uint8Array>(() => {}),
         stop: primary.run.stop,
         close: primary.run.close,
       })),

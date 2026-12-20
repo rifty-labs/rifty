@@ -22,6 +22,8 @@ export type PtyExec = {
   isTTY: boolean;
   /** fd 0 is the terminal: keys reach the run (the interactive terminal's typed line, ADR-0619). Absent: a pipe. */
   stdinIsTTY?: true;
+  /** stdinIsTTY: input typed before the run the prompt did not consume; held unechoed as one line. */
+  typedAhead?: Uint8Array;
 };
 export type PtyStdin = {
   type: 'pty:stdin';
@@ -78,6 +80,8 @@ export type PtyExit = {
   cwd: string;
   env: Record<string, string>;
   error?: string;
+  /** stdinIsTTY: terminal input no program read, as the next prompt reads it (n_tty's raw run). */
+  unread?: Uint8Array;
 };
 
 type PtyAckResult = { ok: true } | { ok: false; error: string };

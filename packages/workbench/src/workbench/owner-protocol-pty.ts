@@ -46,12 +46,16 @@ export function inspectPagePtyFrame(value: unknown): PageProjectPtyFrame {
         optionalKeys(
           frame,
           ['type', 'sid', 'rid', 'line', 'cols', 'rows', 'isTTY'],
-          ['stdinIsTTY'],
+          ['stdinIsTTY', 'typedAhead'],
         ),
         'pty:exec frame',
       );
       if (own(frame, 'stdinIsTTY') && frame.stdinIsTTY !== true) {
         throw new TypeError('Invalid pty:exec stdinIsTTY');
+      }
+      if (own(frame, 'typedAhead')) {
+        bytes(frame.typedAhead, 'pty:exec typedAhead');
+        if (frame.stdinIsTTY !== true) throw invalid('pty:exec typedAhead without stdinIsTTY');
       }
       nonEmptyString(frame.sid, 'pty:exec sid');
       nonEmptyString(frame.rid, 'pty:exec rid');
@@ -144,7 +148,11 @@ export function inspectOwnerPtyFrame(value: unknown): OwnerProjectPtyFrame {
     case 'pty:exit': {
       exact(
         frame,
-        optionalKeys(frame, ['type', 'sid', 'rid', 'code', 'exit', 'cwd', 'env'], ['error']),
+        optionalKeys(
+          frame,
+          ['type', 'sid', 'rid', 'code', 'exit', 'cwd', 'env'],
+          ['error', 'unread'],
+        ),
         'pty:exit frame',
       );
       nonEmptyString(frame.sid, 'pty:exit sid');
@@ -154,6 +162,7 @@ export function inspectOwnerPtyFrame(value: unknown): OwnerProjectPtyFrame {
       nonEmptyString(frame.cwd, 'pty:exit cwd');
       inspectStringMap(frame.env, 'pty:exit env');
       if (own(frame, 'error')) string(frame.error, 'pty:exit error');
+      if (own(frame, 'unread')) bytes(frame.unread, 'pty:exit unread');
       break;
     }
     case 'pty:resize-ack':

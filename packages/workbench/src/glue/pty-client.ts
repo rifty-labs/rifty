@@ -1,6 +1,5 @@
 /** Page-side client for the owner-resident PTY shell (ADR-0146). */
-import { shellCommandExitCode } from '@riftydev/io';
-import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
+import type { ShellCompletionResult } from '@riftydev/shell';
 import {
   type AckDeadline,
   type PendingPromise,
@@ -15,6 +14,8 @@ import type {
   PtyPreview,
   PtyStream,
 } from './pty-protocol.ts';
+import { type PtyRunResult, ptyRunResult } from './pty-run-result.ts';
+export type { PtyRunResult } from './pty-run-result.ts';
 
 const dec = new TextDecoder('utf-8', { ignoreBOM: true });
 const DEFAULT_ACK_TIMEOUT_MS = 60_000;
@@ -29,6 +30,8 @@ export interface ExecOptions {
   readonly rows: number;
   readonly isTTY: boolean;
   readonly stdinIsTTY?: true;
+  /** stdinIsTTY: input typed before the run that the prompt left (ADR-0619 typeahead). */
+  readonly typedAhead?: Uint8Array;
   readonly onChunk: (chunk: string, stream: PtyStream) => void;
   /** Owner-admitted `rid`; lets the caller route controls to the live run. */
   readonly onStart?: (rid: string) => void;
@@ -38,12 +41,6 @@ export interface ExecOptions {
 export interface PtySessionSnapshot {
   readonly cwd: string;
   readonly env: Record<string, string>;
-}
-
-/** Both shell status and physical final-command provenance carried by pty:exit. */
-export interface PtyRunResult {
-  readonly exitCode: number;
-  readonly exit: ProcessExit;
 }
 
 type DeferredVoid = PendingPromise<void>;
@@ -60,6 +57,8 @@ type PendingRun = {
   readonly onChunk: ExecOptions['onChunk'];
   readonly onStart: ExecOptions['onStart'];
   readonly stdinQueue: StdinOperation[];
+  /** fd 0 is the terminal: unread input goes to the next prompt. */
+  readonly tty: boolean;
   admitted: boolean;
   admissionCallbackFailed: boolean;
   stdinInFlight?: StdinOperation;
@@ -436,18 +435,6 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
     return value;
   }
 
-  function ptyRunResult(frame: Extract<OwnerToPageFrame, { type: 'pty:exit' }>): PtyRunResult {
-    if (frame.error !== undefined) throw new Error(frame.error);
-    if (!Number.isSafeInteger(frame.code) || frame.code < 0) {
-      throw new TypeError(
-        `pty:exit shell status must be a non-negative safe integer; received ${frame.code}`,
-      );
-    }
-    // Validate physical exit without deriving independent shell status (ADR-0257).
-    shellCommandExitCode(frame.exit);
-    return { exitCode: frame.code, exit: frame.exit };
-  }
-
   function startExec(sid: string, line: string, opts: ExecOptions): Promise<PtyRunResult> {
     if (disconnected) {
       return Promise.reject(
@@ -474,6 +461,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         onChunk: opts.onChunk,
         onStart: opts.onStart,
         stdinQueue: [],
+        tty: opts.stdinIsTTY === true,
         admitted: false,
         admissionCallbackFailed: false,
         stdinEnded: false,
@@ -506,6 +494,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           rows,
           isTTY: opts.isTTY,
           ...(opts.stdinIsTTY === true ? { stdinIsTTY: true } : {}),
+          ...(opts.typedAhead?.length ? { typedAhead: opts.typedAhead } : {}),
         });
       } catch (error) {
         runs.delete(rid);
@@ -862,15 +851,24 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
             if (s.activeRid === frame.rid) s.activeRid = null;
             const error = new Error(`ClosedHandleError: pty run ${frame.sid}/${frame.rid} exited`);
             run.stdinEnded = true;
+            const handed = run.tty
+              ? run.stdinQueue.flatMap((op) => (op.kind === 'data' ? [op] : []))
+              : [];
+            for (const op of handed) run.stdinQueue.splice(run.stdinQueue.indexOf(op), 1);
             rejectStdin(run, error);
             rejectResizes(frame.sid, frame.rid, error);
             try {
-              const result = ptyRunResult(frame);
+              const result = ptyRunResult(
+                frame,
+                handed.map((op) => op.data),
+              );
               s.cwd = frame.cwd;
               s.env = frame.env;
               run.resolve(result);
+              for (const op of handed) resolvePending(op); // handed on, after the result
             } catch (caught) {
               retireTrailing(s, frame.rid);
+              for (const op of handed) rejectPending(op, error);
               run.reject(caught instanceof Error ? caught : new Error(String(caught)));
             }
           }

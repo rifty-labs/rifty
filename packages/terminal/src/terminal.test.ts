@@ -2201,3 +2201,91 @@ describe('RiftyTerminal — command marker substrate', () => {
     expect(term.getCommandBlocks().map((block) => block.exitCode)).toEqual([1, 0]);
   });
 });
+
+// bash 5 under a Linux PTY: rifty-npm-pnpm-research/terminal-tty/typeahead/readings.txt. The
+// prompt takes a run's unread input key by key before later keys, as readline does.
+describe('RiftyTerminal — typeahead', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  const text = (data: Uint8Array) => new TextDecoder().decode(data);
+
+  /** Each line's run ends when the test calls `end(unread)`. */
+  function prompt(opts: Partial<RiftyTerminalOptions> = {}) {
+    const runs: { line: string; ahead: string; end: (unread?: string) => void }[] = [];
+    let editor = '';
+    const term = new RiftyTerminal({
+      ...opts,
+      onInput: (line, typeahead) =>
+        new Promise<number>((resolve) => {
+          runs.push({
+            line,
+            ahead: typeahead ? text(typeahead.ahead) : '<none>',
+            end: (unread = '') => {
+              typeahead?.hand(bytes(unread));
+              resolve(0);
+            },
+          });
+        }),
+      onEditStateChange: (state) => {
+        editor = state.line;
+      },
+    });
+    const turn = () => new Promise((resolve) => setTimeout(resolve, 0));
+    return { term, runs, editor: () => editor, turn };
+  }
+
+  it('runs handed lines at successive prompts; the rest is each run input (prompt-two-lines)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('echo ONE\necho TWO\necho TH');
+    await p.turn();
+    expect(p.runs.map(({ line, ahead }) => [line, ahead])).toEqual([
+      ['build', ''],
+      ['echo ONE', 'echo TWO\necho TH'],
+    ]);
+    p.runs[1]?.end('echo TWO\necho TH'); // its program read nothing
+    await p.turn();
+    expect(p.runs[2]).toMatchObject({ line: 'echo TWO', ahead: 'echo TH' });
+    p.runs[2]?.end('echo TH');
+    await p.turn();
+    expect(p.runs).toHaveLength(3);
+    expect(p.editor()).toBe('echo TH');
+  });
+
+  it('handed escape sequences act as keys: up arrow recalls history (arrow-up-ahead)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('\x1b[A');
+    await p.turn();
+    expect(p.editor()).toBe('build');
+  });
+
+  it('NUL and ETX in handed input are not keys (nul-cooked, raw-^C-left)', async () => {
+    const p = prompt();
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\0o A\x03B');
+    await p.turn();
+    expect(p.editor()).toBe('echo AB');
+  });
+
+  it('a handed Tab completes before the next key; live keys wait behind handed ones (tab-ahead)', async () => {
+    let answer = (): void => {};
+    const p = prompt({
+      completer: () =>
+        new Promise((resolve) => {
+          answer = () => resolve({ start: 0, end: 3, items: [{ value: 'echo ' }] });
+        }),
+    });
+    void p.term.handleInput('build');
+    void p.term.handleInput('\r');
+    p.runs[0]?.end('ech\tZ');
+    await p.turn();
+    void p.term.handleInput('!'); // typed while the prompt waits on the completion
+    answer();
+    await p.turn();
+    await p.term.handleInput('?'); // the caret follows every key in order
+    expect(p.editor()).toBe('echo Z!?');
+  });
+});

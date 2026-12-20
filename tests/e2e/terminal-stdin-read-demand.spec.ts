@@ -230,28 +230,112 @@ test('a line typed while an async inherit child does not read reaches the next c
   await waitFor(page, line('ASK:"yes\\n"'), 30_000);
 });
 
-// Declared (backlog terminal/raw-stdin-deferred-items): no descendant takes the line, but the run's
-// discipline ends with the run, so typeahead left at its end is echoed, then dropped. bash under a
-// PTY (npm-run-prompt, rifty-npm-pnpm-research/terminal-tty/stdin-pull): the next prompt runs it,
-// printing `TYPED`. Pinned at rifty's reading: the next prompt starts empty.
-test('a line typed while npm run build runs is dropped at run end, not run by the next prompt (declared)', async ({
+// Typeahead: what no program read is the next prompt's input. bash 5 under a Linux PTY, `npm run`
+// (rifty-npm-pnpm-research/terminal-tty/typeahead/readings.txt, stdin-pull/node-readings.txt
+// «typeahead to bash's next prompt»): the run's terminal echoes the line, then the prompt draws it
+// again and runs it.
+async function typeDuringBuild(page: Page, keys: () => Promise<void>, echo: RegExp): Promise<void> {
+  await runTerminalLine(page, 'npm run build');
+  await waitFor(page, line('BUILD_READY'));
+  await focusTerminal(page);
+  await keys();
+  await waitFor(page, echo);
+}
+
+/** The buffer after the run's last output line `marker`: the prompts that followed. */
+async function after(page: Page, marker: string): Promise<string> {
+  const buffer = await terminalBuffer(page);
+  return buffer.slice(buffer.lastIndexOf(`\n${marker}`) + 1);
+}
+
+async function typeLine(page: Page, text: string): Promise<void> {
+  await page.keyboard.insertText(text);
+  await page.keyboard.press('Enter');
+}
+
+test('a line typed while npm run build runs runs at the next prompt (line)', async ({
   page,
   browserName,
 }) => {
   await setup(page, browserName);
-  await runTerminalLine(page, 'npm run build');
-  await waitFor(page, line('BUILD_READY'));
-  await focusTerminal(page);
-  await page.keyboard.insertText('echo TYPED');
-  await page.keyboard.press('Enter');
-  await waitFor(page, /BUILD_READY\s*\n\s*echo TYPED\s*\n/u);
+  await typeDuringBuild(
+    page,
+    () => typeLine(page, 'echo TYPED'),
+    /BUILD_READY\s*\n\s*echo TYPED\s*\n/u,
+  );
   await resize(page);
   await waitFor(page, line('BUILT'));
+  await expect
+    .poll(() => after(page, 'BUILT'), { timeout: 30_000 })
+    .toMatch(/>\s*echo TYPED\s*\n\s*TYPED\s*\n/u);
+});
+
+test('two lines typed during a run run in order at two prompts (prompt-two-lines)', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await typeDuringBuild(
+    page,
+    async () => {
+      await typeLine(page, 'echo ONE');
+      await typeLine(page, 'echo TWO');
+    },
+    /echo ONE\s*\n\s*echo TWO\s*\n/u,
+  );
+  await resize(page);
+  await waitFor(page, line('BUILT'));
+  await expect
+    .poll(() => after(page, 'BUILT'), { timeout: 30_000 })
+    .toMatch(/>\s*echo ONE\s*\n\s*ONE\s*\n[\s\S]*>\s*echo TWO\s*\n\s*TWO\s*\n/u);
+});
+
+test("a partial line typed during a run is the next prompt's line; Enter runs it (prompt-partial)", async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await typeDuringBuild(
+    page,
+    () => page.keyboard.insertText('echo PA'),
+    /BUILD_READY\s*\n\s*echo PA/u,
+  );
+  await resize(page);
+  // The program's output continues the echoed partial line, as on Linux (x-ctrlD-ahead).
+  await waitFor(page, /\necho PABUILT\s*\n/u);
+  await expect
+    .poll(() => after(page, 'echo PABUILT'), { timeout: 30_000 })
+    .toMatch(/>\s*echo PA\s*$/u);
+  await typeLine(page, 'RT');
+  await expect
+    .poll(() => after(page, 'echo PABUILT'), { timeout: 30_000 })
+    .toMatch(/>\s*echo PART\s*\n\s*PART\s*\n/u);
+});
+
+test('^C during a run flushes the line typed before it (prompt-line-then-^C)', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await typeDuringBuild(page, () => typeLine(page, 'echo X'), /BUILD_READY\s*\n\s*echo X\s*\n/u);
+  await page.keyboard.press('Control+c');
+  await waitFor(page, /echo X\s*\n\s*\^C/u);
   await runTerminalLineSettled(page, 'echo AFTER');
-  const buffer = await terminalBuffer(page);
-  const tail = buffer.slice(buffer.lastIndexOf('BUILT'));
+  const tail = await after(page, 'echo X');
   expect(tail).toMatch(line('AFTER'));
-  expect(tail).not.toMatch(line('TYPED'));
+  expect(tail).not.toMatch(line('X'));
+});
+
+test('a line typed after ^C during a run runs at the next prompt (prompt-^C-then-line)', async ({
+  page,
+  browserName,
+}) => {
+  await setup(page, browserName);
+  await typeDuringBuild(page, () => page.keyboard.press('Control+c'), /BUILD_READY\s*\n\s*\^C/u);
+  await typeLine(page, 'echo Y');
+  await expect
+    .poll(() => after(page, 'BUILD_READY'), { timeout: 30_000 })
+    .toMatch(/>\s*echo Y\s*\n\s*Y\s*\n/u);
 });
 
 // A cooked ^D is n_tty's EOF for one read: the next read goes on (backlog terminal/stdin-read-demand).
