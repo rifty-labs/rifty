@@ -36,7 +36,6 @@ type ExecOptions = {
 type ExecResult = {
   readonly exitCode: number;
   readonly exit: ProcessExit;
-  readonly unread?: Uint8Array;
 };
 
 type ExecCall = {
@@ -56,6 +55,11 @@ class TerminalPortFixture {
   readonly completeCalls: Array<{ sid: string; line: string; cursor: number }> = [];
   readonly execCalls: ExecCall[] = [];
   readonly writeCalls: AckCall<{ sid: string; rid: string; data: Uint8Array }>[] = [];
+  readonly drainCalls: {
+    sid: string;
+    rid: string;
+    unread: ReturnType<typeof deferred<Uint8Array>>;
+  }[] = [];
   readonly eofCalls: AckCall<{ sid: string; rid: string }>[] = [];
   readonly resizeCalls: AckCall<{ sid: string; rid: string; cols: number; rows: number }>[] = [];
   readonly sessionResizeCalls: AckCall<{ sid: string; cols: number; rows: number }>[] = [];
@@ -133,6 +137,13 @@ class TerminalPortFixture {
     this.writeCalls.push({ sid, rid, data: data.slice(), ack });
     if (this.autoAck) ack.resolve();
     return ack.promise;
+  }
+
+  drainInput(sid: string, rid: string): Promise<Uint8Array> {
+    const unread = deferred<Uint8Array>();
+    this.drainCalls.push({ sid, rid, unread });
+    if (this.autoAck) unread.resolve(new Uint8Array(0));
+    return unread.promise;
   }
 
   endStdin(sid: string, rid: string): Promise<void> {
@@ -1133,13 +1144,65 @@ describe('ProjectTerminal lifecycle contract', () => {
 
     const closing = terminal.close();
     await settleMicrotasks();
-    port.execCalls[0]?.result.resolve({
-      exitCode: 0,
-      exit: { code: 0, signal: null },
-      unread: new TextEncoder().encode('echo GONE\n'),
-    });
+    port.exit(0, { code: 0, signal: null }, 0);
     await expect(run.unread).resolves.toEqual(new Uint8Array(0));
+    expect(port.drainCalls).toEqual([]);
     port.closeGate.resolve();
     await closing;
+  });
+
+  // The page counts nothing: writes after exit reach the owner's terminal, the drain marker
+  // follows the last ack, and only keys written after it are the page's to append.
+  it('typeahead: writes after exit precede the drain marker; later ones follow its answer', async () => {
+    const port = new TerminalPortFixture();
+    port.autoAck = false;
+    const terminal = createProjectTerminal({ id: 'terminal-1', port });
+    const run = terminal.run('hold', { stdinIsTTY: true });
+    port.resolveOpen('terminal-1');
+    await settleMicrotasks();
+    port.admit(0, 'r1');
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    const first = terminal.write('a');
+    port.exit(0, { code: 0, signal: null }, 0);
+    await run.exited;
+    const second = terminal.write('b');
+    await settleMicrotasks();
+    expect(port.drainCalls).toEqual([]);
+    port.writeCalls[0]?.ack.resolve();
+    await settleMicrotasks();
+    expect(port.writeCalls.map((call) => call.data)).toEqual([bytes('a'), bytes('b')]);
+    expect(port.drainCalls).toEqual([]);
+    port.writeCalls[1]?.ack.resolve();
+    await settleMicrotasks();
+    expect(port.drainCalls.map(({ sid, rid }) => ({ sid, rid }))).toEqual([
+      { sid: 'terminal-1', rid: 'r1' },
+    ]);
+    await Promise.all([first, second, terminal.write('c')]);
+    port.drainCalls[0]?.unread.resolve(bytes('ab\n'));
+    await expect(run.unread).resolves.toEqual(bytes('ab\nc'));
+    expect(port.writeCalls).toHaveLength(2);
+    port.autoAck = true;
+    await run.close();
+    await terminal.close();
+  });
+
+  it('typeahead: a ^C after the drain marker flushes all typed before it (n_tty isig)', async () => {
+    const port = new TerminalPortFixture();
+    port.autoAck = false;
+    const terminal = createProjectTerminal({ id: 'terminal-1', port });
+    const run = terminal.run('hold', { stdinIsTTY: true });
+    port.resolveOpen('terminal-1');
+    await settleMicrotasks();
+    port.admit(0, 'r1');
+    port.exit(0, { code: 0, signal: null }, 0);
+    await run.exited;
+    await settleMicrotasks();
+    const bytes = (text: string) => new TextEncoder().encode(text);
+    await terminal.write('old\x03new');
+    port.drainCalls[0]?.unread.resolve(bytes('kept\n'));
+    await expect(run.unread).resolves.toEqual(bytes('new'));
+    port.autoAck = true;
+    await run.close();
+    await terminal.close();
   });
 });

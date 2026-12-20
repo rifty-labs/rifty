@@ -33,6 +33,8 @@ export type PtyStdin = {
   data: Uint8Array;
 };
 export type PtyStdinEof = { type: 'pty:stdin-eof'; sid: string; rid: string; opId: string };
+/** After a TTY run's exit, behind the page's last write: the prompt takes the terminal's input. */
+export type PtyDrain = { type: 'pty:drain'; sid: string; rid: string };
 export type PtySignal = { type: 'pty:signal'; sid: string; rid: string; signal: 'SIGINT' };
 export type PtyResize = {
   type: 'pty:resize';
@@ -80,9 +82,9 @@ export type PtyExit = {
   cwd: string;
   env: Record<string, string>;
   error?: string;
-  /** stdinIsTTY: terminal input no program read, as the next prompt reads it (n_tty's raw run). */
-  unread?: Uint8Array;
 };
+/** Answer to `pty:drain`: the ended run's terminal input no program read (n_tty's raw run). */
+export type PtyDrained = { type: 'pty:drained'; sid: string; rid: string; unread?: Uint8Array };
 
 type PtyAckResult = { ok: true } | { ok: false; error: string };
 export type PtyResizeAck = {
@@ -197,6 +199,7 @@ export type PageToOwnerFrame =
   | PtyExec
   | PtyStdin
   | PtyStdinEof
+  | PtyDrain
   | PtySignal
   | PtyResize
   | PtySessionResize
@@ -210,6 +213,7 @@ export type OwnerToPageFrame =
   | PtyRunReady
   | PtyChunk
   | PtyExit
+  | PtyDrained
   | PtyResizeAck
   | PtySessionResizeAck
   | PtyStdinAck

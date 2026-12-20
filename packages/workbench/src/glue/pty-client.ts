@@ -7,6 +7,7 @@ import {
   createPtyPendingAuthority,
   deferred,
 } from './pty-client-pending.ts';
+import { PtyProtocolInvariantError, assertFrameCorrelation } from './pty-frame-correlation.ts';
 import type {
   OwnerToPageFrame,
   PageToOwnerFrame,
@@ -14,16 +15,12 @@ import type {
   PtyPreview,
   PtyStream,
 } from './pty-protocol.ts';
-import { type PtyRunResult, ptyRunResult } from './pty-run-result.ts';
+import { PtyRunError, type PtyRunResult, ptyRunResult } from './pty-run-result.ts';
 export type { PtyRunResult } from './pty-run-result.ts';
 
 const dec = new TextDecoder('utf-8', { ignoreBOM: true });
 const DEFAULT_ACK_TIMEOUT_MS = 60_000;
 let ridCounter = 0;
-
-class PtyProtocolInvariantError extends Error {
-  override name = 'PtyProtocolInvariantError';
-}
 
 export interface ExecOptions {
   readonly cols: number;
@@ -57,6 +54,10 @@ type PendingRun = {
   readonly onChunk: ExecOptions['onChunk'];
   readonly onStart: ExecOptions['onStart'];
   readonly stdinQueue: StdinOperation[];
+  /** stdinIsTTY: after its exit its terminal takes writes until `drainInput` (ADR-0619). */
+  readonly tty: boolean;
+  exited?: true;
+  drain?: PendingPromise<Uint8Array> & { sent?: true };
   admitted: boolean;
   admissionCallbackFailed: boolean;
   stdinInFlight?: StdinOperation;
@@ -123,6 +124,8 @@ export interface PtyClient {
   complete(sid: string, line: string, cursor: number): Promise<Complete>;
   writeStdin(sid: string, rid: string, data: Uint8Array): Promise<void>;
   endStdin(sid: string, rid: string): Promise<void>;
+  /** An exited TTY run: after its queued writes, the prompt takes its terminal's unread input. */
+  drainInput(sid: string, rid: string): Promise<Uint8Array>;
   resizeSession(sid: string, cols: number, rows: number): Promise<void>;
   resize(sid: string, rid: string, cols: number, rows: number): Promise<void>;
   signal(sid: string, rid: string): void;
@@ -258,92 +261,14 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
     }
   }
 
-  function assertCorrelation(
-    frameType: OwnerToPageFrame['type'],
-    received: string,
-    expected: string | undefined,
-  ): void {
-    if (expected !== undefined && received !== expected) {
-      throw new PtyProtocolInvariantError(
-        `${frameType} correlation mismatch: received ${received}; expected ${expected}`,
-      );
-    }
-  }
-
-  function assertFrameCorrelation(frame: OwnerToPageFrame): void {
-    switch (frame.type) {
-      case 'pty:run-ready':
-      case 'pty:chunk':
-      case 'pty:exit': {
-        const expectedSid = runSid(frame.rid);
-        assertCorrelation(
-          frame.type,
-          `${frame.sid}/${frame.rid}`,
-          expectedSid === undefined ? undefined : `${expectedSid}/${frame.rid}`,
-        );
-        return;
-      }
-      case 'pty:resize-ack': {
-        const expectedSid = runSid(frame.rid);
-        assertCorrelation(
-          frame.type,
-          `${frame.sid}/${frame.rid}/${frame.opId}`,
-          expectedSid === undefined ? undefined : `${expectedSid}/${frame.rid}/${frame.opId}`,
-        );
-        const pending = resizes.get(frame.opId);
-        assertCorrelation(
-          frame.type,
-          `${frame.sid}/${frame.rid}/${frame.opId}`,
-          pending === undefined ? undefined : `${pending.sid}/${pending.rid}/${frame.opId}`,
-        );
-        return;
-      }
-      case 'pty:stdin-ack': {
-        const expectedSid = runSid(frame.rid);
-        assertCorrelation(
-          frame.type,
-          `${frame.sid}/${frame.rid}/${frame.opId}`,
-          expectedSid === undefined ? undefined : `${expectedSid}/${frame.rid}/${frame.opId}`,
-        );
-        const pending = stdinCorrelation(frame.opId);
-        assertCorrelation(
-          frame.type,
-          `${frame.sid}/${frame.rid}/${frame.opId}`,
-          pending === undefined ? undefined : `${pending.sid}/${pending.rid}/${frame.opId}`,
-        );
-        return;
-      }
-      case 'pty:session-resize-ack': {
-        const pending = sessionResizes.get(frame.opId);
-        assertCorrelation(
-          frame.type,
-          `${frame.sid}/${frame.opId}`,
-          pending === undefined ? undefined : `${pending.sid}/${frame.opId}`,
-        );
-        return;
-      }
-      case 'pty:close-ack': {
-        const pending = closeCorrelation(frame.opId);
-        assertCorrelation(
-          frame.type,
-          `${frame.sid}/${frame.opId}`,
-          pending === undefined ? undefined : `${pending.sid}/${frame.opId}`,
-        );
-        return;
-      }
-      case 'pty:complete-result': {
-        const pending = completions.get(frame.opId);
-        assertCorrelation(
-          frame.type,
-          `${frame.sid}/${frame.opId}`,
-          pending === undefined ? undefined : `${pending.sid}/${frame.opId}`,
-        );
-        return;
-      }
-      default:
-        return;
-    }
-  }
+  const correlations = {
+    runSid,
+    stdin: stdinCorrelation,
+    close: closeCorrelation,
+    resize: (opId: string) => resizes.get(opId),
+    sessionResize: (opId: string) => sessionResizes.get(opId),
+    complete: (opId: string) => completions.get(opId),
+  };
 
   function rejectResizes(sid: string, rid: string, error: Error): void {
     for (const [opId, pending] of resizes) {
@@ -367,10 +292,36 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
     for (const operation of queued) rejectPending(operation, error);
   }
 
+  /** The marker follows the run's last write on the one FIFO: order, not time. */
+  function sendDrain(run: PendingRun): void {
+    if (!run.drain || run.drain.sent || run.stdinQueue.length > 0) return;
+    run.drain.sent = true;
+    try {
+      deps.send({ type: 'pty:drain', sid: run.sid, rid: run.rid });
+    } catch (error) {
+      finishDrain(run, error instanceof Error ? error : new Error(String(error)));
+    }
+  }
+
+  function finishDrain(run: PendingRun, outcome: Uint8Array | Error): void {
+    if (runs.get(run.rid) !== run) return;
+    runs.delete(run.rid);
+    const s = sessions.get(run.sid);
+    if (s?.activeRid === run.rid) s.activeRid = null;
+    if (outcome instanceof Error) {
+      run.stdinEnded = true;
+      rejectStdin(run, outcome);
+      run.drain?.reject(outcome);
+    } else run.drain?.resolve(outcome);
+  }
+
   function pumpStdin(run: PendingRun): void {
     if (run.stdinInFlight) return;
     const operation = run.stdinQueue[0];
-    if (!operation) return;
+    if (!operation) {
+      sendDrain(run);
+      return;
+    }
     run.stdinInFlight = operation;
     armDeadline(
       operation,
@@ -379,6 +330,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         if (run.stdinInFlight !== operation) return;
         run.stdinEnded = true;
         rejectStdin(run, error);
+        sendDrain(run);
       },
     );
     try {
@@ -459,6 +411,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         onChunk: opts.onChunk,
         onStart: opts.onStart,
         stdinQueue: [],
+        tty: opts.stdinIsTTY === true,
         admitted: false,
         admissionCallbackFailed: false,
         stdinEnded: false,
@@ -616,6 +569,16 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
       run.stdinEnded = true;
       run.eofPromise = enqueueStdin(run, { kind: 'eof' });
       return run.eofPromise;
+    },
+    drainInput(sid: string, rid: string): Promise<Uint8Array> {
+      const run = runs.get(rid);
+      if (disconnected || run?.sid !== sid || !run.exited || run.drain) {
+        return Promise.reject(new Error(`ClosedHandleError: pty run ${sid}/${rid} is not ending`));
+      }
+      run.drain = deferred<Uint8Array>();
+      run.stdinEnded = true;
+      sendDrain(run);
+      return run.drain.promise;
     },
     resizeSession(sid: string, cols: number, rows: number): Promise<void> {
       const validCols = dimension(cols, 'cols');
@@ -788,7 +751,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
       return s ? { cwd: s.cwd, env: s.env } : { cwd: '/', env: {} };
     },
     onFrame(frame: OwnerToPageFrame): void {
-      assertFrameCorrelation(frame);
+      assertFrameCorrelation(frame, correlations);
       switch (frame.type) {
         case 'pty:ready': {
           const s = sessions.get(frame.sid);
@@ -841,25 +804,31 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         }
         case 'pty:exit': {
           const run = runs.get(frame.rid);
-          if (run?.sid === frame.sid) {
+          if (run?.sid === frame.sid && !run.exited) {
             const s = session(frame.sid);
-            runs.delete(frame.rid);
             disarmDeadline(run);
-            if (s.activeRid === frame.rid) s.activeRid = null;
             const error = new Error(`ClosedHandleError: pty run ${frame.sid}/${frame.rid} exited`);
-            run.stdinEnded = true;
-            // A write not acked was never taken: its caller owns its bytes (ProjectTerminal hands them on).
-            rejectStdin(run, error);
             rejectResizes(frame.sid, frame.rid, error);
+            let failure: Error | undefined;
             try {
               const result = ptyRunResult(frame);
               s.cwd = frame.cwd;
               s.env = frame.env;
               run.resolve(result);
             } catch (caught) {
+              failure = caught instanceof Error ? caught : new Error(String(caught));
               retireTrailing(s, frame.rid);
-              run.reject(caught instanceof Error ? caught : new Error(String(caught)));
             }
+            // A terminal's run stays the session's until the prompt drains it (even a failed line).
+            if (run.tty && (failure === undefined || failure instanceof PtyRunError)) {
+              run.exited = true;
+            } else {
+              runs.delete(frame.rid);
+              if (s.activeRid === frame.rid) s.activeRid = null;
+              run.stdinEnded = true;
+              rejectStdin(run, error);
+            }
+            if (failure !== undefined) run.reject(failure);
           }
           return;
         }
@@ -893,6 +862,14 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
             const error = new Error(frame.error);
             rejectPending(operation, error);
             rejectStdin(run, error);
+            sendDrain(run);
+          }
+          return;
+        }
+        case 'pty:drained': {
+          const run = runs.get(frame.rid);
+          if (run?.sid === frame.sid && run.drain?.sent) {
+            finishDrain(run, frame.unread ?? new Uint8Array(0));
           }
           return;
         }
@@ -901,6 +878,10 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
           const pending = s?.close;
           if (!s || !pending || pending.opId !== frame.opId) return;
           s.close = undefined;
+          const closed = new Error(`ClosedHandleError: pty session ${frame.sid} closed`);
+          for (const run of [...runs.values()]) {
+            if (run.sid === frame.sid && run.exited) finishDrain(run, closed);
+          }
           if (frame.ok) {
             s.closed = true;
             s.activeRid = null;
@@ -966,6 +947,7 @@ export function createPtyClient(deps: PtyClientDeps): PtyClient {
         if (s?.activeRid === rid) s.activeRid = null;
         rejectStdin(run, error);
         run.reject(error);
+        run.drain?.reject(error);
       }
       for (const [opId, pending] of resizes) {
         resizes.delete(opId);

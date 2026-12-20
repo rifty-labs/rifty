@@ -115,6 +115,7 @@ export class TerminalLineDiscipline implements StdinReader {
   /** The input end's slot, held until a reader takes its EOF. */
   #endSlot = 0;
   #aborted: Error | null = null;
+  #unbounded = false;
   readonly #encoder = new TextEncoder();
   readonly #decoder = new TextDecoder();
 
@@ -228,6 +229,12 @@ export class TerminalLineDiscipline implements StdinReader {
     return parts.length === 0 ? new Uint8Array(0) : concat(parts).slice();
   }
 
+  /** The run ended: the prompt reads all it holds (drain), so writes stop waiting on the bound. */
+  outliveReader(): void {
+    this.#unbounded = true;
+    this.#settle();
+  }
+
   abort(error: Error): void {
     if (this.#aborted) return;
     this.#aborted = error;
@@ -243,7 +250,7 @@ export class TerminalLineDiscipline implements StdinReader {
 
   /** Acks in write order while the account is within the bound (a re-entrant write queues behind). */
   #settle(): void {
-    while (this.#waitingAcks.length > 0 && this.unread <= INPUT_BOUND) {
+    while (this.#waitingAcks.length > 0 && (this.#unbounded || this.unread <= INPUT_BOUND)) {
       this.#waitingAcks.shift()?.();
     }
   }

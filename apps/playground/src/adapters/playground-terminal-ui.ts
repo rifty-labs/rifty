@@ -327,19 +327,21 @@ export function createPlaygroundTerminalUi(session: ProjectSession<unknown>): Pl
       const run = dimensions.stdinIsTTY
         ? state.terminal.run(line, { stdinIsTTY: true, typedAhead: typeahead?.ahead })
         : state.terminal.run(line);
-      // Resolves before `exited`: handed before the prompt returns.
-      void run.unread.then((unread) => typeahead?.hand(unread));
       state.activeRun = run;
       state.status = 'running';
       state.exitCode = undefined;
       publish();
-      await settle(
-        state,
-        run,
-        run.ready.then(() => run.exited),
-        undefined,
-        run.exitCode,
-      );
+      try {
+        await settle(
+          state,
+          run,
+          run.ready.then(() => run.exited),
+          undefined,
+          run.exitCode,
+        );
+      } finally {
+        typeahead?.hand(await run.unread); // settled by `close()`: handed before the prompt returns
+      }
       return run.exitCode;
     },
 

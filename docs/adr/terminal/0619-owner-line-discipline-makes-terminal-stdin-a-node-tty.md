@@ -201,22 +201,34 @@ ICANON-off switch as one raw run (lines, the pending line, an EOF mark as NUL),
 and the line it runs gets the rest back at the ICANON-on switch as one complete
 line. `^C` (ISIG) flushes the queue. Readings: `terminal-tty/typeahead/readings.txt`.
 
-- Ownership passes by value, one owner at a time. At a `stdinIsTTY` run's end
-  pty-server takes the discipline's unread input (`takeUnread`) into
-  `pty:exit.unread` (also beside `error`: a line that fails leaves the rest).
-  pty-client rejects writes not acked, as before; ProjectTerminal, their owner,
-  appends every write not acked (acks precede the exit on one FIFO, so it was
-  never taken; a refused one stays queued) and resolves `ProjectTerminalRun.unread`.
-  Those writes meet the terminal after the run, cooked: an INTR among them
-  flushes what precedes it (`^C-after-end`).
-- The prompt replays it as keys (playground: RiftyTerminal, after the prompt;
-  live keys wait behind, a live `^C` flushes them). A line it runs takes the
-  not-yet-replayed rest as `typedAhead` in `pty:exec`, byte for byte; the new
-  discipline holds it unechoed as one line. NUL and ETX are no keys to the prompt.
-- A hang-up (tab close) aborts the discipline first, and an exit that crosses
-  the close is dropped: nothing is handed. A Stop hands it on (before: pending
-  writes rejected).
+- The owner alone answers what is unread. A `stdinIsTTY` run's discipline
+  outlives its exit (pty-server `#ending`), taking writes only, no reader, until
+  the page's `pty:drain`; `pty:drained.unread` carries its `takeUnread` back
+  (also after `pty:exit.error`: a line that fails leaves the rest). Writes after
+  the exit pass it as during the run: echoed, cooked, an INTR flushes what
+  precedes it (`^C-after-end`). With no reader left it holds no ack at the input
+  bound (`outliveReader`): the prompt reads all of it.
+- The marker is order, not time. ProjectTerminal keeps sending writes after the
+  exit (one in flight; a Stop's pending ones too); once its queue is acked it
+  calls `drainInput`, and pty-client sends `pty:drain` behind the run's last
+  write on the one FIFO. The page counts no write: a timed-out one is rejected
+  as before and its bytes, if they arrived, are the owner's to hand, once. Keys
+  written after the marker are appended to the owner's answer; an INTR among
+  them flushes all before it, as at the prompt. No timer decides anything.
+- The prompt replays the run as keys, decoded per key (playground: RiftyTerminal,
+  after the prompt; live keys wait behind, a live `^C` flushes them). A line it
+  runs takes the not-yet-replayed rest as `typedAhead` in `pty:exec`, byte for
+  byte; the new discipline holds it unechoed as one line. NUL and ETX are no
+  keys to the prompt.
+- A hang-up (tab close, owner death) aborts the discipline; an exit or a marker
+  that crosses it hands nothing and leaves nothing pending.
 
-Rejected: the discipline outliving its run (one per session, the prompt a
-reader). Two readers of one queue across run boundaries need an ordering
-mechanism between the editor and pty-server; the by-value rest needs none.
+Rejected first, now adopted in a narrower form: the discipline outliving its run
+(one per session, the prompt a reader), rejected for two readers of one queue
+across run boundaries, which need an ordering mechanism between the editor and
+pty-server. Here the ended run's discipline has no reader: it takes writes
+only, until the marker, and the marker rides their FIFO, so there is nothing to
+order. The prompt still owns input between runs (it gets the bytes by value).
+Rejected: the page handing on writes not acked (this PR's first form). Two
+accounts of one byte run duplicate a write whose ack deadline passed after the
+owner took it, and bytes in transit at the exit skipped the cooked discipline.

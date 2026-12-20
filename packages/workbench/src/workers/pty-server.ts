@@ -122,6 +122,8 @@ class PtySessionActor {
   readonly #deps: PtyServerDeps;
   #dimensions: TerminalSize = { cols: 80, rows: 24 };
   #active: RunState | null = null;
+  /** A TTY run that ended: its terminal takes input until the page's `pty:drain` (ADR-0619). */
+  #ending: RunState | null = null;
   #state: 'open' | 'closing' | 'closed' = 'open';
   readonly #lifetime = new AbortController();
   #shutdownPromise: Promise<void> | undefined;
@@ -161,6 +163,8 @@ class PtySessionActor {
       return Promise.resolve();
     }
 
+    this.#ending?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} ran on`));
+    this.#ending = null;
     this.#dimensions = { cols: frame.cols, rows: frame.rows };
     // The run's terminal echoes past redirects and turns INTR into this run's abort.
     const stdin = new TerminalLineDiscipline(
@@ -275,7 +279,7 @@ class PtySessionActor {
   }
 
   stdin(frame: Extract<PageToOwnerFrame, { type: 'pty:stdin' }>): void {
-    const run = this.#run(frame.rid);
+    const run = this.#run(frame.rid) ?? this.#ended(frame.rid);
     if (
       !run ||
       run.stdinEnded ||
@@ -286,7 +290,7 @@ class PtySessionActor {
   }
 
   endStdin(frame: Extract<PageToOwnerFrame, { type: 'pty:stdin-eof' }>): void {
-    const run = this.#run(frame.rid);
+    const run = this.#run(frame.rid) ?? this.#ended(frame.rid);
     if (!run) {
       this.#stdinAck(frame.rid, frame.opId, `StaleRunError: ${frame.rid} is not active`);
       return;
@@ -297,6 +301,20 @@ class PtySessionActor {
 
   signal(rid: string): void {
     this.#run(rid)?.controller.abort();
+  }
+
+  /** The prompt takes over: what the ended run's terminal holds, as its readline reads it. */
+  drain(frame: Extract<PageToOwnerFrame, { type: 'pty:drain' }>): void {
+    const run = this.#ended(frame.rid);
+    if (run) this.#ending = null;
+    const unread = run?.stdin.takeUnread() ?? new Uint8Array(0);
+    run?.stdin.abort(new Error(`ClosedHandleError: pty run ${this.#sid}/${frame.rid} drained`));
+    this.#deps.send({
+      type: 'pty:drained',
+      sid: this.#sid,
+      rid: frame.rid,
+      ...(unread.length === 0 ? {} : { unread }),
+    });
   }
 
   async complete(frame: Extract<PageToOwnerFrame, { type: 'pty:complete' }>): Promise<void> {
@@ -353,7 +371,6 @@ class PtySessionActor {
     let code = 0;
     let exit: ProcessExit = { code: 0, signal: null };
     let error: string | undefined;
-    let unread: Uint8Array = new Uint8Array(0);
     try {
       // A hang-up during preparation interrupts the line; a Stop keeps preparation's failure.
       const interrupted =
@@ -391,11 +408,15 @@ class PtySessionActor {
       await this.#deps.beforeExit?.();
     } finally {
       if (this.#active === run) this.#active = null;
-      // The terminal's input outlives the run: the next prompt reads it (a hang-up already dropped it).
-      if (frame.isTTY && frame.stdinIsTTY === true) unread = run.stdin.takeUnread();
-      run.stdin.abort(
-        new Error(`ClosedHandleError: pty run ${this.#sid}/${frame.rid} settled before delivery`),
-      );
+      // A terminal outlives its run: keys typed until the prompt takes over reach it (drain).
+      if (frame.isTTY && frame.stdinIsTTY === true && this.#state === 'open') {
+        this.#ending = run;
+        run.stdin.outliveReader();
+      } else {
+        run.stdin.abort(
+          new Error(`ClosedHandleError: pty run ${this.#sid}/${frame.rid} settled before delivery`),
+        );
+      }
       run.terminal.dispose();
     }
     this.#deps.send({
@@ -407,12 +428,15 @@ class PtySessionActor {
       cwd: this.#shell.cwd,
       env: { ...this.#shell.envSnapshot() },
       ...(error === undefined ? {} : { error }),
-      ...(unread.length === 0 ? {} : { unread }),
     });
   }
 
   #run(rid: string): RunState | undefined {
     return this.#state === 'open' && this.#active?.rid === rid ? this.#active : undefined;
+  }
+
+  #ended(rid: string): RunState | undefined {
+    return this.#state === 'open' && this.#ending?.rid === rid ? this.#ending : undefined;
   }
 
   /** `note`: program output the discipline has not echoed itself (its column). */
@@ -455,6 +479,8 @@ class PtySessionActor {
     this.#lifetime.abort();
     const run = this.#active;
     run?.controller.abort();
+    this.#ending?.stdin.abort(new Error(`ClosedHandleError: pty session ${this.#sid} hung up`));
+    this.#ending = null;
     this.#shutdownPromise = (async () => {
       const failures: unknown[] = [];
       try {
@@ -520,6 +546,9 @@ export function createPtyServer(deps: PtyServerDeps): PtyServer {
           ok: false,
           error,
         });
+        return;
+      case 'pty:drain':
+        deps.send({ type: 'pty:drained', sid: frame.sid, rid: frame.rid });
         return;
       case 'pty:signal':
       case 'pty:dev-server-req':
@@ -643,6 +672,12 @@ export function createPtyServer(deps: PtyServerDeps): PtyServer {
         const actor = sessions.get(frame.sid);
         if (actor) actor.endStdin(frame);
         else missingRunAck(frame);
+        return;
+      }
+      case 'pty:drain': {
+        const actor = sessions.get(frame.sid);
+        if (actor) actor.drain(frame);
+        else deps.send({ type: 'pty:drained', sid: frame.sid, rid: frame.rid });
         return;
       }
       case 'pty:signal': {

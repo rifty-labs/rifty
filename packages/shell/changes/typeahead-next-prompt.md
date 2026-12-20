@@ -1,1 +1,2 @@
 - `TerminalLineDiscipline.takeUnread()` hands what no reader took (lines, the pending line, an EOF mark as NUL, raw bytes; acks writes held past the bound), as readline reads n_tty's queue at its ICANON-off switch. The constructor's `typedAhead` holds input typed before the run as one unechoed line (n_tty's ICANON-on switch).
+- `TerminalLineDiscipline.outliveReader()`: its run ended and the prompt reads all it holds, so writes past the input bound are acked at once.

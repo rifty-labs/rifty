@@ -58,6 +58,7 @@ const PAGE_PTY_FRAMES = [
     data: new Uint8Array([0, 255]),
   },
   { type: 'pty:stdin-eof', sid: 's1', rid: 'r1', opId: 'eof-1' },
+  { type: 'pty:drain', sid: 's1', rid: 'r1' },
   { type: 'pty:signal', sid: 's1', rid: 'r1', signal: 'SIGINT' },
   { type: 'pty:resize', sid: 's1', rid: 'r1', opId: 'resize-1', cols: 120, rows: 40 },
   { type: 'pty:session-resize', sid: 's1', opId: 'resize-2', cols: 120, rows: 40 },
@@ -114,6 +115,8 @@ const OWNER_PTY_FRAMES = [
   },
   { type: 'pty:session-resize-ack', sid: 's1', opId: 'resize-3', ok: true },
   { type: 'pty:stdin-ack', sid: 's1', rid: 'r1', opId: 'stdin-1', ok: true },
+  { type: 'pty:drained', sid: 's1', rid: 'r1' },
+  { type: 'pty:drained', sid: 's1', rid: 'r1', unread: new Uint8Array([0, 255]) },
   { type: 'pty:close-ack', sid: 's1', opId: 'close-1', ok: true },
   { type: 'pty:dev-server', status: 'starting', sid: 'child-1', cwd: '/projects/a' },
   {
