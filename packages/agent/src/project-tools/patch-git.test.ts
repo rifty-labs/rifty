@@ -19,7 +19,7 @@ const tree: Record<string, string> = {
   'dir/y.txt': 'd\n',
 };
 
-function git(patch: string): Record<string, string> | 'rejected' {
+function git(patch: string, flags: readonly string[] = []): Record<string, string> | 'rejected' {
   const directory = mkdtempSync(join(tmpdir(), 'rifty-git-apply-'));
   try {
     execFileSync('git', ['init', '-q'], { cwd: directory });
@@ -29,7 +29,7 @@ function git(patch: string): Record<string, string> | 'rejected' {
     }
     writeFileSync(join(directory, '.patch'), patch);
     try {
-      execFileSync('git', ['apply', '.patch'], { cwd: directory, stdio: 'pipe' });
+      execFileSync('git', ['apply', ...flags, '.patch'], { cwd: directory, stdio: 'pipe' });
     } catch {
       return 'rejected';
     }
@@ -227,5 +227,80 @@ describe('applyPatch against git apply', () => {
     const applied = await rifty(patch);
     expect(applied).not.toBe('rejected');
     expect(git(patch)).not.toEqual(applied);
+  });
+});
+
+// #683: a patch main rejects as malformed is read again with its counts ignored. `git apply
+// --recount` 2.50.1 as the oracle where the two agree; each class where they differ, named.
+const recount = ['--recount'];
+const xc = (body: string) => edit('x.txt', body);
+const recountEqual: readonly (readonly [string, string])[] = [
+  ['counts smaller than the body', xc('@@ -2,2 +2,2 @@\n b\n-c\n+C\n d\n e\n')],
+  ['counts larger than the body', xc('@@ -2,9 +2,9 @@\n b\n-c\n+C\n d\n')],
+  ['two hunks, miscounted', xc('@@ -2,9 +2,9 @@\n b\n-c\n+C\n d\n@@ -4,2 +4,2 @@\n e\n-f\n+F\n')],
+  [
+    'two files with git headers, miscounted',
+    `diff --git a/x.txt b/x.txt\n${xc('@@ -1,9 +1,1 @@\n-a\n+A\n b\n')}diff --git a/y.txt b/y.txt\n${edit('y.txt', '@@ -1 +1,5 @@\n-p\n+P\n q\n')}`,
+  ],
+  ['a header counting one old line over one context line', xc('@@ -2,1 +2,7 @@\n+ins\n c\n')],
+  ['a creation, miscounted', '--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1 @@\n+n\n+o\n'],
+  ['a deletion, miscounted', '--- a/y.txt\n+++ /dev/null\n@@ -1,7 +0,0 @@\n-p\n-q\n'],
+  [
+    'a new side without newline, miscounted',
+    edit('y.txt', '@@ -1,5 +1,5 @@\n p\n-q\n+Q\n\\ No newline at end of file\n'),
+  ],
+];
+const recountBothReject: readonly (readonly [string, string])[] = [
+  ['an empty context line that does not match', xc('@@ -1,2 +1,2 @@\n-a\n+A\n\n c\n')],
+  // git: the blank line is context, no match; rifty: a dropped file header may stand there.
+  [
+    'a blank line before the next hunk',
+    xc('@@ -1,9 +1,9 @@\n-a\n+A\n b\n\n@@ -5 +5 @@\n e\n-f\n+F\n'),
+  ],
+  ['prose after a body', xc('@@ -1,9 +1,9 @@\n-a\n+A\n b\nprose\n')],
+  ['a body line that lost its space', xc('@@ -1,9 +1,9 @@\n a\nb\n-c\n+C\n d\n')],
+];
+// rifty applies; git rejects or reads it differently.
+const recountRiftyOnly: readonly (readonly [string, string])[] = [
+  // git: `recount: unexpected line` at the fence.
+  ['a fenced patch', `\`\`\`diff\n${xc('@@ -1,9 +1,9 @@\n-a\n+A\n b\n')}\`\`\`\n`],
+  // git: the next file's `---`/`+++` are a deleted and an added line of this one.
+  [
+    'two files with no diff --git',
+    `${xc('@@ -1 +1 @@\n-a\n+A\n b\n')}${edit('y.txt', '@@ -1 +1 @@\n-p\n+P\n q\n')}`,
+  ],
+  // git: the trailing blank line is context.
+  ['a trailing blank line', xc('@@ -2,9 +2,9 @@\n b\n-c\n+C\n d\n\n')],
+  // Both read `+ done` as an addition; git also anchors a hunk ending in one at the end of file.
+  ['a `+` line after the body', xc('@@ -2,9 +2,9 @@\n b\n-c\n+C\n d\n+ done\n')],
+];
+// git applies; rifty rejects: a header counting no old line over a body with some, or the reverse
+// (the number reads two ways; git places by the body).
+const recountGitOnly: readonly (readonly [string, string])[] = [
+  ['no old line counted, a context line in the body', xc('@@ -2,0 +3,7 @@\n+ins\n c\n')],
+  ['old lines counted, a pure insertion (git: at end of file)', xc('@@ -2,1 +3,7 @@\n+ins\n')],
+];
+
+describe('applyPatch against git apply --recount (#683)', () => {
+  it.each(recountEqual)('equal: %s', async (_name, patch) => {
+    const expected = git(patch, recount);
+    expect(expected).not.toBe('rejected');
+    expect(await rifty(patch)).toEqual(expected);
+  });
+
+  it.each(recountBothReject)('both reject: %s', async (_name, patch) => {
+    expect(git(patch, recount)).toBe('rejected');
+    expect(await rifty(patch)).toBe('rejected');
+  });
+
+  it.each(recountRiftyOnly)('rifty applies, git differs: %s', async (_name, patch) => {
+    const applied = await rifty(patch);
+    expect(applied).not.toBe('rejected');
+    expect(git(patch, recount)).not.toEqual(applied);
+  });
+
+  it.each(recountGitOnly)('git applies, rifty rejects: %s', async (_name, patch) => {
+    expect(git(patch, recount)).not.toBe('rejected');
+    expect(await rifty(patch)).toBe('rejected');
   });
 });
