@@ -1,4 +1,5 @@
 import type { Worker } from '@playwright/test';
+import { repoPath } from './fixtures/repo-path.ts';
 import { expect, test } from './fixtures/test.ts';
 
 /**
@@ -8,11 +9,14 @@ import { expect, test } from './fixtures/test.ts';
  * `net.Socket`, as in Node), and each use (a call, `new`, a data member's read) throws
  * `NotImplementedError` naming the module, the member and the capability. The
  * stock owner beside it still has `node:http`.
- * Then the frontend-build set (`no-coi-frontend-build-worker.ts`), composed without vm and WASI in
- * its owner and its child: both realms take `node:vm` and `node:wasi` and throw by name on use;
- * with `vmEngine: 'quickjs'` too, where nothing of the engine is fetched and a program that does
- * not use `vm` runs. The set without zlib (that worker's `?zlib=none`): both realms
- * take `node:zlib` and throw by name on a call and on a constants read.
+ * Then the frontend-build set (`no-coi-frontend-build-worker.ts`), composed without vm, WASI and
+ * net in its owner and its child: both realms take `node:vm`, `node:wasi`, `node:http`, `node:net`,
+ * `node:https` and throw by name on use; with `vmEngine: 'quickjs'` too, where nothing of the
+ * engine is fetched and a program that only imports them runs. Without net: `startBin` refuses by
+ * name before it claims anything, a project command drains with no port to wait for, a listen throws
+ * by name, a child starts with the host's registry configured (ADR-0622). The set without zlib
+ * (that worker's `?zlib=none`): both realms take `node:zlib` and throw by name on a call and on a
+ * constants read.
  */
 const root = process.cwd().replaceAll('\\', '/');
 
@@ -109,6 +113,10 @@ test('an uncomposed module imports, links by name and throws by name on use', as
 const probe = `
 import vm, { Script } from 'node:vm';
 import * as wasi from 'node:wasi';
+import http from 'node:http';
+import net from 'node:net';
+import https from 'node:https';
+import tls from 'node:tls';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 const require = createRequire(import.meta.url);
@@ -118,6 +126,10 @@ for (const use of [
   () => vm.runInNewContext('1'),
   () => new vm.Script('1'),
   () => new (require('node:wasi').WASI)({ version: 'preview1' }),
+  () => http.createServer(),
+  () => net.connect(80),
+  () => https.request('https://example.invalid/'),
+  () => tls.connect(443, 'example.invalid'),
 ]) {
   try {
     use();
@@ -141,6 +153,11 @@ const realmLines = [
   "NotImplementedError Not implemented: vm.runInNewContext (node:vm is not in this sandbox: add the 'vm' capability)",
   "NotImplementedError Not implemented: vm.Script (node:vm is not in this sandbox: add the 'vm' capability)",
   "NotImplementedError Not implemented: wasi.WASI (node:wasi is not in this sandbox: add the 'wasi' capability)",
+  absent('http.createServer'),
+  absent('net.connect'),
+  absent('https.request'),
+  // Base's module, net's route: it names net too.
+  "NotImplementedError Not implemented: tls.connect (node:net is not in this sandbox: add the 'net' capability)",
 ];
 const SET_WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 /** vm's code bar the two base files every realm keeps (ADR-0616), QuickJS, WASI's code. */
@@ -149,12 +166,8 @@ const VM_OR_WASI =
 /** The QuickJS engine's code and WASM (`no-coi-vm-engine-load.spec.ts`): what `quickjs` loads. */
 const QUICKJS_ENGINE =
   /quickjs-engine\.ts|\/membrane\.ts|quickjs-emscripten|quickjs-wasmfile|\.wasm/u;
-/** A request's path below the checkout, so the checkout's own path never matches a pattern. */
-const served = (url: string) =>
-  decodeURIComponent(new URL(url).pathname).replace(`/@fs${root}/`, '/');
-
 for (const vmEngine of [undefined, 'quickjs'] as const) {
-  test(`the frontend-build set without vm and WASI: owner and child throw by name on use (vmEngine ${vmEngine ?? 'default'})`, async ({
+  test(`the frontend-build set without vm, WASI and net: owner and child throw by name on use (vmEngine ${vmEngine ?? 'default'})`, async ({
     page,
     context,
     browserName,
@@ -192,7 +205,8 @@ for (const vmEngine of [undefined, 'quickjs'] as const) {
           const files = {
             'probe.mjs': probe,
             'owner.cjs': owner,
-            'plain.cjs': "require('node:fs').writeFileSync('/absent/plain.txt', 'plain');",
+            'plain.cjs':
+              "for (const id of ['http', 'net', 'https']) require(`node:${id}`);\nrequire('node:fs').writeFileSync('/absent/plain.txt', 'plain');",
             // The linker's launcher shims: each runs its import() target.
             'node_modules/.bin/plain': "import('../../plain.cjs');\n",
             'node_modules/.bin/probe': "import('../../owner.cjs');\n",
@@ -205,7 +219,7 @@ for (const vmEngine of [undefined, 'quickjs'] as const) {
               binPath: `/absent/node_modules/.bin/${name}`,
               args,
             });
-          // A program that never touches `vm` first, then one that uses it in both realms.
+          // A program that only imports what is absent first, then one that uses it in both realms.
           const plain = await runBin('plain', []);
           const probed = await runBin('probe', ['owner']);
           return {
@@ -242,10 +256,140 @@ for (const vmEngine of [undefined, 'quickjs'] as const) {
     expect(
       ownerRequests.some((url) => url.includes('/fixtures/no-coi-frontend-build-child.ts')),
     ).toBe(true);
-    expect(ownerRequests.filter((url) => VM_OR_WASI.test(served(url)))).toEqual([]);
-    expect(asked.filter((url) => QUICKJS_ENGINE.test(served(url)))).toEqual([]);
+    expect(ownerRequests.filter((url) => VM_OR_WASI.test(repoPath(url)))).toEqual([]);
+    expect(asked.filter((url) => QUICKJS_ENGINE.test(repoPath(url)))).toEqual([]);
   });
 }
+
+/** What only net would start: a resident server, a port a project command would wait on. */
+const server = `
+require('node:fs').writeFileSync('/absent/started.txt', 'started');
+require('node:http').createServer((q, r) => r.end('up')).listen(5197);
+`;
+const NO_NET = `Not implemented: sandbox.toolchain.startBin (the network is not in this sandbox: add the 'net' capability)`;
+
+test('the frontend-build set without net: startBin refuses before it claims; a command drains with no port; listen throws by name', async ({
+  page,
+  browserName,
+}) => {
+  test.skip(browserName !== 'chromium', 'chromium lane: the set fixture is read through CDP');
+  test.setTimeout(120_000);
+  await page.goto('/no-coi-harness.html');
+  const result = await page.evaluate(
+    async ({ root, worker, server }) => {
+      const { createSandbox } = await import(`/@fs${root}/packages/rifty/src/index.ts`);
+      // A registry with an origin: the page hands it to the owner and the owner to each child.
+      const sandbox = await createSandbox({
+        requireCrossOriginIsolation: false,
+        serviceWorkerUrl: '/sw.js',
+        storage: { persistence: 'ephemeral' },
+        toolchain: {
+          workerUrl: `/@fs${root}/${worker}`,
+          registryUrl: '/npm-registry',
+          registryOrigin: 'https://registry.npmjs.org',
+        },
+      });
+      // What the realm prints outside a command: a registry it cannot route is no error.
+      const stderr: string[] = [];
+      sandbox.runtime.on((event: { type: string; chunk?: string }) => {
+        if (event.type === 'stderr') stderr.push(String(event.chunk));
+      });
+      try {
+        const text = (path: string) =>
+          sandbox.fs.readFile(path).then(
+            (bytes: Uint8Array) => new TextDecoder().decode(bytes),
+            () => 'missing',
+          );
+        const files = {
+          'server.cjs': server,
+          'node_modules/.bin/serve': "import('../../server.cjs');\n",
+          'warm.cjs': '',
+          'node_modules/.bin/warm': "import('../../warm.cjs');\n",
+          'plain.cjs': "require('node:fs').writeFileSync('/absent/plain.txt', 'plain');",
+          'node_modules/.bin/plain': "import('../../plain.cjs');\n",
+          'drain.cjs':
+            "const child = require('node:child_process').fork('./child.cjs');\nchild.on('close', (code) => setTimeout(() => console.log('drained', code), 20));\n",
+          'child.cjs': "console.log('child');\n",
+        };
+        for (const [path, source] of Object.entries(files))
+          await sandbox.fs.writeFile(`/absent/${path}`, source);
+        const serve = () =>
+          sandbox.toolchain
+            .startBin({
+              cwd: '/absent',
+              binPath: '/absent/node_modules/.bin/serve',
+              args: [],
+              port: 5173,
+            })
+            .then(
+              () => 'started',
+              (error: Error) => ({ name: error.name, message: error.message }),
+            );
+        // After the program: a refusal settles within its message, before the next one's turn.
+        await sandbox.toolchain.runBin({
+          cwd: '/absent',
+          binPath: '/absent/node_modules/.bin/warm',
+          args: [],
+        });
+        // Two in one tick: each refused by name, its own error; neither closes the Worker.
+        const together = await Promise.all([serve(), serve()]);
+        // Nothing started or written; nothing claimed: the realm takes an eval and a runBin next.
+        const started = await text('/absent/started.txt');
+        const evaluated = await sandbox.runtime.eval(
+          "require('node:fs').writeFileSync('/absent/eval.txt', 'eval')",
+        );
+        const plain = await sandbox.toolchain.runBin({
+          cwd: '/absent',
+          binPath: '/absent/node_modules/.bin/plain',
+          args: [],
+        });
+        const project = sandbox.project({ root: '/absent' });
+        const drained = await project.run('node drain.cjs').completion;
+        const listened = await project.run('node server.cjs').completion;
+        // A declared gap: the next command runs.
+        const after = await project.run('node plain.cjs').completion;
+        return {
+          stderr,
+          together,
+          started,
+          evaluated: { ok: evaluated.ok, wrote: await text('/absent/eval.txt') },
+          plain: { ...plain, wrote: await text('/absent/plain.txt') },
+          drained: {
+            status: drained.status,
+            exitCode: drained.exitCode,
+            stdout: drained.stdout,
+            stderr: drained.stderr,
+          },
+          listened: { status: listened.status, exitCode: listened.exitCode, error: listened.error },
+          after: { status: after.status, exitCode: after.exitCode, stderr: after.stderr },
+        };
+      } finally {
+        sandbox.dispose();
+      }
+    },
+    { root, worker: SET_WORKER, server },
+  );
+  expect(result.together).toEqual([
+    { name: 'NotImplementedError', message: NO_NET },
+    { name: 'NotImplementedError', message: NO_NET },
+  ]);
+  expect(result, JSON.stringify(result)).toMatchObject({
+    stderr: [],
+    started: 'missing',
+    evaluated: { ok: true, wrote: 'eval' },
+    plain: { exitCode: 0, wrote: 'plain' },
+    drained: { status: 'exited', exitCode: 0, stdout: 'child\ndrained 0\n', stderr: '' },
+    listened: {
+      status: 'failed',
+      exitCode: null,
+      error: {
+        name: 'NotImplementedError',
+        message: absent('http.createServer').slice('NotImplementedError '.length),
+      },
+    },
+    after: { status: 'exited', exitCode: 0, stderr: '' },
+  });
+});
 
 /** `node:zlib` in both realms of the set without zlib: as `probe` above, a file per realm. */
 const zlibProbe = `

@@ -14,6 +14,11 @@ describe('refusal (ADR-0622)', () => {
       'sandbox.project.run',
       "Not implemented: sandbox.project.run (the shell is not in this sandbox: add the 'shell' capability)",
     ],
+    [
+      'start-bin',
+      'sandbox.toolchain.startBin',
+      "Not implemented: sandbox.toolchain.startBin (the network is not in this sandbox: add the 'net' capability)",
+    ],
   ] as const)('names the feature and the capability of %s', (op, feature, message) => {
     const error = refusal(op);
     expect(error).toBeInstanceOf(NotImplementedError);

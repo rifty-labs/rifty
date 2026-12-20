@@ -52,8 +52,9 @@ export interface NoCoiChildInit {
   readonly vmEngine: 'quickjs' | 'rewrite';
 }
 
+/** `installRegistry`: net's, or `undefined` (an entry without net): each entry states it. */
 export function installNoCoiChildWorker(
-  installRegistry?: (config: string) => void,
+  installRegistry: ((config: string) => void) | undefined,
   prepareTwins?: (
     call: KernelSyncApi['call'],
     cwd: string,
@@ -71,10 +72,8 @@ export function installNoCoiChildWorker(
     const write = (stream: 'stdout' | 'stderr', bytes: Uint8Array): void =>
       control.postMessage({ kind: stream, bytes });
     void (async () => {
-      if (init.transport.httpRegistry !== undefined) {
-        if (!installRegistry) throw new Error('no-COI child requires a registry installer');
-        installRegistry(init.transport.httpRegistry);
-      }
+      // An entry without net has nothing that routes to it (ADR-0622).
+      if (init.transport.httpRegistry !== undefined) installRegistry?.(init.transport.httpRegistry);
       setNoCoiChildTransport(init.transport);
       Object.defineProperty(globalThis, Symbol.for('rifty.runtime-js.sandbox-toolchain.v1'), {
         value: true,

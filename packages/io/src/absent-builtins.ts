@@ -5,7 +5,7 @@
  * naming the module, the member and the capability to add; any other member throws on read. None
  * of the left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`.
  */
-import type { BuiltinGroup } from './builtin-registry.ts';
+import { type BuiltinGroup, connectHttpTls, registerHttpTls } from './builtin-registry.ts';
 import { NotImplementedError } from './errors.ts';
 import {
   childProcessExports,
@@ -203,6 +203,7 @@ function absentBuiltins(
   modules: Readonly<Record<string, readonly [string, string]>>,
   hidden: Readonly<Record<string, string>> = {},
   readOnly: Readonly<Record<string, string>> = {},
+  install?: () => void,
 ): BuiltinGroup {
   bind ??= Function.prototype.bind;
   const builtins: Record<string, () => object> = {};
@@ -236,7 +237,7 @@ function absentBuiltins(
       return outer;
     };
   }
-  return { builtins, absent: true };
+  return install ? { builtins, install, absent: true } : { builtins, absent: true };
 }
 
 // One per group a worker entry may leave out, named as the group's file (`groups/<name>.ts`).
@@ -250,11 +251,24 @@ export const vmAbsent = /* @__PURE__ */ absentBuiltins('vm', { vm: [vmExports, v
 export const wasiAbsent = /* @__PURE__ */ absentBuiltins('wasi', {
   wasi: [wasiExports, wasiFunctions],
 });
-export const netAbsent = /* @__PURE__ */ absentBuiltins('net', {
-  net: [netExports, netFunctions],
-  http: [httpExports, httpFunctions],
-  https: [httpsExports, httpsFunctions],
-});
+export const netAbsent = /* @__PURE__ */ absentBuiltins(
+  'net',
+  {
+    net: [netExports, netFunctions],
+    http: [httpExports, httpFunctions],
+    https: [httpsExports, httpsFunctions],
+  },
+  {},
+  {},
+  installNetAbsent,
+);
+/** Base's `tls.connect` is net's (`registerHttpTls`): without net it names net, as net's modules. */
+function installNetAbsent(): void {
+  if (connectHttpTls === undefined)
+    registerHttpTls(
+      thrower('tls.connect', "node:net is not in this sandbox: add the 'net' capability"),
+    );
+}
 export const sqliteAbsent = /* @__PURE__ */ absentBuiltins('sqlite', {
   sqlite: [sqliteExports, sqliteFunctions],
 });

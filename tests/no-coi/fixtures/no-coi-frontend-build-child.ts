@@ -6,12 +6,11 @@
  */
 import {
   type BuiltinGroup,
+  netAbsent,
   registerBuiltins,
   vmAbsent,
   wasiAbsent,
 } from '../../../packages/io/src/index.ts';
-import { netBuiltins } from '../../../packages/net/src/builtins.ts';
-import { installHttpRegistry } from '../../../packages/net/src/index.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
@@ -27,10 +26,11 @@ export function startFrontendBuildChild(zlib: BuiltinGroup): void {
     vmAbsent,
     wasiAbsent,
     zlib,
-    netBuiltins,
+    netAbsent,
   ]);
   installProjectShell();
-  installNoCoiChildWorker(installHttpRegistry, async (call, cwd, entry) => {
+  // No net: no registry route to install.
+  installNoCoiChildWorker(undefined, async (call, cwd, entry) => {
     const { invocationTwins } = await import(
       '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
     );

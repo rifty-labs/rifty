@@ -1,11 +1,16 @@
 /**
  * The frontend-build set's owner program module (`no-coi-frontend-build-worker.ts`): base, child
- * processes, threads, zlib, the absences of vm and WASI, and what the item 5 cut has not taken out
- * yet. Each cut deletes its line, or puts its absence group there, here and in the set's child module
- * (`no-coi-frontend-build-child.ts`). zlib's group, or `zlibAbsent`, comes from the worker's URL.
+ * processes, threads, zlib, the absences of vm, WASI and net (so no `net` part), and what the item 5
+ * cut has not taken out yet. Each cut deletes its line, or puts its absence group there, here and in
+ * the set's child module (`no-coi-frontend-build-child.ts`). zlib's group, or `zlibAbsent`, comes
+ * from the worker's URL.
  */
-import { type BuiltinGroup, vmAbsent, wasiAbsent } from '../../../packages/io/src/index.ts';
-import { netBuiltins } from '../../../packages/net/src/builtins.ts';
+import {
+  type BuiltinGroup,
+  netAbsent,
+  vmAbsent,
+  wasiAbsent,
+} from '../../../packages/io/src/index.ts';
 import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/base.ts';
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
@@ -21,7 +26,7 @@ export function install(zlib: BuiltinGroup) {
       vmAbsent,
       wasiAbsent,
       zlib,
-      netBuiltins, // row 4
+      netAbsent,
     ],
     installShell: installProjectShell, // row 5
   });
