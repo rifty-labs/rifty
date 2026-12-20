@@ -339,7 +339,13 @@ function createModuleLoaderCore(
     defaultJsonExtension,
     makeRequire,
     cjsCache,
-    modulePrototype: nodeModule.Module.prototype,
+    // Node's `new Module`: the current `Module.prototype`, `Object.prototype` when not an object.
+    get modulePrototype(): object {
+      const proto: unknown = nodeModule.Module.prototype;
+      return (typeof proto === 'object' && proto !== null) || typeof proto === 'function'
+        ? proto
+        : Object.prototype;
+    },
     workspace,
     sourceMaps,
     transformSource: cachedTransform,

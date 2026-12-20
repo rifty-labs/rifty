@@ -325,6 +325,12 @@ describe('node:module', () => {
           gap(() => M._resolveFilename('cond', module, false, { conditions: new Set(['custom']) })),
           gap(() => M.prototype._compile.call({}, 'module.exports = 1', '/app/x.js')),
         );
+        // Node: ERR_INVALID_ARG_TYPE for a module made before Module.prototype was replaced.
+        const old = new M('/app/old.js', null);
+        const originalProto = M.prototype;
+        M.prototype = { ...originalProto };
+        rows.push(gap(() => originalProto._compile.call(old, 'return 1', '/app/old.js')));
+        M.prototype = originalProto;
         module.exports = rows;
       `,
     });
@@ -342,7 +348,44 @@ describe('node:module', () => {
       true,
       gap('_resolveFilename.options'),
       gap('prototype._compile'),
+      gap('prototype._compile'),
     ]);
+  });
+
+  it("a parent's filename is read once: a getter's later answer does not move the search to the cwd", () => {
+    const loader = setup({
+      '/app/dep.js': "module.exports = 'root';",
+      '/app/lib/dep.js': "module.exports = 'lib';",
+      '/app/main.js': `
+        const M = require('node:module');
+        const answers = ['/app/lib/x.js', 42];
+        const parent = { id: 'x', paths: [], get filename() { return answers.length > 1 ? answers.shift() : answers[0]; } };
+        module.exports = M._resolveFilename('./dep', parent);
+      `,
+    });
+    const cwd = getProcessCwd();
+    setProcessCwd('/app');
+    try {
+      expect(loader.require('./main.js', '/app/entry.js')).toBe('/app/lib/dep.js');
+    } finally {
+      setProcessCwd(cwd);
+    }
+  });
+
+  it("freezing one loader generation's builtinModules leaves the next generation's live", () => {
+    const read = `const M = require('node:module'); module.exports = M.builtinModules;`;
+    const first = setup({ '/app/main.js': read }).require('./main.js', '/app/entry.js');
+    Object.freeze(first);
+    registerBuiltin('conformance-late', () => ({}));
+    try {
+      const next = setup({ '/app/main.js': read }).require(
+        './main.js',
+        '/app/entry.js',
+      ) as string[];
+      expect([next.includes('conformance-late'), Object.isFrozen(next)]).toEqual([true, false]);
+    } finally {
+      unregister('conformance-late');
+    }
   });
 
   it('the ambient Module (no loader) has no _cache or _extensions, as main', async () => {

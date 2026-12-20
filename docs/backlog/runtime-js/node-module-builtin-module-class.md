@@ -59,8 +59,8 @@ Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — 
    native assert); a patched `_resolveFilename` answering `42`/an object/a URL/`'node:fs'` → read as
    a path (`ENOENT`), `undefined`/`null` → `TypeError` (`toString`); `M._cache.fs = {exports:'fake',
    loaded:true}` → `module.require('fs')` is `'fake'` (a file `require` too); `options.conditions:
-   new Set(['custom'])` → the `custom` export; `_compile` on a plain object →
-   `ERR_INVALID_ARG_TYPE` (`mod` must be a Module). Already loud in rifty, Node otherwise: a bare
+   new Set(['custom'])` → the `custom` export; `_compile` on a plain object, or on a module made
+   before `Module.prototype` was replaced → `ERR_INVALID_ARG_TYPE` (`mod` must be a Module). Already loud in rifty, Node otherwise: a bare
    request with no parent or a parent without `paths` → `MODULE_NOT_FOUND`; own `paths.filter`
    (Node ignores it); `_load(null)` → `TypeError` (`startsWith`), rifty `ERR_INVALID_ARG_TYPE`.
 

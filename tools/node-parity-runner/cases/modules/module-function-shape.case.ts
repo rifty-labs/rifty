@@ -49,7 +49,7 @@ const c: ParityCase = {
       constructible: Object.keys(M).filter((k) => typeof M[k] === 'function' && 'prototype' in M[k]),
       newRequire: typeof new M.createRequire(__filename),
       // Last: freezes the list.
-      frozen: [Object.isFrozen(Object.freeze(M.builtinModules)), M.builtinModules.includes('fs'), Object.keys(M.builtinModules).length === M.builtinModules.length],
+      frozen: [Object.isFrozen(Object.freeze(Object.freeze(M.builtinModules))), M.builtinModules.includes('fs'), Object.keys(M.builtinModules).length === M.builtinModules.length],
     }));
   `,
   nodeDeclared: (stdout) => {

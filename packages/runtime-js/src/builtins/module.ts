@@ -128,17 +128,19 @@ export function builtinModules(): string[] {
 /** The live list; once frozen or sealed, the list kept on the target then (proxy invariants). */
 const builtinsOf = (target: string[]): string[] =>
   Object.isExtensible(target) ? listBuiltins() : target;
-const builtinModulesView = runtimeProxy([] as string[], {
-  get: (target, prop) => Reflect.get(builtinsOf(target), prop),
-  has: (target, prop) => prop in builtinsOf(target),
-  ownKeys: (target) => Reflect.ownKeys(builtinsOf(target)),
-  getOwnPropertyDescriptor: (target, prop) =>
-    Reflect.getOwnPropertyDescriptor(builtinsOf(target), prop),
-  preventExtensions(target) {
-    Object.assign(target, listBuiltins());
-    return Reflect.preventExtensions(target);
-  },
-});
+/** One per `Module`: freezing one generation's list leaves the others live. */
+const builtinModulesView = (): string[] =>
+  runtimeProxy([] as string[], {
+    get: (target, prop) => Reflect.get(builtinsOf(target), prop),
+    has: (target, prop) => prop in builtinsOf(target),
+    ownKeys: (target) => Reflect.ownKeys(builtinsOf(target)),
+    getOwnPropertyDescriptor: (target, prop) =>
+      Reflect.getOwnPropertyDescriptor(builtinsOf(target), prop),
+    preventExtensions(target) {
+      if (Object.isExtensible(target)) Object.assign(target, listBuiltins());
+      return Reflect.preventExtensions(target);
+    },
+  });
 
 const WRAPPER = ['(function (exports, require, module, __filename, __dirname) { ', '\n});'];
 const wrapper = new Proxy(WRAPPER, {
@@ -281,7 +283,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     },
     Module: M,
     registerHooks,
-    builtinModules: builtinModulesView,
+    builtinModules: builtinModulesView(),
     register,
     constants,
     enableCompileCache,

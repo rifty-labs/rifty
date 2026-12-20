@@ -17,6 +17,7 @@ const c: ParityCase = {
       'node_modules/pkg2/index.js': "module.exports = { v: 'pkg2' };",
       'lib/null-parent.js': "module.exports = { v: 'null-parent' };",
       'lib/plain-parent.js': "module.exports = { v: 'plain-parent' };",
+      'lib/after-proto.js': "module.exports = module instanceof require('module');",
       'lib/node_modules/pkg/package.json': '{"name":"pkg","main":"main.js"}',
       'lib/node_modules/pkg/main.js':
         "module.exports = { v: 'pkg', own: module.require('./other').v, viaRecord: module.require('dep2').v };",
@@ -64,6 +65,11 @@ const c: ParityCase = {
     out.failedChild = [code(() => require('./lib/throws')) || 'thrown', module.children.some((c) => String(c.id).endsWith('throws.js'))];
     delete module.children.includes;
     out.nested = require('./node_modules/node_modules/a.js');
+    // A replaced Module.prototype: new modules, constructed or loaded, inherit it.
+    const originalProto = M.prototype;
+    M.prototype = { ...originalProto };
+    out.replacedProto = [new M(file, null)._compile('return 123', file), require('./lib/after-proto')];
+    M.prototype = originalProto;
     out.nodeModulePaths = [M._nodeModulePaths('/'), M._nodeModulePaths('/a/node_modules/b'), M._nodeModulePaths('/a/b/'), M._nodeModulePaths('/node_modules')];
     console.log(JSON.stringify(out));
   `,

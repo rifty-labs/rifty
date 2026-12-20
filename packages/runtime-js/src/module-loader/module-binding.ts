@@ -19,9 +19,6 @@ import {
 import type { CjsModule, ModuleRegistry } from './registry.ts';
 import type { Resolver } from './resolver.ts';
 
-const reflectApply = Reflect.apply;
-const isPrototypeOf = Object.prototype.isPrototypeOf;
-
 /** One loader generation's tables and entry points, as `node:module`'s defaults need them. */
 export interface LoaderModuleSeams {
   readonly vfs: FsSync;
@@ -38,7 +35,7 @@ export interface LoaderModuleSeams {
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
 export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
-  return createNodeModule({
+  const nodeModule = createNodeModule({
     cache: seams.cache,
     extensions: seams.extensions,
     createRequire: seams.detachedRequire,
@@ -68,7 +65,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       return seams.deps().loadSync(seams.resolver.readResolved(file), owner);
     },
     compile: function (this: ModuleInstance, content: string, filename: string, format?: unknown) {
-      if (!reflectApply(isPrototypeOf, seams.deps().modulePrototype, [this])) {
+      if (!(this instanceof nodeModule.Module)) {
         throw new NotImplementedError('module.prototype._compile', 'the receiver is not a Module');
       }
       if (format !== undefined && format !== 'commonjs') {
@@ -81,15 +78,15 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
     },
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
   });
+  return nodeModule;
 }
 
 function fileOf(parent: ModuleInstance | null | undefined): string {
-  return ownFile(parent) ?? joinPath(getProcessCwd(), '[module]');
+  return ownFile(parent?.filename) ?? joinPath(getProcessCwd(), '[module]');
 }
 
-/** The parent's `filename` as Node reads it: absent when empty, taken from the cwd when relative. */
-function ownFile(parent: ModuleInstance | null | undefined): string | undefined {
-  const own = parent?.filename;
+/** A parent's `filename` as Node reads it: absent when empty, taken from the cwd when relative. */
+function ownFile(own: unknown): string | undefined {
   return typeof own === 'string' && own !== '' ? pathModule.resolve(own) : undefined;
 }
 
@@ -121,7 +118,7 @@ function resolveModuleFilename(
       `${request}: the parent's filename is not a string`,
     );
   }
-  const file = ownFile(parent);
+  const file = ownFile(own);
   // The resolver searches from a directory `fromFile`; Node from a filename's parent directory.
   const anchor =
     file !== undefined && vfs.statSyncOrNull(file)?.isDirectory === true
