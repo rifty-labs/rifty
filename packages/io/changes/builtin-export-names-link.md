@@ -1,0 +1,1 @@
+- Add `withNodeNames(module, object, names, hint)`: each Node name the object lacks becomes a function, named as the export, that throws `NotImplementedError('<module>.<name>')` called or constructed, so a named import links (ADR-0623). `cryptoExports`: Node 24.16's `node:crypto` names. The generated names now cover every Node builtin bar `process`.
