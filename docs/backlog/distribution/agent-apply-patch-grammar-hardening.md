@@ -17,7 +17,8 @@ reproduction (file, patch, main's result, expected, `git apply`); F = round-4 fi
 quarry, not a base: anything taken from it is re-justified per slice.
 
 Principles, in order: P1 never lose an edit — every `@@` line and every line that reads as hunk
-body belongs to a hunk whose body is exactly its counted lines, or the whole patch rejects before
+body belongs to a hunk whose body is its recounted run up to a terminator (corrected 2026-12-20,
+#683: was "exactly its counted lines"; ADR-0582 §3 correction), or the whole patch rejects before
 any write; P2 never regress main — every patch main applied with the result it plainly asks for
 still applies with that result; P3 — where P1 and P2 collide P1 wins, each such case a named class
 with why main's result was wrong.
@@ -52,7 +53,9 @@ Slices:
    main); a header-only change followed by prose and another file's `---`/`+++` pair, which is
    read as that file's header (the change lost with `ok`, as on main; review round 4, S-B).
 8. **Edits after prose** — an edit-like line after a line that ended a hunk's tail, with no `@@`
-   before it (review round 1, S1: `...` then `-h`/`+H`): prose today, lost with `ok` as on main;
+   before it (review round 1, S1: `...` then `-h`/`+H`): rejected since #683 when that line comes
+   right after a body; after a closing fence, a signature or a non-git `diff -…` line still prose,
+   lost with `ok` as on main;
    telling it from `git log -p` messages, mail series and notes after a fence needs its own
    evidence. Also a second file's header dropped with nothing in its place (round 3, N-f): its
    hunk reads as the previous file's next hunk, as on main — undecidable from the text alone.
@@ -78,8 +81,8 @@ applies as on main.
    through the agent tool on a Memory VFS in `tools.test.ts` → ADR-0582
 2. Slice 1: the differential (seeds 1–40 × 1000) — no difference from main outside a class; each
    class asserts its exact result; the property "every `@@` line of an accepted patch is a hunk
-   that took exactly its counts, and no `-`/`+` line stands right after a hunk body" holds →
-   ADR-0582
+   whose body is its whole run, past it separators then a terminator" holds (was "took exactly its
+   counts", corrected 2026-12-20, #683) → ADR-0582
 3. Each later slice: its L/F cases decided (fixed, or rejected with a named reason), its classes
    added to the differential, the known-limitations list in ADR-0582 §3 and the README shrinking
    by exactly what it closes → ADR-0582
@@ -109,5 +112,10 @@ applies as on main.
 - Slice 1 (manager, round 3): a body's tail is the maximal run of lines after it that read as body (space, `-`, `+`, `\`, empty); a `-`/`+` in it rejects, an `@@` after it rejects (B2, C, D); accepted cost: an unfenced patch, a blank line (or an indented note), then a `- bullet` or `---` rule rejects.
 - Slice 1: a `git format-patch` signature is `-- ` or `--` followed by a git version line; a bare `-- ` right after a body rejects (F5); a custom signature there rejects.
 - Slice 1 (manager, rounds 2–6): a git header is one zone from `diff --git` to the first `---`/`+++` pair, git diff header (`diff --git`/`--cc`/`--combined`), `@@` or end; every line classified the same wherever it stands — header lines are the header's (B-C: a copy after a blank line throws), prose is skipped; a pair keeps the header (B, B1, B1′: main's result) and an edit-like line in the zone then rejects; anything else throws its feature (S-2: `git log -p`; S-1: `git show` of a merge). Stop condition (manager, round 6): another hole in the zone takes the header zone out of this slice — main's header reading plus the four gates, the header classes to their own slice. Checked over 1,797 `git log -p` windows of this repo's history: no reject of real output beyond header-only commits.
+- #683 PR 1 (manager, 2026-12-20): counts ignored always; a body ends at a closed set of
+  terminators, any other line after it rejects; corrected after an independent critic (fence must
+  close an open fence, space-led lines are context, empty separators must not move a hunk, a
+  header and body disagreeing on old lines reject, three-part git versions) — ADR-0582 §3
+  correction. PR 2: `@@` without numbers.
 - Slice 1: only `diff --git` opens a git header; another `diff -…` line ends the file's hunks and is prose (between a git header and its pair it is skipped).
 - Slice 1: any `copy` header anywhere in a git header zone throws; outside, the gate also compares the path as written (`--no-prefix` under `a/`).

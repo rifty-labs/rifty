@@ -6,8 +6,9 @@ Date: 2026-12-03
 > TL;DR: `@riftydev/agent/project-tools` exports the agent's patch/glob/grep/list as plain
 > functions over `AgentFiles`; glob = Node's `path.matchesGlob` dialect via `minimatch` plus dot
 > names; the patch engine is main's with four gates against data loss, and since the first
-> hardening slice no hunk is lost or misapplied and no miscounted body drops an edit; non-text
-> files are an explicit `NonTextFileError`.
+> hardening slice no hunk is lost or misapplied and no miscounted body drops an edit; since
+> 2026-12-20 (#683) hunk bodies are recounted, the header's counts never end one; non-text files
+> are an explicit `NonTextFileError`.
 
 ## Context
 
@@ -60,7 +61,8 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
       dropped header of the next file (main dropped such a hunk; nothing in the patch says which
       file it belongs to, and reading it as the previous file's would write it there). The hunks
       of one file follow one another directly.
-   2. A hunk's body is exactly its counted lines, read as main read them (a blank line as empty
+   2. *Superseded 2026-12-20 (#683): bodies recounted — "Correction 2026-12-20" below.* A hunk's
+      body is exactly its counted lines, read as main read them (a blank line as empty
       context, the patch text's final empty line, one trailing `\` marker). Its tail — the
       maximal run of lines after it that read as body: a space, `-`, `+` or `\` first, or an
       empty line — holds no edit: a `-`/`+` line in it, a bare `-- ` included (F5), that is no
@@ -141,9 +143,9 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
      the source;
    - CRLF mixes: a CRLF patch adds `\r` lines to an LF file; on a CRLF file, a patch without its
      final newline leaves the last added line with `\n`;
-   - an edit after a line that ended a hunk's tail (rule 4) — `...` then `-h`/`+H`, a context
-     line without its leading space, a tab-only line, then more body — is prose: lost with `ok`,
-     as on main;
+   - an edit after a closing fence, a signature or a non-git `diff -…` line, with no `@@` before
+     it, is prose: lost with `ok`, as on main (rule 4; right after a body such a line rejects since
+     the 2026-12-20 correction);
    - a second file's header dropped with nothing in its place: its hunk reads as the next hunk
      of the previous file (main the same) — two adjacent hunks of one file look identical;
    - git header lines with no `diff --git` line before them (a dropped diff line, or after a
@@ -168,6 +170,71 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
    file mode` — e.g. `rename to q` after a blank line (rule 3: main ignored it). Rejected where
    main also failed to apply what was asked (a different result, not a regression): a hunk after a
    blank or prose line — main dropped it.
+   **Correction 2026-12-20 (#683, PR 1 of 2): hunk bodies recounted.** Models get `@@ -a,b +c,d @@`
+   counts wrong with old and new text right; the patch was rejected, the agent retried or rewrote
+   the file. Rule 2 above is replaced; the contract behind it stays (P1: no edit lost, none written
+   that the patch does not plainly ask for, the whole patch rejected before any write). Counts are
+   ignored always — one rule — save two rejections below. The grammar:
+   - body line: ` `, `-`, `+`, `\` first, or the empty line (empty context); separator: empty or
+     blank, not starting with a space (a space-led line is context, as in git); terminator: an `@@`
+     line, a `---` line followed by a `+++` line (a file header wherever it stands), a `diff -…`
+     line, a bare fence (`` ``` ``, no info string) while a fence is open, a format-patch signature
+     (`-- `/`--` then a git version line of three numeric parts or more), the end.
+   - A hunk's run: the lines after its `@@` that are body lines or separators, up to a file header
+     or a signature. Its trailing separators part it from what follows (prose); the rest is the
+     body, read as before (a separator inside it that is no body line — tab-only, `\r` — and a
+     `+++` line, half a file header, reject). The line after the run must be a terminator: any other
+     (prose, a commit header, `Index:`) could be a body line that lost its prefix with the rest of
+     the hunk behind it → `unexpected line "…" inside hunk …`. An `@@` after separators is an orphan
+     (rule 1). A fence that ended a body must close the fence the patch opened: one left open after
+     it (a code fence of the edited file that lost its space, edits behind it) rejects naming it.
+   - The header's number means the line after which the hunk goes when it counts no old line, else
+     its first old line: a header counting old lines over a body with none, or none over a body
+     with some, rejects (its place unknown: `git apply --recount` appends such an insertion at the
+     end of the file). The only use of counts.
+   - A hunk's empty separators may be stripped empty context lines: read as context (each count up
+     to all of them), the patch must give the same file or not apply — else `patch-hunk-ambiguous`
+     (an empty line was the only mark of the author's place, the header line elsewhere).
+   Each line keeps one role (`patchLineRoles`): `hunk-header`, `body`/`marker`, separators and
+   everything after a fence or signature `prose`. Placement, the no-fuzz match, all-hunks-before-
+   writes, ambiguity, stale numbers, error codes: as before.
+   Reference cases, against slice 1: L3 applies the whole body; F5's `-- ` is a deletion of `- `
+   (it must match; git anchors such a hunk at the file's end and rejects); F3c rejects (prose right
+   after an unfenced body); L2 rejects at its prose line; all others as before (L1, L4, L5 orphan or
+   invalid; L6–L8, L18–L21 the git header zone; F1–F2, L9–L17, L22 unchanged).
+   Main applied, now rejected (P1 over P2, the line after a body could be one that lost its
+   prefix): prose, a heading or `diff applies cleanly.` right after an unfenced body, with or
+   without a blank line between; `git log -p` of several commits and an unsigned format-patch
+   series (`commit …`/`From …` right after a body); `Index:` or a sentence between two file diffs;
+   an indented note or a space-only line after a body (context, must match); a bare closing fence
+   with no opening one; a stripped empty context line before the next `@@` (`git diff`'s ` ` is
+   context and applies). Main rejected, now applied: every miscount whose body matches; a `- `
+   deletion right after a body that matches the file (F5). A bullet or `---` rule right after a body
+   is a deletion and rejects as a mismatch (was `patch-malformed`).
+   Residual (named, `ok: true`): `+` lines after a body — prose bullets, behind a blank line too —
+   are additions; a body that deletes a line `-- x` and then adds `++ y` reads `--- x`/`+++ y` as
+   the next file's header (counts alone told these apart); two code fences of the edited file, both
+   stripped of their space, inside one fenced hunk; an edit after a closing fence, a signature or a
+   non-git `diff -…` line with no `@@` before it is prose (rule 4, narrowed: right after a body it
+   rejects now).
+   Against `git apply --recount` 2.50.1 (`patch-git.test.ts`): equal for miscounted bodies, two
+   hunks, git headers, empty context, creation, deletion, markers. Differs: git ends a run only at
+   `@@ `, `diff ` or the end, so it reads the next file's `---`/`+++` without `diff --git` as body,
+   a trailing blank line as context (and rejects), keeps the header counts with a warning at any
+   other line (prose after a body, a fence, a version line: a cut hunk, exit 0); it reads a blank
+   line between hunks as context (we reject: rule 1) and appends an insertion whose header counts
+   old lines at the end of the file (we reject).
+   Challenge: an independent critic (2026-12-20) on the first draft found a code fence of the edited
+   file that lost its space ending a body (edits after it lost), space-led trailing context of real
+   `git diff` output read as a separator (rejected), a trailing empty line flipping placement, a
+   `b = 0` header read off by one, `1.5` taken for a git version; each fixed above, each a row in
+   `patch-recount.test.ts`. Proof: `patch-differential.test.ts` — classes `recount` (this engine's
+   result for the patch with its counts set to the bodies `scan` reads, that patch held to main),
+   `unexpected-line`, `old-count-contradiction`, `blank-context` (main per file with and without
+   the empty lines as context); the property: every `@@` line of an accepted patch is a hunk whose
+   body is its whole run, past it separators then a terminator. Nine engine mutants (lost or
+   invented edits, the fence, separator and count rules) each red there and in
+   `patch-recount.test.ts`.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation
@@ -215,5 +282,10 @@ bug throwing `TypeError` silently dropped files. A new package — the user chos
   header line`, `malformed patch — "<--- line>" contradicts "<header line>"`, `Not implemented:
   agent.apply_patch.rename` / `.empty-file` / `.mode` (a header-only diff alone was `no file
   diffs found`), `agent.apply_patch.copy` for any copy header. The `apply_patch` description is
-  unchanged.
+  unchanged. Since the 2026-12-20 correction (#683): `… is outside its declared counts …` and `…
+  body does not match its declared counts` are gone; `unexpected line "<line>" inside hunk
+  <header>` also names a line right after a body; new: `hunk <header> has no context or deleted
+  lines, but its header counts <n>: without them its place is unknown`, `hunk <header> has context
+  or deleted lines, but its header counts none: its line number reads two ways`, `hunk <header>
+  lands elsewhere in <path> if the blank line after it is context — ambiguous`.
 - The entry-graph proof sees static and literal dynamic imports; `import(variable)` it cannot.

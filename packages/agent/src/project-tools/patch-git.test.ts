@@ -6,9 +6,10 @@ import { describe, expect, it } from 'vitest';
 import { memoryProject } from '../fixtures/memory-project.ts';
 import { applyPatch } from './index.ts';
 
-// `git apply` (no flags) as an oracle, row by row — no general claim (ADR-0582 §3). Same tree,
-// same patch in a scratch repo; each row asserts both sides: both apply with the same tree, both
-// reject, git applies and rifty rejects, or rifty applies and git rejects or reads it differently.
+// `git apply` (no flags, then `--recount`) as an oracle, row by row — no general claim (ADR-0582
+// §3). Same tree, same patch in a scratch repo; each row asserts both sides: both apply with the
+// same tree, both reject, git applies and rifty rejects, or rifty applies and git rejects or reads
+// it differently.
 const tree: Record<string, string> = {
   'x.txt': 'a\nb\nc\nd\ne\nf\n',
   'y.txt': 'p\nq\n',
@@ -17,9 +18,11 @@ const tree: Record<string, string> = {
   'dup.txt': 'm\nz\nm\nz\n',
   'ü.txt': 'w\n',
   'dir/y.txt': 'd\n',
+  'm.txt': 'a\n- \nb\n',
+  'g.txt': 'a\nb\n\nc\nd\n',
 };
 
-function git(patch: string): Record<string, string> | 'rejected' {
+function git(patch: string, flags: readonly string[] = []): Record<string, string> | 'rejected' {
   const directory = mkdtempSync(join(tmpdir(), 'rifty-git-apply-'));
   try {
     execFileSync('git', ['init', '-q'], { cwd: directory });
@@ -29,7 +32,10 @@ function git(patch: string): Record<string, string> | 'rejected' {
     }
     writeFileSync(join(directory, '.patch'), patch);
     try {
-      execFileSync('git', ['apply', '.patch'], { cwd: directory, stdio: 'pipe' });
+      execFileSync('git', ['apply', ...flags, '.patch'], {
+        cwd: directory,
+        stdio: 'pipe',
+      });
     } catch {
       return 'rejected';
     }
@@ -113,14 +119,6 @@ const equal: readonly (readonly [string, string])[] = [
     '`diff -u` lines and a preamble',
     `Subject: change\n\ndiff -u a/x.txt b/x.txt\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}diff -u a/y.txt b/y.txt\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
   ],
-  [
-    'text between file diffs',
-    `${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}note\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
-  ],
-  [
-    'Index: lines between file diffs',
-    `Index: x.txt\n===\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}Index: y.txt\n===\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
-  ],
   ['a single-component path without a/', '--- y.txt\n+++ y.txt\n@@ -1,2 +1,2 @@\n-p\n+P\n q\n'],
 ];
 
@@ -130,7 +128,6 @@ const bothReject: readonly (readonly [string, string])[] = [
     'a blank line between hunks',
     edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n\n@@ -4,3 +4,3 @@\n d\n-e\n+E\n f\n'),
   ],
-  ['a truncated hunk', edit('x.txt', '@@ -1,3 +1,3 @@\n-a\n+A\n b\n')],
   ['a rename onto an existing file', renamed('x.txt', 'y.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')],
   ['creating an existing file', '--- /dev/null\n+++ b/y.txt\n@@ -0,0 +1 @@\n+y\n'],
   ['a deletion leaving content', '--- a/y.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-p\n'],
@@ -185,6 +182,15 @@ const gitOnly: readonly (readonly [string, string])[] = [
     edit('dup.txt', '@@ -2,2 +2,2 @@\n m\n-z\n+Z\n'),
   ],
   ['an ambiguous match with a wrong header', edit('dup.txt', '@@ -9,2 +9,2 @@\n-m\n+M\n z\n')],
+  // #683: a line ending a recounted body that is no header could be a body line that lost its prefix.
+  [
+    'text between file diffs',
+    `${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}note\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
+  ],
+  [
+    'Index: lines between file diffs',
+    `Index: x.txt\n===\n${edit('x.txt', '@@ -1,2 +1,2 @@\n-a\n+A\n b\n')}Index: y.txt\n===\n${edit('y.txt', '@@ -1,2 +1,2 @@\n-p\n+P\n q\n')}`,
+  ],
 ];
 
 // rifty applies (as main did); git rejects or reads it differently.
@@ -204,6 +210,72 @@ const riftyOnly: readonly (readonly [string, string])[] = [
   ],
   ['plain paths that differ (rename)', '--- a/x.txt\n+++ b/n.txt\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n'],
   ['a path without a/ and with a directory', '--- dir/y.txt\n+++ dir/y.txt\n@@ -1 +1 @@\n-d\n+D\n'],
+  // #683: counts ignored; git without --recount reads the counts.
+  ['a truncated hunk (recounted)', edit('x.txt', '@@ -1,3 +1,3 @@\n-a\n+A\n b\n')],
+];
+
+// `git apply --recount` (#683): rifty recounts too; where both read a body the same, the same tree.
+const recountEqual: readonly (readonly [string, string])[] = [
+  ['counts smaller than the body', edit('x.txt', '@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n')],
+  ['counts larger than the body', edit('x.txt', '@@ -2,9 +2,9 @@\n b\n-c\n+C\n d\n')],
+  [
+    'two hunks, miscounted',
+    edit('x.txt', '@@ -1 +1 @@\n-a\n+A\n b\n@@ -4,1 +4,1 @@\n d\n-e\n+E\n f\n'),
+  ],
+  [
+    'two files with git headers, miscounted',
+    `diff --git a/x.txt b/x.txt\n${edit('x.txt', '@@ -1,5 +1,5 @@\n-a\n+A\n b\n')}diff --git a/y.txt b/y.txt\n${edit('y.txt', '@@ -1 +1 @@\n-p\n+P\n q\n')}`,
+  ],
+  ['a blank line as empty context', edit('g.txt', '@@ -1,1 +1,1 @@\n a\n-b\n+B\n\n c\n')],
+  ['a creation, miscounted', '--- /dev/null\n+++ b/n.txt\n@@ -0,0 +1,7 @@\n+n\n+o\n'],
+  ['a deletion, miscounted', '--- a/y.txt\n+++ /dev/null\n@@ -1 +0,0 @@\n-p\n-q\n'],
+  [
+    'a no-newline marker, miscounted',
+    edit('y.txt', '@@ -1 +1 @@\n p\n-q\n+Q\n\\ No newline at end of file\n'),
+  ],
+];
+
+// Where the two read a recounted patch differently: each a named class (ADR-0582 §3, #683).
+const recountBothReject: readonly (readonly [string, string])[] = [
+  // git: a warning, the counts kept, then a corrupt patch; rifty: no terminator after the body.
+  ['prose right after a body, counts right', edit('x.txt', '@@ -2,3 +2,3 @@\n b\n-c\n+C\nDone.\n')],
+  // git: an addition, then a mismatch; rifty: half a file header.
+  [
+    'a +++ line with no --- before it',
+    edit('x.txt', '@@ -1 +1 @@\n-a\n+A\n+++ b/y.txt\n@@ -0,0 +1 @@\n+top\n'),
+  ],
+];
+const recountGitOnly: readonly (readonly [string, string])[] = [
+  // git keeps the header counts at an unexpected line and applies the cut hunk (here a no-op).
+  [
+    'prose right after a body, counts wrong',
+    edit('x.txt', '@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\nDone.\n'),
+  ],
+  // git: the blank line is context; rifty: nothing may stand between hunks of one file.
+  [
+    'a blank line between hunks',
+    edit('g.txt', '@@ -1,1 +1,1 @@\n a\n-b\n+B\n\n@@ -5 +5 @@\n-d\n+D\n'),
+  ],
+  // git appends it at the end; rifty: placed by a number whose meaning depends on the count.
+  [
+    'an insertion with no context whose header counts old lines',
+    edit('x.txt', '@@ -3 +3,2 @@\n+NEW\n'),
+  ],
+];
+const recountRiftyOnly: readonly (readonly [string, string])[] = [
+  // git reads the next file's --- / +++ as a deletion and an addition of this hunk.
+  [
+    'two files with no diff --git',
+    edit('x.txt', '@@ -1 +1 @@\n-a\n+A\n') + edit('y.txt', '@@ -1 +1 @@\n-p\n+P\n'),
+  ],
+  // git reads a trailing blank line as context.
+  ['a trailing blank line', edit('x.txt', '@@ -2,1 +2,1 @@\n b\n-c\n+C\n\n')],
+  // git keeps the counts at the fence: a cut hunk, here a no-op.
+  ['a fenced patch', `\`\`\`diff\n${edit('x.txt', '@@ -1,1 +1,1 @@\n a\n-b\n+B\n')}\`\`\`\n`],
+  // git keeps the counts at the version line and rejects.
+  ['a format-patch signature', `${edit('x.txt', '@@ -1 +1 @@\n-a\n+A\n')}-- \n2.50.0\n\n`],
+  // Both read a deletion of `- `; git anchors a hunk with no trailing context at the end.
+  ['a bare -- right after a hunk', edit('m.txt', '@@ -1 +1 @@\n-a\n+A\n-- \n')],
 ];
 
 describe('applyPatch against git apply', () => {
@@ -227,5 +299,31 @@ describe('applyPatch against git apply', () => {
     const applied = await rifty(patch);
     expect(applied).not.toBe('rejected');
     expect(git(patch)).not.toEqual(applied);
+  });
+});
+
+describe('applyPatch against git apply --recount (#683)', () => {
+  const recount = (patch: string) => git(patch, ['--recount']);
+
+  it.each(recountEqual)('equal: %s', async (_name, patch) => {
+    const expected = recount(patch);
+    expect(expected).not.toBe('rejected');
+    expect(await rifty(patch)).toEqual(expected);
+  });
+
+  it.each(recountBothReject)('both reject: %s', async (_name, patch) => {
+    expect(recount(patch)).toBe('rejected');
+    expect(await rifty(patch)).toBe('rejected');
+  });
+
+  it.each(recountGitOnly)('git applies, rifty rejects: %s', async (_name, patch) => {
+    expect(recount(patch)).not.toBe('rejected');
+    expect(await rifty(patch)).toBe('rejected');
+  });
+
+  it.each(recountRiftyOnly)('rifty applies, git differs: %s', async (_name, patch) => {
+    const applied = await rifty(patch);
+    expect(applied).not.toBe('rejected');
+    expect(recount(patch)).not.toEqual(applied);
   });
 });

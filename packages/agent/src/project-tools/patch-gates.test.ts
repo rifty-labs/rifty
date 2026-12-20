@@ -86,7 +86,8 @@ describe('patch gates', () => {
     });
   });
 
-  // Review round 6 (B1): a copy line before a diff of one path is prose, as on main.
+  // Review round 6 (B1): a copy line before a diff of one path is prose, as on main. Between two
+  // file diffs it stands after a `diff -u` line: right after a body it would reject (#683).
   it('a copy-looking line before a single-path diff is prose', () => {
     const read2 = (path: string) => ({ 'x.txt': 'a\nb\n', 'y.txt': 'p\n' })[path] ?? null;
     expect(
@@ -97,7 +98,7 @@ describe('patch gates', () => {
     ).toEqual([{ path: 'x.txt', action: 'write', content: 'A\nb\n' }]);
     expect(
       planUnifiedPatch(
-        '--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\ncopy to clipboard and also:\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n',
+        '--- a/x.txt\n+++ b/x.txt\n@@ -1 +1 @@\n-a\n+A\ndiff -u a/y.txt b/y.txt\ncopy to clipboard and also:\n--- a/y.txt\n+++ b/y.txt\n@@ -1 +1 @@\n-p\n+P\n',
         read2,
       ),
     ).toEqual([
