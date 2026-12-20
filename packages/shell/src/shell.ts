@@ -359,6 +359,7 @@ export class Shell {
     if (tokens.length === 0) return runResult(0, '', '');
     assertSimpleCommands(line, this.shName !== undefined);
     this.line = line;
+    this.ended = false;
     if (!this.allowBackground && tokens.some((token) => isOp(token) && token.op === '&')) {
       throw new NotImplementedError('shell.background', 'background execution is prohibited');
     }
@@ -614,7 +615,7 @@ export class Shell {
     }
   }
 
-  private cloneForBackground(cwd = this._cwd, env = this.env, shName?: string): Shell {
+  private cloneForBackground(cwd = this._cwd, env = this.env, shName = this.shName): Shell {
     const shell = new Shell({
       shName,
       cwd,
@@ -763,6 +764,13 @@ export class Shell {
     const resolution = special
       ? ({ kind: 'registered', command: special } as const)
       : this.commandResolver.resolve(cmd, this._cwd, { ...this.vars(), ...overrides });
+    // A special builtin's assignments persist; its failed redirect ends the shell, status 2 (POSIX 2.8.1).
+    if (special && !pipelineStage) Object.assign(this.env, overrides);
+    const redirectFailed = (): number => {
+      if (!special) return 1;
+      if (!pipelineStage) this.ended = true;
+      return 2;
+    };
 
     const streamDisplayStdout = streamStdout && redirectTo === null;
     // Data plane = BYTES (ADR-0198): stdout captures Uint8Array chunks (strings
@@ -822,7 +830,7 @@ export class Shell {
       } catch (err) {
         if (!(err instanceof VfsError)) throw err;
         emit(`${cmd}: ${redirectFrom}: ${strerror(err)}\n`, 'stderr');
-        return result(1);
+        return result(redirectFailed());
       }
     }
 
@@ -978,7 +986,7 @@ export class Shell {
           'stderr',
         );
         stdoutChunks.length = 0;
-        commandResult = 1;
+        commandResult = redirectFailed();
       }
     }
 

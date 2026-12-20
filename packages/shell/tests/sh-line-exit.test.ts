@@ -85,12 +85,57 @@ const rows: [line: string, reading: Reading, argv0?: string][] = [
   ['false; :', [0, '', '']],
   [': | cat', [0, '', '']],
   [': && echo ok || :', [0, 'ok\n', '']],
+  // A special builtin's prefix assignment persists, outside a pipeline stage.
+  ['X=7 :; echo "$X"', [0, '7\n', '']],
+  ['X=7 :; exit $X', [7, '', '']],
+  ['X=7 : | cat; echo "[$X]"', [0, '[]\n', '']],
+];
+
+// A failed redirect on a special builtin ends the shell, status 2; a pipeline stage's ends that
+// stage. [line, dash's stderr, rifty's]: the redirect diagnostics are the line Shell's own (compat
+// row «When a `>` / `>>` target is opened»).
+const failedRedirects: [line: string, reading: Reading, dashStderr: string][] = [
+  [
+    'exit 7 < /missing; echo after',
+    [2, '', 'exit: /missing: No such file or directory\n'],
+    'sh: 1: cannot open /missing: No such file\n',
+  ],
+  [
+    ': < /missing; echo after',
+    [2, '', ':: /missing: No such file or directory\n'],
+    'sh: 1: cannot open /missing: No such file\n',
+  ],
+  [
+    ': > /nodir/f; echo after',
+    [2, '', ':: redirect write failed: /nodir/f: ENOENT: /nodir/f [EREDIRECT]\n'],
+    'sh: 1: cannot create /nodir/f: Directory nonexistent\n',
+  ],
+  [
+    'exit 3 > /nodir/f; echo after',
+    [2, '', 'exit: redirect write failed: /nodir/f: ENOENT: /nodir/f [EREDIRECT]\n'],
+    'sh: 1: cannot create /nodir/f: Directory nonexistent\n',
+  ],
+  [
+    'echo | exit 3 < /missing',
+    [2, '', 'exit: /missing: No such file or directory\n'],
+    'sh: 1: cannot open /missing: No such file\n',
+  ],
+  [
+    ': < /missing | cat; echo after',
+    [0, 'after\n', ':: /missing: No such file or directory\n'],
+    'sh: 1: cannot open /missing: No such file\n',
+  ],
 ];
 
 describe('exit and : in a sh -c line', () => {
   it.each(rows)('%j', async (line, reading, argv0) => {
     if (hasDash) expect(dash(line, argv0)).toEqual(reading);
     expect(await rifty(line, argv0)).toEqual(reading);
+  });
+
+  it.each(failedRedirects)('%j', async (line, reading, dashStderr) => {
+    if (hasDash) expect(dash(line)).toEqual([reading[0], reading[1], dashStderr]);
+    expect(await rifty(line)).toEqual(reading);
   });
 
   // Declared: the line Shell keeps no line numbers; dash names line 2.
@@ -115,5 +160,28 @@ describe('exit and : in a sh -c line', () => {
     const shell = new Shell({ cwd: '/', env: ENV });
     await expect(shell.run('echo a; exit')).rejects.toMatchObject({ feature: 'shell.builtin' });
     expect((await shell.run(': x && echo ran')).stdout).toBe('ran\n');
+    // Interactive dash drops the rest of the line; the session goes on.
+    expect((await shell.run(': < /missing; echo after')).exitCode).toBe(2);
+    expect((await shell.run('echo a; echo b')).stdout).toBe('a\nb\n');
+  });
+
+  // A Shell's later line runs whole after an earlier one's `exit`; a background job keeps `exit`.
+  it('a sh Shell ends only the line that ran exit; its background job runs exit', async () => {
+    const shell = new Shell({ cwd: '/', env: ENV, shName: 'sh' });
+    expect((await shell.run('exit 5')).exitCode).toBe(5);
+    expect((await shell.run('echo a; echo b')).stdout).toBe('a\nb\n');
+    const chunks: string[] = [];
+    let done = (): void => {};
+    const ended = new Promise<void>((resolve) => {
+      done = resolve;
+    });
+    await shell.run('exit 3 &', {
+      onChunk: (chunk) => {
+        chunks.push(chunk);
+        if (chunk.includes('Exit')) done();
+      },
+    });
+    await ended;
+    expect(chunks.join('')).toBe('[1] Running exit 3\n[1] Exit 3 exit 3\n');
   });
 });

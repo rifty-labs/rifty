@@ -25,7 +25,9 @@ rifty (parity harness, `exec`, head 385e362df): each exits 1, stderr
 `sh: Not implemented: shell.builtin (`<name>`: POSIX shell builtins … are not implemented …)`,
 nothing runs. The list: `MISSING_BUILTIN_NAMES` in `command-names.ts`. Since PR t3/sh-line-exit
 `exit` runs as dash's in a `sh -c` line (`exit-status.ts`, shared with the sh-file executor) and
-`:` everywhere; typed at the terminal `exit` stays refused (`shell/terminal-exit`).
+`:` everywhere; typed at the terminal `exit` stays refused (`shell/terminal-exit`). They run
+before command lookup (`Shell.specialBuiltin`), so `hasCommand(':')`/`commandNames()` do not list
+`:` (ADR-0362's one inventory: open).
 `export`/`unset` semantics are also owned by `shell/shell-state-environment-profile`
 (env model); this item is the builtin set as a whole.
 

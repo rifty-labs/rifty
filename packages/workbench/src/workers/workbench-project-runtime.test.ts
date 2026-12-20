@@ -2596,6 +2596,41 @@ describe('Workbench project runtime', () => {
     await h.runtime.close();
   });
 
+  // Built-in npm (no npm image): a script line is npm's `sh -c` line, so its `exit` runs.
+  it("ends npm init -y's test script at its exit 1 in the built-in npm", async () => {
+    const h = await harness();
+    h.authority.writeFileSync(
+      `${ROOT}/package.json`,
+      new TextEncoder().encode(
+        '{"scripts":{"test":"echo \\"Error: no test specified\\" && exit 1; echo no"}}\n',
+      ),
+    );
+    h.runtime.handlePtyFrame({ type: 'pty:open', sid: 'terminal-npm-test' });
+    await h.runtime.handlePtyFrame({
+      type: 'pty:exec',
+      sid: 'terminal-npm-test',
+      rid: 'run-npm-test',
+      line: 'npm test',
+      cols: 80,
+      rows: 24,
+      isTTY: true,
+    });
+    const output = h.frames
+      .filter(
+        (frame): frame is Extract<OwnerToPageFrame, { type: 'pty:chunk' }> =>
+          frame.type === 'pty:chunk' && frame.rid === 'run-npm-test',
+      )
+      .map((frame) => new TextDecoder().decode(frame.data))
+      .join('');
+    expect(output).toBe(
+      '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+    );
+    expect(h.frames).toContainEqual(
+      expect.objectContaining({ type: 'pty:exit', rid: 'run-npm-test', code: 1 }),
+    );
+    await h.runtime.close();
+  });
+
   it('selects a nested node_modules npm prefix through the production PTY owner composition', async () => {
     const installCwds: string[] = [];
     const baseInstall = preparedTreeInstall(nodeCliPackageConfig);

@@ -373,6 +373,20 @@ fs.writeSync(1, 'out\\n'); fs.writeSync(1, 'part'); fs.writeSync(2, 'err\\n');`,
     expect(fs.existsSync('/project/escaped')).toBe(false);
   });
 
+  // Built-in npm (no npm image): a script line is npm's `sh -c` line, so its `exit` runs.
+  it("ends npm init -y's test script at its exit 1 in the built-in npm", async () => {
+    const { run } = fixture({
+      '/project/package.json': JSON.stringify({
+        scripts: { test: 'echo "Error: no test specified" && exit 1; echo no' },
+      }),
+    });
+    expect(await run('npm test')).toMatchObject({
+      exitCode: 1,
+      stdout: '> echo "Error: no test specified" && exit 1; echo no\nError: no test specified\n',
+      stderr: '',
+    });
+  });
+
   it('keeps Stop pending through delayed Node handler effects and final flush', async () => {
     const { fs } = fixture({
       '/project/slow.cjs': `

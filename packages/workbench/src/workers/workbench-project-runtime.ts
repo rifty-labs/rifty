@@ -279,6 +279,7 @@ export function createWorkbenchProjectRuntime(
   const makeShell = (
     seed: { readonly cwd?: string; readonly env?: Record<string, string> } | undefined,
     ptySid: string,
+    shName?: string,
   ): Shell => {
     const captureOrigin = createPreviewOriginCapture(activeAdmission, ptySid);
     const childBinExecutor = createOwnerChildBinExecutor(
@@ -311,6 +312,7 @@ export function createWorkbenchProjectRuntime(
       return childBinExecutor(binPath, args, ctx);
     };
     const shell = new Shell({
+      shName,
       cwd: reachableCwd(
         namespace.fileSystem,
         projectSeedCwd(namespace, seed?.cwd),
@@ -343,7 +345,8 @@ export function createWorkbenchProjectRuntime(
             },
           });
         }
-        const nested = makeShell({ cwd: ctx.cwd, env: ctx.env }, ptySid);
+        // A script line is npm's `sh -c` line.
+        const nested = makeShell({ cwd: ctx.cwd, env: ctx.env }, ptySid, 'sh');
         const exit = await runNestedShellCommand(nested, command, ctx);
         if (devServer !== null) previews.publish();
         return exit;

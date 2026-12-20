@@ -41,6 +41,9 @@ code: [packages/shell/src/script-execution.ts, packages/shell/src/shell.ts, pack
 - **An illegal `exit` operand in a `sh -c` line holding a newline** (`echo a⏎exit x`): dash
   `sh: 2: exit: Illegal number: x`, 2; the line Shell keeps no line numbers → `shell.exit.line-number`,
   1 (pinned `sh-line-exit.test.ts` «an illegal operand after a newline»). On one line it is dash's.
+- **A diagnostic after a line continuation names the command's line** (`x=7 \⏎exit bad`,
+  `x=7 \⏎exec ./absent`): dash names the line the simple command starts on (`./test.sh: 2: …`),
+  rifty the command word's (`3`). Main's too, for `exec` (PR t3/sh-line-exit review).
 - **`sh -c` without a line** (`spawn('/usr/bin/sh', ['-c'])`): dash `/usr/bin/sh: 0: -c requires
   an argument`, rifty `sh: 0: …` (main's too).
 - **A file gone between the lookup and the open**: rifty rejects with the path's `ENOENT`
