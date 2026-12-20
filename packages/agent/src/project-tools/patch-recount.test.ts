@@ -1,23 +1,26 @@
 import { describe, expect, it } from 'vitest';
+import * as main from '../fixtures/main-apply-patch-a629885eb.ts';
 import { memoryProject } from '../fixtures/memory-project.ts';
 import { ProjectToolError, applyPatch } from './index.ts';
 import { planUnifiedPatch } from './patch.ts';
 
-// Issue #683 (ADR-0582 §3 correction 2026-12-20): hunk sizes are recounted from the body; the
-// header's counts never decide where a body ends. Model-shaped patches through `applyPatch` on a
-// real Memory VFS, as a host calls it: applied whole on the first call, or rejected with nothing
-// written.
-const start = {
-  '/work/x.ts': 'import a\n\nfunction f() {\n  return 1;\n}\n\nfunction g() {\n  return 2;\n}\n',
-  '/work/y.md': '# Title\n\nold line\n',
-};
+// #683 (ADR-0582 §3, two passes): main's reading first, untouched; a patch it rejects as malformed
+// is read again with its counts ignored, in a closed grammar (an optional fence around the whole
+// patch, file headers, `@@` headers with numbers, bodies, trailing blank lines); any other line
+// rejects the whole patch with main's error. `main` = the frozen engine of origin/main.
+type Result = { files: Record<string, string> } | { error: string };
 
-async function apply(patch: string, tree: Record<string, string> = start) {
-  const { project, vfs } = await memoryProject(tree);
+async function apply(tree: Record<string, string>, patch: string): Promise<Result> {
+  const { project, vfs } = await memoryProject(
+    Object.fromEntries(Object.entries(tree).map(([name, text]) => [`/work/${name}`, text])),
+  );
   const read = async () => {
     const files: Record<string, string> = {};
-    for (const path of Object.keys(tree))
-      files[path.slice('/work/'.length)] = await vfs.readFileText(path);
+    for (const name of Object.keys(tree))
+      if (await vfs.exists(`/work/${name}`)) files[name] = await vfs.readFileText(`/work/${name}`);
+    for (const entry of await vfs.readdir('/work'))
+      if (!(entry.name in files) && !entry.isDirectory)
+        files[entry.name] = await vfs.readFileText(`/work/${entry.name}`);
     return files;
   };
   const before = await read();
@@ -32,414 +35,760 @@ async function apply(patch: string, tree: Record<string, string> = start) {
   }
 }
 
+/** The frozen main engine's result, in the same shape (no VFS: a pure plan). */
+function mainResult(tree: Record<string, string>, patch: string): Result | 'malformed' {
+  try {
+    const files = { ...tree };
+    for (const change of main.planUnifiedPatch(patch, (path) => tree[path] ?? null)) {
+      if (change.action === 'delete') delete files[change.path];
+      else files[change.path] = change.content ?? '';
+    }
+    return { files };
+  } catch (error) {
+    if (error instanceof ProjectToolError && error.code === 'patch-malformed') return 'malformed';
+    if (error instanceof ProjectToolError) return { error: `${error.code}: ${error.message}` };
+    return { error: `${(error as Error).name}: ${(error as Error).message}` };
+  }
+}
+function mainError(tree: Record<string, string>, patch: string): string {
+  try {
+    main.planUnifiedPatch(patch, (path) => tree[path] ?? null);
+  } catch (error) {
+    if (error instanceof ProjectToolError) return `${error.code}: ${error.message}`;
+  }
+  throw new Error('main applied it');
+}
+
+const x = {
+  'x.ts': 'import a\n\nfunction f() {\n  return 1;\n}\n\nfunction g() {\n  return 2;\n}\n',
+  'y.md': '# Title\n\nold line\n',
+};
 const xHead = '--- a/x.ts\n+++ b/x.ts\n';
 const yHead = '--- a/y.md\n+++ b/y.md\n';
-const xEdited = 'import a\n\nfunction f() {\n  return 10;\n}\n\nfunction g() {\n  return 2;\n}\n';
-const bothEdited =
-  'import a\n\nfunction f() {\n  return 10;\n}\n\nfunction g() {\n  return 20;\n}\n';
-const yEdited = '# Title\n\nnew line\n';
+const x10 = 'import a\n\nfunction f() {\n  return 10;\n}\n\nfunction g() {\n  return 2;\n}\n';
+const x1020 = 'import a\n\nfunction f() {\n  return 10;\n}\n\nfunction g() {\n  return 20;\n}\n';
+const yNew = '# Title\n\nnew line\n';
+const tick = '```';
 
-describe('applyPatch recounts hunk bodies (#683)', () => {
-  it.each<[string, string, unknown]>([
+describe('applyPatch: wrong counts, right text — applied on the first call (#683)', () => {
+  it.each<[string, string, Record<string, string>]>([
     [
       'counts smaller than the body',
       `${xHead}@@ -3,1 +3,1 @@\n function f() {\n-  return 1;\n+  return 10;\n }\n`,
-      { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
+      { ...x, 'x.ts': x10 },
     ],
     [
       'counts larger than the body',
       `${xHead}@@ -3,7 +3,9 @@\n function f() {\n-  return 1;\n+  return 10;\n }\n`,
-      { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
+      { ...x, 'x.ts': x10 },
     ],
     [
-      'a blank line read as empty context, counts wrong',
+      'no counts, one line taken for each side',
+      `${xHead}@@ -3 +3 @@\n function f() {\n-  return 1;\n+  return 10;\n }\n`,
+      { ...x, 'x.ts': x10 },
+    ],
+    [
+      'an empty line as empty context, counts wrong',
       `${xHead}@@ -4,2 +4,2 @@\n-  return 1;\n+  return 10;\n }\n\n function g() {\n`,
-      { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
+      { ...x, 'x.ts': x10 },
     ],
     [
       'two hunks, both miscounted',
       `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n }\n@@ -8,5 +8,5 @@\n-  return 2;\n+  return 20;\n`,
-      { files: { 'x.ts': bothEdited, 'y.md': start['/work/y.md'] } },
+      { ...x, 'x.ts': x1020 },
     ],
     [
-      'two files, miscounted, no diff --git',
+      'two files, no diff --git',
       `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n }\n${yHead}@@ -1,1 +1,1 @@\n \n-old line\n+new line\n`,
-      { files: { 'x.ts': xEdited, 'y.md': yEdited } },
+      { 'x.ts': x10, 'y.md': yNew },
     ],
     [
-      'two files with git headers, miscounted',
+      'two files with git headers',
       `diff --git a/x.ts b/x.ts\nindex 1..2 100644\n${xHead}@@ -4,9 +4,9 @@\n-  return 1;\n+  return 10;\ndiff --git a/y.md b/y.md\n${yHead}@@ -3 +3,4 @@\n-old line\n+new line\n`,
-      { files: { 'x.ts': xEdited, 'y.md': yEdited } },
+      { 'x.ts': x10, 'y.md': yNew },
     ],
     [
-      'a fenced patch with prose around it and blank lines before the fence',
-      `Here is the fix:\n\n\`\`\`diff\n${xHead}@@ -4,1 +4,1 @@\n-  return 1;\n+  return 10;\n }\n\n\n\`\`\`\n\nThis returns 10.\n- done\n`,
-      { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
+      'fenced, blank lines around the fence and before the closing fence',
+      `\n${tick}diff\n${xHead}@@ -4,1 +4,1 @@\n-  return 1;\n+  return 10;\n }\n\n\n${tick}\n\n`,
+      { ...x, 'x.ts': x10 },
+    ],
+    [
+      'fenced with tildes, no final newline',
+      `~~~patch\n${xHead}@@ -4,3 +4 @@\n-  return 1;\n+  return 10;\n~~~`,
+      { ...x, 'x.ts': x10 },
     ],
     [
       'trailing blank and tab-only lines after the last hunk',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n }\n\n\t\n\n`,
-      { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
+      `${xHead}@@ -4,7 +4 @@\n-  return 1;\n+  return 10;\n }\n\n\t\n\n`,
+      { ...x, 'x.ts': x10 },
     ],
     [
-      'prose right after an unfenced body, no edit after it',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThat is all.\n`,
-      { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
+      'a creation whose header counts too few lines',
+      '--- /dev/null\n+++ b/n.ts\n@@ -0,0 +1 @@\n+one\n+two\n',
+      { ...x, 'n.ts': 'one\ntwo\n' },
     ],
     [
-      'a trailing blank line that is also the empty line after the hunk',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n }\n\n`,
-      { files: { 'x.ts': xEdited, 'y.md': start['/work/y.md'] } },
+      'a deletion whose header counts too many lines',
+      '--- a/y.md\n+++ /dev/null\n@@ -1,9 +0,0 @@\n-# Title\n-\n-old line\n',
+      { 'x.ts': x['x.ts'] },
     ],
-  ])('%s: applied whole', async (_name, patch, expected) => {
-    expect(await apply(patch)).toEqual(expected);
+  ])('%s', async (_name, patch, files) => {
+    expect(mainResult(x, patch)).toBe('malformed');
+    expect(await apply(x, patch)).toEqual({ files });
   });
 
-  const unexpected = (line: string, hunk: string) =>
-    `patch-malformed: malformed patch — unexpected line "${line}" inside hunk ${hunk}`;
   it.each<[string, string, string]>([
     [
-      'prose right after an unfenced body, an edit after it: could be a mangled body line',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThat is all.\n- done\n`,
-      unexpected('That is all.', '@@ -4 +4 @@'),
+      'prose before the patch: no prose in the second pass',
+      `Here is the fix:\n${xHead}@@ -4 +4,9 @@\n-  return 1;\n+  return 10;\n }\n`,
+      'patch-malformed',
     ],
     [
-      'a body line that lost its prefix, edits after it',
-      `${xHead}@@ -3,4 +3,4 @@\n function f() {\n-  return 1;\n+  return 10;\n}\n-\n+// end\n`,
-      unexpected('}', '@@ -3,4 +3,4 @@'),
+      'text after the closing fence',
+      `${tick}diff\n${xHead}@@ -4 +4,9 @@\n-  return 1;\n+  return 10;\n${tick}\nThis returns 10.\n`,
+      'patch-malformed',
     ],
     [
-      'a blank line between two hunks of one file, the counts not taking it',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
-      'patch-malformed: malformed patch — hunk "@@ -8 +8 @@" has no file header (--- / +++) right before it; the hunks of one file follow one another directly',
+      'an opening fence with no closing one',
+      `${tick}diff\n${xHead}@@ -4 +4,9 @@\n-  return 1;\n+  return 10;\n`,
+      'patch-malformed',
     ],
     [
-      'prose between two hunks of one file',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThen:\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
-      'patch-malformed: malformed patch — hunk "@@ -8 +8 @@" has no file header (--- / +++) right before it; the hunks of one file follow one another directly',
+      '`@@` with no numbers still rejects (a later PR)',
+      `${xHead}@@\n-  return 1;\n+  return 10;\n`,
+      'patch-malformed',
     ],
-    [
-      'half a file header (its --- dropped): never the next file into this one',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n+++ b/y.md\n@@ -0,0 +1 @@\n+top\n`,
-      unexpected('+++ b/y.md', '@@ -4 +4 @@'),
-    ],
-    [
-      'a pure insertion whose header counts old lines: its place is unknown',
-      `${xHead}@@ -4,1 +4,2 @@\n+  // note\n`,
-      'patch-malformed: malformed patch — hunk @@ -4,1 +4,2 @@ has no context or deleted lines, but its header counts 1: without them its place is unknown',
-    ],
-    [
-      'an edit the recounted body does not match',
-      `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n- done\n`,
-      'patch-hunk-mismatch: hunk @@ -4 +4 @@ does not match the current content of x.ts',
-    ],
-  ])('%s: rejected, nothing written', async (_name, patch, error) => {
-    expect(await apply(patch)).toEqual({ error });
+  ])('%s: main’s rejection, nothing written', async (_name, patch, code) => {
+    const expected = mainError(x, patch);
+    expect(expected.startsWith(code)).toBe(true);
+    expect(await apply(x, patch)).toEqual({ error: expected });
+  });
+
+  it('a recounted hunk that does not match: named as written', async () => {
+    const patch = `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n- done\n`;
+    expect(mainResult(x, patch)).toBe('malformed');
+    expect(await apply(x, patch)).toEqual({
+      error: 'patch-hunk-mismatch: hunk @@ -4 +4 @@ does not match the current content of x.ts',
+    });
   });
 });
 
-// Review of the rule (independent critic, 2026-12-20): patches that lost an edit, misplaced one, or
-// rejected real git output under the first draft.
-describe("applyPatch recount: the critic's cases (#683)", () => {
-  const readme = { '/work/R.md': 'Install:\n```sh\nnpm i\n```\n' };
-  const rHead = '--- a/R.md\n+++ b/R.md\n';
-  it.each<[string, Record<string, string>, string, unknown]>([
-    [
-      '1 a code fence that lost its space inside a fenced patch: never ends the body',
-      readme,
-      `\`\`\`diff\n${rHead}@@ -1,3 +1,3 @@\n Install:\n\`\`\`sh\n-npm i\n+pnpm i\n\`\`\`\n`,
-      {
-        error:
-          'patch-malformed: malformed patch — unexpected line "```sh" inside hunk @@ -1,3 +1,3 @@',
-      },
-    ],
-    [
-      '1 a bare fence that lost its space, edits after it, then the closing fence',
-      readme,
-      `\`\`\`diff\n${rHead}@@ -2,3 +2,3 @@\n \`\`\`sh\n-npm i\n+pnpm i\n\`\`\`\n-x\n+y\n\`\`\`\n`,
-      {
-        error:
-          'patch-malformed: malformed patch — unexpected line "```" inside hunk @@ -2,3 +2,3 @@',
-      },
-    ],
-    [
-      '1 a bare fence after an unfenced body, an edit after it: no fence to close',
-      readme,
-      `${rHead}@@ -3,1 +3,1 @@\n-npm i\n+pnpm i\n\`\`\`\n-x\n`,
-      {
-        error:
-          'patch-malformed: malformed patch — unexpected line "```" inside hunk @@ -3,1 +3,1 @@',
-      },
-    ],
-    [
-      '1 a bare fence after an unfenced body, nothing after it: prose',
-      readme,
-      `${rHead}@@ -3,1 +3,1 @@\n-npm i\n+pnpm i\n\`\`\`\n`,
-      { files: { 'R.md': 'Install:\n```sh\npnpm i\n```\n' } },
-    ],
-    [
-      '2 a trailing empty line that, read as context, places the hunk elsewhere',
-      { '/work/g.py': 'if x:\n    y = 1\nz()\nif x:\n    y = 1\n\nw()\n' },
-      '--- a/g.py\n+++ b/g.py\n@@ -1,3 +1,3 @@\n if x:\n-    y = 1\n+    y = 2\n\n',
-      {
-        error:
-          'patch-hunk-ambiguous: hunk @@ -1,3 +1,3 @@ lands elsewhere in g.py if the blank line after it is context — ambiguous',
-      },
-    ],
-    [
-      '3 git diff: an empty context line (a space) ends a hunk, the next hunk follows',
-      { '/work/h.py': 'def f():\n    return 1\n\ndef g():\n    return 2\n' },
-      '--- a/h.py\n+++ b/h.py\n@@ -1,3 +1,3 @@\n def f():\n-    return 1\n+    return 10\n \n@@ -4,2 +4,2 @@\n def g():\n-    return 2\n+    return 20\n',
-      { files: { 'h.py': 'def f():\n    return 10\n\ndef g():\n    return 20\n' } },
-    ],
-    [
-      '3 a space-only line after the last hunk is context, as in git: it must match',
-      { '/work/h.py': 'def f():\n    return 1\n' },
-      '--- a/h.py\n+++ b/h.py\n@@ -1,2 +1,2 @@\n def f():\n-    return 1\n+    return 10\n  \n',
-      {
-        error:
-          'patch-hunk-mismatch: hunk @@ -1,2 +1,2 @@ does not match the current content of h.py',
-      },
-    ],
-    [
-      '5 a header that counts no old line, a body that has one: its number reads two ways',
-      { '/work/c.js': 'a\n}\n}\n' },
-      '--- a/c.js\n+++ b/c.js\n@@ -2,0 +3 @@\n+  b\n }\n',
-      {
-        error:
-          'patch-malformed: malformed patch — hunk @@ -2,0 +3 @@ has context or deleted lines, but its header counts none: its line number reads two ways',
-      },
-    ],
-    [
-      '7 a two-part number after `-- ` is no git version: the deletion is not dropped',
-      { '/work/n.md': 'x\n- \n' },
-      '--- a/n.md\n+++ b/n.md\n@@ -1,2 +1,1 @@\n x\n-- \n1.5\n',
-      { files: { 'n.md': 'x\n' } },
-    ],
-  ])('%s', async (_name, tree, patch, expected) => {
-    expect(await apply(patch, tree)).toEqual(expected);
+// Every defect the four review rounds of the first design confirmed, and its critic's cases, as
+// data: each comes out as a reject or as the right file. `main-applies`/`main-rejects`: pass 1
+// decides, main's result kept (asserted against the frozen engine).
+type Expected = Result | 'main-applies' | 'main-rejects';
+const R = { 'R.md': `Install:\n${tick}sh\nnpm i\n${tick}\n` };
+const rHead = '--- a/R.md\n+++ b/R.md\n';
+const x3 = { x: 'a\nb\n\nc\nd\ne\n' };
+const h3 = '--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+B\n';
+const mismatch = (hunk: string, path: string) => ({
+  error: `patch-hunk-mismatch: hunk ${hunk} does not match the current content of ${path}`,
+});
+const CASES: [string, Record<string, string>, string, Expected][] = [
+  // The first design's own rows.
+  [
+    'prose right after an unfenced body, an edit after it',
+    x,
+    `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThat is all.\n- done\n`,
+    'main-applies',
+  ],
+  [
+    'a body line that lost its prefix, edits after it',
+    x,
+    `${xHead}@@ -3,4 +3,4 @@\n function f() {\n-  return 1;\n+  return 10;\n}\n-\n+// end\n`,
+    'main-rejects',
+  ],
+  [
+    'a blank line between two hunks, the counts not taking it: empty context',
+    x,
+    `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
+    mismatch('@@ -4 +4 @@', 'x.ts'),
+  ],
+  [
+    'prose between two hunks',
+    x,
+    `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\nThen:\n@@ -8 +8 @@\n-  return 2;\n+  return 20;\n`,
+    'main-rejects',
+  ],
+  [
+    'half a file header (its --- dropped): never the next file into this one',
+    x,
+    `${xHead}@@ -4 +4 @@\n-  return 1;\n+  return 10;\n+++ b/y.md\n@@ -0,0 +1 @@\n+top\n`,
+    'main-rejects',
+  ],
+  ['a pure insertion whose header counts old lines', x, `${xHead}@@ -4,1 +4,2 @@\n+  // note\n`, 'main-rejects'],
+  // Critic of the first design.
+  [
+    '1 a code fence that lost its space inside a fenced patch',
+    R,
+    `${tick}diff\n${rHead}@@ -1,3 +1,3 @@\n Install:\n${tick}sh\n-npm i\n+pnpm i\n${tick}\n`,
+    'main-rejects',
+  ],
+  [
+    '1 a bare fence that lost its space, edits after it, then the closing fence',
+    R,
+    `${tick}diff\n${rHead}@@ -2,3 +2,3 @@\n ${tick}sh\n-npm i\n+pnpm i\n${tick}\n-x\n+y\n${tick}\n`,
+    'main-rejects',
+  ],
+  [
+    '1 a bare fence after an unfenced body, an edit after it',
+    R,
+    `${rHead}@@ -3,1 +3,1 @@\n-npm i\n+pnpm i\n${tick}\n-x\n`,
+    'main-applies',
+  ],
+  [
+    '2 a trailing empty line the counts take as context',
+    { 'g.py': 'if x:\n    y = 1\nz()\nif x:\n    y = 1\n\nw()\n' },
+    '--- a/g.py\n+++ b/g.py\n@@ -1,3 +1,3 @@\n if x:\n-    y = 1\n+    y = 2\n\n',
+    'main-applies',
+  ],
+  [
+    '2 the same, miscounted: placed without it, or with it elsewhere — ambiguous',
+    { 'g.py': 'if x:\n    y = 1\nz()\nif x:\n    y = 1\n\nw()\n' },
+    '--- a/g.py\n+++ b/g.py\n@@ -1,5 +1,5 @@\n if x:\n-    y = 1\n+    y = 2\n\n',
+    {
+      error:
+        'patch-hunk-ambiguous: line "" after hunk @@ -1,5 +1,5 @@ reads two ways in g.py (a line of the file, or the patch\'s own) — ambiguous',
+    },
+  ],
+  [
+    '2 CRLF, miscounted: the same',
+    { 'g.py': 'if x:\r\n    y = 1\r\nz()\r\nif x:\r\n    y = 1\r\n\r\nw()\r\n' },
+    '--- a/g.py\r\n+++ b/g.py\r\n@@ -1,3 +1,3 @@\r\n if x:\r\n-    y = 1\r\n+    y = 2\r\n\r\n',
+    {
+      error:
+        'patch-hunk-ambiguous: line "\r" after hunk @@ -1,3 +1,3 @@\r reads two ways in g.py (a line of the file, or the patch\'s own) — ambiguous',
+    },
+  ],
+  [
+    '5 a header counting no old line over a body with one: the number keeps its place',
+    { 'c.js': 'a\n}\n}\n' },
+    '--- a/c.js\n+++ b/c.js\n@@ -2,0 +3,5 @@\n+  b\n }\n',
+    { files: { 'c.js': 'a\n}\n  b\n}\n' } },
+  ],
+  [
+    '7 `-- ` then a two-part number',
+    { 'n.md': 'x\n- \n' },
+    '--- a/n.md\n+++ b/n.md\n@@ -1,2 +1,1 @@\n x\n-- \n1.5\n',
+    'main-applies',
+  ],
+  // Review round 1.
+  [
+    'r1 a deleted `-- x` then an added `++ y` before the next hunk: both fit — ambiguous',
+    { 'main.sql': 'head\n-- helper\nold\n', helper: 'old\n' },
+    '--- a/main.sql\n+++ b/main.sql\n@@ -1,3 +1,3 @@\n-head\n+HEAD\n--- helper\n+++ dest\n@@ -3 +3 @@\n-old\n+NEW\n',
+    {
+      error:
+        'patch-hunk-ambiguous: line "--- helper" after hunk @@ -1,3 +1,3 @@ reads two ways in main.sql (a line of the file, or the patch\'s own) — ambiguous',
+    },
+  ],
+  [
+    'r1 a `+` line after a blank line that matches the file: written (the accepted class)',
+    { x: 'old\n\nfoo\n' },
+    '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n\n+ done\n',
+    { files: { x: 'new\n\n done\nfoo\n' } },
+  ],
+  [
+    'r1 two code fences of the file, both stripped, edits between',
+    { x: `old\n${tick}\nlost\n${tick}\n` },
+    `${tick}diff\n--- a/x\n+++ b/x\n@@ -1,4 +1,4 @@\n-old\n+new\n${tick}\n-lost\n+LOST\n${tick}\n${tick}\n`,
+    'main-rejects',
+  ],
+  [
+    'r1 a `diff -u` context line that lost its space, edits after it',
+    { 'run.sh': 'set -e\ndiff -u a b\necho old\n' },
+    '--- a/run.sh\n+++ b/run.sh\n@@ -1,3 +1,3 @@\n set -e\ndiff -u a b\n-echo old\n+echo new\n',
+    'main-rejects',
+  ],
+  [
+    'r1 a deleted `- ` then a version-like line that lost its space, edits after it',
+    { 'n.md': 'x\n- \n1.2.3\ny\n' },
+    '--- a/n.md\n+++ b/n.md\n@@ -1,4 +1,4 @@\n x\n-- \n1.2.3\n-y\n+Y\n',
+    'main-rejects',
+  ],
+  [
+    'r1 four backticks',
+    { x: 'a\nb\n' },
+    '````diff\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n````\n',
+    'main-applies',
+  ],
+  [
+    'r1 four backticks, miscounted',
+    { x: 'a\nb\n' },
+    '````diff\n--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n a\n-b\n+c\n````\n',
+    { files: { x: 'a\nc\n' } },
+  ],
+  [
+    'r1 a blank line between hunks the counts take',
+    { 'f.js': 'function a() {\n  x\n}\n\nfunction b() {\n  p\n  q\n  r\n}\n' },
+    '--- a/f.js\n+++ b/f.js\n@@ -1,4 +1,4 @@\n function a() {\n-  x\n+  X\n }\n\n@@ -6,3 +6,3 @@\n   p\n-  q\n+  Q\n   r\n',
+    'main-applies',
+  ],
+  // Review round 2.
+  [
+    'r2 a dropped file header, a blank line in its place',
+    { f: 'x\n}\n', g: 'y\n}\n' },
+    '--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-x\n+X\n\n@@ -2,1 +2,1 @@\n-}\n+};\n',
+    mismatch('@@ -1,1 +1,1 @@', 'f'),
+  ],
+  [
+    'r2 a `\\section` line after a body',
+    { 'd.tex': 'a\nb\n\\section{x}\nmore\n' },
+    '--- a/d.tex\n+++ b/d.tex\n@@ -1,3 +1,3 @@\n a\n-b\n+c\n\\section{x}\n',
+    'main-rejects',
+  ],
+  [
+    'r2 a `\\section` line after a body, miscounted',
+    { 'd.tex': 'a\nb\n\\section{x}\nmore\n' },
+    '--- a/d.tex\n+++ b/d.tex\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n\\section{x}\n-more\n',
+    'main-rejects',
+  ],
+  [
+    'r2 an unsigned format-patch series whose message has bullets (git 2.50.1)',
+    { x: 'a\nb\n', y: 'p\n' },
+    'From 000f90d586a227b338c6d33efea8b2e4086a3f4d Mon Sep 17 00:00:00 2001\nFrom: t <t@t>\nDate: Sun, 20 Dec 2026 19:13:01 +0100\nSubject: [PATCH 1/2] first\n\n---\n x | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\ndiff --git a/x b/x\nindex 422c2b7..f21fa3b 100644\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n\nFrom 6882e03060361d6e2c388d9be0f00897627e2c46 Mon Sep 17 00:00:00 2001\nFrom: t <t@t>\nDate: Sun, 20 Dec 2026 19:13:02 +0100\nSubject: [PATCH 2/2] second\n\n- bullet one\n- bullet two\n---\n y | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\ndiff --git a/y b/y\nindex 1a9cc2b..52c184f 100644\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-p\n+P\n',
+    'main-rejects',
+  ],
+  [
+    'r2 two fenced patches, bullets between',
+    { x: 'a\n', y: 'b\n' },
+    `${tick}diff\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n${tick}\n\n- changed x\n\n${tick}diff\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-b\n+B\n${tick}\n`,
+    'main-applies',
+  ],
+  [
+    'r2 two fenced patches, miscounted: prose between',
+    { x: 'a\n', y: 'b\n' },
+    `${tick}diff\n--- a/x\n+++ b/x\n@@ -1,2 +1 @@\n-a\n+A\n${tick}\n\n- changed x\n\n${tick}diff\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-b\n+B\n${tick}\n`,
+    'main-rejects',
+  ],
+  // Review round 3.
+  [
+    'r3 `-- a/y` stands before the hunk: no other reading',
+    { x: '-- a/y\nhead\n', y: 'old\n' },
+    '--- a/x\n+++ b/x\n@@ -2 +2 @@\n-head\n+HEAD\n--- a/y\n+++ b/y\n@@ -1,3 +1 @@\n-old\n+NEW\n',
+    { files: { x: '-- a/y\nHEAD\n', y: 'NEW\n' } },
+  ],
+  [
+    'r3 unfenced, two code fences stripped, an edit after them',
+    { 'R.md': `text\n${tick}\ncode\n${tick}\nold\nend\n` },
+    `--- a/R.md\n+++ b/R.md\n@@ -1,6 +1,6 @@\n text\n${tick}\n code\n${tick}\n-old\n+new\n end\n`,
+    'main-rejects',
+  ],
+  [
+    'r3 a stripped fence of the file "closes" a fenced patch, edits then the next file',
+    { 'R.md': `text\n${tick}\nold\nend\n`, g: 'x\ny\n' },
+    `${tick}diff\n--- a/R.md\n+++ b/R.md\n@@ -1,4 +1,4 @@\n text\n${tick}\n-old\n+new\n end\n--- a/g\n+++ b/g\n@@ -1,2 +1,2 @@\n x\n-y\n+Y\n${tick}\n`,
+    'main-rejects',
+  ],
+  [
+    'r3 a hunk with no body under a header that counts additions',
+    { f: 'a\nb\nc\nd\ne\n' },
+    '--- a/f\n+++ b/f\n@@ -1,0 +2,2 @@\n@@ -4,1 +6,1 @@\n-d\n+D\n',
+    'main-rejects',
+  ],
+  ['r3 a creation cut off', { f: 'a\n' }, '--- /dev/null\n+++ b/new\n@@ -0,0 +1,3 @@\n', 'main-rejects'],
+  [
+    'r3 counts up to an empty line, a context line after it: the hunk goes on',
+    { 'f.py': 'def f():\n    return 1\n\ndef g():\n    pass\n' },
+    '--- a/f.py\n+++ b/f.py\n@@ -1,2 +1,2 @@\n def f():\n-    return 1\n+    return 2\n\n def g():\n-    pass\n+    return 3\n',
+    { files: { 'f.py': 'def f():\n    return 2\n\ndef g():\n    return 3\n' } },
+  ],
+  ['r3 D blank, context, edit', x3, `${h3}\n c\n-d\n+D\n`, { files: { x: 'a\nB\n\nc\nD\ne\n' } }],
+  ['r3 D context, blank, context, edit', x3, `${h3} \n\n c\n-d\n+D\n`, mismatch('@@ -1,2 +1,2 @@', 'x')],
+  ['r3 D blank, blank, context, edit', x3, `${h3}\n\n c\n-d\n+D\n`, mismatch('@@ -1,2 +1,2 @@', 'x')],
+  ['r3 D blank, context, context, addition', x3, `${h3}\n c\n d\n+X\n`, { files: { x: 'a\nB\n\nc\nd\nX\ne\n' } }],
+  [
+    'r3 D blank, marker, edit',
+    x3,
+    `${h3}\n\\ No newline at end of file\n-d\n`,
+    mismatch('@@ -1,2 +1,2 @@', 'x'),
+  ],
+  ['r3 N-a blank, blank, edit', x3, `${h3}\n\n-d\n`, mismatch('@@ -1,2 +1,2 @@', 'x')],
+  ['r3 N-a blank, blank, hunk', x3, `${h3}\n\n@@ -5 +5 @@\n-d\n+D\n`, mismatch('@@ -1,2 +1,2 @@', 'x')],
+  [
+    'r3 N-a blank, pure insertion',
+    x3,
+    `${h3}\n@@ -5,0 +6 @@\n+D\n`,
+    { files: { x: 'a\nB\n\nc\nd\nD\ne\n' } },
+  ],
+  // Review round 4, unfixed at ae5e961e0.
+  [
+    'r4 1 a stripped `diff -u a b` line of the file in a code block, edits after it',
+    { 'run.md': `Run:\n${tick}\ndiff -u a b\n${tick}\nold\n` },
+    `--- a/run.md\n+++ b/run.md\n@@ -1,9 +1,9 @@\n Run:\n ${tick}\ndiff -u a b\n ${tick}\n-old\n+new\n`,
+    'main-rejects',
+  ],
+  [
+    'r4 2 a deleted `--` line, the only edit after a stripped context line',
+    { 'n.md': `Install:\n${tick}sh\n--\n` },
+    `--- a/n.md\n+++ b/n.md\n@@ -1,3 +1,3 @@\n Install:\n${tick}sh\n---\n`,
+    'main-rejects',
+  ],
+  [
+    'r4 3 a pure-insertion hunk, then a `--- a/y`/`+++ b/z` pair: both fit — ambiguous',
+    { x: 'top\n-- a/y\np\n', y: 'p\n' },
+    '--- a/x\n+++ b/x\n@@ -1,0 +2,9 @@\n+ins\n--- a/y\n+++ b/z\n@@ -1 +1 @@\n-p\n+P\n',
+    {
+      error:
+        'patch-hunk-ambiguous: line "--- a/y" after hunk @@ -1,0 +2,9 @@ reads two ways in x (a line of the file, or the patch\'s own) — ambiguous',
+    },
+  ],
+  [
+    'r4 3 the same pair, the deletion not in the file: the next file',
+    { x: 'top\np\n', y: 'p\n' },
+    '--- a/x\n+++ b/x\n@@ -1,0 +2,9 @@\n+ins\n--- a/y\n+++ b/z\n@@ -1 +1 @@\n-p\n+P\n',
+    { files: { x: 'top\nins\np\n', z: 'P\n' } },
+  ],
+  [
+    'r4 3 the same pair, only the deletion reading fits: one file',
+    { x: 'top\n-- a/y\np\n', y: 'q\n' },
+    '--- a/x\n+++ b/x\n@@ -1,0 +2,9 @@\n+ins\n--- a/y\n+++ b/z\n@@ -1 +1 @@\n-p\n+P\n',
+    { files: { x: 'top\nins\n++ b/z\nP\n', y: 'q\n' } },
+  ],
+  // Lines a stripped space turns into the patch's own: both readings tried.
+  [
+    'an `@@` line of the file that lost its space: both readings fit — ambiguous',
+    { 'p.diff': 'k\n@@ -1 +1 @@\nk\n' },
+    '--- a/p.diff\n+++ b/p.diff\n@@ -1,9 +1,9 @@\n k\n@@ -1 +1 @@\n+add\n',
+    {
+      error:
+        'patch-hunk-ambiguous: line "@@ -1 +1 @@" after hunk @@ -1,9 +1,9 @@ reads two ways in p.diff (a line of the file, or the patch\'s own) — ambiguous',
+    },
+  ],
+  [
+    'a `\\ No newline` line of the file that lost its space, not at its end',
+    { 'n.txt': 'a\n\\ No newline at end of file\nb\n' },
+    '--- a/n.txt\n+++ b/n.txt\n@@ -1,9 +1,9 @@\n-a\n+A\n\\ No newline at end of file\n',
+    {
+      error:
+        'patch-hunk-ambiguous: line "\\ No newline at end of file" after hunk @@ -1,9 +1,9 @@ reads two ways in n.txt (a line of the file, or the patch\'s own) — ambiguous',
+    },
+  ],
+  [
+    'a `diff --git` line of the file that lost its space, a body after it',
+    { 'p.md': 'k\ndiff --git a/q b/q\nold\n' },
+    '--- a/p.md\n+++ b/p.md\n@@ -1,9 +1,9 @@\n k\ndiff --git a/q b/q\n-old\n+new\n',
+    'main-rejects',
+  ],
+  [
+    'a bare `diff --git` line at the end: no file diff without its pair',
+    { 'p.md': 'k\ndiff --git a/q b/q\n' },
+    '--- a/p.md\n+++ b/p.md\n@@ -1,9 +1,9 @@\n-k\n+K\ndiff --git a/q b/q\n',
+    'main-rejects',
+  ],
+  [
+    'a lone `+++` line after a body',
+    { x: 'a\n' },
+    '--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n-a\n+A\n+++ b\n',
+    'main-rejects',
+  ],
+  [
+    'a `--- x`/`+++ y` pair with no `@@` after it: edits (the deletion must match)',
+    { x: 'a\n-- b\nc\n' },
+    '--- a/x\n+++ b/x\n@@ -1,9 +1,9 @@\n-a\n+A\n--- b\n+++ B\n c\n',
+    { files: { x: 'A\n++ B\nc\n' } },
+  ],
+];
+
+describe('the cases of the first design (#683): reject, or the right file', () => {
+  it.each(CASES)('%s', async (_name, tree, patch, expected) => {
+    const before = mainResult(tree, patch);
+    if (expected === 'main-applies') {
+      expect(before).toHaveProperty('files');
+      expect(await apply(tree, patch)).toEqual(before);
+    } else if (expected === 'main-rejects') {
+      expect(await apply(tree, patch)).toEqual({ error: mainError(tree, patch) });
+    } else {
+      expect(before).toBe('malformed');
+      expect(await apply(tree, patch)).toEqual(expected);
+    }
   });
 });
 
-// Review round 1 (2026-12-20): a line that ends a run but could itself be a body line (a file
-// header pair, a fence or a `diff` line that lost its space, a signature-like pair), prose `+` after
-// a blank line, fences other than three backticks, CRLF separators, a blank line between hunks.
-describe('applyPatch recount: review round 1 (#683)', () => {
-  const tick = '```';
-  it.each<[string, Record<string, string>, string, unknown]>([
-    [
-      'a deleted `-- x` then an added `++ y` before the next hunk: never read as another file',
-      { '/work/main.sql': 'head\n-- helper\nold\n', '/work/helper': 'old\n' },
-      '--- a/main.sql\n+++ b/main.sql\n@@ -1,3 +1,3 @@\n-head\n+HEAD\n--- helper\n+++ dest\n@@ -3 +3 @@\n-old\n+NEW\n',
-      {
-        error:
-          'patch-hunk-ambiguous: hunk @@ -1,3 +1,3 @@ is followed by "--- helper" / "+++ dest", which may be a deleted and an added line of main.sql — ambiguous',
-      },
-    ],
-    [
-      'a `+` line after a blank line the header counts end the hunk before',
-      { '/work/x': 'old\n\nfoo\n' },
-      '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-old\n+new\n\n+ done\n',
-      {
-        error:
-          'patch-malformed: malformed patch — hunk @@ -1 +1 @@ counts its lines up to the blank line before "+ done": the lines after it may be no part of it',
-      },
-    ],
-    [
-      'two bare code fences of the edited file, both stripped of their space, edits between',
-      { '/work/x': `old\n${tick}\nlost\n${tick}\n` },
-      `${tick}diff\n--- a/x\n+++ b/x\n@@ -1,4 +1,4 @@\n-old\n+new\n${tick}\n-lost\n+LOST\n${tick}\n${tick}\n`,
-      {
-        error: `patch-malformed: malformed patch — unexpected line "${tick}" inside hunk @@ -1,4 +1,4 @@`,
-      },
-    ],
-    [
-      'a `diff -u` context line that lost its space, edits after it',
-      { '/work/run.sh': 'set -e\ndiff -u a b\necho old\n' },
-      '--- a/run.sh\n+++ b/run.sh\n@@ -1,3 +1,3 @@\n set -e\ndiff -u a b\n-echo old\n+echo new\n',
-      {
-        error:
-          'patch-malformed: malformed patch — unexpected line "diff -u a b" inside hunk @@ -1,3 +1,3 @@',
-      },
-    ],
-    [
-      'a deleted `- ` then a version-like context line that lost its space, edits after it',
-      { '/work/n.md': 'x\n- \n1.2.3\ny\n' },
-      '--- a/n.md\n+++ b/n.md\n@@ -1,4 +1,4 @@\n x\n-- \n1.2.3\n-y\n+Y\n',
-      {
-        error:
-          'patch-malformed: malformed patch — unexpected line "1.2.3" inside hunk @@ -1,4 +1,4 @@',
-      },
-    ],
-    [
-      'a patch fenced with four backticks',
-      { '/work/x': 'a\nb\n' },
-      '````diff\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n````\n',
-      { files: { x: 'a\nc\n' } },
-    ],
-    [
-      'a patch fenced with tildes',
-      { '/work/x': 'a\nb\n' },
-      '~~~diff\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n a\n-b\n+c\n~~~\n',
-      { files: { x: 'a\nc\n' } },
-    ],
-    [
-      'CRLF: a trailing empty line that, read as context, places the hunk elsewhere',
-      { '/work/g.py': 'if x:\r\n    y = 1\r\nz()\r\nif x:\r\n    y = 1\r\n\r\nw()\r\n' },
-      '--- a/g.py\r\n+++ b/g.py\r\n@@ -1,3 +1,3 @@\r\n if x:\r\n-    y = 1\r\n+    y = 2\r\n\r\n',
-      {
-        error:
-          'patch-hunk-ambiguous: hunk @@ -1,3 +1,3 @@\r lands elsewhere in g.py if the blank line after it is context — ambiguous',
-      },
-    ],
-    [
-      'a blank line between two hunks of one file, the counts taking it (empty context)',
-      { '/work/f.js': 'function a() {\n  x\n}\n\nfunction b() {\n  p\n  q\n  r\n}\n' },
-      '--- a/f.js\n+++ b/f.js\n@@ -1,4 +1,4 @@\n function a() {\n-  x\n+  X\n }\n\n@@ -6,3 +6,3 @@\n   p\n-  q\n+  Q\n   r\n',
-      {
-        files: { 'f.js': 'function a() {\n  X\n}\n\nfunction b() {\n  p\n  Q\n  r\n}\n' },
-      },
-    ],
-    [
-      'r2: the blank line after the second hunk places it elsewhere',
-      { '/work/x': 'a\nx\nb\nc\nb\n\n' },
-      '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n@@ -3 +3 @@\n-b\n+B\n\n',
-      {
-        error:
-          'patch-hunk-ambiguous: hunk @@ -3 +3 @@ lands elsewhere in x if the blank line after it is context — ambiguous',
-      },
-    ],
-    [
-      'r2: a dropped file header, a blank line in its place, the next hunk matching here',
-      { '/work/f': 'x\n}\n', '/work/g': 'y\n}\n' },
-      '--- a/f\n+++ b/f\n@@ -1,1 +1,1 @@\n-x\n+X\n\n@@ -2,1 +2,1 @@\n-}\n+};\n',
-      {
-        error:
-          'patch-malformed: malformed patch — hunk "@@ -2,1 +2,1 @@" has no file header (--- / +++) right before it; the hunks of one file follow one another directly',
-      },
-    ],
-    [
-      'r2: a line starting with a backslash is no marker unless `\\ ` (git)',
-      { '/work/d.tex': 'a\nb\n\\section{x}\nmore\n' },
-      '--- a/d.tex\n+++ b/d.tex\n@@ -1,3 +1,3 @@\n a\n-b\n+c\n\\section{x}\n',
-      { files: { 'd.tex': 'a\nc\n\\section{x}\nmore\n' } },
-    ],
-    [
-      'r2: an unsigned format-patch series whose message has bullets (git 2.50.1)',
-      { '/work/x': 'a\nb\n', '/work/y': 'p\n' },
-      'From 000f90d586a227b338c6d33efea8b2e4086a3f4d Mon Sep 17 00:00:00 2001\nFrom: t <t@t>\nDate: Sun, 20 Dec 2026 19:13:01 +0100\nSubject: [PATCH 1/2] first\n\n---\n x | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\ndiff --git a/x b/x\nindex 422c2b7..f21fa3b 100644\n--- a/x\n+++ b/x\n@@ -1,2 +1,2 @@\n-a\n+A\n b\n\nFrom 6882e03060361d6e2c388d9be0f00897627e2c46 Mon Sep 17 00:00:00 2001\nFrom: t <t@t>\nDate: Sun, 20 Dec 2026 19:13:02 +0100\nSubject: [PATCH 2/2] second\n\n- bullet one\n- bullet two\n---\n y | 2 +-\n 1 file changed, 1 insertion(+), 1 deletion(-)\n\ndiff --git a/y b/y\nindex 1a9cc2b..52c184f 100644\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-p\n+P\n',
-      { files: { x: 'A\nb\n', y: 'P\n' } },
-    ],
-    [
-      'r2: two fenced patches, bullets between: prose (no fence that closes a patch fence after them)',
-      { '/work/x': 'a\n', '/work/y': 'b\n' },
-      `${tick}diff\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n${tick}\n\n- changed x\n\n${tick}diff\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-b\n+B\n${tick}\n`,
-      { files: { x: 'A\n', y: 'B\n' } },
-    ],
-    [
-      'r3: mixed LF and CRLF empty lines after a hunk, both read as context',
-      { '/work/x': 'a\n\nx\na\n\n\r\nz\n' },
-      '--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n\n\r\n',
-      {
-        error:
-          'patch-hunk-ambiguous: hunk @@ -1 +1 @@ lands elsewhere in x if the blank line after it is context — ambiguous',
-      },
-    ],
-    [
-      'r3: the `-- x` a header could delete stands before the hunk: no other reading',
-      { '/work/x': '-- a/y\nhead\n', '/work/y': 'old\n' },
-      '--- a/x\n+++ b/x\n@@ -2 +2 @@\n-head\n+HEAD\n--- a/y\n+++ b/y\n@@ -1 +1 @@\n-old\n+NEW\n',
-      { files: { x: '-- a/y\nHEAD\n', y: 'NEW\n' } },
-    ],
-    [
-      'r3: unfenced, two code fences of the file stripped of their space, an edit after them',
-      { '/work/R.md': `text\n${tick}\ncode\n${tick}\nold\nend\n` },
-      `--- a/R.md\n+++ b/R.md\n@@ -1,6 +1,6 @@\n text\n${tick}\n code\n${tick}\n-old\n+new\n end\n`,
-      {
-        error: `patch-malformed: malformed patch — unexpected line "${tick}" inside hunk @@ -1,6 +1,6 @@`,
-      },
-    ],
-    [
-      'r3: a stripped fence of the file "closes" a fenced patch, edits then the next file',
-      { '/work/R.md': `text\n${tick}\nold\nend\n`, '/work/g': 'x\ny\n' },
-      `${tick}diff\n--- a/R.md\n+++ b/R.md\n@@ -1,4 +1,4 @@\n text\n${tick}\n-old\n+new\n end\n--- a/g\n+++ b/g\n@@ -1,2 +1,2 @@\n x\n-y\n+Y\n${tick}\n`,
-      {
-        error: `patch-malformed: malformed patch — unexpected line "${tick}" inside hunk @@ -1,4 +1,4 @@`,
-      },
-    ],
-    [
-      'r3: a hunk with no body whose header counts additions, then the next hunk',
-      { '/work/f': 'a\nb\nc\nd\ne\n' },
-      '--- a/f\n+++ b/f\n@@ -1,0 +2,2 @@\n@@ -4,1 +6,1 @@\n-d\n+D\n',
-      {
-        error:
-          'patch-malformed: malformed patch — hunk @@ -1,0 +2,2 @@ has no body, but its header counts lines: they would be lost',
-      },
-    ],
-    [
-      'r3: a creation whose hunk was cut off',
-      { '/work/f': 'a\n' },
-      '--- /dev/null\n+++ b/new\n@@ -0,0 +1,3 @@\n',
-      {
-        error:
-          'patch-malformed: malformed patch — hunk @@ -0,0 +1,3 @@ has no body, but its header counts lines: they would be lost',
-      },
-    ],
-    [
-      'r3: counts up to an empty line, a context line after it: the hunk goes on',
-      { '/work/f.py': 'def f():\n    return 1\n\ndef g():\n    pass\n' },
-      '--- a/f.py\n+++ b/f.py\n@@ -1,2 +1,2 @@\n def f():\n-    return 1\n+    return 2\n\n def g():\n-    pass\n+    return 3\n',
-      { files: { 'f.py': 'def f():\n    return 2\n\ndef g():\n    return 3\n' } },
-    ],
-  ])('%s', async (_name, tree, patch, expected) => {
-    expect(await apply(patch, tree)).toEqual(expected);
-  });
+// ── Generated: strict-grammar patches with wrong counts against main on the right ones ──────────
 
-  // Each empty separator may be context: a hunk placed by its text is re-placed per count only
-  // where the count could move it (Codex/Claude review round 1: quadratic in the blank lines).
-  // Claude round 3: a context-only hunk, N blank lines, another place with more after it.
-  it('a context-only hunk with 50 000 trailing blank lines, more elsewhere: well under a second', () => {
-    const n = 50_000;
-    const patch = `--- a/x\n+++ b/x\n@@ -1 +1 @@\n a\n${'\n'.repeat(n)}`;
-    const file = `a\nb\na\n${'\n'.repeat(n + 1)}z\n`;
+function random(seed: number) {
+  let state = seed >>> 0;
+  const next = () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = state;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  return {
+    chance: (p: number) => next() < p,
+    int: (min: number, max: number) => min + Math.floor(next() * (max - min + 1)),
+    pick: <T>(items: readonly T[]): T => items[Math.floor(next() * items.length)] as T,
+  };
+}
+type Rand = ReturnType<typeof random>;
+
+// File lines, the patch's own structure among them: stripped of their context space, each reads as
+// a line of the patch.
+const WORDS = [
+  'a',
+  'b',
+  'c',
+  'x',
+  '',
+  'if (x) {',
+  '}',
+  '  z',
+  '\t',
+  tick,
+  'diff -u a b',
+  'diff --git a/g.ts b/g.ts',
+  '@@ -1 +1 @@',
+  '\\ No newline at end of file',
+  '-- a/g.ts',
+];
+// Lines outside the second grammar, wherever they stand.
+const FOREIGN = [
+  'text',
+  'Index: f.ts',
+  '=====',
+  'diff -u old new',
+  '## Notes',
+  'Done.',
+  '@@ invalid @@',
+  '@@ @@',
+  '+++ b/lone.ts',
+  'From 1 Mon Sep 17 00:00:00 2001',
+];
+
+interface Generated {
+  readonly files: Record<string, string>;
+  /** Right counts, no fence: what the patch asks, read by main. */
+  readonly truth: string;
+  /** The trailing blank run's two readings: without it, and with it as the last hunk's context. */
+  readonly tail?: readonly [string, string];
+  readonly patch: string;
+  readonly kind: 'clean' | 'foreign' | 'after-fence' | 'stripped';
+}
+
+function generate(rand: Rand): Generated {
+  const files: Record<string, string> = {};
+  for (const name of ['f.ts', 'g.ts', 'h.ts'])
+    files[name] = `${Array.from({ length: rand.int(3, 12) }, () => rand.pick(WORDS)).join('\n')}\n`;
+  const sections: { name: string; git: boolean; hunks: string[][] }[] = [];
+  for (const name of ['f.ts', 'g.ts', 'h.ts'].slice(0, rand.int(1, 3))) {
+    const lines = (files[name] ?? '').split('\n').slice(0, -1);
+    const hunks: string[][] = [];
+    let cursor = 0;
+    for (let count = rand.int(1, 3); count > 0 && cursor < lines.length; count--) {
+      const start = rand.int(cursor, Math.min(lines.length - 1, cursor + 3));
+      const before = rand.int(0, Math.min(2, start - cursor));
+      const changed = rand.int(0, Math.min(2, lines.length - start));
+      const after = rand.int(0, Math.min(2, lines.length - start - changed));
+      const added = rand.int(changed === 0 ? 1 : 0, 2);
+      const from = start - before;
+      const context = (line: string) => (line === '' && rand.chance(0.3) ? '' : ` ${line}`);
+      const body = [
+        ...lines.slice(from, start).map(context),
+        ...lines.slice(start, start + changed).map((line) => `-${line}`),
+        ...Array.from({ length: added }, (_, k) => `+new${k}`),
+        ...lines.slice(start + changed, start + changed + after).map(context),
+      ];
+      const old = before + changed + after;
+      hunks.push([`@@ -${old === 0 ? from : from + 1},${old} +1,${before + added + after} @@`, ...body]);
+      cursor = start + changed + after + 1;
+    }
+    if (hunks.length) sections.push({ name, git: rand.chance(0.3), hunks });
+  }
+  if (sections.length === 0) return generate(rand);
+  const render = (wrong: boolean) =>
+    sections.flatMap((section) => [
+      ...(section.git ? [`diff --git a/${section.name} b/${section.name}`, 'index 1..2 100644'] : []),
+      `--- a/${section.name}`,
+      `+++ b/${section.name}`,
+      ...section.hunks.flatMap(([header = '', ...body]) => [
+        wrong && rand.chance(0.8) ? miscount(rand, header) : header,
+        ...body,
+      ]),
+    ]);
+  const truthLines = render(false);
+  const truth = `${truthLines.join('\n')}\n`;
+  const kind = rand.pick(['clean', 'clean', 'clean', 'foreign', 'after-fence', 'stripped'] as const);
+  if (kind === 'stripped') {
+    // One context line loses its space; its content reads as no edit (`-`/`+` would: an accepted
+    // class, as in `git apply --recount`).
+    const at = truthLines.flatMap((line, k) =>
+      /^ [^-+]/.test(line) || line === ' ' ? [k] : [],
+    );
+    if (at.length === 0) return generate(rand);
+    const lines = [...truthLines];
+    const k = rand.pick(at);
+    lines[k] = (lines[k] ?? '').slice(1);
+    return { files, truth, patch: `${lines.join('\n')}\n`, kind };
+  }
+  const lines = render(true);
+  const tail = rand.chance(0.3)
+    ? Array.from({ length: rand.int(1, 3) }, () => rand.pick(['', '', '\t', '\r']))
+    : [];
+  // Empty context lines written empty at the end join the trailing blank run.
+  let drop = 0;
+  while (truthLines[truthLines.length - 1 - drop] === '') drop++;
+  const readings =
+    drop + tail.length > 0
+      ? ([
+          adjustLast(truthLines, drop, []),
+          adjustLast(truthLines, 0, tail.map((line) => ` ${line}`)),
+        ] as const)
+      : undefined;
+  lines.push(...tail);
+  const fence = kind === 'after-fence' || rand.chance(0.3);
+  if (fence) {
+    const mark = rand.pick([tick, '````', '~~~']);
+    lines.unshift(...(rand.chance(0.3) ? [''] : []), `${mark}${rand.pick(['diff', '', 'patch'])}`);
+    lines.push(mark, ...(rand.chance(0.3) ? [''] : []));
+  }
+  if (kind === 'foreign') lines.splice(rand.int(0, lines.length), 0, rand.pick(FOREIGN));
+  if (kind === 'after-fence') lines.push(rand.pick(FOREIGN));
+  let patch = `${lines.join('\n')}\n`;
+  if (rand.chance(0.1)) patch = patch.replace(/\n+$/, '');
+  return { files, truth, tail: readings, patch, kind };
+}
+
+function miscount(rand: Rand, header: string): string {
+  return header.replace(/^@@ -(\d+),(\d+) \+(\d+),(\d+) @@/, (_, a, b, c, d) => {
+    const wrong = (n: string) => String(Math.max(0, Number(n) + rand.pick([-2, -1, 1, 2, 5])));
+    return rand.chance(0.2) ? `@@ -${a} +${c} @@` : `@@ -${a},${wrong(b)} +${c},${wrong(d)} @@`;
+  });
+}
+
+/** The last hunk of `lines` less its last `drop` lines (context), plus `extra` context lines. */
+function adjustLast(lines: readonly string[], drop: number, extra: readonly string[]): string {
+  const out = [...lines.slice(0, lines.length - drop), ...extra];
+  const delta = extra.length - drop;
+  const at = out.findLastIndex((line) => line.startsWith('@@ '));
+  out[at] = (out[at] ?? '').replace(/^@@ -(\d+),(\d+) \+(\d+),(\d+) @@/, (_, a, b, c, d) => {
+    const old = Number(b) + delta;
+    const start = Number(b) === 0 && old > 0 ? Number(a) + 1 : Number(b) > 0 && old === 0 ? Number(a) - 1 : Number(a);
+    return `@@ -${start},${old} +${c},${Number(d) + delta} @@`;
+  });
+  return `${out.join('\n')}\n`;
+}
+
+type Plan = { changes: unknown } | { code: string; text?: string };
+function plan(engine: typeof planUnifiedPatch, files: Record<string, string>, patch: string): Plan {
+  try {
+    return { changes: engine(patch, (path) => files[path] ?? null) };
+  } catch (error) {
+    if (error instanceof ProjectToolError) return { code: error.code, text: error.message };
+    return { code: (error as Error).name, text: (error as Error).message };
+  }
+}
+const code = (outcome: Plan) => ('code' in outcome ? { code: outcome.code } : outcome);
+
+const SEEDS = 20;
+const COUNT = 1000;
+const generated = Array.from({ length: SEEDS }, (_, seed) => {
+  const rand = random(seed + 1);
+  return Array.from({ length: COUNT }, () => generate(rand));
+}).flat();
+
+describe('second pass, generated (#683)', () => {
+  it(`${SEEDS * COUNT} patches: main's result unless malformed; else the recount's`, () => {
+    const failures: string[] = [];
+    const seen = new Map<string, number>();
+    const count = (name: string) => seen.set(name, (seen.get(name) ?? 0) + 1);
+    for (const input of generated) {
+      const head = plan(planUnifiedPatch, input.files, input.patch);
+      const before = plan(main.planUnifiedPatch, input.files, input.patch);
+      const fail = (why: string, expected: unknown) =>
+        failures.push(
+          `${why}: ${JSON.stringify(input)} head=${JSON.stringify(head)} expected=${JSON.stringify(expected)}`,
+        );
+      const truth = plan(main.planUnifiedPatch, input.files, input.truth);
+      if (input.kind === 'stripped') {
+        // A context line lost its space, either pass: a reject, or what the patch asked.
+        if ('changes' in head && 'changes' in truth && JSON.stringify(head) !== JSON.stringify(truth))
+          fail('stripped', truth);
+        if ('changes' in truth)
+          count(`stripped: ${'changes' in head ? 'applied as asked' : 'rejected'}`);
+      }
+      // Pass 1: whatever main applies, or rejects as other than malformed, keeps its result.
+      if (!('code' in before && before.code === 'patch-malformed')) {
+        if (JSON.stringify(head) !== JSON.stringify(before)) fail('pass 1', before);
+        count('pass 1');
+        continue;
+      }
+      if (input.kind === 'stripped') continue;
+      if (input.kind === 'foreign' || input.kind === 'after-fence') {
+        // Outside the grammar: main's rejection.
+        if (JSON.stringify(head) !== JSON.stringify(before)) fail(input.kind, before);
+        count(input.kind);
+        continue;
+      }
+      // Clean: main's result on the right counts; a trailing blank run read both ways.
+      let expected: Plan = truth;
+      if (input.tail) {
+        const [without, as] = input.tail.map((text) => plan(main.planUnifiedPatch, input.files, text));
+        if (without && as)
+          expected =
+            'changes' in without && 'changes' in as
+              ? JSON.stringify(without) === JSON.stringify(as)
+                ? without
+                : { code: 'patch-hunk-ambiguous' }
+              : 'changes' in as
+                ? as
+                : without;
+      }
+      // A line of the patch's own that also reads as a file line (`-- a/g.ts` before g.ts's
+      // header, an `@@ -1 +1 @@` header): ambiguous when both fit.
+      const twoWays =
+        'code' in head &&
+        head.code === 'patch-hunk-ambiguous' &&
+        /\n(--- a\/g\.ts|@@ -1 \+1 @@)\n/.test(input.patch) &&
+        Object.values(input.files).some((text) => /^(-- a\/g\.ts|@@ -1 \+1 @@)$/m.test(text));
+      if (!twoWays && JSON.stringify(code(head)) !== JSON.stringify(code(expected)))
+        fail('clean', expected);
+      count(`clean: ${'changes' in head ? 'applied' : twoWays ? 'two ways' : 'rejected'}`);
+    }
+    expect(failures.slice(0, 5)).toEqual([]);
+    console.log('second pass, generated:', Object.fromEntries(seen));
+    for (const name of [
+      'pass 1',
+      'foreign',
+      'after-fence',
+      'stripped: rejected',
+      'stripped: applied as asked',
+      'clean: applied',
+      'clean: rejected',
+    ])
+      expect([name, (seen.get(name) ?? 0) > 20]).toEqual([name, true]);
+  }, 30_000);
+});
+
+describe('second pass cost: linear in the patch (#683)', () => {
+  // physical: each row observed ≤ 0.1 s (M-series local 2026-12-20); quadratic in N would take
+  // minutes at these sizes.
+  const N = 100_000;
+  it('a body of N lines, N empty lines inside it, wrong counts', () => {
+    const file = `${'a\n'.repeat(N)}${'\n'.repeat(N)}b\n`;
+    const patch = `--- a/x\n+++ b/x\n@@ -1,1 +1,1 @@\n${' a\n'.repeat(N)}${'\n'.repeat(N)}-b\n+B\n`;
     const started = performance.now();
     expect(planUnifiedPatch(patch, () => file)).toEqual([
-      { path: 'x', action: 'write', content: file },
+      { path: 'x', action: 'write', content: `${'a\n'.repeat(N)}${'\n'.repeat(N)}B\n` },
     ]);
-    // physical: observed 20 ms, margin 50× (M-series local 2026-12-20; before the fix minutes)
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
-
-  // Codex round 3: one trailing blank line after a long body on repeated text.
-  it('a 50 000-line body on repeated text, one trailing blank line: well under a second', () => {
-    const n = 50_000;
-    const patch = `--- a/x\n+++ b/x\n@@ -1,${n} +1,${n} @@\n-a\n+A\n${' a\n'.repeat(n - 1)}\n`;
-    const file = `${'a\n'.repeat(2 * n)}z\n`;
+  it('N trailing blank lines on a file of empty lines', () => {
+    const file = `a\n${'\n'.repeat(N)}`;
+    const patch = `--- a/x\n+++ b/x\n@@ -1,3 +1,3 @@\n-a\n+A\n${'\n'.repeat(N)}`;
     const started = performance.now();
     expect(planUnifiedPatch(patch, () => file)).toEqual([
-      { path: 'x', action: 'write', content: `A${file.slice(1)}` },
+      { path: 'x', action: 'write', content: `A\n${'\n'.repeat(N)}` },
     ]);
-    // physical: observed 50 ms, margin 20× (M-series local 2026-12-20; before the fix ≈ 11 s)
-    expect(performance.now() - started).toBeLessThan(1000);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
-
-  it.each([
-    ['a file without empty lines', 'a\nb\n'],
-    ['a file of empty lines', `a\n${'\n'.repeat(50_000)}`],
-    ['empty lines away from the hunk', `a\nb\n${'\n'.repeat(50_000)}c\n`],
-    // Codex round 2: two other places, each followed by as many empty lines.
-    [
-      'its text twice more, each followed by them',
-      `a\nb\n${`a\n${'\n'.repeat(50_000)}z\n`.repeat(2)}`,
-    ],
-  ])('50 000 trailing blank lines on %s: well under a second', (_name, file) => {
-    const patch = `--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+A\n${'\n'.repeat(50_000)}`;
+  it('N / 10 files, each miscounted, no diff --git: every pair a second reading', () => {
+    const names = Array.from({ length: N / 10 }, (_, k) => `f${k}`);
+    const patch = names.map((name) => `--- a/${name}\n+++ b/${name}\n@@ -1,5 +1 @@\n-a\n+A\n`).join('');
     const started = performance.now();
-    expect(planUnifiedPatch(patch, () => file)).toEqual([
-      { path: 'x', action: 'write', content: `A${file.slice(1)}` },
-    ]);
-    // physical: observed 10 ms, margin 100× (M-series local 2026-12-20, worst row; before the
-    // fix 10–50 s a row, main's engine ≤ 3 ms)
-    expect(performance.now() - started).toBeLessThan(1000);
+    const changes = planUnifiedPatch(patch, () => 'a\n-- a/f\n');
+    expect(changes.length).toBe(names.length);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 });
