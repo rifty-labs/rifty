@@ -109,10 +109,7 @@ describe('connectSyncFsBridge with a registration (page outside the scope)', () 
 describe('connectSyncFsBridge without a registration (default scope)', () => {
   it('still requires a controller', async () => {
     vi.useFakeTimers();
-    const opening = connectSyncFsBridge(
-      () => {},
-      container() as unknown as ServiceWorkerContainer,
-    );
+    const opening = connectSyncFsBridge(() => {}, container() as unknown as ServiceWorkerContainer);
     const settled = expect(opening).rejects.toThrow('no controlling rifty Service Worker');
     await vi.advanceTimersByTimeAsync(3000);
     await settled;
