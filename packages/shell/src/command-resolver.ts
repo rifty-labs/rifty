@@ -14,7 +14,8 @@
  * hit; the executable bit is carried, not enforced (ADR-0596).
  */
 
-import { type FsSync, joinPath, normalizePath } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 import {
   CORE_COMMAND_NAMES,
   DASH_BUILTIN_NAMES,

@@ -7,7 +7,8 @@ import {
 import { makeGit, vfsToGitFs } from '@riftydev/git';
 import { getKernelDispatcher } from '@riftydev/kernel';
 import { loadTwinDelivery } from '@riftydev/npm-client/internal';
-import { type FsSync, syncMirror } from '@riftydev/vfs';
+import type { FsSync } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { LinkResolvingFsSync, setSyncMirror, syncStore } from '@riftydev/vfs/internal';
 import {
   createStarterBaselineFinalizer,

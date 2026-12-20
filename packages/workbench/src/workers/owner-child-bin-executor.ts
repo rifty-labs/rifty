@@ -17,7 +17,7 @@ import {
 } from '@riftydev/runtime-js/builtins/node-entry-url';
 import { preparePackageBinSpawnRequest } from '@riftydev/shadow-registry/runtime/common';
 import type { BinExecutor } from '@riftydev/shell';
-import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import type { BinExecutorDeps, BinSpawnRequest, BinWorkerHandle } from '../glue/bin-executor.ts';
 import { childTerminalBootstrap } from '../glue/child-terminal.ts';
 import { runForegroundChild } from '../glue/run-foreground-child.ts';

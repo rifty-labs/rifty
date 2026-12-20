@@ -10,7 +10,7 @@
  * adds no resolver intercept; imports only `builtins/fs.ts` and `@riftydev/vfs`
  * (layer-legal, no reverse import).
  */
-import { joinPath } from '@riftydev/vfs';
+import { joinPath } from '@riftydev/vfs/internal';
 import { type Dirent, readFileSync, readdirSync } from '../builtins/fs.ts';
 
 /** A single line match. `line`/`column` are 1-based (ripgrep/Node grep convention). */

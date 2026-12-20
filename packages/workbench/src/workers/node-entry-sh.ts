@@ -8,7 +8,7 @@
 import { NotImplementedError } from '@riftydev/io';
 import { classifyNodeInvocation, lookupChildCommand } from '@riftydev/runtime-js/internal';
 import { execTarget, runShFile } from '@riftydev/shell/child-commands';
-import { joinPath, normalizePath } from '@riftydev/vfs';
+import { joinPath, normalizePath } from '@riftydev/vfs/internal';
 
 type NodeProcess = typeof globalThis.process;
 

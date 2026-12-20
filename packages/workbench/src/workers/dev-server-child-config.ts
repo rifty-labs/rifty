@@ -4,7 +4,7 @@ import {
   type NodeEntryTerminalBootstrap,
   snapshotNodeEntryRuntimeBindings,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { NodeServerPackageConfig } from '../workbench/internal/project-package-config.ts';
 import {
   type NodeWorkerRuntimeConfig,

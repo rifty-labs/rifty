@@ -4,7 +4,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, VfsError } from '@riftydev/vfs';
+import type { FsStat } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { ShellCommand } from '../types.ts';
 import { commandFileSystem, guardOperands, operandPath, strerror } from './_shared.ts';
 

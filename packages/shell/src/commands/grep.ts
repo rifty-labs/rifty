@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { VfsError } from '@riftydev/vfs';
+import { VfsError } from '@riftydev/vfs/internal';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { osc8FileLink } from './_osc8.ts';
 import {

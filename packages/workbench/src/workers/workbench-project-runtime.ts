@@ -13,7 +13,8 @@ import {
   Shell,
   type ShellCommandResult,
 } from '@riftydev/shell';
-import { type FsSync, type VfsMutationGuard, isAbsolute, normalizePath } from '@riftydev/vfs';
+import type { FsSync, VfsMutationGuard } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { OwnerToPageFrame, PageToOwnerFrame } from '../glue/pty-protocol.ts';
 import { reachableCwd } from '../glue/reachable-cwd.ts';
 import { runNestedShellCommand } from '../glue/run-nested-shell-command.ts';

@@ -20,7 +20,7 @@ import {
   setProcessCwd,
 } from '@riftydev/runtime-js/builtins/process';
 import { installConsole, installRemoteSyncFs } from '@riftydev/runtime-js/internal';
-import { syncMirror } from '@riftydev/vfs';
+import { syncMirror } from '@riftydev/vfs/internal';
 import { setSyncMirror } from '@riftydev/vfs/internal';
 import { installOwnerSyncRuntimeHandlers } from '../glue/owner-sync-runtime-handlers.ts';
 import { installSqliteFiles } from '../glue/sqlite-files.ts';

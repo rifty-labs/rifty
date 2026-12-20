@@ -1,13 +1,5 @@
-import {
-  type FsSync,
-  VfsError,
-  type VfsMutationIntent,
-  type VfsPathPreflight,
-  basename,
-  dirname,
-  joinPath,
-  normalizePath,
-} from '@riftydev/vfs';
+import type { FsSync, VfsMutationIntent, VfsPathPreflight } from '@riftydev/vfs';
+import { VfsError, basename, dirname, joinPath, normalizePath } from '@riftydev/vfs/internal';
 import { linkView, walkPath } from '@riftydev/vfs/internal';
 import type { OwnerVfsAuthority } from '../workers/owner-vfs-authority.ts';
 import type {

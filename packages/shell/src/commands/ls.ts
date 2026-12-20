@@ -10,7 +10,8 @@
  */
 
 import { NotImplementedError } from '@riftydev/io';
-import { type FsStat, type FsSync, dirname } from '@riftydev/vfs';
+import type { FsStat, FsSync } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs/internal';
 import type { CommandContext, ShellCommand } from '../types.ts';
 import { packColumns } from './_columns.ts';
 import { colorize } from './_sgr.ts';

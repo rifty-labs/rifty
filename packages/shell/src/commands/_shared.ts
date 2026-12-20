@@ -3,16 +3,8 @@
  * Text{En,De}coder instances. Kept allocation-free across commands.
  */
 
-import {
-  type FsStat,
-  type FsSync,
-  VfsError,
-  type VfsMutationGuard,
-  type VfsMutationIntent,
-  guardVfsMutations,
-  isAbsolute,
-  syncMirror,
-} from '@riftydev/vfs';
+import type { FsStat, FsSync, VfsMutationGuard, VfsMutationIntent } from '@riftydev/vfs';
+import { VfsError, guardVfsMutations, isAbsolute, syncMirror } from '@riftydev/vfs/internal';
 import { type LinkResolvingFsSync, askedPath, linkView, walkPath } from '@riftydev/vfs/internal';
 import type { CommandContext, StdinReader } from '../types.ts';
 

@@ -1,6 +1,7 @@
 import { shellCommandExitCode } from '@riftydev/io';
 import type { ShellCommandResult } from '@riftydev/shell';
-import { type VfsMutationIntent, normalizePath } from '@riftydev/vfs';
+import type { VfsMutationIntent } from '@riftydev/vfs';
+import { normalizePath } from '@riftydev/vfs/internal';
 import { isInsideInstallTree } from '../glue/install-stamp.ts';
 import { parseNpmInstallRequest } from '../glue/npm-shell-command.ts';
 import { vfsMutationIntentPaths } from '../glue/package-mutation-executor.ts';

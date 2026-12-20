@@ -3,7 +3,7 @@ import {
   type NodeEntryRuntimeBinding,
   snapshotNodeEntryRuntimeBindings,
 } from '@riftydev/runtime-js/builtins/node-entry-url';
-import { isAbsolute, normalizePath } from '@riftydev/vfs';
+import { isAbsolute, normalizePath } from '@riftydev/vfs/internal';
 import type { GuestRoots } from './guest-layout.ts';
 
 export interface OwnerChildRuntimeBindingSession {
