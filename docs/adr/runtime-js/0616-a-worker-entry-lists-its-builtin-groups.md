@@ -23,7 +23,7 @@ Date: 2026-12-17
 > that reached zlib's put it in every realm that loads the core (io's `dist` chunk, a consumer's
 > start chunk, a dev server's requests). Now a realm fetches it with the group, and io's `dist` keeps
 > its chunks. A host loading io's `dist` unbundled sees one more file, `internal/zlib.js`, requested
-> in the stage that fetches the zlib group. Stock no-COI start set {START}, until built {UNTIL}. Rows:
+> in the stage that fetches the zlib group. Stock no-COI start set −17544 B min, until built −387. Rows:
 > packed toolchain (`provePackedZlibOutOfStartSet`), the set spec's owner start graph.
 
 ## Context
