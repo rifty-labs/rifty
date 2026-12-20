@@ -11,8 +11,9 @@
  * reach the swap-in registry helpers.
  *
  * No OPFS code: `.` re-exports the OPFS backend, so a realm whose starter leaves OPFS out
- * (`./internal/opfs`) takes `.`'s other values from here; a dev server serves every re-export as a
- * request. Types may still come from `.`.
+ * (`./internal/opfs`) takes `.`'s other values from here: a dev server serves every re-export as a
+ * request, and a bundler's split counts it as reach (one `VfsError` from `.` puts OPFS code in that
+ * chunk's graph). Types may still come from `.`.
  *
  * Promoting something from `internal` to the public surface is an
  * IRREVERSIBLE decision per CLAUDE.md (touches the public API between
