@@ -62,7 +62,11 @@ a cooked `^D` answering one read match Node (e2e `terminal-stdin-read-demand`; r
   the guest's demand changes arrive as tasks;
 - the in-process `tty-keys` parity runner (`tools/node-parity-runner/src/tty-keys.ts`)
   posts `stdin:eof` at the discipline's first `null` and stops: a `tty-keys`
-  case cannot read past a `^D` (rows after `^D` are unit/e2e only).
+  case cannot read past a `^D` (rows after `^D` are unit/e2e only);
+- `readSync(0)` while an `fs.read(0)` waits takes what the kernel input already
+  pulled for the async read: a line, or now a `^D` record (Node: the async read,
+  blocked in the kernel first, gets it: `fdsyncsteal` async `0`, sync `7a0a`;
+  rifty sync `0`, async `7a0a`). The line case on main too.
 
 ## Next
 
@@ -79,7 +83,8 @@ PR 3; ~250 lines, net negative expected):
   row), `node → sh -c → node` not reading (`sh-noread`), parity
   `child_process/sh-shared-stdin-matrix` 8 declared cells; `twice.js` (two
   `readSync(0)` around `^D`, `z⏎`: `0`, `7a0a`) as an async `inherit` child
-  and as `sh -c 'node twice.js'`, and the parent's `readSync(0)` after that
+  and under a Node parent's `spawn('sh', ['-c', 'node twice.js'], {stdio:
+  'inherit'})` (typed at the terminal, `sh -c` shares the discipline), and the parent's `readSync(0)` after that
   child exits (next line, not 0);
 - closes with it: `backlog/runtime-js/sh-children-share-stdin`,
   `backlog/runtime-js/inherited-stdin-readers-each-get-every-chunk`;
