@@ -1,0 +1,78 @@
+# ADR 0622: The no-COI owner's entry holds its composition
+
+Status: Accepted
+Date: 2026-12
+
+> TL;DR: the no-COI owner core names no builtin group and no optional part; the module that
+> starts it hands `startNoCoiOwner()` one composition of loaders. The stock owner module lists
+> everything and keeps the owner's file and chunk names; an op whose part is absent throws
+> `NotImplementedError` naming the capability.
+
+## Context
+
+Epic `no-coi-composable-sandbox`, map item 5. ADR-0616 put the builtin lists at the entry, but
+`no-coi-toolchain-owner.ts` and `no-coi-owner-program.ts` still imported every group and every op's
+chunk: no entry could leave one out, so no set could be smaller than the stock owner.
+
+## Decision
+
+1. The core is `no-coi-owner-core.ts` (`startNoCoiOwner(composition)`) and
+   `no-coi-program-core.ts` (`install(list)`). `NoCoiOwnerComposition`
+   (`no-coi-owner-composition.ts`) holds:
+   - `program`: one `import()` of a module that lists the builtin groups and the shell installer
+     and installs the program core with them;
+   - `childEntry`: base;
+   - optional `install` (`installer`, `claims`: capability `npm-install`) and `projectCommand`
+     (`shell`).
+   Only a part some set leaves out is a field, added by the row that cuts it. The rest stay the
+   core's own `import()`: saved toolchain and snapshot application (no row cuts them), twin
+   preparation (row 7), `npm-shell-command` (row 5 splits it), the npm image.
+2. The stock modules keep the owner's names: `no-coi-toolchain-owner.ts` starts the core with every
+   part at its top level, `no-coi-owner-program.ts` lists every group and the shell. The worker entry
+   is unchanged. So the core starts while the owner graph evaluates, inside the entry's `import()`,
+   as before; the composition is in the owner's chunk, not in the entry every child loads; chunk
+   names, the error texts that carry them and the tools keyed on them are unchanged. A set's module
+   (fixture: `tests/no-coi/fixtures/no-coi-frontend-build-*`) does the same with its own lists.
+3. Each loader is that module's `import()`; the core calls it where it called its `import()`
+   before, so ADR-0620's order stands: what is asked beside the runner, what is awaited after it,
+   the deadline, `opened()`, the runner's failure first, the busy claim.
+4. Absent part → `NotImplementedError`, message ADR-0621 §3, from one string table (op → feature,
+   what, capability): `install` → `sandbox.toolchain.install`, `command` → `sandbox.project.run`:
+   `Not implemented: sandbox.project.run (the shell is not in this sandbox: add the 'shell' capability)`.
+   `install` is checked at the top of `dispatch`, `command` at the top of its branch: before
+   anything waits or is claimed. The page sees a rejected
+   promise; `project.run()` a `failed` outcome. `npm install` in a composed shell without the
+   installer is a shell builtin's throw, so it renders as every builtin's `NotImplementedError` does
+   on main (`shell.ts` command catch): stderr `npm: <message>`, exit 1, `exited`. Main differs by
+   route: a declared gap thrown by a program the shell runs fails the command with the named error
+   (ADR-0445; `no-coi-agent-sdk.spec.ts`, declared gap behind a throw), and so does a shell syntax
+   gap. Unifying the two is not this ADR's.
+5. No catalog, ids, derivation, protocol field or public export. A typed capability value
+   (`{ id, groups, absent, ops }`) is item 7's, when an embedder types names or the owner's and
+   child's lists are shown to drift (item 6).
+
+## Consequences
+
+- Stock requests (bench `--runs 0`, base 7aed0eea0, both routes, memory and OPFS): the same files
+  under the same names at every stage; the entry and every child's loads byte-equal. Order: the
+  same up to siblings of one module's static imports (one batch, asked in one task), which esbuild
+  emits in another order because the core's `import()`s are now found before the stock loaders';
+  the owner's first six (HTTP/1.1's limit) are the same set. For the same reason the top-level code
+  of modules inside shared chunks, and sibling chunks, evaluate in another order (e.g.
+  `worker-fs-rpc.ts` first in the kernel/runtime start chunk); what moved only captures primordials
+  and sets idempotent `Symbol.for` slots, and no moved module patches a global another reads at load. Bytes, min/gzip: start set
+  +0.65/+0.21 KB of 551.3/174.9, all in the owner chunk (refusal table and checks, the
+  composition's loaders); the program chunk +0.08.
+- Not composed yet, all reached by the stock and every set alike:
+  - child processes (row 8): `childEntry`, `installNoCoiChildFsOwner`, the kernel `twin.prepare`
+    handler;
+  - twin preparation (row 7): on `twin.prepare` from any child, or a project command's twin
+    trigger; it imports npm-client itself;
+  - the npm image: a project command with `npmImageUrl` runs original npm, `npm install` included,
+    whether `install` is composed or not;
+  - `sh` and `#!`/PATH exec for child processes: in the program module's list (`installShell`), cut
+    with the shell (row 5); a composition without `projectCommand` but with the stock program still
+    runs `child_process.exec`;
+  - the resident bin and net registry (row 4: `startBin` stays in the program core), OPFS storage
+    (row 6: needs a vfs boot seam).
+- The core keeps module state; `startNoCoiOwner` runs once per Worker.

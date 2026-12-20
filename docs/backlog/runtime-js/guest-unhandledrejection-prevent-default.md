@@ -5,7 +5,7 @@ title: A guest `unhandledrejection` listener's `preventDefault()` is ignored whi
 created: 2026-11-23
 why: one guest act, two answers — a cancelled uncaught error stays nonterminal (ADR-0340), a cancelled rejection still ends the process — on a Worker-global surface Node does not have
 sources: [docs/adr/kernel/0340-sequenced-worker-stdio-reconstructs-cross-port-write-order.md, docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md, docs/backlog/runtime-js/guest-browser-only-globals.md, docs/public/compat/process.md]
-code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/ipc/no-coi-child-worker.ts, packages/workbench/src/workers/no-coi-toolchain-owner.ts, packages/workbench/src/workers/kernel-worker-entry.ts]
+code: [packages/runtime-js/src/internal/event-loop-keepalive.ts, packages/runtime-js/src/ipc/no-coi-child-worker.ts, packages/workbench/src/workers/no-coi-owner-core.ts, packages/workbench/src/workers/kernel-worker-entry.ts]
 ---
 
 ## Context
@@ -21,7 +21,7 @@ child Worker, a COI kernel child:
 `globalThis.addEventListener('unhandledrejection', (e) => e.preventDefault()); Promise.reject(new Error('x'))`.
 
 - rifty, rejection: `installEventLoopKeepalive()` registers rifty's trap at
-  realm boot (`no-coi-toolchain-owner.ts`, `no-coi-child-worker.ts`,
+  realm boot (`no-coi-owner-core.ts`, `no-coi-child-worker.ts`,
   `kernel-worker-entry.ts`), before any guest listener. No `process` listener →
   `-e`: `beginNodeEvalUnhandled` claims the terminal; a file entry:
   `terminateFatal` writes the report, requests exit 1 and rifty cancels the

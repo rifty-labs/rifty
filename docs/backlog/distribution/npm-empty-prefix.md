@@ -5,7 +5,7 @@ title: Original npm image availability and persistence of empty prefix directori
 created: 2026-12-17
 why: The opt-in mount can block unrelated commands or leave empty global directories after an operation that created nothing.
 sources: [docs/adr/distribution/0612-mount-original-npm-for-opted-in-no-coi-project-commands.md]
-code: [packages/runtime-js/src/host.ts, packages/runtime-js/src/host-fs-recovery.ts, packages/workbench/src/workers/no-coi-project-fs.ts, packages/workbench/src/workers/npm-image.ts, packages/workbench/src/workers/no-coi-toolchain-owner.ts, packages/workbench/src/workers/pty-server.ts, packages/vfs/src/opfs-sync.ts]
+code: [packages/runtime-js/src/host.ts, packages/runtime-js/src/host-fs-recovery.ts, packages/workbench/src/workers/no-coi-project-fs.ts, packages/workbench/src/workers/npm-image.ts, packages/workbench/src/workers/no-coi-owner-core.ts, packages/workbench/src/workers/pty-server.ts, packages/vfs/src/opfs-sync.ts]
 ---
 
 ## Context

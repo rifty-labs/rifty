@@ -5,7 +5,7 @@ title: "No-COI runBin and SW-backed child processes print a synchronous fatal th
 created: 2026-11-18
 why: the project command runs the runtime fatal terminal for a dispatched entry throw (PR #406); runBin rejects with the raw error (no stderr report, no status) and a SW-backed child prints its own `stack ?? message` with status 1 regardless of `exitCode`
 sources: [docs/adr/runtime-js/0445-dispatch-node-process-lifecycle-events-before-terminal-handling.md, docs/public/compat/process.md]
-code: [packages/workbench/src/workers/no-coi-toolchain-owner.ts, packages/runtime-js/src/ipc/no-coi-child-worker.ts, packages/workbench/src/workers/no-coi-project-command.ts]
+code: [packages/workbench/src/workers/no-coi-owner-core.ts, packages/runtime-js/src/ipc/no-coi-child-worker.ts, packages/workbench/src/workers/no-coi-project-command.ts]
 ---
 
 ## Context
@@ -13,7 +13,7 @@ code: [packages/workbench/src/workers/no-coi-toolchain-owner.ts, packages/runtim
 PR #406 outside findings 1–2 (the sweep of `runNodeEntry`'s sync-fatal call
 sites). Code read at `294673988`, not probed:
 
-- `runInstalledBin` (`no-coi-toolchain-owner.ts`): `runNodeEntry` throws after
+- `runInstalledBin` (`no-coi-owner-core.ts`): `runNodeEntry` throws after
   `beginFatal`; the catch rethrows the error (a declared gap by name), so
   `toolchain.runBin` rejects — no fatal report on the runtime stderr events, no
   `exitCode`.

@@ -36,6 +36,9 @@ import type { Resolver } from './resolver.ts';
 const objectHasOwn = Object.hasOwn;
 const ownDescriptor = Object.getOwnPropertyDescriptor;
 const getPrototypeOf = Object.getPrototypeOf;
+const setPrototypeOf = Object.setPrototypeOf;
+const arrayIndexOfPrimordial = Array.prototype.indexOf;
+const arraySplicePrimordial = Array.prototype.splice;
 const jsonStringifyPrimordial = JSON.stringify;
 const objectDefinePropertyPrimordial = Object.defineProperty;
 const reflectApplyPrimordial = Reflect.apply;
@@ -104,6 +107,8 @@ export interface CjsLoaderDeps {
   readonly cjsCache?: Record<string, CjsModule>;
   /** The entry `id` runs as Node's main module: returns its installer once. */
   claimMain?(id: string): ((module: CjsModule) => void) | undefined;
+  /** This generation's `Module.prototype`: CJS records inherit it (`builtins/module.ts`). */
+  readonly modulePrototype: object;
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -1744,12 +1749,12 @@ function walkDefaultForFunctionReferences(n: AnyNodeShape, ctx: FunctionRewriteC
   }
 }
 
-function compileCjsSource(
+export function compileCjsSource(
   moduleObject: CjsModule,
   sourceText: string,
   filename: string,
   deps: CjsLoaderDeps,
-): void {
+): unknown {
   const require = deps.makeRequire(filename, moduleObject);
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
   const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
@@ -1804,7 +1809,7 @@ function compileCjsSource(
   }
 
   // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
-  fn.call(
+  return fn.call(
     moduleObject.exports,
     moduleObject.exports,
     require,
@@ -1814,13 +1819,12 @@ function compileCjsSource(
   );
 }
 
+// Node `Module._nodeModulePaths`: no `node_modules/node_modules` entry.
 function moduleLookupPaths(filename: string): string[] {
   const paths: string[] = [];
   let current = dirname(filename);
   for (;;) {
-    const candidate =
-      basename(current) === 'node_modules' ? current : joinPath(current, 'node_modules');
-    if (paths.at(-1) !== candidate) paths.push(candidate);
+    if (basename(current) !== 'node_modules') paths.push(joinPath(current, 'node_modules'));
     if (current === '/') return paths;
     current = dirname(current);
   }
@@ -1853,13 +1857,7 @@ function initialiseCjsRecord(
   record.children = [];
   record.loaded = false;
   record.exports = {};
-  objectDefinePropertyPrimordial(record, '_compile', {
-    configurable: true,
-    writable: true,
-    value(source: string, filename: string): void {
-      compileCjsSource(record as CjsModule, source, filename, deps);
-    },
-  });
+  setPrototypeOf(record, deps.modulePrototype);
   return record as CjsModule;
 }
 
@@ -1877,10 +1875,11 @@ export function initialiseDetachedCjsRecord(
   return initialiseCjsRecord(record, deps, undefined, { filename, path: '.' });
 }
 
-function detachFailedCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
-  if (parent === undefined) return;
-  const index = parent.children.indexOf(child);
-  if (index !== -1) parent.children.splice(index, 1);
+function detachFailedCjsChild(parent: CjsModule | null | undefined, child: CjsModule): void {
+  const siblings: unknown = parent?.children;
+  if (!Array.isArray(siblings)) return;
+  const index = reflectApplyPrimordial(arrayIndexOfPrimordial, siblings, [child]) as number;
+  if (index !== -1) reflectApplyPrimordial(arraySplicePrimordial, siblings, [index, 1]);
 }
 
 function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {

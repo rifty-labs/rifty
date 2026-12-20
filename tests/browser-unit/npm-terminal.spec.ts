@@ -10,8 +10,10 @@ import {
   bootOwner,
   closeOwner,
   execLine,
+  execLineKeys,
   execLineUntil,
   gotoHarness,
+  readOwnerFile,
   sealedWorkbenchFixtureUrl,
 } from './fixtures.ts';
 import { cli, extractNpm } from './fixtures/npm-express/oracle.ts';
@@ -84,12 +86,107 @@ db.close();`,
   }
 });
 
-// Every `npm init -y` project: `npm test` is `echo "Error: no test specified" && exit 1`. The
-// manifest is the one Node's `npm init -y` writes; rifty's own `npm init -y` stops before it
-// (declared below: backlog runtime-js/node-module-builtin-module-class).
-test('npm test in a fresh npm init -y project prints the message and exits 1, as Node', async ({
+// Node 24.16.0 + npm 11.21.3 (the vendored tgz this image is built from): `env -i HOME=<empty dir>
+// node package/bin/npm-cli.js init -y` in a fresh directory `my-app`, exit 0, read 2026-12-20;
+// sha256 8f478cdcb524875612382b454b3a9715bdc9e09b814468493acc98b9b2a3f30f.
+const nodeInitManifest = `{
+  "name": "my-app",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \\"Error: no test specified\\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs"
+}
+`;
+
+test('typed npm init -y writes the package.json Node writes', async ({ page }) => {
+  await gotoHarness(page);
+  await serveUpdateCheck(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'npm-init',
+    template: 'hidden-empty',
+    registryOrigin,
+    npmImageUrl,
+  });
+  try {
+    // promzard (init-package-json) runs the init input through `new Module(file, module)`.
+    const init = await execLine(page, 'mkdir my-app && cd my-app && npm init -y');
+    expect(init.exit, init.out).toBe(0);
+    const written = await readOwnerFile(page, '/scratch/my-app/package.json');
+    expect(written.text).toBe(nodeInitManifest);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// Node 24.16.0 + npm 11.21.3 under a PTY (python pty), Enter at each prompt.
+const nodeInteractiveInitManifest = `{
+  "name": "my-app",
+  "version": "1.0.0",
+  "description": "",
+  "license": "ISC",
+  "author": "",
+  "type": "commonjs",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \\"Error: no test specified\\" && exit 1"
+  }
+}
+`;
+const INIT_PROMPTS = [
+  'package name: ',
+  'version: ',
+  'description: ',
+  'entry point: ',
+  'test command: ',
+  'git repository: ',
+  'keywords: ',
+  'author: ',
+  'license: ',
+  'type: ',
+  'Is this OK? ',
+];
+
+test('interactive npm init with Enter at each prompt writes the package.json Node writes', async ({
   page,
 }) => {
+  await gotoHarness(page);
+  await serveUpdateCheck(page);
+  await page
+    .context()
+    .route('**/assets/npm.bin', (route) => route.fulfill({ body: buildNpmImage() }));
+  await bootOwner(page, {
+    workspaceId: 'npm-init-tty',
+    template: 'hidden-empty',
+    registryOrigin,
+    npmImageUrl,
+  });
+  try {
+    expect((await execLine(page, 'mkdir my-app')).exit).toBe(0);
+    const init = await execLineKeys(
+      page,
+      'cd my-app && npm init',
+      INIT_PROMPTS.map((after) => ({ after, key: '\r' })),
+    );
+    expect(init.exit, init.out).toEqual({ code: 0, signal: null });
+    const written = await readOwnerFile(page, '/scratch/my-app/package.json');
+    expect(written.text).toBe(nodeInteractiveInitManifest);
+  } finally {
+    await closeOwner(page);
+  }
+});
+
+// Every `npm init -y` project: `npm test` is `echo "Error: no test specified" && exit 1`. Both
+// manifests come from each runtime's own `npm init -y` in the same run.
+test('npm init -y then npm test prints the message and exits 1, as Node', async ({ page }) => {
   // The reference captures pipes: the interactive npm asked for the same plain output.
   const npmrc = 'color=false\nprogress=false\nupdate-notifier=false\n';
   const dir = mkdtempSync(join(tmpdir(), 'npm-init-test-'));
@@ -138,7 +235,7 @@ test('npm test in a fresh npm init -y project prints the message and exits 1, as
   });
   try {
     const rifty = await page.evaluate(
-      async ({ url, npmrc, manifest }) => {
+      async ({ url, npmrc }) => {
         const f = await import(/* @vite-ignore */ url);
         const terminal = f.currentProject().terminals.open();
         const run = async (line: string) => {
@@ -161,17 +258,13 @@ test('npm test in a fresh npm init -y project prints the message and exits 1, as
         await run('mkdir app');
         await run('cd app');
         const init = await run('npm init -y');
-        await f.writeProjectText('/scratch/app/package.json', manifest);
         return { init, test: await run('npm test') };
       },
-      { url: sealedWorkbenchFixtureUrl, npmrc, manifest: node.manifest },
+      { url: sealedWorkbenchFixtureUrl, npmrc },
     );
+    expect(rifty.init.exit, rifty.init.stderr).toBe(0);
+    expect((await readOwnerFile(page, '/scratch/app/package.json')).text).toBe(node.manifest);
     expect(rifty.test).toEqual(node.test);
-    // Declared: promzard's `new Module(file, module)`; rifty's `node:module` is no constructor.
-    expect(rifty.init).toMatchObject({
-      exit: 1,
-      stderr: expect.stringContaining('npm error Module is not a constructor'),
-    });
   } finally {
     await closeOwner(page);
   }

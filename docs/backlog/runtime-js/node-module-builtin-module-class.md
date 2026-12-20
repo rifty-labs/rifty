@@ -1,39 +1,73 @@
 ---
 area: runtime-js
 status: draft
-title: "`require('node:module')` is Node's `Module` function"
+title: "A patched `Module` hook changes what a file's `require` does, as in Node"
 created: 2026-11-18
-why: rifty's `node:module` is a plain helper object (no `prototype`, `_resolveFilename`, `_load`, `_extensions`); Node returns the `Module` function, which require hooks patch (`Module.prototype.require = …` throws `TypeError` in rifty)
-sources: [docs/public/compat/modules.md, tests/browser-unit/npm-terminal.spec.ts]
-code: [packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/module-loader/loader.ts]
+why: "PR #954 made `require('node:module')` Node's `Module` function, but the loader's own `require` never reads its hook points: require-in-the-middle, pirates, module-alias, tsconfig-paths and app-module-path patch them and get rifty's unpatched answer"
+sources: [docs/public/compat/modules.md, PR-954-cross-review]
+code: [packages/runtime-js/src/builtins/module.ts, packages/runtime-js/src/module-loader/module-binding.ts, packages/runtime-js/src/module-loader/loader.ts]
 ---
 
 ## Context
 
-PR #408 outside finding 3. Node v24.16.0: `const M = require('module')` →
-`typeof M` `function`, `M === M.Module` true, `typeof M.prototype.require`
-`function`, `M._resolveFilename`/`M._load` functions, `M._extensions` object.
-Rifty no-COI project command: `typeof require('node:module') + ' ' + typeof
-require('node:module').prototype` → `object undefined`; a set-state probe that
-patched `Module.prototype.require` died `TypeError: Cannot read properties of
-undefined (reading 'require')` (PR #408 probe). `builtins/module.ts` exports a
-plain object whose `Module`/`default` is a second helper object. It also
-ships `syncBuiltinESMExports` as a silent no-op ("Best-effort no-op", code
-read, not probed) — a Fidelity gap of its own (real or `NotImplementedError`).
-Related: `require-extensions-extensionless-resolution` (Node:
-`Module._extensions === require.extensions`).
-compat modules.md "`node:module` helpers" says `Module.*` mirrors are
-implemented.
+PR #954 (decision 197) ships `Module` as callable defaults over the loader: an explicit
+`module.require`/`_load`/`_resolveFilename` call honours a patched peer, a file's `require` reads
+none of them (compat modules.md "node:module"; parity `modules/module-function-hooks` pins Node's
+reading beside rifty's). Start from branch `t3/node-module-hooks` (d40a846bc): it routed `require`
+through the hooks, with parity `module-function-gaps`, `module-is-preloading` and the members
+below; three review rounds found the corners listed here.
 
-A user action it stops: `npm init -y` in the Workbench terminal (npm 11.21.3) →
-`npm error Module is not a constructor`, exit 1 — promzard 3 (`lib/index.js:60`)
-does `new Module(file, module)`. Pinned declared in `tests/browser-unit/npm-terminal.spec.ts`
-«npm test in a fresh npm init -y project…» (its manifest comes from Node's `npm init -y`).
+Node v24.16.0 readings (PR #954 probes, `runCase`/plain `node`, 2026-12-20) — the acceptance rows:
 
-## Next
+1. File `require` under a patched hook: `_resolveFilename` alias `'alias'→'./lib/dep'` →
+   `require('alias')` and `require.resolve('alias')` resolve `lib/dep.js`; `_load` returning a
+   virtual module → `require('virtual')` gets it; `prototype.require`/own `module.require` see
+   every `require`; a replaced `_cache` re-loads; a patched `_nodeModulePaths` prepending `extra`
+   → `'extra'` (also `require.resolve(r, {paths})` and `_preloadModules`); a replaced
+   `prototype.load` → its exports (`'replaced'`), also for a fresh `require('./x.mjs')`
+   (`'intercepted'`); `require(esm)` calls a patched `_nodeModulePaths`. Rifty: unpatched answer.
+2. `module.paths`: `module.paths.unshift(other)` (or `= [other].concat(module.paths)`), then
+   `require('pkg')` with `pkg` in both → `'other'` (appending keeps `'app'`). Rifty: the file's
+   chain (`'app'`).
+3. `options.paths`: `require.resolve('pkg', {paths: [lib]})` → `lib/node_modules/pkg`; an
+   absolute or `#` request ignores them; a first base whose `exports` target is missing throws.
+   Rifty: `require.resolve` ignores `options` (pre-existing), `_resolveFilename` is the
+   `module._resolveFilename.options` gap.
+4. `_compile`: `new M(f)._compile('export const value=123', f, 'module')` → `exports.value` 123
+   (rifty: `module.prototype._compile.format` gap); its `require` follows the module, not the
+   compiled name (`module._compile("return require('./dep')", 'alt/fake.js')` → `./dep` beside the
+   module, rifty: beside `alt/fake.js`); a `new M(f)` without `paths` finds no bare package
+   (`MODULE_NOT_FOUND`; rifty resolves from `f`). A patched `_compile` gets `(content, filename,
+   'commonjs')` for `.cjs`; rifty passes two.
+5. `require.resolve(r)` calls a patched `_resolveFilename` with options `{}` (rifty: not called,
+   row 1; on `t3/node-module-hooks`: `undefined`).
+6. `syncBuiltinESMExports` visits builtins in Node's order: import `path` before `fs`, replace
+   `fs.readFileSync`, give `path.join` a throwing getter, sync → `fs`'s binding already updated
+   (`'mine'`); rifty visits in import order and leaves it stale.
+7. Members absent in rifty: `_preloadModules` and `isPreloading` (true during `-r` preloads,
+   still true after a throwing `_preloadModules`), `globalPaths`/`_initPaths`,
+   `_resolveLookupPaths` (Node's `_resolveFilename` calls a patched one), `getSourceMapsSupport`
+   (`{enabled:false,nodeModules:false,generatedCode:false}`, frozen, null prototype),
+   `findSourceMap` (`undefined`), `prototype.load` (`this.filename ??=`, `this.paths ??=`, asserts
+   `!this.loaded`); also `setSourceMapsSupport`, `_debug`, `_findPath`, `_pathCache`,
+   `_readPackage`, `_stat`, `runMain`, `findPackageJSON`, `stripTypeScriptTypes`, `SourceMap`.
+8. Node's `_load` resolve cache (`parent.path` + request) skips a repeat patched
+   `_resolveFilename`; `-r` preloads and the main entry go through `Module._load`; with
+   `options.paths` Node tries the parent's self-reference first.
+9. Odd inputs to explicit calls, each a named gap in rifty: a parent `filename` that is a URL or
+   number → `ERR_INVALID_ARG_TYPE` (a bare request with a URL `filename` aborts the process on a
+   native assert); a `filename` behind a getter → Node reads it a path-dependent number of times
+   (relative: the second read; `#` import: the third, `''` there → `MODULE_NOT_FOUND`); a patched
+   `_resolveFilename` answering `42`/an object/a URL/`'node:fs'` → read as a path (`ENOENT`),
+   `undefined`/`null` → `TypeError` (`toString`); `M._cache.fs = {exports:'fake', loaded:true}` →
+   `module.require('fs')` is `'fake'` (a file `require` too); `options.conditions: new
+   Set(['custom'])` → the `custom` export; `_compile` on a plain object, or on a module made before
+   `Module.prototype` was replaced → `ERR_INVALID_ARG_TYPE` (`mod` must be a Module). Already loud
+   in rifty, Node otherwise: a bare request with no parent or a parent without `paths` →
+   `MODULE_NOT_FOUND`; own `paths.filter` (Node ignores it); `_load(null)` → `TypeError`
+   (`startsWith`), rifty `ERR_INVALID_ARG_TYPE`. Not detectable, so not a gap: a Proxy parent
+   whose `get` trap answers `filename` differently per read (rifty reads its descriptor once).
 
-Owner runtime-js. Parity cases for `require('module')` identity/shape and a
-`Module.prototype.require` / `Module._resolveFilename` hook (require-in-the-
-middle, source-map-support) against live Node; the loader's per-generation
-`node:module` override (`createLoaderModuleBuiltin`) is the existing seam.
-`syncBuiltinESMExports` is decided with it.
+## Challenge
+
+challenge: 2026-12-20 — finding capture; no premise critic (README §Challenge)
