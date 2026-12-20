@@ -1,5 +1,5 @@
 import type { ProcessExit, ShellCompletionResult } from '@riftydev/shell';
-import { PtyRunError } from '../glue/pty-run-result.ts';
+import { PtyRunError, handOn } from '../glue/pty-run-result.ts';
 import { ClosedHandleError, ProjectBusyError, StdinClosedError } from './errors.ts';
 import { type Deferred, deferred } from './project-terminal-deferred.ts';
 import {
@@ -34,11 +34,13 @@ export interface ProjectTerminalPort {
     sid: string,
     line: string,
     options: ProjectTerminalExecOptions,
-  ): Promise<{ readonly exitCode: number; readonly exit: ProcessExit }>;
+  ): Promise<{
+    readonly exitCode: number;
+    readonly exit: ProcessExit;
+    readonly unread?: Uint8Array;
+  }>;
   writeStdin(sid: string, rid: string, data: Uint8Array): Promise<void>;
   endStdin(sid: string, rid: string): Promise<void>;
-  /** An exited `stdinIsTTY` run, behind its writes: the terminal's unread input (ADR-0619). */
-  drainInput(sid: string, rid: string): Promise<Uint8Array>;
   resizeSession(sid: string, cols: number, rows: number): Promise<void>;
   resize(sid: string, rid: string, cols: number, rows: number): Promise<void>;
   signal(sid: string, rid: string): void;
@@ -51,9 +53,8 @@ export interface ProjectTerminalRun {
   readonly exitCode: Promise<number>;
   readonly exited: Promise<ProcessExit>;
   /**
-   * `stdinIsTTY` run: terminal input no program read (lines, the pending line, raw bytes), after
-   * its exit — the next prompt's input, as bash's readline reads it; `write()`s after the exit
-   * join it. Empty otherwise or on a hang-up. `close()` settles after it.
+   * `stdinIsTTY` run: terminal input no program read (lines, the pending line, raw bytes), at its
+   * end — the next prompt's input, as bash's readline reads it. Empty otherwise or on a hang-up.
    */
   readonly unread: Promise<Uint8Array>;
   stop(): Promise<ProcessExit>;
@@ -92,15 +93,6 @@ export interface ProjectTerminal {
   resize(cols: number, rows: number): Promise<void>;
   attach(listener: (chunk: string, stream: 'stdout' | 'stderr') => void): () => void;
   close(): Promise<void>;
-}
-
-/** A port call's outcome as a promise, a synchronous throw included. */
-function attempt<T>(call: () => Promise<T>): Promise<T> {
-  try {
-    return call();
-  } catch (error) {
-    return Promise.reject(error instanceof Error ? error : new Error(String(error)));
-  }
 }
 
 export function createProjectTerminal(_options: {
@@ -143,10 +135,6 @@ export function createProjectTerminal(_options: {
     readonly exited: Deferred<ProcessExit>;
     readonly unread: Deferred<Uint8Array>;
     readonly tty: boolean;
-    /** TTY run exited: its writes still reach its terminal, then the drain marker (ADR-0619). */
-    ending: boolean;
-    /** Keys written after the drain marker: the prompt's, after the drained input. */
-    late: Uint8Array[] | null;
     handle: ProjectTerminalRun;
     lifecycle: RunLifecycle;
     rid: string | null;
@@ -199,36 +187,25 @@ export function createProjectTerminal(_options: {
     for (const operation of queued) operation.deferred.reject(error);
   }
 
-  /** A TTY run's exit: its terminal takes writes until the drain marker. A pipe's input is rejected. */
-  function takeOver(state: RunState, error: Error): void {
-    if (state.tty && state.rid !== null && state.lifecycle !== 'session-closing') {
-      state.ending = true;
-      pumpInput(state);
-    } else {
+  /**
+   * A TTY run's end: writes not acked (the owner never took them; acks precede the exit) follow its
+   * unread bytes to the next prompt. A pipe's, or a hang-up's, are rejected.
+   */
+  function handInput(state: RunState, unread: Uint8Array | undefined, error: Error): Uint8Array {
+    if (!state.tty || state.lifecycle === 'session-closing') {
       rejectInput(state, error);
-      state.unread.resolve(new Uint8Array(0));
+      return new Uint8Array(0);
     }
-  }
-
-  /** Writes acked: the marker follows them; the owner's answer, then later writes, are the prompt's. */
-  function drain(state: RunState, rid: string): void {
-    state.ending = false;
-    state.late = [];
-    const drained = attempt(() => port.drainInput(id, rid));
-    const take = (unread: Uint8Array): Uint8Array => {
-      const bytes = Uint8Array.from([unread, ...(state.late ?? [])].flatMap((part) => [...part]));
-      state.late = null;
-      if (terminalClosing || terminalFailure !== null) return new Uint8Array(0); // a hang-up drops it
-      const intr = bytes.lastIndexOf(0x03); // n_tty isig at the prompt: a late ^C flushes all before it
-      return intr < unread.length ? bytes : bytes.slice(intr + 1);
-    };
-    state.unread.resolve(drained.then(take, () => take(new Uint8Array(0))));
-  }
-
-  /** Close or hang-up: input is refused; an ending run's marker still goes (its answer is dropped). */
-  function dropInput(state: RunState, error: Error): void {
-    rejectInput(state, error);
-    if (state.ending) pumpInput(state);
+    state.inputInFlight = null;
+    const unseen: Uint8Array[] = [];
+    for (const operation of state.inputQueue.splice(0)) {
+      if (operation.kind === 'eof') operation.deferred.reject(error);
+      else {
+        unseen.push(operation.data as Uint8Array);
+        operation.deferred.resolve(undefined);
+      }
+    }
+    return handOn(unread, unseen);
   }
 
   function rejectResizes(state: RunState, error: Error): void {
@@ -251,10 +228,8 @@ export function createProjectTerminal(_options: {
     state.ready.reject(error);
     state.exitCode.reject(error);
     state.exited.reject(error);
-    if (!state.ending && state.late === null) {
-      state.unread.resolve(new Uint8Array(0));
-      rejectInput(state, error);
-    }
+    state.unread.resolve(new Uint8Array(0));
+    rejectInput(state, error);
     rejectResizes(state, error);
   }
 
@@ -269,7 +244,6 @@ export function createProjectTerminal(_options: {
     }
     const state = active;
     if (state !== null) failRun(state, runError);
-    if (state !== null) dropInput(state, runError);
   }
 
   function activeRun(): RunState {
@@ -296,20 +270,26 @@ export function createProjectTerminal(_options: {
   }
 
   function pumpInput(state: RunState): void {
-    if (state !== active || state.rid === null || state.inputInFlight !== null) return;
-    if (state.lifecycle !== 'admitted' && !state.ending) return;
-    const operation = state.inputQueue[0];
-    if (operation === undefined) {
-      if (state.ending) drain(state, state.rid);
+    if (
+      state !== active ||
+      state.lifecycle !== 'admitted' ||
+      state.rid === null ||
+      state.inputInFlight !== null
+    ) {
       return;
     }
+    const operation = state.inputQueue[0];
+    if (operation === undefined) return;
     state.inputInFlight = operation;
-    const rid = state.rid;
-    const acknowledged = attempt(() =>
-      operation.kind === 'data'
-        ? port.writeStdin(id, rid, new Uint8Array(operation.data as Uint8Array))
-        : port.endStdin(id, rid),
-    );
+    let acknowledged: Promise<void>;
+    try {
+      acknowledged =
+        operation.kind === 'data'
+          ? port.writeStdin(id, state.rid, new Uint8Array(operation.data as Uint8Array))
+          : port.endStdin(id, state.rid);
+    } catch (error) {
+      acknowledged = Promise.reject(error);
+    }
     void acknowledged.then(
       () => {
         if (state.inputInFlight !== operation) return;
@@ -319,7 +299,10 @@ export function createProjectTerminal(_options: {
         pumpInput(state);
       },
       (error: unknown) => {
-        if (state.inputInFlight === operation) dropInput(state, errorFrom(error));
+        if (state.inputInFlight !== operation) return;
+        // A terminal's write the owner refused stays queued (still in flight: no more are sent)
+        // for the run's end, which hands it on or rejects it.
+        if (!state.tty) rejectInput(state, errorFrom(error));
       },
     );
   }
@@ -336,8 +319,12 @@ export function createProjectTerminal(_options: {
     const operation = state.resizeQueue[0];
     if (operation === undefined) return;
     state.resizeInFlight = operation;
-    const rid = state.rid;
-    const acknowledged = attempt(() => port.resize(id, rid, operation.cols, operation.rows));
+    let acknowledged: Promise<void>;
+    try {
+      acknowledged = port.resize(id, state.rid, operation.cols, operation.rows);
+    } catch (error) {
+      acknowledged = Promise.reject(error);
+    }
     void acknowledged.then(
       () => {
         if (state.resizeInFlight !== operation) return;
@@ -398,14 +385,17 @@ export function createProjectTerminal(_options: {
     pumpResize(state);
   }
 
-  const openPromise = attempt(() =>
-    port.openSession(
+  let openPromise: Promise<void>;
+  try {
+    openPromise = port.openSession(
       id,
       initialState === undefined
         ? undefined
         : { cwd: initialState.cwd, env: { ...initialState.env } },
-    ),
-  );
+    );
+  } catch (error) {
+    openPromise = Promise.reject(error);
+  }
   void openPromise.catch((error: unknown) => {
     const cause = errorFrom(error);
     if (cause === terminalCloseCancellation) {
@@ -454,10 +444,14 @@ export function createProjectTerminal(_options: {
     if (state.closePromise !== null) return state.closePromise;
     const closing = deferred<ProcessExit>();
     state.closePromise = closing.promise;
-    const outcome = attempt(() => (requestStop ? state.handle.stop() : state.exited.promise));
+    let outcome: Promise<ProcessExit>;
+    try {
+      outcome = requestStop ? state.handle.stop() : state.exited.promise;
+    } catch (error) {
+      outcome = Promise.reject(errorFrom(error));
+    }
     void outcome.then(
-      async (exit) => {
-        await state.unread.promise;
+      (exit) => {
         release(state);
         closing.resolve(exit);
       },
@@ -465,7 +459,6 @@ export function createProjectTerminal(_options: {
         if (requestStop && !state.exited.settled()) {
           await state.exited.promise.catch(() => {});
         }
-        await state.unread.promise;
         release(state);
         closing.reject(errorFrom(error));
       },
@@ -476,7 +469,7 @@ export function createProjectTerminal(_options: {
   function createRun(
     line: string,
     stdinIsTTY: boolean,
-    typedAhead?: Uint8Array,
+    typedAhead: Uint8Array | undefined,
   ): ProjectTerminalRun {
     const admission = deferred<ProjectTerminalAdmission>();
     const ready = deferred<void>();
@@ -535,8 +528,6 @@ export function createProjectTerminal(_options: {
       exited,
       unread,
       tty: stdinIsTTY,
-      ending: false,
-      late: null,
       handle,
       lifecycle: 'claimed',
       rid: null,
@@ -566,8 +557,9 @@ export function createProjectTerminal(_options: {
         ) {
           return;
         }
-        const result = attempt(() =>
-          port.execResult(id, line, {
+        let result: ReturnType<ProjectTerminalPort['execResult']>;
+        try {
+          result = port.execResult(id, line, {
             cols: dimensions.cols,
             rows: dimensions.rows,
             isTTY: true,
@@ -575,12 +567,14 @@ export function createProjectTerminal(_options: {
             ...(stdinIsTTY && typedAhead?.length ? { typedAhead } : {}),
             onChunk: publishChunk,
             onStart: (rid) => admit(state, rid),
-          }),
-        );
+          });
+        } catch (error) {
+          result = Promise.reject(error);
+        }
         void result.then(
           (terminal) => {
             const ended = new ClosedHandleError(`Project terminal run ${id}`, terminal.exit);
-            takeOver(state, ended);
+            const unread = handInput(state, terminal.unread, ended);
             state.lifecycle = 'settled';
             state.exit = terminal.exit;
             if (state.rid === null) {
@@ -588,6 +582,7 @@ export function createProjectTerminal(_options: {
               state.admission.reject(failure);
               state.ready.reject(failure);
             }
+            state.unread.resolve(unread);
             rejectResizes(state, ended);
             state.stopOutcome?.resolve(terminal.exit);
             state.exitCode.resolve(terminal.exitCode);
@@ -595,7 +590,9 @@ export function createProjectTerminal(_options: {
           },
           (error: unknown) => {
             const failure = errorFrom(error);
-            if (failure instanceof PtyRunError) takeOver(state, failure);
+            if (failure instanceof PtyRunError) {
+              state.unread.resolve(handInput(state, failure.unread, failure));
+            }
             if (state.stopOutcome?.settled() === false) stopFailures.add(failure);
             failRun(state, failure);
           },
@@ -637,21 +634,19 @@ export function createProjectTerminal(_options: {
         throw new TypeError('Project terminal typedAhead must be a Uint8Array with stdinIsTTY');
       }
       if (active !== null) throw new ProjectBusyError(`Project terminal ${id}`);
-      return createRun(line, options?.stdinIsTTY === true, ahead && new Uint8Array(ahead));
+      const run = createRun(line, options?.stdinIsTTY === true, ahead && new Uint8Array(ahead));
+      return run;
     },
 
     write(data) {
       try {
-        const bytes = typeof data === 'string' ? textEncoder.encode(data) : new Uint8Array(data);
-        if (active?.late) {
-          active.late.push(bytes); // after the drain marker: the prompt's keys
-          return Promise.resolve();
-        }
-        // A terminal keeps keys typed while its run stops or ends: its exit hands them on.
-        const keeps = active?.tty && (active.lifecycle === 'stopping' || active.ending);
-        const state = keeps && active ? active : activeRun();
+        const state = activeRun();
         if (state.stdinEnded) return Promise.reject(new StdinClosedError());
-        const operation: InputOperation = { kind: 'data', data: bytes, deferred: deferred<void>() };
+        const operation: InputOperation = {
+          kind: 'data',
+          data: typeof data === 'string' ? textEncoder.encode(data) : new Uint8Array(data),
+          deferred: deferred<void>(),
+        };
         state.inputQueue.push(operation);
         pumpInput(state);
         return operation.deferred.promise;
@@ -744,10 +739,14 @@ export function createProjectTerminal(_options: {
           rejectInput(state, closingError);
           rejectResizes(state, closingError);
         }
-        dropInput(state, closingError);
         runClose = closeRun(state, false);
       }
-      const ownerClose = attempt(() => port.closeSession(id, closingError));
+      let ownerClose: Promise<void>;
+      try {
+        ownerClose = port.closeSession(id, closingError);
+      } catch (error) {
+        ownerClose = Promise.reject(errorFrom(error));
+      }
       void (async () => {
         const errors: Error[] = [];
         try {

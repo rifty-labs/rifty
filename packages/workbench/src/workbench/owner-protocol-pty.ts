@@ -73,11 +73,6 @@ export function inspectPagePtyFrame(value: unknown): PageProjectPtyFrame {
       exact(frame, ['type', 'sid', 'rid', 'opId'], 'pty:stdin-eof frame');
       runOperation(frame, 'pty:stdin-eof');
       break;
-    case 'pty:drain':
-      exact(frame, ['type', 'sid', 'rid'], 'pty:drain frame');
-      nonEmptyString(frame.sid, 'pty:drain sid');
-      nonEmptyString(frame.rid, 'pty:drain rid');
-      break;
     case 'pty:signal':
       exact(frame, ['type', 'sid', 'rid', 'signal'], 'pty:signal frame');
       nonEmptyString(frame.sid, 'pty:signal sid');
@@ -153,7 +148,11 @@ export function inspectOwnerPtyFrame(value: unknown): OwnerProjectPtyFrame {
     case 'pty:exit': {
       exact(
         frame,
-        optionalKeys(frame, ['type', 'sid', 'rid', 'code', 'exit', 'cwd', 'env'], ['error']),
+        optionalKeys(
+          frame,
+          ['type', 'sid', 'rid', 'code', 'exit', 'cwd', 'env'],
+          ['error', 'unread'],
+        ),
         'pty:exit frame',
       );
       nonEmptyString(frame.sid, 'pty:exit sid');
@@ -163,14 +162,9 @@ export function inspectOwnerPtyFrame(value: unknown): OwnerProjectPtyFrame {
       nonEmptyString(frame.cwd, 'pty:exit cwd');
       inspectStringMap(frame.env, 'pty:exit env');
       if (own(frame, 'error')) string(frame.error, 'pty:exit error');
+      if (own(frame, 'unread')) bytes(frame.unread, 'pty:exit unread');
       break;
     }
-    case 'pty:drained':
-      exact(frame, optionalKeys(frame, ['type', 'sid', 'rid'], ['unread']), 'pty:drained frame');
-      nonEmptyString(frame.sid, 'pty:drained sid');
-      nonEmptyString(frame.rid, 'pty:drained rid');
-      if (own(frame, 'unread')) bytes(frame.unread, 'pty:drained unread');
-      break;
     case 'pty:resize-ack':
       inspectAck(frame, ['type', 'sid', 'rid', 'opId'], 'pty:resize-ack');
       nonEmptyString(frame.sid, 'pty:resize-ack sid');

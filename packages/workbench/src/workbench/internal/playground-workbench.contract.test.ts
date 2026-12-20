@@ -275,7 +275,6 @@ function createOwnerSession<TReady>(
         throw new Error('Playground companion contract did not run a terminal command');
       },
       writeStdin: async () => {},
-      drainInput: async () => new Uint8Array(0),
       endStdin: async () => {},
       resizeSession: async () => {},
       resize: async () => {},

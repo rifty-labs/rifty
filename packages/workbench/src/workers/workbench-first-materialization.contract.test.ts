@@ -1062,7 +1062,6 @@ function ownerHarness(options: OwnerHarnessOptions = {}): OwnerHarness {
       complete: pty.complete,
       execResult: pty.execResult,
       writeStdin: pty.writeStdin,
-      drainInput: pty.drainInput,
       endStdin: pty.endStdin,
       resizeSession: pty.resizeSession,
       resize: pty.resize,

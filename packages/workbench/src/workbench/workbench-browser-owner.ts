@@ -713,8 +713,8 @@ export function startBrowserWorkspaceOwner(
         pty.execResult(sid, line, options),
       writeStdin: (sid: string, rid: string, data: Uint8Array) => pty.writeStdin(sid, rid, data),
       endStdin: (sid: string, rid: string) => pty.endStdin(sid, rid),
-      drainInput: pty.drainInput,
-      resizeSession: pty.resizeSession,
+      resizeSession: (sid: string, cols: number, rows: number) =>
+        pty.resizeSession(sid, cols, rows),
       resize: (sid: string, rid: string, cols: number, rows: number) =>
         pty.resize(sid, rid, cols, rows),
       signal: (sid: string, rid: string) => pty.signal(sid, rid),

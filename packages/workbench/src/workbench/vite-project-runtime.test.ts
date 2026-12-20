@@ -105,10 +105,6 @@ class PtyBoundary {
     return Promise.resolve();
   }
 
-  drainInput(): Promise<Uint8Array> {
-    return Promise.resolve(new Uint8Array(0));
-  }
-
   endStdin(): Promise<void> {
     return Promise.resolve();
   }

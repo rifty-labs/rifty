@@ -1137,60 +1137,37 @@ describe('pty-server', () => {
   });
 
   // bash under a PTY: what no program read is the next prompt's (terminal-tty/typeahead/readings.txt).
-  // Keys written after exit, before the page's drain marker, pass the ended run's discipline too.
   // A pipe's unread bytes are no prompt's: dropped, as on main.
   it.each([
-    ['the terminal', { stdinIsTTY: true } as const, 'echo TYPED\nLATE\n'],
+    ['the terminal', { stdinIsTTY: true } as const, 'echo TYPED\n'],
     ['a pipe', {}, undefined],
-  ])(
-    'a run reading %s hands its unread input at the drain marker: %j',
-    async (_name, opt, unread) => {
-      const release = deferred();
-      const out: OwnerToPageFrame[] = [];
-      const server = createPtyServer({
-        send: (frame) => out.push(frame),
-        makeShell: () => heldShell(() => release.promise),
-      });
-      server.handleFrame({ type: 'pty:open', sid: 's1' });
-      const exec = {
-        type: 'pty:exec',
-        sid: 's1',
-        rid: 'r1',
-        line: 'held',
-        cols: 80,
-        rows: 24,
-      } as const;
-      const run = server.handleFrame({ ...exec, isTTY: true, ...opt });
-      await vi.waitFor(() => expect(out.some((f) => f.type === 'pty:run-ready')).toBe(true));
-      const bytes = (text: string) => new TextEncoder().encode(text);
-      server.handleFrame({
-        type: 'pty:stdin',
-        sid: 's1',
-        rid: 'r1',
-        opId: 'in-1',
-        data: bytes('echo TYPED\r'),
-      });
-      release.resolve();
-      await run;
-      expect(out.find((f) => f.type === 'pty:exit')).not.toHaveProperty('unread');
-      server.handleFrame({
-        type: 'pty:stdin',
-        sid: 's1',
-        rid: 'r1',
-        opId: 'in-2',
-        data: bytes('LATE\r'),
-      });
-      await server.handleFrame({ type: 'pty:drain', sid: 's1', rid: 'r1' });
-      const drained = out.find((f) => f.type === 'pty:drained');
-      expect(drained).toMatchObject({ type: 'pty:drained', sid: 's1', rid: 'r1' });
-      const handed = drained?.type === 'pty:drained' ? drained.unread : undefined;
-      expect(handed && new TextDecoder().decode(handed)).toBe(unread);
-      const typedAhead = new Uint8Array(1);
-      expect(() => inspectPagePtyFrame({ ...exec, isTTY: true, typedAhead })).toThrow(
-        /typedAhead/u,
-      );
-    },
-  );
+  ])('a run reading %s ends handing its unread input: %j', async (_name, opt, unread) => {
+    const release = deferred();
+    const out: OwnerToPageFrame[] = [];
+    const server = createPtyServer({
+      send: (frame) => out.push(frame),
+      makeShell: () => heldShell(() => release.promise),
+    });
+    server.handleFrame({ type: 'pty:open', sid: 's1' });
+    const exec = {
+      type: 'pty:exec',
+      sid: 's1',
+      rid: 'r1',
+      line: 'held',
+      cols: 80,
+      rows: 24,
+    } as const;
+    const run = server.handleFrame({ ...exec, isTTY: true, ...opt });
+    await vi.waitFor(() => expect(out.some((f) => f.type === 'pty:run-ready')).toBe(true));
+    const data = new TextEncoder().encode('echo TYPED\r');
+    server.handleFrame({ type: 'pty:stdin', sid: 's1', rid: 'r1', opId: 'in-1', data });
+    release.resolve();
+    await run;
+    const exit = out.find((f) => f.type === 'pty:exit');
+    expect(exit && 'unread' in exit && new TextDecoder().decode(exit.unread)).toBe(unread ?? false);
+    const typedAhead = new Uint8Array(1);
+    expect(() => inspectPagePtyFrame({ ...exec, isTTY: true, typedAhead })).toThrow(/typedAhead/u);
+  });
 
   it('a run gets no terminal stdin unless it opts in: unechoed, unbuffered', async () => {
     // Only the interactive terminal's typed line opts in (ADR-0619); everything else reads a pipe.
@@ -1378,7 +1355,6 @@ describe('pty-server', () => {
         complete: (sid, line, cursor) => client.complete(sid, line, cursor),
         execResult: (sid, line, options) => client.execResult(sid, line, options),
         writeStdin: (sid, rid, data) => client.writeStdin(sid, rid, data),
-        drainInput: (sid, rid) => client.drainInput(sid, rid),
         endStdin: (sid, rid) => client.endStdin(sid, rid),
         resizeSession: (sid, cols, rows) => client.resizeSession(sid, cols, rows),
         resize: (sid, rid, cols, rows) => client.resize(sid, rid, cols, rows),

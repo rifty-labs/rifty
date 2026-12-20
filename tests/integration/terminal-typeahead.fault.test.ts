@@ -29,7 +29,7 @@ vi.mock('../../packages/terminal/node_modules/@xterm/addon-fit/lib/addon-fit.js'
 // rifty-npm-pnpm-research/terminal-tty/typeahead/readings.txt (rows named per test).
 
 /** One playground tab over the real widget, UI, ProjectTerminal, PTY client and server. */
-function tab(ackTimeoutMs?: number) {
+function tab() {
   let release = (): void => {};
   /** A program that does not read: holds the run until released or interrupted. */
   const hold: ShellCommand = async (_args, ctx) => {
@@ -40,24 +40,20 @@ function tab(ackTimeoutMs?: number) {
     });
     return 0;
   };
+  /** Reads one chunk of its stdin (`node ask.js` of the readings). */
   /** `hold` in raw mode (a raw program that does not read). */
   const holdRaw: ShellCommand = async (args, ctx) => {
     ctx.terminalInput?.setRaw(true);
     return hold(args, ctx);
   };
-  /** Reads one chunk of its stdin (`node ask.js` of the readings). */
   const ask: ShellCommand = async (_args, ctx) => {
     ctx.stdout.write('asking\n');
     const chunk = await ctx.stdin.read();
     ctx.stdout.write(`ask got ${JSON.stringify(chunk && new TextDecoder().decode(chunk))}\n`);
     return 0;
   };
-  const ownerFrames: string[] = [];
   const server = createPtyServer({
-    send: (frame) => {
-      ownerFrames.push(frame.type);
-      client.onFrame(inspectOwnerPtyFrame(structuredClone(frame)));
-    },
+    send: (frame) => client.onFrame(inspectOwnerPtyFrame(structuredClone(frame))),
     makeShell: () => {
       const execSh = () => Promise.reject(new Error('no sh process in this test'));
       const shell = new Shell({ cwd: '/', env: {}, execSh });
@@ -67,16 +63,15 @@ function tab(ackTimeoutMs?: number) {
       return shell;
     },
   });
-  // Page → owner frames of the `holding` types wait here: keys (or the drain marker) in flight.
-  let holding: readonly string[] = [];
+  // Page → owner `pty:stdin` frames wait here while `holding`: keys in flight.
+  let holding = false;
   const held: PageToOwnerFrame[] = [];
   const deliver = (frame: PageToOwnerFrame) => {
     const handled = server.handleFrame(inspectPagePtyFrame(structuredClone(frame)));
     if (handled) void handled;
   };
   const client = createPtyClient({
-    ...(ackTimeoutMs === undefined ? {} : { ackTimeoutMs }),
-    send: (frame) => (holding.includes(frame.type) ? held.push(frame) : deliver(frame)),
+    send: (frame) => (holding && frame.type === 'pty:stdin' ? held.push(frame) : deliver(frame)),
   });
   const terminal = createProjectTerminal({
     id: 'typeahead',
@@ -153,16 +148,14 @@ function tab(ackTimeoutMs?: number) {
     start,
     until,
     release: () => release(),
-    hold: (...types: PageToOwnerFrame['type'][]) => {
-      holding = types.length === 0 ? ['pty:stdin'] : types;
+    hold: () => {
+      holding = true;
     },
     flush: () => {
-      holding = [];
+      holding = false;
       for (const frame of held.splice(0)) deliver(frame);
     },
     heldFrames: () => held.length,
-    /** The owner ended the foreground run (its `pty:exit` sent). */
-    exited: () => until(() => ownerFrames.includes('pty:exit')),
     output: () => output,
     editor: () => editor,
     submitted: () => submitted,
@@ -240,12 +233,10 @@ describe('typeahead faults (concurrency)', () => {
     t.hold();
     await t.type('echo TWO\r'); // one frame, not yet at the owner
     expect(t.heldFrames()).toBe(1);
-    t.release();
-    await t.exited(); // the owner ended the run before the frame arrives
-    t.flush(); // the ended run's terminal takes it: echoed, cooked, ahead of the drain marker
+    t.release(); // the owner ends the run before the frame arrives
     await entered;
+    t.flush(); // the late frame: the run is gone, the owner refuses it
     await t.settled();
-    expect(t.output()).toMatch(/^held\necho ONE\r\necho TWO\r\nONE\nTWO\n/u);
     expect(t.ran()).toEqual(['ONE', 'TWO', 'END']);
   });
 
@@ -255,27 +246,14 @@ describe('typeahead faults (concurrency)', () => {
     await t.type('echo K1', '\r');
     t.hold();
     await t.type('echo K2\r', 'echo K3\r'); // one frame in flight, one queued behind its ack
-    void t.ui.stop(t.id);
-    await t.exited();
-    t.flush();
+    await t.ui.stop(t.id);
     await entered;
+    t.flush();
     await t.settled();
     expect(t.ran()).toEqual(['K1', 'K2', 'K3', 'END']);
     // Handed on, not lost: every write the run left settles as accepted.
     const settled = await Promise.all(t.writes().map((write) => write.then(() => 'ok')));
     expect(settled.every((status) => status === 'ok')).toBe(true);
-  });
-
-  it('keys typed between a Stop and the exit reach the next prompt (kill-fg)', async () => {
-    const t = tab();
-    const { entered } = await t.start('hold');
-    t.hold('pty:signal');
-    void t.ui.stop(t.id);
-    await t.type('echo S', '\r'); // the run is stopping: a kill does not flush the terminal
-    t.flush();
-    await entered;
-    await t.settled();
-    expect(t.ran()).toEqual(['S', 'END']);
   });
 
   it('the line run from typeahead gets the rest as typed input (two-lines-2nd-read)', async () => {
@@ -306,11 +284,9 @@ describe('typeahead faults (concurrency)', () => {
     t.hold();
     await t.type('\x03', 'echo NEW', '\r'); // ^C in flight, the rest queued behind its ack
     t.release();
-    await t.exited();
-    t.flush(); // the ended run's terminal: INTR flushes OLD, echoes ^C
     await entered;
+    t.flush();
     await t.settled();
-    expect(t.output()).toMatch(/^held\necho OLD\r\n\^Cecho NEW\r\nNEW\n/u);
     expect(t.ran()).toEqual(['NEW', 'END']);
   });
 
@@ -323,47 +299,6 @@ describe('typeahead faults (concurrency)', () => {
     await entered;
     await t.settled();
     expect(t.ran()).toEqual(['TWO', 'END']);
-  });
-
-  it('a ^D in transit when the run ends is EOF to the line before it (line-then-^D)', async () => {
-    const t = tab();
-    const { entered } = await t.start('hold');
-    await t.type('ask', '\r');
-    t.hold();
-    await t.type('\x04'); // in flight: the ended run's terminal cooks it into an EOF mark
-    t.release();
-    await t.exited();
-    t.flush();
-    await entered;
-    await t.until(() => t.output().includes('ask got'));
-    expect(t.output()).toBe('held\nask\r\nasking\nask got null\n');
-  });
-
-  it('a write past its ack deadline reaches the prompt once (ack-timeout)', async () => {
-    const t = tab(50); // the page's stdin ack deadline (default 60 s)
-    const { entered } = await t.start('hold-raw');
-    // Past the input bound: the ack waits for a reader, the deadline rejects the write; the owner
-    // still holds its bytes, the only account of them.
-    await t.type('y'.repeat(70_000));
-    await Promise.allSettled(t.writes());
-    t.release();
-    await entered;
-    await t.until(() => t.editor().length > 0);
-    expect(t.editor()).toBe('y'.repeat(70_000));
-  });
-
-  it('a hang-up while the drain marker is in flight drops the input: nothing runs', async () => {
-    const t = tab();
-    const { entered } = await t.start('hold');
-    await t.type('echo GONE', '\r');
-    t.hold('pty:drain');
-    t.release();
-    await t.until(() => t.heldFrames() === 1);
-    await t.ui.closeSession(t.id);
-    t.flush();
-    await entered.catch(() => {});
-    expect(t.submitted()).toEqual(['hold']);
-    expect(t.editor()).toBe('');
   });
 
   it('a ^D after a typed line is EOF to that line (line-then-^D)', async () => {
@@ -394,7 +329,7 @@ describe('typeahead faults (concurrency)', () => {
     await t.ui.closeSession(t.id);
     await entered.catch(() => {});
     t.flush();
-    await Promise.allSettled(t.writes()); // the late frame answered
+    await new Promise((resolve) => setTimeout(resolve, 0));
     expect(t.submitted()).toEqual(['hold']);
     expect(t.editor()).toBe('');
   });
