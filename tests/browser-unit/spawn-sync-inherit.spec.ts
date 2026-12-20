@@ -132,16 +132,6 @@ if(role==='leaf'){
  src.on('data',b=>put(1,'read-'+b.length));
  if(fallback)src.write('ABC');
  else src.resume();
-}else if(role==='shell-pump'){
- const c=spawn('sh',['-c','node main.cjs pump'],{stdio:'inherit'});
- c.once('close',(code,signal)=>{process.exitCode=signal?1:code});
-}else if(role==='pump'){
- const hold=setInterval(()=>{
-   if(!fs.existsSync('release'))return;
-   clearInterval(hold);
-   put(1,'received-'+fs.readFileSync(0).length+'-'+take());
- },10);
- setTimeout(()=>process.exit(2),20000).unref();
 }else if(role==='park'){
  put(1,'parked');
  setInterval(()=>{},1000);
@@ -560,69 +550,9 @@ for (const role of ['quiet-kill', 'quiet-fallback']) {
   });
 }
 
-// Terminal input reaches a foreground child only on its read (no Writable to fault);
-// sh's children still copy it (backlog terminal/stdin-read-demand).
-{
-  const role = 'shell-pump';
-  test(`late input after the private Worker pipe ends via ${role}`, async ({ page }) => {
-    const initial = new Set(page.workers());
-    const owner = page.waitForEvent('worker');
-    const terminal = await page.evaluateHandle(
-      async ({ url, role }) => {
-        const fixture = await import(/* @vite-ignore */ url);
-        const terminal = fixture.currentProject().terminals.open();
-        const output: string[] = [];
-        terminal.attach((s: string) => output.push(s));
-        const run = terminal.run(`node main.cjs ${role}`);
-        return { terminal, run, output };
-      },
-      { url: sealedWorkbenchFixtureUrl, role },
-    );
-    try {
-      await terminal.evaluate(({ terminal }) => terminal.write(new Uint8Array(131072)));
-      const host = await owner;
-      const url = `/@fs${process.cwd().replaceAll('\\', '/')}/packages/kernel/src/process-manager.ts`;
-      // Fault the real handle while the first write is still in flight. The next
-      // source chunk must never be sent to the ended Writable.
-      await expect
-        .poll(
-          () =>
-            host.evaluate(async (url) => {
-              const {
-                globalProcessManager,
-              }: typeof import('../../packages/kernel/src/process-manager.ts') = await import(
-                /* @vite-ignore */ url
-              );
-              for (const child of globalProcessManager.list()) {
-                if (child.kind !== 'worker' || !child.stdin().writableLength) continue;
-                child.stdin().end();
-                return child.stdin().writableEnded;
-              }
-              return false;
-            }, url),
-          { timeout: 10000 },
-        )
-        .toBe(true);
-      const late = terminal.evaluate(({ terminal }) => terminal.write('late'));
-      // sh's pump waits for the pending write before its next read.
-      await late;
-      await writeOwnerFile(page, '/scratch/release', 'yes');
-      await late;
-      const result = await terminal.evaluate(async ({ run, output }) => ({
-        exit: await run.exited,
-        closed: await run.close(),
-        out: output.join(''),
-      }));
-      expect(result.exit, JSON.stringify(result)).toEqual({ code: 0, signal: null });
-      expect(result.closed).toEqual(result.exit);
-      expect(result.out).toBe('received-131072-EOF\n');
-    } finally {
-      await terminal.evaluate(({ terminal }) => terminal.close());
-      await terminal.dispose();
-    }
-    await expect.poll(() => page.workers().filter((w) => !initial.has(w)).length).toBe(0);
-  });
-}
+// Terminal input reaches a child only on its read, sh's children too (backlog
+// terminal/stdin-read-demand PR 3): no private Worker pipe, no Writable to fault. Bytes nobody
+// reads stay in the terminal: browser-unit `terminal-stdin-share`.
 
 for (const role of ['forward', 'fallback']) {
   test(`the launcher survives a pending hidden stdin write on child-only cancellation via ${role}`, async ({

@@ -22,6 +22,7 @@ import { markTty } from './process-stdin-reader.ts';
 
 import { installRootStreams } from './process-streams.ts';
 import { riftyProcess } from './process.ts';
+import { STDIN_FD, type StdinFdSource } from './stdio-fd-source.ts';
 
 const originalProcess = (globalThis as { process?: unknown }).process;
 
@@ -61,7 +62,17 @@ function workerChild(): {
   const handle = Object.assign(new EventEmitter(), {
     stdout: () => new Readable({ read() {} }),
     stderr: () => new Readable({ read() {} }),
-    stdin: () => new Writable(),
+    // The kernel's stdin pipe: writes and its end reach the child's input.
+    stdin: () =>
+      new Writable({
+        write(chunk: Uint8Array, _encoding: unknown, done: (error?: Error | null) => void) {
+          input.write(chunk, done);
+        },
+        final(done: () => void) {
+          input.end();
+          done();
+        },
+      }),
     attachStdin: input.attach.bind(input),
   });
   return { handle, input };
@@ -102,6 +113,23 @@ describe('fork child inheriting stdin', () => {
       expect(String(await later)).toBe('after-close');
     },
   );
+
+  // Declared (ADR-0619): the parent closing its fd 0 ends an inheriting child's input (Node: the
+  // child's fd stays open).
+  it("ends the child's input when the parent closes its fd 0 mid-read", async () => {
+    const terminal = new MessageChannel();
+    const parent = installNodeProcessShim(spec(terminal.port1));
+    const child = workerChild();
+    forwardWorkerStdio(
+      child.handle,
+      resolveWorkerStdio(undefined, activeProcessStdio(), true, false),
+    );
+    expect(child.input.read(100, false)).toBeNull(); // a read in flight
+    await tick();
+    (Reflect.get(parent.stdin, STDIN_FD) as StdinFdSource).close();
+    await tick();
+    expect(child.input.read(100, false)).toEqual(new Uint8Array()); // EOF
+  });
 
   // A production realm runs the process (pre-entry bundle) and child_process
   // (node-entry bundle) from separate runtime-js copies: the hook key must be

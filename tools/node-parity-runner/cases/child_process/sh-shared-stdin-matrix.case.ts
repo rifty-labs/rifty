@@ -13,12 +13,13 @@ import type { ParityCase } from '../../src/types.ts';
  *   the reader is running.
  *
  * `node leave.js` reads from its start and exits with that read in flight (fault row): `after-first`
- * only (at once, it may read the bytes itself).
+ * only (at once, it may read the bytes itself). `node short.js` reads 1 byte (`readSync`) and prints
+ * it: `at-once` only (it waits for its byte); the rest of the pipe stays for the reader.
  *
- * Node: `[0,"abc"]` in every cell. A `node` child reads sh's stdin on its own demand (backlog
+ * Node: `[0,"abc"]` in every cell (`node short.js` first: `[0,"1 a\nbc"]`). A `node` child reads sh's stdin on its own demand (backlog
  * terminal/stdin-read-demand PR 3): one that never reads leaves the bytes for the next command.
  */
-const FIRST = ['node noop.js', 'node -e 0', 'true', 'node leave.js'] as const;
+const FIRST = ['node noop.js', 'node -e 0', 'true', 'node leave.js', 'node short.js'] as const;
 const SECOND = ['cat', 'node echo.js'] as const;
 const WRITES = ['at-once', 'after-first', 'after-reader'] as const;
 
@@ -27,7 +28,8 @@ const cells = FIRST.flatMap((first) =>
     WRITES.filter(
       (write) =>
         (write !== 'after-reader' || second === 'node echo.js') &&
-        (first !== 'node leave.js' || write === 'after-first'),
+        (first !== 'node leave.js' || write === 'after-first') &&
+        (first !== 'node short.js' || write === 'at-once'),
     ).map((write) => ({ first, second, write })),
   ),
 );
@@ -39,6 +41,8 @@ export default {
     files: {
       'project/noop.js': '',
       'project/leave.js': 'process.stdin.resume();\nsetTimeout(() => process.exit(0), 50);\n',
+      'project/short.js':
+        "const b = Buffer.alloc(1);\nconst n = require('fs').readSync(0, b);\nprocess.stdout.write(n + ' ' + b + '\\n');\n",
       'project/echo.js':
         "process.stdout.write('reading\\n');\nprocess.stdin.on('data', (c) => process.stdout.write(c));\n",
     },

@@ -45,6 +45,11 @@ is dropped, not handed to the next prompt: `raw-stdin-deferred-items` (next PR).
   delays it (every child RPC does; Node: independent); the parent closing its
   fd 0 ends an inheriting child's input (Node: the child's fd stays open);
   no-COI children (a port, no demand signal) still copy ahead of their reads;
+- unmeasured: the parent's realm ending while an inheriting child reads (an
+  `unref()`'d `stdio: 'inherit'` child, then `process.exit()`): Node's child
+  reads on from the tty; rifty's child's source is the parent's reader on the
+  parent's thread, and what its read answers then has no row (PR #956 review r2).
+  Settles with a browser-unit row against the PTY oracle;
 - `TerminalLineDiscipline.#serve` takes before it shifts the reader: an ack that
   writes synchronously re-serves the same reader (one read, two takes). On main
   too; unreachable while acks leave by `postMessage`;

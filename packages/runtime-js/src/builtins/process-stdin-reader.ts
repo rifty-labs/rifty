@@ -366,8 +366,13 @@ export function makeStdinReader(
           if (index < 0) return;
           reads.splice(index, 1);
           syncDemand();
-          // The kernel demand follows the next reader's length (a read, the stream), never the leaver's.
-          if (index === 0) pump();
+          // The kernel demand follows the next reader's length (a read, the stream), never the
+          // leaver's: withdrawn now, asked again now (a read) or at the stream's I/O turn.
+          if (index === 0 && wanting) {
+            wanting = false;
+            input?.unwant();
+            pump();
+          }
           resolve(null);
         };
         signal.addEventListener('abort', withdraw, { once: true });
