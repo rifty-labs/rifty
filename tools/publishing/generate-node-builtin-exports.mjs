@@ -78,8 +78,9 @@ export async function readExports() {
       );
     // Own, not enumerable (zlib's deprecated constants): no `import` links them, a read does.
     const hidden = Object.getOwnPropertyNames(exports).filter((key) => !keys.includes(key));
-    if ([...keys, ...hidden].some((key) => /\s/u.test(key)))
-      throw new Error(`node:${name}: a name with a space`);
+    const bad = hidden.find((key) => /[\s'\\]/u.test(key));
+    if (bad !== undefined)
+      throw new Error(`node:${name}: name ${JSON.stringify(bad)} cannot be written`);
     rows.push(row('Exports', keys));
     if (hidden.length > 0) rows.push(row('Hidden', hidden));
     // Per data name, exports then hidden: `w` writable, `r` read-only, `f` read-only and
@@ -121,7 +122,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     console.log(`node-builtin-exports: linux's names, not checked on ${process.platform}`);
     process.exit(0);
   }
-  // `node:sqlite`, `punycode`, `sys`, `wasi` warn once (experimental, deprecated): not ours to print.
+  // `node:sqlite`, `wasi` warn once in the parent (experimental): not ours to print.
   process.removeAllListeners('warning');
   const text = await readExports();
   if (mode === '--write') await writeFile(OUT, text);

@@ -50,7 +50,9 @@ export function nodeBuiltinNamesProgram(modules: readonly string[]): Record<stri
   const files: Record<string, string> = {};
   const rows: string[] = [];
   for (const [i, module] of modules.entries()) {
-    const names = nodeBuiltinExports[module];
+    const names = Object.hasOwn(nodeBuiltinExports, module)
+      ? nodeBuiltinExports[module]
+      : undefined;
     if (names === undefined) throw new Error(`node:${module} has no generated row`);
     const list = names.split(' ');
     files[`m${i}.mjs`] = [
