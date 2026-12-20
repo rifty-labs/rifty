@@ -45,3 +45,45 @@ export function typedKeys(text: string): string[] {
   }
   return keys;
 }
+
+/** Keys handed over by a run's end, then live keys typed while the prompt takes them. */
+export class TypeaheadQueue {
+  readonly #keys: string[] = [];
+  #feeding = false;
+
+  /** `take`: one key to the prompt; `ready`: the prompt reads (no run busy, not disposed). */
+  constructor(
+    private readonly take: (key: string) => Promise<void>,
+    private readonly ready: () => boolean,
+  ) {}
+
+  /** A live key at the prompt: queued behind typeahead (true); a live `^C` flushes it (n_tty isig). */
+  queueLive(data: string): boolean {
+    if (!this.#feeding) return false;
+    if (data === '\x03') this.#keys.length = 0;
+    else this.#keys.push(data);
+    return data !== '\x03';
+  }
+
+  /** The rest not yet replayed, byte for byte: the input of the line the prompt runs. */
+  takeRest(): Uint8Array {
+    return new TextEncoder().encode(this.#keys.splice(0).join(''));
+  }
+
+  /** The prompt takes handed input before later keys; an Enter in it runs that line. */
+  async feed(unread: Uint8Array | undefined): Promise<void> {
+    if (unread?.length) {
+      for (const key of typedKeys(new TextDecoder().decode(unread))) this.#keys.push(key);
+    }
+    if (this.#feeding) return;
+    this.#feeding = true;
+    try {
+      while (this.#keys.length > 0 && this.ready()) {
+        const key = this.#keys.shift() as string;
+        if (key !== '\0' && key !== '\x03') await this.take(key); // no keys to the prompt
+      }
+    } finally {
+      this.#feeding = false;
+    }
+  }
+}

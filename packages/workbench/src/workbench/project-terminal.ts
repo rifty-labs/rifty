@@ -189,9 +189,13 @@ export function createProjectTerminal(_options: {
 
   /**
    * A TTY run's end: writes not acked (the owner never took them; acks precede the exit) follow its
-   * unread bytes to the next prompt.
+   * unread bytes to the next prompt. A pipe's, or a hang-up's, are rejected.
    */
   function handInput(state: RunState, unread: Uint8Array | undefined, error: Error): Uint8Array {
+    if (!state.tty || state.lifecycle === 'session-closing') {
+      rejectInput(state, error);
+      return new Uint8Array(0);
+    }
     state.inputInFlight = null;
     const unseen: Uint8Array[] = [];
     for (const operation of state.inputQueue.splice(0)) {
@@ -569,7 +573,8 @@ export function createProjectTerminal(_options: {
         }
         void result.then(
           (terminal) => {
-            const hungUp = state.lifecycle === 'session-closing';
+            const ended = new ClosedHandleError(`Project terminal run ${id}`, terminal.exit);
+            const unread = handInput(state, terminal.unread, ended);
             state.lifecycle = 'settled';
             state.exit = terminal.exit;
             if (state.rid === null) {
@@ -577,23 +582,15 @@ export function createProjectTerminal(_options: {
               state.admission.reject(failure);
               state.ready.reject(failure);
             }
-            const ended = new ClosedHandleError(`Project terminal run ${id}`, terminal.exit);
-            if (state.tty && !hungUp) state.unread.resolve(handInput(state, terminal.unread, ended));
-            else {
-              rejectInput(state, ended);
-              state.unread.resolve(new Uint8Array(0));
-            }
-            rejectResizes(
-              state,
-              new ClosedHandleError(`Project terminal run ${id}`, terminal.exit),
-            );
+            state.unread.resolve(unread);
+            rejectResizes(state, ended);
             state.stopOutcome?.resolve(terminal.exit);
             state.exitCode.resolve(terminal.exitCode);
             state.exited.resolve(terminal.exit);
           },
           (error: unknown) => {
             const failure = errorFrom(error);
-            if (state.tty && failure instanceof PtyRunError && state.lifecycle !== 'session-closing') {
+            if (failure instanceof PtyRunError) {
               state.unread.resolve(handInput(state, failure.unread, failure));
             }
             if (state.stopOutcome?.settled() === false) stopFailures.add(failure);

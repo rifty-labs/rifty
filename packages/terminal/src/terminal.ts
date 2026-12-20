@@ -25,7 +25,7 @@ import { classifyCommandNavKey } from './command-nav-keys.ts';
 import { isEditRedoKey } from './edit-redo-keys.ts';
 import { type KeyEvent, classifyKey } from './keys.ts';
 import { extractOsc52Writes } from './osc52.ts';
-import { type TerminalTypeahead, typedKeys } from './typeahead.ts';
+import { type TerminalTypeahead, TypeaheadQueue } from './typeahead.ts';
 import type { TerminalStream } from './types.ts';
 
 import {
@@ -462,9 +462,10 @@ export class RiftyTerminal {
   /** The busy run is a typed line's: its host reads this terminal (ADR-0619). */
   private busyReadsTerminal = false;
   private disposed = false;
-  /** Keys handed over by a run's end, then live keys typed while the prompt takes them. */
-  private typeahead: string[] = [];
-  private feeding = false;
+  private readonly typeahead = new TypeaheadQueue(
+    (key) => this.handleKey(key),
+    () => !this.busy && !this.disposed,
+  );
   /** Tracks whether the cursor is at column 0 (last output ended in a line
    *  break) so {@link writePrompt} re-draws bash-style — no blank row when the
    *  command's own output already ended the line. Mirrors the write queue
@@ -947,30 +948,7 @@ export class RiftyTerminal {
    * not invoke this directly — let xterm route user input here.
    */
   async handleInput(data: string): Promise<void> {
-    if (this.feeding && !this.busy) {
-      // Live keys queue behind typeahead; a live `^C` flushes it with the line (n_tty isig).
-      if (data !== '\x03') return void this.typeahead.push(data);
-      this.typeahead.length = 0;
-    }
-    await this.handleKey(data);
-  }
-
-  /** The prompt takes handed input before later keys; an Enter in it runs that line. */
-  private async feed(unread: Uint8Array | undefined): Promise<void> {
-    if (unread?.length) {
-      for (const key of typedKeys(new TextDecoder().decode(unread))) this.typeahead.push(key);
-    }
-    if (this.feeding) return;
-    this.feeding = true;
-    try {
-      while (this.typeahead.length > 0 && !this.busy && !this.disposed) {
-        const key = this.typeahead.shift() as string;
-        // NUL and ETX are no keys to the prompt (typeahead.ts); a line's rest keeps them.
-        if (key !== '\0' && key !== '\x03') await this.handleKey(key);
-      }
-    } finally {
-      this.feeding = false;
-    }
+    if (this.busy || !this.typeahead.queueLive(data)) await this.handleKey(data);
   }
 
   private async handleKey(data: string): Promise<void> {
@@ -1395,7 +1373,7 @@ export class RiftyTerminal {
     let handed: Uint8Array | undefined;
     const typeahead: TerminalTypeahead | undefined = interactive
       ? {
-          ahead: new TextEncoder().encode(this.typeahead.splice(0).join('')),
+          ahead: this.typeahead.takeRest(),
           hand: (unread) => {
             handed = unread;
           },
@@ -1414,7 +1392,7 @@ export class RiftyTerminal {
       this.busy = false;
       if (!this.disposed) {
         this.writePrompt();
-        void this.feed(handed);
+        void this.typeahead.feed(handed);
       }
     }
   }
