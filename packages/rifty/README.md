@@ -454,6 +454,25 @@ resolves success with value undefined; file/command methods supply structured
 results. Eval success never certifies persistence: `sandbox.fs.flush()` receipts
 and the next `restart().unflushedWrites` are the durability report.
 
+Every `sandbox.fs` and `project.fs` method takes an optional `signal`
+(`readFile(path, { signal })`, `readFile(path, { encoding: 'utf8', signal })`,
+`writeFile(path, data, { signal })`, `rm(path, { recursive, signal })`,
+`flush({ signal })`, …). Abort means the caller stops waiting: the call rejects
+Node's `AbortError` (`code: 'ABORT_ERR'`, `cause` = the signal's reason) at once,
+or without sending anything if the signal is already aborted. It does not stop
+the operation: one the Worker has started completes there, so an aborted
+mutation may still be applied and persisted. Read the state back or `flush()`
+when you need to know. The Worker stays busy until that operation really ends, so
+a `project.fs` or `project.run` call right after an abort may reject
+`SandboxToolchainBusyError`; retry it. Its late outcome still counts toward the
+next `restart().unflushedWrites`.
+
+```ts
+const turn = new AbortController();
+const listing = project.fs.readdir('src', { signal: turn.signal });
+turn.abort(); // listing rejects AbortError now; the Worker is not terminated
+```
+
 This mode owns runtime, VFS, npm install, installed registry-twin admission, and bin
 execution in one Worker. `startBin` is package-generic; the requested port
 resolves only after listen and routes through the existing SW HTTP/WebSocket

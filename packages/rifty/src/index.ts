@@ -69,6 +69,7 @@ export type {
   RuntimeProgressEvent,
   SnapshotProgress,
   RuntimeFs,
+  RuntimeFsOptions,
   RuntimeEffects,
   RuntimeFsDirent,
   RuntimeFsStat,

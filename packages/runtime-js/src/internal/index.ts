@@ -40,7 +40,7 @@ export { captureInvocationEnvironment } from './loader-environment.ts';
 export { captureTimerBoundary, clearTimersSince } from '../builtins/timers.ts';
 export { ref, unref } from './event-loop-keepalive.ts';
 export { installedProxyIdentity, proxyIdentity } from './proxy-identity.ts';
-export { createRuntimeFs } from '../host-fs.ts';
+export { createRuntimeFs, splitSignal, untilAborted } from '../host-fs.ts';
 export {
   projectPath,
   validateProjectOptions,

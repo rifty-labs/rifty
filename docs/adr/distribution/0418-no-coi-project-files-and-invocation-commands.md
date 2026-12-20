@@ -92,3 +92,17 @@ unacknowledged effects. Errors and completion expose this uncertainty.
   stays shared and is declared: compat process.md "Shared realm across no-COI
   `node` invocations". A realm per invocation: draft
   `backlog/distribution/no-coi-node-process-realm`.
+- 2026-12-20 — §1/§2 gain caller abort (#634): every `RuntimeFs` method (raw
+  `sandbox.fs`, `project.fs`, `runtime.fs`) takes an optional `signal`. Abort
+  stops the caller's wait only: an aborted signal rejects before anything is
+  sent; abort while the Worker holds the op rejects at once. Rejection is
+  Node's `AbortError` (`code` `ABORT_ERR`, `cause` the signal's reason; Node
+  v24.16.0 `fs.promises.readFile`). The op sent runs to its end in the Worker
+  (a started host op completes, as ADR-0568 §5): a mutation may be applied and
+  persisted after its caller's abort. Its reply settles recovery state, unacknowledged-write
+  tracking and `unflushedWrites` as if nobody aborted, then is dropped. The busy
+  slot (§3) stays held until the op ends, so a project call right after an abort
+  may reject `SandboxToolchainBusyError`. No cancel frame, no queue: a sync
+  apply plus its flush has no safe point to stop at, and Stop (§5) already owns
+  the only op that has one. Abort is not undo: a host that needs a known state
+  reads it back (`stat`/`readFile`) or `flush()`es.

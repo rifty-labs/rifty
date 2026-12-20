@@ -1,0 +1,1 @@
+- `RuntimeFs` methods take an optional `signal`: abort rejects the caller with Node's `AbortError` (`ABORT_ERR`, cause = reason); the Worker op still runs to its end and settles recovery state. New public type `RuntimeFsOptions` (#634).
