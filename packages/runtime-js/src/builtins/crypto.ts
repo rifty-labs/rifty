@@ -403,8 +403,6 @@ export function timingSafeEqual(a: Uint8Array, b: Uint8Array): boolean {
 
 export { constants };
 
-const webcrypto = platformCrypto;
-
 const cryptoModule = withCryptoNodeNames({
   constants,
   createHash,
@@ -419,8 +417,8 @@ const cryptoModule = withCryptoNodeNames({
   getHashes,
   getCiphers,
   timingSafeEqual,
-  webcrypto,
-  subtle: webcrypto?.subtle,
+  webcrypto: platformCrypto,
+  subtle: platformCrypto?.subtle,
   Hash,
   Hmac,
 });
