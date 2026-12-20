@@ -310,6 +310,88 @@ means no flush-count event; failures never synthesize completion. These are sepa
 operation counts, not a percentage of the whole opening. Dispose/restart cancels
 old requests; their late frames cannot update the replacement operation.
 
+### One namespace across tabs
+
+A `storage.namespace` has one owner per origin; it cannot be taken, only released by
+its owner (ADR-0428). The replica writer guard is the lock and a waiting
+`createSandbox` is the queue: a tab asks the owner to release over a
+`BroadcastChannel`, the owner answers busy or flushes and disposes, the asker opens.
+Host code, run as is by `tests/no-coi/namespace-handover.spec.ts`:
+
+<!-- namespace-holder recipe -->
+```js
+import { createSandbox, sandboxErrorKind } from '@riftydev/sdk';
+
+export function namespaceHolder(options, { isBusy = () => false, onReleased = () => {}, answerMs = 1000 } = {}) {
+  const channel = new BroadcastChannel(`rifty-namespace:${options.storage.namespace}`);
+  let sandbox = null; // set only while this tab owns the namespace
+  async function release() {
+    const owned = sandbox;
+    if (owned === null) return 'free';
+    if (isBusy()) return 'busy'; // the host's own turn
+    sandbox = null; // nothing new starts on it
+    try {
+      await owned.fs.flush(); // rejects busy while a command or install runs
+    } catch (error) {
+      sandbox = owned;
+      return sandboxErrorKind(error) ?? 'busy';
+    }
+    owned.dispose();
+    onReleased();
+    return 'released';
+  }
+  channel.onmessage = async ({ data }) => {
+    if (data.type === 'release' && sandbox !== null)
+      channel.postMessage({ type: await release(), id: data.id });
+  };
+  async function take() {
+    if (sandbox !== null) return { answer: 'owned' };
+    const id = crypto.randomUUID();
+    const answer = await new Promise((resolve) => {
+      const timer = setTimeout(() => done('no-answer'), answerMs);
+      const done = (type) => {
+        clearTimeout(timer);
+        channel.removeEventListener('message', onAnswer);
+        resolve(type);
+      };
+      const onAnswer = ({ data }) => data.id === id && data.type !== 'release' && done(data.type);
+      channel.addEventListener('message', onAnswer);
+      channel.postMessage({ type: 'release', id });
+    });
+    if (answer !== 'released' && answer !== 'no-answer') return { answer };
+    const opening = createSandbox(options); // waits for the guard; occupied after startupTimeoutMs
+    opening.then((opened) => { sandbox = opened; }, () => {});
+    return { answer, opening };
+  }
+  return { take, release, get sandbox() { return sandbox; } };
+}
+```
+
+`take()` answers `busy` (or another `sandboxErrorKind`, the owner keeps it) without
+opening anything, so a refused tab holds no pending opening. `no-answer` = no owner
+listening: free, owned without this listener, or a frozen or hung tab; the opening
+then gets the namespace or rejects `occupied` at `startupTimeoutMs`. A started
+opening cannot be cancelled: one no longer wanted must still be released,
+`opening.then(() => holder.release(), () => {})`; dropped, it resolves into a sandbox
+nobody holds and keeps the namespace until its page goes. Two takers at once: the
+guard admits one, the other waits and gets `occupied` unless released in time.
+`opening.runtime.on` attached after `take()` resolves misses `worker-spawned` only.
+
+The host still owns: when a turn makes it busy (`isBusy`; a resident from `startBin`
+does not make `flush()` busy, release stops it), `answerMs`, what to do on `busy`,
+`no-answer` and `occupied`, and the UI of a tab that released (`onReleased`). A write
+not awaited at `dispose()` is lost and rejects `WorkerTerminated`; `release()` above
+leaves none, since the host's calls go through `holder.sandbox`.
+
+Measured 2026-12-20, Chromium 148.0.7778.96 headless, macOS, Apple M3 Pro, 20 files
+(spread, not a bound): flush of an idle owner < 1 ms; its `dispose()` → taker's
+`storage-admitted` 7–25 ms, resolved 18–36 ms; owner with a resident, a command or a
+write in flight, disposed: 46–76 ms, 108–147 ms; owner page closed, reloaded or
+navigated without `dispose()`: 62–78 ms from the call, 134–163 ms. `createSandbox` →
+`waiting-for-storage-writer` 73–80 ms. An abandoned opening released on resolution
+frees the namespace 174–230 ms after the owner's `dispose()`. A frozen owner page was
+not produced: `Page.setWebLifecycleState` left the page running.
+
 ### Original npm and npx (provisional, no COI)
 
 For a **new sandbox**, serve the matching Workbench `dist/assets/npm-11.21.3.bin`
