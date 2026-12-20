@@ -30,6 +30,11 @@ rifty today:
   ignored (`builtins/console.ts`): a silent divergence, not only a missing colour;
 - `inspect` has no `colors` option (this item owns it;
   `runtime-js/util-surface-completions` points here).
+- two more `shouldColorize(process.stderr)` callers: the uncaught-exception report (Node greys
+  core `node:*` stack frames and colours the error's properties through inspect `colors`;
+  rifty prints plain) and `AssertionError`'s diff (`assert.deepStrictEqual({a:1},{a:2})` under
+  `script -qc`, `TERM=xterm-256color`: `\x1b[32m+ actual\x1b[39m \x1b[31m- expected\x1b[39m`);
+  rifty builds no diff yet (`runtime-js/assert-message-whole-value`), so its colour waits on it.
 
 Pinned as a declared divergence: `tests/browser-unit/pnpm-terminal.spec.ts`
 `NODE_CONSOLE_200` (Node's screen beside rifty's plain one); compat
@@ -37,7 +42,8 @@ process.md «Terminal stdin is a TTY».
 
 Closed (`tty-colors.ts`, parity `tty/color-depth-*`): `getColorDepth`/`hasColors`
 on `tty.WriteStream.prototype`, and `util.styleText`'s rule as Node's
-`shouldColorize` (FORCE_COLOR first, then a TTY with depth > 2). The library probes
+`shouldColorize` (FORCE_COLOR first, then a TTY with depth > 2); styleText's own gaps:
+`runtime-js/style-text-node-24-gaps`. The library probes
 (pnpm's yoctocolors and clipanion, vite's `debug`) read what they read under Node.
 
 ## Options or Next

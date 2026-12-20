@@ -23,6 +23,13 @@ registry, properties added to `node:module`, process/stdio listeners and timers
 are per invocation. The `-e`/`-p`
 `[eval]` bindings are restored at invocation end (PR #408), not by a fresh realm.
 
+2026-12-20 code trace (PR #982 review, not measured): more once-per-process warning latches of
+the class compat process.md «Shared realm across no-COI» measures for DEP0170 — DEP0147
+(`fs-entry-ops.ts` `rmdirWarned`, keyed by the reused `riftyProcess`), DEP0190
+(`child_process-spawn-arguments.ts` `shellArgsWarned`, per realm), and the TTY colour
+FORCE_COLOR warning new in PR #982 (`tty-colors.ts`, keyed by process): a later `node` in the
+same realm never warns where Node warns in each process.
+
 2026-12-16 (`no-coi-process-state.spec.ts`): each invocation restores own
 `process` descriptors, its prototype and `process.chdir`'s prototype. Fresh
 stdout/stderr and project-command stdin. In a retained Worker `runBin`

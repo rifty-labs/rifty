@@ -196,9 +196,11 @@ function shouldApplyStyle(options: StyleTextOptions): boolean {
 
 export function styleText(format: unknown, text: unknown, options?: StyleTextOptions): string {
   if (typeof text !== 'string') throw invalidArgType('text', 'string', text);
-  const styles = normalizeStyles(format);
+  // Node's order: options, then `shouldColorize` (its warning), then the format.
   const opts = normalizeStyleTextOptions(options);
-  if (styles.length === 0 || !shouldApplyStyle(opts)) return text;
+  const apply = shouldApplyStyle(opts);
+  const styles = normalizeStyles(format);
+  if (styles.length === 0 || !apply) return text;
 
   let open = '';
   let close = '';

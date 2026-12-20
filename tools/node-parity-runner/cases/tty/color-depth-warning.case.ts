@@ -41,6 +41,21 @@ log(proto.hasColors({ FORCE_COLOR: 'true', NODE_DISABLE_COLORS: '1' }));
     ],
   },
   {
+    label: 'style-text-order',
+    nodeArgv: [
+      '-e',
+      `${listen}
+const util = require('util');
+process.env.FORCE_COLOR = '1';
+process.env.NO_COLOR = '1';
+const attempt = (fn) => { try { return JSON.stringify(fn()); } catch (e) { return e.code; } };
+log(attempt(() => util.styleText('bogus', 'x', 5)));
+log(attempt(() => util.styleText('bogus', 'x')));
+log(attempt(() => util.styleText([], 'x')));
+`,
+    ],
+  },
+  {
     label: 'private-latch',
     nodeArgv: [
       '-e',
