@@ -1,4 +1,5 @@
 export { spawnRuntime } from './host.ts';
+export type { RuntimeFsOptions } from './host-fs.ts';
 export type {
   EvalOptions,
   RuntimeController,

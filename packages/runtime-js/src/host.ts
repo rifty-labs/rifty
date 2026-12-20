@@ -1,4 +1,4 @@
-import { type RuntimeFs, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
+import { type RuntimeFs, abortedBy, createRuntimeFs, deserializeRuntimeError } from './host-fs.ts';
 import type { RuntimeProgressEvent } from './protocol.ts';
 export type { RuntimeFs } from './host-fs.ts';
 import { NotImplementedError, pageHeapSizeLimitForWorker } from '@riftydev/io';
@@ -122,7 +122,8 @@ export interface ToolchainRuntimeController extends RuntimeController {
   connectChildProcesses(endpoint: string, port: MessagePort): void;
   /** After opening: install what runs a program as it lands; the startup deadline still binds it (ADR-0620). */
   installProgram(): void;
-  projectFs(options: ToolchainProjectOptions): RuntimeFs;
+  /** `sendGate`: a caller's signal read only at the send (the SDK races the wait itself). */
+  projectFs(options: ToolchainProjectOptions, sendGate?: AbortSignal): RuntimeFs;
   command(input: ToolchainCommandInput, observer: RuntimeCommandObserver): RuntimeCommandCall;
   readonly toolchain: RuntimeToolchain;
   readonly toolchainReady: Promise<'opfs' | 'memory'>;
@@ -663,12 +664,15 @@ function createRuntimeController(
     },
     toolchain,
     toolchainReady,
-    projectFs(options) {
+    projectFs(options, sendGate) {
       const project = validateProjectOptions(options);
-      return createRuntimeFs(async (operation) => {
+      return createRuntimeFs(async (operation, signal) => {
         const scoped = projectFsOperation(operation, project.root);
         const id = nextId++;
         await toolchainReady;
+        // Aborted while waiting: nothing is sent.
+        const gate = signal ?? sendGate;
+        if (gate?.aborted) throw abortedBy(gate);
         const result = await requestToolchain({
           id,
           op: 'project-fs',

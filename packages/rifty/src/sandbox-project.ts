@@ -96,7 +96,7 @@ export function createSandboxProject(
             : { npm_config_registry: owner.registryOrigin ?? owner.registryUrl }),
         };
   const fs = delegateSandboxFs(
-    () => owner.current().projectFs(project),
+    (sendGate) => owner.current().projectFs(project, sendGate),
     (operation) => owner.mutate(operation),
   );
   return Object.freeze({
