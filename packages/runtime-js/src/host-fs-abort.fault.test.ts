@@ -148,6 +148,10 @@ describe('fs abort: the caller stops waiting', () => {
       'plain',
       "it's",
       'x'.repeat(40),
+      'a'.repeat(28),
+      'a'.repeat(29),
+      `${'a'.repeat(30)}'`,
+      `a'"b\\`,
       -0,
       Number.NaN,
       10n,
@@ -159,6 +163,7 @@ describe('fs abort: the caller stops waiting', () => {
       [],
       new Map(),
       { constructor: { name: 'Named' } },
+      { constructor: { name: '' } },
     ];
     for (const value of values) {
       const node = await rejection(nodeFs.readFile('/', { signal: value as AbortSignal }));
@@ -170,13 +175,17 @@ describe('fs abort: the caller stops waiting', () => {
       });
     }
     // No `constructor`: Node prints `inspect(value, { depth: -1 })`; the page does not carry
-    // inspect and prints `[Object]` (ADR-0418).
-    const bare = await rejection(runtime.fs.readdir('/', { signal: Object.create(null) }));
-    expect({ code: bare.code, message: bare.message }).toEqual({
-      code: 'ERR_INVALID_ARG_TYPE',
-      message:
-        'The "options.signal" property must be an instance of AbortSignal. Received [Object]',
-    });
+    // inspect and prints `[Object]`, `[Array]` for an array (ADR-0418).
+    for (const [bare, shown] of [
+      [Object.create(null), '[Object]'],
+      [Object.setPrototypeOf([], null), '[Array]'],
+    ] as const) {
+      const error = await rejection(runtime.fs.readdir('/', { signal: bare as AbortSignal }));
+      expect({ code: error.code, message: error.message }).toEqual({
+        code: 'ERR_INVALID_ARG_TYPE',
+        message: `The "options.signal" property must be an instance of AbortSignal. Received ${shown}`,
+      });
+    }
     expect(peer.requests()).toBe(before);
     runtime.dispose();
   });

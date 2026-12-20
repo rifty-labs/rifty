@@ -74,7 +74,8 @@ export function abortedBy(signal: { readonly reason?: unknown }): Error {
 
 /**
  * Node's `validateAbortSignal` error (`determineSpecificType`). A value without `constructor`
- * prints `[Object]`, not Node's `inspect(value, { depth: -1 })` (ADR-0418).
+ * prints `[Object]` (`[Array]` for an array), not Node's `inspect(value, { depth: -1 })`
+ * (ADR-0418).
  */
 function invalidSignal(value: unknown): TypeError {
   const received = (): string => {
