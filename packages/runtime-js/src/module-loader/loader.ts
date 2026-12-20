@@ -10,7 +10,7 @@ import { loaderEnvironment } from '../internal/loader-environment.ts';
 import { NODE_EVAL_CJS_BINDINGS } from '../internal/node-process-globals.ts';
 import { importSettled, importStarted, isSharedRealm } from '../internal/pending-imports.ts';
 import { type BuiltinOverrides, setSameRealmLoader } from '../internal/same-realm-loader.ts';
-import { CJS_CACHE_MISS, tryLoadCachedCjs } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, hasLoaderPaths, tryLoadCachedCjs } from './cjs-cache.ts';
 import { createCjsInteropAuthority } from './cjs-interop-authority.ts';
 import {
   type CjsExtensionHook,
@@ -341,6 +341,7 @@ function createModuleLoaderCore(
     cjsCache,
     modulePrototype: nodeModule.Module.prototype,
     defaultModuleLoad: nodeModule.defaultLoad,
+    lookupPaths: nodeModule.lookupPaths,
     workspace,
     sourceMaps,
     transformSource: cachedTransform,
@@ -430,12 +431,16 @@ function createModuleLoaderCore(
     return resolver.resolve(id, { fromFile: id, esm });
   }
 
+  const throughModule = (parent: CjsModule): boolean =>
+    nodeModule.hooked(parent) || !hasLoaderPaths(parent);
+
   function makeRequire(from: string, parent?: CjsModule): CjsRequire {
     // Keep cache check inline here (no extra wrapper frame) so V8's 10-frame
     // stackTraceLimit retains the caller frame on uncaught errors in required modules.
     const req = ((specifier: string): unknown => {
-      // Node's `require` is `module.require`: a patched hook owns the whole load.
-      if (parent !== undefined && nodeModule.hooked(parent)) {
+      // Node's `require` is `module.require`: a patched hook, or the guest's own `paths`
+      // (`new Module` + `_compile`), owns the whole load.
+      if (parent !== undefined && throughModule(parent)) {
         return reflectApplyPrimordial(parent.require, parent, [specifier]);
       }
       const target = resolver.resolvePath(specifier, { fromFile: from, esm: false });
@@ -448,7 +453,7 @@ function createModuleLoaderCore(
     }) as CjsRequire;
     req.resolve = (specifier: string, options?: unknown): string => {
       const M = nodeModule.Module;
-      if (parent !== undefined && (options !== undefined || nodeModule.hooked(parent))) {
+      if (parent !== undefined && (options !== undefined || throughModule(parent))) {
         const resolveFilename = M._resolveFilename as (...args: unknown[]) => string;
         return reflectApplyPrimordial(resolveFilename, M, [specifier, parent, false, options]);
       }

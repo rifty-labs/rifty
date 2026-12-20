@@ -31,6 +31,9 @@ export interface CjsInteropAuthority {
   syncBuiltinExports(): void;
 }
 
+/** Node 24.16.0's builtins requirable only as `node:<name>`. */
+const SCHEME_ONLY = new Set(['node:sea', 'node:sqlite', 'node:test', 'node:test/reporters']);
+
 /** Owns the CJS import job, static surface, and primed namespace as one cache generation. */
 export function createCjsInteropAuthority(options: {
   readonly registry: ModuleRegistry;
@@ -252,6 +255,8 @@ export function createCjsInteropAuthority(options: {
     primeSyncImport,
     syncBuiltinExports() {
       for (const id of builtinIds) {
+        // Node: only builtins requirable without `node:` (never an embedder's own module).
+        if (SCHEME_ONLY.has(id) || id.slice(5).includes(':')) continue;
         const namespace = registry.get(id)?.cjsNamespace;
         if (namespace !== undefined) syncBuiltinNamespace(namespace);
       }

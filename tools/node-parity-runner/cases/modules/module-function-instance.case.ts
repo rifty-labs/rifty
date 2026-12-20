@@ -9,11 +9,15 @@ const c: ParityCase = {
       'lib/dep.js': "module.exports = { v: 'dep' };",
       'lib/null-parent.js': "module.exports = { v: 'null-parent' };",
       'lib/plain-parent.js': "module.exports = { v: 'plain-parent' };",
+      'lib/loaded.js': "module.exports = [require('pkg').v, module.filename === __filename];",
+      'lib/broken/node_modules/pkg/package.json': '{"name":"pkg","exports":"./missing.js"}',
       'lib/node_modules/pkg/package.json': '{"name":"pkg","main":"main.js"}',
       'lib/node_modules/pkg/main.js': "module.exports = { v: 'pkg' };",
     },
   },
   code: `
+    // Before any require('module'): Node's paths are read at startup.
+    const early = [module.constructor.globalPaths.length > 0, (module.constructor._resolveLookupPaths('pkg', new module.constructor('x', null)) || []).length > 0];
     const M = require('module');
     const path = require('path');
     const rel = (p) => path.relative(__dirname, p);
@@ -41,6 +45,18 @@ const c: ParityCase = {
     const plain = { id: file, filename: file };
     out.loadParents = [M._load(path.join(__dirname, 'lib', 'null-parent.js'), null, false).v, M._load(path.join(__dirname, 'lib', 'null-parent.js'), null, false).v, M._load('./plain-parent', plain, false).v, M._load('./dep', plain, false).v, Object.keys(plain)];
     out.compiled = new M(file, null)._compile('return 42 + typeof require;', file);
+    out.early = early;
+    const preset = new M('preset', null);
+    preset.filename = path.join(__dirname, 'lib', 'preset.js');
+    preset.paths = [path.join(__dirname, 'lib', 'node_modules')];
+    preset.load(path.join(__dirname, 'lib', 'loaded.js'));
+    out.preset = [rel(preset.filename), preset.paths.map(rel), preset.exports, preset.loaded];
+    // require-from-string: \`require\` follows the module (its filename and paths), not the compiled name.
+    const fromString = new M(file, module);
+    fromString.filename = file;
+    fromString.paths = M._nodeModulePaths(path.dirname(file));
+    out.fromString = fromString._compile("return [require('./dep').v, require('pkg').v, require('path').relative(__dirname, require.resolve('./dep')), __dirname.endsWith('nested')];", path.join(__dirname, 'lib', 'nested', 'fake.js'));
+    out.brokenFirst = [code(() => require.resolve('pkg', { paths: [path.join(__dirname, 'lib', 'broken'), path.join(__dirname, 'lib')] })), code(() => M._load(123, module, false))];
     out.nodeModulePaths = [M._nodeModulePaths('/'), M._nodeModulePaths('/a/node_modules/b'), M._nodeModulePaths('/a/b/'), M._nodeModulePaths('/node_modules')];
     out.lookup = [M._resolveLookupPaths('fs', mod), M._resolveLookupPaths('./x', mod).map(rel), M._resolveLookupPaths('./x', blank), M._resolveLookupPaths('pkg', mod).slice(0, 2).map(rel), M._resolveLookupPaths('pkg', blank).length === M.globalPaths.length];
     console.log(JSON.stringify(out));

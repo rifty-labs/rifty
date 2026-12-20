@@ -1,18 +1,14 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// Patching `Module.prototype.require`, `_load`, `_resolveFilename`, `prototype.load` or
-// `prototype._compile` changes what \`require\` does (require-in-the-middle, coffeescript, pirates).
+// Patching `Module.prototype.require`, `_load`, `_resolveFilename` or `prototype._compile` changes
+// what \`require\` does (require-in-the-middle, module-alias, pirates). A replaced
+// `prototype.load` or `_nodeModulePaths` is a named gap: `module-function-gaps`.
 const c: ParityCase = {
   setup: {
     files: {
       'lib/dep.js': "module.exports = { v: 'dep' };",
       'lib/fresh.js': "module.exports = require('./dep').v + '-fresh';",
-      'lib/second.js': "module.exports = 'second';",
       'lib/third.js': "module.exports = 'third';",
-      'lib/fourth.js': "module.exports = 'fourth';",
-      'lib/fifth.js':
-        "module.exports = [require('path').relative(__dirname, module.paths[module.paths.length - 1]), require('pkg')];",
-      'lib/node_modules/pkg/index.js': "module.exports = 'pkg';",
     },
   },
   code: `
@@ -48,25 +44,10 @@ const c: ParityCase = {
     out.own = require('./lib/dep').v;
     delete module.require;
 
-    const originalModuleLoad = M.prototype.load;
-    M.prototype.load = function (filename) { log.push('module.load ' + path.basename(filename) + ' ' + this.loaded); return originalModuleLoad.call(this, filename); };
-    out.second = require('./lib/second');
-    M.prototype.load = originalModuleLoad;
-
     const originalCompile = M.prototype._compile;
     M.prototype._compile = function (content, filename) { log.push('compile ' + path.basename(filename)); return originalCompile.call(this, content.replace('third', 'third-compiled'), filename); };
     out.third = require('./lib/third');
     M.prototype._compile = originalCompile;
-
-    const originalLoadMethod = M.prototype.load;
-    M.prototype.load = function () { log.push('replaced load'); this.exports = 'replaced'; };
-    out.replaced = [require('./lib/fourth'), require.cache[require.resolve('./lib/fourth')].loaded, require('./lib/fourth')];
-    M.prototype.load = originalLoadMethod;
-
-    const originalPaths = M._nodeModulePaths;
-    M._nodeModulePaths = function (from) { return originalPaths.call(this, from).concat(path.join(__dirname, 'absent', 'node_modules')); };
-    out.fifth = require('./lib/fifth');
-    M._nodeModulePaths = originalPaths;
 
     M.prototype.require = function (id) { log.push('preload ' + this.id + ' ' + this.isPreloading + ' ' + id); return originalRequire.apply(this, arguments); };
     M._preloadModules(['path']);

@@ -68,8 +68,10 @@ export interface NodeModule {
   readonly defaultLoad: unknown;
   /** `Module` as guest code receives it: its search paths read from the process on first use. */
   exported(): NodeModule['Module'];
-  /** A patched `require`/`_load`/`_resolveFilename`/`_nodeModulePaths`, or a replaced `_cache`/`_extensions`. */
+  /** A patched `require`/`_load`/`_resolveFilename`, or a replaced `_cache`/`_extensions`. */
   hooked(module: { readonly require?: unknown }): boolean;
+  /** `Module._nodeModulePaths(dir)`; a patched one is a named gap (rifty searches its own chain). */
+  lookupPaths(dir: string): string[];
 }
 
 /**
@@ -244,7 +246,9 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
       throw new NotImplementedError('module._load', 'rifty starts the main module itself');
     }
     // Node loads a `node:` request without `_resolveFilename`.
-    if (request.startsWith('node:')) return binding.load(request, parent);
+    if (typeof request === 'string' && request.startsWith('node:')) {
+      return binding.load(request, parent);
+    }
     if (M._cache !== binding.cache || M._extensions !== binding.extensions) {
       throw new NotImplementedError(
         M._cache !== binding.cache ? 'module._cache' : 'module._extensions',
@@ -266,8 +270,8 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     return binding.resolveFilename(request, parent, options);
   };
   const protoLoad = function (this: ModuleInstance, filename: string): void {
-    this.filename = filename;
-    this.paths = (M._nodeModulePaths as typeof nodeModulePaths)(pathModule.dirname(filename));
+    this.filename ??= filename;
+    this.paths ??= lookupPaths(pathModule.dirname(filename));
     binding.loadInto(this, filename);
     this.loaded = true;
   };
@@ -276,7 +280,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
   proto.load = protoLoad;
   proto.require = requireDefault;
   Object.defineProperties(proto, {
-    constructor: { get: () => M, configurable: false },
+    constructor: { get: () => exported(), configurable: false },
     isPreloading: { get: () => isPreloading },
     parent: {
       get: () => undefined,
@@ -330,7 +334,7 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
           'internal/preload',
           null,
         );
-        parent.paths = (M._nodeModulePaths as typeof nodeModulePaths)(getProcessCwd());
+        parent.paths = lookupPaths(getProcessCwd());
         for (const request of requests) parent.require(request);
       } finally {
         markPreloading(outer);
@@ -355,21 +359,31 @@ export function createNodeModule(binding: ModuleBinding): NodeModule {
     wrapper: { get: () => wrapper, set: () => notHonoured('module.wrapper') },
   });
   let pathsRead = false;
+  function exported(): NodeModule['Module'] {
+    // Node reads them at startup; a loader exists before its realm's process does.
+    if (!pathsRead) initPaths();
+    pathsRead = true;
+    return M;
+  }
+  function lookupPaths(dir: string): string[] {
+    if (M._nodeModulePaths !== nodeModulePaths) {
+      throw new NotImplementedError(
+        'module._nodeModulePaths',
+        'a patched _nodeModulePaths is not searched: rifty resolves through its own node_modules chain',
+      );
+    }
+    return nodeModulePaths(dir);
+  }
 
   return {
     Module: M,
     defaultLoad: protoLoad,
-    exported() {
-      // Node reads them at startup; a loader exists before its realm's process does.
-      if (!pathsRead) initPaths();
-      pathsRead = true;
-      return M;
-    },
+    exported,
+    lookupPaths,
     hooked: (module) =>
       module.require !== requireDefault ||
       M._load !== loadDefault ||
       M._resolveFilename !== resolveDefault ||
-      M._nodeModulePaths !== nodeModulePaths ||
       M._cache !== binding.cache ||
       M._extensions !== binding.extensions,
   };
@@ -397,9 +411,26 @@ const ambient = createNodeModule({
   syncBuiltinESMExports: noLoader,
 });
 
+/** `Module` as the published `builtins/module` subpath types it: its public statics. */
+export interface ModuleFunction {
+  new (id?: string, parent?: ModuleInstance | null): ModuleInstance;
+  readonly prototype: ModuleInstance;
+  readonly Module: ModuleFunction;
+  readonly builtinModules: string[];
+  readonly constants: typeof constants;
+  createRequire(from: string | URL): RequireFn;
+  isBuiltin(specifier: string): boolean;
+  syncBuiltinESMExports(): void;
+  register: typeof register;
+  registerHooks: typeof registerHooks;
+  enableCompileCache: typeof enableCompileCache;
+  flushCompileCache: typeof flushCompileCache;
+  getCompileCacheDir: typeof getCompileCacheDir;
+}
+
 export const createRequire = ambient.Module.createRequire as (from: string | URL) => RequireFn;
 
 /** The registered `node:module` (lazy: `groups/base.ts`). */
 export const ambientModule = (): NodeModule['Module'] => ambient.exported();
 
-export default ambient.Module;
+export default ambient.Module as unknown as ModuleFunction;

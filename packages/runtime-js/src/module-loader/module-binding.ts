@@ -40,12 +40,12 @@ export interface LoaderModuleSeams {
 
 /** This generation's `require('node:module')`: Node's `Module` over the loader's own records. */
 export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
-  return createNodeModule({
+  const nodeModule: NodeModule = createNodeModule({
     cache: seams.cache,
     extensions: seams.extensions,
     createRequire: seams.detachedRequire,
     resolveFilename: (request, parent, options) =>
-      resolveModuleFilename(seams, request, parent, options),
+      resolveModuleFilename(seams, nodeModule, request, parent, options),
     load(filename, parent) {
       if (filename.startsWith('node:') || isLoaderBuiltin(filename)) {
         // The resolver's builtin classification: an unknown `node:` id throws as `require` does.
@@ -66,6 +66,7 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
     loadInto: (module, filename) => loadCjsInto(module as CjsModule, filename, seams.deps()),
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
   });
+  return nodeModule;
 }
 
 /** Default `Module.prototype.load` dispatch: the registered extension of `filename`. */
@@ -89,24 +90,30 @@ function fileOf(parent: ModuleInstance | null | undefined): string {
  */
 function resolveModuleFilename(
   seams: LoaderModuleSeams,
+  nodeModule: NodeModule,
   request: string,
   parent: ModuleInstance | undefined,
   options: unknown,
 ): string {
   const fromFile = fileOf(parent);
+  const bare =
+    request[0] !== '.' || (request.length > 1 && request[1] !== '.' && request[1] !== '/');
   if (typeof options === 'object' && options !== null) {
     const paths = (options as { readonly paths?: unknown }).paths;
     if (Array.isArray(paths)) {
       if (request[0] === '/' || (request[0] === '#' && typeof parent?.filename === 'string')) {
         return seams.resolver.resolve(request, { fromFile, esm: false }).id;
       }
-      const bases = paths.map((p) => joinPath(pathModule.resolve(p as string), '[module]'));
+      const bases = paths.map((p) => {
+        const dir = pathModule.resolve(p as string);
+        // Node builds a bare request's chain per base with `_nodeModulePaths` (patched: a gap).
+        if (bare) nodeModule.lookupPaths(dir);
+        return joinPath(dir, '[module]');
+      });
       return firstResolved(seams.resolver, request, bases);
     }
     if (paths !== undefined) throw invalidArgValue('options.paths', paths, 'is invalid');
   }
-  const bare =
-    request[0] !== '.' || (request.length > 1 && request[1] !== '.' && request[1] !== '/');
   if (bare && request[0] !== '/' && request[0] !== '#') {
     if (!sameLookup(seams.vfs, parent?.paths, fromFile)) {
       throw new NotImplementedError(
@@ -128,7 +135,9 @@ function firstResolved(resolver: Resolver, request: string, bases: readonly stri
     try {
       return resolver.resolve(request, { fromFile, esm: false }).id;
     } catch (error) {
-      if ((error as { code?: unknown } | null)?.code !== 'MODULE_NOT_FOUND') throw error;
+      // Only "not found from this base" moves on; a selected package's broken target throws.
+      const miss = error instanceof ModuleLoadError && error.code === 'MODULE_NOT_FOUND';
+      if (!miss || error.importer !== fromFile) throw error;
       missing = error;
     }
   }

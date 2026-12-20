@@ -151,19 +151,49 @@ describe('node:module', () => {
     );
   });
 
-  it('a patched _nodeModulePaths naming another existing node_modules is a named gap, not ignored', () => {
+  it('a patched _nodeModulePaths or a replaced prototype.load is a named gap; restored, the module loads', () => {
     const loader = setup({
       '/app/node_modules/pkg/index.js': "module.exports = 'app';",
       '/extra/node_modules/pkg/index.js': "module.exports = 'extra';",
       '/app/lib/a.js': "module.exports = require('pkg');",
+      '/app/lib/c.js': "module.exports = 'c';",
       '/app/main.js': `
         const M = require('node:module');
+        const gap = (fn) => { try { return fn(); } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
         const original = M._nodeModulePaths;
-        // app-module-path / module-alias addPath: an extra directory searched first.
+        // app-module-path / module-alias addPath: an extra directory searched first (Node: 'extra').
         M._nodeModulePaths = function (from) { return ['/extra/node_modules', ...original.call(this, from)]; };
-        let message;
-        try { require('./lib/a.js'); } catch (e) { message = e.message.split(':').slice(0, 2).join(':'); }
+        const paths = gap(() => require('./lib/a.js'));
         M._nodeModulePaths = original;
+        const load = M.prototype.load;
+        M.prototype.load = function (filename) { return load.call(this, filename); };
+        const replaced = gap(() => require('./lib/c.js'));
+        M.prototype.load = load;
+        module.exports = [paths, replaced, require('./lib/a.js'), require('./lib/c.js'), Object.keys(require.cache).length];
+      `,
+    });
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual([
+      'NotImplementedError Not implemented: module._nodeModulePaths',
+      'NotImplementedError Not implemented: module.prototype.load',
+      'app',
+      'c',
+      4,
+    ]);
+  });
+
+  it('require-from-string with paths naming another existing node_modules is the paths gap, never another package', () => {
+    const loader = setup({
+      '/app/lib/node_modules/pkg/index.js': "module.exports = 'lib';",
+      '/other/node_modules/pkg/index.js': "module.exports = 'other';",
+      '/app/main.js': `
+        const M = require('node:module');
+        const file = '/app/lib/input.js';
+        // require-from-string's prependPaths (Node: 'other').
+        const m = new M(file, module);
+        m.filename = file;
+        m.paths = ['/other/node_modules', ...M._nodeModulePaths('/app/lib')];
+        let message;
+        try { m._compile("module.exports = require('pkg')", file); } catch (e) { message = e.message.split(':').slice(0, 2).join(':'); }
         module.exports = message;
       `,
     });
@@ -172,22 +202,16 @@ describe('node:module', () => {
     );
   });
 
-  it('a wrapped Module.prototype.load keeps the CJS TypeScript gap loud', () => {
-    const loader = setup({
-      '/app/x.ts': 'const x: number = 1; module.exports = x;',
-      '/app/main.js': `
-        const M = require('node:module');
-        const original = M.prototype.load;
-        M.prototype.load = function (filename) { return original.call(this, filename); };
-        let name;
-        try { require('./x.ts'); } catch (e) { name = e.name + ' ' + e.message.split(' (')[0]; }
-        M.prototype.load = original;
-        module.exports = name;
-      `,
-    });
-    expect(loader.require('./main.js', '/app/entry.js')).toBe(
-      'NotImplementedError Not implemented: module-loader.ts-via-require',
-    );
+  it('the published builtins/module default is typed as Module with its statics', async () => {
+    const { default: M } = await import('@riftydev/runtime-js/builtins/module');
+    // A compile-time check too: `pnpm typecheck` reads these members' types.
+    const rows: [boolean, boolean, boolean, boolean] = [
+      M.isBuiltin('fs'),
+      M.builtinModules.includes('fs'),
+      typeof M.createRequire === 'function',
+      M.Module.createRequire === M.createRequire,
+    ];
+    expect(rows).toEqual([true, true, true, true]);
   });
 
   it('a replaced Module._cache or _extensions table is a named gap at the next require', () => {
@@ -251,5 +275,32 @@ describe('node:module', () => {
       `,
     });
     expect(loader.require('./main.js', '/app/entry.js')).toEqual([own, name, own, own, name]);
+  });
+
+  it('syncBuiltinESMExports skips builtins requirable only as node:<name>, as Node', async () => {
+    // Node 24.16.0: `node:sqlite`'s `DatabaseSync` stays the linked value after a replace + sync.
+    // `sea` is scheme-only in Node; rifty ships none, so this registers one.
+    const sea = { getAsset: () => 'original' };
+    registerBuiltin('sea', () => sea);
+    const vfs = new MemoryFsSync();
+    vfs.loadFixture({
+      '/app/main.mjs': `
+        import sea, { getAsset } from 'node:sea';
+        import fs, { readFileSync } from 'node:fs';
+        import { syncBuiltinESMExports } from 'node:module';
+        const [seaOriginal, fsOriginal] = [sea.getAsset, fs.readFileSync];
+        sea.getAsset = () => 'replaced';
+        fs.readFileSync = () => 'replaced';
+        syncBuiltinESMExports();
+        export const rows = [getAsset === seaOriginal, readFileSync === fsOriginal];
+        sea.getAsset = seaOriginal;
+        fs.readFileSync = fsOriginal;
+        syncBuiltinESMExports();
+      `,
+    });
+    const ns = (await createModuleLoader(vfs).import('/app/main.mjs', '/app/entry.js')) as {
+      rows: boolean[];
+    };
+    expect(ns.rows).toEqual([true, false]);
   });
 });

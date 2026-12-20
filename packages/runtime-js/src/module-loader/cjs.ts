@@ -3,7 +3,7 @@ import { dirname } from '@riftydev/vfs';
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
-import { CJS_CACHE_MISS, attachCjsChild, cachedExports } from './cjs-cache.ts';
+import { CJS_CACHE_MISS, attachCjsChild, cachedExports, giveLoaderPaths } from './cjs-cache.ts';
 import { compileCjsFactory } from './cjs-factory.ts';
 import { type Edit, applyEdits, cjsHelperNames } from './cjs-source-rewrite.ts';
 import { rewriteDirectEvalImportCallArgument } from './direct-eval-import.ts';
@@ -108,6 +108,8 @@ export interface CjsLoaderDeps {
   /** This generation's `Module.prototype` (CJS records inherit it) and its default `load`. */
   readonly modulePrototype: object;
   readonly defaultModuleLoad: unknown;
+  /** `Module._nodeModulePaths(dir)`, or its named gap when patched. */
+  lookupPaths(dir: string): string[];
 }
 
 export type CjsExtensionHook = (this: CjsExtensions, module: CjsModule, filename: string) => void;
@@ -1829,14 +1831,11 @@ function initialiseCjsRecord(
     filename: record.id,
     path: dirname(record.id),
   },
+  paths: string[] = deps.lookupPaths(dirname(identity.filename)),
 ): CjsModule {
   record.filename = identity.filename;
   record.path = identity.path;
-  // Node `Module._nodeModulePaths`, a patched one included (app-module-path, module-alias).
-  const M = deps.modulePrototype.constructor as unknown as {
-    _nodeModulePaths(dir: string): string[];
-  };
-  record.paths = M._nodeModulePaths(dirname(identity.filename));
+  giveLoaderPaths(record, paths);
   // Node reaches `module.parent` through a deprecated accessor on
   // `Module.prototype`, so it is readable (nodemon walks it) but never an own
   // enumerable key.
@@ -1951,9 +1950,12 @@ export function executeCjs(
     existing = undefined;
   }
 
+  // Before the record exists: a `_nodeModulePaths` gap leaves no half-made module behind.
+  const paths = deps.lookupPaths(dirname(resolved.id));
   const record = existing ?? registry.getOrCreate(resolved.id, resolved.kind);
   const asMain = deps.claimMain?.(resolved.id);
-  const moduleObject = initialiseCjsRecord(record, deps, asMain === undefined ? parent : null);
+  const parentOf = asMain === undefined ? parent : null;
+  const moduleObject = initialiseCjsRecord(record, deps, parentOf, undefined, paths);
   if (cache !== undefined) cache[resolved.id] = moduleObject;
   asMain?.(moduleObject);
   record.state = 'loading';
@@ -1961,10 +1963,7 @@ export function executeCjs(
 
   try {
     if (moduleObject.load !== deps.defaultModuleLoad) {
-      // Node's `_load` ends in `module.load(filename)`: a replaced one owns dispatch and `loaded`.
-      reflectApplyPrimordial(moduleObject.load, moduleObject, [resolved.id]);
-      record.state = 'loaded';
-      return moduleObject.exports;
+      throw new NotImplementedError('module.prototype.load', 'rifty dispatches by extension');
     }
     const selection = selectCjsExtension(resolved.id, deps);
 
