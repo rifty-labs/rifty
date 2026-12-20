@@ -85,7 +85,11 @@ localhost apply took longer than install
   every existing no-COI spec passes on it unchanged.
 - I5. Using anything uncomposed, by any way in (a Node module, `npm run`, storage, a child
   process, a preview), throws an error naming the capability to add. Importing an uncomposed Node
-  module still works; no read of it ever yields a value Node would not give. Storage without OPFS:
+  module still works; a member that is a function in Node can be read, and calling or constructing
+  it throws naming the module, the member and the capability; any other member throws on read. No
+  read of it yields a value Node would not give, bar (ADR-0621 §2) a function's source text and
+  `[[Prototype]]`, a lazy accessor's getter `name`, a function Node shares with a global not being that global, and an accessor
+  where Node has data for a name whose read throws. Storage without OPFS:
   omitted or `preferred` runs in memory and reports it, `required` throws.
 - I6. The set has its own byte budget in CI on the snapshot route, both budgeted: bytes before
   ready, and all rifty bytes fetched until the build ends.

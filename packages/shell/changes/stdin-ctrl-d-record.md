@@ -1,0 +1,1 @@
+- `StdinReader` states its end: once ended, every read resolves `null`; a terminal's `^D` is `null` for one read only (the kernel input no longer latches it).

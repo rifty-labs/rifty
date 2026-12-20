@@ -2,6 +2,8 @@
 
 Status: Accepted
 Date: 2026-12-19
+Amended: 2026-12-20 — §2, §5, §6: a member that is a function in Node reads; its call and `new` throw
+(user's decision, 2026-12-20: Vite reads `gzip` it never calls, `promisify(gzip)` at load).
 
 > Correction 2026-12-20 (ADR-0623): §7 no longer holds: a shipped module's missing Node names link
 > and read `undefined`. The generator now writes every builtin's names (bar Node's `_`-internal ones;
@@ -9,9 +11,10 @@ Date: 2026-12-19
 
 > TL;DR: an entry that leaves a builtin group out lists its absence group (`netAbsent`, …,
 > `@riftydev/io`): its modules import by every way Node allows, link Node 24.16's export names, are
-> in Node's builtin lists, and every use throws `NotImplementedError` naming module, member and the
-> capability to add. Names are generated from live Node; only an entry that leaves a group out ships
-> them.
+> in Node's builtin lists; a member that is a function in Node reads as a stand-in with Node's shape,
+> every other member throws on read, and every use (call, `new`, read of a non-function) throws
+> `NotImplementedError` naming module, member and the capability to add. Names and function shapes
+> are generated from live Node; only an entry that leaves a group out ships them.
 
 ## Context
 
@@ -29,17 +32,49 @@ speculative export table, names from the runtime object).
    `childProcessAbsent`, `workerThreadsAbsent`, `vmAbsent`, `wasiAbsent`, `netAbsent`,
    `sqliteAbsent`, `zlibAbsent`, each with its group's modules (unit: same keys, same order). An entry lists it in
    the group's place. It imports none of the group's code.
-2. An absent module is a plain object; each Node export name an enumerable accessor whose get and set
-   throw. So `require`/`import`/`import()`/named/namespace/re-export/`export *` succeed;
-   `Object.keys`, `in`, `module.builtinModules`, `isBuiltin` answer as Node (bar bare `sqlite`, below). A call, `new`, a read of
-   a member, constant or nested object (`constants.X` reads `constants` first), a write, spread,
-   destructuring: `NotImplementedError` at the use site. A name Node does not export reads
-   `undefined`, as Node. An ordinary assignment through an heir (`Object.create(http).request = f`,
-   follow-redirects < 1.14.9 at load) defines the heir's own property, as over Node's data property;
-   over a name Node makes read-only (zlib's `create*`, `constants`, `codes`, deprecated constants:
-   `zlibReadOnly`) it throws, and Node's non-configurable ones stay non-configurable (`delete` fails). Descriptors
-   have a null prototype, `NotImplementedError`'s too: a guest's `Object.prototype.get`/`set`/`value`
-   changes neither the module, an heir's write nor the named throw.
+2. An absent module is a plain object; each Node export name a property. So `require`/`import`/
+   `import()`/named/namespace/re-export/`export *` succeed; `Object.keys`, `in`,
+   `module.builtinModules`, `isBuiltin` answer as Node (bar bare `sqlite`, below). A name Node does
+   not export reads `undefined`, as Node.
+   - **A member that is a function in Node** (2026-12-20) is a data property with Node's attributes
+     (Node's lazy accessor — `net.BlockList`, `http.WebSocket` — stays a getter-only accessor) holding a
+     stand-in: one object per module instance, so two reads, `require`, default, named and namespace
+     imports give the same one, and two names Node gives one function under (`net.Stream` /
+     `net.Socket`, `createConnection` / `connect`) give one. A reader of it, each point against live
+     Node (unit `absent-builtins-node.test.ts`, every group; parity `uncomposed-module-functions`):
+     | point | |
+     |---|---|
+     | `typeof`, `name`, `length`, own keys in order, their attributes, `[[Construct]]` | equal |
+     | the module's descriptor, write and `delete` of the member, through an heir too | equal (Node's attributes; zlib's read-only `create*` refuse as Node's) |
+     | identity across reads and ways in; an alias | equal |
+     | `util.promisify` (rifty's): `promisify(gzip)` a function; `exec`/`execFile` give their `[util.promisify.custom]` | equal |
+     | `({}) instanceof f` | equal (`false`; TypeError where Node's has no `prototype`) |
+     | call | throws, the gap named `<module>.<member>`, an alias's by Node's first name for it (`net.Stream` → `net.Socket`); Node's class: TypeError. Node's async function (`worker_threads.postMessageToThread`): an async stand-in (`util.types.isAsyncFunction`, `[[Prototype]]` as Node's), its call a promise rejected by name, as an async function throws |
+     | `new`, `Reflect.construct` | throws by name where Node's constructs; TypeError where it does not, as Node |
+     | `prototype` (an object in Node), so `extends` and an `Object.create(f.prototype)` | its read throws `<module>.<member>.prototype`; so does a write (Node's function's `prototype` is writable) |
+     | own statics: a function (`[util.promisify.custom]`, `isBlockList`, `withoutStackTrace`) | a stand-in, by this rule |
+     | own statics: any other value (`Agent.defaultMaxSockets`, `WebSocket.OPEN`, natives' `arguments`/`caller`) | its read throws `<module>.<member>.<static>` |
+     | `Function.prototype.toString` | known difference: `function () { [native code] }`, an async one's rifty's own async arrow (Node: source) |
+     | a lazy accessor's getter (`Object.getOwnPropertyDescriptor(net, 'BlockList').get`) | known difference: `name` `get`, rifty's source (Node: `get BlockList` for `net`'s, `get` for `http`'s; source) |
+     | `[[Prototype]]` | known difference: `Function.prototype` (Node: EventEmitter, `Duplex`, internal bases): an inherited static (`Socket.from`, `Agent.defaultMaxListeners`) reads as on a plain function, `undefined` or `Function.prototype`'s |
+     | `prototype` and non-function statics by reflection | known difference: accessors (Node: data). Copying the own descriptors onto a function (Node's own `util.promisify` does; rifty's does not) fails with `TypeError: Cannot redefine property: prototype`; `Reflect.set(f, key, v, receiver)` with a receiver holding a read-only `key` writes it (Node: `false`) |
+     | Node's function that is a global (`worker_threads` `MessagePort`, `MessageChannel`, `BroadcastChannel`; `http` `WebSocket`, `CloseEvent`, `MessageEvent`) | known difference: a stand-in, not the realm's global |
+
+     **Weak spot**: a feature test `typeof m.f === 'function'` passes; the failure comes at the call.
+     A build that reads `gzip` and never calls it runs (`build.reportCompressedSize: false`); one
+     that calls it fails there, not at load.
+   - **Any other member** (a constant, an object such as `zlib.constants`, `worker_threads.workerData`)
+     is an enumerable accessor whose get and set throw: a read, nested read (`constants.X` reads
+     `constants` first), write, spread or destructuring reaching it throws at the use site. An
+     ordinary assignment through an heir (`Object.create(http).globalAgent = a`) defines the heir's
+     own property, as over Node's data property; over a name Node makes read-only (zlib's
+     `constants`, `codes`, deprecated constants: `zlibReadOnly`) it throws, and Node's
+     non-configurable ones stay non-configurable (`delete` fails).
+   - Guest-proof: descriptors have a null prototype, `NotImplementedError`'s too; the factory (a
+     guest's first `require`) uses `Object.defineProperty`, `Reflect.apply`, `Function.prototype.bind`
+     captured at load and reads only own fields: a guest's `Object.prototype.get`/`set`/`value`,
+     replaced `bind`/`apply`/`defineProperty`/`Symbol.for` or array iterator change neither the
+     module, an heir's write nor the named throw.
 3. Error: `NotImplementedError`, `feature` = `<module>.<member>`, message
    `Not implemented: http.createServer (node:http is not in this sandbox: add the 'net' capability)`.
    Capability = the group's id (`child-process`, `worker-threads`, `vm`, `wasi`, `net`, `sqlite`, `zlib`)
@@ -51,7 +86,9 @@ speculative export table, names from the runtime object).
    that throws on a builtin, or throws io's `NotImplementedError` on file CJS (tsc's re-export getter
    over an absent member: Node would give a value), now never yields a value: each namespace read
    reads the member again (the error names that use) and, if that read no longer throws, rethrows
-   the first error. File CJS's other throws keep Node's `undefined`.
+   the first error. File CJS's other throws keep Node's `undefined`. A function member's read does
+   not throw (§2): its binding is the stand-in, the rule does not engage; it holds for every
+   member that still throws. Nothing in it became dead: a data member reaches it still.
 6. Names: `Object.keys(require('node:<m>'))` of live Node v24.16.0 — what Node's builtin ESM facade
    exports beside `default` — written by `tools/publishing/generate-node-builtin-exports.mjs`
    (`pnpm node-builtin-exports:generate`) to `packages/io/src/generated/node-builtin-exports.ts`, one
@@ -59,7 +96,13 @@ speculative export table, names from the runtime object).
    Modules: those of the optional groups; a module joins with its group (`zlib`: 2026-12-19, with
    `zlibAbsent`, capability `zlib`). An own name Node does not enumerate (zlib's 107 deprecated
    constants, `zlibHidden`) is generated too and stays a non-enumerable accessor: its read throws,
-   where an unlisted name would read `undefined` against Node's value.
+   where an unlisted name would read `undefined` against Node's value. Which names are functions,
+   and each one's `length`, `name`, `[[Construct]]` and own keys (recursively for function statics,
+   registered symbols as `@@<key>`), come from the same run (`<m>Functions`, JSON); a shape the
+   stand-in cannot give (a symbol not from `Symbol.for`, a non-standard `length`/`name`, a function
+   met twice other than a module-level alias, `prototype` without `[[Construct]]` (so a generator), a
+   function by an accessor with a setter or under a static's accessor) fails the generator, never a
+   silent guess; an async function is flagged. One rule for every group, no per-module case.
 7. A composed module behaves as before: its names stay its runtime object's keys, a missing member
    stays a link-time `SyntaxError` (ADR-0348 §2, ADR-0443 as written).
 
@@ -84,9 +127,13 @@ speculative export table, names from the runtime object).
 - An entry without `net` ships `absent-builtins.ts` plus 0.6 KB of names
   (packed proof `tests/integration/builtin-lists-proof.mjs`: each composition lists the absences,
   holds no code of the left-out group, sees Node's list, fails on use by name).
-- Reflection differs: `Object.getOwnPropertyDescriptor(http, 'get')` is an accessor (Node: data);
-  `util.inspect(http)` / `console.log(http)` read no member and print `[Getter/Setter]` for each
-  (Node: the values). Prototype is `Object.prototype` (Node's `sqlite` exports have another).
+- Reflection differs for non-function members: `Object.getOwnPropertyDescriptor(http, 'METHODS')`
+  is an accessor (Node: data); `util.inspect(http)` prints `[Getter/Setter]` for each and a
+  stand-in for each function (Node: the values; a class prints `[class X]` there, `[Function: X]`
+  here). Prototype is `Object.prototype` (Node's `sqlite` exports have another). Function members'
+  known differences: §2 table.
+- Bytes: an entry that ships an absence group also ships its function shapes (zlib 0.8 KB, all
+  groups 2.3 KB raw text) and the stand-in builder; stock entries ship none (see the PR).
 - A guest's feature test `try { require('http') } catch {}` now takes the module and fails at its
   first use, not at the `require` (goal §Decisions).
 - `sqliteAbsent`, as the composed `sqlite` group, also claims bare `sqlite` (`require`, `isBuiltin`,

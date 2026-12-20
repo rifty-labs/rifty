@@ -17,13 +17,15 @@ it('stands in for an uncomposed module and gives way to a composed one, in eithe
 
   registerBuiltins([net, netAbsent]);
   expect(loadBuiltin('net')).toBe(composedNet);
-  const absentHttp = loadBuiltin('node:http') as Record<string, unknown>;
-  expect(() => absentHttp.createServer).toThrow(NotImplementedError);
+  const absentHttp = loadBuiltin('node:http') as Record<string, () => unknown>;
+  expect(typeof absentHttp.createServer).toBe('function');
+  expect(() => absentHttp.createServer?.()).toThrow(NotImplementedError);
+  expect(() => absentHttp.STATUS_CODES).toThrow(NotImplementedError);
   expect(listBuiltins()).toEqual(['net', 'http', 'https']);
 
   registerBuiltins([http]);
   expect(loadBuiltin('http')).toBe(composedHttp);
-  expect(() => (loadBuiltin('https') as Record<string, unknown>).get).toThrow(
+  expect(() => (loadBuiltin('https') as Record<string, () => unknown>).get?.()).toThrow(
     "Not implemented: https.get (node:https is not in this sandbox: add the 'net' capability)",
   );
 });
@@ -39,22 +41,29 @@ it('builds Node’s names with the guest’s array iterator replaced before the 
     Array.prototype[Symbol.iterator] = iterator;
   }
   expect(Object.keys(childProcess)).toContain('spawn');
-  expect(() => (childProcess as Record<string, unknown>).spawn).toThrow(NotImplementedError);
+  expect(() => (childProcess as Record<string, () => unknown>).spawn?.()).toThrow(
+    NotImplementedError,
+  );
 });
 
 it('a write through an object that inherits the module defines its own property, as Node', () => {
-  const https = loadBuiltin('https') as Record<string, unknown>;
-  const wrapped = Object.create(https) as Record<string, unknown>;
+  const https = (netAbsent.builtins.https as () => Record<string, unknown>)();
   const request = () => 'wrapped';
-  wrapped.request = request;
-  expect(Object.getOwnPropertyDescriptor(wrapped, 'request')).toEqual({
-    value: request,
-    writable: true,
-    enumerable: true,
-    configurable: true,
-  });
+  for (const name of ['request', 'globalAgent']) {
+    const wrapped = Object.create(https) as Record<string, unknown>;
+    wrapped[name] = request;
+    expect(Object.getOwnPropertyDescriptor(wrapped, name), name).toEqual({
+      value: request,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+  }
+  // On the module itself: a function member is Node's writable data, an object member throws.
+  https.request = request;
+  expect(https.request).toBe(request);
   expect(() => {
-    https.request = request;
+    https.globalAgent = request;
   }).toThrow(NotImplementedError);
 });
 
@@ -64,40 +73,90 @@ it('a write through an heir ignores a guest-installed `Object.prototype.get`, as
   const proto = Object.prototype as { get?: () => unknown };
   proto.get = () => 42;
   try {
-    wrapped.request = 1;
+    wrapped.globalAgent = 1;
   } finally {
     Reflect.deleteProperty(proto, 'get');
   }
-  expect(Object.getOwnPropertyDescriptor(wrapped, 'request')?.value).toBe(1);
+  expect(Object.getOwnPropertyDescriptor(wrapped, 'globalAgent')?.value).toBe(1);
 });
 
-it('builds its accessors with a guest-installed `Object.prototype.value` before the first load', () => {
-  registerBuiltins([wasiAbsent]);
-  const proto = Object.prototype as { value?: unknown };
-  let wasi: object;
+it('builds its stand-ins with the guest’s intrinsics replaced before the first load', () => {
+  registerBuiltins([wasiAbsent, childProcessAbsent]);
+  const proto = Object.prototype as { value?: unknown; get?: unknown };
+  const saved = {
+    bind: Function.prototype.bind,
+    apply: Reflect.apply,
+    defineProperty: Object.defineProperty,
+    symbolFor: Symbol.for,
+  };
+  let wasi: Record<string, unknown>;
+  let childProcess: Record<string, Record<symbol, unknown>>;
+  const broken = () => {
+    throw new Error('guest intrinsic');
+  };
   proto.value = 1;
+  proto.get = broken;
+  Function.prototype.bind = broken;
+  Reflect.apply = broken;
+  Object.defineProperty = broken;
+  Symbol.for = broken;
   try {
-    wasi = loadBuiltin('wasi') as object;
+    wasi = loadBuiltin('wasi') as Record<string, unknown>;
+    childProcess = loadBuiltin('child_process') as Record<string, Record<symbol, unknown>>;
   } finally {
     Reflect.deleteProperty(proto, 'value');
+    Reflect.deleteProperty(proto, 'get');
+    Object.assign(Function.prototype, { bind: saved.bind });
+    Object.assign(Reflect, { apply: saved.apply });
+    Object.assign(Object, { defineProperty: saved.defineProperty });
+    Object.assign(Symbol, { for: saved.symbolFor });
   }
-  expect(() => (wasi as Record<string, unknown>).WASI).toThrow(NotImplementedError);
+  const WASI = wasi.WASI as new () => unknown;
+  expect([typeof WASI, WASI.name, WASI.length]).toEqual(['function', 'WASI', 0]);
+  expect(() => new WASI()).toThrow(NotImplementedError);
+  expect(() => WASI.prototype).toThrow(NotImplementedError);
+  const custom = childProcess.exec?.[Symbol.for('nodejs.util.promisify.custom')];
+  expect(typeof custom).toBe('function');
+});
+
+it('gives an alias its earlier name’s stand-in with guest index accessors on `Array.prototype`', () => {
+  const load = netAbsent.builtins.net as () => Record<string, unknown>;
+  const indexes = Array.from({ length: 64 }, (_, i) => String(i));
+  for (const index of indexes)
+    Object.defineProperty(Array.prototype, index, {
+      get: () => 'guest',
+      set() {},
+      configurable: true,
+    });
+  let net: Record<string, unknown>;
+  try {
+    net = load();
+  } finally {
+    for (const index of indexes) Reflect.deleteProperty(Array.prototype, index);
+  }
+  expect(typeof net.Socket).toBe('function');
+  expect(net.Stream).toBe(net.Socket);
 });
 
 it('throws by name on use while a guest-installed `Object.prototype.get` / `set` holds', () => {
-  const https = loadBuiltin('https') as Record<string, unknown>;
+  const https = loadBuiltin('https') as Record<string, () => unknown>;
   const proto = Object.prototype as { get?: () => unknown; set?: (v: unknown) => void };
   for (const key of ['get', 'set'] as const) {
-    proto[key] = () => 42;
-    let thrown: unknown;
-    try {
-      https.request;
-    } catch (error) {
-      thrown = error;
-    } finally {
-      Reflect.deleteProperty(proto, key);
+    for (const [feature, use] of [
+      ['https.globalAgent', () => https.globalAgent],
+      ['https.request', () => https.request?.()],
+    ] as const) {
+      proto[key] = () => 42;
+      let thrown: unknown;
+      try {
+        use();
+      } catch (error) {
+        thrown = error;
+      } finally {
+        Reflect.deleteProperty(proto, key);
+      }
+      expect(thrown, key).toBeInstanceOf(NotImplementedError);
+      expect((thrown as NotImplementedError).feature, key).toBe(feature);
     }
-    expect(thrown, key).toBeInstanceOf(NotImplementedError);
-    expect((thrown as NotImplementedError).feature, key).toBe('https.request');
   }
 });

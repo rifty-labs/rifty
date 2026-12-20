@@ -948,12 +948,11 @@ describe('foreground child stdin read demand', () => {
     expect(text(await ask.guest.readSync(100))).toBe('bc\n');
   });
 
-  // Declared until "^D record" (PR 2): a cooked ^D ends the child's input for good. Node (twice-ctrlD,
-  // ctrlD-typed-ahead): `first 0`, then `second 2 7a0a`. Pinned at rifty's reading; PR 2 flips it.
+  // Node (twice-ctrlD, ctrlD-typed-ahead): `first 0`, then `second 2 7a0a`.
   it.each([
     ['typed while the child reads', false],
     ['typed ahead while the previous child does not read', true],
-  ])('a cooked ^D %s: rifty ends the input for good (declared)', async (_when, ahead) => {
+  ])('a cooked ^D %s answers one read with EOF; the next read goes on', async (_when, ahead) => {
     const tty = terminal();
     if (ahead) {
       const build = foregroundHarness();
@@ -970,8 +969,51 @@ describe('foreground child stdin read demand', () => {
     expect(await first).toEqual(new Uint8Array()); // Node: first 0
     const second = twice.guest.readSync(100);
     tty.write(encoder.encode('z\r'), () => {});
-    expect(await second).toEqual(new Uint8Array()); // Node: second 2 7a0a
-    expect(tty.unread).toBe(2); // `z\n` stays in the terminal
+    expect(text(await second)).toBe('z\n'); // Node: second 2 7a0a
+    expect(tty.unread).toBe(0);
+  });
+
+  it('a hang-up after a ^D record ends every later read (the real end latches)', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    tty.write(encoder.encode('\x04'), () => {});
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    tty.end(() => {});
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    tty.write(encoder.encode('z\r'), () => {}); // refused after the hang-up
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+  });
+
+  it('a hang-up racing a ^D record answers the read once each, never hangs', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    const pending = h.guest.readSync();
+    await flush(); // the terminal read is in flight
+    tty.write(encoder.encode('\x04'), () => {});
+    tty.end(() => {});
+    expect(await pending).toEqual(new Uint8Array());
+    expect(await h.guest.readSync()).toEqual(new Uint8Array());
+    expect(tty.unread).toBe(0);
+  });
+
+  it('a ^D record released to a stream that then pauses stays for its next read, once', async () => {
+    const tty = terminal();
+    const h = foregroundHarness();
+    void runForegroundChild(h.handle, ctxFor(tty));
+    expect(h.guest.poll()).toBe(null); // flowing: the demand stands
+    tty.write(encoder.encode('\x04'), () => {});
+    await flush(); // the record left the terminal for this child
+    tty.write(encoder.encode('z\r'), () => {});
+    await flush();
+    expect(tty.unread).toBe(2); // nothing more moves before the record is read
+    h.guest.unwant(); // paused before reading it
+    expect(h.guest.poll()).toEqual(new Uint8Array()); // resumed: the record, once
+    expect(h.guest.poll()).toBe(null);
+    await flush();
+    expect(text(h.guest.poll())).toBe('z\n');
   });
 
   it('a spawnSync child that leaves with its poll standing takes nothing more', async () => {

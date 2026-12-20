@@ -1,5 +1,6 @@
-// A Node module the composition left out (ADR-0621): every way of importing it succeeds, every use
-// throws `NotImplementedError` naming the module, the member and the capability to add. This realm
+// A Node module the composition left out (ADR-0621): every way of importing it succeeds; a function
+// member reads as its stand-in, the same by every way in; every use throws `NotImplementedError`
+// naming the module, the member and the capability to add. This realm
 // carries runtime-js's groups, not `net` or `sqlite`: their absence groups stand in.
 import { NotImplementedError, netAbsent, registerBuiltins, sqliteAbsent } from '@riftydev/io';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
@@ -52,7 +53,7 @@ describe('require of an absent module', () => {
     expect(Object.keys(http)).toEqual(HTTP_NAMES);
   });
 
-  it('throws by name on a call, new, a member read, a write and destructuring', () => {
+  it('throws by name on a call, new, a data member read, a write and destructuring', () => {
     const http = loaderWith().require('node:http', FROM) as Record<string, () => unknown>;
     for (const [member, use] of [
       ['http.createServer', () => http.createServer?.()],
@@ -66,7 +67,7 @@ describe('require of an absent module', () => {
         },
       ],
       [
-        'http._connectionListener',
+        'http.METHODS',
         () => {
           const { ...copy } = http;
           return copy;
@@ -114,7 +115,10 @@ export const read = () => constants.SQLITE_CHANGESET_OMIT;`,
     expect(() => named.call?.()).toThrow(NotImplementedError);
     expect(thrown(() => named.call?.())).toEqual(absentUse('http.createServer'));
     expect(thrown(() => named.read?.())).toEqual(absentUse('http.STATUS_CODES'));
-    expect(thrown(() => named.later?.())).toEqual(absentUse('http.get'));
+    // A function member links and reads as the one `require` gives.
+    expect(named.later?.()).toBe(
+      (loader.require('node:http', FROM) as Record<string, unknown>).get,
+    );
   });
 
   it('default, namespace, re-export, nested object and import()', async () => {
@@ -128,10 +132,13 @@ export const read = () => constants.SQLITE_CHANGESET_OMIT;`,
     expect(Object.keys(star.ns).sort()).toEqual(
       ['Agent', 'Server', 'createServer', 'default', 'get', 'globalAgent', 'request'].sort(),
     );
-    expect(thrown(() => star.ns.request)).toEqual(absentUse('https.request'));
+    expect(star.ns.request).toBe(
+      (loader.require('https', FROM) as Record<string, unknown>).request,
+    );
+    expect(thrown(() => star.ns.globalAgent)).toEqual(absentUse('https.globalAgent'));
 
     const re = (await loader.import('./reexport.mjs', FROM)) as Record<string, unknown>;
-    expect(thrown(() => re.req)).toEqual(absentUse('http.request'));
+    expect(re.req).toBe((http as Record<string, unknown>).request);
     const starRe = (await loader.import('./star-reexport.mjs', FROM)) as Record<string, unknown>;
     expect(Object.keys(starRe)).toEqual([...HTTP_NAMES].sort());
     expect(thrown(() => starRe.METHODS)).toEqual(absentUse('http.METHODS'));
@@ -144,47 +151,56 @@ export const read = () => constants.SQLITE_CHANGESET_OMIT;`,
     };
     const net = await dynamic.load();
     expect(net.default).toBe(loader.require('net', FROM));
-    expect(thrown(() => net.connect)).toEqual(absentUse('net.connect'));
+    expect(thrown(() => (net.connect as () => unknown)())).toEqual(absentUse('net.connect'));
   });
 
-  it('a binding read at evaluation is a use: the module fails by name', async () => {
+  it('a data binding read at evaluation is a use: the module fails by name', async () => {
     const loader = loaderWith({
-      '/work/eager.mjs': `import { get } from 'node:http'; export const bound = typeof get;`,
+      '/work/eager.mjs': `import { STATUS_CODES } from 'node:http'; export const bound = typeof STATUS_CODES;`,
+      '/work/lazy.mjs': `import { get } from 'node:http'; export const bound = typeof get;`,
     });
-    await expect(loader.import('./eager.mjs', FROM)).rejects.toEqual(absentUse('http.get'));
+    await expect(loader.import('./eager.mjs', FROM)).rejects.toEqual(
+      absentUse('http.STATUS_CODES'),
+    );
+    // A function binding is a read, not a use (Vite's `promisify(gzip)` at load).
+    expect(await loader.import('./lazy.mjs', FROM)).toMatchObject({ bound: 'function' });
   });
 
   it('a re-export through a file CJS getter (tsc’s emit) throws on use, never undefined', async () => {
-    // Node with the module composed: \`get\` is a function. A CJS getter that throws for another
-    // reason still snapshots \`undefined\`, as Node (\`cjs-interop.test.ts\`).
+    // Node with the module composed: \`STATUS_CODES\` is an object. A CJS getter that throws for
+    // another reason still snapshots \`undefined\`, as Node (\`cjs-interop.test.ts\`).
     const loader = loaderWith({
       '/work/barrel.cjs': `
 Object.defineProperty(exports, '__esModule', { value: true });
-exports.get = void 0;
+exports.get = exports.STATUS_CODES = void 0;
 var http_1 = require('node:http');
+Object.defineProperty(exports, 'STATUS_CODES', { enumerable: true, get: function () { return http_1.STATUS_CODES; } });
 Object.defineProperty(exports, 'get', { enumerable: true, get: function () { return http_1.get; } });`,
-      '/work/via-barrel.mjs': `import { get } from './barrel.cjs'; export const later = () => get;`,
+      '/work/via-barrel.mjs': `import { STATUS_CODES, get } from './barrel.cjs';
+export const later = () => STATUS_CODES;
+export const fn = () => get;`,
     });
     const via = (await loader.import('./via-barrel.mjs', FROM)) as Record<string, () => unknown>;
-    expect(thrown(() => via.later?.())).toEqual(absentUse('http.get'));
+    expect(thrown(() => via.later?.())).toEqual(absentUse('http.STATUS_CODES'));
+    expect(via.fn?.()).toBe((loader.require('http', FROM) as Record<string, unknown>).get);
   });
 
   it('a member whose read threw never yields a value, though a later read would not throw', async () => {
-    // Node: the getter runs once, \`get\` is a function. Here the first read throws, then the getter
+    // Node: the getter runs once, \`codes\` is an object. Here the first read throws, then the getter
     // is gone and a re-read would give \`undefined\`.
     const loader = loaderWith({
       '/work/once.cjs': `
-exports.get = undefined;
-Object.defineProperty(exports, 'get', {
+exports.codes = undefined;
+Object.defineProperty(exports, 'codes', {
   enumerable: true,
   configurable: true,
-  get() { delete exports.get; return require('node:http').get; },
+  get() { delete exports.codes; return require('node:http').STATUS_CODES; },
 });`,
-      '/work/via-once.mjs': `import { get } from './once.cjs'; export const later = () => get;`,
+      '/work/via-once.mjs': `import { codes } from './once.cjs'; export const later = () => codes;`,
     });
     const via = (await loader.import('./via-once.mjs', FROM)) as Record<string, () => unknown>;
-    expect(thrown(() => via.later?.())).toEqual(absentUse('http.get'));
-    expect(thrown(() => via.later?.())).toEqual(absentUse('http.get'));
+    expect(thrown(() => via.later?.())).toEqual(absentUse('http.STATUS_CODES'));
+    expect(thrown(() => via.later?.())).toEqual(absentUse('http.STATUS_CODES'));
   });
 
   it('a file CJS getter throwing a value whose class check throws snapshots undefined, as Node', async () => {
@@ -239,7 +255,7 @@ export const observed = ns.later;`,
       '/work/child.mjs': `import { readGap } from './root.mjs'; globalThis.__absentReadGap = readGap;`,
       '/work/c.cjs': `
 exports.get = undefined;
-Object.defineProperty(exports, 'get', { enumerable: true, get() { return require('node:http').get; } });
+Object.defineProperty(exports, 'get', { enumerable: true, get() { return require('node:http').STATUS_CODES; } });
 exports.later = undefined;
 Object.defineProperty(exports, 'later', { enumerable: true, get() {
   try { return globalThis.__absentReadGap(); } catch (error) { return error.feature; }
@@ -247,7 +263,7 @@ Object.defineProperty(exports, 'later', { enumerable: true, get() {
     });
     try {
       const root = (await loader.import('./root.mjs', FROM)) as Record<string, unknown>;
-      expect(root.observed).toBe('http.get');
+      expect(root.observed).toBe('http.STATUS_CODES');
     } finally {
       Reflect.deleteProperty(globalThis, '__absentReadGap');
     }
