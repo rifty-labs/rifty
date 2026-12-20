@@ -502,9 +502,10 @@ const use = (run) => {
   }
 };
 const lines = [];
-for (const name of ['Request', 'Response', 'Headers', 'FormData', 'fetch']) {
-  const g = globalThis[name];
-  lines.push(\`\${name} \${typeof g} \${g.name} \${g.length} \${name in globalThis} \${g === globalThis[name]}\`);
+// Named, not \`globalThis[name]\`: rifty's loader refuses a call of a computed global read (Function ceiling).
+for (const [name, g] of Object.entries({ Request, Response, Headers, FormData, fetch })) {
+  const own = Object.getOwnPropertyDescriptor(globalThis, name)?.value === g;
+  lines.push(\`\${name} \${typeof g} \${g.name} \${g.length} \${name in globalThis} \${own}\`);
   lines.push(\`  call: \${use(() => g('https://example.invalid/'))}\`);
   lines.push(\`  new: \${use(() => new g('https://example.invalid/'))}\`);
   lines.push(\`  prototype: \${use(() => g.prototype)}\`);
