@@ -13,3 +13,13 @@ export function openHostBroadcastChannel(name: string): BroadcastChannel {
     ] ?? globalThis.BroadcastChannel;
   return new Host(name);
 }
+
+/**
+ * The channel name for a cross-realm endpoint URL: host and path; query and fragment ignored, so
+ * cache-buster params do not split one endpoint. Here, below net and workbench, which both key
+ * channels by it.
+ */
+export function channelNameFor(url: string): string {
+  const u = new URL(url);
+  return `rifty:ws:${u.host}${u.pathname}`;
+}

@@ -5,10 +5,10 @@
  * (ADR-0622): its program module (`no-coi-frontend-build-program.ts`) and its child module
  * (`no-coi-frontend-build-child.ts`), which the owner caches, so that module's imports count in
  * the owner's rows. Later PRs of the item 5 cut change here:
- * - net, shell, npm installer leave this composition one PR each, with their lines in the program
- *   and child modules (a cut in the owner program alone keeps the row red: measured with vm and
- *   WASI, which row 3 made absent; OPFS storage left with row 6); each deletes its row from the
- *   spec's `STILL_FETCHED`;
+ * - shell, npm installer leave this composition one PR each, with their lines in the program and
+ *   child modules (a cut in the owner program alone keeps the row red: measured with vm and WASI
+ *   (row 3) and net (row 4); OPFS storage left with row 6); each deletes its row from the spec's
+ *   `STILL_FETCHED`;
  * - item 6: the child module becomes the shipped child entry composed with the same set.
  * `?zlib=none`: the same set without zlib (user, 2026-12-19: zlib is the host's choice), owner and
  * child list `zlibAbsent`; the other's group is never fetched.

@@ -157,7 +157,11 @@ export {
   parsePreviewPath,
 } from './preview-protocol.ts';
 export { shellCommandExitCode, type ProcessExit, type ProcessExitSignal } from './process-exit.ts';
-export { HOST_BROADCAST_CHANNEL, openHostBroadcastChannel } from './host-broadcast-channel.ts';
+export {
+  HOST_BROADCAST_CHANNEL,
+  channelNameFor,
+  openHostBroadcastChannel,
+} from './host-broadcast-channel.ts';
 export {
   inheritPageHeapSizeLimit,
   inheritedPageHeapSizeLimit,

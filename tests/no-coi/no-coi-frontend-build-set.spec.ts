@@ -11,6 +11,7 @@ import {
   sources,
   stderrHead,
 } from './fixtures/frontend-build-project.ts';
+import { repoPath } from './fixtures/repo-path.ts';
 import { expect, test } from './fixtures/test.ts';
 
 /**
@@ -64,7 +65,7 @@ const COMPOSITION = [
 const CAPABILITIES = {
   net: [
     /^packages\/net\/src\/(?!sqlite\/)/,
-    /^packages\/workbench\/src\/workers\/resident-node-entry\.ts$/,
+    /^packages\/workbench\/src\/workers\/(?:resident-node-entry|no-coi-net)\.ts$/,
   ],
   shell: [
     /^packages\/shell\/src\/(?!commands\/_?git|(?:executable-file|program-dirs|command-names)\.ts$)/,
@@ -96,15 +97,7 @@ type Capability = keyof typeof CAPABILITIES;
  * Capabilities the set's owner still requests. The PR that takes one out of the owner deletes it
  * here: its row reds until then, and again if it comes back. Empty = the owner holds the set.
  */
-const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>(['net', 'shell']);
-
-/** A request URL as the repo path Vite serves it from; query dropped. */
-function repoPath(url: string): string {
-  const path = decodeURIComponent(new URL(url).pathname);
-  return path.startsWith(`/@fs${root}/`)
-    ? path.slice(`/@fs${root}/`.length)
-    : `apps/playground${path}`;
-}
+const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>(['shell']);
 
 let snapshot: { snapshotId: string; archive: Buffer };
 const node = JSON.parse(

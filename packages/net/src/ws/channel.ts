@@ -1,14 +1,7 @@
-const CHANNEL_PREFIX = 'rifty:ws:';
+import { channelNameFor } from '@riftydev/io';
 
-/**
- * Derive the `BroadcastChannel` name used by the cross-realm WebSocket bridge
- * for a given WS url. Query/fragment are intentionally ignored so cache-buster
- * params do not split a single socket endpoint into multiple channels.
- */
-export function channelNameFor(url: string): string {
-  const u = new URL(url);
-  return `${CHANNEL_PREFIX}${u.host}${u.pathname}`;
-}
+/** The cross-realm WebSocket bridge's channel for a WS url (io: workbench keys by it too). */
+export { channelNameFor };
 
 /**
  * Channel used by the default WebSocket surface for cross-realm connection
