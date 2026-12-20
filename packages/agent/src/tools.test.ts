@@ -341,18 +341,19 @@ describe('project file tool text', () => {
       `{"name":"Error","message":${JSON.stringify(`apply_patch: malformed patch — ${message}`)}}`;
     const missing = (feature: string) =>
       `{"name":"NotImplementedError","message":"Not implemented: agent.apply_patch.${feature}"}`;
+    const mismatch = (hunk: string, path: string) =>
+      `{"name":"Error","message":"apply_patch: hunk ${hunk} does not match the current content of ${path}"}`;
     const orphan = (hunk: string) =>
       error(
         `hunk "${hunk}" has no file header (--- / +++) right before it; the hunks of one file follow one another directly`,
       );
 
     it.each([
+      // Counts smaller than the body: recounted (#683), the whole body must match.
       [
-        'an edit right after a hunk (counts smaller than the body)',
-        `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
-        error(
-          'line "-c" after hunk @@ -2,1 +2,1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
-        ),
+        'an edit right after a hunk (counts smaller than the body) that does not match',
+        `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n-q\n`,
+        mismatch('@@ -2,1 +2,1 @@', 'x.txt'),
       ],
       [
         'invalid hunk header',
@@ -367,18 +368,14 @@ describe('project file tool text', () => {
         orphan('@@ -0,0 +1 @@'),
       ],
       [
-        'an edit behind a blank and a context line (undercount)',
+        'an edit behind a blank and a context line (undercount): recounted, no match',
         `${yP}\n q\n-r\n`,
-        error(
-          'line "-r" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
-        ),
+        mismatch('@@ -1 +1 @@', 'y.txt'),
       ],
       [
-        'an edit after a blank line (undercount)',
+        'an edit after a blank line (undercount): recounted, no match',
         `${yP}\n-q\n`,
-        error(
-          'line "-q" after hunk @@ -1 +1 @@ is outside its declared counts: fix the counts if it belongs to the hunk, or remove it',
-        ),
+        mismatch('@@ -1 +1 @@', 'y.txt'),
       ],
       [
         'hunk with no file header (after a diff line)',
@@ -438,6 +435,18 @@ describe('project file tool text', () => {
       expect(await vfs.exists('/work/n.txt')).toBe(false);
       expect(await vfs.exists('/work/e.txt')).toBe(false);
     });
+
+    // #683: main rejected these as malformed; the second pass reads them with their counts ignored.
+    it('an edit right after a hunk (counts smaller than the body): recounted, applied', async () => {
+      const { run, vfs } = await project(start);
+      expect(
+        await run('apply_patch', {
+          patch: `${yP}--- a/x.txt\n+++ b/x.txt\n@@ -2,1 +2,1 @@\n b\n-c\n+C\n d\n`,
+        }),
+      ).toBe('patched y.txt, x.txt\ndiagnostics: unavailable');
+      expect(await vfs.readFileText('/work/x.txt')).toBe('a\nb\nC\nd\ne\nf\n');
+      expect(await vfs.readFileText('/work/y.txt')).toBe('P\n');
+    });
   });
 
   // Review round 5 (F2): a path rifty cannot resolve does not fail the parse; main's parse error
@@ -445,9 +454,10 @@ describe('project file tool text', () => {
   it('apply_patch reports a broken hunk before an unresolvable path, as main did', async () => {
     const { run } = await project({ '/work/a.txt': 'a\n' });
     const broken = (path: string) =>
-      run('apply_patch', { patch: `--- a/${path}\n+++ b/${path}\n@@ -1 +1 @@\n-a\n` });
+      run('apply_patch', { patch: `--- a/${path}\n+++ b/${path}\n@@ -1,0 +1 @@\n-a\n` });
+    // Counts neither pass reads (#683: no old line counted over one).
     const counts =
-      '{"name":"Error","message":"apply_patch: malformed patch — hunk @@ -1 +1 @@ body does not match its declared counts"}';
+      '{"name":"Error","message":"apply_patch: malformed patch — hunk @@ -1,0 +1 @@ body does not match its declared counts"}';
     expect(await broken('../x.txt')).toBe(counts);
     expect(await broken('x\0y.txt')).toBe(counts);
     expect(await broken('/etc/x.txt')).toBe(counts);
