@@ -122,8 +122,9 @@ export function syncBuiltinNamespace(namespace: Record<string, unknown>): void {
   for (const name of state.namedValues.keys()) {
     try {
       state.namedValues.set(name, Object.hasOwn(outer, name) ? outer[name] : undefined);
-    } catch {
-      // A throwing getter keeps the namespace's earlier outcome.
+    } catch (error) {
+      // A guest getter's throw is Node's; a gap of rifty's keeps the earlier outcome.
+      if (!isGap(error)) throw error;
     }
   }
 }

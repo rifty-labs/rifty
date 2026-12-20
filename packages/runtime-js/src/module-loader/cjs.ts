@@ -1,5 +1,5 @@
 import { NotImplementedError } from '@riftydev/io';
-import { basename, dirname, joinPath } from '@riftydev/vfs';
+import { dirname } from '@riftydev/vfs';
 import type { ImportExpression, Program } from 'acorn';
 import { parse as acornParse } from 'acorn';
 import { importSettled, importStarted } from '../internal/pending-imports.ts';
@@ -73,7 +73,7 @@ function stringSlice(value: string, start: number): string {
  * ESM via `import()` where the async transform runs. Registered in
  * `docs/public/compat/modules.md` as not-supported.
  */
-function assertNotTsCjs(id: string): void {
+export function assertNotTsCjs(id: string): void {
   if (stringEndsWith(id, '.ts') || stringEndsWith(id, '.tsx') || stringEndsWith(id, '.jsx')) {
     throw new NotImplementedError(
       'module-loader.ts-via-require',
@@ -1753,7 +1753,7 @@ export function compileCjsSource(
   sourceText: string,
   filename: string,
   deps: CjsLoaderDeps,
-): void {
+): unknown {
   const require = deps.makeRequire(filename, moduleObject);
   // ADR-0594: pending until it settles (it holds the loop only where rifty keeps main's outcome).
   const dynamicImport = async (specifier: unknown): Promise<Record<string, unknown>> => {
@@ -1808,7 +1808,7 @@ export function compileCjsSource(
   }
 
   // Node `Module.prototype._compile`: (exports, require, module, __filename, __dirname).
-  fn.call(
+  return fn.call(
     moduleObject.exports,
     moduleObject.exports,
     require,
@@ -1816,18 +1816,6 @@ export function compileCjsSource(
     filename,
     dirname(filename),
   );
-}
-
-function moduleLookupPaths(filename: string): string[] {
-  const paths: string[] = [];
-  let current = dirname(filename);
-  for (;;) {
-    const candidate =
-      basename(current) === 'node_modules' ? current : joinPath(current, 'node_modules');
-    if (paths.at(-1) !== candidate) paths.push(candidate);
-    if (current === '/') return paths;
-    current = dirname(current);
-  }
 }
 
 function initialiseCjsRecord(
@@ -1844,7 +1832,11 @@ function initialiseCjsRecord(
 ): CjsModule {
   record.filename = identity.filename;
   record.path = identity.path;
-  record.paths = moduleLookupPaths(identity.filename);
+  // Node `Module._nodeModulePaths`, a patched one included (app-module-path, module-alias).
+  const M = deps.modulePrototype.constructor as unknown as {
+    _nodeModulePaths(dir: string): string[];
+  };
+  record.paths = M._nodeModulePaths(dirname(identity.filename));
   // Node reaches `module.parent` through a deprecated accessor on
   // `Module.prototype`, so it is readable (nodemon walks it) but never an own
   // enumerable key.
@@ -1875,10 +1867,10 @@ export function initialiseDetachedCjsRecord(
   return initialiseCjsRecord(record, deps, undefined, { filename, path: '.' });
 }
 
-function detachFailedCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
-  if (parent === undefined) return;
-  const index = parent.children.indexOf(child);
-  if (index !== -1) parent.children.splice(index, 1);
+function detachFailedCjsChild(parent: CjsModule | null | undefined, child: CjsModule): void {
+  const siblings: unknown = parent?.children;
+  if (Array.isArray(siblings) && siblings.includes(child))
+    siblings.splice(siblings.indexOf(child), 1);
 }
 
 function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {
@@ -1886,7 +1878,7 @@ function hasExtensionAccessor(extensions: CjsExtensions, key: string): boolean {
   return entry !== undefined && !objectHasOwn(entry, 'value');
 }
 
-function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
+export function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   // Even a getter returning the default may rewrite the file before dispatch.
   let reuseSource = getPrototypeOf(deps.extensions) === null;
   const name = stringSlice(filename, stringLastIndexOf(filename, '/') + 1);
@@ -1914,7 +1906,10 @@ function selectCjsExtension(filename: string, deps: CjsLoaderDeps) {
   };
 }
 
-function assertCjsExtensionHook(hook: unknown, key: string): asserts hook is CjsExtensionHook {
+export function assertCjsExtensionHook(
+  hook: unknown,
+  key: string,
+): asserts hook is CjsExtensionHook {
   if (typeof hook !== 'function') {
     throw new TypeErrorConstructor(
       `require.extensions[${jsonStringifyPrimordial(key)}] is not a function`,
@@ -1966,9 +1961,10 @@ export function executeCjs(
 
   try {
     if (moduleObject.load !== deps.defaultModuleLoad) {
-      // Node's `_load` ends in `module.load(filename)`; a replaced one owns the dispatch.
+      // Node's `_load` ends in `module.load(filename)`: a replaced one owns dispatch and `loaded`.
       reflectApplyPrimordial(moduleObject.load, moduleObject, [resolved.id]);
-      return finishCjsRecord(record, moduleObject);
+      record.state = 'loaded';
+      return moduleObject.exports;
     }
     const selection = selectCjsExtension(resolved.id, deps);
 
@@ -1978,7 +1974,9 @@ export function executeCjs(
       // Text-asset import (ADR-0067): the module value IS the raw file contents.
       // A replaced `.js` owns Node's otherwise-unregistered suffix fallback.
       moduleObject.exports = resolved.source as unknown as Record<string, unknown>;
-      return finishCjsRecord(record, moduleObject);
+      record.loaded = true;
+      record.state = 'loaded';
+      return record.exports;
     }
 
     const hook = selection.hook;
@@ -1995,20 +1993,10 @@ export function executeCjs(
     if (cache?.[resolved.id] === record) delete cache[resolved.id];
     failCjsRecord(registry, record, error, resolved.id);
   }
-  return finishCjsRecord(record, moduleObject);
-}
 
-function finishCjsRecord(record: ModuleRecord, moduleObject: CjsModule): Record<string, unknown> {
   record.loaded = true;
   record.state = 'loaded';
   return moduleObject.exports;
-}
-
-/** Default `Module.prototype.load` dispatch: the registered extension of `filename`. */
-export function loadCjsInto(moduleObject: CjsModule, filename: string, deps: CjsLoaderDeps): void {
-  const { key, hook } = selectCjsExtension(filename, deps);
-  assertCjsExtensionHook(hook, key);
-  reflectApplyPrimordial(hook, deps.extensions, [moduleObject, filename]);
 }
 
 function failCjsRecord(

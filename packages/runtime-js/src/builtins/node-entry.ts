@@ -36,6 +36,7 @@ import { formatNodeEvalPrintValue, formatNodeEvalPrintValueNow } from '../repl/i
 import { forgetEntryEvaluation } from './entry-unsettled-await.ts';
 import { setFatalEvalRejection, setFatalEvalSource } from './fatal-report.ts';
 import { refreshRuntimeJsProcessBuiltin } from './groups/base.ts';
+import { markPreloading } from './module.ts';
 import { importNodeMain } from './node-entry-main.ts';
 import { installPerformance } from './perf_hooks.ts';
 import {
@@ -328,8 +329,13 @@ export async function runNodeEntry(opts: RunNodeEntryOptions): Promise<void> {
   };
   try {
     // ADR-0449 §5: `--require` preloads, in order, from the cwd, before the entry.
-    for (const preload of nodeStartupOptions().preloads) {
-      requirePreload(loader, preload, opts.cwd);
+    const outerPreloading = markPreloading(true);
+    try {
+      for (const preload of nodeStartupOptions().preloads) {
+        requirePreload(loader, preload, opts.cwd);
+      }
+    } finally {
+      markPreloading(outerPreloading);
     }
     if (opts.bin && !binIsNodeLink(linkView(opts.vfs), opts.entryPath)) {
       const shim = utf8.decode(linkView(opts.vfs).readFileBytesSync(opts.entryPath));

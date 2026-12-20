@@ -9,6 +9,10 @@ const c: ParityCase = {
       'lib/fresh.js': "module.exports = require('./dep').v + '-fresh';",
       'lib/second.js': "module.exports = 'second';",
       'lib/third.js': "module.exports = 'third';",
+      'lib/fourth.js': "module.exports = 'fourth';",
+      'lib/fifth.js':
+        "module.exports = [require('path').relative(__dirname, module.paths[module.paths.length - 1]), require('pkg')];",
+      'lib/node_modules/pkg/index.js': "module.exports = 'pkg';",
     },
   },
   code: `
@@ -37,7 +41,7 @@ const c: ParityCase = {
       const target = request === 'alias' ? './lib/dep' : request;
       return originalResolve.call(this, target, parent, isMain, options);
     };
-    out.alias = [require('alias').v, path.relative(__dirname, require.resolve('alias'))];
+    out.alias = [require('alias').v, path.relative(__dirname, require.resolve('alias')), require('node:fs') === require('fs')];
     M._resolveFilename = originalResolve;
 
     module.require = function (id) { log.push('own ' + id); return M.prototype.require.call(this, id); };
@@ -53,6 +57,20 @@ const c: ParityCase = {
     M.prototype._compile = function (content, filename) { log.push('compile ' + path.basename(filename)); return originalCompile.call(this, content.replace('third', 'third-compiled'), filename); };
     out.third = require('./lib/third');
     M.prototype._compile = originalCompile;
+
+    const originalLoadMethod = M.prototype.load;
+    M.prototype.load = function () { log.push('replaced load'); this.exports = 'replaced'; };
+    out.replaced = [require('./lib/fourth'), require.cache[require.resolve('./lib/fourth')].loaded, require('./lib/fourth')];
+    M.prototype.load = originalLoadMethod;
+
+    const originalPaths = M._nodeModulePaths;
+    M._nodeModulePaths = function (from) { return originalPaths.call(this, from).concat(path.join(__dirname, 'absent', 'node_modules')); };
+    out.fifth = require('./lib/fifth');
+    M._nodeModulePaths = originalPaths;
+
+    M.prototype.require = function (id) { log.push('preload ' + this.id + ' ' + this.isPreloading + ' ' + id); return originalRequire.apply(this, arguments); };
+    M._preloadModules(['path']);
+    M.prototype.require = originalRequire;
 
     require('./lib/dep');
     out.log = log;

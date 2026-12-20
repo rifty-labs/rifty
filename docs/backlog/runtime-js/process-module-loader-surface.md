@@ -117,8 +117,7 @@ REVERSIBLE — recorded here. getBuiltinModule's detection refactor touches a pi
 2026-12-20 — `node:module` is Node's `Module` (PR node-module-function): `findSourceMap` returns
 `undefined` and `getSourceMapsSupport()` reports all off (true while rifty never maps frames;
 both change with the source-map row above). `SourceMap`, `stripTypeScriptTypes`,
-`findPackageJSON`, `_findPath`, `runMain` throw `NotImplementedError('module.<name>')`;
-`setSourceMapsSupport` stays absent (vitest 4.1/5.1 call it when present). `Module.globalPaths`
-lists Node's `$HOME/.node_modules`, `$HOME/.node_libraries`, `<prefix>/lib/node` and `NODE_PATH`
-entries, but rifty's resolver searches none of them (Node does, after the node_modules chain).
-
+`findPackageJSON`, `_findPath`, `runMain`, `setSourceMapsSupport` stay absent (as before).
+`Module.globalPaths` lists Node's `$HOME/.node_modules`, `$HOME/.node_libraries`,
+`<prefix>/lib/node` and `NODE_PATH` entries, but rifty's resolver searches none of them (Node
+does, after the node_modules chain).

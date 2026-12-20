@@ -1,6 +1,7 @@
 import { createModuleLoader } from '@riftydev/runtime-js/loader';
 import { MemoryFsSync } from '@riftydev/vfs/internal';
 import { describe, expect, it } from 'vitest';
+import { registerBuiltin } from '../../../packages/io/src/index.ts';
 
 function setup(files: Record<string, string>): ReturnType<typeof createModuleLoader> {
   const vfs = new MemoryFsSync();
@@ -110,30 +111,83 @@ describe('node:module', () => {
     expect(ns.resolved).toBe('/app/dep.cjs');
   });
 
-  it('members without a rifty source are loud; presence-detected ones stay absent', () => {
+  it('Node members rifty does not implement are absent; calls it cannot honour on present ones are loud', () => {
     const loader = setup({
       '/app/main.js': `
         const M = require('node:module');
         const gap = (fn) => { try { fn(); return 'no throw'; } catch (e) { return e.name + ' ' + e.message.split(' (')[0]; } };
         module.exports = {
-          calls: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes'].map((k) => gap(() => M[k]('x'))),
-          sourceMap: gap(() => new M.SourceMap({})),
-          accessors: ['_readPackage', '_stat'].flatMap((k) => [gap(() => M[k]), gap(() => { M[k] = 1; })]),
-          wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; })],
+          absent: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes', 'SourceMap', '_readPackage', '_stat', '_pathCache', 'setSourceMapsSupport'].filter((k) => k in M),
+          wrap: [gap(() => { M.wrap = (s) => s; }), gap(() => { M.wrapper = []; }), gap(() => { M.wrapper[0] = ''; }), gap(() => { delete M.wrapper[0]; }), M.wrap('x')],
           isMain: gap(() => M._load('./dep.js', module, true)),
-          absent: ['_pathCache' in M, 'setSourceMapsSupport' in M],
         };
       `,
     });
     const gap = (name: string) => `NotImplementedError Not implemented: module.${name}`;
     expect(loader.require('./main.js', '/app/entry.js')).toEqual({
-      calls: ['_debug', '_findPath', 'runMain', 'findPackageJSON', 'stripTypeScriptTypes'].map(gap),
-      sourceMap: gap('SourceMap'),
-      accessors: [gap('_readPackage'), gap('_readPackage'), gap('_stat'), gap('_stat')],
-      wrap: [gap('wrap'), gap('wrapper'), gap('wrapper')],
+      absent: [],
+      wrap: [
+        gap('wrap'),
+        gap('wrapper'),
+        gap('wrapper'),
+        gap('wrapper'),
+        '(function (exports, require, module, __filename, __dirname) { x\n});',
+      ],
       isMain: gap('_load'),
-      absent: [false, false],
     });
+  });
+
+  it('the published builtins/module subpath keeps its named exports', async () => {
+    const mod = await import('@riftydev/runtime-js/builtins/module');
+    const names = [
+      'enableCompileCache',
+      'flushCompileCache',
+      'getCompileCacheDir',
+      'register',
+      'registerHooks',
+    ];
+    expect(names.map((name) => typeof (mod as Record<string, unknown>)[name])).toEqual(
+      names.map(() => 'function'),
+    );
+  });
+
+  it('a patched _nodeModulePaths naming another existing node_modules is a named gap, not ignored', () => {
+    const loader = setup({
+      '/app/node_modules/pkg/index.js': "module.exports = 'app';",
+      '/extra/node_modules/pkg/index.js': "module.exports = 'extra';",
+      '/app/lib/a.js': "module.exports = require('pkg');",
+      '/app/main.js': `
+        const M = require('node:module');
+        const original = M._nodeModulePaths;
+        // app-module-path / module-alias addPath: an extra directory searched first.
+        M._nodeModulePaths = function (from) { return ['/extra/node_modules', ...original.call(this, from)]; };
+        let message;
+        try { require('./lib/a.js'); } catch (e) { message = e.message.split(':').slice(0, 2).join(':'); }
+        M._nodeModulePaths = original;
+        module.exports = message;
+      `,
+    });
+    expect(loader.require('./main.js', '/app/entry.js')).toBe(
+      'Not implemented: module._resolveFilename.paths (pkg',
+    );
+  });
+
+  it('a wrapped Module.prototype.load keeps the CJS TypeScript gap loud', () => {
+    const loader = setup({
+      '/app/x.ts': 'const x: number = 1; module.exports = x;',
+      '/app/main.js': `
+        const M = require('node:module');
+        const original = M.prototype.load;
+        M.prototype.load = function (filename) { return original.call(this, filename); };
+        let name;
+        try { require('./x.ts'); } catch (e) { name = e.name + ' ' + e.message.split(' (')[0]; }
+        M.prototype.load = original;
+        module.exports = name;
+      `,
+    });
+    expect(loader.require('./main.js', '/app/entry.js')).toBe(
+      'NotImplementedError Not implemented: module-loader.ts-via-require',
+    );
   });
 
   it('a replaced Module._cache or _extensions table is a named gap at the next require', () => {
@@ -179,5 +233,23 @@ describe('node:module', () => {
       '/app/node_modules/pkg/index.js',
       'Not implemented: module._resolveFilename.paths (pkg',
     ]);
+  });
+
+  it("an embedder's own module (rifty:host) is a builtin through Module: module.require, _resolveFilename, a hook", () => {
+    const name = 'rifty:conformance-own-module';
+    const own = Object.freeze({ own: true });
+    registerBuiltin(name, () => own);
+    const loader = setup({
+      '/app/main.js': `
+        const M = require('node:module');
+        const rows = [module.require('${name}'), M._resolveFilename('${name}', module), M._load('${name}', module, false)];
+        const original = M._resolveFilename;
+        M._resolveFilename = function () { return original.apply(this, arguments); };
+        rows.push(require('${name}'), require.resolve('${name}'));
+        M._resolveFilename = original;
+        module.exports = rows;
+      `,
+    });
+    expect(loader.require('./main.js', '/app/entry.js')).toEqual([own, name, own, own, name]);
   });
 });

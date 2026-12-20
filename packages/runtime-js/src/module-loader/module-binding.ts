@@ -1,9 +1,10 @@
-import { NotImplementedError, isNodeBuiltinSpecifier } from '@riftydev/io';
+import { NotImplementedError } from '@riftydev/io';
 import { type FsSync, dirname, joinPath, normalizePath } from '@riftydev/vfs';
 import {
   type ModuleInstance,
   type NodeModule,
   createNodeModule,
+  isLoaderBuiltin,
   nodeModulePaths,
 } from '../builtins/module.ts';
 import pathModule from '../builtins/path.ts';
@@ -14,8 +15,10 @@ import {
   type CjsExtensions,
   type CjsLoaderDeps,
   type CjsRequire,
+  assertCjsExtensionHook,
+  assertNotTsCjs,
   compileCjsSource,
-  loadCjsInto,
+  selectCjsExtension,
 } from './cjs.ts';
 import { ModuleLoadError } from './errors.ts';
 import type { CjsModule, ModuleRegistry } from './registry.ts';
@@ -44,8 +47,13 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
     resolveFilename: (request, parent, options) =>
       resolveModuleFilename(seams, request, parent, options),
     load(filename, parent) {
-      if (isNodeBuiltinSpecifier(filename)) {
-        return seams.loadBuiltin(filename.startsWith('node:') ? filename : `node:${filename}`);
+      if (filename.startsWith('node:') || isLoaderBuiltin(filename)) {
+        // The resolver's builtin classification: an unknown `node:` id throws as `require` does.
+        const target = seams.resolver.resolvePath(filename, {
+          fromFile: fileOf(parent),
+          esm: false,
+        });
+        if (target.kind === 'builtin') return seams.loadBuiltin(target.id);
       }
       const owner = parent as CjsModule | undefined;
       const cached = tryLoadCachedCjs(filename, seams.registry, seams.cache, owner);
@@ -53,17 +61,31 @@ export function createLoaderModule(seams: LoaderModuleSeams): NodeModule {
       return seams.deps().loadSync(seams.resolver.readResolved(filename), owner);
     },
     compile: function (this: ModuleInstance, content: string, filename: string, _format?: unknown) {
-      compileCjsSource(this as CjsModule, content, filename, seams.deps());
+      return compileCjsSource(this as CjsModule, content, filename, seams.deps());
     },
     loadInto: (module, filename) => loadCjsInto(module as CjsModule, filename, seams.deps()),
     syncBuiltinESMExports: seams.syncBuiltinESMExports,
   });
 }
 
+/** Default `Module.prototype.load` dispatch: the registered extension of `filename`. */
+function loadCjsInto(moduleObject: CjsModule, filename: string, deps: CjsLoaderDeps): void {
+  const { key, hook, usesLoaderDefaultJs } = selectCjsExtension(filename, deps);
+  if (usesLoaderDefaultJs) assertNotTsCjs(filename);
+  assertCjsExtensionHook(hook, key);
+  Reflect.apply(hook, deps.extensions, [moduleObject, filename]);
+}
+
+function fileOf(parent: ModuleInstance | null | undefined): string {
+  const own = parent?.filename;
+  return typeof own === 'string' ? own : joinPath(getProcessCwd(), '[module]');
+}
+
 /**
  * Node `_resolveFilename` past builtins, through rifty's resolver from a file: `options.paths`
- * entries in order, else the parent's file. A bare request from a parent whose `paths` search
- * other node_modules directories than its file's own chain is a named gap (Node searches `paths`).
+ * entries in order (not for an absolute request, nor a `#` import of a parent file), else the
+ * parent's file. A bare request from a parent whose `paths` search other node_modules
+ * directories than its file's own chain is a named gap (Node searches `paths`).
  */
 function resolveModuleFilename(
   seams: LoaderModuleSeams,
@@ -71,16 +93,18 @@ function resolveModuleFilename(
   parent: ModuleInstance | undefined,
   options: unknown,
 ): string {
+  const fromFile = fileOf(parent);
   if (typeof options === 'object' && options !== null) {
     const paths = (options as { readonly paths?: unknown }).paths;
     if (Array.isArray(paths)) {
+      if (request[0] === '/' || (request[0] === '#' && typeof parent?.filename === 'string')) {
+        return seams.resolver.resolve(request, { fromFile, esm: false }).id;
+      }
       const bases = paths.map((p) => joinPath(pathModule.resolve(p as string), '[module]'));
       return firstResolved(seams.resolver, request, bases);
     }
     if (paths !== undefined) throw invalidArgValue('options.paths', paths, 'is invalid');
   }
-  const own = parent?.filename;
-  const fromFile = typeof own === 'string' ? own : joinPath(getProcessCwd(), '[module]');
   const bare =
     request[0] !== '.' || (request.length > 1 && request[1] !== '.' && request[1] !== '/');
   if (bare && request[0] !== '/' && request[0] !== '#') {

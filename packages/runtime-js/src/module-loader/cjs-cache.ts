@@ -5,13 +5,16 @@ const arrayIncludesPrimordial = Array.prototype.includes;
 const arrayPushPrimordial = Array.prototype.push;
 const ownDescriptor = Object.getOwnPropertyDescriptor;
 const reflectApplyPrimordial = Reflect.apply;
+const arrayIsArray = Array.isArray;
 
-export function attachCjsChild(parent: CjsModule | undefined, child: CjsModule): void {
+export function attachCjsChild(parent: CjsModule | null | undefined, child: CjsModule): void {
+  // `Module._load` takes any parent: Node links only into a `children` array.
+  const siblings: unknown = parent?.children;
   if (
-    parent !== undefined &&
-    !reflectApplyPrimordial(arrayIncludesPrimordial, parent.children, [child])
+    arrayIsArray(siblings) &&
+    !reflectApplyPrimordial(arrayIncludesPrimordial, siblings, [child])
   ) {
-    reflectApplyPrimordial(arrayPushPrimordial, parent.children, [child]);
+    reflectApplyPrimordial(arrayPushPrimordial, siblings, [child]);
   }
 }
 

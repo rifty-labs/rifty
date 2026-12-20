@@ -1,9 +1,9 @@
 ---
 area: runtime-js
 status: draft
-title: "`require.resolve(id, { paths })`, `require.resolve.paths` and `module.require` as in Node"
+title: "`require.resolve.paths` as in Node"
 created: 2026-11-22
-why: "`require.resolve` silently ignores `options.paths` (resolves from the caller instead); `require.resolve.paths` and `module.require` are absent"
+why: "`require.resolve.paths` is absent (`TypeError: require.resolve.paths is not a function`)"
 sources: [PR-421-external-review-round-1, ADR-0596]
 code: [packages/runtime-js/src/module-loader/loader.ts, packages/runtime-js/src/module-loader/cjs.ts]
 ---
@@ -20,6 +20,12 @@ silently (a Fidelity defect, not a gap), and `require.resolve.paths('x')` is
 `<S>/app`, `<S>/dep/node_modules/foo/index.js`): `require.resolve('foo', { paths: ['<S>/dep'] })`
 → `<S>/dep/node_modules/foo/index.js`; `require.resolve('foo')` → `MODULE_NOT_FOUND`;
 `require.resolve.paths('foo')` → `['<S>/app/node_modules', '<S>/node_modules', …]`.
+
+2026-12-20 (PR #954, `node:module` is Node's `Module`): `require.resolve(id, { paths })` and
+`module.require` are real now (parity `modules/module-function-instance`, `module-function-hooks`).
+Left: `require.resolve.paths`. Node v24.16.0 probe 2026-12-20 (`<S>/app/main.js`):
+`require.resolve.paths('pkg').slice(0, 2)` → `['<S>/app/node_modules', '<S>/node_modules']`;
+`Module._resolveLookupPaths` (real since PR #954) gives the same list.
 
 ## Challenge
 

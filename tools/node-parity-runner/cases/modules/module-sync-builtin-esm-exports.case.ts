@@ -17,12 +17,15 @@ const c: ParityCase = {
     delete fs.readFileSync;
     syncBuiltinESMExports();
     const deleted = [readFileSync, ns.readFileSync];
-    fs.readFileSync = original;
+    Object.defineProperty(fs, 'readFileSync', { get() { throw new Error('getter'); }, configurable: true, enumerable: true });
+    let threw = 'no throw';
+    try { syncBuiltinESMExports(); } catch (e) { threw = e.message; }
+    Object.defineProperty(fs, 'readFileSync', { value: original, writable: true, configurable: true, enumerable: true });
     delete fs.addedName;
     syncBuiltinESMExports();
     const restored = (await import('node:fs')).readFileSync === original && readFileSync === original;
     const esm = [typeof Module, Module === Named, createRequire === Module.createRequire, syncBuiltinESMExports === Module.syncBuiltinESMExports];
-    console.log(JSON.stringify({ before, after, deleted: deleted.map(String), restored, esm }));
+    console.log(JSON.stringify({ before, after, deleted: deleted.map(String), threw, restored, esm }));
   `,
 };
 

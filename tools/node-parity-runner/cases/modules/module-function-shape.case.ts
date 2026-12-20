@@ -1,8 +1,20 @@
 import type { ParityCase } from '../../src/types.ts';
 
-// `require('module')` is Node's `Module` function. `_pathCache` and `setSourceMapsSupport`
-// stay absent in rifty by declared exception (compat modules.md "node:module").
-const ABSENT = ['_pathCache', 'setSourceMapsSupport'];
+// `require('module')` is Node's `Module` function. Node members rifty does not implement stay
+// absent, as on main (compat modules.md "node:module"): a package detecting one by presence keeps
+// its fallback. This list pins them.
+const ABSENT = [
+  '_pathCache',
+  '_debug',
+  '_findPath',
+  'runMain',
+  'findPackageJSON',
+  'stripTypeScriptTypes',
+  'SourceMap',
+  'setSourceMapsSupport',
+  '_readPackage',
+  '_stat',
+];
 
 const c: ParityCase = {
   code: `
@@ -26,7 +38,7 @@ const c: ParityCase = {
       moduleRequire: module.require === M.prototype.require, isPreloading: module.isPreloading,
       extensions: M._extensions === require.extensions, cache: M._cache === require.cache,
       wrap: M.wrap('X'), wrapper: M.wrapper,
-      builtins: M.builtinModules.includes('fs') && Array.isArray(M.builtinModules),
+      builtins: [M.builtinModules.includes('fs'), Array.isArray(M.builtinModules), Object.keys(M.builtinModules).length === M.builtinModules.length, M.builtinModules.length > 40],
       sourceMaps: [JSON.stringify(sms), Object.getPrototypeOf(sms), Object.isFrozen(sms)],
       findSourceMap: [M.findSourceMap(__filename), M.findSourceMap(1)],
     }));
