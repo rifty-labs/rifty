@@ -255,7 +255,7 @@ async function workbenchTerminal(
       },
       { url: sealedWorkbenchFixtureUrl, initial, app },
     );
-  let terminal = await open(true);
+  let terminal: Awaited<ReturnType<typeof open>>;
   const run: Run = async (line) => {
     const result = await terminal.evaluate(async (t, line) => {
       const output = { stdout: '', stderr: '' };
@@ -274,7 +274,14 @@ async function workbenchTerminal(
     expect(result.code, result.stderr + result.stdout).toBe(0);
     return { stdout: result.stdout, stderr: result.stderr };
   };
-  await run('cd app');
+  // The caller's `finally` starts once this returns: setup past the boot closes the owner itself.
+  try {
+    terminal = await open(true);
+    await run('cd app');
+  } catch (error) {
+    await closeOwner(page);
+    throw error;
+  }
   return {
     run,
     async reopen() {

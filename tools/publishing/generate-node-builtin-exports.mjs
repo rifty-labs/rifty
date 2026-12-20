@@ -53,7 +53,6 @@ export async function readExports() {
   for (const name of MODULES) if (!names.includes(name)) throw new Error(`node:${name} not listed`);
   const fresh = await Promise.all(names.map(freshKeys));
   for (const [i, name] of names.entries()) {
-    const exports = process.getBuiltinModule(`node:${name}`);
     const id = name.replace(/[_/](\w)/gu, (_, c) => c.toUpperCase());
     entries.push(`  ${/^\w+$/u.test(name) ? name : `'${name}'`}: ${id}Exports,`);
     const row = (suffix, list) => {
@@ -66,6 +65,8 @@ export async function readExports() {
       rows.push(row('Exports', keys));
       continue;
     }
+    // Loaded here only: a module the parent loads can change another's keys (`defaultCipherList`).
+    const exports = process.getBuiltinModule(`node:${name}`);
     // An absent module is an object; a function-valued module would need a callable stand-in.
     if (typeof exports !== 'object' || exports === null)
       throw new Error(`node:${name} exports a ${typeof exports}: absence needs another shape`);
