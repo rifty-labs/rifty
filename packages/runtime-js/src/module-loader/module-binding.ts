@@ -111,12 +111,11 @@ function resolveModuleFilename(
       'options.paths and options.conditions are not read: rifty resolves from the parent module with its own conditions',
     );
   }
-  const own = parent?.filename;
-  // Node reads it more than once: a getter answering differently has no one reading.
-  if ((own != null && typeof own !== 'string') || parent?.filename !== own) {
+  const own = dataFilename(parent);
+  if (own === GETTER || (own != null && typeof own !== 'string')) {
     throw new NotImplementedError(
       'module._resolveFilename',
-      `${request}: the parent's filename is not a string, or changes between reads`,
+      `${request}: the parent's filename is not a string, or is behind a getter`,
     );
   }
   const file = ownFile(own);
@@ -140,6 +139,18 @@ function resolveModuleFilename(
     );
   }
   return resolvedId(resolver, request, anchor);
+}
+
+const GETTER = Symbol('getter');
+
+/** A parent's `filename` data property, read once; {@link GETTER} for an accessor (Node reads it a path-dependent number of times). */
+function dataFilename(parent: unknown): unknown {
+  if (parent == null) return undefined;
+  for (let o: object | null = Object(parent); o !== null; o = Reflect.getPrototypeOf(o)) {
+    const own = Reflect.getOwnPropertyDescriptor(o, 'filename');
+    if (own) return 'value' in own ? own.value : GETTER;
+  }
+  return undefined;
 }
 
 /** The resolved filename; a file already loaded under it is not read again (Node's cache wins). */

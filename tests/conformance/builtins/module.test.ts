@@ -352,12 +352,14 @@ describe('node:module', () => {
     ]);
   });
 
-  it("a parent's filename that changes between reads is a named gap", () => {
-    // Node 24.16.0 reads it twice: '/app/lib/x.js' then '/app/other/x.js' → other/dep.js; then 42 → ERR_INVALID_ARG_TYPE.
+  it("a parent's filename behind a getter is a named gap", () => {
+    // Node 24.16.0 reads it a path-dependent number of times: '/app/lib/x.js' then '/app/other/x.js' →
+    // other/dep.js; then 42 → ERR_INVALID_ARG_TYPE; '#dep' with x, x, '' → MODULE_NOT_FOUND.
     const loader = setup({
       '/app/dep.js': "module.exports = 'root';",
       '/app/lib/dep.js': "module.exports = 'lib';",
       '/app/other/dep.js': "module.exports = 'other';",
+      '/app/package.json': '{"imports":{"#dep":"./lib/dep.js"}}',
       '/app/main.js': `
         const M = require('node:module');
         const changing = (...answers) => ({ id: 'x', paths: [], get filename() { return answers.length > 1 ? answers.shift() : answers[0]; } });
@@ -365,6 +367,7 @@ describe('node:module', () => {
         module.exports = [
           gap(() => M._resolveFilename('./dep', changing('/app/lib/x.js', '/app/other/x.js'))),
           gap(() => M._resolveFilename('./dep', changing('/app/lib/x.js', 42))),
+          gap(() => M._resolveFilename('#dep', changing('/app/lib/x.js', '/app/lib/x.js', ''))),
         ];
       `,
     });
@@ -372,7 +375,7 @@ describe('node:module', () => {
     setProcessCwd('/app');
     try {
       const gap = 'NotImplementedError Not implemented: module._resolveFilename';
-      expect(loader.require('./main.js', '/app/entry.js')).toEqual([gap, gap]);
+      expect(loader.require('./main.js', '/app/entry.js')).toEqual([gap, gap, gap]);
     } finally {
       setProcessCwd(cwd);
     }
