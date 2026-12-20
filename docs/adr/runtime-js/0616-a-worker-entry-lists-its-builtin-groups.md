@@ -15,6 +15,15 @@ Date: 2026-12-17
 > its WASM, nor lib/zlib.js, nor the constants table (packed proof). Stock lists carry it: same
 > modules, same order.
 
+> Correction 2026-12-20 (map item 7): lib/zlib.js is a generated file of its own (`node-zlib.js`),
+> `createNodeZlib` io's `streams/zlib.ts` on the subpath `./internal/zlib`, which only the zlib group
+> imports; io's root keeps the type `NodeZlibCore` alone, `host.ts` takes the core from `bindings.ts`
+> and `node-streams.js`, not the `streams/node` barrel. Bundlers and dev servers place code by file:
+> one file of the core's graph that reaches zlib's put it in every realm that loads the core (io's
+> `dist` chunk, a consumer's start chunk, a dev server's requests). Now a realm fetches it with the
+> group: stock no-COI start set −17541 B min, until built −393. Rows: packed toolchain
+> (`provePackedZlibOutOfStartSet`), the set spec's owner start graph.
+
 ## Context
 
 Epic `no-coi-composable-sandbox`: what an embedder does not take must not ship. Importing almost
