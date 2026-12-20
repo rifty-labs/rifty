@@ -10,13 +10,12 @@ import type { FsSync } from '@riftydev/vfs';
 import { SHELL_RUN_PROGRAM_NAMES } from '../command-names.ts';
 import {
   DEFAULT_PATH,
-  type FileExecutor,
   envMissMessage,
   lacksInterpreter,
   programDirName,
-  runFile,
 } from '../executable-file.ts';
 import { reach, spellings } from '../program-dirs.ts';
+import { type FileExecutor, runFile } from '../sh-file.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 
 export interface EnvPrograms {

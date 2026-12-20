@@ -70,12 +70,22 @@ chunk: no entry could leave one out, so no set could be smaller than the stock o
     trigger; it imports npm-client itself;
   - the npm image: a project command with `npmImageUrl` runs original npm, `npm install` included,
     whether `install` is composed or not;
-  - `sh` and `#!`/PATH exec for child processes: in the program module's list (`installShell`), cut
-    with the shell (row 5); a composition without `projectCommand` but with the stock program still
-    runs `child_process.exec`;
+  - `#!`/PATH exec for child processes: in the program module's list (`installShell`); `sh` is cut
+    with the shell (row 5, Consequences);
   - the resident bin and net registry (row 4: `startBin` stays in the program core); OPFS storage
     is composed since row 6 (Corrections).
 - The core keeps module state; `startNoCoiOwner` runs once per Worker.
+- 2026-12-20, row 5: shell is the program module's executor value, not a loader: stock hands
+  `installProjectShell` (exec lookup + this shell as `sh`), a set without shell hands
+  `createExecChildCommands()` (`@riftydev/shell` `exec-commands.ts`), same call, same place, no
+  `import()` or await. Exec lookup (`execvp`, `#!`, `reach`) stays in the shell package, under the
+  full executor, which hands it the shell as a part: runtime-js cannot import the shell
+  (`check:arch`) and the seam (`installChildCommandExecutor`) already takes a value; it imports no
+  shell source, so the set requests none (`no-coi-frontend-build-set.spec.ts`). Without shell,
+  `/bin/sh` by any spelling, a sh file and a command of sh throw at the call `NotImplementedError`
+  `Not implemented: sh (the shell is not in this sandbox: add the 'shell' capability)` (`ls`, `npx`
+  … their name), as the executor's refusals on stock; a file, `PATH` name, `node`, ENOENT, EACCES as
+  on stock (`no-coi-uncomposed-module.spec.ts`, owner and child). No package export (item 7).
 - 2026-12-20, row 3: `vmEngine: 'quickjs'` on a composition without vm refuses nothing at start
   (not a refusal of every program, as planned). QuickJS loads only through the vm group's hook, so a
   realm listing `vmAbsent` fetches none of it, a program without `vm` runs, each `vm` use throws by

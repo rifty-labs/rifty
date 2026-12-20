@@ -1,0 +1,131 @@
+import { syncMirror } from '@riftydev/vfs/internal';
+import { describe, expect, it } from 'vitest';
+import { createShellChildCommands } from '../src/child-commands.ts';
+import { CORE_COMMAND_NAMES, SHELL_RUN_PROGRAM_NAMES } from '../src/command-names.ts';
+import { type ChildCommandLookup, createExecChildCommands } from '../src/exec-commands.ts';
+
+/**
+ * The executor of a sandbox without the shell (exec-commands.ts) against the stock one: the same
+ * answer for every exec of a file, the runtime's programs and every miss; where the stock one
+ * reaches sh (`/bin/sh` by any spelling, a sh file) or a command of sh, a refusal naming the
+ * capability.
+ */
+const NODE_FILE = '#!/usr/bin/env node\nconsole.log("hi");\n';
+const files = {
+  '/p/hello': NODE_FILE,
+  '/p/node_modules/.bin/hello-bin': NODE_FILE,
+  '/p/sh-file': '#!/bin/sh\necho hi\n',
+  '/p/env-sh': '#!/usr/bin/env sh\necho hi\n',
+  '/p/plain': 'echo hi\n',
+  '/p/exec-target': '#!/bin/sh\nexec ./hello\n',
+  '/p/env-ls': '#!/usr/bin/env ls\n',
+  '/p/env-missing': '#!/usr/bin/env nothing-here\n',
+  '/p/bad': '#!/opt/nothing\n',
+  '/p/dir/a': '',
+};
+const at = {
+  cwd: '/p',
+  env: { PATH: '/p/node_modules/.bin:/usr/local/bin:/usr/bin:/bin' },
+  programs: ['node', 'ps', 'kill'],
+};
+// The shell-less executor reads the realm's sync mirror; the stock one is given the same.
+const mirror = syncMirror();
+for (const [path, text] of Object.entries(files)) {
+  mirror.mkdirSync(path.slice(0, path.lastIndexOf('/')), { recursive: true });
+  mirror.writeFileSync(path, new TextEncoder().encode(text));
+}
+const less = createExecChildCommands();
+const stock = createShellChildCommands({ fileSystem: () => mirror });
+
+function lookup(file: string, args: readonly string[] = []) {
+  return { less: less.lookup(file, args, at), stock: stock.lookup(file, args, at) };
+}
+
+const absent = (feature: string) =>
+  `Not implemented: ${feature} (the shell is not in this sandbox: add the 'shell' capability)`;
+const refusal = (found: ChildCommandLookup) =>
+  found.kind === 'refusal' ? `${found.error.name} ${found.error.message}` : found.kind;
+
+describe('exec without the shell', () => {
+  it.each([
+    ['sh', ['-c', 'echo hi'], 'program'],
+    ['sh', [], 'refusal'],
+    ['sh', ['./sh-file'], 'sh'],
+    ['/bin/sh', ['-c', 'echo hi'], 'program'],
+    ['/usr/bin/sh', ['-c', 'echo hi'], 'program'],
+    ['/usr/bin/../bin/sh', ['-c', 'echo hi'], 'program'],
+    ['./sh-file', [], 'sh'],
+    ['./env-sh', [], 'sh'],
+    ['./plain', [], 'sh'],
+    ['./exec-target', [], 'sh'],
+  ] as const)('%s %j reaches sh on stock (%s): refused naming the shell', (file, args, kind) => {
+    const found = lookup(file, args);
+    expect(found.stock.kind).toBe(kind);
+    expect(refusal(found.less)).toBe(`NotImplementedError ${absent('sh')}`);
+  });
+
+  it('every name stock answers as a command of sh is refused by that name; its misses stay ENOENT', () => {
+    const names = [...CORE_COMMAND_NAMES, 'npm', 'bash', 'kill', 'ps', 'node', 'nothing-here'];
+    const answers = names.map((name) => [name, refusal(lookup(name).less)]);
+    const stockAnswers = names.map((name) => [name, refusal(lookup(name).stock)]);
+    const shellCommand = (name: string) =>
+      `NotImplementedError Not implemented: child_process.spawn.shell-command ('${name}' is a command of rifty's sh, not a program file; run it through sh -c (exec, shell: true))`;
+    expect(stockAnswers).toEqual(
+      names.map((name) => [
+        name,
+        SHELL_RUN_PROGRAM_NAMES.has(name)
+          ? shellCommand(name)
+          : ['kill', 'ps', 'node'].includes(name)
+            ? 'machine'
+            : 'error',
+      ]),
+    );
+    expect(answers).toEqual(
+      names.map((name) => {
+        const answer = refusal(lookup(name).stock);
+        return [
+          name,
+          answer.startsWith('NotImplementedError') ? `NotImplementedError ${absent(name)}` : answer,
+        ];
+      }),
+    );
+    expect(lookup('npm').less).toEqual({ kind: 'error', code: 'ENOENT' });
+    expect(refusal(lookup('/bin/ls').less)).toBe(`NotImplementedError ${absent('ls')}`);
+    expect(refusal(lookup('./env-ls').stock)).toMatch(/child_process\.spawn\.shell-command/);
+    expect(refusal(lookup('./env-ls').less)).toBe(`NotImplementedError ${absent('ls')}`);
+  });
+
+  it.each([
+    ['./hello', { kind: 'node', argv: ['./hello'], cwd: '/p' }],
+    ['/p/hello', { kind: 'node', argv: ['/p/hello'], cwd: '/p' }],
+    ['hello-bin', { kind: 'node', argv: ['/p/node_modules/.bin/hello-bin'], cwd: '/p' }],
+    ['node', { kind: 'machine', name: 'node' }],
+    ['/bin/kill', { kind: 'machine', name: 'kill' }],
+    ['missing', { kind: 'error', code: 'ENOENT' }],
+    ['./missing', { kind: 'error', code: 'ENOENT' }],
+    ['./bad', { kind: 'error', code: 'ENOENT' }],
+    ['./dir', { kind: 'error', code: 'EACCES' }],
+  ] as const)('%s: as stock', (file, expected) => {
+    const found = lookup(file, []);
+    expect(found.less).toEqual(expected);
+    expect(found.stock).toEqual(expected);
+  });
+
+  it("env's miss runs as on stock: 127 and GNU env's message", async () => {
+    const found = lookup('./env-missing');
+    expect(found.less.kind).toBe('program');
+    const stderr: string[] = [];
+    const run = found.less.kind === 'program' ? found.less.run : undefined;
+    const exit = await run?.({
+      cwd: '/p',
+      env: {},
+      stdout: { write: () => {} },
+      stderr: { write: (chunk) => stderr.push(String(chunk)) },
+      spawn: async () => ({ code: 0, signal: null }),
+      programs: [],
+    });
+    expect(exit).toEqual({ code: 127, signal: null });
+    expect(stderr.join('')).toBe("/usr/bin/env: 'nothing-here': No such file or directory\n");
+    expect(found.stock.kind).toBe('program');
+  });
+});

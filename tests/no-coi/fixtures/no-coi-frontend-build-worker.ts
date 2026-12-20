@@ -7,8 +7,8 @@
  * the owner's rows. Later PRs of the item 5 cut change here:
  * - net, shell, npm installer leave this composition one PR each, with their lines in the program
  *   and child modules (a cut in the owner program alone keeps the row red: measured with vm and
- *   WASI, which row 3 made absent; OPFS storage left with row 6); each deletes its row from the
- *   spec's `STILL_FETCHED`;
+ *   WASI, which row 3 made absent, and with shell; OPFS storage left with row 6, shell and its
+ *   project command with row 5); each deletes its row from the spec's `STILL_FETCHED`;
  * - item 6: the child module becomes the shipped child entry composed with the same set.
  */
 export {};
@@ -39,8 +39,7 @@ else {
         import('../../../packages/workbench/src/workers/no-coi-toolchain-install.ts'),
       claims: () => import('../../../packages/workbench/src/workers/no-coi-install-claims.ts'),
     },
-    projectCommand: () =>
-      import('../../../packages/workbench/src/workers/no-coi-project-command.ts'), // row 5
-    // No `opfs` (row 6): storage runs in memory.
+    // No `projectCommand` (row 5): `project.run` refuses naming 'shell'. No `opfs` (row 6): storage
+    // runs in memory.
   });
 }

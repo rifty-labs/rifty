@@ -34,9 +34,10 @@ const WORKER = 'tests/no-coi/fixtures/no-coi-frontend-build-worker.ts';
 /**
  * Source files that make each capability, as repo paths. Start: the cut plan's attribution
  * (`caps.mjs`), owner realm only (no SW files). Not net: `io/src/preview-protocol.ts`, re-exported
- * by io's index. Not shell: `#!`/PATH lookup (`executable-file.ts`, `program-dirs.ts`, the names it
- * reads in `command-names.ts`), which stays with child processes (cut plan §3 PR 5); file-grained,
- * so `executable-file.ts`'s own `sh` parts count only through what they import. npm installer as
+ * by io's index. Not shell: exec lookup, which stays with child processes (cut plan §3 PR 5): the
+ * executor over it (`exec-commands.ts`; sh is a part handed in), `#!`/PATH (`executable-file.ts`,
+ * `program-dirs.ts`) and the names it reads (`command-names.ts`). Exec lookup imports nothing of the
+ * shell; what it starts as sh, sh preflights (`sh-file.ts`, shell). npm installer as
  * #934's packed guard draws it: every npm-client source but what reads an installed tree, a new
  * file the installer's until listed.
  * QuickJS's prebundled deps need no pattern: only `builtins/vm/` imports them.
@@ -47,7 +48,7 @@ const CAPABILITIES = {
     /^packages\/workbench\/src\/workers\/resident-node-entry\.ts$/,
   ],
   shell: [
-    /^packages\/shell\/src\/(?!commands\/_?git|(?:executable-file|program-dirs|command-names)\.ts$)/,
+    /^packages\/shell\/src\/(?!commands\/_?git|(?:exec-commands|executable-file|program-dirs|command-names)\.ts$)/,
     /^packages\/workbench\/src\/workers\/no-coi-project-(?:command|shell)\.ts$/,
     /^packages\/workbench\/src\/glue\/run-nested-shell-command\.ts$/,
   ],
@@ -71,7 +72,7 @@ type Capability = keyof typeof CAPABILITIES;
  * Capabilities the set's owner still requests. The PR that takes one out of the owner deletes it
  * here: its row reds until then, and again if it comes back. Empty = the owner holds the set.
  */
-const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>(['net', 'shell']);
+const STILL_FETCHED: ReadonlySet<Capability> = new Set<Capability>(['net']);
 
 /** A request URL as the repo path Vite serves it from; query dropped. */
 function repoPath(url: string): string {

@@ -4,7 +4,7 @@
  * `-c <line>` runs the line in a fresh shell with this command's cwd, env and stdio.
  */
 import type { FsSync } from '@riftydev/vfs';
-import { openShFile } from '../executable-file.ts';
+import { openShFile } from '../sh-file.ts';
 import { parseShInvocation } from '../sh-invocation.ts';
 import type { CommandContext, ShellCommand, ShellCommandResult } from '../types.ts';
 

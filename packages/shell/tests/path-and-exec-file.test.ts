@@ -120,6 +120,24 @@ describe('Shell runs a file by its #! line', () => {
     expect(calls).toEqual([]);
   });
 
+  // ADR-0618: the whole file is checked before sh starts; a refusal starts no sh process.
+  it('a typed sh file is preflighted before sh starts', async () => {
+    const fileSystem = new MemoryFsSync();
+    fileSystem.loadFixture({ '/p/bad': '#!/bin/sh\nif false; then echo "$((1+2))"; fi\n' });
+    const sh = recording();
+    const shell = new Shell({
+      cwd: '/p',
+      fileSystem,
+      execBin: recording().execBin,
+      execSh: sh.execBin,
+    });
+    expect(await shell.run('./bad')).toMatchObject({
+      exitCode: 1,
+      stderr: expect.stringContaining('shell.script.arithmetic'),
+    });
+    expect(sh.calls).toEqual([]);
+  });
+
   // dash 0.5.12: `sh file` opens the file itself; absent (or '') is status 2, a directory reads as empty.
   it('the terminal sh parses its options once: a file starts sh, a line runs, as dash', async () => {
     const fileSystem = new MemoryFsSync();

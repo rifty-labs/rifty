@@ -11,8 +11,11 @@ import { baseBuiltins } from '../../../packages/runtime-js/src/builtins/groups/b
 import { childProcessBuiltins } from '../../../packages/runtime-js/src/builtins/groups/child-process.ts';
 import { workerThreadsBuiltins } from '../../../packages/runtime-js/src/builtins/groups/worker-threads.ts';
 import { zlibBuiltins } from '../../../packages/runtime-js/src/builtins/groups/zlib.ts';
-import { installNoCoiChildWorker } from '../../../packages/runtime-js/src/internal/index.ts';
-import { installProjectShell } from '../../../packages/workbench/src/workers/no-coi-project-shell.ts';
+import {
+  installChildCommandExecutor,
+  installNoCoiChildWorker,
+} from '../../../packages/runtime-js/src/internal/index.ts';
+import { createExecChildCommands } from '../../../packages/shell/src/exec-commands.ts';
 import type { PreparedTwins } from '../../../packages/workbench/src/workers/no-coi-twin-rules.ts';
 
 export function startFrontendBuildChild(): void {
@@ -25,7 +28,7 @@ export function startFrontendBuildChild(): void {
     zlibBuiltins,
     netBuiltins,
   ]);
-  installProjectShell();
+  installChildCommandExecutor(createExecChildCommands()); // no shell (row 5), as the owner's
   installNoCoiChildWorker(installHttpRegistry, async (call, cwd, entry) => {
     const { invocationTwins } = await import(
       '../../../packages/workbench/src/workers/no-coi-twin-rules.ts'
