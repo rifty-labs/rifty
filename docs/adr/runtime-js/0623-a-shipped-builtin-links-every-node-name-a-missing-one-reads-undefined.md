@@ -18,7 +18,8 @@ any code ran (`pnpm --version` exit 1). Not crypto-specific: measured 2026-12-20
 sqlite composition vs Node v24.16.0), 357 names in 31 modules, plus 44 of `process`.
 
 ADR-0443 rejected "a throwing export for any missing builtin name": Node rejects names it lacks at
-link time. That stands: only names Node exports link.
+link time. That stands for names neither Node nor the object has; the object's own extras
+(`timers.queueMicrotask`) link, as before.
 
 ## Decision
 
@@ -29,7 +30,7 @@ link time. That stands: only names Node exports link.
    (less stdin's `_eval`). Linux's names (`node:constants`, `process` differ per OS): generated and
    drift-checked on linux only, CI's static stage (ADR-0621 §6).
 2. **Link.** One chokepoint, the loader's static names of a builtin
-   (`cjs-interop-authority.ts`): its object's keys plus its Node row. The namespace reads each name
+   (`cjs-interop-authority.ts`): its object's keys (as before) plus its Node row. The namespace reads each name
    off the object as before, so a missing one is `undefined` through `import { x }`, `ns.x`,
    `default.x` and `require(m).x` alike, and a call is the `TypeError` it was. No module changes;
    loud Proxy modules (`cluster`, `sys`, …) give their loud function, as their property does.

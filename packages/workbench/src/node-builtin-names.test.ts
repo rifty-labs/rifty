@@ -68,6 +68,8 @@ it("every shipped builtin links Node's names; each reads what its property reads
     };
     const named = m.named();
     for (const [j, name] of list.entries()) {
+      // A missing name reads `undefined` either way: the namespace must still carry it.
+      if (!(name in m.ns)) differ.push(`node:${module} ${name} (not in ns)`);
       const property = read(() => m.def[name]);
       for (const [via, get] of [
         ['import', named[j] as () => unknown],

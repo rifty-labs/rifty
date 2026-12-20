@@ -70,7 +70,8 @@ export function createCjsInteropAuthority(options: {
       for (const name of Object.keys(loadBuiltin(resolved.id))) node.names.add(name);
       // ADR-0623: every name Node exports links; one the object lacks reads what its property
       // reads (`undefined`), so presence checks on the object see what they saw before.
-      const node24 = nodeBuiltinExports[resolved.id.replace(/^node:/u, '')];
+      const name24 = resolved.id.replace(/^node:/u, '');
+      const node24 = Object.hasOwn(nodeBuiltinExports, name24) ? nodeBuiltinExports[name24] : '';
       for (const name of node24 ? node24.split(' ') : []) node.names.add(name);
       return node;
     }
