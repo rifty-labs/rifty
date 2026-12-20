@@ -1,18 +1,19 @@
-# Merge queue: from a reviewed head to `main`
+# Merge queue: from a draft to `main`
 
-Merge = enqueue (ADR-0588). The queue runs every lane on the PR's candidate and merges on that
-run's green `CI gate`; one PR per candidate. It builds up to 3 candidates at once, each on the
-one ahead of it: a candidate's tree is `main` + the PRs ahead + its own (branch
-`gh-readonly-queue/main/pr-<N>-<the head it is built on>`), so a red names its PR only once
-the candidates ahead of it landed.
+Draft → review rounds → ready → enqueue → `main`. Merge = enqueue (ADR-0588).
 
 ## What runs where
 
-- A draft's CI: static + build + node. Read it instead of rebuilding the head.
-- Browser lanes: the queue's candidate, and a probe of a head on demand (§Browser probe).
-  Locally: the spec files being edited.
-- `CI gate` is read by state (`docs/process/traps.md` ci-draft-light-run,
-  ci-cancelled-vs-timeout).
+- PR run, on every push: static + build + node. Its green `CI gate` admits to
+  the queue.
+- Browser probe, on your command: build + every browser lane on the head (§Browser probe).
+  Browser lanes locally: the spec files being edited.
+- Queue candidate, on enqueue: every lane on `main` + the PRs ahead + the PR (branch
+  `gh-readonly-queue/main/pr-<N>-<the head it is built on>`). One PR per candidate, up to 3
+  built at once, each on the one ahead of it: a red names its PR only once the candidates
+  ahead of it landed. The queue merges on the candidate's green `CI gate`.
+- Read the run instead of rebuilding the head. `CI gate` is read by state
+  (`docs/process/traps.md` ci-draft-light-run, ci-cancelled-vs-timeout).
 - The branch merges `main` only on a conflict (a red static stage on the merge with current
   `main` counts) or to bring a fix its red waits on.
 
@@ -25,23 +26,43 @@ gh workflow run ci.yml --ref <branch>
 gh run list --workflow ci.yml --event workflow_dispatch --branch <branch> --limit 1
 ```
 
-- Runs build + every browser lane on the branch head as pushed (not merged with `main`);
-  static and node are the head's PR run's.
+- Runs on the branch head as pushed (not merged with `main`); static and node are the
+  head's PR run's.
 - Verdict: the job `CI probe gate`. The run has no `CI gate`: it neither admits to the queue
   nor blocks it, and flake-sentry files nothing from it.
-- One probe per candidate: after the clean review, on the head you are about to mark ready,
-  and ready only after its verdict; none for a diff the PR run's `Change scope` reads
-  `code=false`. A red job is read like a queue red (§Ejected): from the diff → fix, a review
-  round, a probe of the new head; not from the diff → no hold. A new probe of a branch
-  cancels its unfinished one; a push does not — `gh run cancel` the old head's.
-- Budget: 180 jobs at once for the org (map Route); a probe holds 17. One per candidate fits
-  at 2× today's volume (est. peak 169), two do not (186).
+- Required: on the head you are about to mark ready (§Ready). None for a diff the PR run's
+  `Change scope` reads `code=false`.
+- On demand: where you would otherwise replay a whole lane locally — before the review,
+  after a fix to what a browser lane reads. Not on every push.
+- One verdict per head: a head with a `CI probe gate` verdict is not probed again, red
+  included (a red stays red). No verdict (the run was cancelled before `CI probe gate`
+  concluded) → probe again; a timed-out lane the gate reads red is a red (traps
+  ci-cancelled-vs-timeout).
+- A new probe of a branch cancels its unfinished one; a push does not — `gh run cancel` the
+  old head's.
+
+A red job is read like a queue red (§Ejected):
+
+| Red | What you do |
+|---|---|
+| From the diff | Fix, a review round; the new head gets its own probe before ready |
+| Not from the diff | No hold |
+
+Budget: 180 jobs at once for the org (map Route); a probe holds 17. Past the cap jobs wait
+for a runner, none fails. Est., 200 placements (map Open questions): 3 probes per candidate
+— none past the cap at today's volume; at 2× up to 5.8% of jobs waited > 30 s, the longest
+7 min. 6 per candidate: past the cap today in 36 of 200 (up to 2.1% of jobs waited > 30 s,
+the longest 3 min).
 
 ## Ready
 
-After a clean review with no open red: push the deletion of the finished goal/item docs with
-the referrer edits `pnpm docs:check` asks for (traps refs-check-docs-prefix), then mark the PR
-ready, once. A push to a ready PR returns it to draft (traps ready-push-bounce).
+After a clean review with no open red, in this order:
+
+1. Finished goal/item docs, if any: push their deletion with the referrer edits
+   `pnpm docs:check` asks for (traps refs-check-docs-prefix).
+2. Code diff: the head you will mark ready has a probe verdict (§Browser probe).
+3. Mark the PR ready, once. A push to a ready PR returns it to draft (traps
+   ready-push-bounce).
 
 ## Enqueue
 

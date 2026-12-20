@@ -43,7 +43,8 @@ or not computed, 2 = the window's runs/jobs incomplete (no verdict at all), 3 = 
 - I3 counts the candidate's run only: `merge_group` (ADR-0588); green heavy `pull_request` runs
   (full runs before the queue) are counted apart in a caveat.
 - I1's S: `--slots`, default the goal's recorded 20 (measured 2026-12-05/06, before the repo moved
-  to the org); the org's cap, measured 2026-12-19: 180 jobs at once (saturation probe, map Route)
+  to the org); the org's cap, measured 2026-12-19: 180 jobs at once (saturation probe, map Route; by
+  GitHub Support a newer account's limit rises over time, no rise seen yet)
   — pass `--slots 180`; the default and the caveat's wording are not yet moved (map Open
   questions). I1 prints the observed peak of jobs at once and, when above S, the bound at it —
   information, never the verdict.
