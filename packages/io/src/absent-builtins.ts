@@ -1,115 +1,250 @@
 /**
  * Builtin groups for capabilities a worker entry leaves out (ADR-0621). An entry lists one in place
- * of the group it does not carry: the modules import, link Node's export names, and every use throws
- * `NotImplementedError` naming the module, the member and the capability to add. None of the
- * left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`.
+ * of the group it does not carry: the modules import and link Node's export names; a member that
+ * is a function in Node reads as a stand-in whose call and `new` throw `NotImplementedError`
+ * naming the module, the member and the capability to add; any other member throws on read. None
+ * of the left-out group's code is imported here. Names: `generated/node-builtin-exports.ts`.
  */
 import type { BuiltinGroup } from './builtin-registry.ts';
 import { NotImplementedError } from './errors.ts';
 import {
   childProcessExports,
+  childProcessFunctions,
   httpExports,
+  httpFunctions,
   httpsExports,
+  httpsFunctions,
   netExports,
+  netFunctions,
   sqliteExports,
+  sqliteFunctions,
   vmExports,
+  vmFunctions,
   wasiExports,
+  wasiFunctions,
   workerThreadsExports,
+  workerThreadsFunctions,
   zlibExports,
+  zlibFunctions,
   zlibHidden,
   zlibReadOnly,
 } from './generated/node-builtin-exports.ts';
 
 // Captured at load: the factory runs at a guest's first require, after it may have replaced them.
 const defineProperty = Object.defineProperty;
+const apply = Reflect.apply;
+// Read by the first group made, at load too: a top-level read of it a bundler keeps in every entry.
+let bind: typeof Function.prototype.bind;
 
-/**
- * Node's names, each an accessor whose get and set throw: no read yields a value Node would not give.
- * A write through an heir defines the heir's own property, as over Node's writable data property;
- * over a read-only one (`readOnly[i]` `r`, `f`) it throws too, and an `f` name is not configurable.
- */
-function absentModule(
-  module: string,
-  names: readonly string[],
-  hidden: number,
-  readOnly: string,
-  capability: string,
-): object {
-  const outer = {};
-  // Indexed: a `for…of` would take the guest's array iterator.
-  for (let i = 0; i < names.length; i++) {
-    const name = names[i] as string;
-    const use = (): never => {
-      throw new NotImplementedError(
-        `${module}.${name}`,
-        `node:${module} is not in this sandbox: add the '${capability}' capability`,
-      );
-    };
-    // In range only: past the end a string index reads the guest's `String.prototype`.
-    const flag = i < readOnly.length ? readOnly[i] : 'w';
-    function set(this: object, value: unknown): void {
-      if (this === outer || flag !== 'w') use();
-      // Null-prototype descriptors: a guest's `Object.prototype.get`/`value` adds no field.
-      defineProperty(this, name, {
-        __proto__: null,
-        value,
-        writable: true,
-        enumerable: true,
-        configurable: true,
-      } as PropertyDescriptor);
-    }
-    const enumerable = i < names.length - hidden;
-    defineProperty(outer, name, {
-      __proto__: null,
-      get: use,
-      set,
-      enumerable,
-      configurable: flag !== 'f',
-    } as PropertyDescriptor);
+/** Generated: `[length, flags, name (null: the key), statics]`; flags 1 constructor, 2 accessor
+ * member, 4 read-only `prototype`; a static `[key ('@@x': Symbol.for('x')), attrs, 0 | shape]`. */
+type Shape = readonly [number, number, (string | null)?, (readonly [string, number, 0 | Shape])[]?];
+
+/** A member's or a static's plan, made at load: the factory reads only own fields and indexes. */
+interface Member {
+  readonly key: string | symbol;
+  readonly feature: string;
+  readonly writable: boolean;
+  readonly enumerable: boolean;
+  readonly configurable: boolean;
+  /** Not a function in Node: its read throws. */
+  readonly fn: Fn | null;
+  /** Module level: the index of the earlier name holding the same function in Node, else -1. */
+  readonly alias: number;
+  readonly accessor: boolean;
+}
+
+interface Fn {
+  readonly length: number;
+  readonly name: string;
+  readonly construct: boolean;
+  readonly statics: readonly Member[];
+}
+
+function plan(shape: Shape, key: string, feature: string): Fn {
+  const flags = shape[1];
+  const statics: Member[] = [];
+  // Node's `prototype` right after `name`: not enumerable, not configurable, its read throws.
+  if (flags & 1 && !(shape[3] ?? []).some((own) => own[0] === 'prototype'))
+    statics.push(member('prototype', `${feature}.prototype`, !(flags & 4), 0, null, -1, false));
+  for (const [own, attrs, value] of shape[3] ?? []) {
+    const symbol = own.startsWith('@@') ? Symbol.for(own.slice(2)) : undefined;
+    const sub = symbol ? `${feature}[${String(symbol)}]` : `${feature}.${own}`;
+    const fn = value === 0 ? null : plan(value, own, sub);
+    statics.push(member(symbol ?? own, sub, !!(attrs & 1), attrs, fn, -1, false));
   }
-  return outer;
+  return { length: shape[0], name: shape[2] ?? key, construct: !!(flags & 1), statics };
+}
+
+function member(
+  key: string | symbol,
+  feature: string,
+  writable: boolean,
+  attrs: number,
+  fn: Fn | null,
+  alias: number,
+  accessor: boolean,
+): Member {
+  return {
+    key,
+    feature,
+    writable,
+    enumerable: !!(attrs & 2),
+    configurable: !!(attrs & 4),
+    fn,
+    alias,
+    accessor,
+  };
 }
 
 /**
- * `modules`: per module, its space-separated export names; `hidden`: the own names Node does not
- * enumerate (zlib's deprecated constants), accessors too, not enumerable, as in Node; `readOnly`:
- * per name of both, Node's writability (`generated/node-builtin-exports.ts`).
+ * A name whose read throws. A write through an heir defines the heir's own property, as over
+ * Node's writable data property; over a read-only one it throws too.
+ */
+function defineThrowing(target: object, m: Member, use: () => never): void {
+  function set(this: object, value: unknown): void {
+    if (this === target || !m.writable) use();
+    // Null-prototype descriptors: a guest's `Object.prototype.get`/`value` adds no field.
+    defineProperty(this, m.key, {
+      __proto__: null,
+      value,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    } as PropertyDescriptor);
+  }
+  defineProperty(target, m.key, {
+    __proto__: null,
+    get: use,
+    set,
+    enumerable: m.enumerable,
+    configurable: m.configurable,
+  } as PropertyDescriptor);
+}
+
+function thrower(feature: string, why: string): () => never {
+  return () => {
+    throw new NotImplementedError(feature, why);
+  };
+}
+
+/**
+ * Node's function as a stand-in: its `length`, `name`, `[[Construct]]` and own keys in Node's
+ * order; call and `new` throw. Bound, so no own `prototype` comes with it: Node's is an object,
+ * and its read throws as any non-function member's.
+ */
+function standIn(fn: Fn, feature: string, why: string): object {
+  const use = thrower(feature, why);
+  const target = fn.construct
+    ? // biome-ignore lint/complexity/useArrowFunction: an arrow has no [[Construct]].
+      function () {
+        use();
+      }
+    : () => use();
+  const made = apply(bind, target, [undefined]) as object;
+  defineProperty(made, 'length', { __proto__: null, value: fn.length } as PropertyDescriptor);
+  defineProperty(made, 'name', { __proto__: null, value: fn.name } as PropertyDescriptor);
+  defineMembers(made, fn.statics, why);
+  return made;
+}
+
+/** Indexed: a `for…of` would take the guest's array iterator. */
+function defineMembers(target: object, members: readonly Member[], why: string): void {
+  // No prototype: a store into it meets no guest-installed index setter.
+  const made: Record<number, object> = { __proto__: null } as Record<number, object>;
+  for (let i = 0; i < members.length; i++) {
+    const m = members[i] as Member;
+    if (m.fn === null) {
+      defineThrowing(target, m, thrower(m.feature, why));
+      continue;
+    }
+    const value = m.alias < 0 ? standIn(m.fn, m.feature, why) : (made[m.alias] as object);
+    made[i] = value;
+    if (m.accessor) {
+      // Node's lazy accessor: its read gives the function; a write as over any absent name.
+      defineThrowing(target, m, thrower(m.feature, why));
+      defineProperty(target, m.key, { __proto__: null, get: () => value } as PropertyDescriptor);
+      continue;
+    }
+    defineProperty(target, m.key, {
+      __proto__: null,
+      value,
+      writable: m.writable,
+      enumerable: m.enumerable,
+      configurable: m.configurable,
+    } as PropertyDescriptor);
+  }
+}
+
+/**
+ * `modules`: per module, its space-separated export names; `functions`: per name, its JSON shape;
+ * `hidden`: the own names Node does not enumerate (zlib's deprecated constants), not enumerable,
+ * as in Node; `readOnly`: per name of both, Node's writability (`generated/node-builtin-exports.ts`).
  */
 function absentBuiltins(
   capability: string,
-  modules: Readonly<Record<string, string>>,
+  modules: Readonly<Record<string, readonly [string, string]>>,
   hidden: Readonly<Record<string, string>> = {},
   readOnly: Readonly<Record<string, string>> = {},
 ): BuiltinGroup {
+  bind ??= Function.prototype.bind;
   const builtins: Record<string, () => object> = {};
   for (const module of Object.keys(modules)) {
+    const [exports, functions] = modules[module] as readonly [string, string];
     const last = hidden[module]?.split(' ') ?? [];
-    const names = [...(modules[module] as string).split(' '), ...last];
+    const names = [...exports.split(' '), ...last];
     const flags = readOnly[module] ?? '';
-    builtins[module] = () => absentModule(module, names, last.length, flags, capability);
+    const shapes = JSON.parse(functions) as readonly (0 | string | Shape)[];
+    const why = `node:${module} is not in this sandbox: add the '${capability}' capability`;
+    const members: Member[] = [];
+    names.forEach((key, i) => {
+      const flag = flags[i] ?? 'w';
+      const shape = shapes[i] ?? 0;
+      const feature = `${module}.${key}`;
+      const attrs = (i < names.length - last.length ? 2 : 0) | (flag !== 'f' ? 4 : 0);
+      // An alias holds the earlier name's stand-in: Node's `net.Stream === net.Socket`.
+      const alias = typeof shape === 'string' ? names.indexOf(shape) : -1;
+      const fn =
+        shape === 0
+          ? null
+          : alias >= 0
+            ? (members[alias]?.fn ?? null)
+            : plan(shape as Shape, key, feature);
+      const accessor = typeof shape === 'object' && !!(shape[1] & 2);
+      members.push(member(key, feature, flag === 'w', attrs, fn, alias, accessor));
+    });
+    builtins[module] = () => {
+      const outer = {};
+      defineMembers(outer, members, why);
+      return outer;
+    };
   }
   return { builtins, absent: true };
 }
 
 // One per group a worker entry may leave out, named as the group's file (`groups/<name>.ts`).
 export const childProcessAbsent = /* @__PURE__ */ absentBuiltins('child-process', {
-  child_process: childProcessExports,
+  child_process: [childProcessExports, childProcessFunctions],
 });
 export const workerThreadsAbsent = /* @__PURE__ */ absentBuiltins('worker-threads', {
-  worker_threads: workerThreadsExports,
+  worker_threads: [workerThreadsExports, workerThreadsFunctions],
 });
-export const vmAbsent = /* @__PURE__ */ absentBuiltins('vm', { vm: vmExports });
-export const wasiAbsent = /* @__PURE__ */ absentBuiltins('wasi', { wasi: wasiExports });
+export const vmAbsent = /* @__PURE__ */ absentBuiltins('vm', { vm: [vmExports, vmFunctions] });
+export const wasiAbsent = /* @__PURE__ */ absentBuiltins('wasi', {
+  wasi: [wasiExports, wasiFunctions],
+});
 export const netAbsent = /* @__PURE__ */ absentBuiltins('net', {
-  net: netExports,
-  http: httpExports,
-  https: httpsExports,
+  net: [netExports, netFunctions],
+  http: [httpExports, httpFunctions],
+  https: [httpsExports, httpsFunctions],
 });
-export const sqliteAbsent = /* @__PURE__ */ absentBuiltins('sqlite', { sqlite: sqliteExports });
+export const sqliteAbsent = /* @__PURE__ */ absentBuiltins('sqlite', {
+  sqlite: [sqliteExports, sqliteFunctions],
+});
 // No template literal: a bundler keeps one's substitutions (ToString may run code), unused or not.
 export const zlibAbsent = /* @__PURE__ */ absentBuiltins(
   'zlib',
-  { zlib: zlibExports },
+  { zlib: [zlibExports, zlibFunctions] },
   { zlib: zlibHidden },
   { zlib: zlibReadOnly },
 );
