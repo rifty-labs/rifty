@@ -187,27 +187,32 @@ with four gates, the hardening is `distribution/agent-apply-patch-grammar-harden
      body; a header counting no old line over a body with some, or some over none (its number reads
      two ways: after line N, or from it).
    Each header gets its body's counts; the first pass's reader reads the result and every step
-   after is main's (exact match, all hunks before any write, stale numbers by unique match,
-   rejections named by the header as written). A line that also reads as a line of the file
-   before it is read both ways when that file holds the line it would match: a `--- x`/`+++ y`
-   pair (a deleted `-- x`, an added `++ y`), an `@@` or `\ ` line (a context line that lost its
-   space) — both fit with different results, or the other reading's number reads two ways →
-   `patch-hunk-ambiguous`, one fits → it, two such lines → ambiguous; a file's trailing blank run
-   of one line (empty context; not under a header counting no old line) — the same, per file; a
-   run of several lines, or a `---`/`+++` or `diff --git` line that is itself in the file (a doc's
-   diff that lost its space) → ambiguous unplanned. Cost linear in the patch: at most two plans
-   of the patch, one per file for runs. Found by the critic of this design: a stray second blank
-   line, a blank line between files moving a counted hunk, a doc's diff becoming a diff of another
-   file, `-2,00` — each a row.
-   Applied with `ok` and possibly not meant (accepted): `-`/`+` lines right after a body are body —
-   a `+` bullet glued to a miscounted patch is written, a `-` line deleted where it matches (a
-   blank line between is empty context and must match); a context line starting with `-`/`+` that
-   lost its space reads as an edit (`git apply --recount` reads all three the same). Rejected
-   where git applies: the two-ways number shapes. Proof: `patch-recount.test.ts` (frozen first pass
+   after is main's (exact match, all hunks before any write, stale numbers by unique match). A
+   line that also reads as a line of the file before it (a context line that lost its space) is
+   read both ways when that file holds it: an `@@`, `\ `, `-` or `+` line — both fit with
+   different results, or the other reading's number reads two ways → ambiguous, one fits → it,
+   two such lines → ambiguous; a file's trailing blank run of one line (empty context; not under
+   a header counting no old line) — the same, per file; a run of several lines, a `---`/`+++`
+   pair (a deleted `-- x`, an added `++ y`; or the file's own header lines — its readings put the
+   next hunk in different files) or a `diff --git` line that is itself in the file → ambiguous
+   unplanned. Any refusal of the second reading leaves the first pass's error — the one whose
+   repair (fix the counts, remove the line it names) reads under the first pass; a second reading
+   read but unfit or ambiguous is its `cause` (`patch-hunk-mismatch`/`-ambiguous`, the hunk as
+   written). Cost linear in the patch: at most two plans of the patch, one per file for runs.
+   Found by the critic of this design: a stray second blank line, a blank line between files
+   moving a counted hunk, a doc's diff becoming a diff of another file, `-2,00` — each a row.
+   Applied with `ok` and possibly not meant (accepted): `-`/`+` lines right after a body are body
+   — a `+` bullet glued to the patch, its counts right or wrong, is written, a `-` line deleted
+   where it matches (a blank line between is empty context and must match). `git apply
+   --recount` reads them the same, but rejects a hunk with no trailing context away from the
+   file's end; here it goes where its old text matches, as on main. Rejected where git applies:
+   the two-ways number shapes, an `@@` right after an empty line, a lone `+++` line or a
+   `---`/`+++` pair in a body. Proof: `patch-recount.test.ts` (frozen first pass
    `fixtures/main-apply-patch-a629885eb.ts`; generated strict patches with wrong counts equal the
    first pass on right ones; a context line stripped of its space rejects or gives the same file,
    both passes — but a `\ ` line, which the first pass reads as a marker anywhere; the review rows;
    cost), `patch-differential.test.ts` (first-pass equality), `patch-git.test.ts` (`--recount`).
+   Main's own, both passes (backlog): an empty context line matches past the file's last newline.
 4. `applyPatch` failure after writes began: `{ ok: false, applied, path, written, error }`;
    `written: 'no'` only when rifty refused the write (`patch-changed`), else `'unknown'`. A host's
    own outcome field (Workbench `mutationOutcome`) is not read — it may describe another operation

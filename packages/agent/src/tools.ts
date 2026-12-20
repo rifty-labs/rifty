@@ -80,11 +80,12 @@ function tool<S extends TSchema>(
 
 /**
  * Tool text predates ProjectToolError: a wrapped error (host, RegExp, path) renders as itself,
- * the rest as a plain Error, engine messages prefixed with the tool name.
+ * the rest as a plain Error, engine messages prefixed with the tool name (a second patch reading's
+ * refusal, the cause of main's error, is no wrapped error).
  */
 function legacyError(error: unknown): never {
   if (!(error instanceof ProjectToolError)) throw error;
-  if (error.cause !== undefined) throw error.cause;
+  if (error.cause !== undefined && !(error.cause instanceof ProjectToolError)) throw error.cause;
   throw new Error(
     error.code.startsWith('patch-') ? `apply_patch: ${error.message}` : error.message,
   );

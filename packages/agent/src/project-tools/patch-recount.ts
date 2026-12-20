@@ -25,10 +25,10 @@ export interface TwoWay {
   /** The file line that reading must match first: absent from the file, it cannot fit. */
   readonly old: string;
   /**
-   * `through`: read the other way by `recount(patch, at)`. `tail`: a file's trailing blank run,
-   * read as context by `recount(patch, undefined, true)` for every file at once. `none`: the other
-   * reading cannot be planned (a run of several lines, a file header or `diff --git` line of the
-   * file that lost its space) — ambiguous whenever the file holds `old`.
+   * `through`: read the other way, as context, by `recount(patch, at)`. `tail`: a file's trailing
+   * blank run, read as context by `recount(patch, undefined, true)` for every file at once. `none`:
+   * the other reading is not planned (a run of several lines; a `---`/`+++` pair or `diff --git`
+   * line, whose readings differ in files) — ambiguous whenever the file holds `old`.
    */
   readonly other: 'through' | 'tail' | 'none';
 }
@@ -46,8 +46,8 @@ const countsNoOld = (header: string) => Number(HUNK.exec(header)?.[2] ?? 1) === 
 
 /**
  * The second reading of `patch`, or undefined. `through`: the `at` of one `through` `TwoWay` read
- * the other way — a `--- x`/`+++ y` pair as a deleted and an added line, an `@@` or a `\ ` line as
- * context. `tails`: every file's trailing blank run as its last hunk's context.
+ * the other way — an `@@`, `\ `, `-` or `+` line as context. `tails`: every file's trailing blank
+ * run as its last hunk's context.
  */
 export function recount(patch: string, through?: number, tails = false): Recounted | undefined {
   const lines = patch.split('\n');
@@ -114,15 +114,9 @@ export function recount(patch: string, through?: number, tails = false): Recount
     const line = lines[i] ?? '';
     if (state === 'body' && hunk) {
       if (i === through) {
-        // The other reading: body.
-        if (pairAt(i)) {
-          take(line);
-          take(lines[i + 1] ?? '');
-          i += 2;
-        } else {
-          take(` ${line}`);
-          i += 1;
-        }
+        // The other reading: context.
+        take(` ${line}`);
+        i += 1;
         continue;
       }
       const way = (old: string, other: TwoWay['other'] = 'through') => {
@@ -134,7 +128,7 @@ export function recount(patch: string, through?: number, tails = false): Recount
         let j = i;
         while (j < last && BLANK.test(lines[j] ?? '')) j++;
         const next = lines[j] ?? '';
-        if ((pairAt(j) && j !== through) || next.startsWith('diff --git ')) {
+        if (pairAt(j) || next.startsWith('diff --git ')) {
           tail(i, j);
           i = j;
           continue;
@@ -154,9 +148,9 @@ export function recount(patch: string, through?: number, tails = false): Recount
       }
       if (pairAt(i)) {
         // A file header, or a deleted and an added line: main's reader wants an `@@` after it. Or
-        // lines of the file that lost their space (a diff in a doc): not read that way.
+        // lines of the file that lost their space (a diff in a doc). The readings differ in files.
         if (!HUNK.test(lines[i + 2] ?? '') || i + 2 >= last) return undefined;
-        way(line.slice(1));
+        way(line.slice(1), 'none');
         way(line, 'none');
         if (!close()) return undefined;
         state = 'top';
@@ -177,6 +171,8 @@ export function recount(patch: string, through?: number, tails = false): Recount
         continue;
       }
       if (/^[ +-]/.test(line)) {
+        // An edit that is also a line of the file: context that lost its space.
+        if (!line.startsWith(' ')) way(line);
         take(line);
         i += 1;
         continue;

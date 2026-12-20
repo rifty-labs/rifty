@@ -503,14 +503,15 @@ function readRecounted(reading: Recounted, canonical: (path: string) => string):
 function readTwice(
   patch: string,
   canonical: (path: string) => string,
-): { files: FilePatch[]; second?: Recounted } {
+): { files: FilePatch[]; second?: { reading: Recounted; first: ProjectToolError } } {
   try {
     return { files: readPatch(patch, canonical).files };
   } catch (error) {
     const reading = isMalformed(error) ? recount(patch) : undefined;
     if (!reading) throw error;
     try {
-      return { files: readRecounted(reading, canonical), second: reading };
+      const first = error as ProjectToolError;
+      return { files: readRecounted(reading, canonical), second: { reading, first } };
     } catch (again) {
       throw isMalformed(again) ? error : again;
     }
@@ -521,7 +522,7 @@ function readTwice(
  * The second reading planned. A line that also reads as a line of the file before it (`TwoWay`)
  * and is one: both readings planned; both fit with different results → ambiguous. A file's
  * trailing blank run is read both ways per file; of the other lines, two (or one with a run) →
- * ambiguous unplanned, as is one whose other reading cannot be planned.
+ * ambiguous unplanned, as is one whose other reading is not planned (`none`).
  */
 function planSecond(
   patch: string,
@@ -681,8 +682,15 @@ export function planUnifiedPatch(
   canonical: (path: string) => string = canonicalPatchPath,
 ): PlannedChange[] {
   const { files, second } = readTwice(patch, canonical);
-  if (second) return planSecond(patch, files, second, read, canonical);
-  return planFiles(files, read, canonical);
+  if (!second) return planFiles(files, read, canonical);
+  try {
+    return planSecond(patch, files, second.reading, read, canonical);
+  } catch (refusal) {
+    // The second reading refused (no fit, ambiguous): main's error, which its repair answers.
+    if (!(refusal instanceof ProjectToolError)) throw refusal;
+    const { code, message, path, hunk } = second.first;
+    throw new ProjectToolError(code, message, { path, hunk, cause: refusal });
+  }
 }
 
 function planFiles(

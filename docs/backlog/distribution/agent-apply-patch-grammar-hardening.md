@@ -116,9 +116,10 @@ applies as on main.
 - #683 PR 1 (manager, 2026-12-20, after four review rounds of "counts ignored everywhere"): two
   passes. Main's reading first, untouched; only a patch it rejects as malformed gets the second,
   strict reading (fence around the whole patch, file headers, `@@` with numbers, bodies, trailing
-  blank lines; any other line rejects). A line that also reads as a line of the file before it
-  (`--- x`/`+++ y`, `@@`, `\ `, the trailing blank run) is read both ways against the files;
-  different fits → ambiguous. Accepted: `+`/`-` lines right after a body are body. Found while
+  blank lines; any other line rejects, with main's error). A line that also reads as a line of the
+  file before it (`@@`, `\ `, `-`, `+`, the trailing blank run) is read both ways against the
+  files; different fits → ambiguous; a `--- x`/`+++ y` pair whose deleted line is in the file →
+  ambiguous (its readings differ in files). Accepted: `+`/`-` lines right after a body are body. Found while
   testing, main's own (first pass, unchanged): a context line `\ No newline at end of file` that
   lost its space is read as a marker anywhere in a body — final newline dropped, `ok` (slice 4).
   PR 2: `@@` without numbers.

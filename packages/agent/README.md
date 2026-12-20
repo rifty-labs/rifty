@@ -284,24 +284,31 @@ const outcome = await applyPatch(project, diff);
   model's patch whose old and new text are right and counts wrong — too few or
   too many, either side, `@@ -3 +3 @@`; several hunks and files, with or without
   `diff --git`; an empty line inside a body as empty context; the whole patch in
-  one Markdown fence; blank lines after the last hunk. Still rejects, nothing
-  written, with the first reading's error: any other line — prose, a signature,
-  `Index:`, `diff -u`, text after the closing fence, a context line that lost
-  its leading space; `@@` without numbers; an `@@` right after an empty line
-  (a file header may have been dropped there); a hunk with no body; a header
-  counting no old line over a body with some, or some over none.
-  `patch-hunk-ambiguous` when a line reads both as the patch's and as a line of
-  the file before it, and both readings fit with different results: a `--- x` /
-  `+++ y` pair after a hunk whose file has a line `-- x`; an `@@` or `\ ` line
-  that is in the file; a blank line at the end of a file's diff (before the next
-  file or the end) that, as context, places the hunk elsewhere. Also ambiguous,
-  unplanned: two or more such blank lines when the file has an empty line (any
-  of them may be context); a `---`/`+++` or `diff --git` line right after a body
-  that is itself a line of the file. Accepted, as `git apply --recount` reads it: `+` and `-` lines
-  right after a body are body — a `+` bullet right after a miscounted patch is
-  written into the file, a `-` line deleted where it matches (an empty line in
-  between is empty context and must match); a context line starting with `-` or
-  `+` that lost its leading space reads as an edit.
+  one Markdown fence; blank lines after the last hunk. Any refusal of the second
+  reading leaves the first reading's error, nothing written (its repair — fix the
+  counts, or remove the line it names — reads under the first): any other line —
+  prose, a signature, `Index:`, `diff -u`, text after the closing fence, a lone
+  `+++` line, a `---`/`+++` pair with no `@@` after it; `@@` without numbers; an
+  `@@` right after an empty line (a file header may have been dropped there); a
+  hunk with no body; a header counting no old line over a body with some, or
+  some over none. A second reading that is read but does not fit, or reads two
+  ways, is that error's `cause` (`patch-hunk-mismatch`, `patch-hunk-ambiguous`).
+  Two ways: a line that reads both as the patch's and as a line of the file
+  before it (context that lost its leading space) is read both ways when the
+  file holds it — an `@@`, `\ `, `-` or `+` line; a blank line at the end of a
+  file's diff (before the next file or the end) as context — and both readings
+  fit with different results; or, unplanned: two or more such blank lines when
+  the file has an empty line (any of them may be context), a `---`/`+++` pair
+  after a hunk whose file has a line `-- x` or `--- x` (one reading puts the
+  next hunk in another file), a `diff --git` line that is itself a line of the
+  file. One reading fits → it. Accepted: `+` and `-` lines right after a body
+  are body — a `+` bullet glued to the patch's last hunk, counted right or wrong,
+  is written into the file (read two ways if the file holds it); a `-` line is deleted where it matches (an empty
+  line in between is empty context and must match). `git apply --recount` reads
+  them the same but rejects a hunk with no trailing context away from the file's
+  end; here, as on main, the hunk goes where its old text matches.
+  `parseUnifiedPatch` gives the second reading as read without the files;
+  `planUnifiedPatch` may read such a line the other way (same file) or reject.
 - Known limitations of the patch engine (main's; each an edit misplaced or not
   done, with `ok: true`; ADR-0582 §3, follow-up
   `distribution/agent-apply-patch-grammar-hardening`): an edit after a line that
