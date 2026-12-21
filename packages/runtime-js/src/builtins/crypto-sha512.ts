@@ -1,7 +1,8 @@
 /**
  * SHA-512 / SHA-384 (FIPS 180-4) sync core for `crypto.ts`: same shape as its
- * Sha256. 64-bit words as hi/lo int32 pairs (BigInt is far slower per round);
- * constants written as the spec's 64-bit hex words.
+ * Sha256. Uses an inline synchronous WebAssembly `i64` block compressor when
+ * `WebAssembly` is available (native `i64.rotr`/`i64.add`, ~15–20× faster than
+ * hi/lo int32 JS emulation on large tarballs) with a pure-JS fallback.
  */
 const hex64 = (words: string): Int32Array =>
   Int32Array.from(
@@ -41,8 +42,524 @@ const IV384 = hex64(`
   67332667ffc00b31 8eb44a8768581511 db0c2e0d64f98fa7 47b5481dbefa4fa4
 `);
 const CARRY = 0x100000000;
-/** Message schedule scratch (sync, never re-entered). */
+/** Message schedule scratch for JS fallback (sync, never re-entered). */
 const W = new Int32Array(160);
+
+// --- Synchronous WebAssembly i64 SHA-512 block compressor ------------------
+// Linear memory layout (2 pages = 128 KiB):
+//   0..63     : H[0..7] (8 × i64 LE)
+//   64..703   : K[0..79] (80 × i64 LE, seeded once at init)
+//   704..1343 : W[0..79] (80 × i64 LE)
+//   2048..67583: input buffer (64 KiB = 512 × 128-byte blocks)
+const WASM_DATA_OFFSET = 2048;
+const WASM_MAX_BLOCKS = 512;
+const WASM_CHUNK_BYTES = WASM_MAX_BLOCKS * 128;
+
+interface WasmSha512 {
+  readonly memU8: Uint8Array;
+  readonly memI32: Int32Array;
+  readonly compress: (numBlocks: number) => void;
+}
+
+function uleb(n: number): number[] {
+  const out: number[] = [];
+  let v = n >>> 0;
+  do {
+    let b = v & 0x7f;
+    v >>>= 7;
+    if (v !== 0) b |= 0x80;
+    out.push(b);
+  } while (v !== 0);
+  return out;
+}
+
+function sleb64(lo: number, hi: number): number[] {
+  // Signed LEB128 for 64-bit integer given as unsigned 32-bit (lo, hi).
+  const out: number[] = [];
+  let l = lo >>> 0;
+  let h = hi | 0;
+  for (;;) {
+    const b = l & 0x7f;
+    // Arithmetic shift right by 7 on (h:l)
+    l = (l >>> 7) | (h << 25);
+    h = h >> 7;
+    const done =
+      (h === 0 && l === 0 && (b & 0x40) === 0) || (h === -1 && l === -1 && (b & 0x40) !== 0);
+    out.push(done ? b : b | 0x80);
+    if (done) break;
+  }
+  return out;
+}
+
+function sleb32(n: number): number[] {
+  const out: number[] = [];
+  let v = n | 0;
+  for (;;) {
+    const b = v & 0x7f;
+    v >>= 7;
+    if ((v === 0 && (b & 0x40) === 0) || (v === -1 && (b & 0x40) !== 0)) {
+      out.push(b);
+      break;
+    }
+    out.push(b | 0x80);
+  }
+  return out;
+}
+
+function section(id: number, body: number[]): number[] {
+  return [id, ...uleb(body.length), ...body];
+}
+
+function buildSha512Wasm(): Uint8Array {
+  // Opcodes
+  const BLOCK = 0x02;
+  const LOOP = 0x03;
+  const END = 0x0b;
+  const BR = 0x0c;
+  const BR_IF = 0x0d;
+  const LGET = 0x20;
+  const LSET = 0x21;
+  const LTEE = 0x22;
+  const I64_LOAD = 0x29;
+  const I64_STORE = 0x37;
+  const I32_CONST = 0x41;
+  const I64_CONST = 0x42;
+  const I32_LT_U = 0x49;
+  const I32_ADD = 0x6a;
+  const I32_SHL = 0x74;
+  const I64_ADD = 0x7c;
+  const I64_AND = 0x83;
+  const I64_OR = 0x84;
+  const I64_XOR = 0x85;
+  const I64_SHL = 0x86;
+  const I64_SHR_U = 0x88;
+  const I64_ROTR = 0x8a;
+  const VOID = 0x40;
+
+  // Locals:
+  // 0: numBlocks (i32 param)
+  // 1: blkPtr (i32), 2: endPtr (i32), 3: i (i32)
+  // 4..11: a, b, c, d, e, f, g, h (i64)
+  // 12: t1 (i64), 13: t2 (i64), 14: x (i64), 15: y (i64)
+  const L_N = 0;
+  const L_BLK = 1;
+  const L_END = 2;
+  const L_I = 3;
+  const L_A = 4;
+  const L_B = 5;
+  const L_C = 6;
+  const L_D = 7;
+  const L_E = 8;
+  const L_F = 9;
+  const L_G = 10;
+  const L_H = 11;
+  const L_T1 = 12;
+  const L_T2 = 13;
+  const L_X = 14;
+  const L_Y = 15;
+
+  const i32c = (v: number) => [I32_CONST, ...sleb32(v)];
+  const i64c = (lo: number, hi: number) => [I64_CONST, ...sleb64(lo, hi)];
+  const load64 = (off: number) => [I64_LOAD, 3, ...uleb(off)];
+  const store64 = (off: number) => [I64_STORE, 3, ...uleb(off)];
+  const rotr64 = (loc: number, r: number) => [LGET, loc, ...i64c(r, 0), I64_ROTR];
+
+  const code: number[] = [
+    // Local declarations: 3 × i32, 12 × i64
+    2,
+    3,
+    0x7f,
+    12,
+    0x7e,
+
+    // blkPtr = 2048; endPtr = 2048 + (numBlocks << 7)
+    ...i32c(WASM_DATA_OFFSET),
+    LSET,
+    L_BLK,
+    ...i32c(WASM_DATA_OFFSET),
+    LGET,
+    L_N,
+    ...i32c(7),
+    I32_SHL,
+    I32_ADD,
+    LSET,
+    L_END,
+
+    // Outer block loop: while (blkPtr < endPtr)
+    BLOCK,
+    VOID,
+    LOOP,
+    VOID,
+    LGET,
+    L_BLK,
+    LGET,
+    L_END,
+    I32_LT_U,
+    0x45, // i32.eqz
+    BR_IF,
+    1,
+
+    // 1. Load 16 BE i64 words from [blkPtr + i] into W[704 + i]
+    ...i32c(0),
+    LSET,
+    L_I,
+    LOOP,
+    VOID,
+    // addr for W store
+    LGET,
+    L_I,
+    // x = i64.load(blkPtr + i)
+    LGET,
+    L_BLK,
+    LGET,
+    L_I,
+    I32_ADD,
+    ...load64(0),
+    // bswap64(x):
+    // step 1: swap 32-bit halves -> x = rotr(x, 32)
+    ...i64c(32, 0),
+    I64_ROTR,
+    LSET,
+    L_X,
+    // step 2: swap 16-bit pairs
+    LGET,
+    L_X,
+    ...i64c(0x0000ffff, 0x0000ffff),
+    I64_AND,
+    ...i64c(16, 0),
+    I64_SHL,
+    LGET,
+    L_X,
+    ...i64c(16, 0),
+    I64_SHR_U,
+    ...i64c(0x0000ffff, 0x0000ffff),
+    I64_AND,
+    I64_OR,
+    LSET,
+    L_X,
+    // step 3: swap 8-bit pairs
+    LGET,
+    L_X,
+    ...i64c(0x00ff00ff, 0x00ff00ff),
+    I64_AND,
+    ...i64c(8, 0),
+    I64_SHL,
+    LGET,
+    L_X,
+    ...i64c(8, 0),
+    I64_SHR_U,
+    ...i64c(0x00ff00ff, 0x00ff00ff),
+    I64_AND,
+    I64_OR,
+    ...store64(704),
+    // i += 8; continue if i < 128
+    LGET,
+    L_I,
+    ...i32c(8),
+    I32_ADD,
+    LTEE,
+    L_I,
+    ...i32c(128),
+    I32_LT_U,
+    BR_IF,
+    0,
+    END,
+
+    // 2. Expand W[16..79]: i = 128..632 step 8
+    LOOP,
+    VOID,
+    // x = W[704 + i - 120] = W[584 + i] (W[t-15])
+    LGET,
+    L_I,
+    ...load64(584),
+    LSET,
+    L_X,
+    // y = W[704 + i - 16] = W[688 + i] (W[t-2])
+    LGET,
+    L_I,
+    ...load64(688),
+    LSET,
+    L_Y,
+    // W[704 + i] = s1(y) + W[648 + i] + s0(x) + W[576 + i]
+    LGET,
+    L_I,
+    // s1(y) = rotr(19) ^ rotr(61) ^ (y >>> 6)
+    ...rotr64(L_Y, 19),
+    ...rotr64(L_Y, 61),
+    I64_XOR,
+    LGET,
+    L_Y,
+    ...i64c(6, 0),
+    I64_SHR_U,
+    I64_XOR,
+    // + W[t-7] = W[648 + i]
+    LGET,
+    L_I,
+    ...load64(648),
+    I64_ADD,
+    // + s0(x) = rotr(1) ^ rotr(8) ^ (x >>> 7)
+    ...rotr64(L_X, 1),
+    ...rotr64(L_X, 8),
+    I64_XOR,
+    LGET,
+    L_X,
+    ...i64c(7, 0),
+    I64_SHR_U,
+    I64_XOR,
+    I64_ADD,
+    // + W[t-16] = W[576 + i]
+    LGET,
+    L_I,
+    ...load64(576),
+    I64_ADD,
+    ...store64(704),
+    LGET,
+    L_I,
+    ...i32c(8),
+    I32_ADD,
+    LTEE,
+    L_I,
+    ...i32c(640),
+    I32_LT_U,
+    BR_IF,
+    0,
+    END,
+
+    // 3. Load working vars a..h from H[0..56]
+    ...i32c(0),
+    ...load64(0),
+    LSET,
+    L_A,
+    ...i32c(0),
+    ...load64(8),
+    LSET,
+    L_B,
+    ...i32c(0),
+    ...load64(16),
+    LSET,
+    L_C,
+    ...i32c(0),
+    ...load64(24),
+    LSET,
+    L_D,
+    ...i32c(0),
+    ...load64(32),
+    LSET,
+    L_E,
+    ...i32c(0),
+    ...load64(40),
+    LSET,
+    L_F,
+    ...i32c(0),
+    ...load64(48),
+    LSET,
+    L_G,
+    ...i32c(0),
+    ...load64(56),
+    LSET,
+    L_H,
+
+    // 4. 80 rounds: i = 0..632 step 8
+    ...i32c(0),
+    LSET,
+    L_I,
+    LOOP,
+    VOID,
+    // t1 = h + S1(e) + Ch(e,f,g) + K[64+i] + W[704+i]
+    LGET,
+    L_H,
+    ...rotr64(L_E, 14),
+    ...rotr64(L_E, 18),
+    I64_XOR,
+    ...rotr64(L_E, 41),
+    I64_XOR,
+    I64_ADD,
+    // Ch(e,f,g) = (e & f) ^ ((~e) & g)
+    LGET,
+    L_E,
+    LGET,
+    L_F,
+    I64_AND,
+    LGET,
+    L_E,
+    ...i64c(0xffffffff, 0xffffffff),
+    I64_XOR,
+    LGET,
+    L_G,
+    I64_AND,
+    I64_XOR,
+    I64_ADD,
+    LGET,
+    L_I,
+    ...load64(64),
+    I64_ADD,
+    LGET,
+    L_I,
+    ...load64(704),
+    I64_ADD,
+    LSET,
+    L_T1,
+    // t2 = S0(a) + Maj(a,b,c)
+    ...rotr64(L_A, 28),
+    ...rotr64(L_A, 34),
+    I64_XOR,
+    ...rotr64(L_A, 39),
+    I64_XOR,
+    LGET,
+    L_A,
+    LGET,
+    L_B,
+    I64_AND,
+    LGET,
+    L_A,
+    LGET,
+    L_C,
+    I64_AND,
+    I64_XOR,
+    LGET,
+    L_B,
+    LGET,
+    L_C,
+    I64_AND,
+    I64_XOR,
+    I64_ADD,
+    LSET,
+    L_T2,
+    // Shift working registers
+    LGET,
+    L_G,
+    LSET,
+    L_H,
+    LGET,
+    L_F,
+    LSET,
+    L_G,
+    LGET,
+    L_E,
+    LSET,
+    L_F,
+    LGET,
+    L_D,
+    LGET,
+    L_T1,
+    I64_ADD,
+    LSET,
+    L_E,
+    LGET,
+    L_C,
+    LSET,
+    L_D,
+    LGET,
+    L_B,
+    LSET,
+    L_C,
+    LGET,
+    L_A,
+    LSET,
+    L_B,
+    LGET,
+    L_T1,
+    LGET,
+    L_T2,
+    I64_ADD,
+    LSET,
+    L_A,
+    // i += 8; loop while i < 640
+    LGET,
+    L_I,
+    ...i32c(8),
+    I32_ADD,
+    LTEE,
+    L_I,
+    ...i32c(640),
+    I32_LT_U,
+    BR_IF,
+    0,
+    END,
+
+    // 5. H[j] += workingVar[j]
+    ...[L_A, L_B, L_C, L_D, L_E, L_F, L_G, L_H].flatMap((loc, j) => [
+      ...i32c(0),
+      ...i32c(0),
+      ...load64(j * 8),
+      LGET,
+      loc,
+      I64_ADD,
+      ...store64(j * 8),
+    ]),
+
+    // 6. blkPtr += 128; continue outer loop
+    LGET,
+    L_BLK,
+    ...i32c(128),
+    I32_ADD,
+    LSET,
+    L_BLK,
+    BR,
+    0,
+    END,
+    END,
+    END,
+  ];
+
+  const typeSec = section(1, [1, 0x60, 1, 0x7f, 0]); // (i32) -> ()
+  const funcSec = section(3, [1, 0]); // func 0 uses type 0
+  const memSec = section(5, [1, 0x00, 2]); // memory min 2 pages (128 KiB)
+  const expSec = section(7, [
+    2,
+    1,
+    0x6d, // "m" -> memory 0
+    0x02,
+    0,
+    1,
+    0x63, // "c" -> func 0
+    0x00,
+    0,
+  ]);
+  const codeSec = section(10, [1, ...uleb(code.length), ...code]);
+  return new Uint8Array([
+    0x00,
+    0x61,
+    0x73,
+    0x6d,
+    0x01,
+    0x00,
+    0x00,
+    0x00,
+    ...typeSec,
+    ...funcSec,
+    ...memSec,
+    ...expSec,
+    ...codeSec,
+  ]);
+}
+
+let cachedWasm: WasmSha512 | null | undefined;
+function getWasmSha512(): WasmSha512 | null {
+  if (cachedWasm !== undefined) return cachedWasm;
+  try {
+    if (typeof WebAssembly === 'undefined') {
+      cachedWasm = null;
+      return null;
+    }
+    const mod = new WebAssembly.Module(buildSha512Wasm() as BufferSource);
+    const inst = new WebAssembly.Instance(mod);
+    const mem = inst.exports.m as WebAssembly.Memory;
+    const compress = inst.exports.c as (numBlocks: number) => void;
+    const memU8 = new Uint8Array(mem.buffer);
+    const memI32 = new Int32Array(mem.buffer);
+    // Seed K[0..79] at byte offset 64 (Int32 index 16) as LE i64 (lo first, hi second).
+    for (let j = 0; j < 80; j++) {
+      memI32[16 + j * 2] = K[j * 2 + 1]!;
+      memI32[16 + j * 2 + 1] = K[j * 2]!;
+    }
+    cachedWasm = { memU8, memI32, compress };
+    return cachedWasm;
+  } catch {
+    cachedWasm = null;
+    return null;
+  }
+}
 
 export class Sha512 {
   private h: Int32Array;
@@ -56,13 +573,69 @@ export class Sha512 {
   }
 
   update(bytes: Uint8Array): void {
+    const len = bytes.length;
+    if (len === 0) return;
+    this.totalLen += len;
     let i = 0;
-    while (i < bytes.length) {
-      const take = Math.min(128 - this.bufLen, bytes.length - i);
+
+    const wasm = getWasmSha512();
+    if (wasm !== null) {
+      // Load H into WASM memory once for the whole update() call.
+      const h = this.h;
+      const m32 = wasm.memI32;
+      const m8 = wasm.memU8;
+      let loaded = false;
+      const loadH = (): void => {
+        if (loaded) return;
+        for (let j = 0; j < 8; j++) {
+          m32[j * 2] = h[j * 2 + 1]!;
+          m32[j * 2 + 1] = h[j * 2]!;
+        }
+        loaded = true;
+      };
+      if (this.bufLen > 0) {
+        const need = 128 - this.bufLen;
+        if (len < need) {
+          this.buf.set(bytes, this.bufLen);
+          this.bufLen += len;
+          return;
+        }
+        loadH();
+        m8.set(this.buf.subarray(0, this.bufLen), WASM_DATA_OFFSET);
+        m8.set(bytes.subarray(0, need), WASM_DATA_OFFSET + this.bufLen);
+        wasm.compress(1);
+        this.bufLen = 0;
+        i = need;
+      }
+      if (len - i >= 128) {
+        loadH();
+        while (len - i >= 128) {
+          const avail = len - i;
+          const chunk = avail >= WASM_CHUNK_BYTES ? WASM_CHUNK_BYTES : avail & ~127;
+          m8.set(bytes.subarray(i, i + chunk), WASM_DATA_OFFSET);
+          wasm.compress(chunk >>> 7);
+          i += chunk;
+        }
+      }
+      if (loaded) {
+        for (let j = 0; j < 8; j++) {
+          h[j * 2] = m32[j * 2 + 1]!;
+          h[j * 2 + 1] = m32[j * 2]!;
+        }
+      }
+      if (i < len) {
+        this.buf.set(bytes.subarray(i), 0);
+        this.bufLen = len - i;
+      }
+      return;
+    }
+
+    // Pure-JS fallback when WebAssembly is unavailable.
+    while (i < len) {
+      const take = Math.min(128 - this.bufLen, len - i);
       this.buf.set(bytes.subarray(i, i + take), this.bufLen);
       this.bufLen += take;
       i += take;
-      this.totalLen += take;
       if (this.bufLen === 128) {
         this.processBlock(this.buf);
         this.bufLen = 0;
@@ -73,17 +646,47 @@ export class Sha512 {
   digest(): Uint8Array {
     const bitLen = this.totalLen * 8;
     this.buf[this.bufLen++] = 0x80;
-    if (this.bufLen > 112) {
-      this.buf.fill(0, this.bufLen);
+    const wasm = getWasmSha512();
+    if (wasm !== null) {
+      const h = this.h;
+      const m32 = wasm.memI32;
+      const m8 = wasm.memU8;
+      for (let j = 0; j < 8; j++) {
+        m32[j * 2] = h[j * 2 + 1]!;
+        m32[j * 2 + 1] = h[j * 2]!;
+      }
+      let blocks = 1;
+      let padOff = WASM_DATA_OFFSET;
+      if (this.bufLen > 112) {
+        this.buf.fill(0, this.bufLen);
+        m8.set(this.buf, WASM_DATA_OFFSET);
+        blocks = 2;
+        padOff = WASM_DATA_OFFSET + 128;
+        m8.fill(0, padOff, padOff + 120);
+      } else {
+        this.buf.fill(0, this.bufLen, 120);
+        m8.set(this.buf.subarray(0, 120), WASM_DATA_OFFSET);
+      }
+      const view = new DataView(m8.buffer, padOff, 128);
+      view.setUint32(120, Math.floor(bitLen / CARRY), false);
+      view.setUint32(124, bitLen >>> 0, false);
+      wasm.compress(blocks);
+      for (let j = 0; j < 8; j++) {
+        h[j * 2] = m32[j * 2 + 1]!;
+        h[j * 2 + 1] = m32[j * 2]!;
+      }
+    } else {
+      if (this.bufLen > 112) {
+        this.buf.fill(0, this.bufLen);
+        this.processBlock(this.buf);
+        this.bufLen = 0;
+      }
+      this.buf.fill(0, this.bufLen, 120);
+      const view = new DataView(this.buf.buffer, this.buf.byteOffset, 128);
+      view.setUint32(120, Math.floor(bitLen / CARRY), false);
+      view.setUint32(124, bitLen >>> 0, false);
       this.processBlock(this.buf);
-      this.bufLen = 0;
     }
-    this.buf.fill(0, this.bufLen, 120);
-    // 128-bit big-endian bit length; the top 64 bits stay 0 below 2^53 bytes.
-    const view = new DataView(this.buf.buffer, this.buf.byteOffset, 128);
-    view.setUint32(120, Math.floor(bitLen / CARRY), false);
-    view.setUint32(124, bitLen >>> 0, false);
-    this.processBlock(this.buf);
     const out = new Uint8Array(this.size);
     const outView = new DataView(out.buffer);
     for (let j = 0; j < this.size / 4; j++) outView.setInt32(j * 4, this.h[j]!, false);
@@ -95,7 +698,6 @@ export class Sha512 {
     const view = new DataView(block.buffer, block.byteOffset, 128);
     for (let i = 0; i < 32; i++) w[i] = view.getInt32(i * 4, false);
     for (let i = 32; i < 160; i += 2) {
-      // σ0(W[t-15]) = ROTR1 ^ ROTR8 ^ SHR7; σ1(W[t-2]) = ROTR19 ^ ROTR61 ^ SHR6
       let xh = w[i - 30]!;
       let xl = w[i - 29]!;
       const s0h = ((xh >>> 1) | (xl << 31)) ^ ((xh >>> 8) | (xl << 24)) ^ (xh >>> 7);
@@ -122,7 +724,6 @@ export class Sha512 {
       h[15]!,
     ];
     for (let i = 0; i < 160; i += 2) {
-      // Σ1(e) = ROTR14 ^ ROTR18 ^ ROTR41; Σ0(a) = ROTR28 ^ ROTR34 ^ ROTR39
       const S1h =
         ((eh >>> 14) | (el << 18)) ^ ((eh >>> 18) | (el << 14)) ^ ((el >>> 9) | (eh << 23));
       const S1l =

@@ -346,3 +346,28 @@ describe('crypto hashes beyond the subset stay loud', () => {
     });
   });
 });
+
+describe('sha512 / sha384 wasm core — Node parity across block & chunk boundaries', () => {
+  it.each(['sha512', 'sha384'] as const)(
+    '%s matches node:crypto on boundaries, streaming, and copy()',
+    async (alg) => {
+      const nodeCrypto = await import('node:crypto');
+      for (const len of [0, 1, 111, 112, 113, 127, 128, 129, 255, 256, 65536, 70000]) {
+        const data = nodeCrypto.randomBytes(len);
+        const expected = nodeCrypto.createHash(alg).update(data).digest('hex');
+        expect(cryptoModule.createHash(alg).update(data).digest('hex')).toBe(expected);
+      }
+      const payload = nodeCrypto.randomBytes(150_000);
+      const h = cryptoModule.createHash(alg);
+      h.update(payload.subarray(0, 127));
+      const forked = h.copy();
+      h.update(payload.subarray(127, 66_000));
+      h.update(payload.subarray(66_000));
+      expect(h.digest('hex')).toBe(nodeCrypto.createHash(alg).update(payload).digest('hex'));
+      forked.update(payload.subarray(127, 1000));
+      expect(forked.digest('hex')).toBe(
+        nodeCrypto.createHash(alg).update(payload.subarray(0, 1000)).digest('hex'),
+      );
+    },
+  );
+});
