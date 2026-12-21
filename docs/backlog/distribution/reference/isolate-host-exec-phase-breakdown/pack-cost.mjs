@@ -75,7 +75,18 @@ console.log(
       analysed: analyses.filter((a) => a !== undefined).length,
       analysisMs: { median: times[Math.floor(n / 2)], min: times[0], max: times[n - 1], n },
       packBytes: { ...total, grows: total.with - total.without },
-      growsByLibrary: byLibrary,
+      // The four libraries' own packages, the ten next largest, the rest summed.
+      growsByPackage: (() => {
+        const four = ['pdf-lib', 'exceljs', 'docx', 'pptxgenjs'];
+        const others = Object.entries(byLibrary)
+          .filter(([name]) => !four.includes(name))
+          .sort((a, b) => b[1] - a[1]);
+        return {
+          ...Object.fromEntries(four.map((name) => [name, byLibrary[name] ?? 0])),
+          ...Object.fromEntries(others.slice(0, 10)),
+          [`${others.length - 10} others`]: others.slice(10).reduce((sum, [, b]) => sum + b, 0),
+        };
+      })(),
     },
     null,
     1,
